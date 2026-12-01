@@ -1,7 +1,6 @@
 package com.runningcoach.domain
 
 import kotlin.math.exp
-import kotlin.math.roundToLong
 
 /**
  * Fraction of VO2max each training pace is run at. Fitted to Daniels' pace table rows at VDOT 33 and 34
@@ -38,7 +37,6 @@ object Vdot {
     private const val RACE_TIME_MAX_SEC = 100000.0
     private const val VELOCITY_MIN_M_PER_MIN = 50.0
     private const val VELOCITY_MAX_M_PER_MIN = 500.0
-    private const val SECONDS_PER_MINUTE = 60.0
 
     // A range, not a single pace, so the session is runnable; spreads in sec/mi either side of the zone pace.
     private const val M_FAST_SPREAD = 5.0
@@ -125,10 +123,4 @@ object Vdot {
         }
         return (low + high) / 2
     }
-}
-
-/** `m:ss` for a pace in seconds per mile, rounded half-up to whole seconds. */
-fun formatPace(secPerMi: Double): String {
-    val total = secPerMi.roundToLong()
-    return "${total / 60}:${(total % 60).toString().padStart(2, '0')}"
 }

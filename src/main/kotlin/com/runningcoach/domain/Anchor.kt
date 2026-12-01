@@ -19,8 +19,7 @@ data class AnchorCandidate(
  * an anchor (`R/AGENTS.md` "Anchoring rules").
  */
 object AnchorSelector {
-    const val LOOKBACK_WEEKS = 26
-    val STANDARD_DISTANCES_M = listOf(METERS_PER_MILE, 5000.0, 10000.0, 15000.0, 21097.5, 42195.0)
+    val STANDARD_DISTANCES_M = listOf(METERS_PER_MILE, FIVE_K_M, TEN_K_M, FIFTEEN_K_M, HALF_MARATHON_M, MARATHON_M)
 
     private const val RECOVERY_INTERVAL_TYPE = "RECOVERY"
     private const val NORMALISE_TOLERANCE = 0.05

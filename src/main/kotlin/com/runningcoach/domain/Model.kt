@@ -6,6 +6,21 @@ import java.time.LocalDateTime
 /** International mile in metres; every sec/mi pace and `mi` amount converts through this. */
 const val METERS_PER_MILE = 1609.344
 
+const val SECONDS_PER_MINUTE = 60
+
+// Standard race distances in metres: the anchor normalisation targets and the race distances plans name.
+const val FIVE_K_M = 5000.0
+const val TEN_K_M = 10000.0
+const val FIFTEEN_K_M = 15000.0
+const val HALF_MARATHON_M = 21097.5
+const val MARATHON_M = 42195.0
+
+/**
+ * Weeks of history behind the anchor and the default volume ceiling. The one definition: the app layer
+ * (Step 1.7 AthleteSession) and analytics (Step 1.5) reference this rather than declaring their own.
+ */
+const val LOOKBACK_WEEKS = 26
+
 /** Activity types that count as running, for anchors here and for volume in analytics (SPEC "Running activity types"). */
 val RUN_TYPES = setOf("Run", "TrailRun", "VirtualRun")
 
@@ -43,8 +58,34 @@ data class LeafStep(
     val distanceUnit: DistanceUnit?,
     val pace: PaceBand?,
     val intensity: StepIntensity,
-    val zone: Zone? = null,
 ) : StepNode
+
+/**
+ * Step labels the generator writes and the title deriver, classifier and rules read back. Compare with
+ * [hasLabel], never by letter case.
+ */
+object StepLabels {
+    const val EASY = "easy"
+    const val LONG = "long"
+    const val RACE = "race"
+    const val WARM_UP = "warm up"
+    const val COOL_DOWN = "cool down"
+    const val STRIDES = "strides"
+    const val JOG = "jog"
+    const val WALK_BACK = "walk back"
+    const val T = "T"
+    const val I = "I"
+    const val R = "R"
+    const val SUB_T = "sub-T"
+
+    // Spellings read back from hand-written workouts; the generator writes none of these.
+    const val STRIDE = "stride"
+    const val HILL_SPRINT = "hill sprint"
+    const val HILL_SPRINTS = "hill sprints"
+}
+
+/** Whether this step's label is [label], ignoring surrounding whitespace and letter case. */
+fun LeafStep.hasLabel(label: String): Boolean = this.label?.trim().equals(label, ignoreCase = true)
 
 /** [steps] performed [reps] times in order. */
 data class RepeatBlock(
@@ -52,10 +93,9 @@ data class RepeatBlock(
     val steps: List<LeafStep>,
 ) : StepNode
 
-/** A structured workout; [totalDistanceM] is intervals.icu's sum over every step, repeats included. */
+/** A structured workout. */
 data class WorkoutDoc(
     val steps: List<StepNode>,
-    val totalDistanceM: Double? = null,
 )
 
 /** Every step in execution order, each repeat block's steps expanded `reps` times. */

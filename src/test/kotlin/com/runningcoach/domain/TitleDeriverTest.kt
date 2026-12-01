@@ -9,8 +9,7 @@ import kotlin.test.assertEquals
 class TitleDeriverTest {
     @Test
     fun `easy plus strides title shows the non-repeat distance, not the doc total (AC 145)`() {
-        val easy = 2.2 * METERS_PER_MILE
-        val doc = WorkoutDoc(listOf(easyMiles(2.2), strides(4)), totalDistanceM = easy + 4 * (STRIDE_M + WALK_BACK_M))
+        val doc = WorkoutDoc(listOf(easyMiles(2.2), strides(4)))
 
         assertEquals("Easy 2.2 mi + 4 Strides", TitleDeriver.derive(doc, null, TitleStyle.DISTANCE))
     }
@@ -56,10 +55,11 @@ class TitleDeriverTest {
         private val zones = Vdot.zones(40.0)
 
         private fun easyMiles(miles: Double) =
-            LeafStep("easy", null, miles * METERS_PER_MILE, DistanceUnit.MI, zones.e, StepIntensity.ACTIVE)
+            LeafStep(StepLabels.EASY, null, miles * METERS_PER_MILE, DistanceUnit.MI, zones.e, StepIntensity.ACTIVE)
 
         // Read back from intervals.icu, a timed step also carries the distance its pace target implies.
-        private fun easyMinutes(minutes: Int) = LeafStep("easy", minutes * 60, minutes * 160.0, null, zones.e, StepIntensity.ACTIVE)
+        private fun easyMinutes(minutes: Int) =
+            LeafStep(StepLabels.EASY, minutes * 60, minutes * 160.0, null, zones.e, StepIntensity.ACTIVE)
 
         private fun work(
             label: String,
@@ -67,15 +67,15 @@ class TitleDeriverTest {
             seconds: Int,
         ) = LeafStep(label, seconds, meters, null, zones.t, StepIntensity.INTERVAL)
 
-        private fun walkBack() = LeafStep("walk back", 60, WALK_BACK_M, null, zones.rest, StepIntensity.REST)
+        private fun walkBack() = LeafStep(StepLabels.WALK_BACK, 60, WALK_BACK_M, null, zones.rest, StepIntensity.REST)
 
         private fun strides(reps: Int) =
             RepeatBlock(reps, listOf(LeafStep(StepLabels.STRIDES, 20, STRIDE_M, null, zones.r, StepIntensity.ACTIVE), walkBack()))
 
         @JvmStatic
         fun idempotentCases(): List<Arguments> {
-            val warmUp = LeafStep("warm up", 600, 1500.0, null, zones.e, StepIntensity.WARMUP)
-            val coolDown = warmUp.copy(label = "cool down", intensity = StepIntensity.COOLDOWN)
+            val warmUp = LeafStep(StepLabels.WARM_UP, 600, 1500.0, null, zones.e, StepIntensity.WARMUP)
+            val coolDown = warmUp.copy(label = StepLabels.COOL_DOWN, intensity = StepIntensity.COOLDOWN)
             val long = easyMiles(8.0).copy(label = StepLabels.LONG)
             val race = LeafStep(StepLabels.RACE, null, 10000.0, DistanceUnit.KM, zones.t, StepIntensity.INTERVAL)
             return listOf(
