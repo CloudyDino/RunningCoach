@@ -7,9 +7,13 @@ plan adjustments that you can accept or reject.
 ## Requirements
 
 - JDK 21 (the Gradle toolchain is set to 21).
+- Git on the `PATH` (the test suite, and therefore `./gradlew build`, runs `git check-ignore`).
 - No Gradle installation needed; use the committed wrapper (`./gradlew`, or `gradlew.bat` on Windows).
 
 ## Setup
+
+> **Forthcoming:** the connection screen is not implemented yet. The current build opens a placeholder
+> window, so the steps below describe the planned workflow.
 
 1. In intervals.icu, open **Settings → Developer** and generate an API key.
 2. Launch the app and enter the API key, your own athlete id, and (optionally) the ids of athletes you coach.
