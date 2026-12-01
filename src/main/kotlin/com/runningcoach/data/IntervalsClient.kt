@@ -131,6 +131,82 @@ class IntervalsClient(
         query: Map<String, String> = emptyMap(),
     ): T = IntervalsJson.decodeFromString(executeIdempotent(HttpMethod.Get, path, query, null))
 
+    /** Creates a folder under [ownerId]; a transiently failed POST is re-sent only if no folder of the same name exists. */
+    suspend fun createFolder(
+        ownerId: String,
+        body: FolderCreateDto,
+    ): FolderDto =
+        postWithDuplicateCheck("/athlete/$ownerId/folders", body) {
+            getFolders(ownerId).firstOrNull { it.name == body.name }
+        }
+
+    /**
+     * Creates a workout under [ownerId]; a transiently failed POST is re-sent only if the folder holds no workout
+     * with the same day and name.
+     */
+    suspend fun createWorkout(
+        ownerId: String,
+        body: WorkoutCreateDto,
+    ): WorkoutDto =
+        postWithDuplicateCheck("/athlete/$ownerId/workouts", body) {
+            getWorkouts(ownerId, body.folderId).firstOrNull { it.day == body.day && it.name == body.name }
+        }
+
+    /** Replaces the name and description of a workout owned by [ownerId]. */
+    suspend fun updateWorkout(
+        ownerId: String,
+        workoutId: Long,
+        body: WorkoutUpdateDto,
+    ): WorkoutDto = put("/athlete/$ownerId/workouts/$workoutId", body)
+
+    /** Applies the plan folder [folderId] to [athleteId]'s calendar from [startDate]. */
+    suspend fun applyTrainingPlan(
+        athleteId: String,
+        folderId: Long,
+        startDate: LocalDate,
+    ): TrainingPlanDto = put("/athlete/$athleteId/training-plan", ApplyPlanDto(folderId, startDate.toString()))
+
+    private suspend inline fun <reified T> put(
+        path: String,
+        body: Any,
+    ): T = IntervalsJson.decodeFromString(executeIdempotent(HttpMethod.Put, path, emptyMap(), body))
+
+    /**
+     * POSTs [body] up to [MAX_ATTEMPTS] times. After each retryable failure the server may still have created the
+     * object, so [findExisting] re-lists and a match is returned instead of POSTing a duplicate.
+     */
+    private suspend inline fun <reified T : Any> postWithDuplicateCheck(
+        path: String,
+        body: Any,
+        findExisting: () -> T?,
+    ): T {
+        var attempt = 1
+        while (true) {
+            val failure =
+                when (val outcome = send(HttpMethod.Post, path, emptyMap(), body)) {
+                    is Outcome.Success -> return IntervalsJson.decodeFromString(outcome.body)
+                    is Outcome.Failure -> outcome
+                }
+            if (!failure.retryable) throw failure.toException(HttpMethod.Post, path, "failed")
+            val existing =
+                try {
+                    findExisting()
+                } catch (e: IntervalsApiException) {
+                    throw IntervalsApiException(
+                        HttpMethod.Post.value,
+                        path,
+                        failure.status,
+                        "POST $path failed: ${failure.summary}; duplicate check failed: ${e.message}",
+                        e,
+                    )
+                }
+            if (existing != null) return existing
+            if (attempt == MAX_ATTEMPTS) throw failure.toException(HttpMethod.Post, path, "failed after $MAX_ATTEMPTS attempts")
+            delayMillis(RETRY_BACKOFF_MILLIS * attempt)
+            attempt++
+        }
+    }
+
     /**
      * Sends a GET, PUT or DELETE, retrying 429/5xx statuses and transport failures up to [MAX_ATTEMPTS] times
      * with a linear backoff, and returns the first successful response body.
