@@ -1,0 +1,188 @@
+package com.runningcoach.data
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
+
+/** JSON configuration shared by every intervals.icu request and response body. */
+val IntervalsJson =
+    Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+        explicitNulls = false
+    }
+
+/** Athlete profile from `GET /athlete/{id}`; the server's `icu_api_key` field is deliberately not modelled. */
+@Serializable
+data class AthleteDto(
+    val id: String,
+    val name: String? = null,
+    val sportSettings: List<SportSettingsDto> = emptyList(),
+)
+
+/** Per-sport settings of an athlete. */
+@Serializable
+data class SportSettingsDto(
+    val types: List<String> = emptyList(),
+    /** Threshold pace in metres per second. */
+    @SerialName("threshold_pace") val thresholdPace: Double? = null,
+)
+
+/** Activity summary from `GET /athlete/{id}/activities`. */
+@Serializable
+data class ActivityDto(
+    val id: String,
+    @SerialName("start_date_local") val startDateLocal: String,
+    val type: String? = null,
+    val distance: Double? = null,
+    @SerialName("moving_time") val movingTime: Int? = null,
+    @SerialName("elapsed_time") val elapsedTime: Int? = null,
+    val race: Boolean? = null,
+    @SerialName("paired_event_id") val pairedEventId: Long? = null,
+    val name: String? = null,
+)
+
+/** Activity with its recorded intervals, from `GET /athlete/{id}/activities/{ids}?intervals=true`. */
+@Serializable
+data class ActivityDetailDto(
+    val id: String,
+    @SerialName("icu_intervals") val icuIntervals: List<IntervalDto>? = null,
+)
+
+/** One recorded interval of an activity. */
+@Serializable
+data class IntervalDto(
+    val type: String? = null,
+    @SerialName("elapsed_time") val elapsedTime: Int? = null,
+    val distance: Double? = null,
+)
+
+/** One day of wellness data: every numeric field of the record keyed by its JSON name. */
+data class WellnessDto(
+    val date: String,
+    val values: Map<String, Double>,
+) {
+    companion object {
+        /** Builds a record from a wellness JSON object whose `id` is the date; non-numeric fields are dropped. */
+        fun fromJson(json: JsonObject): WellnessDto {
+            val date = (json.getValue("id") as JsonPrimitive).content
+            val values =
+                json
+                    .filterKeys { it != "id" }
+                    .mapNotNull { (key, value) ->
+                        val primitive = value as? JsonPrimitive
+                        val number = if (primitive == null || primitive.isString) null else primitive.doubleOrNull
+                        number?.let { key to it }
+                    }.toMap()
+            return WellnessDto(date, values)
+        }
+    }
+}
+
+/** Calendar event from `GET /athlete/{id}/events`. */
+@Serializable
+data class EventDto(
+    val id: Long,
+    val category: String,
+    @SerialName("start_date_local") val startDateLocal: String,
+    val name: String? = null,
+    @SerialName("plan_folder_id") val planFolderId: Long? = null,
+    @SerialName("plan_workout_id") val planWorkoutId: Long? = null,
+)
+
+/** The plan currently applied to an athlete, from `GET|PUT /athlete/{id}/training-plan`. */
+@Serializable
+data class TrainingPlanDto(
+    @SerialName("athlete_id") val athleteId: String? = null,
+    @SerialName("training_plan_id") val trainingPlanId: Long? = null,
+    @SerialName("training_plan_start_date") val trainingPlanStartDate: String? = null,
+    val timezone: String? = null,
+    @SerialName("training_plan") val trainingPlan: FolderDto? = null,
+)
+
+/** Workout library folder or plan. */
+@Serializable
+data class FolderDto(
+    val id: Long,
+    val name: String,
+    val type: String? = null,
+    @SerialName("start_date_local") val startDateLocal: String? = null,
+    @SerialName("athlete_id") val athleteId: String? = null,
+)
+
+/** Workout inside a folder; `day` is the offset from the folder's start date. */
+@Serializable
+data class WorkoutDto(
+    val id: Long,
+    @SerialName("folder_id") val folderId: Long? = null,
+    val day: Int? = null,
+    val name: String? = null,
+    val description: String? = null,
+    val type: String? = null,
+    @SerialName("workout_doc") val workoutDoc: WorkoutDocDto? = null,
+)
+
+/** Server-parsed structure of a workout description. */
+@Serializable
+data class WorkoutDocDto(
+    val distance: Double? = null,
+    val duration: Double? = null,
+    val steps: List<StepDto> = emptyList(),
+)
+
+/** A leaf step, or a repeat block when `reps` and `steps` are set. */
+@Serializable
+data class StepDto(
+    val text: String? = null,
+    val distance: Double? = null,
+    val duration: Double? = null,
+    val reps: Int? = null,
+    val steps: List<StepDto>? = null,
+    val intensity: String? = null,
+    val pace: PaceTargetDto? = null,
+)
+
+/** Pace target range of a step. */
+@Serializable
+data class PaceTargetDto(
+    val start: Double? = null,
+    val end: Double? = null,
+    val units: String? = null,
+)
+
+/** Body of `POST /athlete/{id}/folders`; `startDateLocal` has the form `YYYY-MM-DDT00:00:00`. */
+@Serializable
+data class FolderCreateDto(
+    val type: String = "PLAN",
+    val name: String,
+    @SerialName("start_date_local") val startDateLocal: String,
+    @SerialName("activity_types") val activityTypes: List<String> = listOf("Run"),
+    @SerialName("workout_targets") val workoutTargets: List<String> = listOf("PACE"),
+)
+
+/** Body of `POST /athlete/{id}/workouts`. */
+@Serializable
+data class WorkoutCreateDto(
+    @SerialName("folder_id") val folderId: Long,
+    val type: String = "Run",
+    val day: Int,
+    val name: String,
+    val description: String,
+)
+
+/** Body of `PUT /athlete/{id}/workouts/{workoutId}`. */
+@Serializable
+data class WorkoutUpdateDto(
+    val name: String,
+    val description: String,
+)
+
+/** Body of `PUT /athlete/{id}/training-plan`; `trainingPlanStartDate` has the form `YYYY-MM-DD`. */
+@Serializable
+data class ApplyPlanDto(
+    @SerialName("training_plan_id") val trainingPlanId: Long,
+    @SerialName("training_plan_start_date") val trainingPlanStartDate: String,
+)
