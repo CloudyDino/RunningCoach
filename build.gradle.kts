@@ -8,7 +8,6 @@ plugins {
     alias(libs.plugins.ktlint)
 }
 
-group = "com.runningcoach"
 version = libs.versions.app.get()
 
 kotlin {
@@ -39,8 +38,17 @@ tasks.test {
     useJUnitPlatform()
     // Scaffold tests read these repo files directly; declare them so edits re-run the tests.
     inputs
-        .files(".gitignore", "README.md", "forge.config.json", "gradle/libs.versions.toml", "build.gradle.kts", "settings.gradle.kts")
+        .files(".gitignore", "README.md", "forge.config.json", "gradle/libs.versions.toml")
         .withPropertyName("scaffoldRepoFiles")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    // Mirrors RepoFiles.gradleKtsFiles(), which scans every *.gradle.kts outside skipped dirs.
+    inputs
+        .files(
+            fileTree(rootDir) {
+                include("**/*.gradle.kts")
+                exclude("**/.git/**", "**/.gradle/**", "**/.kotlin/**", "**/.idea/**", "**/.sdlc/**", "**/build/**", "**/out/**")
+            },
+        ).withPropertyName("scaffoldGradleScripts")
         .withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
@@ -51,7 +59,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "RunningCoach"
-            packageVersion = libs.versions.app.get()
+            packageVersion = version.toString()
         }
     }
 }
