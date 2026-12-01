@@ -1,0 +1,102 @@
+package com.runningcoach.domain
+
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.MethodSource
+import kotlin.test.assertEquals
+
+class TitleDeriverTest {
+    @Test
+    fun `easy plus strides title shows the non-repeat distance, not the doc total (AC 145)`() {
+        val easy = 2.2 * METERS_PER_MILE
+        val doc = WorkoutDoc(listOf(easyMiles(2.2), strides(4)), totalDistanceM = easy + 4 * (STRIDE_M + WALK_BACK_M))
+
+        assertEquals("Easy 2.2 mi + 4 Strides", TitleDeriver.derive(doc, null, TitleStyle.DISTANCE))
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("idempotentCases")
+    fun `deriving again from its own title returns the same title (AC 146)`(
+        expected: String,
+        doc: WorkoutDoc,
+        style: TitleStyle,
+    ) {
+        val first = TitleDeriver.derive(doc, null, style)
+
+        assertEquals(expected, first)
+        assertEquals(first, TitleDeriver.derive(doc, first, style))
+    }
+
+    @Test
+    fun `a given name keeps its base and gets its volume re-derived`() {
+        assertEquals("Recovery 3.0 mi", TitleDeriver.derive(WorkoutDoc(listOf(easyMiles(3.0))), "Recovery 4.5 mi", TitleStyle.DISTANCE))
+        assertEquals("Shakeout 20 min", TitleDeriver.derive(WorkoutDoc(listOf(easyMinutes(20))), "Shakeout 30 min", TitleStyle.MINUTES))
+    }
+
+    @Test
+    fun `round metric reps read in metres and other reps in miles`() {
+        val metric = WorkoutDoc(listOf(RepeatBlock(8, listOf(work(StepLabels.R, 401.5, 75), walkBack()))))
+        val mile = WorkoutDoc(listOf(RepeatBlock(3, listOf(work(StepLabels.T, METERS_PER_MILE, 400), walkBack()))))
+
+        assertEquals("8 x 400 m @ Repetition", TitleDeriver.derive(metric, null, TitleStyle.DISTANCE))
+        assertEquals("3 x 1 mi @ Threshold", TitleDeriver.derive(mile, null, TitleStyle.DISTANCE))
+    }
+
+    @Test
+    fun `an embedded threshold rep titles the easy distance around it`() {
+        val doc = WorkoutDoc(listOf(easyMiles(2.0), work(StepLabels.T, 1500.0, 600), easyMiles(1.0)))
+
+        assertEquals("Easy 3.0 mi + 10 min Threshold", TitleDeriver.derive(doc, null, TitleStyle.DISTANCE))
+    }
+
+    companion object {
+        private const val STRIDE_M = 110.0
+        private const val WALK_BACK_M = 60.0
+        private val zones = Vdot.zones(40.0)
+
+        private fun easyMiles(miles: Double) =
+            LeafStep("easy", null, miles * METERS_PER_MILE, DistanceUnit.MI, zones.e, StepIntensity.ACTIVE)
+
+        // Read back from intervals.icu, a timed step also carries the distance its pace target implies.
+        private fun easyMinutes(minutes: Int) = LeafStep("easy", minutes * 60, minutes * 160.0, null, zones.e, StepIntensity.ACTIVE)
+
+        private fun work(
+            label: String,
+            meters: Double,
+            seconds: Int,
+        ) = LeafStep(label, seconds, meters, null, zones.t, StepIntensity.INTERVAL)
+
+        private fun walkBack() = LeafStep("walk back", 60, WALK_BACK_M, null, zones.rest, StepIntensity.REST)
+
+        private fun strides(reps: Int) =
+            RepeatBlock(reps, listOf(LeafStep(StepLabels.STRIDES, 20, STRIDE_M, null, zones.r, StepIntensity.ACTIVE), walkBack()))
+
+        @JvmStatic
+        fun idempotentCases(): List<Arguments> {
+            val warmUp = LeafStep("warm up", 600, 1500.0, null, zones.e, StepIntensity.WARMUP)
+            val coolDown = warmUp.copy(label = "cool down", intensity = StepIntensity.COOLDOWN)
+            val long = easyMiles(8.0).copy(label = StepLabels.LONG)
+            val race = LeafStep(StepLabels.RACE, null, 10000.0, DistanceUnit.KM, zones.t, StepIntensity.INTERVAL)
+            return listOf(
+                Arguments.of("Easy 5.0 mi", WorkoutDoc(listOf(easyMiles(5.0))), TitleStyle.DISTANCE),
+                Arguments.of("Long Run 8.0 mi", WorkoutDoc(listOf(long)), TitleStyle.DISTANCE),
+                Arguments.of("Easy 3.0 mi + 6 Strides", WorkoutDoc(listOf(easyMiles(3.0), strides(6))), TitleStyle.DISTANCE),
+                Arguments.of(
+                    "5 x 1000 m @ Interval",
+                    WorkoutDoc(listOf(warmUp, RepeatBlock(5, listOf(work(StepLabels.I, 1000.0, 240), walkBack())), coolDown)),
+                    TitleStyle.DISTANCE,
+                ),
+                Arguments.of("Race", WorkoutDoc(listOf(warmUp, race, coolDown)), TitleStyle.DISTANCE),
+                Arguments.of("Easy 25 min", WorkoutDoc(listOf(easyMinutes(25))), TitleStyle.MINUTES),
+                Arguments.of("Long Run 90 min", WorkoutDoc(listOf(easyMinutes(90).copy(label = StepLabels.LONG))), TitleStyle.MINUTES),
+                Arguments.of(
+                    "10 x 3 min @ Sub-T",
+                    WorkoutDoc(listOf(warmUp, RepeatBlock(10, listOf(work(StepLabels.SUB_T, 620.0, 180), walkBack())), coolDown)),
+                    TitleStyle.MINUTES,
+                ),
+                Arguments.of("Race", WorkoutDoc(listOf(warmUp, race, coolDown)), TitleStyle.MINUTES),
+            )
+        }
+    }
+}
