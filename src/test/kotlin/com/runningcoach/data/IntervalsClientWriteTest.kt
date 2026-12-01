@@ -1,6 +1,7 @@
 package com.runningcoach.data
 
 import com.runningcoach.testing.FakeIntervalsServer
+import com.runningcoach.testing.TEST_API_KEY
 import com.runningcoach.testing.testClient
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
@@ -11,7 +12,6 @@ import java.io.IOException
 import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertTrue
 
 class IntervalsClientWriteTest {
     private val server = FakeIntervalsServer()
@@ -31,7 +31,8 @@ class IntervalsClientWriteTest {
 
             assertEquals(FolderDto(FOLDER_ID, "Test Plan"), folder)
             assertEquals(1, posts().size)
-            assertTrue(delays.isEmpty())
+            // The re-list waits out the first backoff so a POST the server is still committing becomes visible.
+            assertEquals(listOf(2000L), delays)
         }
 
     @Test
@@ -43,7 +44,8 @@ class IntervalsClientWriteTest {
                 WORKOUTS,
                 body =
                     """
-                    [{"id":30,"folder_id":$FOLDER_ID,"day":3,"name":"Tempo"},
+                    [{"id":29,"folder_id":$FOLDER_ID,"day":2,"name":"Easy"},
+                     {"id":30,"folder_id":$FOLDER_ID,"day":3,"name":"Tempo"},
                      {"id":31,"folder_id":99,"day":2,"name":"Tempo"},
                      {"id":32,"folder_id":$FOLDER_ID,"day":2,"name":"Tempo"}]
                     """.trimIndent(),
@@ -67,7 +69,42 @@ class IntervalsClientWriteTest {
             assertEquals("POST", error.method)
             assertEquals(FOLDERS, error.path)
             assertEquals(502, error.status)
-            assertEquals(listOf(2000L, 4000L, 6000L, 8000L), delays)
+            // Every failed POST, the last one included, is followed by a backoff and then a re-list.
+            assertEquals(List(IntervalsClient.MAX_ATTEMPTS) { listOf("POST", "GET") }.flatten(), server.requests.map { it.method })
+            assertEquals(listOf(2000L, 4000L, 6000L, 8000L, 10000L), delays)
+        }
+
+    @Test
+    fun `every failed POST is followed by a backoff and then a re-list, and a later match is returned`() =
+        runTest {
+            val timeline = mutableListOf<String>()
+            val client =
+                IntervalsClient(server.engine, ApiCredentials(TEST_API_KEY), IntervalsClient.BASE_URL, { timeline += "wait $it" }) {
+                    timeline += it.substringBefore(" ->")
+                }
+            server.onJson(HttpMethod.Post, FOLDERS, HttpStatusCode.ServiceUnavailable, "{}")
+            server.onJson(HttpMethod.Get, FOLDERS, body = """[{"id":5,"name":"Other"}]""")
+            server.onJson(HttpMethod.Get, FOLDERS, body = """[{"id":5,"name":"Other"}]""")
+            server.onJson(HttpMethod.Get, FOLDERS, body = """[{"id":5,"name":"Other"},{"id":$FOLDER_ID,"name":"Test Plan"}]""")
+
+            val folder = client.createFolder(OWNER, folderBody)
+
+            assertEquals(FolderDto(FOLDER_ID, "Test Plan"), folder)
+            assertEquals(3, posts().size)
+            assertEquals(
+                listOf(
+                    "POST $FOLDERS",
+                    "wait 2000",
+                    "GET $FOLDERS",
+                    "POST $FOLDERS",
+                    "wait 4000",
+                    "GET $FOLDERS",
+                    "POST $FOLDERS",
+                    "wait 6000",
+                    "GET $FOLDERS",
+                ),
+                timeline,
+            )
         }
 
     @Test

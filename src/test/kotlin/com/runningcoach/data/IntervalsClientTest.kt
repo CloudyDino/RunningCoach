@@ -7,6 +7,7 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.decodeURLPart
 import io.ktor.http.headersOf
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
@@ -188,6 +189,84 @@ class IntervalsClientTest {
             val reencoded = IntervalsJson.encodeToString(athlete)
             assertFalse(reencoded.contains("icu_api_key"), reencoded)
             assertFalse(reencoded.contains(TEST_API_KEY), reencoded)
+        }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            """{"id":123,"name":"Test Runner","icu_api_key":"$TEST_API_KEY"}""",
+            """{"id":"$ATHLETE","sportSettings":"none","icu_api_key":"$TEST_API_KEY"}""",
+            """{"id":"$ATHLETE","icu_api_key":"$TEST_API_KEY","name":""",
+        ],
+    )
+    fun `an unreadable athlete payload with icu_api_key fails without the key in the error`(payload: String) =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$ATHLETE", body = payload)
+
+            val error = assertFailsWith<IntervalsApiException> { client.getAthlete(ATHLETE) }
+
+            assertEquals("GET", error.method)
+            assertEquals("/athlete/$ATHLETE", error.path)
+            assertEquals(200, error.status)
+            assertEquals(1, server.requests.size)
+            generateSequence<Throwable>(error) { it.cause }.forEach {
+                assertFalse(it.toString().contains(TEST_API_KEY), it.toString())
+                assertFalse(it.stackTraceToString().contains(TEST_API_KEY), it.stackTraceToString())
+            }
+            logLines.forEach { assertFalse(it.contains(TEST_API_KEY), it) }
+        }
+
+    @Test
+    fun `an unreadable response body fails with the method and path but without the body`() =
+        runTest {
+            val body = """{"unexpected":"synthetic-body-text"}"""
+            server.onJson(HttpMethod.Get, "/athlete/$ATHLETE/folders", body = body)
+            server.onJson(HttpMethod.Put, "/athlete/$ATHLETE/workouts/42", body = body)
+            server.onJson(HttpMethod.Get, "/athlete/$ATHLETE/wellness", body = """[{"restingHR":48}]""")
+
+            val errors =
+                listOf(
+                    assertFailsWith<IntervalsApiException> { client.getFolders(ATHLETE) },
+                    assertFailsWith<IntervalsApiException> { client.updateWorkout(ATHLETE, 42, WorkoutUpdateDto("Easy", "x")) },
+                    assertFailsWith<IntervalsApiException> {
+                        client.getWellness(ATHLETE, LocalDate.of(2026, 3, 1), LocalDate.of(2026, 3, 2))
+                    },
+                )
+
+            assertEquals(listOf("GET", "PUT", "GET"), errors.map { it.method })
+            assertEquals(3, server.requests.size)
+            errors.forEach {
+                assertTrue(it.message!!.contains("${it.method} ${it.path} returned an unreadable body"), it.message)
+                assertFalse(it.toString().contains("synthetic-body-text"), it.toString())
+                assertNull(it.cause)
+            }
+        }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["i1/../../athlete/i2/workouts/5?", "i1?limit=1", "i1#x", "i1/folders", "i 1"])
+    fun `an id with path or query characters is sent as one encoded path segment`(id: String) =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/[^/]+/folders", body = "[]")
+            server.onJson(HttpMethod.Put, "/athlete/[^/]+/workouts/42", body = """{"id":42}""")
+
+            client.getFolders(id)
+            client.updateWorkout(id, 42, WorkoutUpdateDto("Easy", "x"))
+
+            val (get, put) = server.requests.map { it.path.split("/") }
+            assertEquals(listOf("", "athlete", get[2], "folders"), get)
+            assertEquals(listOf("", "athlete", put[2], "workouts", "42"), put)
+            assertEquals(listOf(id, id), listOf(get[2].decodeURLPart(), put[2].decodeURLPart()))
+            server.requests.forEach { assertTrue(it.query.isEmpty(), it.query.toString()) }
+        }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["", ".", ".."])
+    fun `an empty or dot-only id is rejected before any request`(id: String) =
+        runTest {
+            assertFailsWith<IllegalArgumentException> { client.getFolders(id) }
+            assertFailsWith<IllegalArgumentException> { client.createFolder(id, FolderCreateDto(name = "P", startDateLocal = "x")) }
+
+            assertTrue(server.requests.isEmpty())
         }
 
     @Test

@@ -12,8 +12,11 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.content.TextContent
+import io.ktor.http.encodeURLPathPart
 import io.ktor.http.isSuccess
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.serializer
 import java.io.Closeable
 import java.io.IOException
@@ -57,8 +60,12 @@ class IntervalsClient(
     private val authorization =
         "Basic " + Base64.getEncoder().encodeToString("API_KEY:${credentials.apiKey}".toByteArray())
 
-    /** Fetches an athlete profile; [AthleteDto] has no field for the server's `icu_api_key`, so it is never kept. */
-    suspend fun getAthlete(athleteId: String): AthleteDto = get("/athlete/$athleteId")
+    /** Fetches an athlete profile; the server's `icu_api_key` is removed before the profile is decoded. */
+    suspend fun getAthlete(athleteId: String): AthleteDto =
+        withRetry(HttpMethod.Get, "/athlete/${segment(athleteId)}", emptyMap(), null, { body ->
+            val profile = IntervalsJson.parseToJsonElement(body).jsonObject
+            IntervalsJson.decodeFromJsonElement<AthleteDto>(JsonObject(profile - API_KEY_FIELD))
+        })
 
     /**
      * Fetches every activity between [oldest] and [newest], newest first, paging backwards with `newest` set to the
@@ -75,7 +82,7 @@ class IntervalsClient(
         while (true) {
             val page =
                 get<List<ActivityDto>>(
-                    "/athlete/$athleteId/activities",
+                    "/athlete/${segment(athleteId)}/activities",
                     mapOf("oldest" to oldest.toString(), "newest" to cursor, "limit" to pageLimit.toString()),
                 )
             val added = page.count { activities.putIfAbsent(it.id, it) == null }
@@ -91,7 +98,8 @@ class IntervalsClient(
         activityIds: List<String>,
     ): List<ActivityDetailDto> =
         activityIds.chunked(ACTIVITY_DETAIL_CHUNK).flatMap { chunk ->
-            get<List<ActivityDetailDto>>("/athlete/$athleteId/activities/${chunk.joinToString(",")}", mapOf("intervals" to "true"))
+            val ids = chunk.joinToString(",") { segment(it) }
+            get<List<ActivityDetailDto>>("/athlete/${segment(athleteId)}/activities/$ids", mapOf("intervals" to "true"))
         }
 
     /** Fetches the wellness records between [oldest] and [newest]. */
@@ -100,43 +108,48 @@ class IntervalsClient(
         oldest: LocalDate,
         newest: LocalDate,
     ): List<WellnessDto> =
-        get<List<JsonObject>>("/athlete/$athleteId/wellness", mapOf("oldest" to oldest.toString(), "newest" to newest.toString()))
-            .map(WellnessDto::fromJson)
+        withRetry(
+            HttpMethod.Get,
+            "/athlete/${segment(athleteId)}/wellness",
+            mapOf("oldest" to oldest.toString(), "newest" to newest.toString()),
+            null,
+            { body -> IntervalsJson.decodeFromString<List<JsonObject>>(body).map(WellnessDto::fromJson) },
+        )
 
     /** Fetches the calendar events between [oldest] and [newest]. */
     suspend fun getEvents(
         athleteId: String,
         oldest: LocalDate,
         newest: LocalDate,
-    ): List<EventDto> = get("/athlete/$athleteId/events", mapOf("oldest" to oldest.toString(), "newest" to newest.toString()))
+    ): List<EventDto> = get("/athlete/${segment(athleteId)}/events", mapOf("oldest" to oldest.toString(), "newest" to newest.toString()))
 
     /** Fetches the plan currently applied to an athlete. */
-    suspend fun getTrainingPlan(athleteId: String): TrainingPlanDto = get("/athlete/$athleteId/training-plan")
+    suspend fun getTrainingPlan(athleteId: String): TrainingPlanDto = get("/athlete/${segment(athleteId)}/training-plan")
 
     /** Fetches the workout library folders and plans owned by [ownerId]. */
-    suspend fun getFolders(ownerId: String): List<FolderDto> = get("/athlete/$ownerId/folders")
+    suspend fun getFolders(ownerId: String): List<FolderDto> = get("/athlete/${segment(ownerId)}/folders")
 
     /** Fetches the workouts of one folder, sorted by id (creation order). */
     suspend fun getWorkouts(
         ownerId: String,
         folderId: Long,
     ): List<WorkoutDto> =
-        get<List<WorkoutDto>>("/athlete/$ownerId/workouts", mapOf("folderId" to folderId.toString()))
+        get<List<WorkoutDto>>("/athlete/${segment(ownerId)}/workouts", mapOf("folderId" to folderId.toString()))
             // The endpoint has returned workouts from other folders despite the filter.
             .filter { it.folderId == folderId }
             .sortedBy { it.id }
 
-    private suspend inline fun <reified T> get(
+    private suspend inline fun <reified T : Any> get(
         path: String,
         query: Map<String, String> = emptyMap(),
-    ): T = IntervalsJson.decodeFromString(executeIdempotent(HttpMethod.Get, path, query, null))
+    ): T = withRetry(HttpMethod.Get, path, query, null, { IntervalsJson.decodeFromString<T>(it) })
 
     /** Creates a folder under [ownerId]; a transiently failed POST is re-sent only if no folder of the same name exists. */
     suspend fun createFolder(
         ownerId: String,
         body: FolderCreateDto,
     ): FolderDto =
-        postWithDuplicateCheck("/athlete/$ownerId/folders", body) {
+        postWithDuplicateCheck("/athlete/${segment(ownerId)}/folders", body) {
             getFolders(ownerId).firstOrNull { it.name == body.name }
         }
 
@@ -148,7 +161,7 @@ class IntervalsClient(
         ownerId: String,
         body: WorkoutCreateDto,
     ): WorkoutDto =
-        postWithDuplicateCheck("/athlete/$ownerId/workouts", body) {
+        postWithDuplicateCheck("/athlete/${segment(ownerId)}/workouts", body) {
             getWorkouts(ownerId, body.folderId).firstOrNull { it.day == body.day && it.name == body.name }
         }
 
@@ -157,78 +170,101 @@ class IntervalsClient(
         ownerId: String,
         workoutId: Long,
         body: WorkoutUpdateDto,
-    ): WorkoutDto = put("/athlete/$ownerId/workouts/$workoutId", body)
+    ): WorkoutDto = put("/athlete/${segment(ownerId)}/workouts/$workoutId", body)
 
     /** Applies the plan folder [folderId] to [athleteId]'s calendar from [startDate]. */
     suspend fun applyTrainingPlan(
         athleteId: String,
         folderId: Long,
         startDate: LocalDate,
-    ): TrainingPlanDto = put("/athlete/$athleteId/training-plan", ApplyPlanDto(folderId, startDate.toString()))
+    ): TrainingPlanDto = put("/athlete/${segment(athleteId)}/training-plan", ApplyPlanDto(folderId, startDate.toString()))
 
-    private suspend inline fun <reified T> put(
+    private suspend inline fun <reified T : Any> put(
         path: String,
         body: Any,
-    ): T = IntervalsJson.decodeFromString(executeIdempotent(HttpMethod.Put, path, emptyMap(), body))
+    ): T = withRetry(HttpMethod.Put, path, emptyMap(), body, { IntervalsJson.decodeFromString<T>(it) })
 
     /**
-     * POSTs [body] up to [MAX_ATTEMPTS] times. After each retryable failure the server may still have created the
-     * object, so [findExisting] re-lists and a match is returned instead of POSTing a duplicate.
+     * POSTs [body] up to [MAX_ATTEMPTS] times. The server may have created the object even though the POST failed,
+     * so after every retryable failure and its backoff [findExisting] re-lists, and a match is returned instead of
+     * POSTing a duplicate.
      */
     private suspend inline fun <reified T : Any> postWithDuplicateCheck(
         path: String,
         body: Any,
-        findExisting: () -> T?,
-    ): T {
-        var attempt = 1
-        while (true) {
-            val failure =
-                when (val outcome = send(HttpMethod.Post, path, emptyMap(), body)) {
-                    is Outcome.Success -> return IntervalsJson.decodeFromString(outcome.body)
-                    is Outcome.Failure -> outcome
-                }
-            if (!failure.retryable) throw failure.toException(HttpMethod.Post, path, "failed")
-            val existing =
-                try {
-                    findExisting()
-                } catch (e: IntervalsApiException) {
-                    throw IntervalsApiException(
-                        HttpMethod.Post.value,
-                        path,
-                        failure.status,
-                        "POST $path failed: ${failure.summary}; duplicate check failed: ${e.message}",
-                        e,
-                    )
-                }
-            if (existing != null) return existing
-            if (attempt == MAX_ATTEMPTS) throw failure.toException(HttpMethod.Post, path, "failed after $MAX_ATTEMPTS attempts")
-            delayMillis(RETRY_BACKOFF_MILLIS * attempt)
-            attempt++
+        crossinline findExisting: suspend () -> T?,
+    ): T =
+        withRetry(HttpMethod.Post, path, emptyMap(), body, { IntervalsJson.decodeFromString<T>(it) }) { failure ->
+            try {
+                findExisting()
+            } catch (e: IntervalsApiException) {
+                throw IntervalsApiException(
+                    HttpMethod.Post.value,
+                    path,
+                    failure.status,
+                    "POST $path failed: ${failure.summary}; duplicate check failed: ${e.message}",
+                    e,
+                )
+            }
         }
-    }
 
-    /**
-     * Sends a GET, PUT or DELETE, retrying 429/5xx statuses and transport failures up to [MAX_ATTEMPTS] times
-     * with a linear backoff, and returns the first successful response body.
-     */
+    /** Sends a GET, PUT or DELETE with the retry policy of [withRetry] and returns the first successful response body. */
     internal suspend fun executeIdempotent(
         method: HttpMethod,
         path: String,
         query: Map<String, String>,
         body: Any?,
-    ): String {
+    ): String = withRetry(method, path, query, body, { it })
+
+    /**
+     * Sends a request up to [MAX_ATTEMPTS] times, retrying 429/5xx statuses and transport failures with a linear
+     * backoff, and returns [parse] applied to the first successful response body. When [findExisting] is given it
+     * runs after every backoff, including one after the last attempt, and a non-null result is returned instead of
+     * re-sending.
+     */
+    private suspend fun <R : Any> withRetry(
+        method: HttpMethod,
+        path: String,
+        query: Map<String, String>,
+        body: Any?,
+        parse: (String) -> R,
+        findExisting: (suspend (Outcome.Failure) -> R?)? = null,
+    ): R {
         var attempt = 1
         while (true) {
             val failure =
                 when (val outcome = send(method, path, query, body)) {
-                    is Outcome.Success -> return outcome.body
+                    is Outcome.Success -> return parseOrThrow(method, path, outcome, parse)
                     is Outcome.Failure -> outcome
                 }
             if (!failure.retryable) throw failure.toException(method, path, "failed")
-            if (attempt == MAX_ATTEMPTS) throw failure.toException(method, path, "failed after $MAX_ATTEMPTS attempts")
+            val exhausted = attempt == MAX_ATTEMPTS
+            if (exhausted && findExisting == null) throw failure.toException(method, path, "failed after $MAX_ATTEMPTS attempts")
             delayMillis(RETRY_BACKOFF_MILLIS * attempt)
+            findExisting?.invoke(failure)?.let { return it }
+            if (exhausted) throw failure.toException(method, path, "failed after $MAX_ATTEMPTS attempts")
             attempt++
         }
+    }
+
+    /** Applies [parse]; a failure is reported without its message or cause, which can quote the body (and so a key). */
+    private fun <R> parseOrThrow(
+        method: HttpMethod,
+        path: String,
+        outcome: Outcome.Success,
+        parse: (String) -> R,
+    ): R =
+        try {
+            parse(outcome.body)
+        } catch (e: RuntimeException) {
+            val message = "${method.value} $path returned an unreadable body: ${e::class.simpleName}"
+            throw IntervalsApiException(method.value, path, outcome.status, message)
+        }
+
+    /** Percent-encodes an id as exactly one path segment, so no id can change which endpoint is called. */
+    private fun segment(id: String): String {
+        require(id.isNotEmpty() && id.any { it != '.' }) { "Invalid intervals.icu id: \"$id\"" }
+        return id.encodeURLPathPart()
     }
 
     private suspend fun send(
@@ -266,7 +302,7 @@ class IntervalsClient(
         val summary: String
 
         class Success(
-            status: Int,
+            val status: Int,
             val body: String,
         ) : Outcome {
             override val summary = "$status"
@@ -290,9 +326,10 @@ class IntervalsClient(
     companion object {
         const val BASE_URL = "https://intervals.icu/api/v1"
         const val MAX_ATTEMPTS = 5
-        const val ACTIVITY_PAGE_LIMIT = 200
-        const val ACTIVITY_DETAIL_CHUNK = 40
+        private const val ACTIVITY_PAGE_LIMIT = 200
+        private const val ACTIVITY_DETAIL_CHUNK = 40
         private const val RETRY_BACKOFF_MILLIS = 2000L
+        private const val API_KEY_FIELD = "icu_api_key"
         private val RETRYABLE_STATUSES = setOf(429, 500, 502, 503, 504)
     }
 }
