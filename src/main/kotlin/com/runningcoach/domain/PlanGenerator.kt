@@ -148,9 +148,15 @@ internal fun plannedWorkout(
         steps = steps,
         name = TitleDeriver.derive(doc, null, spec.method.titleStyle),
         description = if (note == null) encoded else "$note\n\n$encoded",
-        volume = doc.leaves().sumOf { it.volume(spec.method.volumeUnit) },
+        volume = volumeOf(steps, spec.method.volumeUnit),
     )
 }
+
+/** Total volume of [steps] in [unit], repeats expanded. */
+internal fun volumeOf(
+    steps: List<StepNode>,
+    unit: VolumeUnit,
+): Double = WorkoutDoc(steps).leaves().sumOf { it.volume(unit) }
 
 /**
  * The race on the race date as one `km` step, paced by the method band nearest the VDOT race pace so the race
