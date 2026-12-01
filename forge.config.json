@@ -1,0 +1,5 @@
+{
+  "build_cmd": "./gradlew build",
+  "tests_cmd": "./gradlew test",
+  "lint_cmd": "./gradlew ktlintCheck"
+}
