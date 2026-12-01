@@ -33,7 +33,9 @@ data class PaceZones(
 object Vdot {
     private const val BISECT_ITERATIONS = 200
     private const val RACE_TIME_MIN_SEC = 200.0
-    private const val RACE_TIME_MAX_SEC = 20000.0
+
+    // Wider than the Python port's 20000 s so a slow marathon (a 6:00 marathon is VDOT 22.7) is solved, not clamped.
+    private const val RACE_TIME_MAX_SEC = 100000.0
     private const val VELOCITY_MIN_M_PER_MIN = 50.0
     private const val VELOCITY_MAX_M_PER_MIN = 500.0
     private const val SECONDS_PER_MINUTE = 60.0
@@ -65,11 +67,18 @@ object Vdot {
         return vo2At(distanceM / minutes) / pctSustainable(minutes)
     }
 
-    /** Race time a runner of [vdot] is predicted to cover [distanceM] in. */
+    /** Race time a runner of [vdot] is predicted to cover [distanceM] in; throws when it falls outside the solver's range. */
     fun raceTimeSec(
         vdot: Double,
         distanceM: Double,
-    ): Double = bisect(RACE_TIME_MIN_SEC, RACE_TIME_MAX_SEC) { s -> vdot - vdot(distanceM, s) }
+    ): Double {
+        val f = { s: Double -> vdot - vdot(distanceM, s) }
+        // Bisection returns a bracket edge when the root lies outside it; refuse instead of reporting that edge.
+        require(f(RACE_TIME_MIN_SEC) <= 0 && f(RACE_TIME_MAX_SEC) >= 0) {
+            "No race time between $RACE_TIME_MIN_SEC s and $RACE_TIME_MAX_SEC s for VDOT $vdot over $distanceM m"
+        }
+        return bisect(RACE_TIME_MIN_SEC, RACE_TIME_MAX_SEC, f)
+    }
 
     /** The velocity whose aerobic demand is [vo2]; inverse of [vo2At]. */
     fun velocityForVo2(vo2: Double): Double = bisect(VELOCITY_MIN_M_PER_MIN, VELOCITY_MAX_M_PER_MIN) { v -> vo2At(v) - vo2 }
@@ -102,7 +111,7 @@ object Vdot {
         )
     }
 
-    /** Root of [f], which must rise across [lo]..[hi]; a fixed iteration count keeps results identical to the Python port. */
+    /** Root of [f], which must rise across [lo]..[hi]; 200 iterations, as in the Python port, converge to the double root. */
     private fun bisect(
         lo: Double,
         hi: Double,
