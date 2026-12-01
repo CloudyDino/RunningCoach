@@ -30,6 +30,9 @@ data class PaceBand(
     val slowSecPerMi: Double,
 )
 
+/** The band's middle, the pace a step's missing distance or time is estimated at. */
+val PaceBand.midSecPerMi: Double get() = (fastSecPerMi + slowSecPerMi) / 2
+
 /** Training zone a step belongs to; STRIDE and HILL are untimed neuromuscular work, REST is recovery. */
 enum class Zone { E, M, T, I, R, SUB_T, STRIDE, HILL, REST }
 

@@ -5,7 +5,23 @@ enum class MethodId { DANIELS, SINGLES }
 /** Unit a method budgets weekly volume in: metres for Daniels, seconds for Singles. */
 enum class VolumeUnit { DISTANCE_M, TIME_SEC }
 
-/** Training phase a generated week belongs to; Daniels runs BASE → R → I → T, Singles is SUB_T throughout. */
+/**
+ * The step's volume in [unit]: its own distance or duration when it has one, else the other converted at its band's
+ * midpoint; 0.0 with nothing to convert. Generator and classifier measure weeks with this one estimate.
+ */
+fun LeafStep.volume(unit: VolumeUnit): Double {
+    val pace = pace?.midSecPerMi
+    val distance = distanceM
+    val duration = durationSec
+    return when (unit) {
+        VolumeUnit.DISTANCE_M ->
+            distance ?: if (duration != null && pace != null) duration / pace * METERS_PER_MILE else 0.0
+        VolumeUnit.TIME_SEC ->
+            duration?.toDouble() ?: if (distance != null && pace != null) distance / METERS_PER_MILE * pace else 0.0
+    }
+}
+
+/** Training phase a generated week belongs to; Daniels runs BASE → R → I → T, Singles SUB_T, race week RACE. */
 enum class Phase { BASE, R, I, T, SUB_T, RACE }
 
 /**
