@@ -60,7 +60,7 @@ class FakeIntervalsServer {
                     recorded += request.toRecorded(path, body)
                     routes.firstOrNull { it.method == request.method && it.regex.matches(path) }?.next()
                 }
-            handler?.invoke(this, request) ?: respond("{}", HttpStatusCode.NotFound, JSON_HEADERS)
+            handler?.invoke(this, request) ?: respondJson("{}", HttpStatusCode.NotFound)
         }
 
     fun on(
@@ -81,7 +81,7 @@ class FakeIntervalsServer {
         pathRegex: String,
         status: HttpStatusCode = HttpStatusCode.OK,
         body: String,
-    ) = on(method, pathRegex) { respond(body, status, JSON_HEADERS) }
+    ) = on(method, pathRegex) { respondJson(body, status) }
 
     /** Every request that is not a GET, i.e. every request that could change intervals.icu state. */
     fun writes(): List<RecordedRequest> = requests.filter { it.method != HttpMethod.Get.value }
@@ -96,11 +96,15 @@ class FakeIntervalsServer {
         body = body,
         headers = headers.entries().associate { (name, values) -> name to values.joinToString(",") },
     )
-
-    private companion object {
-        val JSON_HEADERS = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString())
-    }
 }
+
+private val JSON_HEADERS = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString())
+
+/** Responds with [body] as `application/json`, for custom [FakeIntervalsServer.on] handlers. */
+fun MockRequestHandleScope.respondJson(
+    body: String,
+    status: HttpStatusCode = HttpStatusCode.OK,
+): HttpResponseData = respond(body, status, JSON_HEADERS)
 
 /** Builds a client on [server]'s engine; retry waits are appended to [delays] instead of being slept. */
 fun testClient(

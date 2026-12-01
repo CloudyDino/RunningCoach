@@ -1,5 +1,6 @@
 package com.runningcoach.scaffold
 
+import com.runningcoach.data.AppInfo
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
@@ -53,6 +54,14 @@ class VersionCatalogTest {
                 "Catalog has no [versions] entry '$ref'",
             ).groupValues[1]
         assertEquals(2, version.substringBefore('.').toIntOrNull(), "Kotlin Gradle plugin version was $version")
+    }
+
+    @Test
+    fun `the app version in the catalog is the version sent in the User-Agent`() {
+        val catalog = RepoFiles.read("gradle/libs.versions.toml")
+        val version =
+            assertNotNull(Regex("""(?m)^app\s*=\s*"([^"]+)"""").find(catalog), "Catalog has no [versions] entry 'app'").groupValues[1]
+        assertEquals(version, AppInfo.VERSION)
     }
 
     private companion object {

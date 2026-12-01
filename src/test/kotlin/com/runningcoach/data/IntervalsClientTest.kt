@@ -2,13 +2,12 @@ package com.runningcoach.data
 
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.TEST_API_KEY
+import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
-import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.decodeURLPart
-import io.ktor.http.headersOf
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -47,7 +46,8 @@ class IntervalsClientTest {
                 assertEquals(expectedAuth, it.headers[HttpHeaders.Authorization], "${it.method} ${it.path}")
                 assertEquals(AppInfo.USER_AGENT, it.headers[HttpHeaders.UserAgent], "${it.method} ${it.path}")
             }
-            assertTrue(Regex("""RunningCoach/\d+\.\d+\.\d+""").matches(AppInfo.USER_AGENT))
+            assertEquals("RunningCoach/${AppInfo.VERSION}", AppInfo.USER_AGENT)
+            assertTrue(Regex("""\d+\.\d+\.\d+""").matches(AppInfo.VERSION), AppInfo.VERSION)
         }
 
     @ParameterizedTest
@@ -274,8 +274,9 @@ class IntervalsClientTest {
         runTest {
             val path = "/athlete/$ATHLETE/activities"
             server.onJson(HttpMethod.Get, path, body = activities("a5" to "2026-03-05T07:00:00", "a4" to "2026-03-04T07:00:00"))
-            // The cursor date is inclusive, so the boundary activity a4 comes back on the next page.
-            server.onJson(HttpMethod.Get, path, body = activities("a4" to "2026-03-04T07:00:00", "a3" to "2026-03-03T07:00:00"))
+            // The cursor date is inclusive, so the boundary activity a4 comes back on the next page. This page is not
+            // sorted, so the cursor must be its oldest start date (a3), not its last item.
+            server.onJson(HttpMethod.Get, path, body = activities("a3" to "2026-03-03T07:00:00", "a4" to "2026-03-04T07:00:00"))
             server.onJson(HttpMethod.Get, path, body = activities("a2" to "2026-03-02T07:00:00"))
 
             val result = client.getActivities(ATHLETE, LocalDate.of(2026, 1, 1), LocalDate.of(2026, 3, 31), pageLimit = 2)
@@ -329,7 +330,7 @@ class IntervalsClientTest {
         runTest {
             server.on(HttpMethod.Get, "/athlete/$ATHLETE/activities/.+") { request ->
                 val ids = idsInPath(request.url.encodedPath)
-                respond(ids.joinToString(",", "[", "]") { """{"id":"$it"}""" }, HttpStatusCode.OK, JSON)
+                respondJson(ids.joinToString(",", "[", "]") { """{"id":"$it"}""" })
             }
             val ids = (1..45).map { "a$it" }
 
@@ -371,6 +372,5 @@ class IntervalsClientTest {
 
     private companion object {
         const val ATHLETE = "i900001"
-        val JSON = headersOf(HttpHeaders.ContentType, "application/json")
     }
 }

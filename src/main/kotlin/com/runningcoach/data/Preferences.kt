@@ -6,8 +6,6 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 
-private const val APP_DIR_NAME = "RunningCoach"
-
 private val PreferencesJson =
     Json {
         ignoreUnknownKeys = true
@@ -99,5 +97,5 @@ fun defaultAppDataDir(): Path {
             os.startsWith("windows") -> System.getenv("APPDATA")?.let(Path::of) ?: home.resolve("AppData/Roaming")
             else -> System.getenv("XDG_CONFIG_HOME")?.let(Path::of) ?: home.resolve(".config")
         }
-    return base.resolve(APP_DIR_NAME)
+    return base.resolve(AppInfo.NAME)
 }
