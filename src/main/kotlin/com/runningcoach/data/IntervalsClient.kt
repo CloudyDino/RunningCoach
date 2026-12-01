@@ -1,0 +1,144 @@
+package com.runningcoach.data
+
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.HttpClientEngine
+import io.ktor.client.request.accept
+import io.ktor.client.request.header
+import io.ktor.client.request.parameter
+import io.ktor.client.request.request
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.content.TextContent
+import io.ktor.http.isSuccess
+import kotlinx.serialization.serializer
+import java.io.Closeable
+import java.io.IOException
+import java.util.Base64
+
+/** Application identity sent to intervals.icu. */
+object AppInfo {
+    const val VERSION = "1.0.0"
+    const val USER_AGENT = "RunningCoach/$VERSION"
+}
+
+/** The intervals.icu API key; `toString()` never reveals it. */
+class ApiCredentials(
+    val apiKey: String,
+) {
+    override fun toString(): String = "ApiCredentials(apiKey=***)"
+}
+
+/** A failed intervals.icu call; [status] is the last HTTP status, or null when the last attempt failed in transport. */
+class IntervalsApiException(
+    val method: String,
+    val path: String,
+    val status: Int?,
+    message: String,
+    cause: Throwable? = null,
+) : Exception(message, cause)
+
+/**
+ * The only HTTP client for intervals.icu. The engine is always supplied by the caller so tests can only ever
+ * reach a `MockEngine`; [delayMillis] performs the retry backoff so tests can record it instead of sleeping.
+ */
+class IntervalsClient(
+    engine: HttpClientEngine,
+    credentials: ApiCredentials,
+    private val baseUrl: String,
+    private val delayMillis: suspend (Long) -> Unit,
+    private val logger: (String) -> Unit,
+) : Closeable {
+    private val http = HttpClient(engine)
+    private val authorization =
+        "Basic " + Base64.getEncoder().encodeToString("API_KEY:${credentials.apiKey}".toByteArray())
+
+    /**
+     * Sends a GET, PUT or DELETE, retrying 429/5xx statuses and transport failures up to [MAX_ATTEMPTS] times
+     * with a linear backoff, and returns the first successful response body.
+     */
+    internal suspend fun executeIdempotent(
+        method: HttpMethod,
+        path: String,
+        query: Map<String, String>,
+        body: Any?,
+    ): String {
+        var attempt = 1
+        while (true) {
+            val failure =
+                when (val outcome = send(method, path, query, body)) {
+                    is Outcome.Success -> return outcome.body
+                    is Outcome.Failure -> outcome
+                }
+            if (!failure.retryable) throw failure.toException(method, path, "failed")
+            if (attempt == MAX_ATTEMPTS) throw failure.toException(method, path, "failed after $MAX_ATTEMPTS attempts")
+            delayMillis(RETRY_BACKOFF_MILLIS * attempt)
+            attempt++
+        }
+    }
+
+    private suspend fun send(
+        method: HttpMethod,
+        path: String,
+        query: Map<String, String>,
+        body: Any?,
+    ): Outcome {
+        val outcome =
+            try {
+                val response =
+                    http.request(baseUrl + path) {
+                        this.method = method
+                        query.forEach { (name, value) -> parameter(name, value) }
+                        header(HttpHeaders.Authorization, authorization)
+                        header(HttpHeaders.UserAgent, AppInfo.USER_AGENT)
+                        accept(ContentType.Application.Json)
+                        if (body != null) {
+                            val json = IntervalsJson.encodeToString(serializer(body.javaClass), body)
+                            setBody(TextContent(json, ContentType.Application.Json))
+                        }
+                    }
+                val status = response.status.value
+                if (response.status.isSuccess()) Outcome.Success(status, response.bodyAsText()) else Outcome.Failure(status, null)
+            } catch (e: IOException) {
+                Outcome.Failure(null, e)
+            }
+        logger("${method.value} $path -> ${outcome.summary}")
+        return outcome
+    }
+
+    override fun close() = http.close()
+
+    private sealed interface Outcome {
+        val summary: String
+
+        class Success(
+            status: Int,
+            val body: String,
+        ) : Outcome {
+            override val summary = "$status"
+        }
+
+        class Failure(
+            val status: Int?,
+            val cause: IOException?,
+        ) : Outcome {
+            override val summary = if (cause == null) "HTTP $status" else "${cause::class.simpleName}: ${cause.message}"
+            val retryable = status == null || status in RETRYABLE_STATUSES
+
+            fun toException(
+                method: HttpMethod,
+                path: String,
+                verb: String,
+            ) = IntervalsApiException(method.value, path, status, "${method.value} $path $verb: $summary", cause)
+        }
+    }
+
+    companion object {
+        const val BASE_URL = "https://intervals.icu/api/v1"
+        const val MAX_ATTEMPTS = 5
+        private const val RETRY_BACKOFF_MILLIS = 2000L
+        private val RETRYABLE_STATUSES = setOf(429, 500, 502, 503, 504)
+    }
+}
