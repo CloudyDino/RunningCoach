@@ -63,7 +63,7 @@ data class PlanRecord(
     val runsPerWeek: Int? = null,
 )
 
-/** Reads and writes [AppPreferences] as one JSON file. */
+/** Reads and writes [AppPreferences] as one JSON file; use a single store per file so its updates are serialised. */
 class PreferencesStore(
     private val file: Path,
 ) {
@@ -71,6 +71,7 @@ class PreferencesStore(
     fun load(): AppPreferences = if (Files.exists(file)) PreferencesJson.decodeFromString(Files.readString(file)) else AppPreferences()
 
     /** Writes [prefs] to a temp file beside the target and moves it into place, so a crash never leaves a partial file. */
+    @Synchronized
     fun save(prefs: AppPreferences) {
         val dir = file.toAbsolutePath().parent
         Files.createDirectories(dir)
@@ -83,19 +84,32 @@ class PreferencesStore(
         }
     }
 
-    /** Saves and returns [transform] applied to the stored preferences. */
+    /** Saves and returns [transform] applied to the stored preferences, atomically with respect to this store's other writes. */
+    @Synchronized
     fun update(transform: (AppPreferences) -> AppPreferences): AppPreferences = transform(load()).also(::save)
 }
 
 /** The per-user OS application-data directory for this app. */
-fun defaultAppDataDir(): Path {
-    val home = Path.of(System.getProperty("user.home"))
-    val os = System.getProperty("os.name").lowercase()
+fun defaultAppDataDir(): Path = defaultAppDataDir(System.getProperty("os.name"), Path.of(System.getProperty("user.home")), System::getenv)
+
+internal fun defaultAppDataDir(
+    osName: String,
+    home: Path,
+    env: (String) -> String?,
+): Path {
+    val os = osName.lowercase()
     val base =
         when {
-            os.startsWith("mac") -> home.resolve("Library/Application Support")
-            os.startsWith("windows") -> System.getenv("APPDATA")?.let(Path::of) ?: home.resolve("AppData/Roaming")
-            else -> System.getenv("XDG_CONFIG_HOME")?.let(Path::of) ?: home.resolve(".config")
+            os.startsWith("mac") -> home.resolve("Library").resolve("Application Support")
+            os.startsWith("windows") -> absolutePath(env("APPDATA")) ?: home.resolve("AppData").resolve("Roaming")
+            else -> absolutePath(env("XDG_CONFIG_HOME")) ?: home.resolve(".config")
         }
     return base.resolve(AppInfo.NAME)
 }
+
+/** An unset, empty, relative or invalid directory variable is ignored, as the XDG Base Directory spec requires. */
+private fun absolutePath(value: String?): Path? =
+    value
+        ?.takeIf { it.isNotBlank() }
+        ?.let { runCatching { Path.of(it) }.getOrNull() }
+        ?.takeIf { it.isAbsolute }

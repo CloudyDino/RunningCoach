@@ -1,9 +1,21 @@
 package com.runningcoach.data
 
+import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.TEST_API_KEY
+import com.runningcoach.testing.testClient
+import io.ktor.http.HttpMethod
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.descriptors.StructureKind
+import kotlinx.serialization.descriptors.elementDescriptors
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Path
+import kotlin.concurrent.thread
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.readText
 import kotlin.test.assertEquals
@@ -72,19 +84,53 @@ class PreferencesTest {
         assertEquals(updated, PreferencesStore(file).load())
     }
 
+    // AC 19, preferences half. Step 1.2 has no code path that copies athlete data into preferences (the connect
+    // flow arrives in Step 1.7), so these pin what can be pinned now: the model cannot hold the key, and preferences
+    // filled from a client-fetched athlete never persist it.
     @Test
-    fun `preferences built from an athlete payload with icu_api_key never contain the key`() {
-        val athlete =
-            IntervalsJson.decodeFromString<AthleteDto>(
-                """{"id":"i900001","name":"Test Runner","icu_api_key":"$TEST_API_KEY"}""",
-            )
+    fun `the preferences model has no field that could hold the api key or a raw payload`() {
+        val descriptors = mutableListOf<Pair<String, SerialDescriptor>>()
+        AppPreferences.serializer().descriptor.walk("AppPreferences", descriptors)
 
-        PreferencesStore(file).save(AppPreferences(ownerAthleteId = athlete.id))
+        val fieldNames =
+            descriptors.filter { (_, d) -> d.kind == StructureKind.CLASS }.flatMap { (_, d) -> List(d.elementsCount, d::getElementName) }
+        assertTrue("ownerAthleteId" in fieldNames && "rejectedFingerprints" in fieldNames, fieldNames.toString())
+        fieldNames.forEach { assertFalse(Regex("(?i)api|key|secret|token|credential").containsMatchIn(it), it) }
+        descriptors.forEach { (path, d) ->
+            assertTrue(d.kind is PrimitiveKind || d.kind is StructureKind, "$path is ${d.kind}, which can hold arbitrary JSON")
+        }
+    }
 
-        val text = file.readText()
-        assertTrue(text.contains("i900001"), text)
-        assertFalse(text.contains("icu_api_key"), text)
-        assertFalse(text.contains(TEST_API_KEY), text)
+    @Test
+    fun `preferences filled from an athlete payload with icu_api_key never contain the key`() =
+        runTest {
+            val server = FakeIntervalsServer()
+            val payload = """{"id":"i900002","name":"Test Runner","icu_api_key":"$TEST_API_KEY"}"""
+            server.onJson(HttpMethod.Get, "/athlete/i900002", body = payload)
+            val athlete = testClient(server).getAthlete("i900002")
+
+            PreferencesStore(file).save(populated.copy(coachedAthleteIds = listOf(athlete.id)))
+
+            val text = file.readText()
+            assertTrue(text.contains("i900002"), text)
+            assertFalse(text.contains("icu_api_key"), text)
+            assertFalse(text.contains(TEST_API_KEY), text)
+            assertEquals(listOf(athlete.id), PreferencesStore(file).load().coachedAthleteIds)
+        }
+
+    @Test
+    fun `concurrent updates on one store lose no write`() {
+        val store = PreferencesStore(file)
+        val threads =
+            (1..8).map { t ->
+                thread {
+                    repeat(25) { i -> store.update { it.copy(coachedAthleteIds = it.coachedAthleteIds + "i$t-$i") } }
+                }
+            }
+        threads.forEach { it.join() }
+
+        val ids = store.load().coachedAthleteIds
+        assertEquals(200, ids.toSet().size)
     }
 
     @Test
@@ -93,5 +139,37 @@ class PreferencesTest {
 
         assertTrue(appDir.isAbsolute, appDir.toString())
         assertEquals("RunningCoach", appDir.fileName.toString())
+    }
+
+    @Test
+    fun `the app data directory follows each OS convention`() {
+        val home = dir.resolve("home")
+        val configured = dir.resolve("configured").toString()
+        val env = mapOf("APPDATA" to configured, "XDG_CONFIG_HOME" to configured)
+
+        assertEquals(home.resolve("Library/Application Support/RunningCoach"), defaultAppDataDir("Mac OS X", home, env::get))
+        assertEquals(dir.resolve("configured/RunningCoach"), defaultAppDataDir("Windows 11", home, env::get))
+        assertEquals(dir.resolve("configured/RunningCoach"), defaultAppDataDir("Linux", home, env::get))
+        assertEquals(home.resolve("AppData/Roaming/RunningCoach"), defaultAppDataDir("Windows 11", home) { null })
+        assertEquals(home.resolve(".config/RunningCoach"), defaultAppDataDir("Linux", home) { null })
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["", "  ", "relative/config", "."])
+    fun `an empty or relative directory variable falls back to the home-based default`(value: String) {
+        val home = dir.resolve("home")
+        val env = mapOf("APPDATA" to value, "XDG_CONFIG_HOME" to value)
+
+        assertEquals(home.resolve("AppData/Roaming/RunningCoach"), defaultAppDataDir("Windows 11", home, env::get))
+        assertEquals(home.resolve(".config/RunningCoach"), defaultAppDataDir("Linux", home, env::get))
+    }
+
+    @OptIn(ExperimentalSerializationApi::class)
+    private fun SerialDescriptor.walk(
+        path: String,
+        out: MutableList<Pair<String, SerialDescriptor>>,
+    ) {
+        out += path to this
+        elementDescriptors.forEachIndexed { i, child -> child.walk("$path.${getElementName(i)}", out) }
     }
 }
