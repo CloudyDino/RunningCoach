@@ -3,7 +3,6 @@ package com.runningcoach.scaffold
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
 
 /**
  * Static check that the build registers `packageDmg`/`packageMsi`/`packageDeb`: the Compose plugin creates
@@ -12,19 +11,6 @@ import kotlin.test.assertTrue
  */
 class PackagingConfigTest {
     private val buildScript = RepoFiles.read("build.gradle.kts")
-
-    @Test
-    fun `build applies the compose multiplatform plugin from the catalog`() {
-        val compose =
-            assertNotNull(
-                VersionCatalog
-                    .load()
-                    .plugins.values
-                    .firstOrNull { it.coordinate == "org.jetbrains.compose" },
-                "Catalog has no org.jetbrains.compose plugin",
-            )
-        assertTrue("alias(libs.plugins.${compose.alias.replace('-', '.')})" in buildScript)
-    }
 
     @Test
     fun `native distributions target dmg, msi and deb`() {

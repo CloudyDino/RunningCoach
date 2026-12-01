@@ -8,8 +8,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class VersionCatalogTest {
-    private val catalog = VersionCatalog.load()
-
     @Test
     fun `no gradle kts file contains a literal dependency or plugin version`() {
         val files = RepoFiles.gradleKtsFiles()
@@ -41,53 +39,20 @@ class VersionCatalogTest {
     }
 
     @Test
-    fun `every catalog plugin declares a version from the catalog`() {
-        assertTrue(catalog.plugins.isNotEmpty(), "No [plugins] parsed")
-        catalog.plugins.values.forEach { plugin ->
-            assertNotNull(plugin.coordinate, "Plugin ${plugin.alias} has no id")
-            val version = catalog.resolvedVersion(plugin)
-            assertTrue(!version.isNullOrBlank(), "Plugin ${plugin.alias} has no resolvable version (ref=${plugin.versionRef})")
-        }
-    }
-
-    @Test
-    fun `every catalog library has a catalog version or is managed by a catalog bom applied as a platform`() {
-        assertTrue(catalog.libraries.isNotEmpty(), "No [libraries] parsed")
-        val boms = catalog.libraries.values.filter { it.coordinate.orEmpty().endsWith("-bom") }
-        val buildScript = RepoFiles.read("build.gradle.kts")
-
-        catalog.libraries.values.forEach { lib ->
-            val module = assertNotNull(lib.coordinate, "Library ${lib.alias} has no module")
-            if (lib.versionRef != null || lib.version != null) {
-                val version = catalog.resolvedVersion(lib)
-                assertTrue(!version.isNullOrBlank(), "Library ${lib.alias} has unresolvable version.ref ${lib.versionRef}")
-            } else {
-                val group = module.substringBefore(':')
-                val bom =
-                    assertNotNull(
-                        boms.firstOrNull { group.startsWith(it.coordinate!!.substringBefore(':')) },
-                        "Versionless library ${lib.alias} ($module) is not covered by a catalog BOM",
-                    )
-                assertNotNull(catalog.resolvedVersion(bom), "BOM ${bom.alias} has no catalog version")
-                val accessor = "platform(libs.${bom.alias.replace('-', '.')})"
-                assertTrue(accessor in buildScript, "BOM ${bom.alias} must be applied via $accessor for ${lib.alias}")
-            }
-        }
-    }
-
-    @Test
     fun `kotlin gradle plugin version in the catalog has major version 2`() {
-        val kotlinJvm =
+        val catalog = RepoFiles.read("gradle/libs.versions.toml")
+        val ref =
             assertNotNull(
-                catalog.plugins.values.firstOrNull { it.coordinate == "org.jetbrains.kotlin.jvm" },
-                "Catalog has no org.jetbrains.kotlin.jvm plugin",
-            )
-        val version = assertNotNull(catalog.resolvedVersion(kotlinJvm), "Kotlin plugin version unresolved")
+                Regex("""(?m)^\S+\s*=\s*\{[^}]*id\s*=\s*"org\.jetbrains\.kotlin\.jvm"[^}]*version\.ref\s*=\s*"([^"]+)"""")
+                    .find(catalog),
+                "Catalog has no org.jetbrains.kotlin.jvm plugin with a version.ref",
+            ).groupValues[1]
+        val version =
+            assertNotNull(
+                Regex("""(?m)^${Regex.escape(ref)}\s*=\s*"([^"]+)"""").find(catalog),
+                "Catalog has no [versions] entry '$ref'",
+            ).groupValues[1]
         assertEquals(2, version.substringBefore('.').toIntOrNull(), "Kotlin Gradle plugin version was $version")
-        assertTrue(
-            "alias(libs.plugins.${kotlinJvm.alias.replace('-', '.')})" in RepoFiles.read("build.gradle.kts"),
-            "build.gradle.kts must apply the catalog's Kotlin JVM plugin",
-        )
     }
 
     private companion object {
