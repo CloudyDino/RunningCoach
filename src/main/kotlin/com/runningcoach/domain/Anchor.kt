@@ -25,7 +25,7 @@ object AnchorSelector {
     private const val RECOVERY_INTERVAL_TYPE = "RECOVERY"
     private const val NORMALISE_TOLERANCE = 0.05
 
-    /** Candidates dated within the lookback window ending [today], newest first. */
+    /** Running candidates dated within the [LOOKBACK_WEEKS] window ending [today], newest first. */
     fun candidates(
         activities: List<RunActivity>,
         hardEffortIds: Set<String>,
@@ -33,12 +33,11 @@ object AnchorSelector {
         today: LocalDate,
     ): List<AnchorCandidate> {
         val oldest = today.minusWeeks(LOOKBACK_WEEKS.toLong())
-        // Redacted or manual-entry activities can lack a distance or moving time; they measure nothing.
+        // A race-flagged ride or swim says nothing about running fitness.
         val fromActivities =
             activities
-                .filter { it.race || it.id in hardEffortIds }
-                .filter { (it.distanceM ?: 0.0) > 0.0 && (it.movingTimeSec ?: 0) > 0 }
-                .map(::stripRecoveries)
+                .filter { it.type in RUN_TYPES && (it.race || it.id in hardEffortIds) }
+                .mapNotNull(::stripRecoveries)
         val fromManual = manual.map { AnchorCandidate(AnchorSource.MANUAL, it.date, it.distanceM, it.timeSec, null) }
         return (fromActivities + fromManual)
             .filter { !it.date.isBefore(oldest) && !it.date.isAfter(today) }
@@ -47,14 +46,25 @@ object AnchorSelector {
 
     fun defaultAnchor(candidates: List<AnchorCandidate>): AnchorCandidate? = candidates.maxByOrNull { it.date }
 
-    /** The effort with embedded recoveries removed: a standing recovery inside an activity is not race time. */
-    fun stripRecoveries(activity: RunActivity): AnchorCandidate {
+    /**
+     * The effort with embedded recoveries removed: a standing recovery inside an activity is not race time.
+     * Recovery intervals carry only elapsed time, so they come off the activity's elapsed time (like from like);
+     * taking them off moving time, which already excludes standing, would remove a standing recovery twice and
+     * inflate VDOT. Null when the activity lacks a distance or elapsed time (redacted or manual entries) or when
+     * nothing positive remains once recoveries are removed, so no candidate yields a non-finite VDOT.
+     */
+    fun stripRecoveries(activity: RunActivity): AnchorCandidate? {
+        val distanceM = activity.distanceM ?: return null
+        val elapsedSec = activity.elapsedTimeSec ?: return null
         val recoveries = activity.intervals.filter { it.type == RECOVERY_INTERVAL_TYPE }
+        val effortDistanceM = distanceM - recoveries.sumOf { it.distanceM }
+        val effortSec = elapsedSec.toDouble() - recoveries.sumOf { it.elapsedTimeSec }
+        if (effortDistanceM <= 0.0 || effortSec <= 0.0) return null
         return AnchorCandidate(
             source = if (activity.race) AnchorSource.RACE else AnchorSource.HARD_EFFORT,
             date = activity.startDateLocal.toLocalDate(),
-            distanceM = requireNotNull(activity.distanceM) - recoveries.sumOf { it.distanceM },
-            timeSec = requireNotNull(activity.movingTimeSec).toDouble() - recoveries.sumOf { it.elapsedTimeSec },
+            distanceM = effortDistanceM,
+            timeSec = effortSec,
             activityId = activity.id,
         )
     }
