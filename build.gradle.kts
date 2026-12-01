@@ -37,6 +37,11 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+    // Scaffold tests read these repo files directly; declare them so edits re-run the tests.
+    inputs
+        .files(".gitignore", "README.md", "forge.config.json", "gradle/libs.versions.toml", "build.gradle.kts", "settings.gradle.kts")
+        .withPropertyName("scaffoldRepoFiles")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 compose.desktop {
