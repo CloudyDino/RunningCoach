@@ -1,0 +1,137 @@
+package com.runningcoach.data
+
+import com.runningcoach.testing.FakeIntervalsServer
+import com.runningcoach.testing.testClient
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import org.junit.jupiter.api.Test
+import java.io.IOException
+import java.time.LocalDate
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+
+class IntervalsClientWriteTest {
+    private val server = FakeIntervalsServer()
+    private val delays = mutableListOf<Long>()
+    private val client = testClient(server, delays = delays)
+
+    private val folderBody = FolderCreateDto(name = "Test Plan", startDateLocal = "2026-01-05T00:00:00")
+    private val workoutBody = WorkoutCreateDto(folderId = FOLDER_ID, day = 2, name = "Tempo", description = "- 5km Z2 Pace")
+
+    @Test
+    fun `a failed folder POST returns the folder found by name on re-list without re-posting`() =
+        runTest {
+            server.onJson(HttpMethod.Post, FOLDERS, HttpStatusCode.ServiceUnavailable, "{}")
+            server.onJson(HttpMethod.Get, FOLDERS, body = """[{"id":5,"name":"Other"},{"id":$FOLDER_ID,"name":"Test Plan"}]""")
+
+            val folder = client.createFolder(OWNER, folderBody)
+
+            assertEquals(FolderDto(FOLDER_ID, "Test Plan"), folder)
+            assertEquals(1, posts().size)
+            assertTrue(delays.isEmpty())
+        }
+
+    @Test
+    fun `a failed workout POST returns the workout with the same folder, day and name without re-posting`() =
+        runTest {
+            server.on(HttpMethod.Post, WORKOUTS) { throw IOException("connection reset") }
+            server.onJson(
+                HttpMethod.Get,
+                WORKOUTS,
+                body =
+                    """
+                    [{"id":30,"folder_id":$FOLDER_ID,"day":3,"name":"Tempo"},
+                     {"id":31,"folder_id":99,"day":2,"name":"Tempo"},
+                     {"id":32,"folder_id":$FOLDER_ID,"day":2,"name":"Tempo"}]
+                    """.trimIndent(),
+            )
+
+            val workout = client.createWorkout(OWNER, workoutBody)
+
+            assertEquals(32, workout.id)
+            assertEquals(1, posts().size)
+        }
+
+    @Test
+    fun `a folder POST is re-sent while re-list finds no match, up to 5 POSTs`() =
+        runTest {
+            server.onJson(HttpMethod.Post, FOLDERS, HttpStatusCode.BadGateway, "{}")
+            server.onJson(HttpMethod.Get, FOLDERS, body = """[{"id":5,"name":"Other"}]""")
+
+            val error = assertFailsWith<IntervalsApiException> { client.createFolder(OWNER, folderBody) }
+
+            assertEquals(IntervalsClient.MAX_ATTEMPTS, posts().size)
+            assertEquals("POST", error.method)
+            assertEquals(FOLDERS, error.path)
+            assertEquals(502, error.status)
+            assertEquals(listOf(2000L, 4000L, 6000L, 8000L), delays)
+        }
+
+    @Test
+    fun `a workout POST is re-sent after an unmatched re-list and its success is returned`() =
+        runTest {
+            server.onJson(HttpMethod.Post, WORKOUTS, HttpStatusCode.ServiceUnavailable, "{}")
+            server.onJson(HttpMethod.Post, WORKOUTS, body = """{"id":40,"folder_id":$FOLDER_ID,"day":2,"name":"Tempo"}""")
+            server.onJson(HttpMethod.Get, WORKOUTS, body = "[]")
+
+            val workout = client.createWorkout(OWNER, workoutBody)
+
+            assertEquals(40, workout.id)
+            assertEquals(2, posts().size)
+            posts().forEach { assertEquals(IntervalsJson.encodeToString(workoutBody), it.body) }
+        }
+
+    @Test
+    fun `a non-retryable POST status throws at once without a re-list`() =
+        runTest {
+            server.onJson(HttpMethod.Post, FOLDERS, HttpStatusCode.BadRequest, "{}")
+
+            val error = assertFailsWith<IntervalsApiException> { client.createFolder(OWNER, folderBody) }
+
+            assertEquals(400, error.status)
+            assertEquals(listOf("POST"), server.requests.map { it.method })
+        }
+
+    @Test
+    fun `an exhausted re-list fails naming the POST path`() =
+        runTest {
+            server.onJson(HttpMethod.Post, FOLDERS, HttpStatusCode.ServiceUnavailable, "{}")
+            server.onJson(HttpMethod.Get, FOLDERS, HttpStatusCode.ServiceUnavailable, "{}")
+
+            val error = assertFailsWith<IntervalsApiException> { client.createFolder(OWNER, folderBody) }
+
+            assertEquals("POST", error.method)
+            assertEquals(FOLDERS, error.path)
+            assertEquals(1, posts().size)
+            assertEquals(IntervalsClient.MAX_ATTEMPTS, server.requests.count { it.method == "GET" })
+        }
+
+    @Test
+    fun `apply sends exactly the training plan id and start date`() =
+        runTest {
+            server.onJson(HttpMethod.Put, "/athlete/$ATHLETE/training-plan", body = """{"training_plan_id":$FOLDER_ID}""")
+
+            val plan = client.applyTrainingPlan(ATHLETE, FOLDER_ID, LocalDate.of(2026, 1, 5))
+
+            assertEquals(FOLDER_ID, plan.trainingPlanId)
+            val write = server.writes().single()
+            assertEquals("PUT", write.method)
+            assertEquals(
+                Json.parseToJsonElement("""{"training_plan_id":$FOLDER_ID,"training_plan_start_date":"2026-01-05"}"""),
+                Json.parseToJsonElement(write.body),
+            )
+        }
+
+    private fun posts() = server.requests.filter { it.method == "POST" }
+
+    private companion object {
+        const val OWNER = "i900001"
+        const val ATHLETE = "i900002"
+        const val FOLDER_ID = 700L
+        const val FOLDERS = "/athlete/$OWNER/folders"
+        const val WORKOUTS = "/athlete/$OWNER/workouts"
+    }
+}
