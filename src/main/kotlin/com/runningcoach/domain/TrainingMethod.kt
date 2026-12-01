@@ -1,0 +1,166 @@
+package com.runningcoach.domain
+
+enum class MethodId { DANIELS, SINGLES }
+
+/** Unit a method budgets weekly volume in: metres for Daniels, seconds for Singles. */
+enum class VolumeUnit { DISTANCE_M, TIME_SEC }
+
+/** Training phase a generated week belongs to; Daniels runs BASE → R → I → T, Singles is SUB_T throughout. */
+enum class Phase { BASE, R, I, T, SUB_T, RACE }
+
+/**
+ * The pace bands a method derives from one VDOT; a band the method never prescribes is null. Generator, rules
+ * engine and verifier all read bands from here so a plan's paces have one source.
+ */
+data class MethodBands(
+    val vdot: Double,
+    val e: PaceBand,
+    val m: PaceBand?,
+    val t: PaceBand?,
+    val i: PaceBand?,
+    val r: PaceBand?,
+    val subT3: PaceBand?,
+    val subT6: PaceBand?,
+    val subT10: PaceBand?,
+    val rest: PaceBand,
+) {
+    /** Every band this method prescribes. */
+    fun all(): Set<PaceBand> = setOfNotNull(e, m, t, i, r, subT3, subT6, subT10, rest)
+
+    /** The zone [band] is exactly one of this method's bands for; null for any other band. */
+    fun zoneOf(band: PaceBand): Zone? =
+        when (band) {
+            e -> Zone.E
+            m -> Zone.M
+            t -> Zone.T
+            i -> Zone.I
+            r -> Zone.R
+            subT3, subT6, subT10 -> Zone.SUB_T
+            rest -> Zone.REST
+            else -> null
+        }
+}
+
+/**
+ * One training method's caps and bands: the single definition the generator, rules engine and verifier read, so a
+ * cap is never restated elsewhere (`R/scripts/verify_feb_singles_plan.py` imports, never copies).
+ */
+interface TrainingMethod {
+    val id: MethodId
+    val volumeUnit: VolumeUnit
+    val titleStyle: TitleStyle
+
+    /** The book this method's rules come from. */
+    val citation: String
+
+    /** Largest long-run share of its week's volume. */
+    val longRunMaxShare: Double
+
+    /** Non-consecutive weeks allowed above [longRunMaxShare]. */
+    val longRunExceptionAllowance: Int
+
+    /** Per-session zone volume cap as a share of the week's volume, by zone. */
+    val sessionZoneCaps: Map<Zone, Double>
+
+    /** The zone whose time per session [thresholdMaxSecPerSession] caps. */
+    val thresholdZone: Zone
+    val thresholdMaxSecPerSession: Int
+
+    fun maxQualitySessionsPerWeek(runsPerWeek: Int): Int
+
+    /** How much an injury shortens the long run, in [volumeUnit]. */
+    val injuryLongRunCut: Double
+
+    /** Shortest easy run, in [volumeUnit]. */
+    val easyRunMinimum: Double
+
+    fun bands(vdot: Double): MethodBands
+}
+
+// Shared by both methods (`R/AGENTS.md` §6 rules 2 and 3): 35% long run with two exceptions, 30 min at threshold.
+private const val LONG_RUN_MAX_SHARE = 0.35
+private const val LONG_RUN_EXCEPTION_ALLOWANCE = 2
+private const val THRESHOLD_MAX_MINUTES = 30
+
+/** Daniels' Running Formula, distance-based: per-session T/I/R caps and one quality day a week. */
+data class DanielsMethod(
+    override val longRunMaxShare: Double = LONG_RUN_MAX_SHARE,
+    override val longRunExceptionAllowance: Int = LONG_RUN_EXCEPTION_ALLOWANCE,
+    override val sessionZoneCaps: Map<Zone, Double> = mapOf(Zone.T to 0.10, Zone.I to 0.08, Zone.R to 0.05),
+    override val thresholdMaxSecPerSession: Int = THRESHOLD_MAX_MINUTES * SECONDS_PER_MINUTE,
+    override val injuryLongRunCut: Double = 2 * METERS_PER_MILE,
+    override val easyRunMinimum: Double = METERS_PER_MILE,
+) : TrainingMethod {
+    override val id = MethodId.DANIELS
+    override val volumeUnit = VolumeUnit.DISTANCE_M
+    override val titleStyle = TitleStyle.DISTANCE
+    override val citation = "Daniels' Running Formula"
+    override val thresholdZone = Zone.T
+
+    // `R/AGENTS.md` §6 rule 6: the second quality day is the first thing that breaks these runners.
+    override fun maxQualitySessionsPerWeek(runsPerWeek: Int): Int = 1
+
+    override fun bands(vdot: Double): MethodBands {
+        val z = Vdot.zones(vdot)
+        return MethodBands(vdot, z.e, z.m, z.t, z.i, z.r, subT3 = null, subT6 = null, subT10 = null, rest = z.rest)
+    }
+}
+
+/**
+ * Copeland's Norwegian Singles, time-based: sub-threshold reps instead of T/I/R, so no per-zone caps. Sub-T bands
+ * span a VDOT race pace to 2% slower (SPEC "Singles pace source"); easy and rest are Daniels'.
+ */
+data class SinglesMethod(
+    override val longRunMaxShare: Double = LONG_RUN_MAX_SHARE,
+    override val longRunExceptionAllowance: Int = LONG_RUN_EXCEPTION_ALLOWANCE,
+    override val sessionZoneCaps: Map<Zone, Double> = emptyMap(),
+    override val thresholdMaxSecPerSession: Int = THRESHOLD_MAX_MINUTES * SECONDS_PER_MINUTE,
+    override val injuryLongRunCut: Double = SINGLES_MINIMUM_RUN_SEC,
+    override val easyRunMinimum: Double = SINGLES_MINIMUM_RUN_SEC,
+) : TrainingMethod {
+    override val id = MethodId.SINGLES
+    override val volumeUnit = VolumeUnit.TIME_SEC
+    override val titleStyle = TitleStyle.MINUTES
+    override val citation = "Copeland, The Norwegian Singles Method"
+    override val thresholdZone = Zone.SUB_T
+
+    // Three sub-T days need six or more run days (`R/docs/BOOK_FINDINGS.md` §5.9).
+    override fun maxQualitySessionsPerWeek(runsPerWeek: Int): Int = if (runsPerWeek <= TWO_SESSION_MAX_RUNS) 2 else 3
+
+    override fun bands(vdot: Double): MethodBands {
+        val z = Vdot.zones(vdot)
+        return MethodBands(
+            vdot = vdot,
+            e = z.e,
+            m = null,
+            t = null,
+            i = null,
+            r = null,
+            subT3 = subT(vdot, FIFTEEN_K_M),
+            subT6 = subT(vdot, HALF_MARATHON_M),
+            subT10 = subT(vdot, SUB_T10_RACE_M),
+            rest = z.rest,
+        )
+    }
+
+    private fun subT(
+        vdot: Double,
+        raceDistanceM: Double,
+    ): PaceBand = Vdot.racePaceSecPerMi(vdot, raceDistanceM).let { PaceBand(it, it * SUB_T_SLOW_FACTOR) }
+
+    private companion object {
+        // Copeland: no run under 20 minutes; also what an injury takes off the long run.
+        const val SINGLES_MINIMUM_RUN_SEC = 1200.0
+        const val TWO_SESSION_MAX_RUNS = 5
+        const val SUB_T_SLOW_FACTOR = 1.02
+
+        // The 10-minute rep's race-pace equivalent.
+        const val SUB_T10_RACE_M = 30000.0
+    }
+}
+
+fun methodFor(id: MethodId): TrainingMethod =
+    when (id) {
+        MethodId.DANIELS -> DanielsMethod()
+        MethodId.SINGLES -> SinglesMethod()
+    }
