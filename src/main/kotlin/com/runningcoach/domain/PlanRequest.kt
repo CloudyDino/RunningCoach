@@ -6,6 +6,7 @@ import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
+import kotlin.math.ceil
 
 /** What the user asked for; [startDate] null means the default start, [volumeCeiling] is in the method's unit. */
 data class PlanRequest(
@@ -72,6 +73,7 @@ object PlanRequestValidator {
     // SPEC "Generator input limits and constraints".
     private val RUNS_PER_WEEK = 3..7
     private val PLAN_WEEKS = 6..30
+    private const val TENTHS = 10.0
 
     /** The first Monday strictly after [today], so a Monday's default is the next week. */
     fun defaultStartDate(today: LocalDate): LocalDate = today.with(TemporalAdjusters.next(DayOfWeek.MONDAY))
@@ -132,7 +134,7 @@ object PlanRequestValidator {
                 }
             }
         if (errors.isNotEmpty()) return PlanValidation.Invalid(errors)
-        return PlanValidation.Ok(
+        val spec =
             PlanSpec(
                 name = req.name,
                 method = req.method,
@@ -145,7 +147,30 @@ object PlanRequestValidator {
                 longRunDay = req.longRunDay,
                 volumeCeiling = ceiling,
                 anchorVdot = AnchorSelector.anchorVdot(anchor),
-            ),
-        )
+            )
+        // Below this the easy runs drop under the method minimum or race week cannot taper (a marathon on a low ceiling).
+        val minimum = PlanGenerator.minimumCeiling(spec)
+        if (ceiling < minimum) {
+            val needed = volumeText(minimum, req.method.volumeUnit)
+            return PlanValidation.Invalid(
+                listOf(
+                    ValidationError(
+                        FIELD_VOLUME_CEILING,
+                        "The weekly volume ceiling must be at least $needed for ${req.runsPerWeek} runs a week and this race.",
+                    ),
+                ),
+            )
+        }
+        return PlanValidation.Ok(spec)
     }
+
+    /** [volume] rounded up to the unit the user enters it in, so entering the text clears the check. */
+    private fun volumeText(
+        volume: Double,
+        unit: VolumeUnit,
+    ): String =
+        when (unit) {
+            VolumeUnit.DISTANCE_M -> "${formatOneDecimal(ceil(volume / METERS_PER_MILE * TENTHS) / TENTHS)} mi"
+            VolumeUnit.TIME_SEC -> "${ceil(volume / SECONDS_PER_MINUTE).toInt()} min"
+        }
 }

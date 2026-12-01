@@ -6,6 +6,7 @@ import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import kotlin.math.abs
 import kotlin.math.floor
+import kotlin.math.roundToInt
 
 enum class WorkoutKind { EASY, LONG, QUALITY, RACE }
 
@@ -40,6 +41,29 @@ internal data class Schedule(
     val qualityDays: List<DayOfWeek>,
     val raceWeekEasyDays: List<DayOfWeek>,
 )
+
+/** Deterministic plan generation from a validated spec; every week reads the same method bands (AC 75, 155). */
+object PlanGenerator {
+    fun generate(spec: PlanSpec): GeneratedPlan {
+        // `R/AGENTS.md` §7: a builder refuses a plan whose start, race date and length disagree.
+        require(
+            spec.startDate.dayOfWeek == DayOfWeek.MONDAY && spec.weeks == PlanRequestValidator.planWeeks(spec.startDate, spec.raceDate),
+        ) { "Plan start ${spec.startDate}, race ${spec.raceDate} and ${spec.weeks} weeks disagree" }
+        require(spec.volumeCeiling >= minimumCeiling(spec)) { "Ceiling ${spec.volumeCeiling} is below the plan's minimum" }
+        val bands = spec.method.bands(spec.anchorVdot)
+        return GeneratedPlan(spec, bands, builderFor(spec.method.id).build(spec, bands, schedule(spec)).sortedBy { it.day })
+    }
+
+    /** The smallest weekly volume ceiling, in the method's unit, that [spec]'s plan can be built within. */
+    fun minimumCeiling(spec: PlanSpec): Double =
+        builderFor(spec.method.id).minimumCeiling(spec, spec.method.bands(spec.anchorVdot), schedule(spec))
+
+    private fun builderFor(id: MethodId): MethodPlanBuilder =
+        when (id) {
+            MethodId.DANIELS -> DanielsPlanBuilder
+            MethodId.SINGLES -> SinglesPlanBuilder
+        }
+}
 
 /** One method's week-by-week plan construction. */
 internal interface MethodPlanBuilder {
@@ -120,6 +144,21 @@ internal fun distribute(
     units: Int,
     count: Int,
 ): List<Int> = List(count) { units / count + if (it < units % count) 1 else 0 }
+
+/**
+ * Race week's easy runs in whole [unit]s: [budget] split over [count] runs, none longer than the shortest easy run of
+ * [lastWeek] so the taper never lengthens a run. Every easy run starts with its easy step.
+ */
+internal fun raceWeekEasyUnits(
+    budget: Double,
+    unit: Double,
+    count: Int,
+    lastWeek: List<PlannedWorkout>,
+    volumeUnit: VolumeUnit,
+): List<Int> {
+    val shortest = lastWeek.filter { it.kind == WorkoutKind.EASY }.minOf { volumeOf(it.steps.take(1), volumeUnit) }
+    return distribute(floorUnits(budget, unit), count).map { minOf(it, (shortest / unit).roundToInt()) }
+}
 
 /** The date of [day] in week [weekIndex] of the plan. */
 internal fun dateIn(

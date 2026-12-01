@@ -79,8 +79,9 @@ internal object DanielsPlanBuilder : MethodPlanBuilder {
         val lastWeekVolume = weeks.last().sumOf { it.volume }
         // Strictly below the last training week, race included (AC 69).
         val budget = min(RACE_WEEK_SHARE * lastWeekVolume, lastWeekVolume - race.volume - TENTH_MILE)
+        val easyTenths = raceWeekEasyUnits(budget, TENTH_MILE, schedule.raceWeekEasyDays.size, weeks.last(), VolumeUnit.DISTANCE_M)
         val raceWeekEasy =
-            schedule.raceWeekEasyDays.zip(distribute(floorUnits(budget, TENTH_MILE), schedule.raceWeekEasyDays.size)) { day, units ->
+            schedule.raceWeekEasyDays.zip(easyTenths) { day, units ->
                 plannedWorkout(spec, dateIn(spec, trainingWeeks, day), WorkoutKind.EASY, Phase.RACE, listOf(easy(units, bands)))
             }
         return weeks.flatten() + raceWeekEasy + race
