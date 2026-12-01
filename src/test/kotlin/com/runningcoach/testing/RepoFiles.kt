@@ -1,4 +1,4 @@
-package com.runningcoach.scaffold
+package com.runningcoach.testing
 
 import java.io.File
 

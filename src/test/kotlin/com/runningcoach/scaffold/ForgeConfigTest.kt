@@ -1,5 +1,6 @@
 package com.runningcoach.scaffold
 
+import com.runningcoach.testing.RepoFiles
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject

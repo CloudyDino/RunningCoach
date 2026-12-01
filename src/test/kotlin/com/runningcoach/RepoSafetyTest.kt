@@ -1,10 +1,9 @@
 package com.runningcoach
 
 import com.runningcoach.data.IntervalsClient
-import com.runningcoach.scaffold.RepoFiles
+import com.runningcoach.testing.RepoFiles
 import io.ktor.client.engine.HttpClientEngine
 import org.junit.jupiter.api.Test
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** Guards that tests can never reach the live intervals.icu API. */
@@ -18,6 +17,11 @@ class RepoSafetyTest {
                 """HttpClient\s*\(\s*(""" + engines.joinToString("|") + """)\b""",
         )
 
+    // A client built with no argument, only a config block, or a named block names no engine, so Ktor loads the
+    // real one from the classpath (ktor-client-cio is a runtime dependency).
+    private val engineLessClient = Regex("""\bHttp""" + """Client\s*(\(\s*\)|\{|\(\s*block\s*=)""")
+    private val forbidden = listOf(enginePackage, engineFactory, engineLessClient)
+
     @Test
     fun `no test source references a real Ktor engine`() {
         val sources =
@@ -30,9 +34,11 @@ class RepoSafetyTest {
 
         val offenders =
             sources.flatMap { file ->
-                file.readLines().mapIndexedNotNull { index, line ->
-                    val hit = enginePackage.containsMatchIn(line) || engineFactory.containsMatchIn(line)
-                    if (hit) "${file.relativeTo(RepoFiles.root)}:${index + 1}: ${line.trim()}" else null
+                val text = file.readText()
+                // Whole-file matching, so a call split across lines is still caught.
+                forbidden.flatMap { it.findAll(text) }.map { hit ->
+                    val line = text.take(hit.range.first).count { it == '\n' } + 1
+                    "${file.relativeTo(RepoFiles.root)}:$line: ${hit.value.trim()}"
                 }
             }
         assertTrue(offenders.isEmpty(), "Real Ktor engine referenced in tests:\n${offenders.joinToString("\n")}")
@@ -49,9 +55,25 @@ class RepoSafetyTest {
                 "HttpClient(" + "Ja" + "va) {",
             )
 
+        val client = "Http" + "Client"
+        val engineLessCalls =
+            listOf(
+                "$client()",
+                "$client {",
+                "$client{ expectSuccess = true }",
+                "$client(\n)",
+                "$client( ) {",
+                "$client(block = {",
+            )
+        val engineBackedCalls =
+            listOf("$client(engine)", "$client(server.engine)", "$client(MockEngine { respondOk() })", "IntervalsClient(engine,")
+
         assertTrue(enginePackage.containsMatchIn(engineImport), engineImport)
         factoryCalls.forEach { assertTrue(engineFactory.containsMatchIn(it), it) }
-        assertFalse(engineFactory.containsMatchIn("HttpClient(engine)"), "MockEngine-backed construction must pass")
+        engineLessCalls.forEach { assertTrue(engineLessClient.containsMatchIn(it), it) }
+        engineBackedCalls.forEach { call ->
+            assertTrue(forbidden.none { it.containsMatchIn(call) }, "MockEngine-backed construction must pass: $call")
+        }
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.runningcoach.scaffold
 
+import com.runningcoach.testing.RepoFiles
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull

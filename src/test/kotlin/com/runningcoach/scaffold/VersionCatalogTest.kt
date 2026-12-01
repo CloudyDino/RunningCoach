@@ -1,6 +1,7 @@
 package com.runningcoach.scaffold
 
 import com.runningcoach.data.AppInfo
+import com.runningcoach.testing.RepoFiles
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
