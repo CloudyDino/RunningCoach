@@ -17,8 +17,11 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Path
 import java.time.Clock
+import kotlin.io.path.createDirectories
+import kotlin.io.path.createFile
 import kotlin.io.path.exists
 import kotlin.io.path.readText
+import kotlin.io.path.writeText
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -212,5 +215,63 @@ class ConnectHolderTest {
             assertNull(holder.state.value.session)
             assertTrue(filesContaining(TEST_API_KEY).isEmpty())
             assertTrue(server.requests.isEmpty())
+        }
+
+    @Test
+    fun `AC 72 a rejected id is still listed when a later id fails with another status`() =
+        runTest {
+            athleteOk("i900001")
+            server.onJson(HttpMethod.Get, "/athlete/i900003", HttpStatusCode.Forbidden, "{}")
+            server.onJson(HttpMethod.Get, "/athlete/i900004", HttpStatusCode.InternalServerError, "{}")
+            val holder = holder(this)
+            holder.onApiKey(TEST_API_KEY)
+            holder.onOwnId("i900001")
+            holder.onCoachedIds("i900003, i900004")
+
+            holder.save().join()
+
+            val error = assertNotNull(holder.state.value.error)
+            assertTrue("i900003 (HTTP 403)" in error, error)
+            assertTrue("i900004" in error, error)
+            assertNull(holder.state.value.session)
+            assertTrue(secrets.entries.isEmpty())
+        }
+
+    @Test
+    fun `a failed preferences write removes the just-stored key and connects nothing`() =
+        runTest {
+            athleteOk("i900001")
+            // A regular file where the preferences directory belongs makes every preferences write fail.
+            dir.resolve("app-data").createFile()
+            val holder = holder(this)
+            holder.onApiKey(TEST_API_KEY)
+            holder.onOwnId("i900001")
+
+            holder.save().join()
+
+            val error = assertNotNull(holder.state.value.error)
+            assertTrue("preferences file" in error, error)
+            assertTrue(secrets.entries.isEmpty())
+            assertNull(holder.state.value.session)
+        }
+
+    @Test
+    fun `a failed preferences write puts back the previously saved key`() =
+        runTest {
+            athleteOk("i900001")
+            val previousKey = "synthetic-previous-key-7d21"
+            secrets.entries[API_KEY_ACCOUNT] = previousKey
+            prefsFile.parent.createDirectories()
+            prefsFile.writeText("not json")
+            val holder = holder(this)
+            holder.onApiKey(TEST_API_KEY)
+            holder.onOwnId("i900001")
+
+            holder.save().join()
+
+            val error = assertNotNull(holder.state.value.error)
+            assertTrue("preferences file" in error, error)
+            assertEquals(previousKey, secrets.entries[API_KEY_ACCOUNT])
+            assertNull(holder.state.value.session)
         }
 }

@@ -77,7 +77,10 @@ class AthleteSession(
     suspend fun trainingPlan(): TrainingPlanDto = client.getTrainingPlan(selected.value)
 
     /** Today in the selected athlete's `/training-plan` timezone (AC 79). */
-    suspend fun today(): LocalDate = todayFor(trainingPlan().timezone, services.clock)
+    suspend fun today(): LocalDate = today(trainingPlan())
+
+    /** Today in [plan]'s timezone, for a caller that already holds the selected athlete's plan (AC 79). */
+    fun today(plan: TrainingPlanDto): LocalDate = todayFor(plan.timezone, services.clock)
 
     /** The selected athlete's profile. */
     suspend fun athlete(): AthleteDto = client.getAthlete(selected.value)
@@ -114,4 +117,12 @@ class AthleteSession(
     suspend fun folderWorkouts(folderId: Long): List<PlanWorkout> = client.getWorkouts(ownerId, folderId).map(DtoMapping::workout)
 
     override fun close() = client.close()
+
+    companion object {
+        /** The session's athlete list: [ownerId] then [coachedIds], none repeated (AC 76). */
+        fun athleteIds(
+            ownerId: String,
+            coachedIds: List<String>,
+        ): List<String> = (listOf(ownerId) + coachedIds).distinct()
+    }
 }

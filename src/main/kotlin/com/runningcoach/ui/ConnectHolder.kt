@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import java.io.IOException
 
@@ -67,9 +68,8 @@ class ConnectHolder(
                 mutableState.update { it.copy(error = inputError) }
                 return@launch
             }
-            val coachedIds = coachedTokens.distinct() - ownId
             mutableState.update { it.copy(saving = true, error = null) }
-            val error = connect(key, ownId, coachedIds)
+            val error = connect(key, AthleteSession.athleteIds(ownId, coachedTokens))
             mutableState.update { it.copy(saving = false, error = error) }
         }
 
@@ -78,7 +78,7 @@ class ConnectHolder(
         scope.launch {
             val prefs =
                 try {
-                    services.prefs.load()
+                    io { services.prefs.load() }
                 } catch (e: IOException) {
                     return@launch fail("Could not read the preferences file: ${e.message}")
                 } catch (e: SerializationException) {
@@ -88,39 +88,52 @@ class ConnectHolder(
             mutableState.update { it.copy(ownIdInput = ownId, coachedIdsInput = prefs.coachedAthleteIds.joinToString(", ")) }
             val key =
                 try {
-                    services.secretStore.read(API_KEY_ACCOUNT)
+                    io { services.secretStore.read(API_KEY_ACCOUNT) }
                 } catch (e: SecretStoreException) {
                     return@launch fail("Could not read the API key from the secret store: ${e.message}")
                 } ?: return@launch
-            replaceSession(AthleteSession(services.clientFor(key), ownId, (listOf(ownId) + prefs.coachedAthleteIds).distinct(), services))
+            replaceSession(
+                AthleteSession(services.clientFor(key), ownId, AthleteSession.athleteIds(ownId, prefs.coachedAthleteIds), services),
+            )
         }
 
     /** Checks, persists and opens the connection; returns the user-facing error, or null once connected. */
     private suspend fun connect(
         key: String,
-        ownId: String,
-        coachedIds: List<String>,
+        athleteIds: List<String>,
     ): String? {
-        val athleteIds = listOf(ownId) + coachedIds
+        val ownId = athleteIds.first()
         val client = services.clientFor(key)
         var handedOff = false
         try {
             val rejected = mutableListOf<String>()
+            val unchecked = mutableListOf<String>()
             for (id in athleteIds) {
                 try {
                     client.getAthlete(id)
                 } catch (e: IntervalsApiException) {
-                    if (e.status !in REJECTED_STATUSES) return "Could not check athlete $id: ${e.message}"
-                    rejected += "$id (HTTP ${e.status})"
+                    if (e.status in REJECTED_STATUSES) rejected += "$id (HTTP ${e.status})" else unchecked += "$id: ${e.message}"
                 }
             }
-            if (rejected.isNotEmpty()) return "intervals.icu refused these athlete ids: ${rejected.joinToString(", ")}"
+            val idErrors =
+                listOfNotNull(
+                    rejected.takeIf { it.isNotEmpty() }?.let { "intervals.icu refused these athlete ids: ${it.joinToString(", ")}" },
+                    unchecked.takeIf { it.isNotEmpty() }?.let { "Could not check athlete ${it.joinToString("; ")}" },
+                )
+            if (idErrors.isNotEmpty()) return idErrors.joinToString("; ")
+            // An unreadable previous key is treated as absent: a failed save then removes the key it wrote.
+            val previousKey =
+                try {
+                    io { services.secretStore.read(API_KEY_ACCOUNT) }
+                } catch (e: SecretStoreException) {
+                    null
+                }
             try {
-                services.secretStore.write(API_KEY_ACCOUNT, key)
+                io { services.secretStore.write(API_KEY_ACCOUNT, key) }
             } catch (e: SecretStoreException) {
                 return "Could not save the API key to the secret store: ${e.message}"
             }
-            persistIds(ownId, coachedIds)?.let { return it }
+            persistIds(ownId, athleteIds.drop(1), previousKey)?.let { return it }
             replaceSession(AthleteSession(client, ownId, athleteIds, services))
             handedOff = true
             return null
@@ -129,14 +142,18 @@ class ConnectHolder(
         }
     }
 
-    /** Saves the ids; on failure removes the just-stored key, so a failed connect leaves nothing behind. */
-    private fun persistIds(
+    /**
+     * Saves the ids; on failure puts back [previousKey], or removes the just-stored key when there was none, so a failed
+     * connect leaves the previous connection as it was.
+     */
+    private suspend fun persistIds(
         ownId: String,
         coachedIds: List<String>,
+        previousKey: String?,
     ): String? {
         val failure =
             try {
-                services.prefs.update { it.copy(ownerAthleteId = ownId, coachedAthleteIds = coachedIds) }
+                io { services.prefs.update { it.copy(ownerAthleteId = ownId, coachedAthleteIds = coachedIds) } }
                 return null
             } catch (e: IOException) {
                 e
@@ -145,12 +162,20 @@ class ConnectHolder(
             }
         val message = "Could not save the preferences file: ${failure.message}"
         return try {
-            services.secretStore.delete(API_KEY_ACCOUNT)
+            io {
+                if (previousKey != null) {
+                    services.secretStore.write(API_KEY_ACCOUNT, previousKey)
+                } else {
+                    services.secretStore.delete(API_KEY_ACCOUNT)
+                }
+            }
             message
         } catch (e: SecretStoreException) {
-            "$message; removing the API key from the secret store also failed: ${e.message}"
+            "$message; restoring the previous API key in the secret store also failed: ${e.message}"
         }
     }
+
+    private suspend fun <T> io(block: () -> T): T = withContext(services.ioDispatcher) { block() }
 
     private fun replaceSession(session: AthleteSession) {
         val previous = state.value.session

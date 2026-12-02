@@ -5,12 +5,15 @@ import com.runningcoach.data.IntervalsClient
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.data.SecretStore
 import io.ktor.client.engine.HttpClientEngine
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import java.time.Clock
 
 /**
  * Everything the app reaches outside itself. Only `Main.kt` builds the production instance, so tests supply a
  * `MockEngine` factory, an in-memory secret store, a temp-dir [prefs] and a fixed [clock]. Use one instance per app,
- * so [prefs] stays the single store whose updates are serialised.
+ * so [prefs] stays the single store whose updates are serialised. Blocking secret-store and preferences I/O runs on
+ * [ioDispatcher], never on the UI thread.
  */
 class AppServices(
     val engineFactory: () -> HttpClientEngine,
@@ -19,6 +22,7 @@ class AppServices(
     val clock: Clock,
     val delayMillis: suspend (Long) -> Unit,
     val logger: (String) -> Unit,
+    val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     /** A new intervals.icu client on a fresh engine; the caller owns and closes it. */
     fun clientFor(apiKey: String): IntervalsClient =
