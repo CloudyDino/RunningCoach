@@ -68,6 +68,9 @@ object WorkoutClassifier {
 
     private val QUALITY_ZONES = setOf(Zone.T, Zone.I, Zone.R, Zone.SUB_T)
 
+    // Float tolerance on the share comparison, the generator's, so a long run built exactly at the share passes.
+    private const val SHARE_EPSILON = 1e-6
+
     /**
      * [workouts] dated from [folder]'s start and classified under [method]; no workouts when the folder has no start.
      * RACE (on [raceDate], or `race` in the name or a leaf label, AC 9) wins over QUALITY (any T, I, R or sub-T leaf),
@@ -98,6 +101,27 @@ object WorkoutClassifier {
     fun isFullyEncodable(doc: WorkoutDoc?): Boolean {
         val leaves = doc?.leaves().orEmpty()
         return leaves.isNotEmpty() && leaves.all { (it.durationSec != null || it.distanceM != null) && it.pace != null }
+    }
+
+    /** Ascending indices of weeks with volume in which some LONG run passes the method's long-run share. */
+    fun longRunShareViolations(plan: AnalysedPlan): List<Int> =
+        (0 until plan.weekCount).filter { i ->
+            val weekVolume = plan.weekVolume(i)
+            weekVolume > 0 &&
+                plan.week(i).any { it.kind == WorkoutKind.LONG && it.volume > plan.method.longRunMaxShare * weekVolume + SHARE_EPSILON }
+        }
+
+    /**
+     * The [longRunShareViolations] left after the method's exceptions: up to [TrainingMethod.longRunExceptionAllowance]
+     * violating weeks are exempt, taken earliest first and never next to an already exempt week.
+     */
+    fun flaggedLongRunWeeks(plan: AnalysedPlan): List<Int> {
+        val violations = longRunShareViolations(plan)
+        val exempt = mutableListOf<Int>()
+        for (week in violations) {
+            if (exempt.size < plan.method.longRunExceptionAllowance && exempt.none { abs(it - week) == 1 }) exempt += week
+        }
+        return violations - exempt.toSet()
     }
 
     private fun classifyWorkout(
