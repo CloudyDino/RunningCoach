@@ -245,6 +245,44 @@ class RulesEngineTest {
     }
 
     @Test
+    fun `a target with steps and a blank description is advisory, its proposal only previewed (AC 8)`() {
+        val plan =
+            plan(
+                listOf(
+                    workout(1, 0, listOf(easyMi(6.0))).copy(description = "  "),
+                    workout(2, 1, listOf(easyMi(6.0))),
+                    workout(3, 2, listOf(easyMi(6.0))),
+                    workout(4, 6, listOf(longMi(8.0))),
+                ),
+            )
+        val blank = RulesEngine.analyse(input(plan).copy(volumeCeiling = mi(20.0))).single { it.targetWorkoutId == 1L }
+
+        assertFalse(blank.writable)
+        assertTrue(checkNotNull(blank.after).text.isNotBlank())
+    }
+
+    @Test
+    fun `a proposal with an amount-less step is not writable, and its marker is never in a write payload (AC 10)`() {
+        val noAmount = LeafStep(StepLabels.EASY, null, null, null, D_BANDS.e, StepIntensity.ACTIVE)
+        val plan =
+            plan(
+                listOf(
+                    workout(1, 0, listOf(easyMi(6.0), noAmount)).copy(description = WorkoutEncoder.encode(listOf(easyMi(6.0)))),
+                    workout(2, 1, listOf(easyMi(6.0))),
+                    workout(3, 2, listOf(easyMi(6.0))),
+                    workout(4, 6, listOf(longMi(8.0))),
+                ),
+            )
+        val targeted = RulesEngine.analyse(input(plan).copy(volumeCeiling = mi(20.0))).filter { it.targetWorkoutId != null }
+        val incomplete = targeted.single { it.targetWorkoutId == 1L }
+        val payloads = targeted.filter { it.writable }.map { checkNotNull(it.after).text }
+
+        assertFalse(incomplete.writable)
+        assertTrue(INCOMPLETE_STEP in checkNotNull(incomplete.after).text, incomplete.after?.text)
+        assertTrue(payloads.isNotEmpty() && payloads.none { INCOMPLETE_STEP in it }, "$payloads")
+    }
+
+    @Test
     fun `a targeted suggestion diffs title and text line by line, an advisory has no diff but both values (AC 64)`() {
         val strides =
             RepeatBlock(
@@ -434,5 +472,34 @@ class RulesEngineTest {
         assertFalse(hills.writable)
         assertEquals(handWritten, hills.before?.text)
         assertNotNull(hills.after)
+    }
+
+    @Test
+    fun `an edit to a workout with pace-less strides is writable, the strides written without a target (AC 9)`() {
+        val strides = "- strides 20s intensity=active"
+        val description = longDescription.lines().joinToString("\n") { if (StepLabels.STRIDES in it) strides else it }
+        val steps =
+            listOf(
+                readBackMi(StepLabels.LONG, 10.0),
+                RepeatBlock(
+                    4,
+                    listOf(
+                        LeafStep(StepLabels.STRIDES, 20, null, null, null, StepIntensity.ACTIVE),
+                        readBack(StepLabels.WALK_BACK, 60, D_BANDS.rest, StepIntensity.REST),
+                    ),
+                ),
+            )
+        val workouts = listOf(workout(2, 6, steps).copy(description = description))
+        val long =
+            RulesEngine
+                .analyse(input(plan(workouts)).copy(injuryReports = listOf(InjuryReport(START, "sore calf", null))))
+                .single { it.targetWorkoutId == 2L }
+
+        assertTrue(long.writable, "$long")
+        assertTrue(strides in checkNotNull(long.after).text.lines(), long.after?.text)
+    }
+
+    private companion object {
+        const val INCOMPLETE_STEP = "(step without amount or pace)"
     }
 }
