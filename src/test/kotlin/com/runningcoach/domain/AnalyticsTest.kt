@@ -194,6 +194,14 @@ class AnalyticsTest {
     }
 
     @Test
+    fun `established volume ignores a partial current week that would complete a window (AC 43)`() {
+        val currentWeek = monday.plusWeeks(60)
+        val runs = (0L..2L).map { activity(currentWeek.minusWeeks(it), 20000.0) }
+
+        assertNull(Analytics.establishedVolume(runs, currentWeek.plusDays(3), VolumeUnit.DISTANCE_M))
+    }
+
+    @Test
     fun `recent longest run is the longest counted run of the last 4 completed weeks`() {
         val history =
             threeRunWeeks +

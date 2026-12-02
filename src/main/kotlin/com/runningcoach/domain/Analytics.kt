@@ -21,7 +21,6 @@ data class WellnessSeries(
 /** Dashboard figures computed from activities and wellness records. */
 object Analytics {
     private const val CURRENT_VOLUME_WEEKS = 4L
-    private const val DAYS_PER_WEEK = 7L
     private const val ESTABLISHED_LOOKBACK_WEEKS = 52L
     private const val ESTABLISHED_RUN_WEEKS = 3
 
@@ -89,8 +88,8 @@ object Analytics {
         val absences = spans.map { it.first to it.last } + reports.map { it.startDate to (it.resolvedOn ?: today) }
         return weeks
             .filterNot { week ->
-                val weekEnd = week.weekStart.plusDays(DAYS_PER_WEEK - 1)
-                week.volume(unit) == 0.0 && absences.any { (first, last) -> first <= weekEnd && last >= week.weekStart }
+                week.volume(unit) == 0.0 &&
+                    absences.any { (first, last) -> first < week.weekStart.plusWeeks(1) && last >= week.weekStart }
             }.map { it.volume(unit) }
             .takeIf { it.isNotEmpty() }
             ?.average()

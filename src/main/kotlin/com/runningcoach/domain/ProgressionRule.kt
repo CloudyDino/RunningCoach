@@ -22,6 +22,9 @@ object ProgressionRule {
     /** Easy pace assumed for the Singles time step when no E band is known: an app default of 10:00/mi. */
     private const val DEFAULT_EASY_SEC_PER_MI = 600.0
 
+    /** Relative slack so a level a rounding error short of a tier counts as having reached it. */
+    private const val TIER_TOLERANCE = 1e-9
+
     /** The unit's rounding step: one mile for distance, one minute for time. */
     fun volumeStep(unit: VolumeUnit): Double =
         when (unit) {
@@ -61,7 +64,7 @@ object ProgressionRule {
         val result = mutableListOf<Double>()
         var level = current
         var weeksAtLevel = 0
-        repeat(buildWeeks.coerceAtLeast(0)) {
+        repeat(buildWeeks) {
             val hold = if (regaining(level, established)) REGAIN_HOLD_WEEKS else BUILD_HOLD_WEEKS
             if (weeksAtLevel >= hold) {
                 level = nextLevel(level, established, runsPerWeek, perSessionStep)
@@ -107,7 +110,13 @@ object ProgressionRule {
     private fun regaining(
         level: Double,
         established: Double?,
-    ): Boolean = established != null && level < established
+    ): Boolean = nextTier(level, established) != null
+
+    /** The first regain tier above [level], or null when [level] has reached [established] (within float rounding). */
+    private fun nextTier(
+        level: Double,
+        established: Double?,
+    ): Double? = established?.let { e -> REGAIN_TIERS.map { it * e }.firstOrNull { it > level + TIER_TOLERANCE * e } }
 
     /** The level after [previous]: the first regain tier above it while below [established], else one build rise. */
     private fun nextLevel(
@@ -115,10 +124,5 @@ object ProgressionRule {
         established: Double?,
         runsPerWeek: Int,
         perSessionStep: Double,
-    ): Double {
-        if (established != null && previous < established) {
-            return REGAIN_TIERS.map { it * established }.first { it > previous }
-        }
-        return previous + minOf(runsPerWeek, MAX_BUILD_RISE_STEPS) * perSessionStep
-    }
+    ): Double = nextTier(previous, established) ?: (previous + minOf(runsPerWeek, MAX_BUILD_RISE_STEPS) * perSessionStep)
 }

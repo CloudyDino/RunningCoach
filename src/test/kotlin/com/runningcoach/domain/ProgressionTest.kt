@@ -88,6 +88,14 @@ class ProgressionTest {
     }
 
     @Test
+    fun `a level a rounding error below a tier counts as having reached it`() {
+        val justBelow = Math.nextDown((1.0 / 3) * 40.0)
+        assertLevels(listOf(justBelow, justBelow, 20.0, 20.0), ProgressionRule.levels(justBelow, 40.0, 3, 1.0, 4))
+        assertEquals(20.0 - justBelow, ProgressionRule.maxRise(justBelow, 40.0, 3, 1.0), tolerance)
+        assertEquals(43.0, ProgressionRule.maxRise(Math.nextDown(40.0), 40.0, 3, 1.0) + Math.nextDown(40.0), tolerance)
+    }
+
+    @Test
     fun `the per-run limit is the larger baseline plus one step`() {
         assertEquals(9.0, ProgressionRule.perRunLimit(8.0, 6.0, 1.0))
         assertEquals(11.0, ProgressionRule.perRunLimit(8.0, 10.0, 1.0))
