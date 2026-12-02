@@ -1,6 +1,8 @@
 package com.runningcoach.domain
 
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -113,6 +115,34 @@ class AnalyticsTest {
         )
     }
 
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(SpanKind::class)
+    fun `current volume leaves out a zero week whose last day an absence span touches (AC 40)`(kind: SpanKind) {
+        val touchesSunday = listOf(span(kind, lastWeek.plusDays(6), lastWeek.plusDays(9)))
+
+        assertEquals(
+            10000.0,
+            Analytics.currentVolume(threeRunWeeks, volumeToday, VolumeUnit.DISTANCE_M, touchesSunday, emptyList()),
+        )
+    }
+
+    @Test
+    fun `current volume leaves out a zero week whose Monday a resolved report reaches (AC 40)`() {
+        val resolvedOnMonday = listOf(InjuryReport(lastWeek.minusDays(10), "achilles", lastWeek))
+
+        assertEquals(
+            10000.0,
+            Analytics.currentVolume(threeRunWeeks, volumeToday, VolumeUnit.DISTANCE_M, emptyList(), resolvedOnMonday),
+        )
+    }
+
+    @Test
+    fun `current volume counts a zero week when the span ends the Sunday before it (AC 41)`() {
+        val endsBefore = listOf(span(SpanKind.INJURED, lastWeek.minusDays(5), lastWeek.minusDays(1)))
+
+        assertEquals(7500.0, Analytics.currentVolume(threeRunWeeks, volumeToday, VolumeUnit.DISTANCE_M, endsBefore, emptyList()))
+    }
+
     @Test
     fun `current volume counts a zero week with no span or a report resolved before it (AC 41)`() {
         val resolvedEarlier = listOf(InjuryReport(monday.minusWeeks(2), "shin", monday.minusDays(1)))
@@ -150,6 +180,17 @@ class AnalyticsTest {
         assertEquals(30000.0, Analytics.establishedVolume(history, currentWeek.plusDays(3), VolumeUnit.DISTANCE_M))
         assertEquals(7500.0, Analytics.establishedVolume(history, currentWeek.plusDays(3), VolumeUnit.TIME_SEC))
         assertNull(Analytics.establishedVolume(listOf(weekAgo(5, 20000.0)), currentWeek, VolumeUnit.DISTANCE_M))
+    }
+
+    @Test
+    fun `established volume counts the week 52 weeks back but not the week before it (AC 43)`() {
+        val currentWeek = monday.plusWeeks(60)
+        val run = { weeks: Long, distanceM: Double -> activity(currentWeek.minusWeeks(weeks), distanceM) }
+        val oldest = (50L..52L).map { run(it, 24000.0) }
+        val spillsOver = (51L..53L).map { run(it, 24000.0) } + run(50, 8000.0)
+
+        assertEquals(24000.0, Analytics.establishedVolume(oldest, currentWeek, VolumeUnit.DISTANCE_M))
+        assertEquals(8000.0, Analytics.establishedVolume(spillsOver, currentWeek, VolumeUnit.DISTANCE_M))
     }
 
     @Test

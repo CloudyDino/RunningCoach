@@ -33,6 +33,14 @@ class ProgressionTest {
     }
 
     @Test
+    fun `singles time step rounds a part minute up when nearer the next minute (AC 48)`() {
+        val step = ProgressionRule.perSessionStep(VolumeUnit.TIME_SEC, 530.0)
+
+        assertEquals(540.0, step)
+        assertEquals(4 * 540.0, ProgressionRule.maxRise(3600.0, null, 4, step), tolerance)
+    }
+
+    @Test
     fun `singles time step without an E band uses the 10 minute app default`() {
         assertEquals(600.0, ProgressionRule.perSessionStep(VolumeUnit.TIME_SEC, null))
     }
@@ -43,6 +51,12 @@ class ProgressionTest {
 
         assertLevels(listOf(10.0, 10.0, 40.0 / 3, 40.0 / 3, 20.0, 20.0, 30.0, 30.0, 40.0, 40.0), levels)
         assertTrue(levels.all { it <= 40.0 })
+    }
+
+    @Test
+    fun `regain skips tiers at or below current and starts at the first tier above it (AC 49)`() {
+        assertLevels(listOf(25.0, 25.0, 30.0, 30.0, 40.0, 40.0), ProgressionRule.levels(25.0, 40.0, 3, 1.0, 6))
+        assertLevels(listOf(20.0, 20.0, 30.0, 30.0, 40.0), ProgressionRule.levels(20.0, 40.0, 3, 1.0, 5))
     }
 
     @Test
