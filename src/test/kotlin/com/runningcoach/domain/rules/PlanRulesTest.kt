@@ -319,6 +319,14 @@ class PlanRulesTest {
             assertNotNull(s.currentValue)
             assertTrue(START.plusDays(1).toString() in s.reason, s.reason)
         }
+
+        // 40 min at T, against 35 min at T plus the same distance easy: same week, same session, bigger breach.
+        val t = checkNotNull(D_BANDS.t).midSecPerMi
+        val shorter = listOf(easyMi(5 * 60 / t), tempo.single())
+        val longer = listOf(tempo.single().copy(durationSec = 40 * 60))
+        val rejected = analyse(input(daniels(shorter)), RuleIds.rule(3)).single().fingerprint
+        assertEquals(daniels(shorter).weekVolume(0), daniels(longer).weekVolume(0), 1e-6)
+        assertEquals(1, analyse(input(daniels(longer)).copy(rejectedFingerprints = setOf(rejected)), RuleIds.rule(3)).size)
     }
 
     @Test

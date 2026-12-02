@@ -94,7 +94,9 @@ internal object QualityRules {
                         currentValue = problems.joinToString("; "),
                         proposedValue = caps.joinToString("; "),
                         groupKey = null,
-                        comparedValues = listOf(session.workout.id.toString(), session.date.toString(), formatDecimal(weekDistance)),
+                        // The violation and caps too, so a rejection does not hide a changed breach.
+                        comparedValues =
+                            listOf(session.workout.id.toString(), session.date.toString(), formatDecimal(weekDistance)) + problems + caps,
                     )
                 }
                 RuleDraft(
