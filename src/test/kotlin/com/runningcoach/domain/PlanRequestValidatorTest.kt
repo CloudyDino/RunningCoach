@@ -10,6 +10,7 @@ import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PlanRequestValidatorTest {
@@ -235,6 +236,19 @@ class PlanRequestValidatorTest {
         assertEquals(listOf(PlanRequestValidator.FIELD_ANCHOR), errors.map { it.field })
         assertTrue(errors.single().message.contains("VDOT"), errors.single().message)
         assertNotNull(Vdot.raceTimeSecOrNull(AnchorSelector.anchorVdot(slow), TEN_K_M))
+    }
+
+    @Test
+    fun `an anchor that resolves a marathon but is too fast for 15K is rejected on anchor for Singles (AC 11)`() {
+        // A 5 km in 60 s predicts a marathon above the solver's floor but a 15K below it.
+        val fast = PlanFixtures.FIVE_K_ANCHOR.copy(timeSec = 60.0)
+        val vdot = AnchorSelector.anchorVdot(fast)
+        assertNotNull(Vdot.raceTimeSecOrNull(vdot, MARATHON_M))
+        assertNull(Vdot.raceTimeSecOrNull(vdot, FIFTEEN_K_M))
+
+        val errors = errors(PlanFixtures.request(SinglesMethod(), anchor = fast, raceDistanceM = MARATHON_M))
+
+        assertEquals(listOf(PlanRequestValidator.FIELD_ANCHOR), errors.map { it.field })
     }
 
     @Test
