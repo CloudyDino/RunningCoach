@@ -65,6 +65,15 @@ class VersionCatalogTest {
         assertEquals(version, AppInfo.VERSION)
     }
 
+    @Test
+    fun `java-keyring is pinned exactly with a comment explaining the not-found message dependency`() {
+        val lines = RepoFiles.read("gradle/libs.versions.toml").lines()
+        val pin = lines.indexOf("""java-keyring = "1.0.4"""")
+        assertTrue(pin > 0, "Catalog has no exact java-keyring = \"1.0.4\" entry")
+        val comment = lines[pin - 1].trim()
+        assertTrue(comment.startsWith("#") && "not-found" in comment, "Line above the java-keyring pin was: $comment")
+    }
+
     private companion object {
         private val DOTTED_VERSION = Regex(""""\d+\.\d+[^"]*"""")
         private val GAV_COORDINATE = Regex(""""[\w.-]+:[\w.-]+:[^"]+"""")
