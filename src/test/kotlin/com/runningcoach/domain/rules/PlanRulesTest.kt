@@ -425,6 +425,15 @@ class PlanRulesTest {
     }
 
     @Test
+    fun `late I work in a plan with no T-labelled step gets an advisory with no edit`() {
+        val sessions = listOf(workout(1, 2, session(3, iRep())), workout(2, 9, session(3, iRep())))
+        val rule4 = analyse(input(plan(sessions)).copy(raceDate = START.plusDays(28)), RuleIds.rule(4))
+
+        assertEquals(listOf(2L), rule4.map { it.targetWorkoutId })
+        assertTrue(rule4.single().after == null && !rule4.single().writable, rule4.toString())
+    }
+
+    @Test
     fun `volume above the week 3 before race week, or not descending after it, gives one advisory, a tie none (AC 57)`() {
         val raceDate = START.plusDays(4 * 7 + 5)
 

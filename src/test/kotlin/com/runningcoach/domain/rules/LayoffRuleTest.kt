@@ -1,6 +1,7 @@
 package com.runningcoach.domain.rules
 
 import com.runningcoach.domain.AnalysedPlan
+import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.RuleFixtures.D_BANDS
 import com.runningcoach.domain.RuleFixtures.SINGLES
 import com.runningcoach.domain.RuleFixtures.afterLeaves
@@ -25,6 +26,9 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+
+// A run hand-repaced this much slower than the plan's easy band.
+private const val OWN_PACE_OFFSET_SEC = 20.0
 
 class LayoffRuleTest {
     // Before the break: 5 mi (50 min) every Monday, Wednesday, Friday and Sunday, so each complete week is 20 mi or
@@ -119,6 +123,26 @@ class LayoffRuleTest {
                 .associate { it.targetWorkoutId to afterLeaves(it).single().durationSec }
         assertEquals(25 * 60, minutes[16L])
         assertEquals(37 * 60, minutes[18L])
+    }
+
+    @Test
+    fun `rule 0 keeps a run's own easy pace when it differs from the plan's usual one`() {
+        val today = LocalDate.of(2027, 3, 17)
+        val target = checkNotNull(analyse(activities(10, 3), today).targeted().first().targetWorkoutId)
+        val own = PaceBand(D_BANDS.e.fastSecPerMi + OWN_PACE_OFFSET_SEC, D_BANDS.e.slowSecPerMi + OWN_PACE_OFFSET_SEC)
+        val plan =
+            plan(
+                (10..40).map {
+                    val step = easyMi(4.0)
+                    workout(it.toLong(), it, listOf(if (it.toLong() == target) step.copy(pace = own) else step))
+                },
+            )
+
+        val suggestions = analyse(activities(10, 3), today, plan).targeted()
+
+        assertEquals(D_BANDS.e, plan.paces[Zone.E])
+        assertTrue(afterLeaves(suggestions.single { it.targetWorkoutId == target }).all { it.pace == own })
+        assertTrue(suggestions.filter { it.targetWorkoutId != target }.all { s -> afterLeaves(s).all { it.pace == D_BANDS.e } })
     }
 
     @Test

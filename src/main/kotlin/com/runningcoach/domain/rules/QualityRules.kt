@@ -36,6 +36,9 @@ internal object QualityRules {
     // Above this many rep-count combinations, rule 3 stops trying them all and cuts block by block instead.
     private const val MAX_REP_COMBINATIONS = 1024L
 
+    // Compared value of a rule 4 advisory given for want of a labelled T pace.
+    private const val NO_T_PACE = "no T pace"
+
     // A threshold setting within this many sec/mi of the anchor's T pace is close enough to leave alone.
     private const val THRESHOLD_TOLERANCE_SEC_PER_MI = 1.0
 
@@ -118,14 +121,15 @@ internal object QualityRules {
 
     /**
      * Rule 4 (Daniels, with a race date): I work in the three weeks before race week is re-paced to the plan's own T
-     * pace (AC 56); skipped when no step of the plan is labelled T.
+     * pace (AC 56). When no step of the plan is labelled T there is no T pace to write, so each such session gets an
+     * advisory with no edit instead.
      */
     fun rule4(input: AnalysisInput): List<RuleDraft> {
         val plan = input.plan ?: return emptyList()
         val raceDate = input.raceDate ?: return emptyList()
         val start = plan.folder.startDate ?: return emptyList()
-        val t = plan.paces[Zone.T] ?: return emptyList()
         if (plan.method.id != MethodId.DANIELS) return emptyList()
+        val t = plan.paces[Zone.T]
         val raceWeek = Math.floorDiv(ChronoUnit.DAYS.between(start, raceDate), DAYS_PER_WEEK.toLong()).toInt()
         val weeks = raceWeek - NO_INTERVAL_WEEKS until raceWeek
 
@@ -140,6 +144,21 @@ internal object QualityRules {
             .filter { it.weekIndex in weeks && it.kind != WorkoutKind.RACE && it.date >= input.today && Zone.I in it.zoneDistanceM }
             .mapNotNull { session ->
                 val steps = session.workout.doc?.steps ?: return@mapNotNull null
+                if (t == null) {
+                    return@mapNotNull RuleDraft(
+                        ruleId = RuleIds.rule(4),
+                        reason =
+                            "Interval (I) work within three weeks of race week peaks VO2max too late: run these reps at T " +
+                                "pace instead. The plan labels no T pace to write, so re-pace them by hand.",
+                        citation = PHASE_CITATION,
+                        target = session,
+                        afterSteps = null,
+                        currentValue = null,
+                        proposedValue = null,
+                        groupKey = raceDate.toString(),
+                        comparedValues = listOf(raceDate.toString(), NO_T_PACE),
+                    )
+                }
                 RuleDraft(
                     ruleId = RuleIds.rule(4),
                     reason = "Interval (I) work within three weeks of race week peaks VO2max too late: run these reps at T pace instead.",

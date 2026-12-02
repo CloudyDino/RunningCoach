@@ -5,6 +5,7 @@ import com.runningcoach.domain.ClassifiedWorkout
 import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
+import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.SECONDS_PER_MINUTE
 import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.StepLabels
@@ -38,14 +39,18 @@ internal data class RuleDraft(
 // Below this share of their size left, easy steps are cut away entirely.
 private const val EMPTY_FACTOR = 1e-9
 
-/** One easy step of [volume] in [plan]'s method unit (metres for distance, seconds for time) at the plan's easy pace. */
+/**
+ * One easy step of [volume] in [plan]'s method unit (metres for distance, seconds for time) at [pace], by default the
+ * plan's easy pace.
+ */
 internal fun easyLeaf(
     plan: AnalysedPlan,
     volume: Double,
+    pace: PaceBand? = plan.paces[Zone.E],
 ): LeafStep =
     when (plan.method.volumeUnit) {
-        VolumeUnit.DISTANCE_M -> LeafStep(StepLabels.EASY, null, volume, DistanceUnit.MI, plan.paces[Zone.E], StepIntensity.ACTIVE)
-        VolumeUnit.TIME_SEC -> LeafStep(StepLabels.EASY, volume.roundToInt(), null, null, plan.paces[Zone.E], StepIntensity.ACTIVE)
+        VolumeUnit.DISTANCE_M -> LeafStep(StepLabels.EASY, null, volume, DistanceUnit.MI, pace, StepIntensity.ACTIVE)
+        VolumeUnit.TIME_SEC -> LeafStep(StepLabels.EASY, volume.roundToInt(), null, null, pace, StepIntensity.ACTIVE)
     }
 
 /**

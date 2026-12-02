@@ -7,6 +7,8 @@ import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.SECONDS_PER_MINUTE
 import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.VolumeUnit
+import com.runningcoach.domain.WorkoutClassifier
+import com.runningcoach.domain.Zone
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.TemporalAdjusters
@@ -71,7 +73,9 @@ internal object LayoffRule {
                 .mapNotNull { workout ->
                     val share = if (workout.date <= firstHalfEnd) FIRST_HALF_SHARE else SECOND_HALF_SHARE
                     val cap = floorToUnit(mean * share / input.runsPerWeek, method)
-                    val after = listOf(easyLeaf(plan, minOf(workout.volume, cap)))
+                    // The workout keeps its own easy pace ("pace bands stay as they are"); the plan's only without one.
+                    val ownEasy = WorkoutClassifier.labelledPaces(listOf(workout.workout))[Zone.E] ?: plan.paces[Zone.E]
+                    val after = listOf(easyLeaf(plan, minOf(workout.volume, cap), ownEasy))
                     if (after == workout.workout.doc?.steps) return@mapNotNull null
                     RuleDraft(
                         ruleId = RuleIds.rule(0),
