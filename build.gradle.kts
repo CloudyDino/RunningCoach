@@ -64,6 +64,11 @@ compose.desktop {
             description = "Training plans and suggestions on top of intervals.icu."
             vendor = "CloudyDino"
 
+            // jlink bundles only these modules into the packaged runtime. The first four come from
+            // `./gradlew suggestRuntimeModules`; jdk.crypto.ec supplies the EC/ECDHE algorithms Ktor's TLS needs for
+            // HTTPS (looked up by name, so jdeps can't see it), and java.naming backs the JDK's TLS certificate code.
+            modules("java.instrument", "java.management", "jdk.security.auth", "jdk.unsupported", "jdk.crypto.ec", "java.naming")
+
             macOS {
                 bundleID = "com.runningcoach.app"
                 iconFile.set(project.file("icons/icon.icns"))
@@ -84,4 +89,43 @@ tasks.withType<AbstractJPackageTask>().configureEach {
     if (targetFormat == TargetFormat.Dmg) {
         freeArgs.addAll("--icon", project.file("icons/icon.icns").absolutePath)
     }
+}
+
+// jpackage also leaves the .dmg file itself (as Finder shows it before mounting) with a generic icon; set it with
+// NSWorkspace.setIcon after each DMG build. Skipped, not failed, when swift (Xcode command-line tools) is missing.
+listOf("packageDmg" to "main", "packageReleaseDmg" to "main-release").forEach { (packageTask, variant) ->
+    val fixTask =
+        tasks.register<Exec>("${packageTask}FileIcon") {
+            group = "compose desktop"
+            description = "Sets the RunningCoach icon on the .dmg produced by $packageTask."
+            val dmg = layout.buildDirectory.file("compose/binaries/$variant/dmg/RunningCoach-$version.dmg")
+            val icon = file("icons/icon.icns")
+            val script = file("scripts/set-file-icon.swift")
+            inputs.files(icon, script)
+            commandLine(
+                "sh",
+                "-c",
+                """command -v swift >/dev/null || { echo "swift not found; .dmg file icon not set" >&2; exit 0; }; swift "$0" "$1" "$2"""",
+                script.absolutePath,
+                icon.absolutePath,
+                dmg.get().asFile.absolutePath,
+            )
+        }
+    tasks.matching { it.name == packageTask }.configureEach { finalizedBy(fixTask) }
+}
+
+// One-step local install on macOS: builds the release (ProGuard) .app and copies it into /Applications.
+tasks.register<Exec>("installReleaseApp") {
+    group = "compose desktop"
+    description = "Builds the release RunningCoach.app and installs it into /Applications (or ~/Applications)."
+    dependsOn("createReleaseDistributable")
+    onlyIf { System.getProperty("os.name").startsWith("Mac") }
+    commandLine(
+        "bash",
+        file("scripts/install-macos.sh").absolutePath,
+        layout.buildDirectory
+            .dir("compose/binaries/main-release/app/RunningCoach.app")
+            .get()
+            .asFile.absolutePath,
+    )
 }

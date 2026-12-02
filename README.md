@@ -58,6 +58,20 @@ Each native installer can only be built on its own operating system:
 | Windows | `./gradlew packageMsi` | `build/compose/binaries/main/msi/` |
 | Linux | `./gradlew packageDeb` | `build/compose/binaries/main/deb/` |
 
+`packageReleaseDmg` (and `packageReleaseMsi`/`packageReleaseDeb`) build the same installers from ProGuard-shrunk jars
+into `build/compose/binaries/main-release/`. The DMG tasks also set the app icon on the `.dmg` file itself (needs
+`swift` from the Xcode command-line tools; skipped otherwise).
+
+### Install on this Mac
+
+```bash
+./gradlew installReleaseApp
+```
+
+Builds the release `RunningCoach.app` and copies it into `/Applications` (or `~/Applications` when `/Applications`
+isn't writable), quitting a running copy first and replacing the old one. The app is unsigned; the script clears the
+quarantine attribute so Gatekeeper lets it open.
+
 ## Screenshots
 
 Every screen can be rendered offscreen with synthetic athletes (no intervals.icu calls):
