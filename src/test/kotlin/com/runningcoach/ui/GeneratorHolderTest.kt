@@ -18,6 +18,7 @@ import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -412,6 +413,112 @@ class GeneratorHolderTest {
             val state = holder.state.value
             assertTrue(state.error.orEmpty().startsWith("Creating the plan stopped:"), state.error)
             assertNull(state.result)
+            session.close()
+        }
+
+    /** Holds the write's pre-write folder check until the returned gate completes. */
+    private fun gateFolderCheck(): CompletableDeferred<Unit> {
+        val gate = CompletableDeferred<Unit>()
+        server.on(HttpMethod.Get, "/athlete/$OWNER/folders") {
+            gate.await()
+            respondJson("[]")
+        }
+        return gate
+    }
+
+    @Test
+    fun `AC 92 a write's result shows when its athlete is selected again before it finishes`() =
+        runTest {
+            ownerActivities()
+            coachedActivities()
+            val gate = gateFolderCheck()
+            ownerWrites()
+            val (session, holder) = holder()
+            holder.previewValidPlan()
+
+            val write = holder.createOnly()
+            testScheduler.runCurrent()
+            session.select(COACHED)
+            testScheduler.runCurrent()
+            session.select(OWNER)
+            testScheduler.runCurrent()
+            gate.complete(Unit)
+            write.join()
+            testScheduler.runCurrent()
+
+            assertIs<CreateResult.Success>(holder.state.value.result)
+            session.close()
+        }
+
+    @Test
+    fun `AC 92 a write error kept while another athlete was selected is shown and survives the reload`() =
+        runTest {
+            ownerActivities()
+            coachedActivities()
+            val gate = gateFolderCheck()
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/folders", body = """[{"id":$FOLDER_ID,"name":"Spring 10K"}]""")
+            server.onJson(HttpMethod.Post, "/athlete/$OWNER/folders", body = """{"id":$FOLDER_ID,"name":"Spring 10K"}""")
+            server.onJson(HttpMethod.Post, "/athlete/$OWNER/workouts", body = """{"id":$WORKOUT_ID_BASE}""")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", HttpStatusCode.BadRequest, "{}")
+            val (session, holder) = holder()
+            holder.previewValidPlan()
+
+            val write = holder.createOnly()
+            testScheduler.runCurrent()
+            session.select(COACHED)
+            testScheduler.runCurrent()
+            gate.complete(Unit)
+            write.join()
+            testScheduler.runCurrent()
+            assertNull(holder.state.value.error)
+
+            session.select(OWNER)
+            testScheduler.runCurrent()
+            holder.load().join()
+
+            assertTrue(
+                holder.state.value.error
+                    .orEmpty()
+                    .startsWith("Creating the plan stopped:"),
+                holder.state.value.error,
+            )
+            session.close()
+        }
+
+    @Test
+    fun `AC 89 a replace prompt for inputs edited while it was checked is dropped`() =
+        runTest {
+            ownerActivities(appliedPlanId = APPLIED_ID)
+            val gate = gateFolderCheck()
+            ownerWrites()
+            val (session, holder) = holder()
+            holder.previewValidPlan()
+
+            val write = holder.createAndApply()
+            testScheduler.runCurrent()
+            holder.setName("Autumn 10K")
+            gate.complete(Unit)
+            write.join()
+
+            assertNull(holder.state.value.replacePrompt)
+            holder.confirmReplace().join()
+            assertTrue(server.writes().isEmpty())
+            session.close()
+        }
+
+    @Test
+    fun `AC 82 a ceiling typed just before switching methods back and forth is kept`() =
+        runTest {
+            ownerActivities()
+            val (session, holder) = holder()
+            holder.load().join()
+
+            val save = holder.setCeiling("30000")
+            holder.setMethod(MethodId.SINGLES)
+            holder.setMethod(MethodId.DANIELS)
+
+            assertEquals("30000", holder.state.value.ceilingInput)
+            save.join()
             session.close()
         }
 

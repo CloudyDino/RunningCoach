@@ -85,7 +85,12 @@ class GeneratorHolder(
 ) {
     private val mutableState = MutableStateFlow(GeneratorState())
     val state: StateFlow<GeneratorState> = mutableState.asStateFlow()
-    private val loads = LoadRunner(scope) { loading, error -> mutableState.update { it.copy(loading = loading, error = error) } }
+    private val loads =
+        LoadRunner(scope) { loading, error ->
+            // A load never hides the shown write's error; both are listed.
+            val text = listOfNotNull(error, shownWrite?.error).joinToString("\n").ifEmpty { null }
+            mutableState.update { it.copy(loading = loading, error = text) }
+        }
 
     /** The selected athlete's stored settings and today, as of the last [load]; [today] is null until one completes. */
     private var settings = AthleteSettings()
@@ -93,9 +98,6 @@ class GeneratorHolder(
 
     /** Bumped whenever the preview inputs or the athlete change, so a preview computed for older inputs is dropped. */
     private var inputVersion = 0L
-
-    /** Bumped on every athlete change, so a write outcome for the previous selection is dropped. */
-    private var athleteEpoch = 0L
 
     /** The open replace prompt: confirming writes exactly this plan, for this athlete, replacing only this plan id. */
     private class PendingReplace(
@@ -106,13 +108,21 @@ class GeneratorHolder(
 
     private var pendingReplace: PendingReplace? = null
 
-    /** A write outcome (or its error text) that finished while another athlete was selected, shown when it is selected again. */
-    private class UnseenWrite(
+    /** A finished write's result or error text, always shown under [athleteId] and never under another athlete. */
+    private class WriteOutcome(
+        val athleteId: String,
         val result: CreateResult?,
         val error: String?,
     )
 
-    private val unseenWrites = mutableMapOf<String, UnseenWrite>()
+    /** The outcome on screen now, until an edit, preview or new write dismisses it. */
+    private var shownWrite: WriteOutcome? = null
+
+    /** Outcomes of athletes not selected now, shown when each is selected again. */
+    private val unseenWrites = mutableMapOf<String, WriteOutcome>()
+
+    /** Ceiling values typed for each athlete and unit, which win over the stored ones while a save may be pending. */
+    private val ceilingDrafts = mutableMapOf<Pair<String, VolumeUnit>, Double>()
 
     /** Serializes ceiling saves; only the latest valid edit per athlete and volume unit is written. */
     private val ceilingSaves = Mutex()
@@ -125,22 +135,17 @@ class GeneratorHolder(
                 .collect { writing -> mutableState.update { it.copy(writing = writing) } }
         }
         session.onAthleteChange(scope) {
-            // The previous athlete's anchors and ceiling never apply to the new selection.
-            val unseen = unseenWrites.remove(session.selectedAthleteId.value)
-            mutableState.update { GeneratorState(writing = it.writing, result = unseen?.result) }
+            // The previous athlete's anchors and ceiling never apply to the new selection; its write outcome waits for it.
+            val selected = session.selectedAthleteId.value
+            shownWrite?.takeIf { it.athleteId != selected }?.let { unseenWrites[it.athleteId] = it }
+            val outcome = shownWrite?.takeIf { it.athleteId == selected } ?: unseenWrites.remove(selected)
+            shownWrite = outcome
+            mutableState.update { GeneratorState(writing = it.writing, result = outcome?.result, error = outcome?.error) }
             settings = AthleteSettings()
             today = null
             inputVersion++
-            athleteEpoch++
             pendingReplace = null
-            val loading = load()
-            // The load resets the error, so an unseen write error is shown once it finishes.
-            unseen?.error?.let { error ->
-                scope.launch {
-                    loading.join()
-                    mutableState.update { it.copy(error = listOfNotNull(it.error, error).joinToString("\n")) }
-                }
-            }
+            load()
         }
     }
 
@@ -173,7 +178,7 @@ class GeneratorHolder(
                     candidates = candidates,
                     selectedAnchor = AnchorSelector.defaultAnchor(candidates),
                     startDate = it.startDate.ifBlank { PlanRequestValidator.defaultStartDate(day).toString() },
-                    ceilingInput = ceilingFor(it.method, runs, stored, day),
+                    ceilingInput = ceilingFor(athleteId, it.method, runs, stored, day),
                 )
             }
         }
@@ -181,7 +186,8 @@ class GeneratorHolder(
     fun setMethod(method: MethodId) =
         edit {
             val day = today
-            it.copy(method = method, ceilingInput = if (day == null) "" else ceilingFor(method, it.recentRuns, settings, day))
+            val ceiling = if (day == null) "" else ceilingFor(session.selectedAthleteId.value, method, it.recentRuns, settings, day)
+            it.copy(method = method, ceilingInput = ceiling)
         }
 
     fun setName(name: String) = edit { it.copy(name = name) }
@@ -211,6 +217,7 @@ class GeneratorHolder(
         val athleteId = session.selectedAthleteId.value
         val unit = methodFor(state.value.method).volumeUnit
         val value = input.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: return Job().apply { complete() }
+        ceilingDrafts[athleteId to unit] = value
         val editId = ++ceilingEdits
         latestCeilingEdit[athleteId to unit] = editId
         return scope.launch {
@@ -269,6 +276,7 @@ class GeneratorHolder(
      */
     fun preview(): Job =
         scope.launch {
+            shownWrite = null
             val form = state.value
             val athleteId = session.selectedAthleteId.value
             val version = inputVersion
@@ -348,8 +356,8 @@ class GeneratorHolder(
 
     /**
      * Writes [plan] for the athlete selected now, whatever is selected by the time the write runs; [confirmedPlanId] is
-     * the applied plan the user agreed to replace. An outcome arriving after the selection changed is kept for that
-     * athlete rather than shown under another.
+     * the applied plan the user agreed to replace. The outcome is shown only under that athlete (kept for later while
+     * another is selected); a replace prompt is dropped when the form or the athlete changed meanwhile.
      */
     private fun write(
         mode: CreateMode,
@@ -357,32 +365,21 @@ class GeneratorHolder(
         plan: GeneratedPlan = checkNotNull(state.value.preview) { "Preview a plan before creating it" },
     ): Job {
         val athleteId = session.selectedAthleteId.value
-        val epoch = athleteEpoch
-
-        fun switched() = epoch != athleteEpoch || athleteId != session.selectedAthleteId.value
+        val version = inputVersion
+        shownWrite = null
         mutableState.update { it.copy(error = null, result = null) }
         return scope.launch {
             val failure =
                 try {
                     val result = writer.create(plan, mode, confirmedPlanId != null, confirmedPlanId, athleteId)
-                    if (switched()) {
-                        // A prompt or a Busy wrote nothing, so only real outcomes are kept for later.
-                        if (result !is CreateResult.NeedsReplaceConfirmation && result !is CreateResult.Busy) {
-                            unseenWrites[athleteId] = UnseenWrite(result, null)
-                        }
-                        return@launch
-                    }
                     if (result is CreateResult.NeedsReplaceConfirmation) {
-                        pendingReplace = PendingReplace(plan, athleteId, result.info.currentPlanId)
-                    }
-                    mutableState.update {
-                        if (result is CreateResult.NeedsReplaceConfirmation) {
-                            it.copy(
-                                replacePrompt = result.info,
-                            )
-                        } else {
-                            it.copy(result = result)
+                        // A prompt wrote nothing; it is only valid for the exact inputs and athlete still on screen.
+                        if (version == inputVersion && athleteId == session.selectedAthleteId.value) {
+                            pendingReplace = PendingReplace(plan, athleteId, result.info.currentPlanId)
+                            mutableState.update { it.copy(replacePrompt = result.info) }
                         }
+                    } else if (result !is CreateResult.Busy || athleteId == session.selectedAthleteId.value) {
+                        deliver(WriteOutcome(athleteId, result, null))
                     }
                     return@launch
                 } catch (e: IntervalsApiException) {
@@ -392,18 +389,24 @@ class GeneratorHolder(
                 } catch (e: SerializationException) {
                     e
                 }
-            val error = "Creating the plan stopped: ${failure.message}. $CHECK_INTERVALS_MESSAGE"
-            if (switched()) {
-                unseenWrites[athleteId] = UnseenWrite(null, error)
-                return@launch
-            }
-            mutableState.update { it.copy(error = error) }
+            deliver(WriteOutcome(athleteId, null, "Creating the plan stopped: ${failure.message}. $CHECK_INTERVALS_MESSAGE"))
         }
+    }
+
+    /** Shows [outcome] when its athlete is selected, else keeps it until that athlete is selected again. */
+    private fun deliver(outcome: WriteOutcome) {
+        if (outcome.athleteId != session.selectedAthleteId.value) {
+            unseenWrites[outcome.athleteId] = outcome
+            return
+        }
+        shownWrite = outcome
+        mutableState.update { it.copy(result = outcome.result, error = outcome.error) }
     }
 
     /** Applies an input change; any preview no longer matches the inputs, so it is dropped. */
     private fun edit(transform: (GeneratorState) -> GeneratorState) {
         inputVersion++
+        shownWrite = null
         mutableState.update { transform(it).copy(preview = null, validation = null, result = null) }
     }
 
@@ -415,6 +418,7 @@ class GeneratorHolder(
         AnchorSelector.candidates(runs, stored.hardEffortActivityIds, stored.manualRaceResults.map(DtoMapping::manualRace), day)
 
     private fun ceilingFor(
+        athleteId: String,
         method: MethodId,
         runs: List<RunActivity>,
         stored: AthleteSettings,
@@ -422,7 +426,7 @@ class GeneratorHolder(
     ): String {
         val unit = methodFor(method).volumeUnit
         val storedValue =
-            when (unit) {
+            ceilingDrafts[athleteId to unit] ?: when (unit) {
                 VolumeUnit.DISTANCE_M -> stored.volumeCeilingMeters
                 VolumeUnit.TIME_SEC -> stored.volumeCeilingSeconds
             }
