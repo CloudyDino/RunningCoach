@@ -67,6 +67,9 @@ class AthleteSession(
     private val selected = MutableStateFlow(ownerId)
     val selectedAthleteId: StateFlow<String> = selected.asStateFlow()
 
+    /** The per-athlete lock every intervals.icu write sequence runs under. */
+    val writes = WriteCoordinator()
+
     /** Switches every athlete-scoped read to [athleteId], one of [athleteIds]. */
     fun select(athleteId: String) {
         require(athleteId in athleteIds) { "Unknown athlete id: $athleteId" }
