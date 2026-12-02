@@ -369,6 +369,31 @@ class AcceptServiceTest {
         }
 
     @Test
+    fun `accepting an edit on a folder with no plan record puts that one workout, its other description lines untouched`() =
+        runTest {
+            val lines = listOf("Easy aerobic run  ", "", "Notes:\tstay relaxed ", "- Bring water", "", "- Easy 30m 9:00/mi-10:00/mi Pace", "")
+            val description = lines.joinToString("\n")
+            Intervals().apply { this.description = description }
+            val edit =
+                suggestion().copy(
+                    before = WorkoutSnapshot(derivedTitle, null, description),
+                    after = WorkoutSnapshot(derivedTitle, null, description.replace("30m", "25m")),
+                )
+
+            val result = service().accept(edit, context.copy(analysedWorkouts = analysed(description = description)))
+
+            assertTrue(PreferencesStore(dir.resolve("preferences.json")).load().plans.isEmpty())
+            assertIs<AcceptResult.Success>(result)
+            val workoutPuts = server.writes().filter { it.method == "PUT" && "/workouts" in it.path }
+            assertEquals(listOf("/athlete/$OWNER/workouts/$WORKOUT_ID"), workoutPuts.map { it.path })
+            val body = Json.parseToJsonElement(workoutPuts.single().body).jsonObject
+            assertEquals(derivedTitle, body["name"]!!.jsonPrimitive.content)
+            val written = body["description"]!!.jsonPrimitive.content.split("\n")
+            assertEquals(lines.size, written.size)
+            assertEquals(lines.filterNot { "30m" in it }, written.filterNot { "25m" in it })
+        }
+
+    @Test
     fun `a read failing after the writes is a failure listing what was written`() =
         runTest {
             Intervals().apply { failEvents = true }
