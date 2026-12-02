@@ -33,6 +33,9 @@ internal object QualityRules {
     // Weeks before race week in which rule 4 allows no I work.
     private const val NO_INTERVAL_WEEKS = 3
 
+    // Above this many rep-count combinations, rule 3 stops trying them all and cuts block by block instead.
+    private const val MAX_REP_COMBINATIONS = 1024L
+
     // A threshold setting within this many sec/mi of the anchor's T pace is close enough to leave alone.
     private const val THRESHOLD_TOLERANCE_SEC_PER_MI = 1.0
 
@@ -245,7 +248,9 @@ internal object QualityRules {
     /**
      * [session]'s steps with the repeat blocks holding [zones] work cut to the rep counts (at least one each) that
      * bring the session within its caps (the week's distance shrinking with it) while keeping the most volume; null
-     * when no rep counts do. Every combination is tried, so one block is never cut further than the caps need.
+     * when no rep counts do. Up to [MAX_REP_COMBINATIONS] combinations every one is tried, so one block is never cut
+     * further than the caps need; beyond that, rep counts come from imported workouts and could be huge, so each block
+     * in turn is cut to its most fitting reps by binary search, keeping the work bounded.
      */
     private fun fewerReps(
         plan: AnalysedPlan,
@@ -259,6 +264,44 @@ internal object QualityRules {
                 (steps[i] as? RepeatBlock)?.steps?.any { WorkoutClassifier.leafZone(it, plan.bands) in zones } == true
             }
         if (blocks.none { (steps[it] as RepeatBlock).reps > 1 }) return null
+
+        fun fit(candidate: List<StepNode>): ClassifiedWorkout? {
+            val cut = reclassified(plan, session, candidate)
+            val week = weekDistance - session.zoneDistanceM.values.sum() + cut.zoneDistanceM.values.sum()
+            return cut.takeIf { zonesOverCap(plan.method, it, week).isEmpty() && !overThresholdTime(plan.method, it) }
+        }
+
+        fun withReps(
+            current: List<StepNode>,
+            i: Int,
+            reps: Int,
+        ) = current.toMutableList().also { it[i] = (current[i] as RepeatBlock).copy(reps = reps) }
+
+        var combinations = 1L
+        for (i in blocks) combinations = minOf(combinations * (steps[i] as RepeatBlock).reps, MAX_REP_COMBINATIONS + 1L)
+        if (combinations > MAX_REP_COMBINATIONS) {
+            var current = steps
+            for (i in blocks) {
+                // Fewer reps never add work, so the fitting rep counts of one block are a prefix from 1.
+                var low = 1
+                var high = (current[i] as RepeatBlock).reps
+                var best: List<StepNode>? = null
+                while (low <= high) {
+                    val mid = (low + high) / 2
+                    val candidate = withReps(current, i, mid)
+                    if (candidate != steps && fit(candidate) != null) {
+                        best = candidate
+                        low = mid + 1
+                    } else {
+                        high = mid - 1
+                    }
+                }
+                if (best != null) return best
+                current = withReps(current, i, 1)
+            }
+            return null
+        }
+
         var best: List<StepNode>? = null
         var bestVolume = Double.NEGATIVE_INFINITY
 
@@ -267,19 +310,15 @@ internal object QualityRules {
             current: List<StepNode>,
         ) {
             if (k == blocks.size) {
-                if (current == steps) return
-                val cut = reclassified(plan, session, current)
-                val week = weekDistance - session.zoneDistanceM.values.sum() + cut.zoneDistanceM.values.sum()
-                val fits = zonesOverCap(plan.method, cut, week).isEmpty() && !overThresholdTime(plan.method, cut)
-                if (fits && cut.volume > bestVolume + CAP_EPSILON) {
+                val cut = if (current == steps) null else fit(current)
+                if (cut != null && cut.volume > bestVolume + CAP_EPSILON) {
                     best = current
                     bestVolume = cut.volume
                 }
                 return
             }
             val i = blocks[k]
-            val block = steps[i] as RepeatBlock
-            for (reps in block.reps downTo 1) visit(k + 1, current.toMutableList().also { it[i] = block.copy(reps = reps) })
+            for (reps in (steps[i] as RepeatBlock).reps downTo 1) visit(k + 1, withReps(current, i, reps))
         }
         visit(0, steps)
         return best

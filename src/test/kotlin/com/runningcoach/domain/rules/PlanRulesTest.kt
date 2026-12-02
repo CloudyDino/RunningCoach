@@ -39,7 +39,10 @@ import com.runningcoach.domain.ZonePoint
 import com.runningcoach.domain.formatPace
 import com.runningcoach.domain.hasLabel
 import com.runningcoach.domain.midSecPerMi
+import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.function.ThrowingSupplier
+import java.time.Duration
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -280,6 +283,28 @@ class PlanRulesTest {
         val s = analyse(input(singles), RuleIds.rule(3)).single()
 
         assertEquals(listOf(3, 2), checkNotNull(s.after?.steps).filterIsInstance<RepeatBlock>().map { it.reps })
+    }
+
+    @Test
+    fun `rule 3 cuts a session of many large repeat blocks in bounded time (AC 50, 54)`() {
+        // 10 blocks of 10 x 0.1 mi T: 10^10 rep combinations, so the search must not try them all.
+        val jog = LeafStep(StepLabels.JOG, 60, null, null, D_BANDS.rest, StepIntensity.REST)
+        val blocks = List(10) { RepeatBlock(10, listOf(tRep(0.1), jog)) }
+        val plan =
+            plan(
+                listOf(
+                    workout(1, 0, listOf(easyMi(15.0))),
+                    workout(2, 1, blocks),
+                    workout(3, 3, listOf(easyMi(15.0))),
+                    workout(4, 6, listOf(longMi(15.0))),
+                ),
+            )
+        val s = assertTimeoutPreemptively(Duration.ofSeconds(10), ThrowingSupplier { analyse(input(plan), RuleIds.rule(3)).single() })
+
+        assertEquals(2L, s.targetWorkoutId)
+        val tMiles = afterLeaves(s).filter { it.hasLabel(StepLabels.T) }.sumOf { checkNotNull(it.distanceM) } / METERS_PER_MILE
+        assertTrue(tMiles * checkNotNull(D_BANDS.t).midSecPerMi <= 30 * 60, "$tMiles mi of T")
+        assertTrue(tMiles > 0)
     }
 
     @Test
