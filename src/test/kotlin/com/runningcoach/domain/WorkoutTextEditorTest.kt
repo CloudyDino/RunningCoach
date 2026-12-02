@@ -174,6 +174,30 @@ class WorkoutTextEditorTest {
     }
 
     @Test
+    fun `a single-step edit of an external description keeps blank lines, notes and trailing whitespace byte-identical`() {
+        val lines =
+            listOf(
+                "Long Run 10.0 mi  ",
+                "",
+                "Notes:\tkeep it conversational ",
+                "- Bring water",
+                "",
+                "",
+                "- warm up 1mi 9:20/mi-9:40/mi Pace intensity=warmup",
+                "- long 10mi 9:00/mi-9:30/mi Pace intensity=active",
+                "- cool down 1mi 9:20/mi-9:40/mi Pace intensity=cooldown",
+                "",
+            )
+        val trimmed = longDoc[1] as LeafStep
+        val after = listOf(longDoc[0], trimmed.copy(distanceM = 8 * METERS_PER_MILE, durationSec = 8 * 555), longDoc[2])
+
+        val edited = WorkoutTextEditor.edit(lines.joinToString("\n"), longDoc, after)
+
+        val expected = lines.map { if (it.startsWith("- long ")) "- long 8mi 9:00/mi-9:30/mi Pace intensity=active" else it }
+        assertEquals(expected.joinToString("\n"), edited)
+    }
+
+    @Test
     fun `a description whose step lines do not match the doc is refused`() {
         assertNull(WorkoutTextEditor.edit("- 3mi 9:20-9:40/mi Easy", hillDoc, hillDoc.take(1)))
     }

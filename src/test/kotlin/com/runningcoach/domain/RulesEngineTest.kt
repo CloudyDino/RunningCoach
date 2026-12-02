@@ -481,6 +481,25 @@ class RulesEngineTest {
         assertTrue(long.writable, "$long")
     }
 
+    @Test
+    fun `an edit keeps the workout's own name unless it changes the derived title (AC 6)`() {
+        val name = "Track 3 x 1 km"
+        // An ACTIVE rep is not the block's work step, so re-pacing it to T leaves the derived title as it was.
+        val untitled = workout(1, 9, session(3, iRep().copy(intensity = StepIntensity.ACTIVE)), name)
+        val titled = workout(2, 10, session(3, iRep()), name)
+        val plan = plan(listOf(untitled, titled, workout(3, 4, session(2, tRep()))))
+
+        val rule4 =
+            RulesEngine
+                .analyse(input(plan).copy(raceDate = START.plusDays(28)))
+                .filter { it.ruleId == RuleIds.rule(4) }
+                .associateBy { it.targetWorkoutId }
+
+        assertEquals(name, rule4.getValue(1L).after?.name)
+        val renamed = checkNotNull(rule4.getValue(2L).after).name
+        assertTrue(renamed != name && "Threshold" in renamed, renamed)
+    }
+
     private companion object {
         const val INCOMPLETE_STEP = "(step without amount or pace)"
     }
