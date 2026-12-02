@@ -1,0 +1,345 @@
+package com.runningcoach.domain.rules
+
+import com.runningcoach.domain.AnalysedPlan
+import com.runningcoach.domain.AnalysisInput
+import com.runningcoach.domain.DistanceUnit
+import com.runningcoach.domain.LeafStep
+import com.runningcoach.domain.METERS_PER_MILE
+import com.runningcoach.domain.PaceBand
+import com.runningcoach.domain.RepeatBlock
+import com.runningcoach.domain.RuleFixtures.DANIELS
+import com.runningcoach.domain.RuleFixtures.D_BANDS
+import com.runningcoach.domain.RuleFixtures.SINGLES
+import com.runningcoach.domain.RuleFixtures.START
+import com.runningcoach.domain.RuleFixtures.VDOT
+import com.runningcoach.domain.RuleFixtures.afterLeaves
+import com.runningcoach.domain.RuleFixtures.easyMi
+import com.runningcoach.domain.RuleFixtures.easyMin
+import com.runningcoach.domain.RuleFixtures.iRep
+import com.runningcoach.domain.RuleFixtures.input
+import com.runningcoach.domain.RuleFixtures.longMi
+import com.runningcoach.domain.RuleFixtures.mi
+import com.runningcoach.domain.RuleFixtures.plan
+import com.runningcoach.domain.RuleFixtures.rRep
+import com.runningcoach.domain.RuleFixtures.session
+import com.runningcoach.domain.RuleFixtures.singlesSession
+import com.runningcoach.domain.RuleFixtures.tRep
+import com.runningcoach.domain.RuleFixtures.workout
+import com.runningcoach.domain.RuleIds
+import com.runningcoach.domain.RulesEngine
+import com.runningcoach.domain.StepIntensity
+import com.runningcoach.domain.StepLabels
+import com.runningcoach.domain.StepNode
+import com.runningcoach.domain.Suggestion
+import com.runningcoach.domain.Vdot
+import com.runningcoach.domain.ZonePoint
+import com.runningcoach.domain.formatPace
+import com.runningcoach.domain.hasLabel
+import com.runningcoach.domain.midSecPerMi
+import org.junit.jupiter.api.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class PlanRulesTest {
+    private fun analyse(
+        input: AnalysisInput,
+        ruleId: String,
+    ): List<Suggestion> = RulesEngine.analyse(input).filter { it.ruleId == ruleId }
+
+    private fun distance(s: Suggestion) = checkNotNull(afterLeaves(s).single().distanceM)
+
+    private fun reps(s: Suggestion) = checkNotNull(s.after?.steps).filterIsInstance<RepeatBlock>().single().reps
+
+    private val qualityRules = setOf(RuleIds.rule(3), RuleIds.rule(4), RuleIds.rule(6))
+
+    /** Weeks of two easy 3 mi runs and one long run of [longs] miles; ids are 10 × week + 1..3, the long run is 3. */
+    private fun longRunWeeks(vararg longs: Double): AnalysedPlan =
+        plan(
+            longs.flatMapIndexed { w, long ->
+                listOf(
+                    workout(10L * w + 1, 7 * w + 1, listOf(easyMi(3.0))),
+                    workout(10L * w + 2, 7 * w + 3, listOf(easyMi(3.0))),
+                    workout(10L * w + 3, 7 * w + 6, listOf(longMi(long))),
+                )
+            },
+        )
+
+    @Test
+    fun `over the ceiling, future easy runs shrink proportionally to it, none below the minimum, others untouched (AC 45)`() {
+        val race = LeafStep(StepLabels.RACE, null, 5000.0, DistanceUnit.KM, D_BANDS.t, StepIntensity.INTERVAL)
+        val daniels =
+            plan(
+                listOf(
+                    workout(1, 0, listOf(easyMi(6.0))),
+                    workout(2, 1, session(2, tRep())),
+                    workout(3, 2, listOf(easyMi(3.0))),
+                    workout(5, 5, listOf(race), "Race 5K"),
+                    workout(4, 6, listOf(longMi(8.0))),
+                ),
+            )
+        val ceiling = daniels.weekVolume(0) - mi(3.0)
+        val cuts = analyse(input(daniels).copy(volumeCeiling = ceiling), RuleIds.rule(1))
+
+        assertEquals(listOf(1L, 3L), cuts.map { it.targetWorkoutId })
+        val (six, three) = cuts.map(::distance)
+        assertEquals(2.0, six / three, 1e-9)
+        assertEquals(ceiling, daniels.weekVolume(0) - mi(9.0) + six + three, 1e-6)
+        assertTrue(three >= DANIELS.easyRunMinimum)
+
+        // Singles: the 25 min run stops at the 20 min minimum and the 60 min run takes the rest of the 30 min cut.
+        val singles =
+            plan(
+                listOf(
+                    workout(1, 0, listOf(easyMin(25))),
+                    workout(2, 2, listOf(easyMin(60))),
+                    workout(3, 6, listOf(easyMin(60, StepLabels.LONG))),
+                ),
+                SINGLES,
+            )
+        val singlesCuts = analyse(input(singles).copy(volumeCeiling = 115.0 * 60), RuleIds.rule(1))
+        assertEquals(SINGLES.easyRunMinimum.toInt(), afterLeaves(singlesCuts[0]).single().durationSec)
+        assertEquals(35 * 60, afterLeaves(singlesCuts[1]).single().durationSec)
+        assertEquals(listOf(1L, 2L), singlesCuts.map { it.targetWorkoutId })
+    }
+
+    @Test
+    fun `when the minimum stops the cut short, rule 1 adds one advisory naming the excess left (AC 46)`() {
+        val plan = plan(listOf(workout(1, 0, listOf(easyMi(2.0))), workout(2, 2, listOf(easyMi(2.0))), workout(3, 6, listOf(longMi(8.0)))))
+        val rule1 = analyse(input(plan).copy(volumeCeiling = mi(8.0)), RuleIds.rule(1))
+
+        assertEquals(listOf(1L, 2L, null), rule1.map { it.targetWorkoutId })
+        rule1.take(2).forEach { assertEquals(DANIELS.easyRunMinimum, distance(it), 1e-6) }
+        val advisory = rule1.last()
+        assertTrue("2.0 mi" in advisory.reason, advisory.reason)
+        assertNotNull(advisory.currentValue)
+        assertNotNull(advisory.proposedValue)
+    }
+
+    @Test
+    fun `a week exactly at the ceiling, or no ceiling, gives no rule 1 suggestion (AC 47)`() {
+        val plan = plan(listOf(workout(1, 0, listOf(easyMi(5.0))), workout(2, 2, listOf(easyMi(5.0))), workout(3, 6, listOf(longMi(5.0)))))
+
+        assertTrue(analyse(input(plan).copy(volumeCeiling = plan.weekVolume(0)), RuleIds.rule(1)).isEmpty())
+        assertTrue(analyse(input(plan), RuleIds.rule(1)).isEmpty())
+    }
+
+    @Test
+    fun `rule 2 shortens long runs in flagged future weeks to cap x rest over 1 - cap (AC 48)`() {
+        val cap = DANIELS.longRunMaxShare
+        val target = cap * mi(6.0) / (1 - cap)
+        // Weeks 0-3 over 35%: weeks 0 and 2 are the exceptions, so 1 and 3 are flagged.
+        val fourOver = longRunWeeks(6.0, 6.0, 6.0, 6.0, 3.0)
+        val flagged = analyse(input(fourOver), RuleIds.rule(2))
+
+        assertEquals(listOf(13L, 33L), flagged.map { it.targetWorkoutId })
+        flagged.forEach { assertEquals(target, distance(it), 1e-6) }
+        assertEquals(listOf(33L), analyse(input(fourOver, START.plusDays(14)), RuleIds.rule(2)).map { it.targetWorkoutId })
+
+        // Two consecutive weeks over: only the first can be an exception.
+        assertEquals(listOf(13L), analyse(input(longRunWeeks(6.0, 6.0, 3.0, 3.0)), RuleIds.rule(2)).map { it.targetWorkoutId })
+    }
+
+    @Test
+    fun `at most two non-consecutive long-run weeks over 35 percent give no rule 2 suggestion (AC 49)`() {
+        assertTrue(analyse(input(longRunWeeks(6.0, 3.0, 6.0, 3.0, 3.0)), RuleIds.rule(2)).isEmpty())
+    }
+
+    @Test
+    fun `a Daniels session with T above 10 percent of its week gets fewer reps (AC 50)`() {
+        val plan =
+            plan(
+                listOf(
+                    workout(1, 0, listOf(easyMi(5.0))),
+                    workout(2, 1, session(3, tRep())),
+                    workout(3, 3, listOf(easyMi(5.0))),
+                    workout(4, 6, listOf(longMi(8.0))),
+                ),
+            )
+        val s = analyse(input(plan), RuleIds.rule(3)).single()
+
+        assertEquals(2L, s.targetWorkoutId)
+        assertTrue(s.reason.contains("zone T", ignoreCase = true), s.reason)
+        assertEquals(2, reps(s))
+    }
+
+    @Test
+    fun `two T sessions each within 10 percent but over it together give no rule 3 suggestion (AC 51)`() {
+        val plan =
+            plan(
+                listOf(
+                    workout(1, 0, listOf(easyMi(8.0))),
+                    workout(2, 1, session(2, tRep())),
+                    workout(3, 3, session(2, tRep())),
+                    workout(4, 4, listOf(easyMi(8.0))),
+                    workout(5, 6, listOf(longMi(8.0))),
+                ),
+            )
+        val week = plan.weekVolume(0)
+        assertTrue(mi(4.0) > 0.10 * week && mi(2.0) <= 0.10 * week)
+
+        assertTrue(analyse(input(plan), RuleIds.rule(3)).isEmpty())
+    }
+
+    private fun weekWith(session: List<StepNode>) =
+        plan(
+            listOf(
+                workout(1, 0, listOf(easyMi(5.0))),
+                workout(2, 1, session),
+                workout(3, 3, listOf(easyMi(5.0))),
+                workout(4, 6, listOf(longMi(8.0))),
+            ),
+        )
+
+    @Test
+    fun `a Daniels session with I above 8 percent of its week gets a rule 3 suggestion naming zone I (AC 52)`() {
+        val s = analyse(input(weekWith(session(4, iRep()))), RuleIds.rule(3)).single()
+
+        assertTrue(s.reason.contains("zone I", ignoreCase = true), s.reason)
+    }
+
+    @Test
+    fun `a Daniels session with R above 5 percent of its week gets a rule 3 suggestion naming zone R (AC 53)`() {
+        val s = analyse(input(weekWith(session(8, rRep()))), RuleIds.rule(3)).single()
+
+        assertTrue(s.reason.contains("zone R", ignoreCase = true), s.reason)
+        assertFalse(s.reason.contains("zone I", ignoreCase = true))
+    }
+
+    @Test
+    fun `more than 30 minutes at threshold in one session gets a rule 3 suggestion (AC 54)`() {
+        val singles =
+            plan(
+                listOf(
+                    workout(1, 0, listOf(easyMin(40))),
+                    workout(2, 1, singlesSession(4, 10)),
+                    workout(3, 6, listOf(easyMin(60, StepLabels.LONG))),
+                ),
+                SINGLES,
+            )
+        val subT = analyse(input(singles), RuleIds.rule(3)).single()
+        assertEquals(2L, subT.targetWorkoutId)
+        assertEquals(3, reps(subT))
+
+        // Daniels: 4 × 8 min T is far under 10% of a 50 mi week, but 32 min is over the time cap.
+        val tMinutes = LeafStep(StepLabels.T, 8 * 60, null, null, D_BANDS.t, StepIntensity.INTERVAL)
+        val daniels =
+            plan(
+                listOf(
+                    workout(1, 0, listOf(easyMi(15.0))),
+                    workout(2, 1, session(4, tMinutes)),
+                    workout(3, 3, listOf(easyMi(15.0))),
+                    workout(4, 6, listOf(longMi(15.0))),
+                ),
+            )
+        val t = analyse(input(daniels), RuleIds.rule(3)).single()
+        assertEquals(2L, t.targetWorkoutId)
+        assertEquals(3, reps(t))
+    }
+
+    @Test
+    fun `race workouts never produce rule 3, 4 or 6 suggestions (AC 55)`() {
+        fun race(pace: PaceBand) = listOf(LeafStep(StepLabels.RACE, null, 10000.0, DistanceUnit.KM, pace, StepIntensity.INTERVAL))
+        val plan =
+            plan(
+                listOf(
+                    workout(1, 0, listOf(easyMi(3.0))),
+                    workout(2, 2, race(checkNotNull(D_BANDS.i)), "Race A"),
+                    workout(3, 5, race(checkNotNull(D_BANDS.t)), "Race B"),
+                ),
+            )
+        val result = RulesEngine.analyse(input(plan).copy(raceDate = START.plusDays(14)))
+
+        assertTrue(result.none { it.ruleId in qualityRules }, result.toString())
+    }
+
+    @Test
+    fun `I work in the 3 weeks before race week is re-paced to the T band (AC 56)`() {
+        val plan = plan(listOf(workout(1, 2, session(3, iRep())), workout(2, 9, session(3, iRep()))))
+        val rule4 = analyse(input(plan).copy(raceDate = START.plusDays(28)), RuleIds.rule(4))
+
+        assertEquals(listOf(2L), rule4.map { it.targetWorkoutId })
+        val reps = afterLeaves(rule4.single()).filter { it.hasLabel(StepLabels.I) }
+        assertTrue(reps.isNotEmpty() && reps.all { it.pace == D_BANDS.t })
+    }
+
+    @Test
+    fun `volume above the week 3 before race week, or not descending after it, gives one advisory, a tie none (AC 57)`() {
+        val raceDate = START.plusDays(4 * 7 + 5)
+
+        fun rule5(vararg miles: Double) =
+            analyse(
+                input(
+                    plan(
+                        miles.mapIndexed {
+                            w,
+                            m,
+                            ->
+                            workout(w + 1L, 7 * w, listOf(easyMi(m)))
+                        },
+                    ),
+                ).copy(raceDate = raceDate),
+                RuleIds.rule(5),
+            )
+
+        assertTrue(rule5(8.0, 10.0, 9.0, 8.0, 3.0).isEmpty())
+        assertTrue(rule5(10.0, 10.0, 9.0, 8.0, 3.0).isEmpty())
+        assertNull(rule5(11.0, 10.0, 9.0, 8.0, 3.0).single().targetWorkoutId)
+        assertEquals(1, rule5(8.0, 10.0, 10.0, 8.0, 3.0).size)
+    }
+
+    @Test
+    fun `a Daniels week with more than one T or I session turns each later one into easy running of equal duration (AC 58)`() {
+        val plan =
+            plan(
+                listOf(
+                    workout(1, 0, session(2, tRep())),
+                    workout(2, 2, session(3, iRep())),
+                    workout(3, 4, session(2, tRep())),
+                    workout(4, 6, listOf(longMi(8.0))),
+                ),
+            )
+        val rule6 = analyse(input(plan), RuleIds.rule(6))
+
+        assertEquals(listOf(2L, 3L), rule6.map { it.targetWorkoutId })
+        rule6.forEach { s ->
+            val planned =
+                plan.workouts
+                    .first { it.workout.id == s.targetWorkoutId }
+                    .zoneTimeSec.values
+                    .sum()
+            assertEquals(planned, distance(s) / METERS_PER_MILE * D_BANDS.e.midSecPerMi, 1e-6)
+        }
+    }
+
+    @Test
+    fun `a Singles week with 2 sub-T sessions, or 3 at 6 runs a week, gives no rule 3, 4 or 6 suggestion (AC 59)`() {
+        fun week(sessions: Int) =
+            plan(
+                listOf(workout(1, 0, listOf(easyMin(40))), workout(9, 6, listOf(easyMin(60, StepLabels.LONG)))) +
+                    (1..sessions).map { workout(it + 1L, 2 * it - 1, singlesSession(4, 6)) },
+                SINGLES,
+            )
+
+        assertTrue(RulesEngine.analyse(input(week(2))).none { it.ruleId in qualityRules })
+        assertTrue(RulesEngine.analyse(input(week(3)).copy(runsPerWeek = 6)).none { it.ruleId in qualityRules })
+        assertEquals(1, analyse(input(week(3)), RuleIds.rule(6)).size)
+    }
+
+    @Test
+    fun `a missing or more than 1 s per mile off threshold setting gives one advisory, 0_5 s none (AC 61)`() {
+        val t = Vdot.paceSecPerMi(VDOT, ZonePoint.T)
+
+        fun threshold(setting: Double?) = analyse(input(null).copy(anchorVdot = VDOT, thresholdPaceSetting = setting), RuleIds.THRESHOLD)
+
+        val unset = threshold(null).single()
+        assertEquals("not set", unset.currentValue)
+        assertEquals(formatPace(t) + "/mi", unset.proposedValue)
+        assertTrue(threshold(t + 0.5).isEmpty())
+        val off = threshold(t + 3.0).single()
+        assertEquals(formatPace(t + 3.0) + "/mi", off.currentValue)
+        assertEquals(formatPace(t) + "/mi", off.proposedValue)
+    }
+}
