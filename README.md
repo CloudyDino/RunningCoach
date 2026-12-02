@@ -12,14 +12,17 @@ plan adjustments that you can accept or reject.
 
 ## Setup
 
-> **Forthcoming:** the connection screen is not implemented yet. The current build opens a placeholder
-> window, so the steps below describe the planned workflow.
-
 1. In intervals.icu, open **Settings → Developer** and generate an API key.
-2. Launch the app and enter the API key, your own athlete id, and (optionally) the ids of athletes you coach.
-3. The API key is stored only in the OS secret store: the macOS Keychain, the Windows Credential Manager,
+2. Launch the app and enter the API key and your own athlete id. On later launches the app reconnects with the
+   stored key and goes straight to the dashboard.
+3. To coach other athletes, open **Settings → Athletes** and add each athlete id; the app checks that your key can
+   read the athlete and shows them by name in the athlete switcher. Remove athletes there too.
+4. The API key is stored only in the OS secret store: the macOS Keychain, the Windows Credential Manager,
    or the Linux Secret Service (a running Secret Service daemon such as GNOME Keyring is required).
-   It is never written to a file.
+   It is never written to a file. **Settings → Account → Log out** deletes it, and can also remove the athletes
+   and settings stored on this computer.
+
+Units (miles or kilometres) and theme (match system, light or dark) are in **Settings → Display**.
 
 ## Build
 
@@ -54,6 +57,14 @@ Each native installer can only be built on its own operating system:
 | macOS | `./gradlew packageDmg` | `build/compose/binaries/main/dmg/` |
 | Windows | `./gradlew packageMsi` | `build/compose/binaries/main/msi/` |
 | Linux | `./gradlew packageDeb` | `build/compose/binaries/main/deb/` |
+
+## Screenshots
+
+Every screen can be rendered offscreen with synthetic athletes (no intervals.icu calls):
+
+```bash
+RC_SCREENSHOTS=/tmp/runningcoach-shots ./gradlew test --tests '*ScreenshotsTest*'
+```
 
 ## Safety
 
