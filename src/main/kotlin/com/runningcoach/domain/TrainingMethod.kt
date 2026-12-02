@@ -21,9 +21,6 @@ fun LeafStep.volume(unit: VolumeUnit): Double {
     }
 }
 
-/** Training phase a generated week belongs to; Daniels runs BASE → R → I → T, Singles SUB_T, race week RACE. */
-enum class Phase { BASE, R, I, T, SUB_T, RACE }
-
 /**
  * The pace bands a method derives from one VDOT; a band the method never prescribes is null. Generator, rules
  * engine and verifier all read bands from here so a plan's paces have one source.
@@ -77,7 +74,19 @@ interface TrainingMethod {
     val easyRunMinimum: Double
 
     fun bands(vdot: Double): MethodBands
+
+    /**
+     * The race step's band: the race pace [vdot] predicts over [raceDistanceM], [RACE_PACE_SPREAD] either side, so
+     * its midpoint is the predicted pace. A race is run at race pace, not at the nearest training band.
+     */
+    fun raceBand(
+        vdot: Double,
+        raceDistanceM: Double,
+    ): PaceBand = Vdot.racePaceSecPerMi(vdot, raceDistanceM).let { PaceBand(it * (1 - RACE_PACE_SPREAD), it * (1 + RACE_PACE_SPREAD)) }
 }
+
+/** Share of the predicted race pace a race band spans either side of it. */
+private const val RACE_PACE_SPREAD = 0.01
 
 // Shared by both methods (`R/AGENTS.md` §6 rules 2 and 3): 35% long run with two exceptions, 30 min at threshold.
 private const val LONG_RUN_MAX_SHARE = 0.35

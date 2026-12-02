@@ -5,6 +5,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class TrainingMethodTest {
     @ParameterizedTest(name = "VDOT {0}")
@@ -68,6 +69,19 @@ class TrainingMethodTest {
         assertEquals(1200.0, singles.injuryLongRunCut)
         assertEquals(VolumeUnit.TIME_SEC, singles.volumeUnit)
         assertEquals(listOf(2, 2, 2, 3, 3), (3..7).map(singles::maxQualitySessionsPerWeek))
+    }
+
+    @ParameterizedTest(name = "VDOT {0}")
+    @ValueSource(doubles = [35.0, 45.0, 55.0])
+    fun `a race band is centred on the VDOT race pace for its distance`(vdot: Double) {
+        for (method in listOf(DanielsMethod(), SinglesMethod())) {
+            for (distanceM in listOf(5000.0, 21097.5, 42195.0)) {
+                val band = method.raceBand(vdot, distanceM)
+
+                assertEquals(Vdot.racePaceSecPerMi(vdot, distanceM), band.midSecPerMi, 1e-9, "${method.id} $distanceM m")
+                assertTrue(band.fastSecPerMi < band.slowSecPerMi)
+            }
+        }
     }
 
     @Test

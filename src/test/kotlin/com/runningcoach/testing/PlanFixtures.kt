@@ -32,7 +32,10 @@ object PlanFixtures {
     /** A 25:00 5 km, entered by hand. */
     val FIVE_K_ANCHOR = AnchorCandidate(AnchorSource.MANUAL, TODAY.minusDays(10), FIVE_K_M, 1500.0, null)
 
-    /** A request whose race falls on [raceDay] of week [weeks] from the default start; [ceiling] null = generous. */
+    /** A ceiling every fixture plan fits under, in either unit. */
+    const val GENEROUS_CEILING = PlanGenerator.LARGEST_CEILING
+
+    /** A request whose race falls on [raceDay] of week [weeks] from the default start. */
     fun request(
         method: TrainingMethod,
         weeks: Int = 12,
@@ -41,7 +44,7 @@ object PlanFixtures {
         longRunDay: DayOfWeek = DayOfWeek.SUNDAY,
         raceDistanceM: Double = TEN_K_M,
         raceDay: DayOfWeek = DayOfWeek.SATURDAY,
-        ceiling: Double? = Double.MAX_VALUE,
+        ceiling: Double? = GENEROUS_CEILING,
         anchor: AnchorCandidate? = FIVE_K_ANCHOR,
     ): PlanRequest {
         val start = PlanRequestValidator.defaultStartDate(TODAY)
@@ -60,13 +63,19 @@ object PlanFixtures {
         )
     }
 
-    fun minimumCeiling(request: PlanRequest): Double = PlanGenerator.minimumCeiling(okSpec(request.copy(volumeCeiling = Double.MAX_VALUE)))
+    fun minimumCeiling(request: PlanRequest): Double = PlanGenerator.minimumCeiling(okSpec(request.copy(volumeCeiling = GENEROUS_CEILING)))
 
     /** The plan for [request] with its ceiling set to [ceilingFactor] × the plan's minimum ceiling. */
     fun plan(
         request: PlanRequest,
         ceilingFactor: Double,
     ): GeneratedPlan = PlanGenerator.generate(okSpec(request.copy(volumeCeiling = minimumCeiling(request) * ceilingFactor)))
+
+    /** The plan for [request] at the absolute weekly [ceiling]. */
+    fun planAt(
+        request: PlanRequest,
+        ceiling: Double,
+    ): GeneratedPlan = PlanGenerator.generate(okSpec(request.copy(volumeCeiling = ceiling)))
 
     private fun okSpec(request: PlanRequest) =
         when (val v = PlanRequestValidator.validate(request)) {
@@ -106,4 +115,17 @@ object PlanFixtures {
     ): Double = WorkoutDoc(workout.steps).leaves().filter { zoneOf(it, bands) == zone }.sumOf { it.volume(unit) }
 
     fun leaves(workout: PlannedWorkout): List<LeafStep> = WorkoutDoc(workout.steps).leaves()
+
+    /** [workout]'s volume in [unit] summed from its leaves, repeats expanded, independently of the generator's figure. */
+    fun stepVolume(
+        workout: PlannedWorkout,
+        unit: VolumeUnit,
+    ): Double = leaves(workout).sumOf { it.volume(unit) }
+
+    /** Week [weekIndex]'s volume in [unit] from its workouts' leaves. */
+    fun weekStepVolume(
+        plan: GeneratedPlan,
+        weekIndex: Int,
+        unit: VolumeUnit,
+    ): Double = plan.workouts.filter { it.weekIndex == weekIndex }.sumOf { stepVolume(it, unit) }
 }

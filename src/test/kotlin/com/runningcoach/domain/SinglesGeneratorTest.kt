@@ -4,6 +4,7 @@ import com.runningcoach.testing.PlanFixtures
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -106,6 +107,51 @@ class SinglesGeneratorTest {
         for (workout in plan.workouts.filter { it.kind == WorkoutKind.EASY || it.kind == WorkoutKind.LONG }) {
             assertEquals(SinglesPlanBuilder.EASY_NOTE, workout.description.lines().first(), workout.name)
         }
+    }
+
+    @ParameterizedTest(name = "runs={0} weeks={1} race={2} ceiling×{3}")
+    @MethodSource("grid")
+    fun `each sub-T rep length runs at its own band (AC 74)`(
+        runs: Int,
+        weeks: Int,
+        raceDistanceM: Double,
+        ceilingFactor: Double,
+    ) {
+        val plan = plan(runs, weeks, raceDistanceM, ceilingFactor)
+        val bandByRep = mapOf(180 to plan.bands.subT3, 360 to plan.bands.subT6, 600 to plan.bands.subT10)
+
+        val reps = plan.workouts.flatMap(PlanFixtures::leaves).filter { it.hasLabel(StepLabels.SUB_T) }
+        reps.forEach { assertEquals(bandByRep.getValue(checkNotNull(it.durationSec)), it.pace, "AC 74 $it") }
+        if (weeks >= 12) assertEquals(bandByRep.keys, reps.map { it.durationSec }.toSet(), "every rep length appears")
+    }
+
+    @ParameterizedTest(name = "runs={0} weeks={1} race={2} ceiling×{3}")
+    @MethodSource("grid")
+    fun `weekly volume never rises more than 10 percent week over week (COR-3)`(
+        runs: Int,
+        weeks: Int,
+        raceDistanceM: Double,
+        ceilingFactor: Double,
+    ) {
+        val plan = plan(runs, weeks, raceDistanceM, ceilingFactor)
+        val volumes = (0 until weeks - 1).map { PlanFixtures.weekStepVolume(plan, it, VolumeUnit.TIME_SEC) }
+
+        volumes.zipWithNext().forEachIndexed { week, (before, after) ->
+            assertTrue(after <= 1.10 * before, "week ${week + 1} $after s rises over 10% on $before s")
+        }
+    }
+
+    @ParameterizedTest(name = "{0} weeks")
+    @ValueSource(ints = [6, 7, 10, 14, 18, 22, 26, 30])
+    fun `the ceiling level is held into race week, not reached in its last week (COR-3)`(weeks: Int) {
+        val ceiling = 600.0 * 60
+        val plan = PlanFixtures.planAt(PlanFixtures.request(method, weeks = weeks, runsPerWeek = 6), ceiling)
+        val volumes = (0 until weeks - 1).map { PlanFixtures.weekStepVolume(plan, it, VolumeUnit.TIME_SEC) }
+        val atCeiling = volumes.count { it >= ceiling - 2 * 60 }
+
+        assertTrue(volumes.last() >= ceiling - 2 * 60, "last training week at the ceiling: $volumes")
+        // Levels spread evenly: the top level lasts as long as any other, at least the plan's share of 4 weeks.
+        assertTrue(atCeiling >= minOf(4, (weeks - 1) / 4), "ceiling held $atCeiling weeks: $volumes")
     }
 
     companion object {

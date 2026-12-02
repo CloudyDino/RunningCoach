@@ -13,17 +13,19 @@ class DanielsGeneratorTest {
     private fun plan(
         runs: Int,
         weeks: Int,
+        raceDistanceM: Double,
         ceilingFactor: Double,
-    ) = PlanFixtures.plan(PlanFixtures.request(method, weeks = weeks, runsPerWeek = runs), ceilingFactor)
+    ) = PlanFixtures.plan(PlanFixtures.request(method, weeks = weeks, runsPerWeek = runs, raceDistanceM = raceDistanceM), ceilingFactor)
 
-    @ParameterizedTest(name = "runs={0} weeks={1} ceiling×{2}")
+    @ParameterizedTest(name = "runs={0} weeks={1} race={2} ceiling×{3}")
     @MethodSource("grid")
     fun `each session's T, I and R distance stays within its share of the week (AC 62, 63, 64)`(
         runs: Int,
         weeks: Int,
+        raceDistanceM: Double,
         ceilingFactor: Double,
     ) {
-        val plan = plan(runs, weeks, ceilingFactor)
+        val plan = plan(runs, weeks, raceDistanceM, ceilingFactor)
 
         for (workout in plan.workouts.filter { it.kind != WorkoutKind.RACE }) {
             for ((zone, cap) in method.sessionZoneCaps) {
@@ -34,14 +36,15 @@ class DanielsGeneratorTest {
         }
     }
 
-    @ParameterizedTest(name = "runs={0} weeks={1} ceiling×{2}")
+    @ParameterizedTest(name = "runs={0} weeks={1} race={2} ceiling×{3}")
     @MethodSource("grid")
     fun `a week holds at most one T or I session and strides are not one (AC 66)`(
         runs: Int,
         weeks: Int,
+        raceDistanceM: Double,
         ceilingFactor: Double,
     ) {
-        val plan = plan(runs, weeks, ceilingFactor)
+        val plan = plan(runs, weeks, raceDistanceM, ceilingFactor)
 
         for ((week, workouts) in plan.workouts.groupBy { it.weekIndex }) {
             val sessions =
@@ -57,19 +60,16 @@ class DanielsGeneratorTest {
         stridesRuns.forEach { assertEquals(WorkoutKind.EASY, it.kind, "strides run $it") }
     }
 
-    @ParameterizedTest(name = "runs={0} weeks={1} ceiling×{2}")
+    @ParameterizedTest(name = "runs={0} weeks={1} race={2} ceiling×{3}")
     @MethodSource("grid")
     fun `R weeks precede I weeks, which precede T weeks (AC 67)`(
         runs: Int,
         weeks: Int,
+        raceDistanceM: Double,
         ceilingFactor: Double,
     ) {
-        val plan = plan(runs, weeks, ceilingFactor)
-        val weeksByZone =
-            plan.workouts
-                .filter { it.kind == WorkoutKind.QUALITY }
-                .flatMap { w -> qualityZones(w, plan.bands).map { it to w.weekIndex } }
-                .groupBy({ it.first }, { it.second })
+        val plan = plan(runs, weeks, raceDistanceM, ceilingFactor)
+        val weeksByZone = qualityWeeksByZone(plan)
         val r = weeksByZone[Zone.R].orEmpty()
         val i = weeksByZone[Zone.I].orEmpty()
         val t = weeksByZone[Zone.T].orEmpty()
@@ -80,27 +80,31 @@ class DanielsGeneratorTest {
         assertTrue(r.isEmpty() || r.max() < t.min(), "R $r before T $t")
     }
 
-    @ParameterizedTest(name = "runs={0} weeks={1} ceiling×{2}")
+    @ParameterizedTest(name = "runs={0} weeks={1} race={2} ceiling×{3}")
     @MethodSource("shortGrid")
     fun `a plan too short for the full template has at least as many T weeks as I weeks (AC 68)`(
         runs: Int,
         weeks: Int,
+        raceDistanceM: Double,
         ceilingFactor: Double,
     ) {
-        val plan = plan(runs, weeks, ceilingFactor)
-        val phaseWeeks = plan.workouts.groupBy({ it.phase }, { it.weekIndex }).mapValues { it.value.toSet().size }
+        val plan = plan(runs, weeks, raceDistanceM, ceilingFactor)
+        val weeksByZone = qualityWeeksByZone(plan)
+        val t = weeksByZone[Zone.T].orEmpty().toSet()
+        val i = weeksByZone[Zone.I].orEmpty().toSet()
 
-        assertTrue(phaseWeeks.getValue(Phase.T) >= phaseWeeks[Phase.I] ?: 0, "phase weeks $phaseWeeks")
+        assertTrue(t.size >= i.size, "T weeks $t, I weeks $i")
     }
 
-    @ParameterizedTest(name = "runs={0} weeks={1} ceiling×{2}")
+    @ParameterizedTest(name = "runs={0} weeks={1} race={2} ceiling×{3}")
     @MethodSource("grid")
     fun `the week 3 weeks before race week peaks and later weeks strictly descend (AC 69)`(
         runs: Int,
         weeks: Int,
+        raceDistanceM: Double,
         ceilingFactor: Double,
     ) {
-        val plan = plan(runs, weeks, ceilingFactor)
+        val plan = plan(runs, weeks, raceDistanceM, ceilingFactor)
         val volumes = (0 until weeks).map(plan::weekVolume)
         val peak = weeks - 4
 
@@ -109,6 +113,13 @@ class DanielsGeneratorTest {
             assertTrue(volumes[week] < volumes[week - 1], "week $week ${volumes[week]} not below ${volumes[week - 1]}")
         }
     }
+
+    /** The weeks of each zone's quality sessions, read from the sessions' work steps. */
+    private fun qualityWeeksByZone(plan: GeneratedPlan): Map<Zone, List<Int>> =
+        plan.workouts
+            .filter { it.kind == WorkoutKind.QUALITY }
+            .flatMap { w -> qualityZones(w, plan.bands).map { it to w.weekIndex } }
+            .groupBy({ it.first }, { it.second })
 
     /** Zones of a workout's work steps; recoveries, warm-ups and strides do not make a session. */
     private fun qualityZones(
@@ -122,10 +133,15 @@ class DanielsGeneratorTest {
             .toSet()
 
     companion object {
-        private val CEILING_FACTORS = listOf(1.0, 1.6)
+        private val CEILING_FACTORS = listOf(1.0, 1.6, 3.0)
 
         private fun cases(weeks: List<Int>): List<Arguments> =
-            (3..7).flatMap { runs -> weeks.flatMap { w -> CEILING_FACTORS.map { Arguments.of(runs, w, it) } } }
+            (3..7).flatMap { runs ->
+                weeks.flatMap { w ->
+                    // The marathon is where race week can outweigh the last training week (AC 69).
+                    listOf(TEN_K_M, MARATHON_M).flatMap { race -> CEILING_FACTORS.map { Arguments.of(runs, w, race, it) } }
+                }
+            }
 
         @JvmStatic
         fun grid(): List<Arguments> = cases(listOf(6, 7, 8, 12, 18, 30))
