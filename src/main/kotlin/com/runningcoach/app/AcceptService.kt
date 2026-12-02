@@ -47,7 +47,8 @@ class AcceptService(
      * Writes [suggestion]'s edit under the selected athlete's write lock: the workout PUT under the owner, then, when
      * [ctx]'s folder is the athlete's applied plan, the apply PUT with the plan id and start date read before the edit
      * (AC 97, 99), so the calendar shows the edited workout; then verifies the folder read back. Calendar events are
-     * never written (AC 98). The first failed write stops the sequence.
+     * never written (AC 98). The first failed write stops the sequence. An advisory suggestion, or one whose workout is
+     * undated or dated before today, is [AcceptResult.NotWritable] and nothing is written (AC 104).
      */
     suspend fun accept(
         suggestion: Suggestion,
@@ -70,6 +71,9 @@ class AcceptService(
         val workoutId = checkNotNull(suggestion.targetWorkoutId)
         val ownerId = session.ownerId
         val pre = session.trainingPlan(athleteId)
+        // Today comes from the pre-edit read, so a Busy accept sends no request at all (AC 101).
+        val date = suggestion.targetDate
+        if (date == null || date < session.today(pre)) return AcceptResult.NotWritable(PAST_WORKOUT_REASON)
 
         val workoutCall = "PUT /athlete/$ownerId/workouts/$workoutId"
         try {
@@ -107,14 +111,12 @@ class AcceptService(
         return if (report.passed) AcceptResult.Success(written, report) else AcceptResult.VerificationFailed(written, report)
     }
 
-    /** Why [suggestion] cannot be written, or null when it can; sends no write request (AC 104). */
-    private suspend fun notWritable(suggestion: Suggestion): AcceptResult.NotWritable? {
+    /** Why [suggestion] cannot be written whatever the date, or null when it can; sends no request. */
+    private fun notWritable(suggestion: Suggestion): AcceptResult.NotWritable? {
         if (!suggestion.writable) return AcceptResult.NotWritable("the suggestion is advisory only")
         if (suggestion.after == null || suggestion.targetWorkoutId == null) {
             return AcceptResult.NotWritable("the suggestion has no workout edit")
         }
-        val date = suggestion.targetDate
-        if (date == null || date < session.today()) return AcceptResult.NotWritable(PAST_WORKOUT_REASON)
         return null
     }
 
