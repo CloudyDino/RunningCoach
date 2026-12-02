@@ -2,15 +2,19 @@ package com.runningcoach.testing
 
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSource
+import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.FIVE_K_M
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.LeafStep
+import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodBands
 import com.runningcoach.domain.PlanGenerator
 import com.runningcoach.domain.PlanRequest
 import com.runningcoach.domain.PlanRequestValidator
+import com.runningcoach.domain.PlanSpec
 import com.runningcoach.domain.PlanValidation
 import com.runningcoach.domain.PlannedWorkout
+import com.runningcoach.domain.SECONDS_PER_MINUTE
 import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.VolumeUnit
@@ -34,6 +38,25 @@ object PlanFixtures {
     /** A ceiling every fixture plan fits under, in either unit. */
     const val GENEROUS_CEILING = PlanGenerator.LARGEST_CEILING
 
+    // A marathon-capable athlete's current week and recent longest run, so every grid case (3-7 runs, 10K to
+    // marathon) has a fitting ceiling.
+    private const val CURRENT_MILES = 60
+    private const val LONGEST_MILES = 18
+    private const val CURRENT_MINUTES = 420
+    private const val LONGEST_MINUTES = 120
+
+    private fun currentVolume(method: TrainingMethod): Double =
+        when (method.volumeUnit) {
+            VolumeUnit.DISTANCE_M -> CURRENT_MILES * METERS_PER_MILE
+            VolumeUnit.TIME_SEC -> CURRENT_MINUTES * SECONDS_PER_MINUTE.toDouble()
+        }
+
+    private fun recentLongestRun(method: TrainingMethod): Double =
+        when (method.volumeUnit) {
+            VolumeUnit.DISTANCE_M -> LONGEST_MILES * METERS_PER_MILE
+            VolumeUnit.TIME_SEC -> LONGEST_MINUTES * SECONDS_PER_MINUTE.toDouble()
+        }
+
     /** A request whose race falls on [raceDay] of week [weeks] from the default start. */
     fun request(
         method: TrainingMethod,
@@ -45,7 +68,8 @@ object PlanFixtures {
         raceDay: DayOfWeek = DayOfWeek.SATURDAY,
         ceiling: Double? = GENEROUS_CEILING,
         anchor: AnchorCandidate? = FIVE_K_ANCHOR,
-        currentVolume: Double? = GENEROUS_CEILING,
+        currentVolume: Double? = currentVolume(method),
+        recentLongestRun: Double? = recentLongestRun(method),
     ): PlanRequest {
         val start = PlanRequestValidator.defaultStartDate(TODAY)
         return PlanRequest(
@@ -61,8 +85,20 @@ object PlanFixtures {
             volumeCeiling = ceiling,
             today = TODAY,
             currentVolume = currentVolume,
+            recentLongestRun = recentLongestRun,
         )
     }
+
+    /** The validated spec of a [weeks]-week [method] plan for an athlete at [current] with a [longest] recent run. */
+    fun rampSpec(
+        current: Double,
+        longest: Double?,
+        runs: Int,
+        ceiling: Double,
+        weeks: Int,
+        method: TrainingMethod = DanielsMethod(),
+    ): PlanSpec =
+        okSpec(request(method, weeks = weeks, runsPerWeek = runs, ceiling = ceiling, currentVolume = current, recentLongestRun = longest))
 
     fun minimumCeiling(request: PlanRequest): Double = PlanGenerator.minimumCeiling(okSpec(request.copy(volumeCeiling = GENEROUS_CEILING)))
 

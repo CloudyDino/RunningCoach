@@ -124,22 +124,6 @@ class SinglesGeneratorTest {
         if (weeks >= 12) assertEquals(bandByRep.keys, reps.map { it.durationSec }.toSet(), "every rep length appears")
     }
 
-    @ParameterizedTest(name = "runs={0} weeks={1} race={2} ceiling×{3}")
-    @MethodSource("grid")
-    fun `weekly volume never rises more than 10 percent week over week (COR-3)`(
-        runs: Int,
-        weeks: Int,
-        raceDistanceM: Double,
-        ceilingFactor: Double,
-    ) {
-        val plan = plan(runs, weeks, raceDistanceM, ceilingFactor)
-        val volumes = (0 until weeks - 1).map { PlanFixtures.weekStepVolume(plan, it, VolumeUnit.TIME_SEC) }
-
-        volumes.zipWithNext().forEachIndexed { week, (before, after) ->
-            assertTrue(after <= 1.10 * before, "week ${week + 1} $after s rises over 10% on $before s")
-        }
-    }
-
     companion object {
         @JvmStatic
         fun grid(): List<Arguments> =
