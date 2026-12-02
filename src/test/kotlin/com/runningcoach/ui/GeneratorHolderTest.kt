@@ -17,6 +17,7 @@ import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
 import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -308,7 +309,7 @@ class GeneratorHolderTest {
         }
 
     @Test
-    fun `AC 89 a replace prompt raised for an athlete switched away from is dropped and cannot be confirmed`() =
+    fun `AC 89 a replace prompt raised for an athlete switched away from is dropped`() =
         runTest {
             ownerActivities(appliedPlanId = APPLIED_ID)
             coachedActivities()
@@ -328,9 +329,89 @@ class GeneratorHolderTest {
             assertEquals(COACHED, session.selectedAthleteId.value)
             assertNull(holder.state.value.replacePrompt)
             assertNull(holder.state.value.result)
+            session.close()
+        }
+
+    @Test
+    fun `AC 89 a replace prompt confirmed after switching athletes sends nothing`() =
+        runTest {
+            ownerActivities(appliedPlanId = APPLIED_ID)
+            ownerWrites()
+            coachedActivities()
+            val (session, holder) = holder()
+            holder.previewValidPlan()
+            holder.createAndApply().join()
+            assertNotNull(holder.state.value.replacePrompt)
+
+            // No runCurrent: the athlete-change reset has not run yet, so only the confirm guard stops the write.
+            session.select(COACHED)
             holder.confirmReplace().join()
+
             assertTrue(server.writes().isEmpty())
+            session.close()
+        }
+
+    @Test
+    fun `AC 88 a write started before an athlete switch applies to the athlete it was started for and its result waits for them`() =
+        runTest {
+            ownerActivities()
+            ownerWrites()
+            coachedActivities()
+            val (session, holder) = holder()
+            holder.previewValidPlan()
+
+            val write = holder.createAndApply()
+            session.select(COACHED)
+            write.join()
+            testScheduler.runCurrent()
+
+            assertEquals(listOf("/athlete/$OWNER/training-plan"), server.writes().filter { it.method == "PUT" }.map { it.path })
             assertNull(holder.state.value.result)
+            session.select(OWNER)
+            testScheduler.runCurrent()
+            assertTrue(assertIs<CreateResult.Success>(holder.state.value.result).applied)
+            session.close()
+        }
+
+    @Test
+    fun `AC 82 ceilings edited for both methods within the save delay are both stored`() =
+        runTest {
+            ownerActivities()
+            val (session, holder) = holder()
+            holder.load().join()
+
+            val daniels = holder.setCeiling("30000")
+            holder.setMethod(MethodId.SINGLES)
+            val singles = holder.setCeiling("9000")
+            daniels.join()
+            singles.join()
+
+            val stored = store.load().athletes.getValue(OWNER)
+            assertEquals(30000.0, stored.volumeCeilingMeters)
+            assertEquals(9000.0, stored.volumeCeilingSeconds)
+            session.close()
+        }
+
+    @Test
+    fun `AC 92 a verification read failing after the writes is reported as an error`() =
+        runTest {
+            ownerActivities()
+            val folders = mutableListOf<String>()
+            server.on(HttpMethod.Get, "/athlete/$OWNER/folders") { respondJson(folders.joinToString(",", "[", "]")) }
+            server.on(HttpMethod.Post, "/athlete/$OWNER/folders") {
+                folders += """{"id":$FOLDER_ID,"name":"Spring 10K"}"""
+                respondJson("""{"id":$FOLDER_ID,"name":"Spring 10K"}""")
+            }
+            server.onJson(HttpMethod.Post, "/athlete/$OWNER/workouts", body = """{"id":$WORKOUT_ID_BASE}""")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", HttpStatusCode.BadRequest, "{}")
+            val (session, holder) = holder()
+            holder.previewValidPlan()
+
+            holder.createOnly().join()
+
+            val state = holder.state.value
+            assertTrue(state.error.orEmpty().startsWith("Creating the plan stopped:"), state.error)
+            assertNull(state.result)
             session.close()
         }
 
