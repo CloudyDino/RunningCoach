@@ -51,12 +51,16 @@ import kotlin.math.max
 
 enum class BarKind { PAST, NOW, PLANNED }
 
-/** One bar; [label] is printed under it, [target] (NOW only) draws a soft cap up to the planned value. */
+/**
+ * One bar; [label] is printed under it, [target] (NOW only) draws a soft cap up to the planned value, and [color]
+ * overrides the PAST/NOW fill, for example with a plan phase's colour.
+ */
 data class ChartBar(
     val label: String?,
     val value: Double,
     val kind: BarKind,
     val target: Double? = null,
+    val color: Color? = null,
 )
 
 /** Vertical bars on a light grid; PLANNED bars are dashed outlines; [ceiling] draws a dashed limit line. */
@@ -114,7 +118,7 @@ fun BarChart(
                     bar.target?.takeIf { it > bar.value }?.let { t ->
                         drawRoundRect(colors.barNow.copy(alpha = 0.2f), Offset(x, y(t)), Size(w, y(0.0) - y(t)), radius)
                     }
-                    val c = if (bar.kind == BarKind.NOW) colors.barNow else colors.barPast
+                    val c = bar.color ?: if (bar.kind == BarKind.NOW) colors.barNow else colors.barPast
                     drawRoundRect(c, Offset(x, y(bar.value)), Size(w, h), radius)
                 }
             }

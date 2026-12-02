@@ -1,6 +1,10 @@
 package com.runningcoach.screenshots
 
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Density
 import com.runningcoach.app.AppServices
 import com.runningcoach.data.API_KEY_ACCOUNT
@@ -17,12 +21,20 @@ import com.runningcoach.data.StepDto
 import com.runningcoach.data.TrainingPlanDto
 import com.runningcoach.data.WorkoutDocDto
 import com.runningcoach.data.WorkoutDto
+import com.runningcoach.domain.DanielsMethod
+import com.runningcoach.domain.HALF_MARATHON_M
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
+import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.TEST_API_KEY
 import com.runningcoach.ui.App
 import com.runningcoach.ui.AppTab
+import com.runningcoach.ui.PlanPreview
+import com.runningcoach.ui.components.Panel
+import com.runningcoach.ui.theme.RunningCoachTheme
+import com.runningcoach.ui.theme.Spacing
+import com.runningcoach.ui.theme.ThemeMode
 import io.ktor.http.HttpMethod
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.delay
@@ -75,6 +87,28 @@ class ScreenshotsTest {
      * Renders [tab] once everything has loaded: until the fake server has no request in flight, no new request arrived
      * and the scene has nothing left to draw, for [SETTLED_FRAMES] frames in a row. Without [settle], the first frame.
      */
+    @Test
+    fun `render the plan preview in both themes`() {
+        val plan =
+            PlanFixtures.plan(PlanFixtures.request(DanielsMethod(), weeks = 16, raceDistanceM = HALF_MARATHON_M), ceilingFactor = 1.5)
+        for (theme in ThemeMode.entries.filter { it != ThemeMode.SYSTEM }) {
+            val scene =
+                ImageComposeScene(640, 900, Density(1f)) {
+                    RunningCoachTheme(theme) {
+                        Surface(color = MaterialTheme.colorScheme.background) {
+                            Panel(Modifier.padding(Spacing.l)) { PlanPreview(plan) }
+                        }
+                    }
+                }
+            try {
+                val png = scene.render().encodeToData(EncodedImageFormat.PNG) ?: error("encode failed")
+                Files.write(out.resolve("${theme.name.lowercase()}-plan-preview.png"), png.bytes)
+            } finally {
+                scene.close()
+            }
+        }
+    }
+
     private fun render(
         name: String,
         width: Int,

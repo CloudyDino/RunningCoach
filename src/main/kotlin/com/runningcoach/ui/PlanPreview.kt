@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.PlanValidation
@@ -25,6 +26,7 @@ import com.runningcoach.ui.components.Cap
 import com.runningcoach.ui.components.ChartBar
 import com.runningcoach.ui.components.ChipLook
 import com.runningcoach.ui.components.Hairline
+import com.runningcoach.ui.components.LegendItem
 import com.runningcoach.ui.components.MiniFigure
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Notice
@@ -64,7 +66,7 @@ internal fun PreviewCard(
 
 /** The plan's figures, its weekly volume against the ceiling, and each week's workouts as planned chips. */
 @Composable
-private fun PlanPreview(plan: GeneratedPlan) {
+internal fun PlanPreview(plan: GeneratedPlan) {
     val units = LocalUnits.current
     val distance = plan.spec.method.volumeUnit == VolumeUnit.DISTANCE_M
 
@@ -79,14 +81,18 @@ private fun PlanPreview(plan: GeneratedPlan) {
         MiniFigure("Peak week", volume(weeks.maxOrNull() ?: 0.0), volumeUnit)
         MiniFigure("VDOT", formatOneDecimal(plan.spec.anchorVdot))
     }
-    // Down weeks get their own bar once the domain marks them; until then every week is drawn alike.
+    val phases = planPhases(plan)
+    // Down weeks will be drawn in MaterialTheme.colorScheme.outline once the domain flags them; phases colour the rest.
     BarChart(
-        weeks.map { v -> ChartBar("${shown(v).roundToLong()}", shown(v), BarKind.PAST) },
+        weeks.mapIndexed { i, v -> ChartBar("${shown(v).roundToLong()}", shown(v), BarKind.PAST, color = phaseColor(phases[i])) },
         { "${it.roundToLong()}" },
         height = 180.dp,
         ceiling = shown(plan.spec.volumeCeiling),
         ceilingLabel = "ceiling ${volume(plan.spec.volumeCeiling)} $volumeUnit",
     )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.l)) {
+        PlanPhase.entries.filter { it in phases }.forEach { LegendItem(phaseLabel(it), phaseColor(it)) }
+    }
     Hairline()
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.ml)) {
         plan.workouts.groupBy { it.weekIndex }.forEach { (week, workouts) ->
@@ -110,3 +116,21 @@ private fun PlanPreview(plan: GeneratedPlan) {
         }
     }
 }
+
+/** A plan phase's bar colour: base, build and peak borrow the E, T and I zone colours; taper is the violet data colour. */
+@Composable
+private fun phaseColor(phase: PlanPhase): Color =
+    when (phase) {
+        PlanPhase.BASE -> ext.zoneE
+        PlanPhase.BUILD -> ext.zoneT
+        PlanPhase.PEAK -> ext.zoneI
+        PlanPhase.TAPER -> ext.data2
+    }
+
+private fun phaseLabel(phase: PlanPhase): String =
+    when (phase) {
+        PlanPhase.BASE -> "Base"
+        PlanPhase.BUILD -> "Build"
+        PlanPhase.PEAK -> "Peak"
+        PlanPhase.TAPER -> "Taper"
+    }
