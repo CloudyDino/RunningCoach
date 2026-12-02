@@ -7,6 +7,7 @@ import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.CompletedWorkout
 import com.runningcoach.domain.DanielsMethod
+import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.LOOKBACK_WEEKS
@@ -94,7 +95,11 @@ class AnalysisService(
         val activities = if (detailIds.isEmpty()) listed else session.activities(from, today, detailIds)
         val runs = activities.filter { it.type in RUN_TYPES }
         val wellness = session.wellness(today.minusWeeks(LOOKBACK_WEEKS.toLong()), today)
-        val events = session.events(today.minusDays(ANALYSIS_EVENTS_BACK_DAYS), today.plusDays(ANALYSIS_EVENTS_AHEAD_DAYS))
+        val eventsFrom = today.minusDays(ANALYSIS_EVENTS_BACK_DAYS)
+        val eventsTo = today.plusDays(ANALYSIS_EVENTS_AHEAD_DAYS)
+        // Read further back so a span that started before the window still covers it; old single-day events are dropped.
+        val events =
+            EventSpans.overlapping(session.events(eventsFrom.minusDays(EventSpans.READ_LOOKBACK_DAYS), eventsTo), eventsFrom, eventsTo)
         val athlete = session.athlete()
 
         val candidates =
@@ -140,6 +145,7 @@ class AnalysisService(
                     completedWorkouts = completed,
                     rejectedFingerprints = settings.rejectedFingerprints,
                     fullyLabelled = fullyLabelled,
+                    calendarSpans = EventSpans.illness(events) + EventSpans.holidays(events),
                 ),
             )
         val accept =
