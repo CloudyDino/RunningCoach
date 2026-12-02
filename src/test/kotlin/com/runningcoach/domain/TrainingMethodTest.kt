@@ -42,6 +42,35 @@ class TrainingMethodTest {
     }
 
     @Test
+    fun `Daniels E, M, T, I and R bands for a fixed VDOT are unchanged (AC 142)`() {
+        val bands = DanielsMethod().bands(GOLDEN_VDOT)
+
+        assertBand(476.547912706077, 531.4266515682693, bands.e)
+        assertBand(418.8042386130893, 447.8042386130893, bands.m)
+        assertBand(407.51116611840547, 413.51116611840547, bands.t)
+        assertBand(368.31701870659975, 378.31701870659975, bands.i)
+        assertBand(346.2003558547194, 352.2003558547194, bands.r)
+    }
+
+    @Test
+    fun `Singles sub-T bands for a fixed VDOT are unchanged (AC 142)`() {
+        val bands = SinglesMethod().bands(GOLDEN_VDOT)
+
+        assertBand(409.16020106037473, 417.34340508158226, bands.subT3)
+        assertBand(418.87546184685596, 427.25297108379306, bands.subT6)
+        assertBand(428.7096952998211, 437.2838892058175, bands.subT10)
+    }
+
+    private fun assertBand(
+        fastSecPerMi: Double,
+        slowSecPerMi: Double,
+        band: PaceBand?,
+    ) {
+        assertEquals(fastSecPerMi, band!!.fastSecPerMi, GOLDEN_TOLERANCE)
+        assertEquals(slowSecPerMi, band.slowSecPerMi, GOLDEN_TOLERANCE)
+    }
+
+    @Test
     fun `Daniels caps are the per-session T, I, R shares and one quality day`() {
         val daniels = DanielsMethod()
 
@@ -102,5 +131,10 @@ class TrainingMethodTest {
         assertEquals(METERS_PER_MILE, measured.volume(VolumeUnit.DISTANCE_M))
         assertEquals(500.0, measured.volume(VolumeUnit.TIME_SEC), 1e-9)
         assertEquals(0.0, untargeted.volume(VolumeUnit.DISTANCE_M))
+    }
+
+    private companion object {
+        const val GOLDEN_VDOT = 50.0
+        const val GOLDEN_TOLERANCE = 1e-9
     }
 }
