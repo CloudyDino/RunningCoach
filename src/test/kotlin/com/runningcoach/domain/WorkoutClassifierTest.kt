@@ -186,6 +186,8 @@ class WorkoutClassifierTest {
         assertTrue(WorkoutClassifier.isFullyLabelled(listOf(workout("Easy", unpacedEasy))))
         assertFalse(WorkoutClassifier.isFullyLabelled(listOf(workout("Easy", unpacedEasy, unpacedDrill))))
         assertFalse(WorkoutClassifier.isFullyLabelled(listOf(workout("Easy", unpacedEasy.copy(label = null)))))
+        // A labelled step with no amount hides its volume just as surely.
+        assertFalse(WorkoutClassifier.isFullyLabelled(listOf(workout("Easy", easy(4.0).copy(distanceM = null, distanceUnit = null)))))
     }
 
     @Test

@@ -187,14 +187,13 @@ object WorkoutClassifier {
     fun isRaceLeaf(leaf: LeafStep): Boolean = leaf.label.orEmpty().contains(StepLabels.RACE, ignoreCase = true)
 
     /**
-     * Whether every workout of [workouts] has steps intervals.icu could read, and every step is a rest or names its
-     * zone in a label the app writes, as the generator and the rules always do. Only such a plan's zones and
-     * volume are known; a workout without readable steps hides both, and any other plan was built outside the app.
+     * Whether every workout of [workouts] has readable steps, each with an amount and a zone named by its label or
+     * rest intensity, as the app writes them: only then are the plan's zones and volume known.
      */
     fun isFullyLabelled(workouts: List<PlanWorkout>): Boolean =
         workouts.all { w ->
             val leaves = w.doc?.leaves().orEmpty()
-            leaves.isNotEmpty() && leaves.all(::isLabelled)
+            leaves.isNotEmpty() && leaves.all { isLabelled(it) && (it.durationSec != null || it.distanceM != null) }
         }
 
     /**
