@@ -3,7 +3,10 @@ package com.runningcoach.domain
 import java.time.DayOfWeek
 import java.time.LocalDate
 
-/** A calendar event; plan events carry the folder and workout they were applied from. */
+/**
+ * A calendar event covering [date] through [lastDate] inclusive; plan events carry the folder and workout they were
+ * applied from.
+ */
 data class CalendarEvent(
     val id: Long,
     val category: String,
@@ -11,11 +14,72 @@ data class CalendarEvent(
     val name: String,
     val planFolderId: Long?,
     val planWorkoutId: Long?,
+    val lastDate: LocalDate = date,
+    val description: String? = null,
 ) {
     companion object {
-        /** [category] of a planned workout, as intervals.icu spells it. */
+        /** [category] values as intervals.icu spells them. */
         const val WORKOUT = "WORKOUT"
+        const val NOTE = "NOTE"
+        const val SICK = "SICK"
+        const val INJURED = "INJURED"
+        const val HOLIDAY = "HOLIDAY"
     }
+}
+
+enum class SpanKind { SICK, INJURED, HOLIDAY }
+
+/** A SICK, INJURED or HOLIDAY event's covered days, [first] through [last] inclusive; [note] is its description. */
+data class CalendarSpan(
+    val eventId: Long,
+    val kind: SpanKind,
+    val first: LocalDate,
+    val last: LocalDate,
+    val name: String,
+    val note: String?,
+)
+
+/** Covered ranges of multi-day calendar events. */
+object EventSpans {
+    /** How far before a window's start events are read, so a long span that began earlier is still seen (AC 148). */
+    const val READ_LOOKBACK_DAYS = 365L
+
+    /** `YYYY-MM-DD` prefix of an `end_date_local` timestamp. */
+    private const val DATE_LENGTH = 10
+
+    private val ILLNESS_KINDS = setOf(SpanKind.SICK, SpanKind.INJURED)
+
+    /**
+     * The last day covered by an event starting [start] whose exclusive end is [endDateLocal] (AC 21); a missing end,
+     * or one on or before [start], covers [start] alone (AC 22, 23).
+     */
+    fun lastCoveredDay(
+        start: LocalDate,
+        endDateLocal: String?,
+    ): LocalDate {
+        val last = endDateLocal?.let { LocalDate.parse(it.take(DATE_LENGTH)).minusDays(1) } ?: return start
+        return maxOf(last, start)
+    }
+
+    /** One span per SICK or INJURED event. */
+    fun illness(events: List<CalendarEvent>): List<CalendarSpan> = spans(events).filter { it.kind in ILLNESS_KINDS }
+
+    /** One away period per HOLIDAY event (AC 37). */
+    fun holidays(events: List<CalendarEvent>): List<CalendarSpan> = spans(events).filter { it.kind == SpanKind.HOLIDAY }
+
+    /** [events] whose covered range overlaps [from] through [to] inclusive (AC 148). */
+    fun overlapping(
+        events: List<CalendarEvent>,
+        from: LocalDate,
+        to: LocalDate,
+    ): List<CalendarEvent> = events.filter { it.date <= to && it.lastDate >= from }
+
+    private fun spans(events: List<CalendarEvent>): List<CalendarSpan> =
+        events.mapNotNull { event ->
+            SpanKind.entries.firstOrNull { it.name == event.category }?.let { kind ->
+                CalendarSpan(event.id, kind, event.date, event.lastDate, event.name, event.description)
+            }
+        }
 }
 
 /** A folder's workouts on the calendar, or why they cannot be dated. */
