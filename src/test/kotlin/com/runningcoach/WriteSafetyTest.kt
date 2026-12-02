@@ -255,7 +255,12 @@ class WriteSafetyTest {
             // As an analysis of the created folder would read it: the created workout carries no steps or description.
             val edit =
                 writableSuggestion(result.workoutIds.first(), first.date).copy(before = WorkoutSnapshot("w${first.day}", null, ""))
-            val accepted = AcceptService(session, VerificationRunner(session)).accept(edit, acceptContext(CREATED_FOLDER_ID))
+            val context =
+                acceptContext(CREATED_FOLDER_ID).copy(
+                    preEditStartDate = plan.spec.startDate,
+                    analysedWorkouts = session.folderWorkouts(CREATED_FOLDER_ID),
+                )
+            val accepted = AcceptService(session, VerificationRunner(session)).accept(edit, context)
             assertTrue(accepted is AcceptResult.Success || accepted is AcceptResult.VerificationFailed, "$accepted")
 
             val libraryWrites =
@@ -292,6 +297,7 @@ class WriteSafetyTest {
             expectedWorkoutCount = 1,
             preEditLongRunFlagged = 0,
             preEditStartDate = null,
+            analysedWorkouts = emptyList(),
         )
 
     private fun writableSuggestion(

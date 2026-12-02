@@ -7,6 +7,7 @@ import com.runningcoach.data.StepDto
 import com.runningcoach.data.WorkoutDocDto
 import com.runningcoach.domain.CheckNames
 import com.runningcoach.domain.DanielsMethod
+import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.TitleDeriver
 import com.runningcoach.domain.WorkoutEncoder
@@ -28,6 +29,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Test
@@ -65,6 +67,8 @@ class AcceptServiceTest {
         var workoutDay: Int = WORKOUT_DAY,
     ) {
         var workoutName = derivedTitle
+        var description: String? = null
+        var otherWorkout = false
         var unreadablePut = false
         var failEvents = false
         var putStarted = CompletableDeferred<Unit>()
@@ -86,7 +90,9 @@ class AcceptServiceTest {
             server.on(HttpMethod.Get, "/athlete/$OWNER/workouts") {
                 val docJson = IntervalsJson.encodeToString(WorkoutDocDto.serializer(), doc)
                 respondJson(
-                    """[{"id":$WORKOUT_ID,"folder_id":$FOLDER_ID,"day":$workoutDay,"name":"$workoutName","workout_doc":$docJson}]""",
+                    """[{"id":$WORKOUT_ID,"folder_id":$FOLDER_ID,"day":$workoutDay,"name":"$workoutName",""" +
+                        """"description":${JsonPrimitive(description)},"workout_doc":$docJson}""" +
+                        (if (otherWorkout) """,{"id":$OTHER_WORKOUT_ID,"folder_id":$FOLDER_ID,"day":0,"name":"Easy"}]""" else "]"),
                 )
             }
             server.on(HttpMethod.Put, "/athlete/$OWNER/workouts/$WORKOUT_ID") {
@@ -147,7 +153,14 @@ class AcceptServiceTest {
             expectedWorkoutCount = 1,
             preEditLongRunFlagged = 0,
             preEditStartDate = FOLDER_START,
+            analysedWorkouts = analysed(),
         )
+
+    /** The folder as an analysis read it from [Intervals] with [day] and [description]. */
+    private fun analysed(
+        day: Int = WORKOUT_DAY,
+        description: String? = null,
+    ) = listOf(PlanWorkout(WORKOUT_ID, FOLDER_ID, day, derivedTitle, description, DtoMapping.doc(doc)))
 
     private fun indexOf(
         method: String,
@@ -202,6 +215,8 @@ class AcceptServiceTest {
 
             assertEquals("PUT /athlete/$OWNER/workouts/$WORKOUT_ID", result.failedCall)
             assertEquals(emptyList(), result.written)
+            // A 503 may follow a write the server applied, so the user is told to check the workout.
+            assertEquals(listOf(WrittenObject(WrittenObject.WORKOUT, WORKOUT_ID.toString())), result.uncertain)
             assertEquals(MAX_ATTEMPTS, server.writes().count { it.path == "/athlete/$OWNER/workouts/$WORKOUT_ID" })
             assertTrue(server.writes().none { it.path.endsWith("/training-plan") }, "${server.writes()}")
         }
@@ -301,18 +316,38 @@ class AcceptServiceTest {
         }
 
     @Test
-    fun `a workout edited or moved by another client since the analysis is not overwritten`() =
+    fun `a folder changed by another client since the analysis is not overwritten`() =
         runTest {
             val intervals = Intervals()
             val accept = service()
 
             intervals.workoutName = "Edited elsewhere"
-            assertEquals(AcceptResult.NotWritable(AcceptService.STALE_REASON), accept.accept(suggestion(), context))
+            assertEquals(AcceptResult.Stale, accept.accept(suggestion(), context))
             intervals.workoutName = derivedTitle
             intervals.workoutDay = WORKOUT_DAY + 1
-            assertEquals(AcceptResult.NotWritable(AcceptService.STALE_REASON), accept.accept(suggestion(), context))
+            assertEquals(AcceptResult.Stale, accept.accept(suggestion(), context))
+            intervals.workoutDay = WORKOUT_DAY
+            intervals.description = "Added a note"
+            assertEquals(AcceptResult.Stale, accept.accept(suggestion(), context))
+            intervals.description = null
+            intervals.otherWorkout = true
+            assertEquals(AcceptResult.Stale, accept.accept(suggestion(), context))
 
             assertTrue(server.writes().isEmpty(), "${server.writes()}")
+        }
+
+    @Test
+    fun `accepting keeps the workout's notes around the new steps`() =
+        runTest {
+            val notes = "Keep the heart rate under 150.\n- Easy 30m 9:00/mi-10:00/mi Pace\nFinish relaxed."
+            Intervals().apply { description = notes }
+
+            service().accept(suggestion(), context.copy(analysedWorkouts = analysed(description = notes)))
+
+            val put = server.requests.first { it.method == "PUT" && it.path == "/athlete/$OWNER/workouts/$WORKOUT_ID" }
+            val body = Json.parseToJsonElement(put.body).jsonObject
+            val sent = body["description"]!!.jsonPrimitive.content
+            assertEquals("Keep the heart rate under 150.\n\n${suggestion().after!!.text}\n\nFinish relaxed.", sent)
         }
 
     @Test
@@ -358,9 +393,10 @@ class AcceptServiceTest {
     @Test
     fun `AC 104 an accept dated today is still written`() =
         runTest {
-            Intervals(workoutDay = FOLDER_START.until(today).days)
+            val day = FOLDER_START.until(today).days
+            Intervals(workoutDay = day)
 
-            val result = service().accept(suggestion().copy(targetDate = today), context)
+            val result = service().accept(suggestion().copy(targetDate = today), context.copy(analysedWorkouts = analysed(day)))
 
             assertTrue(result is AcceptResult.Success || result is AcceptResult.VerificationFailed, "$result")
             assertTrue(server.writes().any { it.method == "PUT" && it.path == "/athlete/$OWNER/workouts/$WORKOUT_ID" })
@@ -408,6 +444,7 @@ class AcceptServiceTest {
         const val FOLDER_ID = 300L
         const val OTHER_FOLDER_ID = 301L
         const val WORKOUT_ID = 3000L
+        const val OTHER_WORKOUT_ID = 3001L
         const val EVENT_ID = 9000L
         const val WORKOUT_DAY = 3
         const val EASY_SEC = 1800.0

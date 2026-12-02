@@ -159,7 +159,7 @@ class PlanWriter(
                 }
                 id
             } catch (e: IntervalsApiException) {
-                val uncertain = callWrites && (e.status in SUCCESS_STATUSES || e.cause is IntervalsApiException)
+                val uncertain = callWrites && (e.answeredSuccess || e.cause is IntervalsApiException)
                 return failure(call, createdFolderId, workoutIds, "failed (${e.message})", uncertain)
             } catch (e: IllegalArgumentException) {
                 return failure(call, createdFolderId, workoutIds, "failed (${e.message})")
@@ -233,7 +233,5 @@ class PlanWriter(
 
         /** The last sentence of a failure message once a folder was created (AC 93). */
         const val PARTIAL_FOLDER_NOTICE = "The partial folder remains in intervals.icu."
-
-        private val SUCCESS_STATUSES = 200..299
     }
 }

@@ -88,7 +88,7 @@ class SuggestionsHolder(
 
     /**
      * Writes [s] back to its workout and shows the result, then analyses again after anything that may have written or
-     * a refusal because the workout changed. Does nothing while a write for the selected athlete is in flight; a result
+     * a refusal because the plan changed. Does nothing while a write for the selected athlete is in flight; a result
      * for an athlete no longer selected is not shown. A thrown failure drops the listed edits until the next analysis.
      */
     fun accept(s: Suggestion): Job {
@@ -107,8 +107,8 @@ class SuggestionsHolder(
                     val refresh =
                         when (result) {
                             is AcceptResult.Success, is AcceptResult.VerificationFailed, is AcceptResult.Failure -> true
-                            is AcceptResult.NotWritable -> result.reason == AcceptService.STALE_REASON
-                            AcceptResult.Busy -> false
+                            AcceptResult.Stale -> true
+                            is AcceptResult.NotWritable, AcceptResult.Busy -> false
                         }
                     if (refresh) analyse().join()
                     return@launch

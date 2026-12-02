@@ -36,7 +36,11 @@ private const val ANALYSIS_EVENTS_BACK_DAYS = 28L
 /** Days of calendar events read after today. */
 private const val ANALYSIS_EVENTS_AHEAD_DAYS = 366L
 
-/** What an Accept on the analysed folder needs to verify the folder afterwards (`VerificationScope.AfterAccept`). */
+/**
+ * What an Accept on the analysed folder needs: the inputs to verify the folder afterwards
+ * (`VerificationScope.AfterAccept`), and the folder's [analysedWorkouts] and [preEditStartDate] as analysed, so an
+ * Accept after the folder changed is refused instead of writing an edit built on the old plan.
+ */
 data class AcceptContext(
     val folderId: Long,
     val method: TrainingMethod,
@@ -45,14 +49,16 @@ data class AcceptContext(
     val expectedWorkoutCount: Int,
     val preEditLongRunFlagged: Int,
     val preEditStartDate: LocalDate?,
+    val analysedWorkouts: List<PlanWorkout>,
 )
 
 /**
  * One analysis: the owner's [folders], the analysed [folderId] (null when none), whether the folder's method is known,
  * and the ordered [suggestions]. [accept] is null when nothing can be accepted: no folder, or its method is unknown.
- * Without [paceZonesKnown] the pace bands are missing (no fitness anchor) or disagree with the zones the plan's own
- * step labels name (the plan was built from another anchor), so quality sessions may read as easy runs, quality
- * checks may be missing, and no workout edit is writable. [activeInjury] is the latest unresolved injury report.
+ * [paceZonesKnown] is true when some anchor candidate's bands put every paced step in the zone its label names; the
+ * plan is then analysed against that anchor. Otherwise (no anchor, an unlabelled paced step, or no candidate matching
+ * the plan's paces) quality sessions may read as easy runs, quality checks may be incomplete, and no workout edit is
+ * writable. [activeInjury] is the latest unresolved injury report.
  */
 data class AnalysisContext(
     val folders: List<FolderSnapshot>,
@@ -68,6 +74,11 @@ data class AnalysisContext(
 private val LABELLED_ZONES =
     mapOf(
         StepLabels.EASY to Zone.E,
+        StepLabels.LONG to Zone.E,
+        StepLabels.WARM_UP to Zone.E,
+        StepLabels.COOL_DOWN to Zone.E,
+        StepLabels.JOG to Zone.E,
+        StepLabels.WALK_BACK to Zone.E,
         StepLabels.T to Zone.T,
         StepLabels.I to Zone.I,
         StepLabels.R to Zone.R,
@@ -111,10 +122,20 @@ class AnalysisService(
 
         val candidates =
             AnchorSelector.candidates(runs, settings.hardEffortActivityIds, settings.manualRaceResults.map(DtoMapping::manualRace), today)
-        val anchorVdot = AnchorSelector.defaultAnchor(candidates)?.let(AnchorSelector::anchorVdot)
+        val defaultAnchor = AnchorSelector.defaultAnchor(candidates)
+        val workouts = folder?.let { session.folderWorkouts(it.id) }.orEmpty()
+        // The plan is judged against the anchor it was paced from: the default anchor, else the newest candidate,
+        // whose bands put every paced step in the zone its label names. Without one, no zone can be trusted.
+        val planAnchorVdot =
+            (listOfNotNull(defaultAnchor) + candidates.sortedByDescending { it.date })
+                .distinct()
+                .map(AnchorSelector::anchorVdot)
+                .firstOrNull { vdot -> bandsOrNull(method, vdot)?.let { b -> workouts.all { pacedStepsAgree(it, b) } } == true }
+        val paceZonesKnown = planAnchorVdot != null
+        val anchorVdot = planAnchorVdot ?: defaultAnchor?.let(AnchorSelector::anchorVdot)
         val bands = bandsOrNull(method, anchorVdot)
         val storedRaceDate = record?.raceDate?.let(LocalDate::parse)
-        val plan = folder?.let { WorkoutClassifier.classify(it, session.folderWorkouts(it.id), method, bands, storedRaceDate) }
+        val plan = folder?.let { WorkoutClassifier.classify(it, workouts, method, bands, storedRaceDate) }
         val raceDate = storedRaceDate ?: plan?.workouts?.filter { it.kind == WorkoutKind.RACE }?.minOfOrNull { it.date }
         // An empty folder has no runs to share a week's volume between; one keeps the per-run division defined.
         val runsPerWeek = record?.runsPerWeek ?: plan?.let { p -> (0 until p.weekCount).maxOfOrNull { p.week(it).size } } ?: 1
@@ -152,7 +173,6 @@ class AnalysisService(
                 ),
             )
         // Without trustworthy bands a quality session can classify as easy, so no edit built on that may be written.
-        val paceZonesKnown = bands != null && plan?.workouts.orEmpty().all { labelledZonesAgree(it.workout, bands) }
         val suggestions =
             if (paceZonesKnown) analysed else analysed.map { s -> if (s.targetWorkoutId != null) s.copy(writable = false) else s }
         val accept =
@@ -167,6 +187,7 @@ class AnalysisService(
                     expectedWorkoutCount = plan.workouts.size,
                     preEditLongRunFlagged = WorkoutClassifier.longRunShareViolations(plan).size,
                     preEditStartDate = folder.startDate,
+                    analysedWorkouts = workouts,
                 )
             }
         val activeInjury = injuryReports.filter { it.active }.maxByOrNull { it.startDate }
@@ -182,10 +203,10 @@ class AnalysisService(
     }
 
     /**
-     * Whether every paced step of [workout] labelled with a zone (easy, T, I, R, sub-T) classifies into that zone under
-     * [bands]; a mismatch means the plan was paced from another fitness anchor than the current one.
+     * Whether [bands] classify every paced step of [workout] into the zone its label names. Rests, strides, hills and
+     * race steps are zoned without bands and pass; a paced step with no zone label cannot be checked, so it fails.
      */
-    private fun labelledZonesAgree(
+    private fun pacedStepsAgree(
         workout: PlanWorkout,
         bands: MethodBands,
     ): Boolean =
@@ -194,8 +215,10 @@ class AnalysisService(
             .orEmpty()
             .filter { it.pace != null }
             .all { leaf ->
+                val zonedWithoutBands = WorkoutClassifier.leafZone(leaf, null) != Zone.E
+                val race = leaf.label.orEmpty().contains(StepLabels.RACE, ignoreCase = true)
                 val labelled = LABELLED_ZONES.entries.firstOrNull { leaf.hasLabel(it.key) }?.value
-                labelled == null || WorkoutClassifier.leafZone(leaf, bands) == labelled
+                zonedWithoutBands || race || (labelled != null && WorkoutClassifier.leafZone(leaf, bands) == labelled)
             }
 
     /** Stores [method] as folder [folderId]'s record, so later analyses and verifications use it. */

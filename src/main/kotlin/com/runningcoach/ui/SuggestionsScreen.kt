@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.runningcoach.app.AcceptResult
+import com.runningcoach.app.AcceptService
 import com.runningcoach.domain.Change
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.InjuryReport
@@ -38,9 +39,8 @@ private val SUGGESTIONS_SPACING = 8.dp
 private val ADDED_COLOR = Color(0xFF2E7D32)
 private val REMOVED_COLOR = Color(0xFFC62828)
 private const val NO_PACE_ZONES_TEXT =
-    "Pace zones are unavailable (no recent fitness anchor) or disagree with the plan's own paces. Quality sessions may " +
-        "read as easy runs, so the quality-session checks (§6 rules 3, 4 and 6, the threshold advice and the injury " +
-        "conversions of quality sessions) could not run reliably, and workout edits are advisory only."
+    "Pace zones are unavailable or disagree with the plan's own paces; quality-session checks may be incomplete and " +
+        "workout edits are advisory only."
 
 /** The suggestions tab: folder and method choice, injury reports, suggestion cards with Accept/Reject, and the last result. */
 @Composable
@@ -187,9 +187,14 @@ private fun AcceptResultView(result: AcceptResult) {
                     Text("Already written to intervals.icu before it stopped:")
                     result.written.forEach { Text("${it.type} ${it.id}") }
                 }
+                if (result.uncertain.isNotEmpty()) {
+                    Text("May have been changed in intervals.icu; check the workout and the applied plan:")
+                    result.uncertain.forEach { Text("${it.type} ${it.id}") }
+                }
             }
         }
         is AcceptResult.NotWritable -> ErrorText("Not written: ${result.reason}.")
         AcceptResult.Busy -> ErrorText("Another write for this athlete is still running.")
+        AcceptResult.Stale -> ErrorText("Not written: ${AcceptService.STALE_REASON}.")
     }
 }

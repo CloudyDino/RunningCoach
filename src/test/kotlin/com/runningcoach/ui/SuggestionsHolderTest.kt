@@ -15,7 +15,9 @@ import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.RuleIds
+import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.WorkoutSnapshot
 import com.runningcoach.testing.FakeIntervalsServer
@@ -161,28 +163,38 @@ class SuggestionsHolderTest {
             assertTrue(server.writes().isEmpty(), "${server.writes()}")
         }
 
+    private val recentRace = ManualRaceRecord(today.minusDays(RACE_DAYS_AGO).toString(), RACE_M, RACE_SEC)
+    private val olderSlowerRace = ManualRaceRecord(today.minusDays(OLDER_RACE_DAYS_AGO).toString(), RACE_M, SLOWER_RACE_SEC)
+
+    private fun vdotOf(race: ManualRaceRecord): Double =
+        AnchorSelector.anchorVdot(
+            checkNotNull(AnchorSelector.candidates(emptyList(), emptySet(), listOf(DtoMapping.manualRace(race)), today).singleOrNull()),
+        )
+
+    private fun paceJson(band: PaceBand) = """"pace":{"start":${band.fastSecPerMi},"end":${band.slowSecPerMi},"units":"secs/mi"}"""
+
     /**
-     * One week with an easy run and a long run paced at the anchor's E band, over the ceiling, with a Daniels record
-     * asking for an earlier start. [anchored] stores the race the anchor comes from; [mislabelled] adds a step labelled
-     * T but paced at that E band, as in a plan generated from a slower anchor.
+     * One week with an easy run and a long run paced at [pacedBy]'s E band, over the ceiling, with a Daniels record
+     * asking for an earlier start, and [races] stored as the athlete's results. [quality] adds a run of one step with
+     * that label and pace.
      */
     private suspend fun TestScope.analysedOverCeiling(
-        anchored: Boolean = false,
-        mislabelled: Boolean = false,
+        races: List<ManualRaceRecord> = emptyList(),
+        pacedBy: ManualRaceRecord = recentRace,
+        quality: Pair<String, PaceBand>? = null,
     ): AnalysisContext {
-        val race = ManualRaceRecord(today.minusDays(RACE_DAYS_AGO).toString(), RACE_M, RACE_SEC)
-        val candidates = AnchorSelector.candidates(emptyList(), emptySet(), listOf(DtoMapping.manualRace(race)), today)
-        val e = DanielsMethod().bands(AnchorSelector.anchorVdot(checkNotNull(AnchorSelector.defaultAnchor(candidates)))).e
-        val pace = """"pace":{"start":${e.fastSecPerMi},"end":${e.slowSecPerMi},"units":"secs/mi"}"""
-        val threshold =
-            """,{"id":$THRESHOLD_ID,"folder_id":$FOLDER_ID,"day":4,"name":"Threshold",""" +
-                """"workout_doc":{"steps":[{"text":"T","distance":$THRESHOLD_M,$pace}]}}"""
+        val pace = paceJson(DanielsMethod().bands(vdotOf(pacedBy)).e)
+        val qualityRun =
+            quality?.let { (label, band) ->
+                """,{"id":$THRESHOLD_ID,"folder_id":$FOLDER_ID,"day":4,"name":"Session",""" +
+                    """"workout_doc":{"steps":[{"text":"$label","distance":$THRESHOLD_M,${paceJson(band)}}]}}"""
+            }
         workoutsJson =
             """[{"id":$EASY_ID,"folder_id":$FOLDER_ID,"day":5,"name":"Easy run",""" +
             """"workout_doc":{"steps":[{"text":"Easy","distance":$EASY_RUN_M,$pace}]}},""" +
             """{"id":$WORKOUT_ID,"folder_id":$FOLDER_ID,"day":6,"name":"Long run",""" +
             """"workout_doc":{"steps":[{"text":"Long","distance":$LONG_RUN_M,$pace}]}}""" +
-            (if (mislabelled) threshold else "") + "]"
+            qualityRun.orEmpty() + "]"
         val record =
             PlanRecord(
                 folderId = FOLDER_ID,
@@ -199,7 +211,7 @@ class SuggestionsHolderTest {
                         ATHLETE to
                             AthleteSettings(
                                 volumeCeilingMeters = CEILING_M,
-                                manualRaceResults = if (anchored) listOf(race) else emptyList(),
+                                manualRaceResults = races,
                             ),
                     ),
             )
@@ -212,10 +224,36 @@ class SuggestionsHolderTest {
     @Test
     fun `with an anchor that matches the plan's paces a workout edit is writable`() =
         runTest {
-            val context = analysedOverCeiling(anchored = true)
+            val context = analysedOverCeiling(races = listOf(recentRace))
 
             assertTrue(context.paceZonesKnown)
             assertTrue(context.suggestions.any { it.targetWorkoutId != null && it.writable }, "${context.suggestions}")
+        }
+
+    @Test
+    fun `a plan paced from an older slower race is analysed against that race, not the newer one`() =
+        runTest {
+            val older = DanielsMethod().bands(vdotOf(olderSlowerRace))
+            val context =
+                analysedOverCeiling(
+                    races = listOf(olderSlowerRace, recentRace),
+                    pacedBy = olderSlowerRace,
+                    quality = StepLabels.T to checkNotNull(older.t),
+                )
+
+            assertTrue(context.paceZonesKnown)
+            assertEquals(vdotOf(olderSlowerRace), assertNotNull(context.accept).anchorVdot)
+            assertTrue(context.suggestions.any { it.targetWorkoutId != null && it.writable }, "${context.suggestions}")
+        }
+
+    @Test
+    fun `a paced step without a zone label cannot be checked, so every workout edit is advisory`() =
+        runTest {
+            val t = checkNotNull(DanielsMethod().bands(vdotOf(recentRace)).t)
+            val context = analysedOverCeiling(races = listOf(recentRace), quality = "Tempo" to t)
+
+            assertFalse(context.paceZonesKnown)
+            assertTrue(context.suggestions.filter { it.targetWorkoutId != null }.none { it.writable }, "${context.suggestions}")
         }
 
     @Test
@@ -232,7 +270,8 @@ class SuggestionsHolderTest {
     @Test
     fun `an anchor whose bands read a T-labelled step as easy makes every workout edit advisory`() =
         runTest {
-            val context = analysedOverCeiling(anchored = true, mislabelled = true)
+            val e = DanielsMethod().bands(vdotOf(recentRace)).e
+            val context = analysedOverCeiling(races = listOf(recentRace), quality = StepLabels.T to e)
 
             assertFalse(context.paceZonesKnown)
             val targeted = context.suggestions.filter { it.targetWorkoutId != null }
@@ -322,5 +361,7 @@ class SuggestionsHolderTest {
         const val RACE_DAYS_AGO = 10L
         const val RACE_M = 5000.0
         const val RACE_SEC = 1200.0
+        const val OLDER_RACE_DAYS_AGO = 20L
+        const val SLOWER_RACE_SEC = 1450.0
     }
 }
