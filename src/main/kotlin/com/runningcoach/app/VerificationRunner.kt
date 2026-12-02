@@ -9,6 +9,7 @@ import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.VerificationInput
 import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.VerificationScope
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 /** Reads a just-written folder back from intervals.icu with GET requests only and verifies it. */
@@ -17,7 +18,7 @@ class VerificationRunner(
 ) {
     /**
      * Verifies the owner's folder [folderId] against what was written; [athleteId]'s calendar is read only when the folder is the applied plan. A folder no longer listed fails `workout-count` and
-     * skips every other check.
+     * skips every other check. A folder with no stored plan record is verified as external.
      */
     suspend fun run(
         folderId: Long,
@@ -35,6 +36,7 @@ class VerificationRunner(
         val applied = AppliedPlanRef(planDto.trainingPlanId, planDto.trainingPlanStartDate?.let(LocalDate::parse))
         val futureEvents =
             if (applied.trainingPlanId == folderId) session.futureEvents(today, athleteId) else null
+        val prefs = withContext(session.services.ioDispatcher) { session.services.prefs.load() }
         return PlanVerifier.verify(
             VerificationInput(
                 folder = folder,
@@ -47,6 +49,7 @@ class VerificationRunner(
                 futureEvents = futureEvents,
                 today = today,
                 scope = scope,
+                external = prefs.plans[folderId.toString()] == null,
             ),
         )
     }
