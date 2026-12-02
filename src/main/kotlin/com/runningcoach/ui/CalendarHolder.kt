@@ -3,6 +3,7 @@ package com.runningcoach.ui
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CalendarMapper
+import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.FolderCalendar
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.PlanWorkout
@@ -143,7 +144,8 @@ class CalendarHolder(
         val month = state.value.month ?: return
         val today = today()
         val (from, to) = MonthGrid.readSpan(month)
-        val events = session.events(from, to)
+        val readFrom = MonthGrid.span(month).first.minusDays(EventSpans.READ_LOOKBACK_DAYS)
+        val events = EventSpans.overlapping(session.events(readFrom, to), from, to)
         val activities = if (from <= today) session.activities(from, minOf(to, today)) else emptyList()
         if (state.value.month != month) return
         monthEvents = events
