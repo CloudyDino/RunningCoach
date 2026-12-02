@@ -371,7 +371,8 @@ class AcceptServiceTest {
     @Test
     fun `accepting an edit on a folder with no plan record puts that one workout, its other description lines untouched`() =
         runTest {
-            val lines = listOf("Easy aerobic run  ", "", "Notes:\tstay relaxed ", "- Bring water", "", "- Easy 30m 9:00/mi-10:00/mi Pace", "")
+            val lines =
+                listOf("Easy aerobic run  ", "", "Notes:\tstay relaxed ", "- Bring water", "", "- Easy 30m 9:00/mi-10:00/mi Pace", "")
             val description = lines.joinToString("\n")
             Intervals().apply { this.description = description }
             val edit =
