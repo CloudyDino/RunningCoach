@@ -7,6 +7,7 @@ import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.VerificationRunner
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.AnchorSource
+import com.runningcoach.domain.LOOKBACK_WEEKS
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.TEN_K_M
@@ -16,6 +17,7 @@ import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
 import io.ktor.http.HttpMethod
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -26,7 +28,9 @@ import java.nio.file.Path
 import java.time.Clock
 import java.time.DayOfWeek
 import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -44,11 +48,12 @@ class GeneratorHolderTest {
     private val store by lazy { PreferencesStore(dir.resolve("preferences.json")) }
 
     /** A holder whose coroutines, generation and preference I/O all run on the test scheduler. */
-    private fun TestScope.holder(): Pair<AthleteSession, GeneratorHolder> {
+    private fun TestScope.holder(compute: CoroutineDispatcher? = null): Pair<AthleteSession, GeneratorHolder> {
         val testDispatcher = StandardTestDispatcher(testScheduler)
         val services = AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, testDispatcher)
         val session = AthleteSession(testClient(server), OWNER, listOf(OWNER, COACHED), services)
-        val holder = GeneratorHolder(session, PlanWriter(session, VerificationRunner(session)), backgroundScope, testDispatcher)
+        val writer = PlanWriter(session, VerificationRunner(session))
+        val holder = GeneratorHolder(session, writer, backgroundScope, compute ?: testDispatcher)
         // Starts the athlete-change and write-lock collectors before the test acts.
         testScheduler.runCurrent()
         return session to holder
@@ -236,6 +241,96 @@ class GeneratorHolderTest {
             assertTrue(assertIs<CreateResult.Success>(state.result).applied)
             assertEquals("PUT" to "/athlete/$OWNER/training-plan", server.writes().last().let { it.method to it.path })
             assertTrue(server.requests.none { it.method == "DELETE" })
+            session.close()
+        }
+
+    /** Holds generation work until [release], so a test can change the form while a preview is being computed. */
+    private class GatedDispatcher : CoroutineDispatcher() {
+        private val tasks = mutableListOf<Runnable>()
+
+        override fun dispatch(
+            context: CoroutineContext,
+            block: Runnable,
+        ) {
+            tasks += block
+        }
+
+        fun release() = tasks.toList().also { tasks.clear() }.forEach { it.run() }
+    }
+
+    @Test
+    fun `AC 82 the lookback fetch starts on the Monday of the oldest week the default ceiling counts`() =
+        runTest {
+            ownerActivities()
+            val (session, holder) = holder()
+
+            holder.load().join()
+
+            val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+            val oldest = server.requests.first { it.path == "/athlete/$OWNER/activities" }.query["oldest"]
+            assertEquals(monday.minus(LOOKBACK_WEEKS.toLong(), ChronoUnit.WEEKS).toString(), oldest)
+            session.close()
+        }
+
+    @Test
+    fun `AC 81 a preview computed for inputs edited meanwhile is dropped`() =
+        runTest {
+            ownerActivities()
+            val gate = GatedDispatcher()
+            val (session, holder) = holder(compute = gate)
+            holder.load().join()
+            holder.fillValidForm()
+            holder.setCeiling("${PlanFixtures.GENEROUS_CEILING}").join()
+
+            val preview = holder.preview()
+            testScheduler.runCurrent()
+            holder.setName("Autumn 10K")
+            gate.release()
+            preview.join()
+
+            assertNull(holder.state.value.preview)
+            assertEquals("Autumn 10K", holder.state.value.name)
+            session.close()
+        }
+
+    @Test
+    fun `AC 81 reloading the anchors and ceiling drops the preview built from the old ones`() =
+        runTest {
+            ownerActivities()
+            val (session, holder) = holder()
+            holder.previewValidPlan()
+
+            holder.load().join()
+
+            assertNull(holder.state.value.preview)
+            assertNull(holder.state.value.validation)
+            session.close()
+        }
+
+    @Test
+    fun `AC 89 a replace prompt raised for an athlete switched away from is dropped and cannot be confirmed`() =
+        runTest {
+            ownerActivities(appliedPlanId = APPLIED_ID)
+            coachedActivities()
+            lateinit var current: AthleteSession
+            server.on(HttpMethod.Get, "/athlete/$OWNER/folders") {
+                current.select(COACHED)
+                respondJson("[]")
+            }
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
+            val (session, holder) = holder()
+            current = session
+            holder.previewValidPlan()
+
+            holder.createAndApply().join()
+            testScheduler.runCurrent()
+
+            assertEquals(COACHED, session.selectedAthleteId.value)
+            assertNull(holder.state.value.replacePrompt)
+            assertNull(holder.state.value.result)
+            holder.confirmReplace().join()
+            assertTrue(server.writes().isEmpty())
+            assertNull(holder.state.value.result)
             session.close()
         }
 

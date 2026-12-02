@@ -50,8 +50,6 @@ import com.runningcoach.domain.formatMinSec
 import com.runningcoach.domain.formatOneDecimal
 import com.runningcoach.domain.methodFor
 import java.time.DayOfWeek
-import java.time.LocalDate
-import java.time.format.DateTimeParseException
 import kotlin.math.roundToLong
 
 private val GENERATOR_PADDING = 16.dp
@@ -192,12 +190,7 @@ private fun ManualRaceForm(holder: GeneratorHolder) {
     var date by remember { mutableStateOf("") }
     var distanceM by remember { mutableStateOf(FIVE_K_M) }
     var time by remember { mutableStateOf("") }
-    val parsedDate =
-        try {
-            LocalDate.parse(date.trim())
-        } catch (e: DateTimeParseException) {
-            null
-        }
+    val parsedDate = parseIsoDateOrNull(date)
     val parsedTime = parseFinishTime(time)
     Column {
         GeneratorTitle("Add a race result")

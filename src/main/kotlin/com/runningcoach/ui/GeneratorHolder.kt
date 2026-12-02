@@ -28,18 +28,22 @@ import com.runningcoach.domain.methodFor
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import java.io.IOException
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
+import java.time.temporal.TemporalAdjusters
 
 /**
  * The generator form for the selected athlete. Dates are `YYYY-MM-DD` text; [ceilingInput] is in the method's volume
@@ -87,6 +91,20 @@ class GeneratorHolder(
     private var settings = AthleteSettings()
     private var today: LocalDate? = null
 
+    /** Bumped whenever the preview inputs or the athlete change, so a preview computed for older inputs is dropped. */
+    private var inputVersion = 0L
+
+    /** Bumped on every athlete change, so a write outcome for the previous selection is dropped. */
+    private var athleteEpoch = 0L
+
+    /** The plan and athlete the open replace prompt was raised for; confirming writes exactly this plan. */
+    private var pendingReplace: Pair<GeneratedPlan, String>? = null
+
+    /** Serializes ceiling saves; only the latest valid edit per athlete is written. */
+    private val ceilingSaves = Mutex()
+    private val latestCeilingEdit = mutableMapOf<String, Long>()
+    private var ceilingEdits = 0L
+
     init {
         scope.launch {
             combine(session.writes.inFlight, session.selectedAthleteId) { ids, id -> id in ids }
@@ -97,6 +115,9 @@ class GeneratorHolder(
             mutableState.update { GeneratorState(writing = it.writing) }
             settings = AthleteSettings()
             today = null
+            inputVersion++
+            athleteEpoch++
+            pendingReplace = null
             load()
         }
     }
@@ -111,7 +132,8 @@ class GeneratorHolder(
             val athleteId = session.selectedAthleteId.value
             val day = session.today()
             val stored = readSettings(athleteId)
-            val from = day.minusWeeks(LOOKBACK_WEEKS.toLong())
+            // From the Monday of the oldest week the default ceiling counts, so that week is complete.
+            val from = day.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).minusWeeks(LOOKBACK_WEEKS.toLong())
             val listed = session.activities(from, day)
             val detailIds = listed.filter { it.race || it.id in stored.hardEffortActivityIds }.map { it.id }.toSet()
             val activities = if (detailIds.isEmpty()) listed else session.activities(from, day, detailIds)
@@ -119,8 +141,11 @@ class GeneratorHolder(
             today = day
             val runs = activities.filter { it.type in RUN_TYPES }.sortedByDescending { it.startDateLocal }
             val candidates = candidatesFor(runs, stored, day)
+            inputVersion++
             mutableState.update {
                 it.copy(
+                    preview = null,
+                    validation = null,
                     recentRuns = runs,
                     hardEffortIds = stored.hardEffortActivityIds,
                     candidates = candidates,
@@ -156,19 +181,25 @@ class GeneratorHolder(
 
     /**
      * Sets the ceiling text and, when it is a positive number, stores it for the selected athlete in the method's unit
-     * (AC 82); other athletes keep their own.
+     * (AC 82); other athletes keep their own. Saves wait [CEILING_SAVE_DELAY_MS] and run one at a time, and a save
+     * superseded by a later valid edit is skipped, so typing writes the file once and the last edit always wins.
      */
     fun setCeiling(input: String): Job {
         edit { it.copy(ceilingInput = input) }
         val athleteId = session.selectedAthleteId.value
         val unit = methodFor(state.value.method).volumeUnit
-        val value = input.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+        val value = input.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: return Job().apply { complete() }
+        val editId = ++ceilingEdits
+        latestCeilingEdit[athleteId] = editId
         return scope.launch {
-            if (value == null) return@launch
-            updateSettings(athleteId) {
-                when (unit) {
-                    VolumeUnit.DISTANCE_M -> it.copy(volumeCeilingMeters = value)
-                    VolumeUnit.TIME_SEC -> it.copy(volumeCeilingSeconds = value)
+            delay(CEILING_SAVE_DELAY_MS)
+            ceilingSaves.withLock {
+                if (latestCeilingEdit[athleteId] != editId) return@launch
+                updateSettings(athleteId) {
+                    when (unit) {
+                        VolumeUnit.DISTANCE_M -> it.copy(volumeCeilingMeters = value)
+                        VolumeUnit.TIME_SEC -> it.copy(volumeCeilingSeconds = value)
+                    }
                 }
             }
         }
@@ -213,6 +244,8 @@ class GeneratorHolder(
     fun preview(): Job =
         scope.launch {
             val form = state.value
+            val athleteId = session.selectedAthleteId.value
+            val version = inputVersion
             val day = today
             if (day == null) {
                 mutableState.update { it.copy(error = NOT_LOADED_MESSAGE) }
@@ -220,9 +253,9 @@ class GeneratorHolder(
             }
             val errors = mutableMapOf<String, String>()
             if (form.name.isBlank()) errors[FIELD_NAME] = "Enter a plan name."
-            val raceDate = parseDate(form.raceDate)
+            val raceDate = parseIsoDateOrNull(form.raceDate)
             if (raceDate == null) errors[PlanRequestValidator.FIELD_RACE_DATE] = "Enter the race date as YYYY-MM-DD."
-            val startDate = form.startDate.takeIf { it.isNotBlank() }?.let(::parseDate)
+            val startDate = form.startDate.takeIf { it.isNotBlank() }?.let(::parseIsoDateOrNull)
             if (form.startDate.isNotBlank() && startDate == null) {
                 errors[PlanRequestValidator.FIELD_START_DATE] = "Enter the start date as YYYY-MM-DD."
             }
@@ -257,6 +290,8 @@ class GeneratorHolder(
                     val validation = PlanRequestValidator.validate(request)
                     validation to (validation as? PlanValidation.Ok)?.let { PlanGenerator.generate(it.spec) }
                 }
+            // The form or the athlete changed while generating: this preview no longer matches them.
+            if (version != inputVersion || athleteId != session.selectedAthleteId.value) return@launch
             val fieldErrors = (validation as? PlanValidation.Invalid)?.errors.orEmpty().associate { it.field to it.message }
             mutableState.update { it.copy(error = null, fieldErrors = fieldErrors, validation = validation, preview = plan) }
         }
@@ -267,25 +302,39 @@ class GeneratorHolder(
     /** Writes the preview and applies it; an applied plan first raises [GeneratorState.replacePrompt] (AC 89). */
     fun createAndApply(): Job = write(CreateMode.CREATE_AND_APPLY, replaceConfirmed = false)
 
-    /** Accepts replacing the applied plan and runs "Create and apply" again. */
+    /**
+     * Accepts replacing the applied plan and runs "Create and apply" again for the plan the prompt was raised for; does
+     * nothing when that prompt belongs to an athlete no longer selected.
+     */
     fun confirmReplace(): Job {
         mutableState.update { it.copy(replacePrompt = null) }
-        return write(CreateMode.CREATE_AND_APPLY, replaceConfirmed = true)
+        val (plan, athleteId) = pendingReplace ?: return Job().apply { complete() }
+        pendingReplace = null
+        if (athleteId != session.selectedAthleteId.value) return Job().apply { complete() }
+        return write(CreateMode.CREATE_AND_APPLY, replaceConfirmed = true, plan)
     }
 
     /** Dismisses the replace prompt without sending any request (AC 90). */
-    fun declineReplace() = mutableState.update { it.copy(replacePrompt = null) }
+    fun declineReplace() {
+        pendingReplace = null
+        mutableState.update { it.copy(replacePrompt = null) }
+    }
 
     private fun write(
         mode: CreateMode,
         replaceConfirmed: Boolean,
+        plan: GeneratedPlan = checkNotNull(state.value.preview) { "Preview a plan before creating it" },
     ): Job {
-        val plan = checkNotNull(state.value.preview) { "Preview a plan before creating it" }
+        val athleteId = session.selectedAthleteId.value
+        val epoch = athleteEpoch
         return scope.launch {
             mutableState.update { it.copy(error = null, result = null) }
             val failure =
                 try {
                     val result = writer.create(plan, mode, replaceConfirmed)
+                    // The outcome belongs to the athlete selected when the write started; never show it under another.
+                    if (epoch != athleteEpoch || athleteId != session.selectedAthleteId.value) return@launch
+                    if (result is CreateResult.NeedsReplaceConfirmation) pendingReplace = plan to athleteId
                     mutableState.update {
                         if (result is CreateResult.NeedsReplaceConfirmation) {
                             it.copy(
@@ -303,13 +352,16 @@ class GeneratorHolder(
                 } catch (e: SerializationException) {
                     e
                 }
+            if (epoch != athleteEpoch || athleteId != session.selectedAthleteId.value) return@launch
             mutableState.update { it.copy(error = "Creating the plan stopped: ${failure.message}. $CHECK_INTERVALS_MESSAGE") }
         }
     }
 
     /** Applies an input change; any preview no longer matches the inputs, so it is dropped. */
-    private fun edit(transform: (GeneratorState) -> GeneratorState) =
+    private fun edit(transform: (GeneratorState) -> GeneratorState) {
+        inputVersion++
         mutableState.update { transform(it).copy(preview = null, validation = null, result = null) }
+    }
 
     private fun candidatesFor(
         runs: List<RunActivity>,
@@ -379,18 +431,22 @@ class GeneratorHolder(
         return null
     }
 
-    private fun parseDate(text: String): LocalDate? =
-        try {
-            LocalDate.parse(text.trim())
-        } catch (e: DateTimeParseException) {
-            null
-        }
-
     companion object {
         /** [GeneratorState.fieldErrors] key for the plan (folder) name, which the request validator does not check. */
         const val FIELD_NAME = "name"
+
+        /** How long a ceiling edit waits before it is saved, so a burst of keystrokes is saved once. */
+        const val CEILING_SAVE_DELAY_MS = 300L
 
         private const val NOT_LOADED_MESSAGE = "The athlete's data has not loaded yet; refresh before previewing."
         private const val CHECK_INTERVALS_MESSAGE = "Check intervals.icu for anything it already created."
     }
 }
+
+/** [text] as a `YYYY-MM-DD` date, or null when it is not one. */
+internal fun parseIsoDateOrNull(text: String): LocalDate? =
+    try {
+        LocalDate.parse(text.trim())
+    } catch (e: DateTimeParseException) {
+        null
+    }
