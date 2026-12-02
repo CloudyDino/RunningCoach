@@ -1,0 +1,348 @@
+package com.runningcoach.app
+
+import com.runningcoach.data.IntervalsClient
+import com.runningcoach.data.PlanRecord
+import com.runningcoach.data.PreferencesStore
+import com.runningcoach.domain.CheckNames
+import com.runningcoach.domain.DanielsMethod
+import com.runningcoach.domain.GeneratedPlan
+import com.runningcoach.testing.FakeIntervalsServer
+import com.runningcoach.testing.InMemorySecretStore
+import com.runningcoach.testing.PlanFixtures
+import com.runningcoach.testing.respondJson
+import com.runningcoach.testing.testClient
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
+import java.time.Clock
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.ZoneOffset
+import kotlin.random.Random
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class PlanWriterTest {
+    @TempDir
+    lateinit var dir: Path
+
+    private val server = FakeIntervalsServer()
+    private val today = PlanFixtures.TODAY
+    private val clock = Clock.fixed(today.atStartOfDay(ZoneOffset.UTC).toInstant(), ZoneOffset.UTC)
+    private val plan: GeneratedPlan = PlanFixtures.plan(PlanFixtures.request(DanielsMethod()), 1.2)
+    private val store by lazy { PreferencesStore(dir.resolve("preferences.json")) }
+
+    /** A stateful stand-in for the owner's library and the coached athlete's applied plan. */
+    private inner class Intervals(
+        existingFolders: List<String> = emptyList(),
+        var appliedPlanId: Long? = null,
+        private val appliedPlanJson: String? = null,
+        private val events: String = "[]",
+        private val failingWorkoutDay: Int? = null,
+    ) {
+        val folders = existingFolders.mapIndexed { i, name -> """{"id":${i + 1},"name":"$name"}""" }.toMutableList()
+        val workouts = mutableListOf<String>()
+        var appliedStart: String? = null
+        var plansAtFirstVerification: Map<String, PlanRecord>? = null
+        private var nextWorkoutId = WORKOUT_ID_BASE
+
+        init {
+            server.on(HttpMethod.Get, "/athlete/$OWNER/folders") {
+                if (server.writes().isNotEmpty() && plansAtFirstVerification == null) plansAtFirstVerification = store.load().plans
+                respondJson(folders.joinToString(",", "[", "]"))
+            }
+            server.on(HttpMethod.Post, "/athlete/$OWNER/folders") {
+                val body = lastBody()
+                folders += """{"id":$FOLDER_ID,"name":${body["name"]},"start_date_local":${body["start_date_local"]}}"""
+                respondJson("""{"id":$FOLDER_ID,"name":${body["name"]}}""")
+            }
+            server.on(HttpMethod.Get, "/athlete/$OWNER/workouts") { respondJson(workouts.joinToString(",", "[", "]")) }
+            server.on(HttpMethod.Post, "/athlete/$OWNER/workouts") {
+                val body = lastBody()
+                if (body["day"]!!.jsonPrimitive.int == failingWorkoutDay) {
+                    respondJson("{}", HttpStatusCode.InternalServerError)
+                } else {
+                    val id = nextWorkoutId++
+                    workouts += """{"id":$id,"folder_id":${body["folder_id"]},"day":${body["day"]},"name":${body["name"]}}"""
+                    respondJson("""{"id":$id}""")
+                }
+            }
+            server.on(HttpMethod.Get, "/athlete/$COACHED/training-plan") {
+                val start = appliedStart?.let { ""","training_plan_start_date":"$it"""" }.orEmpty()
+                val embedded = appliedPlanJson?.let { ""","training_plan":$it""" }.orEmpty()
+                respondJson("""{"training_plan_id":$appliedPlanId,"timezone":"UTC"$start$embedded}""")
+            }
+            server.on(HttpMethod.Put, "/athlete/$COACHED/training-plan") {
+                val body = lastBody()
+                appliedPlanId = body["training_plan_id"]!!.jsonPrimitive.long
+                appliedStart = body["training_plan_start_date"]!!.jsonPrimitive.content
+                respondJson(server.requests.last().body)
+            }
+            server.onJson(HttpMethod.Get, "/athlete/$COACHED/events", body = events)
+        }
+
+        private fun lastBody() = Json.parseToJsonElement(server.requests.last().body).jsonObject
+    }
+
+    private fun writer(): PlanWriter {
+        val services = AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {})
+        val session = AthleteSession(testClient(server), OWNER, listOf(OWNER, COACHED), services)
+        session.select(COACHED)
+        return PlanWriter(session, VerificationRunner(session))
+    }
+
+    private fun postedDays() =
+        server.writes().filter { it.path == "/athlete/$OWNER/workouts" }.map {
+            Json
+                .parseToJsonElement(it.body)
+                .jsonObject["day"]!!
+                .jsonPrimitive.int
+        }
+
+    @Test
+    fun `AC 83 create only posts one folder then one workout per planned workout under the owner and no apply`() =
+        runTest {
+            Intervals()
+
+            assertIs<CreateResult.Success>(writer().create(plan, CreateMode.CREATE_ONLY, replaceConfirmed = false))
+
+            val writes = server.writes()
+            assertEquals(listOf("POST" to "/athlete/$OWNER/folders"), writes.take(1).map { it.method to it.path })
+            assertEquals(List(plan.workouts.size) { "POST" to "/athlete/$OWNER/workouts" }, writes.drop(1).map { it.method to it.path })
+            assertTrue(server.requests.none { it.method == "PUT" })
+        }
+
+    @Test
+    fun `AC 84 the folder body is a Monday PLAN for Run with PACE targets`() =
+        runTest {
+            Intervals()
+
+            writer().create(plan, CreateMode.CREATE_ONLY, replaceConfirmed = false)
+
+            val body = Json.parseToJsonElement(server.writes().first().body).jsonObject
+            assertEquals("PLAN", body["type"]!!.jsonPrimitive.content)
+            val start = body["start_date_local"]!!.jsonPrimitive.content
+            assertEquals("${plan.spec.startDate}T00:00:00", start)
+            assertEquals(DayOfWeek.MONDAY, LocalDate.parse(start.take(DATE_LENGTH)).dayOfWeek)
+            assertEquals(listOf("Run"), body["activity_types"]!!.jsonArray.map { it.jsonPrimitive.content })
+            assertEquals(listOf("PACE"), body["workout_targets"]!!.jsonArray.map { it.jsonPrimitive.content })
+        }
+
+    @Test
+    fun `AC 85 workouts are posted in ascending day order even when supplied out of order`() =
+        runTest {
+            Intervals()
+            val shuffled = plan.copy(workouts = plan.workouts.shuffled(Random(SHUFFLE_SEED)))
+            check(shuffled.workouts.map { it.day } != shuffled.workouts.map { it.day }.sorted())
+
+            writer().create(shuffled, CreateMode.CREATE_ONLY, replaceConfirmed = false)
+
+            assertEquals(plan.workouts.map { it.day }.sorted(), postedDays())
+        }
+
+    @Test
+    fun `AC 86 an existing folder with exactly the plan name fails with no write`() =
+        runTest {
+            Intervals(existingFolders = listOf(plan.spec.name.uppercase(), plan.spec.name))
+
+            val result = writer().create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = false)
+
+            assertEquals(CreateResult.FolderExists(plan.spec.name), result)
+            assertTrue(server.writes().isEmpty())
+        }
+
+    @Test
+    fun `AC 87 create and apply with no applied plan writes and applies without a replace prompt`() =
+        runTest {
+            Intervals(appliedPlanId = null)
+
+            val result = assertIs<CreateResult.Success>(writer().create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = false))
+
+            assertTrue(result.applied)
+            assertEquals(plan.workouts.size, result.workoutIds.size)
+            assertEquals("PUT" to "/athlete/$COACHED/training-plan", server.writes().last().let { it.method to it.path })
+            assertEquals(WrittenObject(WrittenObject.TRAINING_PLAN, COACHED), result.written.last())
+        }
+
+    @Test
+    fun `AC 88 the apply PUT targets the selected athlete with exactly the plan id and Monday start date`() =
+        runTest {
+            Intervals()
+
+            writer().create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = false)
+
+            val put = server.writes().single { it.method == "PUT" }
+            assertEquals("/athlete/$COACHED/training-plan", put.path)
+            val body = Json.parseToJsonElement(put.body).jsonObject
+            assertEquals(setOf("training_plan_id", "training_plan_start_date"), body.keys)
+            assertEquals(FOLDER_ID, body["training_plan_id"]!!.jsonPrimitive.long)
+            assertEquals(plan.spec.startDate.toString(), body["training_plan_start_date"]!!.jsonPrimitive.content)
+            assertEquals(DayOfWeek.MONDAY, plan.spec.startDate.dayOfWeek)
+        }
+
+    @Test
+    fun `AC 89 an applied plan returns a replace confirmation naming it before any write`() =
+        runTest {
+            Intervals(appliedPlanId = APPLIED_ID, appliedPlanJson = """{"id":$APPLIED_ID,"name":"Spring plan"}""")
+
+            val result = writer().create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = false)
+
+            assertEquals("Spring plan", assertIs<CreateResult.NeedsReplaceConfirmation>(result).info.currentPlanName)
+            assertTrue(server.writes().isEmpty())
+        }
+
+    @Test
+    fun `AC 89 an applied plan without an embedded name is named by its id`() =
+        runTest {
+            Intervals(appliedPlanId = APPLIED_ID)
+
+            val result = writer().create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = false)
+
+            assertEquals("plan $APPLIED_ID", assertIs<CreateResult.NeedsReplaceConfirmation>(result).info.currentPlanName)
+            assertTrue(server.writes().isEmpty())
+        }
+
+    @Test
+    fun `AC 91 the replace count is future workouts of the applied plan and confirming sends no DELETE`() =
+        runTest {
+            val events =
+                listOf(
+                    event(1, today.plusDays(1), APPLIED_ID),
+                    event(2, today.plusDays(5), APPLIED_ID),
+                    event(3, today.minusDays(1), APPLIED_ID),
+                    event(4, today.plusDays(2), OTHER_FOLDER_ID),
+                ).joinToString(",", "[", "]")
+            Intervals(appliedPlanId = APPLIED_ID, events = events)
+            val writer = writer()
+
+            val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY, false))
+            assertEquals(ReplaceInfo(APPLIED_ID, "plan $APPLIED_ID", 2), prompt.info)
+
+            assertIs<CreateResult.Success>(writer.create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = true))
+            assertTrue(server.requests.none { it.method == "DELETE" })
+            assertEquals("PUT", server.writes().last().method)
+        }
+
+    @Test
+    fun `AC 92 a successful create and apply carries a nine-check report read with GETs after the last write`() =
+        runTest {
+            Intervals()
+
+            val result = assertIs<CreateResult.Success>(writer().create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = false))
+
+            val names =
+                listOf(
+                    CheckNames.WORKOUT_COUNT,
+                    CheckNames.START_ALIGNMENT,
+                    CheckNames.ID_ORDER,
+                    CheckNames.TITLE,
+                    CheckNames.DURATION,
+                    CheckNames.PACE_TARGET,
+                    CheckNames.LONG_RUN,
+                    CheckNames.RACE_DATE,
+                    CheckNames.CALENDAR,
+                )
+            assertEquals(names, result.report.checks.map { it.name })
+            val requests = server.requests
+            val lastWrite = requests.indexOfLast { it.method != "GET" }
+            val afterWrites = requests.drop(lastWrite + 1)
+            assertTrue(afterWrites.all { it.method == "GET" })
+            val read = afterWrites.map { it.path }.toSet()
+            val expected =
+                setOf(
+                    "/athlete/$OWNER/folders",
+                    "/athlete/$OWNER/workouts",
+                    "/athlete/$COACHED/training-plan",
+                    "/athlete/$COACHED/events",
+                )
+            assertEquals(expected, read)
+        }
+
+    @Test
+    fun `AC 93 a workout POST failing every retry stops with the call, the created ids and the partial-folder notice`() =
+        runTest {
+            val days = plan.workouts.map { it.day }.sorted()
+            val intervals = Intervals(failingWorkoutDay = days[2])
+
+            val result = writer().create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = false)
+
+            val failure = assertIs<CreateResult.Failure>(result)
+            assertEquals("POST /athlete/$OWNER/workouts (day ${days[2]})", failure.failedCall)
+            assertEquals(FOLDER_ID, failure.createdFolderId)
+            assertEquals(listOf(WORKOUT_ID_BASE, WORKOUT_ID_BASE + 1), failure.createdWorkoutIds)
+            listOf(FOLDER_ID, WORKOUT_ID_BASE, WORKOUT_ID_BASE + 1).forEach { assertTrue("$it" in failure.message, failure.message) }
+            assertTrue(failure.message.endsWith("The partial folder remains in intervals.icu."), failure.message)
+            val firstFailure = server.writes().indexOfFirst { it.body.contains("\"day\":${days[2]},") }
+            val later = server.writes().drop(firstFailure)
+            assertEquals(IntervalsClient.MAX_ATTEMPTS, later.size)
+            assertTrue(later.all { it.method == "POST" && it.body.contains("\"day\":${days[2]},") })
+            assertEquals(null, intervals.appliedPlanId)
+            assertTrue(server.requests.none { it.method == "DELETE" })
+        }
+
+    @Test
+    fun `AC 93 a failed folder POST reports that nothing was created`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/folders", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$COACHED/training-plan", body = """{"timezone":"UTC"}""")
+            server.onJson(HttpMethod.Post, "/athlete/$OWNER/folders", HttpStatusCode.InternalServerError, "{}")
+
+            val failure = assertIs<CreateResult.Failure>(writer().create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = false))
+
+            assertEquals("POST /athlete/$OWNER/folders", failure.failedCall)
+            assertEquals(null, failure.createdFolderId)
+            assertTrue(failure.createdWorkoutIds.isEmpty())
+            assertTrue(server.writes().all { it.path == "/athlete/$OWNER/folders" })
+        }
+
+    @Test
+    fun `AC 94 a successful create persists the plan record before the first verification GET`() =
+        runTest {
+            val intervals = Intervals()
+
+            assertIs<CreateResult.Success>(writer().create(plan, CreateMode.CREATE_ONLY, replaceConfirmed = false))
+
+            val spec = plan.spec
+            val expected =
+                PlanRecord(
+                    folderId = FOLDER_ID,
+                    ownerId = OWNER,
+                    athleteId = COACHED,
+                    method = "DANIELS",
+                    raceDate = spec.raceDate.toString(),
+                    raceDistanceMeters = spec.raceDistanceM,
+                    requestedStartDate = spec.startDate.toString(),
+                    runsPerWeek = spec.runsPerWeek,
+                )
+            assertEquals(expected, store.load().plans["$FOLDER_ID"])
+            assertEquals(expected, assertNotNull(intervals.plansAtFirstVerification)["$FOLDER_ID"])
+        }
+
+    private fun event(
+        id: Long,
+        date: LocalDate,
+        folderId: Long,
+    ) = """{"id":$id,"category":"WORKOUT","start_date_local":"${date}T00:00:00","name":"Run $id","plan_folder_id":$folderId}"""
+
+    private companion object {
+        const val OWNER = "i900001"
+        const val COACHED = "i900002"
+        const val FOLDER_ID = 100L
+        const val WORKOUT_ID_BASE = 1000L
+        const val APPLIED_ID = 55L
+        const val OTHER_FOLDER_ID = 77L
+        const val SHUFFLE_SEED = 7
+        const val DATE_LENGTH = 10
+    }
+}
