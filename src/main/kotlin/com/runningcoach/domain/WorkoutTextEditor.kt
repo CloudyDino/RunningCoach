@@ -133,9 +133,9 @@ object WorkoutTextEditor {
         leaf: LeafStep,
         unit: DistanceUnit?,
     ): LeafStep? {
-        val secPerMi = leaf.pace?.midSecPerMi
-        val seconds = leaf.durationSec ?: leaf.distanceM?.let { m -> secPerMi?.let { (m / METERS_PER_MILE * it).roundToInt() } }
-        val metres = leaf.distanceM ?: leaf.durationSec?.let { s -> secPerMi?.let { s / it * METERS_PER_MILE } }
+        // The same one estimate the rules measure volume with, so written amounts agree with them.
+        val seconds = leaf.volume(VolumeUnit.TIME_SEC).takeIf { it > 0.0 }?.roundToInt()
+        val metres = leaf.volume(VolumeUnit.DISTANCE_M).takeIf { it > 0.0 }
         return when {
             unit == null -> seconds?.let { leaf.copy(durationSec = it, distanceM = null, distanceUnit = null) }
             else -> metres?.let { leaf.copy(distanceM = it, distanceUnit = unit, durationSec = null) }
