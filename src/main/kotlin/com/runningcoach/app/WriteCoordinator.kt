@@ -40,6 +40,11 @@ class WriteCoordinator {
     /** The athlete ids with a write sequence in progress. */
     val inFlight: StateFlow<Set<String>> = running.asStateFlow()
 
+    private val finished = MutableStateFlow(0L)
+
+    /** How many write sequences have finished, whatever their outcome; it changes after every one that ran. */
+    val finishedWrites: StateFlow<Long> = finished.asStateFlow()
+
     /**
      * Runs [block] unless a write for [athleteId] is already in flight or the coordinator is closed, in which case it
      * returns [Exclusive.Busy] at once.
@@ -56,6 +61,7 @@ class WriteCoordinator {
             return Exclusive.Ran(block())
         } finally {
             synchronized(lock) { running.update { it - athleteId } }
+            finished.update { it + 1 }
         }
     }
 

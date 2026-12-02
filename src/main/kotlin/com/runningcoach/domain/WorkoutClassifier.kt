@@ -76,6 +76,9 @@ object WorkoutClassifier {
 
     private val QUALITY_ZONES = setOf(Zone.T, Zone.I, Zone.R, Zone.SUB_T)
 
+    // Hardest first: the zone a workout is shown in is the first of these any of its steps is in.
+    private val MAIN_ZONE_ORDER = listOf(Zone.I, Zone.R, Zone.T, Zone.SUB_T, Zone.M)
+
     // Step labels that name the step's pace zone, as the generator writes them.
     private val LABELLED_ZONES =
         mapOf(
@@ -311,6 +314,12 @@ object WorkoutClassifier {
      * whose label names none (a race step, or one written outside the app).
      */
     fun leafZone(leaf: LeafStep): Zone = fixedZone(leaf) ?: labelledZone(leaf) ?: Zone.E
+
+    /** The zone a workout of [steps] is shown in: its hardest labelled zone, else E; strides alone leave an easy run easy. */
+    fun mainZone(steps: List<StepNode>): Zone {
+        val zones = WorkoutDoc(steps).leaves().map(::leafZone).toSet()
+        return MAIN_ZONE_ORDER.firstOrNull { it in zones } ?: Zone.E
+    }
 
     /**
      * [leaf]'s zone read from its pace: REST, STRIDE or HILL as [leafZone] reads them, else the [bands] band whose

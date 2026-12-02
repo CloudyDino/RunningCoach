@@ -20,6 +20,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -167,7 +168,39 @@ class DashboardHolderTest {
 
             assertNull(holder.state.value.error)
             assertNull(holder.state.value.plan)
+            assertTrue(holder.state.value.planUnavailable)
             assertEquals(LocalDate.of(2027, 3, 3), holder.state.value.today)
+            session.close()
+        }
+
+    @Test
+    fun `with no plan applied the context is still read, says so, and counts only workouts as planned runs`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = "{}")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/events",
+                body =
+                    """
+                    [{"id":601,"category":"WORKOUT","start_date_local":"2027-03-04T00:00:00","name":"Hand-made tempo"},
+                     {"id":602,"category":"NOTE","start_date_local":"2027-03-04T00:00:00","name":"Physio"},
+                     {"id":603,"category":"SICK","start_date_local":"2027-03-02T00:00:00","name":"Cold"}]
+                    """.trimIndent(),
+            )
+            val session = session()
+            val holder = DashboardHolder(session, backgroundScope)
+
+            holder.refresh().join()
+
+            val state = holder.state.value
+            assertFalse(state.planUnavailable)
+            val plan = assertNotNull(state.plan)
+            assertNull(plan.planId)
+            assertEquals(1, plan.plannedThisWeek)
+            assertEquals(listOf(601L), plan.upcoming.map { it.event?.id })
+            assertTrue(server.requests.none { it.path.endsWith("/workouts") })
             session.close()
         }
 

@@ -45,11 +45,10 @@ import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanValidation
-import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.VolumeUnit
-import com.runningcoach.domain.WorkoutDoc
+import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatMinSec
@@ -559,7 +558,7 @@ private fun PlanPreview(plan: GeneratedPlan) {
                             if (w.kind == WorkoutKind.RACE) {
                                 ext.race
                             } else {
-                                ext.zone(MonthGrid.mainZone(PlanWorkout(0, 0, w.day, w.name, w.description, WorkoutDoc(w.steps))))
+                                ext.zone(WorkoutClassifier.mainZone(w.steps))
                             }
                         Row(
                             Modifier

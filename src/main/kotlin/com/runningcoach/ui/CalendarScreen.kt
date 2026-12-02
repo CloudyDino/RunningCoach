@@ -23,9 +23,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -86,7 +83,7 @@ fun zoneName(zone: Zone): String =
 @Composable
 fun CalendarScreen(holder: CalendarHolder) {
     val state by holder.state.collectAsState()
-    var selected by remember { mutableStateOf<DayEntry?>(null) }
+    val selected = state.selected
     val width = LocalWindowWidth.current
     val docked = width >= Breakpoints.DockedDrawer
     val month = state.month
@@ -95,6 +92,7 @@ fun CalendarScreen(holder: CalendarHolder) {
             month?.format(MONTH_TITLE) ?: "Calendar",
             loading = state.loading,
             actions = {
+                IconAction(AppIcons.Refresh, "Refresh", { holder.refresh() }, enabled = !state.loading)
                 IconAction(AppIcons.ChevronLeft, "Previous month", { holder.stepMonth(-1) })
                 IconAction(AppIcons.ChevronRight, "Next month", { holder.stepMonth(1) })
                 AppButton("Today", { holder.showToday() })
@@ -115,10 +113,10 @@ fun CalendarScreen(holder: CalendarHolder) {
             state.error?.let { ErrorText(it) }
             (state.calendar as? FolderCalendar.Misaligned)?.let { Notice(it.error, tone = Tone.ATTENTION) }
             Row(horizontalArrangement = Arrangement.spacedBy(Gap)) {
-                MonthGridView(state.weeks, selected, Modifier.weight(1f)) { selected = it }
+                MonthGridView(state.weeks, selected, Modifier.weight(1f), holder::select)
                 if (docked) {
                     Box(Modifier.width(DrawerWidth)) {
-                        selected?.let { WorkoutDetail(it) { selected = null } } ?: Panel(Modifier.fillMaxWidth()) {
+                        selected?.let { WorkoutDetail(it, holder::clearSelection) } ?: Panel(Modifier.fillMaxWidth()) {
                             Cap("Workout")
                             Muted("Select a workout to see its steps and how it went.", small = false)
                         }
@@ -131,7 +129,7 @@ fun CalendarScreen(holder: CalendarHolder) {
             selected?.let { entry ->
                 Box(Modifier.align(Alignment.TopEnd).padding(top = 72.dp, end = pagePadding()).width(DrawerWidth)) {
                     Surface(shape = MaterialTheme.shapes.large, shadowElevation = 16.dp, color = MaterialTheme.colorScheme.surface) {
-                        WorkoutDetail(entry) { selected = null }
+                        WorkoutDetail(entry, holder::clearSelection)
                     }
                 }
             }
@@ -318,8 +316,11 @@ private fun WorkoutDetail(
                     if (entry.race) {
                         "Race"
                     } else {
-                        entry.zone?.let(::zoneName)
-                            ?: if (entry.state == EntryState.UNPLANNED) "Run" else "Workout"
+                        entry.zone?.let(::zoneName) ?: when (entry.state) {
+                            EntryState.UNPLANNED -> "Run"
+                            EntryState.NOTE -> "Note"
+                            else -> "Workout"
+                        }
                     }
                 Cap("${entry.date.format(DETAIL_DATE)} · $zone", color = entryColor(entry))
                 Text(entry.title, style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp))
@@ -332,6 +333,7 @@ private fun WorkoutDetail(
                 EntryState.MISSED -> Tag("Missed", Tone.DANGER)
                 EntryState.PLANNED -> Tag("Planned", Tone.PRIMARY)
                 EntryState.UNPLANNED -> Tag("Not in the plan")
+                EntryState.NOTE -> Tag("Calendar note")
             }
         }
         entry.workout?.description?.takeIf { it.isNotBlank() }?.let { text ->

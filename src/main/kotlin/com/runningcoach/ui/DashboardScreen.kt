@@ -239,9 +239,7 @@ private fun TodayCard(state: DashboardState) {
     Panel(Modifier.fillMaxWidth().fillMaxHeight()) {
         Cap(if (today != null) "Today · ${today.format(WEEKDAY_DAY_MONTH)}" else "Today")
         when {
-            plan == null -> Muted("No plan is applied. Generate one on the Plan page, or apply one in intervals.icu.", small = false)
-            todays.isEmpty() -> Text("Rest day", style = MaterialTheme.typography.titleLarge)
-            else ->
+            todays.isNotEmpty() ->
                 todays.forEach { entry ->
                     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(entry.title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp))
@@ -261,6 +259,11 @@ private fun TodayCard(state: DashboardState) {
                         )
                     }
                 }
+            state.planUnavailable ->
+                Muted("The plan's details could not be read from intervals.icu. Refresh to try again.", small = false)
+            plan == null -> if (state.loading) Muted("Reading the plan…", small = false)
+            plan.planId == null -> Muted("No plan is applied. Generate one on the Plan page, or apply one in intervals.icu.", small = false)
+            else -> Text("Rest day", style = MaterialTheme.typography.titleLarge)
         }
         next?.let { Muted("Next: ${it.date.format(WEEKDAY_DAY)} · ${it.title}") }
     }

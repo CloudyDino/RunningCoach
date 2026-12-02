@@ -3,7 +3,6 @@ package com.runningcoach.ui
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CalendarMapper
-import com.runningcoach.domain.EventStatus
 import com.runningcoach.domain.FolderCalendar
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.PlanWorkout
@@ -13,15 +12,17 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
 
 /**
  * The owner's plan folders and the selected one on the calendar. [appliedPlanId] is the selected athlete's applied
- * plan; [calendar] is Misaligned for a folder that does not start on a Monday (AC 80); [events] are the selected
- * athlete's events over the folder's dated span. [month] is the month the grid shows, [weeks] its rows, built from
- * the athlete's events and runs over the grid with the selected folder's workouts supplying zones and volumes.
+ * plan; [calendar] is Misaligned for a folder that does not start on a Monday (AC 80). [month] is the month the grid
+ * shows and [weeks] its rows, built from the athlete's events and runs around the grid, with the selected folder's
+ * workouts supplying zones and volumes. [selected] is the chip whose detail is open.
  */
 data class CalendarState(
     val loading: Boolean = false,
@@ -30,20 +31,30 @@ data class CalendarState(
     val appliedPlanId: Long? = null,
     val selectedFolderId: Long? = null,
     val calendar: FolderCalendar? = null,
-    val events: List<EventStatus> = emptyList(),
     val today: LocalDate? = null,
     val month: YearMonth? = null,
     val weeks: List<CalendarWeek> = emptyList(),
+    val selected: DayEntry? = null,
 )
 
-/** Loads the calendar for the selected athlete, and again, back on the applied plan, whenever another athlete is selected. */
+/**
+ * Loads the calendar for the selected athlete, and again, back on the applied plan, whenever another athlete is
+ * selected, or after any write for the session finishes. Folder and plan reloads, folder choice and month navigation run
+ * independently, so none cancels another; every one that builds the grid first makes sure today is known.
+ */
 class CalendarHolder(
     private val session: AthleteSession,
     private val scope: CoroutineScope,
 ) {
     private val mutableState = MutableStateFlow(CalendarState())
     val state: StateFlow<CalendarState> = mutableState.asStateFlow()
-    private val loads = LoadRunner(scope) { loading, error -> mutableState.update { it.copy(loading = loading, error = error) } }
+
+    private enum class Kind { REFRESH, FOLDER, MONTH }
+
+    private val statuses = mutableMapOf<Kind, Pair<Boolean, String?>>()
+    private val refreshes = runner(Kind.REFRESH)
+    private val folderLoads = runner(Kind.FOLDER)
+    private val monthLoads = runner(Kind.MONTH)
     private var monthEvents: List<CalendarEvent> = emptyList()
     private var monthActivities: List<RunActivity> = emptyList()
     private var folderWorkouts: Map<Long, PlanWorkout> = emptyMap()
@@ -52,96 +63,124 @@ class CalendarHolder(
         refresh()
         session.onAthleteChange(scope) {
             // The owner's folders stay; nothing of the previous athlete is shown under the new selection.
+            listOf(refreshes, folderLoads, monthLoads).forEach(LoadRunner::cancel)
+            statuses.clear()
             mutableState.update { CalendarState(folders = it.folders, month = it.month) }
             monthEvents = emptyList()
             monthActivities = emptyList()
             folderWorkouts = emptyMap()
             refresh()
         }
+        // A finished write (a plan created or applied, a suggestion accepted) may change the folders, the applied plan
+        // and the workouts on the grid.
+        scope.launch {
+            session.writes.finishedWrites
+                .drop(1)
+                .collect { refresh() }
+        }
     }
 
-    /** Reloads folders and the applied plan; keeps the selected folder while it exists, else selects the applied plan. */
+    /**
+     * Reloads folders and the applied plan, the selected folder's workouts and the month on the grid; keeps the selected
+     * folder while it exists, else selects the applied plan.
+     */
     fun refresh(): Job =
-        loads.launch {
+        refreshes.launch {
             val plan = session.trainingPlan()
             val folders = session.ownerFolders()
             val appliedPlanId = plan.trainingPlanId
             val selected = state.value.selectedFolderId?.takeIf { id -> folders.any { it.id == id } } ?: appliedPlanId
             val today = session.today(plan)
-            val month = state.value.month ?: YearMonth.from(today)
             mutableState.update {
-                it.copy(folders = folders, appliedPlanId = appliedPlanId, selectedFolderId = selected, today = today, month = month)
+                it.copy(
+                    folders = folders,
+                    appliedPlanId = appliedPlanId,
+                    selectedFolderId = selected,
+                    today = today,
+                    month = it.month ?: YearMonth.from(today),
+                )
             }
-            loadMonth(month, today)
-            loadCalendar(selected, today)
+            loadCalendar(selected)
+            monthLoads.launch { loadMonth() }.join()
         }
 
     /** Shows [month] on the grid, reading its events and runs. */
-    fun showMonth(month: YearMonth): Job =
-        loads.launch {
-            mutableState.update { it.copy(month = month) }
-            loadMonth(month, state.value.today ?: session.today())
-        }
+    fun showMonth(month: YearMonth): Job {
+        mutableState.update { it.copy(month = month) }
+        return monthLoads.launch { loadMonth() }
+    }
 
     /** Shows the month after or before the current one. */
     fun stepMonth(by: Long): Job = showMonth((state.value.month ?: YearMonth.now(session.services.clock)).plusMonths(by))
 
     /** Shows the month holding today. */
-    fun showToday(): Job = showMonth(YearMonth.from(state.value.today ?: LocalDate.now(session.services.clock)))
+    fun showToday(): Job =
+        state.value.today?.let { showMonth(YearMonth.from(it)) }
+            ?: monthLoads.launch {
+                val today = today()
+                mutableState.update { it.copy(month = YearMonth.from(today)) }
+                loadMonth()
+            }
 
-    private suspend fun loadMonth(
-        month: YearMonth,
-        today: LocalDate,
-    ) {
-        val (first, last) = MonthGrid.span(month)
-        monthEvents = session.events(first, last)
-        monthActivities = if (first <= today) session.activities(first, minOf(last, today)) else emptyList()
+    /** Shows folder [id] on the calendar. */
+    fun selectFolder(id: Long): Job {
+        mutableState.update { it.copy(selectedFolderId = id) }
+        return folderLoads.launch { loadCalendar(id) }
+    }
+
+    /** Opens [entry]'s detail. */
+    fun select(entry: DayEntry) = mutableState.update { it.copy(selected = entry) }
+
+    /** Closes the detail. */
+    fun clearSelection() = mutableState.update { it.copy(selected = null) }
+
+    /** Today in the athlete's timezone, read once and kept, so every load can build the grid. */
+    private suspend fun today(): LocalDate =
+        state.value.today ?: session.today().also { today -> mutableState.update { it.copy(today = it.today ?: today) } }
+
+    /** Reads the events and runs around the month on the grid now, and builds it. */
+    private suspend fun loadMonth() {
+        val month = state.value.month ?: return
+        val today = today()
+        val (from, to) = MonthGrid.readSpan(month)
+        val events = session.events(from, to)
+        val activities = if (from <= today) session.activities(from, minOf(to, today)) else emptyList()
+        if (state.value.month != month) return
+        monthEvents = events
+        monthActivities = activities
         rebuildGrid()
     }
 
+    /** Reads [folderId]'s workouts for zones and volumes and dates them; dropped when another folder was chosen meanwhile. */
+    private suspend fun loadCalendar(folderId: Long?) {
+        val folder = state.value.folders.firstOrNull { it.id == folderId }
+        val workouts = folder?.let { session.folderWorkouts(it.id) }.orEmpty()
+        if (state.value.selectedFolderId != folderId) return
+        folderWorkouts = workouts.associateBy { it.id }
+        mutableState.update { it.copy(calendar = folder?.let { f -> CalendarMapper.folderCalendar(f, workouts) }) }
+        rebuildGrid()
+    }
+
+    /** Builds the grid from the reads so far and re-points the open detail at its rebuilt chip, if it is still shown. */
     private fun rebuildGrid() {
         val st = state.value
         val month = st.month ?: return
         val today = st.today ?: return
-        mutableState.update { it.copy(weeks = MonthGrid.build(month, monthEvents, monthActivities, folderWorkouts, today)) }
+        val weeks = MonthGrid.build(month, monthEvents, monthActivities, folderWorkouts, today)
+        mutableState.update { s ->
+            val rebuilt = s.selected?.let { sel -> weeks.flatMap { w -> w.days.flatMap { it.entries } }.firstOrNull { it.sameAs(sel) } }
+            s.copy(weeks = weeks, selected = rebuilt ?: s.selected)
+        }
     }
 
-    /** Shows folder [id] on the calendar. */
-    fun selectFolder(id: Long): Job =
-        loads.launch {
-            mutableState.update { it.copy(selectedFolderId = id) }
-            loadCalendar(id, session.today())
-        }
-
-    /**
-     * Dates [folderId]'s workouts and reads the events over the dated span, and the activities completing them from the
-     * span's start through today, since a planned workout may be run after its date.
-     */
-    private suspend fun loadCalendar(
-        folderId: Long?,
-        today: LocalDate,
-    ) {
-        val folder = state.value.folders.firstOrNull { it.id == folderId }
-        if (folder == null) {
-            folderWorkouts = emptyMap()
-            mutableState.update { it.copy(calendar = null, events = emptyList()) }
-            rebuildGrid()
-            return
-        }
-        val workouts = session.folderWorkouts(folder.id)
-        folderWorkouts = workouts.associateBy { it.id }
-        val calendar = CalendarMapper.folderCalendar(folder, workouts)
-        val dates = (calendar as? FolderCalendar.Aligned)?.dated?.map { it.second }.orEmpty()
-        val events =
-            if (dates.isEmpty()) {
-                emptyList()
-            } else {
-                val first = dates.min()
-                val last = dates.max()
-                val activities = if (first <= today) session.activities(first, today) else emptyList()
-                CalendarMapper.eventStatuses(session.events(first, last), activities, today)
+    private fun runner(kind: Kind) =
+        LoadRunner(scope) { loading, error ->
+            statuses[kind] = loading to error
+            mutableState.update {
+                it.copy(
+                    loading = statuses.values.any { s -> s.first },
+                    error = Kind.entries.firstNotNullOfOrNull { k -> statuses[k]?.second },
+                )
             }
-        mutableState.update { it.copy(calendar = calendar, events = events) }
-        rebuildGrid()
-    }
+        }
 }

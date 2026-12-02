@@ -3,13 +3,14 @@ package com.runningcoach.ui
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.data.PreferencesStore
-import com.runningcoach.domain.EventState
 import com.runningcoach.domain.FolderCalendar
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
+import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
@@ -22,6 +23,7 @@ import java.time.YearMonth
 import java.time.ZoneOffset
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -132,7 +134,17 @@ class CalendarHolderTest {
             val session = session(COACHED)
             val holder = CalendarHolder(session, backgroundScope)
             holder.refresh().join()
-            assertEquals(1, holder.state.value.events.size)
+            assertEquals(
+                1,
+                holder.state.value
+                    .entries()
+                    .size,
+            )
+            holder.select(
+                holder.state.value
+                    .entries()
+                    .single(),
+            )
 
             session.select(COACHED)
             val failed = holder.state.first { it.error != null }
@@ -140,7 +152,8 @@ class CalendarHolderTest {
             assertNull(failed.appliedPlanId)
             assertNull(failed.selectedFolderId)
             assertNull(failed.calendar)
-            assertTrue(failed.events.isEmpty())
+            assertTrue(failed.weeks.isEmpty())
+            assertNull(failed.selected)
             assertEquals(3, failed.folders.size)
             session.close()
         }
@@ -165,12 +178,14 @@ class CalendarHolderTest {
 
             holder.refresh().join()
 
+            // The grid reads runs from a week before its first Monday through today.
             val query = server.requests.last { it.path == "/athlete/$OWNER/activities" }.query
-            assertEquals("2027-03-01", query["oldest"])
+            assertEquals("2027-02-22", query["oldest"])
             assertEquals("2027-03-03", query["newest"])
             assertEquals(
-                listOf(EventState.COMPLETED),
-                holder.state.value.events
+                listOf(EntryState.COMPLETED),
+                holder.state.value
+                    .entries()
                     .map { it.state },
             )
             session.close()
@@ -204,29 +219,162 @@ class CalendarHolderTest {
                     .single()
             assertEquals(EntryState.MISSED, chip.state)
             assertEquals(81L, chip.workout?.id)
+            // The grid runs 2027-03-01..2027-04-04; events and runs are read a week past each edge.
             assertTrue(
                 server.requests.any {
                     it.path == "/athlete/$OWNER/events" &&
-                        it.query["oldest"] == "2027-03-01" &&
-                        it.query["newest"] == "2027-04-04"
+                        it.query["oldest"] == "2027-02-22" &&
+                        it.query["newest"] == "2027-04-11"
                 },
             )
 
             holder.stepMonth(1).join()
 
-            assertEquals(YearMonth.of(2027, 4), holder.state.value.month)
+            val april = holder.state.value
+            assertEquals(YearMonth.of(2027, 4), april.month)
+            assertEquals(LocalDate.of(2027, 3, 29), april.weeks.first().monday)
+            assertEquals(5, april.weeks.size)
+            // The March 1 workout is outside April's rows, though the fake server returns it for every range.
+            assertTrue(april.entries().isEmpty())
             assertTrue(
                 server.requests.any {
                     it.path == "/athlete/$OWNER/events" &&
-                        it.query["oldest"] == "2027-03-29" &&
-                        it.query["newest"] == "2027-05-02"
+                        it.query["oldest"] == "2027-03-22" &&
+                        it.query["newest"] == "2027-05-09"
                 },
             )
-            // A month that starts after today has no runs to read.
-            assertTrue(server.requests.none { it.path == "/athlete/$OWNER/activities" && it.query["oldest"] == "2027-03-29" })
+            // A month whose read starts after today has no runs to read.
+            assertTrue(server.requests.none { it.path == "/athlete/$OWNER/activities" && it.query["oldest"] == "2027-03-22" })
             assertTrue(server.writes().isEmpty())
             session.close()
         }
+
+    @Test
+    fun `month navigation before the first refresh finishes still builds the grid`() =
+        runTest {
+            val entered = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            server.on(HttpMethod.Get, "/athlete/$OWNER/training-plan") {
+                entered.complete(Unit)
+                release.await()
+                respondJson("""{"training_plan_id":8}""")
+            }
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":8}""")
+            ownerFolders()
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/events",
+                body = """[{"id":502,"category":"WORKOUT","start_date_local":"2027-04-06T00:00:00","name":"Easy","plan_workout_id":81}]""",
+            )
+            val session = session()
+            val holder = CalendarHolder(session, backgroundScope)
+
+            // The first refresh is still waiting for the applied plan.
+            entered.await()
+            holder.stepMonth(1).join()
+
+            val april = holder.state.value
+            assertEquals(YearMonth.of(2027, 4), april.month)
+            assertEquals(LocalDate.of(2027, 3, 29), april.weeks.first().monday)
+            assertEquals(listOf(EntryState.PLANNED), april.entries().map { it.state })
+
+            release.complete(Unit)
+            val refreshed = holder.state.first { it.appliedPlanId == 8L && !it.loading }
+            assertEquals(YearMonth.of(2027, 4), refreshed.month)
+            assertEquals(
+                81L,
+                refreshed
+                    .entries()
+                    .single()
+                    .workout
+                    ?.id,
+            )
+            assertNull(refreshed.error)
+            session.close()
+        }
+
+    @Test
+    fun `a failed load can be retried with refresh`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", HttpStatusCode.Forbidden, "{}")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":8}""")
+            ownerFolders()
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
+            val session = session()
+            val holder = CalendarHolder(session, backgroundScope)
+            holder.state.first { it.error != null }
+
+            holder.refresh().join()
+
+            assertNull(holder.state.value.error)
+            assertEquals(8L, holder.state.value.appliedPlanId)
+            assertEquals(5, holder.state.value.weeks.size)
+            session.close()
+        }
+
+    @Test
+    fun `a finished write reloads the folders and the applied plan`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":7}""")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":10}""")
+            ownerFolders()
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/folders",
+                body = """[{"id":7,"name":"Wednesday plan"},{"id":10,"name":"New plan","start_date_local":"2027-03-08T00:00:00"}]""",
+            )
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
+            val session = session()
+            val holder = CalendarHolder(session, backgroundScope)
+            holder.state.first { it.appliedPlanId == 7L && !it.loading }
+
+            session.writes.runExclusive(OWNER) { "wrote" }
+
+            val reloaded = holder.state.first { it.appliedPlanId == 10L && !it.loading }
+            assertTrue(reloaded.folders.any { it.id == 10L })
+            assertTrue(server.writes().isEmpty())
+            session.close()
+        }
+
+    @Test
+    fun `the open workout follows the rebuilt grid and closes on an athlete switch`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":8}""")
+            server.onJson(HttpMethod.Get, "/athlete/$COACHED/training-plan", body = """{"training_plan_id":7}""")
+            ownerFolders()
+            listOf(OWNER, COACHED).forEach { id ->
+                server.onJson(HttpMethod.Get, "/athlete/$id/activities", body = "[]")
+                server.onJson(
+                    HttpMethod.Get,
+                    "/athlete/$id/events",
+                    body = """[{"id":501,"category":"WORKOUT","start_date_local":"2027-03-01T00:00:00","plan_workout_id":81}]""",
+                )
+            }
+            val session = session(COACHED)
+            val holder = CalendarHolder(session, backgroundScope)
+            holder.refresh().join()
+            holder.select(
+                holder.state.value
+                    .entries()
+                    .single(),
+            )
+
+            holder.refresh().join()
+
+            val reopened = assertNotNull(holder.state.value.selected)
+            assertTrue(reopened in holder.state.value.entries())
+
+            session.select(COACHED)
+            holder.state.first { it.appliedPlanId == 7L && !it.loading && it.weeks.isNotEmpty() }
+            assertNull(holder.state.value.selected)
+            session.close()
+        }
+
+    /** Every chip on the grid. */
+    private fun CalendarState.entries() = weeks.flatMap { w -> w.days.flatMap { it.entries } }
 
     private companion object {
         const val OWNER = "i900001"

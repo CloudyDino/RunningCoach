@@ -3,23 +3,38 @@ package com.runningcoach.ui
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CalendarMapper
 import com.runningcoach.domain.EventState
+import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RUN_TYPES
 import com.runningcoach.domain.RunActivity
+import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.leaves
+import com.runningcoach.domain.volumeOf
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.temporal.TemporalAdjusters
 
-/** What one calendar chip shows: a planned workout and its outcome, or a run with no planned workout. */
-enum class EntryState { PLANNED, COMPLETED, MISSED, UNPLANNED }
+/**
+ * What one calendar chip shows: a planned workout and its outcome, a run with no planned workout, or a calendar event
+ * that is not a workout (a note, race marker, holiday or sickness). Only [planned] states count as planned runs.
+ */
+enum class EntryState(
+    val planned: Boolean,
+) {
+    PLANNED(true),
+    COMPLETED(true),
+    MISSED(true),
+    UNPLANNED(false),
+    NOTE(false),
+}
 
 /**
  * One chip on the month grid. [zone] is the workout's main training zone, null when the workout is unknown;
- * [plannedDistanceM] / [plannedTimeSec] come from the workout's steps; [activity] is the run that completed it.
+ * [plannedDistanceM] / [plannedTimeSec] are the workout's volume as the domain estimates it, each present only when
+ * the workout states that kind of volume; [activity] is the run that completed it.
  */
 data class DayEntry(
     val date: LocalDate,
@@ -32,7 +47,11 @@ data class DayEntry(
     val event: CalendarEvent?,
     val workout: PlanWorkout?,
     val activity: RunActivity?,
-)
+) {
+    /** Whether [other] is the same workout or run, possibly rebuilt from newer reads. */
+    fun sameAs(other: DayEntry): Boolean =
+        if (event != null) other.event?.id == event.id else activity != null && other.event == null && other.activity?.id == activity.id
+}
 
 data class CalendarDay(
     val date: LocalDate,
@@ -41,7 +60,10 @@ data class CalendarDay(
     val entries: List<DayEntry>,
 )
 
-/** A Monday–Sunday row with its totals; done counts planned workouts completed, distance counts every run. */
+/**
+ * A Monday–Sunday row with its totals: planned, done and missed count planned workouts only; [doneDistanceM] counts
+ * every run on the row's days, planned or not.
+ */
 data class CalendarWeek(
     val monday: LocalDate,
     val days: List<CalendarDay>,
@@ -54,16 +76,24 @@ data class CalendarWeek(
 
 /** Lays a month's planned workouts and runs out as Monday-first week rows. */
 object MonthGrid {
-    private val QUALITY_ORDER = listOf(Zone.I, Zone.R, Zone.T, Zone.SUB_T, Zone.M)
+    /**
+     * Days read past each edge of the grid: a workout may be run, and paired, a few days after its date, so its run can
+     * fall in the next grid and its workout in the previous one.
+     */
+    const val PAIRING_MARGIN_DAYS = 7L
 
     /** The first Monday on or before [month]'s first day through the last Sunday on or after its last day. */
     fun span(month: YearMonth): Pair<LocalDate, LocalDate> =
         month.atDay(1).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)) to
             month.atEndOfMonth().with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY))
 
+    /** The dates to read events and runs over for [month]'s grid: its [span] widened by [PAIRING_MARGIN_DAYS] each side. */
+    fun readSpan(month: YearMonth): Pair<LocalDate, LocalDate> =
+        span(month).let { (first, last) -> first.minusDays(PAIRING_MARGIN_DAYS) to last.plusDays(PAIRING_MARGIN_DAYS) }
+
     /**
-     * The week rows of [month]. Each event becomes a chip in its [CalendarMapper.eventStatuses] state; each run not
-     * paired with one of [events] becomes an UNPLANNED chip. [workouts] (by id) supply zone and planned volume.
+     * The week rows of [month]. [events] and [activities] may reach past the grid (see [readSpan]): they pair with each
+     * other across its edges, but only chips and runs dated on the grid are shown and counted.
      */
     fun build(
         month: YearMonth,
@@ -74,6 +104,11 @@ object MonthGrid {
     ): List<CalendarWeek> {
         val (first, last) = span(month)
         val byDate = entries(events, activities, workouts, today).groupBy { it.date }
+        val runDistance =
+            activities
+                .filter { it.type in RUN_TYPES }
+                .groupBy { it.startDateLocal.toLocalDate() }
+                .mapValues { (_, runs) -> runs.sumOf { it.distanceM ?: 0.0 } }
         return generateSequence(first) { it.plusWeeks(1) }
             .takeWhile { it <= last }
             .map { monday ->
@@ -82,13 +117,12 @@ object MonthGrid {
                         val date = monday.plusDays(offset)
                         CalendarDay(date, YearMonth.from(date) == month, date == today, byDate[date].orEmpty())
                     }
-                val entries = days.flatMap { it.entries }
-                val scheduled = entries.filter { it.state != EntryState.UNPLANNED }
+                val scheduled = days.flatMap { it.entries }.filter { it.state.planned }
                 CalendarWeek(
                     monday = monday,
                     days = days,
                     plannedDistanceM = scheduled.sumOf { it.plannedDistanceM ?: 0.0 },
-                    doneDistanceM = entries.mapNotNull { it.activity?.distanceM }.sum(),
+                    doneDistanceM = days.sumOf { runDistance[it.date] ?: 0.0 },
                     planned = scheduled.size,
                     done = scheduled.count { it.state == EntryState.COMPLETED },
                     missed = scheduled.count { it.state == EntryState.MISSED },
@@ -96,7 +130,10 @@ object MonthGrid {
             }.toList()
     }
 
-    /** One chip per event, in its [CalendarMapper.eventStatuses] state, plus one UNPLANNED chip per unpaired run. */
+    /**
+     * One chip per event: a WORKOUT in its [CalendarMapper.eventStatuses] state, any other category as a NOTE; plus
+     * one UNPLANNED chip per run paired with none of [events].
+     */
     fun entries(
         events: List<CalendarEvent>,
         activities: List<RunActivity>,
@@ -106,21 +143,24 @@ object MonthGrid {
         val pairedIds = events.map { it.id }.toSet()
         val planned =
             CalendarMapper.eventStatuses(events, activities, today).map { status ->
-                val workout = status.event.planWorkoutId?.let(workouts::get)
+                val event = status.event
+                val workout = event.planWorkoutId?.let(workouts::get)
+                val leaves = workout?.doc?.leaves().orEmpty()
                 DayEntry(
-                    date = status.event.date,
-                    title = status.event.name.ifBlank { workout?.name ?: "Workout" },
+                    date = event.date,
+                    title = event.name.ifBlank { workout?.name ?: if (event.category == CalendarEvent.WORKOUT) "Workout" else "Note" },
                     state =
-                        when (status.state) {
-                            EventState.COMPLETED -> EntryState.COMPLETED
-                            EventState.MISSED -> EntryState.MISSED
-                            EventState.PLANNED -> EntryState.PLANNED
+                        when {
+                            event.category != CalendarEvent.WORKOUT -> EntryState.NOTE
+                            status.state == EventState.COMPLETED -> EntryState.COMPLETED
+                            status.state == EventState.MISSED -> EntryState.MISSED
+                            else -> EntryState.PLANNED
                         },
-                    zone = workout?.let(::mainZone),
-                    race = workout?.let(WorkoutClassifier::isLabelledRace) ?: status.event.category.startsWith("RACE"),
-                    plannedDistanceM = workout?.let(::plannedDistance),
-                    plannedTimeSec = workout?.let(::plannedTime),
-                    event = status.event,
+                    zone = workout?.let { WorkoutClassifier.mainZone(it.doc?.steps.orEmpty()) },
+                    race = workout?.let(WorkoutClassifier::isLabelledRace) ?: event.category.startsWith("RACE"),
+                    plannedDistanceM = workout?.let { volume(it, leaves, VolumeUnit.DISTANCE_M) { leaf -> leaf.distanceM } },
+                    plannedTimeSec = workout?.let { volume(it, leaves, VolumeUnit.TIME_SEC) { leaf -> leaf.durationSec } },
+                    event = event,
                     workout = workout,
                     activity = status.activityId?.let { id -> activities.firstOrNull { it.id == id } },
                 )
@@ -145,28 +185,11 @@ object MonthGrid {
         return (planned + unplanned).sortedBy { it.date }
     }
 
-    /** The workout's hardest zone present, else E; strides alone leave an easy run easy. */
-    fun mainZone(workout: PlanWorkout): Zone {
-        val zones =
-            workout.doc
-                ?.leaves()
-                .orEmpty()
-                .map(WorkoutClassifier::leafZone)
-                .toSet()
-        return QUALITY_ORDER.firstOrNull { it in zones } ?: Zone.E
-    }
-
-    private fun plannedDistance(workout: PlanWorkout): Double? =
-        workout.doc
-            ?.leaves()
-            ?.mapNotNull { it.distanceM }
-            ?.takeIf { it.isNotEmpty() }
-            ?.sum()
-
-    private fun plannedTime(workout: PlanWorkout): Double? =
-        workout.doc
-            ?.leaves()
-            ?.mapNotNull { it.durationSec?.toDouble() }
-            ?.takeIf { it.isNotEmpty() }
-            ?.sum()
+    /** [workout]'s domain volume in [unit], or null when none of its steps states that kind of volume. */
+    private fun volume(
+        workout: PlanWorkout,
+        leaves: List<LeafStep>,
+        unit: VolumeUnit,
+        stated: (LeafStep) -> Number?,
+    ): Double? = if (leaves.none { stated(it) != null }) null else volumeOf(workout.doc?.steps.orEmpty(), unit).takeIf { it > 0 }
 }

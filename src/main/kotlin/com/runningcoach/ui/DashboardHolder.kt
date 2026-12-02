@@ -27,23 +27,28 @@ const val PLANNED_WEEKS_AHEAD = 4
 const val UPCOMING_DAYS = 7
 
 /**
- * The selected athlete's applied plan around today: [thisWeek] holds this week's planned workouts and runs,
- * [upcoming] the planned workouts from today over [UPCOMING_DAYS] days, [plannedWeeks] the planned distance of each
- * week after this one, and [paces] the plan's pace bands by zone (sec/mi).
+ * The selected athlete's calendar around today and the plan applied to them: [planId] is null when no plan is applied;
+ * [thisWeek] holds this week's chips, [upcoming] the planned workouts from today over [UPCOMING_DAYS] days,
+ * [plannedWeeks] the planned distance of each week after this one, and [paces] the plan's pace bands by zone (sec/mi).
+ * Only planned workouts count as planned runs; notes and other calendar events never do.
  */
 data class PlanContext(
+    val planId: Long?,
     val planName: String?,
     val thisWeek: List<DayEntry>,
     val upcoming: List<DayEntry>,
     val plannedWeeks: List<Pair<LocalDate, Double>>,
     val paces: Map<Zone, PaceBand>,
 ) {
-    val plannedThisWeek: Int get() = thisWeek.count { it.state != EntryState.UNPLANNED }
+    val plannedThisWeek: Int get() = thisWeek.count { it.state.planned }
     val doneThisWeek: Int get() = thisWeek.count { it.state == EntryState.COMPLETED }
     val plannedDistanceThisWeekM: Double get() = thisWeek.sumOf { it.plannedDistanceM ?: 0.0 }
 }
 
-/** The selected athlete's last [DASHBOARD_WEEKS] weeks; [recent] is newest first; [plan] is null when it cannot be read. */
+/**
+ * The selected athlete's last [DASHBOARD_WEEKS] weeks; [recent] is newest first. [plan] is null until it is read, and
+ * stays null with [planUnavailable] set when it could not be read.
+ */
 data class DashboardState(
     val loading: Boolean = false,
     val error: String? = null,
@@ -52,6 +57,7 @@ data class DashboardState(
     val weeks: List<WeekVolume> = emptyList(),
     val wellness: List<WellnessSeries> = emptyList(),
     val plan: PlanContext? = null,
+    val planUnavailable: Boolean = false,
 )
 
 /** Loads the dashboard for the selected athlete, and again whenever another athlete is selected. */
@@ -74,7 +80,8 @@ class DashboardHolder(
 
     /**
      * Reloads activities and wellness for today − [DASHBOARD_WEEKS] weeks through today (AC 78), dropping any load in
-     * progress, then the applied plan around today; a plan that cannot be read leaves [DashboardState.plan] null.
+     * progress, then the calendar and applied plan around today; a plan that cannot be read leaves [DashboardState.plan]
+     * null and sets [DashboardState.planUnavailable].
      */
     fun refresh(): Job =
         loads.launch {
@@ -98,7 +105,7 @@ class DashboardHolder(
                     session.services.logger("Dashboard plan context unavailable: ${e.message}")
                     null
                 }
-            mutableState.update { it.copy(plan = plan) }
+            mutableState.update { it.copy(plan = plan, planUnavailable = plan == null) }
         }
 
     private suspend fun planContext(
@@ -115,9 +122,10 @@ class DashboardHolder(
         val entries = MonthGrid.entries(events, thisWeeksRuns, workouts.associateBy { it.id }, today)
         val until = today.plusDays(UPCOMING_DAYS.toLong())
         return PlanContext(
+            planId = planId,
             planName = planName,
             thisWeek = entries.filter { it.date.inWeekOf(monday) },
-            upcoming = entries.filter { it.date >= today && it.date < until && it.state != EntryState.UNPLANNED },
+            upcoming = entries.filter { it.date >= today && it.date < until && it.state.planned },
             plannedWeeks =
                 (1..PLANNED_WEEKS_AHEAD).map { n ->
                     val start = monday.plusWeeks(n.toLong())

@@ -29,6 +29,11 @@ internal class LoadRunner(
                 }
             }.also { current = it }
     }
+
+    /** Cancels the load in progress, if any, leaving the status as it was. */
+    fun cancel() {
+        current?.cancel()
+    }
 }
 
 /** A load step that failed outside intervals.icu; [message] is shown to the user. */
