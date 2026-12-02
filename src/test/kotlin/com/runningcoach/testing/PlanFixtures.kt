@@ -11,13 +11,12 @@ import com.runningcoach.domain.PlanRequest
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanValidation
 import com.runningcoach.domain.PlannedWorkout
-import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.VolumeUnit
+import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.Zone
-import com.runningcoach.domain.hasLabel
 import com.runningcoach.domain.leaves
 import com.runningcoach.domain.volume
 import java.time.DayOfWeek
@@ -84,27 +83,13 @@ object PlanFixtures {
         }
 
     /**
-     * A generated leaf's zone: strides by label, else the method band its pace is exactly (generated plans carry
-     * the band objects themselves); null for any other pace, such as the race band. Not the Step 1.5 classifier,
-     * which reads read-back paces by nearest band; switch to it once it lands.
+     * A generated leaf's zone as [WorkoutClassifier.leafZone] reads it back; null when the leaf has no pace or a pace
+     * outside [bands], such as the race band.
      */
     fun zoneOf(
         leaf: LeafStep,
         bands: MethodBands,
-    ): Zone? {
-        val pace = leaf.pace ?: return null
-        return when {
-            leaf.hasLabel(StepLabels.STRIDES) -> Zone.STRIDE
-            pace == bands.e -> Zone.E
-            pace == bands.m -> Zone.M
-            pace == bands.t -> Zone.T
-            pace == bands.i -> Zone.I
-            pace == bands.r -> Zone.R
-            pace == bands.subT3 || pace == bands.subT6 || pace == bands.subT10 -> Zone.SUB_T
-            pace == bands.rest -> Zone.REST
-            else -> null
-        }
-    }
+    ): Zone? = if (leaf.pace == null || leaf.pace !in bands.all()) null else WorkoutClassifier.leafZone(leaf, bands)
 
     /** Volume in [unit] of [workout]'s leaves in [zone]. */
     fun zoneVolume(
