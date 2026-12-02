@@ -3,6 +3,7 @@ package com.runningcoach.domain
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 class AnalyticsTest {
     private val monday = LocalDate.of(2027, 3, 1)
@@ -85,5 +86,83 @@ class AnalyticsTest {
 
         assertEquals(4000.0, Analytics.defaultVolumeCeiling(history, sunday, VolumeUnit.DISTANCE_M))
         assertEquals(16000.0, Analytics.defaultVolumeCeiling(history, sunday.plusDays(1), VolumeUnit.DISTANCE_M))
+    }
+
+    // A Wednesday whose 4 completed weeks start at `monday`; the last of them, monday + 3 weeks, has no run.
+    private val volumeToday = monday.plusWeeks(4).plusDays(2)
+    private val lastWeek = monday.plusWeeks(3)
+    private val threeRunWeeks = (0L..2L).map { activity(monday.plusWeeks(it), 10000.0, 3000) }
+
+    private fun span(
+        kind: SpanKind,
+        first: LocalDate,
+        last: LocalDate,
+    ) = CalendarSpan(1, kind, first, last, kind.name, null)
+
+    @Test
+    fun `current volume leaves out a zero week overlapping a sick span or an open injury report (AC 40)`() {
+        val sick = listOf(span(SpanKind.SICK, lastWeek.minusDays(2), lastWeek))
+        val openReport = listOf(InjuryReport(lastWeek.plusDays(4), "calf", null))
+        val holidayOnRunWeek = listOf(span(SpanKind.HOLIDAY, monday, monday.plusDays(1)))
+
+        assertEquals(10000.0, Analytics.currentVolume(threeRunWeeks, volumeToday, VolumeUnit.DISTANCE_M, sick, emptyList()))
+        assertEquals(3000.0, Analytics.currentVolume(threeRunWeeks, volumeToday, VolumeUnit.TIME_SEC, emptyList(), openReport))
+        assertEquals(
+            7500.0,
+            Analytics.currentVolume(threeRunWeeks, volumeToday, VolumeUnit.DISTANCE_M, holidayOnRunWeek, emptyList()),
+        )
+    }
+
+    @Test
+    fun `current volume counts a zero week with no span or a report resolved before it (AC 41)`() {
+        val resolvedEarlier = listOf(InjuryReport(monday.minusWeeks(2), "shin", monday.minusDays(1)))
+
+        assertEquals(7500.0, Analytics.currentVolume(threeRunWeeks, volumeToday, VolumeUnit.DISTANCE_M, emptyList(), emptyList()))
+        assertEquals(
+            7500.0,
+            Analytics.currentVolume(threeRunWeeks, volumeToday, VolumeUnit.DISTANCE_M, emptyList(), resolvedEarlier),
+        )
+    }
+
+    @Test
+    fun `current volume is absent without a run in the last 4 completed weeks (AC 42)`() {
+        val outside = listOf(activity(monday.minusDays(1), 10000.0), activity(volumeToday.minusDays(1), 10000.0))
+
+        assertNull(Analytics.currentVolume(outside, volumeToday, VolumeUnit.DISTANCE_M, emptyList(), emptyList()))
+        assertNull(Analytics.currentVolume(emptyList(), volumeToday, VolumeUnit.TIME_SEC, emptyList(), emptyList()))
+    }
+
+    @Test
+    fun `established volume is the largest 3-week minimum over the last 52 completed weeks (AC 43)`() {
+        val currentWeek = monday.plusWeeks(60)
+
+        fun weekAgo(
+            weeks: Long,
+            distanceM: Double,
+        ) = activity(currentWeek.minusWeeks(weeks), distanceM, (distanceM / 4).toInt())
+
+        val history =
+            listOf(30000.0, 32000.0, 31000.0).mapIndexed { i, d -> weekAgo(20L - i, d) } +
+                listOf(50000.0, 45000.0, 10000.0).mapIndexed { i, d -> weekAgo(8L - i, d) } +
+                (53L..55L).map { weekAgo(it, 90000.0) } +
+                activity(currentWeek, 90000.0)
+
+        assertEquals(30000.0, Analytics.establishedVolume(history, currentWeek.plusDays(3), VolumeUnit.DISTANCE_M))
+        assertEquals(7500.0, Analytics.establishedVolume(history, currentWeek.plusDays(3), VolumeUnit.TIME_SEC))
+        assertNull(Analytics.establishedVolume(listOf(weekAgo(5, 20000.0)), currentWeek, VolumeUnit.DISTANCE_M))
+    }
+
+    @Test
+    fun `recent longest run is the longest counted run of the last 4 completed weeks`() {
+        val history =
+            threeRunWeeks +
+                activity(monday.plusDays(2), 16000.0, 2900) +
+                activity(lastWeek, 50000.0, 9000, "Ride") +
+                activity(volumeToday, 30000.0, 9000) +
+                activity(monday.minusDays(1), 40000.0, 12000)
+
+        assertEquals(16000.0, Analytics.recentLongestRun(history, volumeToday, VolumeUnit.DISTANCE_M))
+        assertEquals(3000.0, Analytics.recentLongestRun(history, volumeToday, VolumeUnit.TIME_SEC))
+        assertNull(Analytics.recentLongestRun(emptyList(), volumeToday, VolumeUnit.DISTANCE_M))
     }
 }
