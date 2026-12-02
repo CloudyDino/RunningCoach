@@ -8,6 +8,7 @@ import kotlin.test.assertTrue
 class DomainDocTest {
     private val doc = RepoFiles.read("docs/DOMAIN.md")
     private val link = Regex("""\]\((/[^)\s]+)\)""")
+    private val citation = Regex("""\b(Daniels|Copeland|Pfitzinger|Fitzgerald)\b[^();]*\b(ch|p)\. \d+""")
 
     /** Each `### ` heading with the text up to the next heading of any level. */
     private val entries: List<Pair<String, String>> =
@@ -37,9 +38,41 @@ class DomainDocTest {
         }
     }
 
+    @Test
+    fun `AC 20 DOMAIN md gives every progression topic a book citation or the app default marker`() {
+        val start = doc.indexOf(PROGRESSION_HEADING)
+        assertTrue(start >= 0, "DOMAIN.md has no '$PROGRESSION_HEADING' section")
+        val section = doc.substring(start + PROGRESSION_HEADING.length).substringBefore("\n## ")
+        val items =
+            Regex("""^- \*\*(.+?)\*\*:(.*?)(?=^- \*\*|^\S|\z)""", setOf(RegexOption.MULTILINE, RegexOption.DOT_MATCHES_ALL))
+                .findAll(section)
+                .associate { it.groupValues[1] to it.groupValues[2].replace(Regex("""\s+"""), " ") }
+
+        assertEquals(PROGRESSION_TOPICS, items.keys, "$items")
+        items.forEach { (topic, body) ->
+            assertTrue(citation.containsMatchIn(body) || APP_DEFAULT in body, "$topic has no citation or '$APP_DEFAULT': $body")
+        }
+    }
+
     private companion object {
         const val RULE_ENTRIES = 9
         const val PACE_ENTRIES = 5
         const val TRAP_ENTRIES = 10
+        const val PROGRESSION_HEADING = "## Progression and volume"
+        const val APP_DEFAULT = "app default (no book source)"
+        val PROGRESSION_TOPICS =
+            setOf(
+                "Current volume",
+                "Established volume",
+                "Regain tiers",
+                "Regain hold",
+                "Build step",
+                "Build hold",
+                "Per-run step",
+                "Singles time conversion",
+                "Taper windows",
+                "Race-pace band",
+                "Elapsed-time anchor",
+            )
     }
 }
