@@ -299,19 +299,24 @@ class CalendarHolderTest {
             server.onJson(
                 HttpMethod.Get,
                 "/athlete/$OWNER/activities",
-                body = """[{"id":"a2","start_date_local":"2027-03-02T07:00:00","type":"Run","paired_event_id":502}]""",
+                body =
+                    """[{"id":"a2","start_date_local":"2027-03-02T07:00:00","type":"Run","paired_event_id":502},""" +
+                        """{"id":"a3","start_date_local":"2027-03-03T07:00:00","type":"Run"}]""",
             )
             val session = session()
             val holder = CalendarHolder(session, backgroundScope)
 
             holder.refresh().join()
 
-            // Kept, so the run stays paired with it rather than showing as an UNPLANNED chip.
-            assertTrue(
+            assertNull(holder.state.value.error)
+            assertEquals(5, holder.state.value.weeks.size)
+            // Kept, so the paired run gets no UNPLANNED chip; only the unpaired control run does.
+            assertEquals(
+                listOf(LocalDate.of(2027, 3, 3)),
                 holder.state.value
                     .entries()
-                    .none { it.state == EntryState.UNPLANNED },
-                "${holder.state.value.entries()}",
+                    .filter { it.state == EntryState.UNPLANNED }
+                    .map { it.date },
             )
             session.close()
         }

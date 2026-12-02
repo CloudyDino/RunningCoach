@@ -2,7 +2,6 @@ package com.runningcoach.ui
 
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CalendarMapper
-import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.EventState
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.PlanWorkout
@@ -88,10 +87,7 @@ object MonthGrid {
         month.atDay(1).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)) to
             month.atEndOfMonth().with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY))
 
-    /**
-     * The dates to read events and runs over for [month]'s grid: its [span] widened by [PAIRING_MARGIN_DAYS] each side.
-     * Events are also read from [EventSpans.READ_LOOKBACK_DAYS] before the grid, so a span that started earlier still shows.
-     */
+    /** The dates to read events and runs over for [month]'s grid: its [span] widened by [PAIRING_MARGIN_DAYS] each side. */
     fun readSpan(month: YearMonth): Pair<LocalDate, LocalDate> =
         span(month).let { (first, last) -> first.minusDays(PAIRING_MARGIN_DAYS) to last.plusDays(PAIRING_MARGIN_DAYS) }
 

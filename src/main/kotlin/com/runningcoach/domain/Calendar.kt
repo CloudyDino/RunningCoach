@@ -18,12 +18,8 @@ data class CalendarEvent(
     val description: String? = null,
 ) {
     companion object {
-        /** [category] values as intervals.icu spells them. */
+        /** [category] of a planned workout, as intervals.icu spells it. */
         const val WORKOUT = "WORKOUT"
-        const val NOTE = "NOTE"
-        const val SICK = "SICK"
-        const val INJURED = "INJURED"
-        const val HOLIDAY = "HOLIDAY"
     }
 }
 
@@ -51,14 +47,16 @@ object EventSpans {
 
     /**
      * The last day covered by an event starting [start] whose exclusive end is [endDateLocal] (AC 21); a missing end,
-     * or one on or before [start], covers [start] alone (AC 22, 23).
+     * or one on or before [start], covers [start] alone (AC 22, 23). A timed end after midnight still covers its own day.
      */
     fun lastCoveredDay(
         start: LocalDate,
         endDateLocal: String?,
     ): LocalDate {
-        val last = endDateLocal?.let { LocalDate.parse(it.take(DATE_LENGTH)).minusDays(1) } ?: return start
-        return maxOf(last, start)
+        val end = endDateLocal ?: return start
+        val endDate = LocalDate.parse(end.take(DATE_LENGTH))
+        val midnight = end.drop(DATE_LENGTH).none { it in '1'..'9' }
+        return maxOf(if (midnight) endDate.minusDays(1) else endDate, start)
     }
 
     /** One span per SICK or INJURED event. */
@@ -74,7 +72,8 @@ object EventSpans {
         to: LocalDate,
     ): List<CalendarEvent> = events.filter { it.date <= to && it.lastDate >= from }
 
-    private fun spans(events: List<CalendarEvent>): List<CalendarSpan> =
+    /** One span per SICK, INJURED or HOLIDAY event, in event order. */
+    fun spans(events: List<CalendarEvent>): List<CalendarSpan> =
         events.mapNotNull { event ->
             SpanKind.entries.firstOrNull { it.name == event.category }?.let { kind ->
                 CalendarSpan(event.id, kind, event.date, event.lastDate, event.name, event.description)

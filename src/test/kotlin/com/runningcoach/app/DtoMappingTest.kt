@@ -101,6 +101,11 @@ class DtoMappingTest {
     }
 
     @Test
+    fun `an exclusive end later in the day still covers that day`() {
+        assertEquals((24..28).map { LocalDate.of(2026, 11, it) }, coveredDays("2026-11-28T18:00:00"))
+    }
+
+    @Test
     fun `an event carries its description as the span note`() {
         val event =
             DtoMapping.event(

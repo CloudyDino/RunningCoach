@@ -145,7 +145,7 @@ class AnalysisService(
                     completedWorkouts = completed,
                     rejectedFingerprints = settings.rejectedFingerprints,
                     fullyLabelled = fullyLabelled,
-                    calendarSpans = EventSpans.illness(events) + EventSpans.holidays(events),
+                    calendarSpans = EventSpans.spans(events),
                 ),
             )
         val accept =

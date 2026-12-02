@@ -68,10 +68,10 @@ class CalendarTest {
     fun `holidays gives one away period per HOLIDAY event and illness excludes holidays (AC 37)`() {
         val events =
             listOf(
-                span(1, CalendarEvent.HOLIDAY, monday, monday.plusDays(4)),
-                span(2, CalendarEvent.SICK, monday.plusDays(7), monday.plusDays(9)),
-                span(3, CalendarEvent.HOLIDAY, monday.plusDays(20), monday.plusDays(20)),
-                span(4, CalendarEvent.INJURED, monday.plusDays(30), monday.plusDays(40)),
+                span(1, SpanKind.HOLIDAY.name, monday, monday.plusDays(4)),
+                span(2, SpanKind.SICK.name, monday.plusDays(7), monday.plusDays(9)),
+                span(3, SpanKind.HOLIDAY.name, monday.plusDays(20), monday.plusDays(20)),
+                span(4, SpanKind.INJURED.name, monday.plusDays(30), monday.plusDays(40)),
                 event(5, monday),
             )
 
@@ -91,11 +91,15 @@ class CalendarTest {
     @Test
     fun `overlapping keeps a span that started 200 days before the window and still covers it, and drops one that ended before (AC 148)`() {
         val windowEnd = monday.plusDays(34)
-        val ongoing = span(1, CalendarEvent.INJURED, monday.minusDays(200), monday)
-        val ended = span(2, CalendarEvent.SICK, monday.minusDays(200), monday.minusDays(1))
+        val ongoing = span(1, SpanKind.INJURED.name, monday.minusDays(200), monday)
+        val ended = span(2, SpanKind.SICK.name, monday.minusDays(200), monday.minusDays(1))
         val inside = event(3, monday.plusDays(3))
         val after = event(4, windowEnd.plusDays(1))
+        val onLast = event(5, windowEnd)
 
-        assertEquals(listOf(ongoing, inside), EventSpans.overlapping(listOf(ongoing, ended, inside, after), monday, windowEnd))
+        assertEquals(
+            listOf(ongoing, inside, onLast),
+            EventSpans.overlapping(listOf(ongoing, ended, inside, after, onLast), monday, windowEnd),
+        )
     }
 }
