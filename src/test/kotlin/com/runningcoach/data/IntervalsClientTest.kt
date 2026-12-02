@@ -243,6 +243,32 @@ class IntervalsClientTest {
         }
 
     @ParameterizedTest
+    @ValueSource(strings = ["""[{"name":"Plan A"}]""", """[{"id":"eleven","name":"Plan A"}]"""])
+    fun `a missing or mistyped field is named with the method and endpoint path`(body: String) =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$ATHLETE/folders", body = body)
+
+            val error = assertFailsWith<IntervalsApiException> { client.getFolders(ATHLETE) }
+
+            assertEquals("GET /athlete/$ATHLETE/folders returned an unreadable body at $[0].id", error.message)
+        }
+
+    @Test
+    fun `an unreadable body message holds neither the body nor the key nor any JSON value`() =
+        runTest {
+            val bodySentinel = "SECRET-BODY-VALUE-123"
+            val keySentinel = "TEST-KEY-XYZ"
+            server.onJson(HttpMethod.Get, "/athlete/$ATHLETE/folders", body = """[{"id":"$bodySentinel","name":"$keySentinel"}]""")
+
+            val error = assertFailsWith<IntervalsApiException> { testClient(server, apiKey = keySentinel).getFolders(ATHLETE) }
+
+            val message = error.message!!
+            assertTrue(message.startsWith("GET /athlete/$ATHLETE/folders returned an unreadable body"), message)
+            listOf(bodySentinel, keySentinel, "\"", "JSON input").forEach { assertFalse(message.contains(it), message) }
+            assertNull(error.cause)
+        }
+
+    @ParameterizedTest
     @ValueSource(strings = ["i1/../../athlete/i2/workouts/5?", "i1?limit=1", "i1#x", "i1/folders", "i 1"])
     fun `an id with path or query characters is sent as one encoded path segment`(id: String) =
         runTest {
