@@ -11,6 +11,7 @@ import com.runningcoach.domain.RuleFixtures.DANIELS
 import com.runningcoach.domain.RuleFixtures.D_BANDS
 import com.runningcoach.domain.RuleFixtures.SINGLES
 import com.runningcoach.domain.RuleFixtures.START
+import com.runningcoach.domain.RuleFixtures.S_BANDS
 import com.runningcoach.domain.RuleFixtures.VDOT
 import com.runningcoach.domain.RuleFixtures.afterLeaves
 import com.runningcoach.domain.RuleFixtures.easyMi
@@ -23,6 +24,7 @@ import com.runningcoach.domain.RuleFixtures.plan
 import com.runningcoach.domain.RuleFixtures.rRep
 import com.runningcoach.domain.RuleFixtures.session
 import com.runningcoach.domain.RuleFixtures.singlesSession
+import com.runningcoach.domain.RuleFixtures.subTRep
 import com.runningcoach.domain.RuleFixtures.tRep
 import com.runningcoach.domain.RuleFixtures.workout
 import com.runningcoach.domain.RuleIds
@@ -263,6 +265,21 @@ class PlanRulesTest {
 
         assertTrue(s.reason.contains("zone R", ignoreCase = true), s.reason)
         assertFalse(s.reason.contains("zone I", ignoreCase = true))
+    }
+
+    @Test
+    fun `rule 3 keeps the most work that fits the cap across several repeat blocks (AC 54)`() {
+        // 4 x 3 min + 3 x 10 min sub-T is 42 min; 3 x 3 + 2 x 10 = 29 min fits, cutting the first block to 1 is not needed.
+        fun jog() = LeafStep(StepLabels.JOG, 60, null, null, S_BANDS.rest, StepIntensity.REST)
+        val twoBlocks = listOf(RepeatBlock(4, listOf(subTRep(3), jog())), RepeatBlock(3, listOf(subTRep(10), jog())))
+        val singles =
+            plan(
+                listOf(workout(1, 0, listOf(easyMin(40))), workout(2, 1, twoBlocks), workout(3, 6, listOf(easyMin(60, StepLabels.LONG)))),
+                SINGLES,
+            )
+        val s = analyse(input(singles), RuleIds.rule(3)).single()
+
+        assertEquals(listOf(3, 2), checkNotNull(s.after?.steps).filterIsInstance<RepeatBlock>().map { it.reps })
     }
 
     @Test

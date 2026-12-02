@@ -243,8 +243,9 @@ internal object QualityRules {
     ): Boolean = (session.zoneTimeSec[method.thresholdZone] ?: 0.0) > method.thresholdMaxSecPerSession + CAP_EPSILON
 
     /**
-     * [session]'s steps with the repeat blocks holding [zones] work cut, one block at a time, to the most reps that
-     * bring the session within its caps (the week's distance shrinking with it); null when no rep count does.
+     * [session]'s steps with the repeat blocks holding [zones] work cut to the rep counts (at least one each) that
+     * bring the session within its caps (the week's distance shrinking with it) while keeping the most volume; null
+     * when no rep counts do. Every combination is tried, so one block is never cut further than the caps need.
      */
     private fun fewerReps(
         plan: AnalysedPlan,
@@ -258,17 +259,30 @@ internal object QualityRules {
                 (steps[i] as? RepeatBlock)?.steps?.any { WorkoutClassifier.leafZone(it, plan.bands) in zones } == true
             }
         if (blocks.none { (steps[it] as RepeatBlock).reps > 1 }) return null
-        var current = steps
-        for (i in blocks) {
-            val block = current[i] as RepeatBlock
-            for (reps in block.reps - 1 downTo 1) {
-                current = current.toMutableList().also { it[i] = block.copy(reps = reps) }
+        var best: List<StepNode>? = null
+        var bestVolume = Double.NEGATIVE_INFINITY
+
+        fun visit(
+            k: Int,
+            current: List<StepNode>,
+        ) {
+            if (k == blocks.size) {
+                if (current == steps) return
                 val cut = reclassified(plan, session, current)
                 val week = weekDistance - session.zoneDistanceM.values.sum() + cut.zoneDistanceM.values.sum()
-                if (zonesOverCap(plan.method, cut, week).isEmpty() && !overThresholdTime(plan.method, cut)) return current
+                val fits = zonesOverCap(plan.method, cut, week).isEmpty() && !overThresholdTime(plan.method, cut)
+                if (fits && cut.volume > bestVolume + CAP_EPSILON) {
+                    best = current
+                    bestVolume = cut.volume
+                }
+                return
             }
+            val i = blocks[k]
+            val block = steps[i] as RepeatBlock
+            for (reps in block.reps downTo 1) visit(k + 1, current.toMutableList().also { it[i] = block.copy(reps = reps) })
         }
-        return null
+        visit(0, steps)
+        return best
     }
 
     /** [session] classified again with [steps], for its zone volumes. */
