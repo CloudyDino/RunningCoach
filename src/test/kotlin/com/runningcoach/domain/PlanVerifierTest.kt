@@ -116,6 +116,10 @@ class PlanVerifierTest {
         assertTrue("requested start date" in requested.detail, requested.detail)
         assertEquals(CheckStatus.FAIL, preEdit.status)
         assertTrue("pre-edit start date" in preEdit.detail, preEdit.detail)
+
+        val appliedOverPreEdit = check(input().copy(scope = VerificationScope.AfterAccept(1, 0, later)), CheckNames.START_ALIGNMENT)
+        assertEquals(CheckStatus.PASS, appliedOverPreEdit.status, appliedOverPreEdit.detail)
+        assertTrue("training_plan_start_date" in appliedOverPreEdit.detail, appliedOverPreEdit.detail)
     }
 
     @Test
@@ -243,6 +247,11 @@ class PlanVerifierTest {
 
         assertEquals(CheckStatus.FAIL, check(threeViolations.copy(scope = accept(preEditLongRunFlagged = 1)), CheckNames.LONG_RUN).status)
         assertEquals(CheckStatus.PASS, check(threeViolations.copy(scope = accept(preEditLongRunFlagged = 3)), CheckNames.LONG_RUN).status)
+
+        // Two adjacent violations fail AfterCreate (one is flagged) but sit within the allowance after an accept.
+        val twoAdjacent = input(workouts(listOf(7.0, 7.0, 5.0).withIndex().flatMap { (i, miles) -> trainingWeek(i, miles) }))
+        assertEquals(CheckStatus.FAIL, check(twoAdjacent, CheckNames.LONG_RUN).status)
+        assertEquals(CheckStatus.PASS, check(twoAdjacent.copy(scope = accept(preEditLongRunFlagged = 0)), CheckNames.LONG_RUN).status)
     }
 
     @Test

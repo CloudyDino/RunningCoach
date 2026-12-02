@@ -37,6 +37,7 @@ class WorkoutClassifierTest {
 
         assertEquals(WorkoutKind.RACE, race.workouts.last().kind)
         assertEquals(WorkoutKind.RACE, classifyOne(workout("RACE Spring 5K", threshold)).kind)
+        assertEquals(WorkoutKind.RACE, classifyOne(workout("Spring 5K", threshold.copy(label = "Goal Race"))).kind)
         assertEquals(WorkoutKind.RACE, classifyOne(workout("5K", threshold, day = 5), raceDate = start.plusDays(5)).kind)
         assertEquals(WorkoutKind.QUALITY, classifyOne(workout("5K", threshold, day = 5), raceDate = start.plusDays(6)).kind)
     }
@@ -56,6 +57,23 @@ class WorkoutClassifierTest {
         assertTrue(withStrides.hasStrides)
         assertEquals(WorkoutKind.EASY, withHills.kind)
         assertTrue(withHills.hasHillSprints)
+    }
+
+    @Test
+    fun `long-run exceptions are taken earliest first and never in adjacent weeks (AC 21)`() {
+        // Four consecutive weeks of 4+4+4 mi easy and a 7 mi long run: 37% each, above Daniels' share.
+        val week = listOf(0 to easy(4.0), 1 to easy(4.0), 3 to easy(4.0), 6 to easy(7.0).copy(label = StepLabels.LONG))
+
+        fun run(
+            id: Long,
+            day: Int,
+            step: LeafStep,
+        ) = PlanWorkout(id, FOLDER_ID, day, "Run", null, WorkoutDoc(listOf(step)))
+        val weeks = (0 until 4).flatMap { w -> week.mapIndexed { i, (day, step) -> run(w * 10L + i, w * 7 + day, step) } }
+        val plan = WorkoutClassifier.classify(folder, weeks, method, bands, null)
+
+        assertEquals(listOf(0, 1, 2, 3), WorkoutClassifier.longRunShareViolations(plan))
+        assertEquals(listOf(1, 3), WorkoutClassifier.flaggedLongRunWeeks(plan))
     }
 
     @ParameterizedTest(name = "{0}")

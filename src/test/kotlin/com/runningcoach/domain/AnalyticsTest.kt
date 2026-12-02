@@ -77,4 +77,13 @@ class AnalyticsTest {
         assertEquals(0.0, Analytics.defaultVolumeCeiling(listOf(partialWeek), today, VolumeUnit.DISTANCE_M))
         assertEquals(0.0, Analytics.defaultVolumeCeiling(emptyList(), today, VolumeUnit.TIME_SEC))
     }
+
+    @Test
+    fun `a week counts toward the default ceiling only once its Sunday is before today (AC 4)`() {
+        val sunday = monday.plusDays(6)
+        val history = runs.take(3) + activity(monday.minusWeeks(1), 4000.0, 1200)
+
+        assertEquals(4000.0, Analytics.defaultVolumeCeiling(history, sunday, VolumeUnit.DISTANCE_M))
+        assertEquals(16000.0, Analytics.defaultVolumeCeiling(history, sunday.plusDays(1), VolumeUnit.DISTANCE_M))
+    }
 }
