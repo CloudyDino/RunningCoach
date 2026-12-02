@@ -92,6 +92,9 @@ data class EventDto(
     val name: String? = null,
     @SerialName("plan_folder_id") val planFolderId: Long? = null,
     @SerialName("plan_workout_id") val planWorkoutId: Long? = null,
+    /** Exclusive end of a multi-day event; absent for a single-day event. */
+    @SerialName("end_date_local") val endDateLocal: String? = null,
+    val description: String? = null,
 )
 
 /** The plan currently applied to an athlete, from `GET|PUT /athlete/{id}/training-plan`. */
