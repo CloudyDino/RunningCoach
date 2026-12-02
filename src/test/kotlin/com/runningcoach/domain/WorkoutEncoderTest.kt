@@ -73,6 +73,18 @@ class WorkoutEncoderTest {
     }
 
     @Test
+    fun `a timed stride or hill sprint without a pace is written with no target (AC 9)`() {
+        val strides = timed(StepLabels.STRIDES, 20).copy(pace = null)
+
+        assertEquals("- strides 20s intensity=active", WorkoutEncoder.encodeLeaf(strides))
+        assertEquals("- hill sprints 10s intensity=active", WorkoutEncoder.encodeLeaf(timed(StepLabels.HILL_SPRINTS, 10).copy(pace = null)))
+        assertEquals(
+            "- strides 20s ${band(zones.r)} Pace intensity=active",
+            WorkoutEncoder.encodeLeaf(strides.copy(pace = zones.r)),
+        )
+    }
+
+    @Test
     fun `a label precedes the amount (AC 142)`() {
         assertEquals("- walk back 60s ${band(zones.rest)} Pace intensity=rest", WorkoutEncoder.encodeLeaf(recovery(60)))
         assertEquals("- 60s ${band(zones.rest)} Pace intensity=rest", WorkoutEncoder.encodeLeaf(recovery(60).copy(label = null)))
