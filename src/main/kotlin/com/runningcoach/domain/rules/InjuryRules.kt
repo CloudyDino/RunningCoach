@@ -14,7 +14,8 @@ import com.runningcoach.domain.Zone
 import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.hasLabel
 import com.runningcoach.domain.leaves
-import com.runningcoach.domain.volume
+import java.time.format.TextStyle
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /** `R/AGENTS.md` §6 rule 8 (symptoms override everything), its wellness confirm prompt, and rule 7 (hill sprints). */
@@ -31,8 +32,44 @@ internal object InjuryRules {
     // How far back a completed hill-sprint workout can explain a next-morning niggle.
     private const val HILL_LOOKBACK_DAYS = 14L
 
-    // Labels the step that marks a rule 8 long-run cut as applied; no digits, which intervals.icu would read as an amount.
+    // Starts the label of the step that marks a rule 8 long-run cut as applied; the report's start date follows in
+    // words, since intervals.icu would read digits in a label as an amount.
     private const val INJURY_CUT_LABEL = "injury cut"
+
+    private val DAY_ORDINALS =
+        listOf(
+            "first",
+            "second",
+            "third",
+            "fourth",
+            "fifth",
+            "sixth",
+            "seventh",
+            "eighth",
+            "ninth",
+            "tenth",
+            "eleventh",
+            "twelfth",
+            "thirteenth",
+            "fourteenth",
+            "fifteenth",
+            "sixteenth",
+            "seventeenth",
+            "eighteenth",
+            "nineteenth",
+            "twentieth",
+            "twenty first",
+            "twenty second",
+            "twenty third",
+            "twenty fourth",
+            "twenty fifth",
+            "twenty sixth",
+            "twenty seventh",
+            "twenty eighth",
+            "twenty ninth",
+            "thirtieth",
+            "thirty first",
+        )
 
     // The marker step takes at most this share of the step it is split from.
     private const val MAX_MARKER_SHARE = 0.5
@@ -56,15 +93,16 @@ internal object InjuryRules {
         val plan = input.plan ?: return emptyList()
         val from = maxOf(input.today, report.startDate)
         val to = report.startDate.plusDays(REPORT_WINDOW_DAYS)
-        // An accepted cut leaves a marked step in the plan, so the report never cuts a long run twice, even when
-        // the cut run stops being the week's long run and another one takes its place.
+        // An accepted cut leaves a step marked with this report's start in the plan, so the report never cuts a long
+        // run twice, even when the cut run stops being the week's long run and another one takes its place.
+        val marker = cutLabel(report)
         val alreadyCut =
             plan.workouts.any { w ->
                 w.date >= report.startDate &&
                     w.workout.doc
                         ?.leaves()
                         .orEmpty()
-                        .any { it.hasLabel(INJURY_CUT_LABEL) }
+                        .any { it.hasLabel(marker) }
             }
         val firstLong =
             plan.workouts
@@ -83,10 +121,11 @@ internal object InjuryRules {
                 actions += "hill sprints are dropped, strides kept"
             }
             if (workout == firstLong) {
-                val cut = minOf(longCut, workout.volume - plan.method.easyRunMinimum)
+                // Only top-level easy running shrinks, and at least the shortest easy run of it stays to carry the marker.
+                val cut = minOf(longCut, workout.volume - plan.method.easyRunMinimum, easyVolume(plan, steps) - plan.method.easyRunMinimum)
                 val cutSteps = if (cut > 0) shortened(plan, steps, cut) else null
                 if (cutSteps != null) {
-                    steps = withCutMarker(plan, cutSteps)
+                    steps = withCutMarker(plan, cutSteps, marker)
                     actions += "the long run is ${formatVolume(plan.method, cut)} shorter"
                 }
             }
@@ -168,22 +207,32 @@ internal object InjuryRules {
     }
 
     /**
-     * [steps] with the end of their last easy step split off under [INJURY_CUT_LABEL] (at most the method's shortest
-     * easy run, at most half the step). Volume, pace, title and kind stay; only the label marks the cut as applied.
+     * [steps] with the end of their last easy step split off under [label] (at most the method's shortest easy run, at
+     * most half the step). Volume, pace, title and kind stay; only the label marks the cut as applied.
      */
     private fun withCutMarker(
         plan: AnalysedPlan,
         steps: List<StepNode>,
+        label: String,
     ): List<StepNode> {
         val i = steps.indexOfLast { it is LeafStep && WorkoutClassifier.leafZone(it, plan.bands) == Zone.E }
         val leaf = steps.getOrNull(i) as? LeafStep ?: return steps
-        val volume = leaf.copy(pace = leaf.pace ?: plan.bands?.e).volume(plan.method.volumeUnit)
+        val volume = easyVolume(plan, listOf(leaf))
         val share = if (volume > 0) minOf(MAX_MARKER_SHARE, plan.method.easyRunMinimum / volume) else 1.0
         val markerDuration = leaf.durationSec?.let { (it * share).roundToInt() }
-        val marker = leaf.copy(label = INJURY_CUT_LABEL, distanceM = leaf.distanceM?.times(share), durationSec = markerDuration)
+        val marker = leaf.copy(label = label, distanceM = leaf.distanceM?.times(share), durationSec = markerDuration)
         val rest = leaf.copy(distanceM = leaf.distanceM?.times(1 - share), durationSec = leaf.durationSec?.minus(markerDuration ?: 0))
         val split = if (share >= 1.0) listOf(marker) else listOf(rest, marker)
         return steps.subList(0, i) + split + steps.subList(i + 1, steps.size)
+    }
+
+    /** The marker label for [report]'s long-run cut: `injury cut march first` for a report from 1 March. */
+    private fun cutLabel(report: InjuryReport): String {
+        val month =
+            report.startDate.month
+                .getDisplayName(TextStyle.FULL, Locale.ENGLISH)
+                .lowercase(Locale.ENGLISH)
+        return "$INJURY_CUT_LABEL $month ${DAY_ORDINALS[report.startDate.dayOfMonth - 1]}"
     }
 
     /** [steps] without hill steps, and without repeat blocks left holding only recovery; stride steps stay. */

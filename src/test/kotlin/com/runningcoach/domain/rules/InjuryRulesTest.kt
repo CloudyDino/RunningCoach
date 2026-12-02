@@ -185,6 +185,30 @@ class InjuryRulesTest {
     }
 
     @Test
+    fun `a cut marker counts only for its own report, and only on runs from the report's start (AC 33)`() {
+        val workouts = listOf(workout(1, 6, listOf(longMi(8.0))))
+        val accepted = accept(workouts, RulesEngine.analyse(input(plan(workouts)).copy(injuryReports = listOf(report))).single())
+
+        // The first report is resolved; a new one from day 3 cuts the same run again.
+        val second = InjuryReport(START.plusDays(3), "sore knee", null)
+        val again = RulesEngine.analyse(input(plan(accepted), START.plusDays(3)).copy(injuryReports = listOf(second))).single()
+        assertEquals(1L, again.targetWorkoutId)
+        assertEquals(mi(8.0) - 2 * DANIELS.injuryLongRunCut, afterLeaves(again).sumOf { checkNotNull(it.distanceM) }, 1e-6)
+
+        // A run marked a year earlier on the same day of the year, so with the same label, is before this report.
+        val lastYear = workout(9, -7, listOf(longMi(6.0), easyMi(1.0, "injury cut march first")))
+        val result = RulesEngine.analyse(input(plan(listOf(lastYear) + workouts)).copy(injuryReports = listOf(report)))
+        assertEquals(listOf(1L), result.map { it.targetWorkoutId })
+    }
+
+    @Test
+    fun `a long run with too little top-level easy running loses only what it can, never claiming the full cut (AC 33)`() {
+        val mostlyReps = listOf(easyMi(1.0, StepLabels.LONG), RepeatBlock(3, listOf(easyMi(1.0))))
+
+        assertTrue(RulesEngine.analyse(input(plan(listOf(workout(1, 6, mostlyReps)))).copy(injuryReports = listOf(report))).isEmpty())
+    }
+
+    @Test
     fun `rule 8 cuts the first long run on or after today when the report started earlier (AC 33)`() {
         val daniels =
             plan(listOf(workout(1, 1, listOf(longMi(8.0))), workout(2, 6, listOf(longMi(8.0))), workout(3, 13, listOf(longMi(8.0)))))
