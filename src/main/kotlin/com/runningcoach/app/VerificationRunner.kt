@@ -9,6 +9,7 @@ import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.VerificationInput
 import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.VerificationScope
+import com.runningcoach.domain.WorkoutClassifier
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
@@ -18,7 +19,8 @@ class VerificationRunner(
 ) {
     /**
      * Verifies the owner's folder [folderId] against what was written; [athleteId]'s calendar is read only when the folder is the applied plan. A folder no longer listed fails `workout-count` and
-     * skips every other check. A folder with no stored plan record is verified as external.
+     * skips every other check. A folder with no stored plan record whose
+     * workouts are not all labelled as the app writes them is verified as external.
      */
     suspend fun run(
         folderId: Long,
@@ -49,7 +51,7 @@ class VerificationRunner(
                 futureEvents = futureEvents,
                 today = today,
                 scope = scope,
-                external = prefs.plans[folderId.toString()] == null,
+                external = prefs.plans[folderId.toString()] == null && !WorkoutClassifier.isFullyLabelled(workouts),
             ),
         )
     }

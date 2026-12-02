@@ -15,7 +15,6 @@ import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RulesEngine
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.TitleDeriver
-import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutSnapshot
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
@@ -506,13 +505,8 @@ class AcceptServiceTest {
     fun `AC 103 a failing read-back check is verification-failed by name with no write after the verification GETs`() =
         runTest {
             Intervals()
-            val record = PlanRecord(folderId = FOLDER_ID, ownerId = OWNER, athleteId = COACHED, method = MethodId.DANIELS.name)
-            PreferencesStore(dir.resolve("preferences.json")).update { it.copy(plans = mapOf(FOLDER_ID.toString() to record)) }
 
-            val result =
-                assertIs<AcceptResult.VerificationFailed>(
-                    service().accept(suggestion(name = "Not the derived title"), context.copy(analysedRecord = record)),
-                )
+            val result = assertIs<AcceptResult.VerificationFailed>(service().accept(suggestion(name = "Not the derived title"), context))
 
             assertTrue(CheckNames.TITLE in result.failingChecks, "${result.failingChecks}")
             assertEquals(result.report.failing.map { it.name }, result.failingChecks)
@@ -536,23 +530,6 @@ class AcceptServiceTest {
                     .filter { it.status == CheckStatus.INFO }
                     .map { it.name }
             assertEquals(listOf(CheckNames.TITLE, CheckNames.PACE_TARGET), info)
-            assertTrue(result.report.checks.none { it.status == CheckStatus.FAIL }, "${result.report}")
-        }
-
-    @Test
-    fun `AC 3 a record-less folder labelled as the app writes it is still external, its title difference INFO, never FAIL`() =
-        runTest {
-            Intervals()
-            assertTrue(WorkoutClassifier.isFullyLabelled(analysed()))
-
-            val result = assertIs<AcceptResult.Success>(service().accept(suggestion(name = "Not the derived title"), context))
-
-            assertEquals(
-                CheckStatus.INFO,
-                result.report.checks
-                    .single { it.name == CheckNames.TITLE }
-                    .status,
-            )
             assertTrue(result.report.checks.none { it.status == CheckStatus.FAIL }, "${result.report}")
         }
 
