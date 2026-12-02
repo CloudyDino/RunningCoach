@@ -274,8 +274,13 @@ class IntervalsClient(
     /** The JSON path (plus any missing field names) a serialization failure reports, or null when it names none. */
     private fun jsonLocation(e: RuntimeException): String? {
         if (e !is SerializationException) return null
-        // Everything after "JSON input:" is the body itself.
-        val jsonPath = JSON_PATH.find(e.message.orEmpty().substringBefore(JSON_INPUT_MARKER))?.groupValues?.get(1)
+        // Everything after "JSON input:" is the body itself; kotlinx appends the path last, after any quoted value.
+        val beforeBody =
+            e.message
+                .orEmpty()
+                .substringBefore(JSON_INPUT_MARKER)
+                .trimEnd()
+        val jsonPath = JSON_PATH.find(beforeBody)?.groupValues?.get(1)
         if (e is MissingFieldException) return e.missingFields.joinToString { "${jsonPath ?: "$"}.$it" }
         return jsonPath
     }
@@ -352,7 +357,7 @@ class IntervalsClient(
         private val RETRYABLE_STATUSES = setOf(429, 500, 502, 503, 504)
         private const val JSON_INPUT_MARKER = "JSON input:"
 
-        /** kotlinx.serialization's "at path: $[0].id" suffix: key names and indices only, never values. */
-        private val JSON_PATH = Regex("""at path: (\$\S*)""")
+        /** kotlinx.serialization's "at path: $[0].id" suffix, matched only at the end so a quoted value cannot supply it. */
+        private val JSON_PATH = Regex("""at path: (\$\S*)$""")
     }
 }

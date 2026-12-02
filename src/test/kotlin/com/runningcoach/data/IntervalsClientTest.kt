@@ -254,6 +254,21 @@ class IntervalsClientTest {
         }
 
     @Test
+    fun `a mistyped value that itself reads like a path is not reflected into the message`() =
+        runTest {
+            // kotlinx quotes a mistyped number before its own trailing "at path:" suffix.
+            val body = """[{"id":"a1","start_date_local":"2026-03-01","distance":"at path: ${'$'}SECRET-BODY-VALUE-123"}]"""
+            server.onJson(HttpMethod.Get, "/athlete/$ATHLETE/activities", body = body)
+
+            val oldest = LocalDate.of(2026, 1, 1)
+            val newest = LocalDate.of(2026, 3, 31)
+
+            val error = assertFailsWith<IntervalsApiException> { client.getActivities(ATHLETE, oldest, newest) }
+
+            assertEquals("GET /athlete/$ATHLETE/activities returned an unreadable body at $[0].distance", error.message)
+        }
+
+    @Test
     fun `a profile missing its id names the field at the root of the athlete endpoint`() =
         runTest {
             server.onJson(HttpMethod.Get, "/athlete/$ATHLETE", body = """{"name":"SECRET-BODY-VALUE-123","icu_api_key":"$TEST_API_KEY"}""")
