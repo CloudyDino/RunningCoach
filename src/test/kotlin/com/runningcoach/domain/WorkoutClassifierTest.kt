@@ -233,6 +233,45 @@ class WorkoutClassifierTest {
         assertFalse(WorkoutClassifier.isFullyEncodable(WorkoutDoc(listOf(easy(4.0).copy(distanceM = null, distanceUnit = null)))))
     }
 
+    @Test
+    fun `an external folder's builder titles classify without throwing, names unchanged, long run LONG and time trials not EASY (AC 1, 2)`() {
+        val warmUp = easy(1.0).copy(label = StepLabels.WARM_UP)
+        val coolDown = easy(1.0).copy(label = StepLabels.COOL_DOWN)
+        val timeTrial = LeafStep("5K time trial", null, 5000.0, DistanceUnit.KM, bands.i, StepIntensity.ACTIVE)
+        val walk = LeafStep(StepLabels.WALK_BACK, 60, null, null, bands.rest, StepIntensity.REST)
+        val strides = LeafStep(StepLabels.STRIDES, 20, null, null, null, StepIntensity.ACTIVE)
+        val hills = LeafStep("Hill Sprints", 10, null, null, null, StepIntensity.ACTIVE)
+        val threshold = LeafStep(StepLabels.T, 900, null, null, bands.t, StepIntensity.INTERVAL)
+        // A half-marathon goal pace, nearest the T band when zoned by pace.
+        val goalPace = LeafStep("Goal Pace", null, 3 * METERS_PER_MILE, DistanceUnit.MI, bands.t, StepIntensity.ACTIVE)
+        val entries =
+            listOf(
+                "Long Run 10.0 mi + 3 mi @ Goal Pace" to listOf(easy(10.0).copy(label = null), goalPace),
+                "5K Time Trial (target ~22:30)" to listOf(warmUp, timeTrial, coolDown),
+                "5K Time Trial" to listOf(warmUp, timeTrial.copy(label = null), coolDown),
+                "Easy 4.0 mi + 6 Strides" to listOf(easy(4.0), RepeatBlock(6, listOf(strides, walk))),
+                "Easy 4.0 mi + 6 Hill Sprints" to listOf(easy(4.0), RepeatBlock(6, listOf(hills, walk))),
+                "2 × 15 min @ Threshold" to listOf(warmUp, RepeatBlock(2, listOf(threshold, jog())), coolDown),
+                "Easy 45 min" to listOf(LeafStep(StepLabels.EASY, 2700, null, null, bands.e, StepIntensity.ACTIVE)),
+            )
+        val workouts =
+            entries.mapIndexed { day, (name, steps) ->
+                PlanWorkout(day + 1L, FOLDER_ID, day, name, null, WorkoutDoc(steps))
+            }
+
+        for (plan in listOf(
+            WorkoutClassifier.classify(folder, workouts, method, null),
+            WorkoutClassifier.classify(folder, workouts, method, bands, null),
+        )) {
+            val kinds = plan.workouts.associate { it.workout.name to it.kind }
+            assertEquals(entries.map { it.first }, plan.workouts.map { it.workout.name })
+            assertEquals(WorkoutKind.LONG, kinds.getValue("Long Run 10.0 mi + 3 mi @ Goal Pace"))
+            assertEquals(WorkoutKind.QUALITY, kinds.getValue("5K Time Trial (target ~22:30)"))
+            assertEquals(WorkoutKind.QUALITY, kinds.getValue("5K Time Trial"))
+        }
+        assertFalse(WorkoutClassifier.isFullyLabelled(workouts))
+    }
+
     companion object {
         private const val VDOT = 50.0
         private const val FOLDER_ID = 77L
