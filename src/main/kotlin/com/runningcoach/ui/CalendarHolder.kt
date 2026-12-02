@@ -144,8 +144,9 @@ class CalendarHolder(
         val month = state.value.month ?: return
         val today = today()
         val (from, to) = MonthGrid.readSpan(month)
-        val readFrom = MonthGrid.span(month).first.minusDays(EventSpans.READ_LOOKBACK_DAYS)
-        val events = EventSpans.overlapping(session.events(readFrom, to), from, to)
+        // A span that started up to a year before the grid may still cover it (AC 148).
+        val earlier = session.events(MonthGrid.span(month).first.minusDays(EventSpans.READ_LOOKBACK_DAYS), from.minusDays(1))
+        val events = EventSpans.overlapping((earlier + session.events(from, to)).distinctBy { it.id }, from, to)
         val activities = if (from <= today) session.activities(from, minOf(to, today)) else emptyList()
         if (state.value.month != month) return
         monthEvents = events

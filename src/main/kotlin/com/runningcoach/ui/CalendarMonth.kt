@@ -89,8 +89,8 @@ object MonthGrid {
             month.atEndOfMonth().with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY))
 
     /**
-     * The dates events and runs are kept over for [month]'s grid: its [span] widened by [PAIRING_MARGIN_DAYS] each side.
-     * Events are read from [EventSpans.READ_LOOKBACK_DAYS] before the grid, so a span that started earlier still shows.
+     * The dates to read events and runs over for [month]'s grid: its [span] widened by [PAIRING_MARGIN_DAYS] each side.
+     * Events are also read from [EventSpans.READ_LOOKBACK_DAYS] before the grid, so a span that started earlier still shows.
      */
     fun readSpan(month: YearMonth): Pair<LocalDate, LocalDate> =
         span(month).let { (first, last) -> first.minusDays(PAIRING_MARGIN_DAYS) to last.plusDays(PAIRING_MARGIN_DAYS) }
