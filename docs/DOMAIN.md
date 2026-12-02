@@ -152,6 +152,44 @@ inflate the VDOT.
 Source: [Anchor.kt](/src/main/kotlin/com/runningcoach/domain/Anchor.kt)
 Test: [AnchorTest.kt](/src/test/kotlin/com/runningcoach/domain/AnchorTest.kt)
 
+## Progression and volume
+
+How far a plan may build each week, and the history figures it builds from. Every item names its book source (book
+and chapter) or is marked as the app's own choice.
+
+- **Current volume**: the mean weekly volume, in the method's unit, of the last 4 completed Monday–Sunday weeks. A
+  zero week that overlaps a sick, injured or holiday event or an in-app injury report is left out; any other zero
+  week counts as zero; with no run in those weeks there is no current volume. app default (no book source)
+- **Established volume**: the highest level the athlete held for at least 3 consecutive completed weeks in the last
+  52, taken as the largest of the 3-week minimums. app default (no book source)
+- **Regain tiers**: below established volume, weekly volume climbs through 1/3, 1/2, 3/4 and all of it, starting at
+  the first tier above current volume and never passing it (Daniels ch. 9).
+- **Regain hold**: each level below established volume is held 2 weeks before the next tier.
+  app default (no book source)
+- **Build step**: from established volume, or from current volume with nothing to regain, a rise adds at most one
+  per-session step per weekly run, and never more than 10 steps (Daniels ch. 13).
+- **Build hold**: each build level is held 4 weeks from the week it was first reached, the longer end of the book's
+  range (Daniels ch. 4; Daniels ch. 13).
+- **Per-run step**: no run is longer than the larger of the athlete's longest run of the last 4 completed weeks and
+  the longest run in earlier plan weeks, plus one per-session step: 1 mi for Daniels, the Singles time step below
+  for Singles. app default (no book source)
+- **Singles time conversion**: the Singles per-session step is the time to run 1 mi at the fast edge of the easy band,
+  rounded to the nearest whole minute and at least one minute; with no easy band a 10:00/mi pace stands in.
+  app default (no book source)
+- **Taper windows**: Daniels turns a long run fewer than 6 days before the race and a quality session fewer than 4 days
+  before it into a shakeout, in the spirit of Pfitzinger's progressive two-week taper; Singles keeps the 6-day long-run
+  window and allows quality up to 2 days out, as Copeland's sharpener does, so only a session 1 day out is cut.
+  app default (no book source)
+- **Race-pace band**: the race step's band is the predicted race pace ±1%. app default (no book source)
+- **Elapsed-time anchor**: race and hard-effort anchors use elapsed time, stops included, less any recorded recovery
+  intervals; this keeps paces on the slower, safer side and matches the time base recoveries carry.
+  app default (no book source)
+
+Source: [ProgressionRule.kt](/src/main/kotlin/com/runningcoach/domain/ProgressionRule.kt),
+[Analytics.kt](/src/main/kotlin/com/runningcoach/domain/Analytics.kt)
+Test: [ProgressionTest.kt](/src/test/kotlin/com/runningcoach/domain/ProgressionTest.kt),
+[AnalyticsTest.kt](/src/test/kotlin/com/runningcoach/domain/AnalyticsTest.kt)
+
 ## intervals.icu traps (§8)
 
 ### Trap: `day` is an offset from the folder start
