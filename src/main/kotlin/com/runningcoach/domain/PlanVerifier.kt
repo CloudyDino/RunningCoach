@@ -76,7 +76,7 @@ data class VerificationInput(
      * needs no zone label. Without them, zones come from step labels.
      */
     val bands: MethodBands? = null,
-    /** Whether the folder has no app-written plan record: its rule-check failures are then reported as INFO. */
+    /** Whether the folder is an external plan not held to the app's rules: its rule-check failures are then reported as INFO. */
     val external: Boolean = false,
 )
 
