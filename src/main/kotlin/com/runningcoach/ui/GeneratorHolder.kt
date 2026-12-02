@@ -99,11 +99,15 @@ class GeneratorHolder(
     /** Bumped whenever the preview inputs or the athlete change, so a preview computed for older inputs is dropped. */
     private var inputVersion = 0L
 
-    /** The open replace prompt: confirming writes exactly this plan, for this athlete, replacing only this plan id. */
+    /**
+     * The open replace prompt: confirming writes exactly this plan, for this athlete, replacing only this plan id, and
+     * only while the inputs are still at [inputVersion].
+     */
     private class PendingReplace(
         val plan: GeneratedPlan,
         val athleteId: String,
         val planId: Long,
+        val inputVersion: Long,
     )
 
     private var pendingReplace: PendingReplace? = null
@@ -121,12 +125,17 @@ class GeneratorHolder(
     /** Outcomes of athletes not selected now, shown when each is selected again. */
     private val unseenWrites = mutableMapOf<String, WriteOutcome>()
 
-    /** Ceiling values typed for each athlete and unit, which win over the stored ones while a save may be pending. */
-    private val ceilingDrafts = mutableMapOf<Pair<String, VolumeUnit>, Double>()
+    /** The latest ceiling text typed for an athlete and unit; [editId] orders it against pending saves. */
+    private class CeilingDraft(
+        val input: String,
+        val editId: Long,
+    )
 
-    /** Serializes ceiling saves; only the latest valid edit per athlete and volume unit is written. */
+    /** Ceiling text typed for each athlete and unit, which wins over the stored value, even while blank or invalid. */
+    private val ceilingDrafts = mutableMapOf<Pair<String, VolumeUnit>, CeilingDraft>()
+
+    /** Serializes ceiling saves; only the latest edit per athlete and volume unit is written, and only when valid. */
     private val ceilingSaves = Mutex()
-    private val latestCeilingEdit = mutableMapOf<Pair<String, VolumeUnit>, Long>()
     private var ceilingEdits = 0L
 
     init {
@@ -169,10 +178,13 @@ class GeneratorHolder(
             val runs = activities.filter { it.type in RUN_TYPES }.sortedByDescending { it.startDateLocal }
             val candidates = candidatesFor(runs, stored, day)
             inputVersion++
+            // The anchors and ceiling may have changed, so an open replace prompt for the old preview is void.
+            pendingReplace = null
             mutableState.update {
                 it.copy(
                     preview = null,
                     validation = null,
+                    replacePrompt = null,
                     recentRuns = runs,
                     hardEffortIds = stored.hardEffortActivityIds,
                     candidates = candidates,
@@ -216,14 +228,13 @@ class GeneratorHolder(
         edit { it.copy(ceilingInput = input) }
         val athleteId = session.selectedAthleteId.value
         val unit = methodFor(state.value.method).volumeUnit
-        val value = input.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: return Job().apply { complete() }
-        ceilingDrafts[athleteId to unit] = value
         val editId = ++ceilingEdits
-        latestCeilingEdit[athleteId to unit] = editId
+        ceilingDrafts[athleteId to unit] = CeilingDraft(input, editId)
+        val value = input.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: return Job().apply { complete() }
         return scope.launch {
             delay(CEILING_SAVE_DELAY_MS)
             ceilingSaves.withLock {
-                if (latestCeilingEdit[athleteId to unit] != editId) return@launch
+                if (ceilingDrafts[athleteId to unit]?.editId != editId) return@launch
                 updateSettings(athleteId) {
                     when (unit) {
                         VolumeUnit.DISTANCE_M -> it.copy(volumeCeilingMeters = value)
@@ -344,7 +355,9 @@ class GeneratorHolder(
         mutableState.update { it.copy(replacePrompt = null) }
         val pending = pendingReplace ?: return Job().apply { complete() }
         pendingReplace = null
-        if (pending.athleteId != session.selectedAthleteId.value) return Job().apply { complete() }
+        if (pending.athleteId != session.selectedAthleteId.value || pending.inputVersion != inputVersion) {
+            return Job().apply { complete() }
+        }
         return write(CreateMode.CREATE_AND_APPLY, pending.planId, pending.plan)
     }
 
@@ -375,7 +388,7 @@ class GeneratorHolder(
                     if (result is CreateResult.NeedsReplaceConfirmation) {
                         // A prompt wrote nothing; it is only valid for the exact inputs and athlete still on screen.
                         if (version == inputVersion && athleteId == session.selectedAthleteId.value) {
-                            pendingReplace = PendingReplace(plan, athleteId, result.info.currentPlanId)
+                            pendingReplace = PendingReplace(plan, athleteId, result.info.currentPlanId, version)
                             mutableState.update { it.copy(replacePrompt = result.info) }
                         }
                     } else if (result !is CreateResult.Busy || athleteId == session.selectedAthleteId.value) {
@@ -425,8 +438,9 @@ class GeneratorHolder(
         day: LocalDate,
     ): String {
         val unit = methodFor(method).volumeUnit
+        ceilingDrafts[athleteId to unit]?.let { return it.input }
         val storedValue =
-            ceilingDrafts[athleteId to unit] ?: when (unit) {
+            when (unit) {
                 VolumeUnit.DISTANCE_M -> stored.volumeCeilingMeters
                 VolumeUnit.TIME_SEC -> stored.volumeCeilingSeconds
             }

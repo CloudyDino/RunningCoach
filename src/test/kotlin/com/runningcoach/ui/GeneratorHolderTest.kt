@@ -522,6 +522,43 @@ class GeneratorHolderTest {
             session.close()
         }
 
+    @Test
+    fun `AC 89 a reload finishing while the replace prompt is open voids the prompt`() =
+        runTest {
+            ownerActivities(appliedPlanId = APPLIED_ID)
+            ownerWrites()
+            val (session, holder) = holder()
+            holder.previewValidPlan()
+            holder.createAndApply().join()
+            assertNotNull(holder.state.value.replacePrompt)
+
+            holder.load().join()
+
+            assertNull(holder.state.value.replacePrompt)
+            holder.confirmReplace().join()
+            assertTrue(server.writes().isEmpty())
+            session.close()
+        }
+
+    @Test
+    fun `AC 82 clearing the ceiling supersedes the pending save and survives a method switch`() =
+        runTest {
+            ownerActivities()
+            val (session, holder) = holder()
+            holder.load().join()
+
+            val typed = holder.setCeiling("30000")
+            val cleared = holder.setCeiling("")
+            holder.setMethod(MethodId.SINGLES)
+            holder.setMethod(MethodId.DANIELS)
+            typed.join()
+            cleared.join()
+
+            assertEquals("", holder.state.value.ceilingInput)
+            assertNull(store.load().athletes[OWNER]?.volumeCeilingMeters)
+            session.close()
+        }
+
     private companion object {
         const val OWNER = "i900001"
         const val COACHED = "i900002"
