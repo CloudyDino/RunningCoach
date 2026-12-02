@@ -285,6 +285,38 @@ class CalendarHolderTest {
         }
 
     @Test
+    fun `an event read from before the grid whose end_date_local still covers it is kept (AC 148)`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":8}""")
+            ownerFolders()
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/events",
+                body =
+                    """[{"id":502,"category":"WORKOUT","start_date_local":"2026-12-01T00:00:00",""" +
+                        """"end_date_local":"2027-03-05T00:00:00"}]""",
+            )
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/activities",
+                body = """[{"id":"a2","start_date_local":"2027-03-02T07:00:00","type":"Run","paired_event_id":502}]""",
+            )
+            val session = session()
+            val holder = CalendarHolder(session, backgroundScope)
+
+            holder.refresh().join()
+
+            // Kept, so the run stays paired with it rather than showing as an UNPLANNED chip.
+            assertTrue(
+                holder.state.value
+                    .entries()
+                    .none { it.state == EntryState.UNPLANNED },
+                "${holder.state.value.entries()}",
+            )
+            session.close()
+        }
+
+    @Test
     fun `month navigation before the first refresh finishes still builds the grid`() =
         runTest {
             val entered = CompletableDeferred<Unit>()

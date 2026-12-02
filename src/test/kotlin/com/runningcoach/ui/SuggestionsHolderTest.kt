@@ -119,6 +119,21 @@ class SuggestionsHolderTest {
         }
 
     @Test
+    fun `AC 148 analysis reads events from 365 days before its 28-day look-back through a year ahead`() =
+        runTest {
+            val holder = holder()
+
+            holder.analyse().join()
+
+            assertNotNull(holder.state.value.context, "${holder.state.value}")
+            val reads = server.requests.filter { it.path == "/athlete/$ATHLETE/events" }
+            assertEquals(
+                listOf(today.minusDays(28 + 365).toString() to today.plusDays(366).toString()),
+                reads.map { it.query["oldest"] to it.query["newest"] },
+            )
+        }
+
+    @Test
     fun `AC 96 a rejected fingerprint is stored and a new store and holder on the same file omit it`() =
         runTest {
             val first = holder()

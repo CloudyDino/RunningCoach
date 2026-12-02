@@ -5,6 +5,7 @@ import com.runningcoach.data.PaceTargetDto
 import com.runningcoach.data.StepDto
 import com.runningcoach.data.WorkoutDocDto
 import com.runningcoach.domain.DistanceUnit
+import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.RepeatBlock
@@ -97,6 +98,19 @@ class DtoMappingTest {
         val days = coveredDays("2026-11-28T00:00:00")
 
         assertEquals((24..27).map { LocalDate.of(2026, 11, it) }, days)
+    }
+
+    @Test
+    fun `an event carries its description as the span note`() {
+        val event =
+            DtoMapping.event(
+                EventDto(8, "HOLIDAY", "2026-12-21T00:00:00", "Lisbon", endDateLocal = "2027-01-02T00:00:00", description = "No running"),
+            )
+
+        val span = EventSpans.holidays(listOf(event)).single()
+
+        assertEquals(LocalDate.of(2027, 1, 1), span.last)
+        assertEquals("No running", span.note)
     }
 
     @Test
