@@ -1,6 +1,7 @@
 package com.runningcoach.domain
 
 import com.runningcoach.domain.rules.InjuryRules
+import com.runningcoach.domain.rules.LayoffRule
 import com.runningcoach.domain.rules.RuleDraft
 
 /**
@@ -30,7 +31,7 @@ object RulesEngine {
         // An active report overrides every other rule (AC 31); the latest one sets the window.
         val report = input.injuryReports.filter { it.active }.maxByOrNull { it.startDate }
         if (report != null) return InjuryRules.rule8(input, report)
-        return listOf(InjuryRules::confirm, InjuryRules::rule7).flatMap { it(input) }
+        return listOf(InjuryRules::confirm, LayoffRule::rule0, InjuryRules::rule7).flatMap { it(input) }
     }
 
     private fun suggestion(
