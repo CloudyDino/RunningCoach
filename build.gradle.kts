@@ -1,4 +1,5 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
@@ -60,6 +61,27 @@ compose.desktop {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "RunningCoach"
             packageVersion = version.toString()
+            description = "Training plans and suggestions on top of intervals.icu."
+            vendor = "CloudyDino"
+
+            macOS {
+                bundleID = "com.runningcoach.app"
+                iconFile.set(project.file("icons/icon.icns"))
+            }
+            windows {
+                iconFile.set(project.file("icons/icon.ico"))
+            }
+            linux {
+                iconFile.set(project.file("icons/icon.png"))
+            }
         }
+    }
+}
+
+// Compose's iconFile reaches the .app bundle but not the separate packageDmg jpackage step, which otherwise gives the
+// DMG volume jpackage's default icon (CMP-2042); pass --icon to that step directly.
+tasks.withType<AbstractJPackageTask>().configureEach {
+    if (targetFormat == TargetFormat.Dmg) {
+        freeArgs.addAll("--icon", project.file("icons/icon.icns").absolutePath)
     }
 }

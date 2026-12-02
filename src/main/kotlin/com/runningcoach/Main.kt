@@ -1,6 +1,7 @@
 package com.runningcoach
 
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -15,7 +16,9 @@ import com.runningcoach.ui.App
 import io.ktor.client.engine.cio.CIO
 import kotlinx.coroutines.delay
 import java.awt.Dimension
+import java.awt.Taskbar
 import java.time.Clock
+import javax.imageio.ImageIO
 
 /** Smallest window the layout supports: half of a small laptop screen. */
 private const val MIN_WIDTH = 640
@@ -32,14 +35,28 @@ fun main() {
             { delay(it) },
             { System.err.println(it) },
         )
+    setDockIcon()
     application {
         Window(
             onCloseRequest = ::exitApplication,
             title = AppInfo.NAME,
+            icon = painterResource("app_icon.svg"),
             state = rememberWindowState(size = DpSize(1280.dp, 860.dp)),
         ) {
             LaunchedEffect(Unit) { window.minimumSize = Dimension(MIN_WIDTH, MIN_HEIGHT) }
             App(services)
         }
     }
+}
+
+/**
+ * Sets the macOS dock and taskbar icon at runtime; `Window(icon = …)` only covers the window itself, and an unpackaged
+ * `./gradlew run` has no bundle icon, so the JVM's default would show.
+ */
+private fun setDockIcon() {
+    runCatching {
+        if (!Taskbar.isTaskbarSupported() || !Taskbar.getTaskbar().isSupported(Taskbar.Feature.ICON_IMAGE)) return
+        val url = Thread.currentThread().contextClassLoader?.getResource("app_icon.png") ?: return
+        ImageIO.read(url)?.let { Taskbar.getTaskbar().iconImage = it }
+    }.onFailure { System.err.println("Could not set the dock icon: ${it.message}") }
 }

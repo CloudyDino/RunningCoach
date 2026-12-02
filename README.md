@@ -66,6 +66,12 @@ Every screen can be rendered offscreen with synthetic athletes (no intervals.icu
 RC_SCREENSHOTS=/tmp/runningcoach-shots ./gradlew test --tests '*ScreenshotsTest*'
 ```
 
+## App icon
+
+The icon's master is `icons/icon.svg`. Regenerate `icons/icon.icns` (`iconutil`), `icons/icon.ico` (16–256 px) and
+`icons/icon.png` (512 px) from it whenever it changes; `src/main/resources/app_icon.{svg,png}` are the window and dock
+copies.
+
 ## Safety
 
 Tests never call the live intervals.icu API. They use only Ktor `MockEngine` and synthetic fixtures.
