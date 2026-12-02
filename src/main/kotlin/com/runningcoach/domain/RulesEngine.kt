@@ -3,6 +3,7 @@ package com.runningcoach.domain
 import com.runningcoach.domain.rules.InjuryRules
 import com.runningcoach.domain.rules.LayoffRule
 import com.runningcoach.domain.rules.RuleDraft
+import com.runningcoach.domain.rules.VolumeRules
 
 /**
  * The `R/AGENTS.md` §6 rules engine: reads a plan, activities and wellness and proposes edits, never writing. The
@@ -31,7 +32,16 @@ object RulesEngine {
         // An active report overrides every other rule (AC 31); the latest one sets the window.
         val report = input.injuryReports.filter { it.active }.maxByOrNull { it.startDate }
         if (report != null) return InjuryRules.rule8(input, report)
-        return listOf(InjuryRules::confirm, LayoffRule::rule0, InjuryRules::rule7).flatMap { it(input) }
+        return listOf(
+            InjuryRules::confirm,
+            LayoffRule::rule0,
+            VolumeRules::rule1,
+            VolumeRules::rule2,
+            VolumeRules::rule5,
+            InjuryRules::rule7,
+        ).flatMap {
+            it(input)
+        }
     }
 
     private fun suggestion(
