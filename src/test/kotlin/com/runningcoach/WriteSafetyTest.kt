@@ -1,0 +1,318 @@
+package com.runningcoach
+
+import com.runningcoach.app.AcceptContext
+import com.runningcoach.app.AcceptResult
+import com.runningcoach.app.AcceptService
+import com.runningcoach.app.AnalysisService
+import com.runningcoach.app.AppServices
+import com.runningcoach.app.AthleteSession
+import com.runningcoach.app.CreateMode
+import com.runningcoach.app.CreateResult
+import com.runningcoach.app.PlanWriter
+import com.runningcoach.app.VerificationRunner
+import com.runningcoach.data.PreferencesStore
+import com.runningcoach.domain.DanielsMethod
+import com.runningcoach.domain.PlanRequestValidator
+import com.runningcoach.domain.RuleIds
+import com.runningcoach.domain.Suggestion
+import com.runningcoach.domain.TEN_K_M
+import com.runningcoach.domain.WorkoutSnapshot
+import com.runningcoach.testing.FakeIntervalsServer
+import com.runningcoach.testing.InMemorySecretStore
+import com.runningcoach.testing.PlanFixtures
+import com.runningcoach.testing.RepoFiles
+import com.runningcoach.testing.TEST_API_KEY
+import com.runningcoach.testing.respondJson
+import com.runningcoach.testing.testClient
+import com.runningcoach.ui.CalendarHolder
+import com.runningcoach.ui.ConnectHolder
+import com.runningcoach.ui.DashboardHolder
+import com.runningcoach.ui.GeneratorHolder
+import com.runningcoach.ui.SuggestionsHolder
+import io.ktor.http.HttpMethod
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.io.File
+import java.nio.file.Path
+import java.time.Clock
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.temporal.TemporalAdjusters
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** Proves that only the two write paths can change intervals.icu, never by removing anything, and always under the owner. */
+class WriteSafetyTest {
+    @TempDir
+    lateinit var dir: Path
+
+    private val server = FakeIntervalsServer()
+    private val today = PlanFixtures.TODAY
+    private val plan = PlanFixtures.plan(PlanFixtures.request(DanielsMethod()), 1.2)
+
+    // Assembled from fragments so a scan that reaches this file never matches its own patterns.
+    private val writeCalls = listOf("create" + "Folder", "create" + "Workout", "update" + "Workout", "apply" + "TrainingPlan")
+    private val writeCall = Regex("""\.(""" + writeCalls.joinToString("|") + """)\(""")
+    private val writeMethod = Regex("""HttpMethod\.(""" + "Po" + "st|Pu" + "t|Del" + "ete" + """)\b""")
+    private val removal = Regex("DEL" + "ETE|HttpMethod\\.Del" + "ete")
+    private val clockUse = Regex("""LocalDate\.now|\bClock\b""")
+    private val domainForbiddenImport =
+        Regex("""^import\s+(io\.ktor|androidx\.compose|org\.jetbrains\.compose|com\.runningcoach\.data)\b""")
+    private val dataForbiddenImport = Regex("""^import\s+com\.runningcoach\.domain\b""")
+
+    private val mainRoot = RepoFiles.file("src/main/kotlin/com/runningcoach")
+
+    /** Kotlin sources under `src/main/kotlin/com/runningcoach/<dir>`, by path relative to that package root. */
+    private fun sources(dir: String = ""): Map<String, String> {
+        val base = File(mainRoot, dir)
+        val files = base.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
+        assertTrue(files.isNotEmpty(), "no sources under $base")
+        return files.associate { it.relativeTo(mainRoot).invariantSeparatorsPath to it.readText() }
+    }
+
+    private fun matching(
+        files: Map<String, String>,
+        pattern: Regex,
+    ): Set<String> = files.filterValues { pattern.containsMatchIn(it) }.keys
+
+    @Test
+    fun `AC 105 write calls appear only in PlanWriter and AcceptService and write methods only in IntervalsClient`() {
+        val all = sources()
+
+        assertEquals(setOf("app/PlanWriter.kt", "app/AcceptService.kt"), matching(all, writeCall))
+        assertEquals(setOf("data/IntervalsClient.kt"), matching(all, writeMethod))
+    }
+
+    @Test
+    fun `AC 115 no app source contains the removal method name`() {
+        assertEquals(emptySet(), matching(sources("app"), removal))
+    }
+
+    @Test
+    fun `AC 69 no domain source reads the clock`() {
+        assertEquals(emptySet(), matching(sources("domain"), clockUse))
+    }
+
+    @Test
+    fun `AC 114 domain imports no ktor, compose or data and data imports no domain`() {
+        val lines = { files: Map<String, String>, pattern: Regex ->
+            files.flatMap { (path, text) -> text.lines().filter { pattern.containsMatchIn(it) }.map { "$path: $it" } }
+        }
+
+        assertEquals(emptyList(), lines(sources("domain"), domainForbiddenImport))
+        assertEquals(emptyList(), lines(sources("data"), dataForbiddenImport))
+    }
+
+    @Test
+    fun `the scan patterns catch what they guard against`() {
+        assertTrue(writeCall.containsMatchIn("client." + writeCalls[2] + "(owner, id, body)"))
+        assertTrue(writeMethod.containsMatchIn("HttpMethod." + "Put"))
+        assertTrue(removal.containsMatchIn("HttpMethod." + "Delete"))
+        assertTrue(clockUse.containsMatchIn("LocalDate." + "now()"))
+        assertTrue(domainForbiddenImport.containsMatchIn("import com.runningcoach." + "data.PlanRecord"))
+        assertTrue(dataForbiddenImport.containsMatchIn("import com.runningcoach." + "domain.Zone"))
+    }
+
+    /** Read-only routes for one athlete with an applied plan, a race to anchor on and an injury score to analyse. */
+    private fun readOnlyRoutes() {
+        server.onJson(HttpMethod.Get, "/athlete/$OWNER", body = """{"id":"$OWNER"}""")
+        server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":$APPLIED_ID,"timezone":"UTC"}""")
+        val start = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        server.onJson(
+            HttpMethod.Get,
+            "/athlete/$OWNER/folders",
+            body = """[{"id":$APPLIED_ID,"name":"Current block","start_date_local":"${start}T00:00:00"}]""",
+        )
+        server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", body = "[]")
+        server.onJson(
+            HttpMethod.Get,
+            "/athlete/$OWNER/activities",
+            body =
+                """
+                [{"id":"a2","start_date_local":"2027-02-28T09:00:00","type":"Run","distance":5000,"moving_time":1500,"elapsed_time":1500,"race":true},
+                 {"id":"a1","start_date_local":"2027-02-23T07:00:00","type":"Run","distance":10000,"moving_time":3000}]
+                """.trimIndent(),
+        )
+        server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities/.+", body = """[{"id":"a2","icu_intervals":[]}]""")
+        server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = """[{"id":"$today","injury":3}]""")
+        server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
+    }
+
+    private fun TestScope.services(clock: Clock = clockAt(today)) =
+        AppServices(
+            { server.engine },
+            InMemorySecretStore(),
+            PreferencesStore(dir.resolve("preferences.json")),
+            clock,
+            {},
+            {},
+            StandardTestDispatcher(testScheduler),
+        )
+
+    private fun clockAt(day: LocalDate) = Clock.fixed(day.atStartOfDay(ZoneOffset.UTC).toInstant(), ZoneOffset.UTC)
+
+    @Test
+    fun `AC 106 connect, refreshes, generator, analysis, reject, a non-writable Accept and a declined replace send no write`() =
+        runTest {
+            readOnlyRoutes()
+            val connect = ConnectHolder(services(), backgroundScope)
+            connect.onApiKey(TEST_API_KEY)
+            connect.onOwnId(OWNER)
+            connect.save().join()
+            val session = assertNotNull(connect.state.value.session, "${connect.state.value}")
+
+            DashboardHolder(session, backgroundScope).refresh().join()
+            CalendarHolder(session, backgroundScope).refresh().join()
+
+            val generator =
+                GeneratorHolder(
+                    session,
+                    PlanWriter(session, VerificationRunner(session)),
+                    backgroundScope,
+                    StandardTestDispatcher(testScheduler),
+                )
+            testScheduler.runCurrent()
+            generator.load().join()
+            val start = PlanRequestValidator.defaultStartDate(today)
+            generator.setName("Spring 10K")
+            generator.setRaceDate(start.plusWeeks(RACE_WEEKS).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY)).toString())
+            generator.setRaceDistance(TEN_K_M)
+            generator.setCeiling("${PlanFixtures.GENEROUS_CEILING}").join()
+            generator.preview().join()
+            assertNotNull(generator.state.value.preview, "${generator.state.value}")
+            generator.createAndApply().join()
+            assertNotNull(generator.state.value.replacePrompt, "${generator.state.value}")
+            generator.declineReplace()
+
+            val suggestions =
+                SuggestionsHolder(session, AnalysisService(session), AcceptService(session, VerificationRunner(session)), backgroundScope)
+            testScheduler.runCurrent()
+            suggestions.analyse().join()
+            val listed = assertNotNull(suggestions.state.value.context, "${suggestions.state.value}").suggestions
+            val advisory = listed.first { !it.writable }
+            suggestions.accept(advisory).join()
+            assertIs<AcceptResult.NotWritable>(suggestions.state.value.result)
+            assertIs<AcceptResult.NotWritable>(
+                AcceptService(session, VerificationRunner(session)).accept(advisory, acceptContext(APPLIED_ID)),
+            )
+            suggestions.reject(advisory).join()
+
+            assertNull(suggestions.state.value.error)
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+            session.close()
+        }
+
+    @Test
+    fun `AC 107 with a coached athlete selected every folder and workout write of create and Accept is under the owner`() =
+        runTest {
+            val created = mutableListOf<String>()
+            var nextWorkoutId = FIRST_WORKOUT_ID
+            server.onJson(HttpMethod.Get, "/athlete/$COACHED/training-plan", body = """{"timezone":"UTC"}""")
+            server.on(HttpMethod.Get, "/athlete/$OWNER/folders") {
+                val folder = """{"id":$CREATED_FOLDER_ID,"name":"${plan.spec.name}","start_date_local":"${plan.spec.startDate}T00:00:00"}"""
+                respondJson(if (server.writes().isEmpty()) "[]" else "[$folder]")
+            }
+            server.onJson(HttpMethod.Post, "/athlete/$OWNER/folders", body = """{"id":$CREATED_FOLDER_ID,"name":"${plan.spec.name}"}""")
+            server.on(HttpMethod.Post, "/athlete/$OWNER/workouts") {
+                val day =
+                    Json
+                        .parseToJsonElement(server.requests.last().body)
+                        .jsonObject["day"]!!
+                        .jsonPrimitive.int
+                val id = nextWorkoutId++
+                created += """{"id":$id,"folder_id":$CREATED_FOLDER_ID,"day":$day,"name":"w$day"}"""
+                respondJson("""{"id":$id}""")
+            }
+            server.on(HttpMethod.Get, "/athlete/$OWNER/workouts") { respondJson(created.joinToString(",", "[", "]")) }
+            server.on(HttpMethod.Put, "/athlete/$OWNER/workouts/.+") { respondJson("""{"id":$FIRST_WORKOUT_ID}""") }
+            server.on(HttpMethod.Put, "/athlete/$COACHED/training-plan") { respondJson(server.requests.last().body) }
+            server.onJson(HttpMethod.Get, "/athlete/$COACHED/events", body = "[]")
+            val session = AthleteSession(testClient(server), OWNER, listOf(OWNER, COACHED), services())
+            session.select(COACHED)
+
+            val result =
+                PlanWriter(
+                    session,
+                    VerificationRunner(session),
+                ).create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = false)
+            assertIs<CreateResult.Success>(result, "$result")
+            val first = plan.workouts.minBy { it.day }
+            val edit =
+                writableSuggestion(result.workoutIds.first(), first.date)
+            val accepted = AcceptService(session, VerificationRunner(session)).accept(edit, acceptContext(CREATED_FOLDER_ID))
+            assertTrue(accepted is AcceptResult.Success || accepted is AcceptResult.VerificationFailed, "$accepted")
+
+            val libraryWrites =
+                server.writes().filter {
+                    (it.method == "POST" && (it.path.endsWith("/folders") || it.path.endsWith("/workouts"))) ||
+                        (it.method == "PUT" && "/workouts/" in it.path)
+                }
+            assertTrue(libraryWrites.any { it.method == "PUT" }, "${server.writes()}")
+            assertEquals(1 + plan.workouts.size + 1, libraryWrites.size)
+            assertTrue(libraryWrites.all { it.path.startsWith("/athlete/$OWNER/") }, "$libraryWrites")
+            session.close()
+        }
+
+    @Test
+    fun `AC 104 creating a plan that starts before today is a preflight failure with no write`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/folders", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"timezone":"UTC"}""")
+            val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services(clockAt(plan.spec.startDate.plusDays(1))))
+
+            val result = PlanWriter(session, VerificationRunner(session)).create(plan, CreateMode.CREATE_ONLY, replaceConfirmed = false)
+
+            assertEquals(PlanWriter.PREFLIGHT_CALL, assertIs<CreateResult.Failure>(result).failedCall)
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+            session.close()
+        }
+
+    private fun acceptContext(folderId: Long) =
+        AcceptContext(
+            folderId,
+            DanielsMethod(),
+            anchorVdot = null,
+            raceDate = null,
+            expectedWorkoutCount = 1,
+            preEditLongRunFlagged = 0,
+            preEditStartDate = null,
+        )
+
+    private fun writableSuggestion(
+        workoutId: Long,
+        date: LocalDate,
+    ) = Suggestion(
+        ruleId = RuleIds.rule(1),
+        reason = "Week over the ceiling.",
+        citation = "Daniels' Running Formula ch. 4",
+        targetWorkoutId = workoutId,
+        targetDate = date,
+        groupId = null,
+        writable = true,
+        before = WorkoutSnapshot("Easy 5.0 mi", null, "- Easy 50m"),
+        after = WorkoutSnapshot("Easy 4.0 mi", null, "- Easy 40m"),
+        currentValue = null,
+        proposedValue = null,
+        fingerprint = "owner-path",
+    )
+
+    private companion object {
+        const val OWNER = "i900021"
+        const val COACHED = "i900022"
+        const val APPLIED_ID = 500L
+        const val CREATED_FOLDER_ID = 501L
+        const val FIRST_WORKOUT_ID = 5000L
+        const val RACE_WEEKS = 11L
+    }
+}
