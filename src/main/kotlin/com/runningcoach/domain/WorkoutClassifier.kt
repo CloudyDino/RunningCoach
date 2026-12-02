@@ -47,7 +47,10 @@ data class AnalysedPlan(
 ) {
     val weekCount: Int = (workouts.maxOfOrNull { it.weekIndex } ?: -1) + 1
 
-    fun week(i: Int): List<ClassifiedWorkout> = workouts.filter { it.weekIndex == i }
+    // Built once so per-week lookups across the plan stay linear in workouts, not weeks × workouts.
+    private val byWeek: Map<Int, List<ClassifiedWorkout>> = workouts.groupBy { it.weekIndex }
+
+    fun week(i: Int): List<ClassifiedWorkout> = byWeek[i].orEmpty()
 
     /** Week [i]'s volume in the method's unit. */
     fun weekVolume(i: Int): Double = week(i).sumOf { it.volume }
