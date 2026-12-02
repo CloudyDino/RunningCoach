@@ -8,6 +8,7 @@ import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.CompletedWorkout
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.FolderSnapshot
+import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.LOOKBACK_WEEKS
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.RUN_TYPES
@@ -24,10 +25,10 @@ import java.time.LocalDate
 import java.time.temporal.TemporalAdjusters
 
 /** Days of calendar events read before today, so recently completed plan workouts are matched to their activities. */
-const val ANALYSIS_EVENTS_BACK_DAYS = 28L
+private const val ANALYSIS_EVENTS_BACK_DAYS = 28L
 
 /** Days of calendar events read after today. */
-const val ANALYSIS_EVENTS_AHEAD_DAYS = 366L
+private const val ANALYSIS_EVENTS_AHEAD_DAYS = 366L
 
 /** What an Accept on the analysed folder needs to verify the folder afterwards (`VerificationScope.AfterAccept`). */
 data class AcceptContext(
@@ -43,6 +44,8 @@ data class AcceptContext(
 /**
  * One analysis: the owner's [folders], the analysed [folderId] (null when none), whether the folder's method is known,
  * and the ordered [suggestions]. [accept] is null when nothing can be accepted: no folder, or its method is unknown.
+ * Without [paceZonesKnown] (no fitness anchor, or no bands for it) every step counts as easy, so no workout edit is
+ * writable. [activeInjury] is the latest unresolved injury report read for this analysis.
  */
 data class AnalysisContext(
     val folders: List<FolderSnapshot>,
@@ -50,6 +53,8 @@ data class AnalysisContext(
     val methodKnown: Boolean,
     val suggestions: List<Suggestion>,
     val accept: AcceptContext?,
+    val paceZonesKnown: Boolean = true,
+    val activeInjury: InjuryReport? = null,
 )
 
 /** Assembles the rules engine's input for the selected athlete from intervals.icu, with GET requests only (AC 95). */
@@ -109,7 +114,8 @@ class AnalysisService(
                 a.pairedEventId?.let(workoutIdByEvent::get)?.let { CompletedWorkout(it, a.startDateLocal.toLocalDate()) }
             }
 
-        val suggestions =
+        val injuryReports = settings.injuryReports.map(DtoMapping::injuryReport)
+        val analysed =
             RulesEngine.analyse(
                 AnalysisInput(
                     today = today,
@@ -120,7 +126,7 @@ class AnalysisService(
                     activities = activities,
                     activitiesFrom = from,
                     wellness = wellness,
-                    injuryReports = settings.injuryReports.map(DtoMapping::injuryReport),
+                    injuryReports = injuryReports,
                     anchorVdot = anchorVdot,
                     thresholdPaceSetting = DtoMapping.thresholdPaceSecPerMi(athlete),
                     raceDate = raceDate,
@@ -128,6 +134,9 @@ class AnalysisService(
                     rejectedFingerprints = settings.rejectedFingerprints,
                 ),
             )
+        // Without bands a quality session classifies as easy, so an edit built on that reading must not be written.
+        val suggestions =
+            if (bands != null) analysed else analysed.map { s -> if (s.targetWorkoutId != null) s.copy(writable = false) else s }
         val accept =
             if (folder == null || plan == null || methodId == null) {
                 null
@@ -138,11 +147,12 @@ class AnalysisService(
                     anchorVdot = anchorVdot,
                     raceDate = raceDate,
                     expectedWorkoutCount = plan.workouts.size,
-                    preEditLongRunFlagged = WorkoutClassifier.flaggedLongRunWeeks(plan).size,
-                    preEditStartDate = record?.requestedStartDate?.let(LocalDate::parse) ?: folder.startDate,
+                    preEditLongRunFlagged = WorkoutClassifier.longRunShareViolations(plan).size,
+                    preEditStartDate = folder.startDate,
                 )
             }
-        return AnalysisContext(folders, folder?.id, methodId != null, suggestions, accept)
+        val activeInjury = injuryReports.filter { it.active }.maxByOrNull { it.startDate }
+        return AnalysisContext(folders, folder?.id, methodId != null, suggestions, accept, bands != null, activeInjury)
     }
 
     /** Stores [method] as folder [folderId]'s record, so later analyses and verifications use it. */

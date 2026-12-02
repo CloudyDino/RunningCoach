@@ -2,10 +2,12 @@ package com.runningcoach.ui
 
 import com.runningcoach.app.AcceptResult
 import com.runningcoach.app.AcceptService
+import com.runningcoach.app.AnalysisContext
 import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.VerificationRunner
+import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.MethodId
@@ -15,8 +17,10 @@ import com.runningcoach.domain.WorkoutSnapshot
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.PlanFixtures
+import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
 import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -25,11 +29,14 @@ import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.time.Clock
 import java.time.DayOfWeek
+import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.temporal.TemporalAdjusters
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SuggestionsHolderTest {
@@ -41,15 +48,23 @@ class SuggestionsHolderTest {
     private val clock = Clock.fixed(today.atStartOfDay(ZoneOffset.UTC).toInstant(), ZoneOffset.UTC)
     private val folderStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
     private val prefsFile by lazy { dir.resolve("preferences.json") }
+    private var workoutsJson = "[]"
+    private var failPlanRead = false
 
     init {
-        server.onJson(HttpMethod.Get, "/athlete/$ATHLETE/training-plan", body = """{"training_plan_id":$FOLDER_ID,"timezone":"UTC"}""")
+        server.on(HttpMethod.Get, "/athlete/$ATHLETE/training-plan") {
+            if (failPlanRead) {
+                respondJson("{}", HttpStatusCode.BadRequest)
+            } else {
+                respondJson("""{"training_plan_id":$FOLDER_ID,"timezone":"UTC"}""")
+            }
+        }
         server.onJson(
             HttpMethod.Get,
             "/athlete/$ATHLETE/folders",
             body = """[{"id":$FOLDER_ID,"name":"Spring block","start_date_local":"${folderStart}T00:00:00"}]""",
         )
-        server.onJson(HttpMethod.Get, "/athlete/$ATHLETE/workouts", body = "[]")
+        server.on(HttpMethod.Get, "/athlete/$ATHLETE/workouts") { respondJson(workoutsJson) }
         server.onJson(HttpMethod.Get, "/athlete/$ATHLETE/activities", body = "[]")
         server.onJson(HttpMethod.Get, "/athlete/$ATHLETE/events", body = "[]")
         server.onJson(HttpMethod.Get, "/athlete/$ATHLETE", body = """{"id":"$ATHLETE"}""")
@@ -142,10 +157,115 @@ class SuggestionsHolderTest {
             assertTrue(server.writes().isEmpty(), "${server.writes()}")
         }
 
+    /** One week with an easy run and a long run, over the ceiling, with a Daniels record asking for an earlier start. */
+    private suspend fun TestScope.analysedOverCeiling(): AnalysisContext {
+        workoutsJson =
+            """[{"id":$EASY_ID,"folder_id":$FOLDER_ID,"day":5,"name":"Easy run",""" +
+            """"workout_doc":{"steps":[{"text":"Easy","distance":$EASY_RUN_M}]}},""" +
+            """{"id":$WORKOUT_ID,"folder_id":$FOLDER_ID,"day":6,"name":"Long run",""" +
+            """"workout_doc":{"steps":[{"text":"Long","distance":$LONG_RUN_M}]}}]"""
+        val record =
+            PlanRecord(
+                folderId = FOLDER_ID,
+                ownerId = ATHLETE,
+                athleteId = ATHLETE,
+                method = MethodId.DANIELS.name,
+                requestedStartDate = folderStart.minusWeeks(1).toString(),
+            )
+        PreferencesStore(prefsFile).update {
+            it.copy(
+                plans = mapOf(FOLDER_ID.toString() to record),
+                athletes = mapOf(ATHLETE to AthleteSettings(volumeCeilingMeters = CEILING_M)),
+            )
+        }
+        val holder = holder()
+        holder.analyse().join()
+        return assertNotNull(holder.state.value.context, "${holder.state.value}")
+    }
+
+    @Test
+    fun `without a fitness anchor no workout edit is writable`() =
+        runTest {
+            val context = analysedOverCeiling()
+
+            assertFalse(context.paceZonesKnown)
+            val targeted = context.suggestions.filter { it.targetWorkoutId != null }
+            assertTrue(targeted.isNotEmpty(), "${context.suggestions}")
+            assertTrue(targeted.none { it.writable }, "$targeted")
+        }
+
+    @Test
+    fun `the accept context carries the raw long-run violation count and the folder's own start date`() =
+        runTest {
+            val accept = assertNotNull(analysedOverCeiling().accept)
+
+            // One violating week, which the method's exceptions would exempt from the flagged count.
+            assertEquals(1, accept.preEditLongRunFlagged)
+            assertEquals(folderStart, accept.preEditStartDate)
+        }
+
+    @Test
+    fun `selecting another folder drops the previous cards and accept context even when its analysis fails`() =
+        runTest {
+            val record = PlanRecord(folderId = FOLDER_ID, ownerId = ATHLETE, athleteId = ATHLETE, method = MethodId.DANIELS.name)
+            PreferencesStore(prefsFile).update { it.copy(plans = mapOf(FOLDER_ID.toString() to record)) }
+            val holder = holder()
+            holder.analyse().join()
+            assertNotNull(checkNotNull(holder.state.value.context).accept)
+            failPlanRead = true
+
+            holder.selectFolder(OTHER_FOLDER_ID).join()
+
+            val state = holder.state.value
+            assertNotNull(state.error, "$state")
+            assertEquals(emptyList(), state.context?.suggestions.orEmpty())
+            assertNull(state.context?.accept, "$state")
+        }
+
+    @Test
+    fun `an accept that wrote the workout before failing analyses again so no stale edit stays listed`() =
+        runTest {
+            val record = PlanRecord(folderId = FOLDER_ID, ownerId = ATHLETE, athleteId = ATHLETE, method = MethodId.DANIELS.name)
+            PreferencesStore(prefsFile).update { it.copy(plans = mapOf(FOLDER_ID.toString() to record)) }
+            server.onJson(HttpMethod.Put, "/athlete/$ATHLETE/workouts/$WORKOUT_ID", body = """{"id":$WORKOUT_ID}""")
+            val holder = holder()
+            holder.analyse().join()
+            val wellnessReads = { server.requests.count { it.path == "/athlete/$ATHLETE/wellness" } }
+            val before = wellnessReads()
+
+            // The training-plan PUT is unrouted, so it fails after the workout PUT went through.
+            holder.accept(edit(today)).join()
+
+            val result = assertIs<AcceptResult.Failure>(holder.state.value.result, "${holder.state.value}")
+            assertTrue(result.written.isNotEmpty())
+            assertEquals(before + 1, wellnessReads())
+        }
+
+    private fun edit(date: LocalDate) =
+        Suggestion(
+            ruleId = RuleIds.rule(1),
+            reason = "Week over the ceiling.",
+            citation = "Daniels' Running Formula ch. 4",
+            targetWorkoutId = WORKOUT_ID,
+            targetDate = date,
+            groupId = null,
+            writable = true,
+            before = WorkoutSnapshot("Easy 5.0 mi", null, "- Easy 50m"),
+            after = WorkoutSnapshot("Easy 4.0 mi", null, "- Easy 40m"),
+            currentValue = null,
+            proposedValue = null,
+            fingerprint = "edit-$date",
+        )
+
     private companion object {
         const val ATHLETE = "i900011"
         const val FOLDER_ID = 400L
+        const val OTHER_FOLDER_ID = 401L
         const val WORKOUT_ID = 4000L
         const val INJURY_SCORE = 3
+        const val LONG_RUN_M = 16000.0
+        const val EASY_ID = 4001L
+        const val EASY_RUN_M = 8000.0
+        const val CEILING_M = 20000.0
     }
 }

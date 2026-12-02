@@ -5,7 +5,6 @@ import com.runningcoach.app.AcceptService
 import com.runningcoach.app.AnalysisContext
 import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AthleteSession
-import com.runningcoach.app.DtoMapping
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.InjuryReportRecord
 import com.runningcoach.data.IntervalsApiException
@@ -90,8 +89,9 @@ class SuggestionsHolder(
     }
 
     /**
-     * Writes [s] back to its workout and shows the result, then analyses again after a success. Does nothing while a
-     * write for the selected athlete is in flight; a result for an athlete no longer selected is not shown.
+     * Writes [s] back to its workout and shows the result, then analyses again whenever anything was written. Does
+     * nothing while a write for the selected athlete is in flight; a result for an athlete no longer selected is not
+     * shown.
      */
     fun accept(s: Suggestion): Job {
         if (state.value.writing) return Job().apply { complete() }
@@ -104,7 +104,14 @@ class SuggestionsHolder(
                     val result = if (ctx == null) AcceptResult.NotWritable(METHOD_UNKNOWN_REASON) else accept.accept(s, ctx)
                     if (athleteId != session.selectedAthleteId.value) return@launch
                     mutableState.update { it.copy(result = result) }
-                    if (result is AcceptResult.Success) analyse().join()
+                    val wrote =
+                        when (result) {
+                            is AcceptResult.Success, is AcceptResult.VerificationFailed -> true
+                            is AcceptResult.Failure -> result.written.isNotEmpty()
+                            else -> false
+                        }
+                    // The listed edits were built from the workout before this write; never leave them actionable.
+                    if (wrote) analyse().join()
                     return@launch
                 } catch (e: IntervalsApiException) {
                     e
@@ -132,17 +139,11 @@ class SuggestionsHolder(
 
     private fun analyseWith(methodOverride: MethodId?): Job =
         loads.launch {
-            val athleteId = session.selectedAthleteId.value
-            val (context, settings) =
-                prefsOrLoadException {
-                    analysis.analyse(state.value.selectedFolderId, methodOverride) to readSettings(athleteId)
-                }
-            val active =
-                settings.injuryReports
-                    .map(DtoMapping::injuryReport)
-                    .filter { it.active }
-                    .maxByOrNull { it.startDate }
-            mutableState.update { it.copy(context = context, selectedFolderId = context.folderId, activeInjury = active) }
+            // Until this analysis succeeds, the previous one's cards and accept context belong to another folder or
+            // to the workouts before a write, so they are dropped rather than left actionable.
+            mutableState.update { it.copy(context = it.context?.copy(suggestions = emptyList(), accept = null)) }
+            val context = prefsOrLoadException { analysis.analyse(state.value.selectedFolderId, methodOverride) }
+            mutableState.update { it.copy(context = context, selectedFolderId = context.folderId, activeInjury = context.activeInjury) }
         }
 
     private fun updateThenAnalyse(transform: (AthleteSettings) -> AthleteSettings): Job {
@@ -151,13 +152,6 @@ class SuggestionsHolder(
             if (updateSettings(athleteId, transform) && athleteId == session.selectedAthleteId.value) analyse().join()
         }
     }
-
-    private suspend fun readSettings(athleteId: String): AthleteSettings =
-        withContext(session.services.ioDispatcher) {
-            session.services.prefs
-                .load()
-                .athletes[athleteId] ?: AthleteSettings()
-        }
 
     /** Stores [transform] of [athleteId]'s settings; false after reporting why the preferences file could not be written. */
     private suspend fun updateSettings(
