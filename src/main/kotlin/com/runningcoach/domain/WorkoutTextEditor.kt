@@ -1,5 +1,7 @@
 package com.runningcoach.domain
 
+import kotlin.math.roundToInt
+
 /**
  * Rewrites an existing workout's `description` for an edited step list, touching only the edited lines.
  *
@@ -126,16 +128,19 @@ object WorkoutTextEditor {
         neighbour: Amount?,
     ): LeafStep = neighbour?.let { inUnit(leaf, it.unit) } ?: leaf
 
-    /** [leaf] written in [unit] (time when null), or null when it carries no amount of that kind. */
+    /** [leaf] written in [unit] (time when null), converting its other amount at its pace; null when it cannot be. */
     private fun inUnit(
         leaf: LeafStep,
         unit: DistanceUnit?,
-    ): LeafStep? =
-        when {
-            unit == null && leaf.durationSec != null -> leaf.copy(distanceM = null, distanceUnit = null)
-            unit != null && leaf.distanceM != null -> leaf.copy(distanceUnit = unit)
-            else -> null
+    ): LeafStep? {
+        val secPerMi = leaf.pace?.midSecPerMi
+        val seconds = leaf.durationSec ?: leaf.distanceM?.let { m -> secPerMi?.let { (m / METERS_PER_MILE * it).roundToInt() } }
+        val metres = leaf.distanceM ?: leaf.durationSec?.let { s -> secPerMi?.let { s / it * METERS_PER_MILE } }
+        return when {
+            unit == null -> seconds?.let { leaf.copy(durationSec = it, distanceM = null, distanceUnit = null) }
+            else -> metres?.let { leaf.copy(distanceM = it, distanceUnit = unit, durationSec = null) }
         }
+    }
 
     private fun rewriteLeaf(
         before: LeafStep,
@@ -145,7 +150,8 @@ object WorkoutTextEditor {
         if (after == before) return line
         val original = amountOf(line) ?: return null
         val unit = original.unit
-        val step = inUnit(after, unit) ?: return encodeNewLeaf(after)
+        // A step that cannot be written in its line's unit is refused rather than switched to another unit.
+        val step = inUnit(after, unit) ?: return null
         val amountUnchanged = if (unit != null) step.distanceM == before.distanceM else step.durationSec == before.durationSec
         return WorkoutEncoder.encodeLeaf(step, if (amountUnchanged) original.token else WorkoutEncoder.amount(step))
     }

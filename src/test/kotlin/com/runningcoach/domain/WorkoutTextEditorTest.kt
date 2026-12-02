@@ -105,6 +105,20 @@ class WorkoutTextEditorTest {
     }
 
     @Test
+    fun `a distance-only replacement of a timed step is written as time at its pace, or refused without a pace`() {
+        val description = "- easy 40m 9:20/mi-9:40/mi Pace intensity=active"
+        val read = readBack(StepLabels.EASY, 2400, easy, StepIntensity.ACTIVE)
+        val threeMiles = LeafStep(StepLabels.EASY, null, 3 * METERS_PER_MILE, DistanceUnit.MI, easy, StepIntensity.ACTIVE)
+        val seconds = (3 * easy.midSecPerMi).toInt()
+
+        val edited = WorkoutTextEditor.edit(description, listOf(read), listOf(threeMiles))
+
+        val timed = threeMiles.copy(durationSec = seconds, distanceM = null, distanceUnit = null)
+        assertEquals("- easy ${WorkoutEncoder.amount(timed)} 9:20/mi-9:40/mi Pace intensity=active", edited)
+        assertNull(WorkoutTextEditor.edit(description, listOf(read), listOf(threeMiles.copy(pace = null))))
+    }
+
+    @Test
     fun `a bulleted note without an amount is kept as a note, not taken for a step`() {
         val withNote = "- Bring water\n$longDescription"
         val trimmed = longDoc[1] as LeafStep
