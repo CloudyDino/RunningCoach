@@ -157,6 +157,18 @@ class AnchorTest {
     }
 
     @Test
+    fun `hard efforts without recoveries and races anchor on elapsed time, stops included (AC 17)`() {
+        // A 10 km with 90 s stopped at a crossing: moving 2910 s, elapsed 3000 s.
+        val hardEffort = run("tempo", today.minusDays(2), distanceM = 10000.0, movingTimeSec = 2910, elapsedTimeSec = 3000)
+        val race = run("race", today.minusDays(1), distanceM = 10000.0, movingTimeSec = 2910, elapsedTimeSec = 3000, race = true)
+
+        val candidates = AnchorSelector.candidates(listOf(hardEffort, race), setOf("tempo"), emptyList(), today)
+
+        assertEquals(listOf(AnchorSource.RACE, AnchorSource.HARD_EFFORT), candidates.map { it.source })
+        candidates.forEach { assertEquals(3000.0, it.timeSec, it.source.name) }
+    }
+
+    @Test
     fun `standing rests inside a hard effort are removed once`() {
         // 6 x 400 m in 100 s each; warm-up and cool-down typed RECOVERY (1200 s, 2000 m) and five 120 s
         // standing rests. Moving time excludes the 600 s of standing.
