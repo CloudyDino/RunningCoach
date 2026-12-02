@@ -47,6 +47,9 @@ object WorkoutTextEditor {
 
     private fun isStep(line: String) = STEP_LINE.containsMatchIn(line)
 
+    /** A step line intervals.icu parses as a step: a bullet with an amount; a bullet with none (`- Bring water`) is a note. */
+    private fun isParsedStep(line: String) = isStep(line) && amountOf(line) != null
+
     private fun repeatReps(line: String): Int? =
         if (isStep(line)) {
             null
@@ -65,7 +68,7 @@ object WorkoutTextEditor {
         var cursor = 0
 
         fun nextStructural(): Int? {
-            while (cursor < lines.size && !isStep(lines[cursor]) && repeatReps(lines[cursor]) == null) cursor++
+            while (cursor < lines.size && !isParsedStep(lines[cursor]) && repeatReps(lines[cursor]) == null) cursor++
             return if (cursor < lines.size) cursor++ else null
         }
 
@@ -73,13 +76,13 @@ object WorkoutTextEditor {
             nodes.map { node ->
                 val at = nextStructural() ?: return null
                 when (node) {
-                    is LeafStep -> if (isStep(lines[at])) Located(node, listOf(at), emptyList()) else return null
+                    is LeafStep -> if (isParsedStep(lines[at])) Located(node, listOf(at), emptyList()) else return null
                     is RepeatBlock -> {
                         if (repeatReps(lines[at]) != node.reps) return null
                         val children =
                             node.steps.mapIndexed { i, step ->
                                 val child = at + 1 + i
-                                if (child >= lines.size || !isStep(lines[child])) return null
+                                if (child >= lines.size || !isParsedStep(lines[child])) return null
                                 Located(step, listOf(child), emptyList())
                             }
                         cursor = at + 1 + node.steps.size
@@ -121,15 +124,18 @@ object WorkoutTextEditor {
     private fun inUnitOf(
         leaf: LeafStep,
         neighbour: Amount?,
-    ): LeafStep {
-        val unit = neighbour?.unit
-        return when {
-            neighbour == null -> leaf
+    ): LeafStep = neighbour?.let { inUnit(leaf, it.unit) } ?: leaf
+
+    /** [leaf] written in [unit] (time when null), or null when it carries no amount of that kind. */
+    private fun inUnit(
+        leaf: LeafStep,
+        unit: DistanceUnit?,
+    ): LeafStep? =
+        when {
             unit == null && leaf.durationSec != null -> leaf.copy(distanceM = null, distanceUnit = null)
             unit != null && leaf.distanceM != null -> leaf.copy(distanceUnit = unit)
-            else -> leaf
+            else -> null
         }
-    }
 
     private fun rewriteLeaf(
         before: LeafStep,
@@ -139,12 +145,7 @@ object WorkoutTextEditor {
         if (after == before) return line
         val original = amountOf(line) ?: return null
         val unit = original.unit
-        val step =
-            when {
-                unit != null && after.distanceM != null -> after.copy(distanceUnit = unit)
-                unit == null && after.durationSec != null -> after.copy(distanceM = null, distanceUnit = null)
-                else -> return encodeNewLeaf(after)
-            }
+        val step = inUnit(after, unit) ?: return encodeNewLeaf(after)
         val amountUnchanged = if (unit != null) step.distanceM == before.distanceM else step.durationSec == before.durationSec
         return WorkoutEncoder.encodeLeaf(step, if (amountUnchanged) original.token else WorkoutEncoder.amount(step))
     }

@@ -105,6 +105,25 @@ class WorkoutTextEditorTest {
     }
 
     @Test
+    fun `a bulleted note without an amount is kept as a note, not taken for a step`() {
+        val withNote = "- Bring water\n$longDescription"
+        val trimmed = longDoc[1] as LeafStep
+        val after = listOf(longDoc[0], trimmed.copy(distanceM = 8 * METERS_PER_MILE, durationSec = 8 * 555), longDoc[2])
+
+        val edited = WorkoutTextEditor.edit(withNote, longDoc, after)
+
+        assertEquals(
+            """
+            - Bring water
+            - warm up 1mi 9:20/mi-9:40/mi Pace intensity=warmup
+            - long 8mi 9:00/mi-9:30/mi Pace intensity=active
+            - cool down 1mi 9:20/mi-9:40/mi Pace intensity=cooldown
+            """.trimIndent(),
+            edited,
+        )
+    }
+
+    @Test
     fun `a step inserted beside a timed step is written as time, as the injury cut splits a timed long run`() {
         val description = "- long 90m 9:00/mi-9:30/mi Pace intensity=active"
         // intervals.icu reads it back with a distance too, whose unit the app infers.
