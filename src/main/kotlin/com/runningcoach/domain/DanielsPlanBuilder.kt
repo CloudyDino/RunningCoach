@@ -54,8 +54,6 @@ internal object DanielsPlanBuilder : MethodPlanBuilder {
     override val roundingUnit = TENTH_MILE
     override val easyNote: String? = null
 
-    override fun trainingWeeks(plan: PlanContext): List<Week> = plan.progressionWeeks()
-
     override fun sessions(
         plan: PlanContext,
         weekIndex: Int,

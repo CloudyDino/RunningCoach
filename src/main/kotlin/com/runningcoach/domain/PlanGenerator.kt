@@ -186,8 +186,8 @@ internal data class Roles(
 )
 
 /**
- * One method's part of plan construction: its volume curve, quality sessions, rounding unit and easy step. The week
- * skeleton, the taper before the race and race week are shared ([PlanContext]).
+ * One method's part of plan construction: its quality sessions, race-week budget, rounding unit and easy step. The
+ * volume curve, week skeleton, the taper before the race and race week are shared ([PlanContext]).
  */
 internal interface MethodPlanBuilder {
     /** Whole amount every run is sized in, in the method's volume unit (a tenth of a mile, a minute). */
@@ -200,9 +200,6 @@ internal interface MethodPlanBuilder {
         units: Int,
         bands: MethodBands,
     ): LeafStep
-
-    /** Every week before race week, built with [PlanContext.week] along the method's volume curve. */
-    fun trainingWeeks(plan: PlanContext): List<Week>
 
     /**
      * Week [weekIndex]'s [count] quality sessions sized for [target]: empty when the method plans none that week,
@@ -298,7 +295,7 @@ internal class PlanContext(
      * of that peak (AC 55), each also a unit under the week before. Every run keeps [perRunLimit] of the weeks
      * before it. A build week whose rounding lands above the peak is rebuilt to the peak's volume.
      */
-    fun progressionWeeks(): List<Week> {
+    private fun progressionWeeks(): List<Week> {
         val runs = mutableListOf<Double>()
 
         fun next(
@@ -317,7 +314,7 @@ internal class PlanContext(
 
     /** The method's training weeks, the taper applied to the last of them, then race week. */
     fun layout(): Layout {
-        val weeks = builder.trainingWeeks(this)
+        val weeks = progressionWeeks()
         val training = weeks.dropLast(1) + taper(weeks.last())
         val last = training.last()
         val raceStep = LeafStep(StepLabels.RACE, null, spec.raceDistanceM, DistanceUnit.KM, raceBand(), StepIntensity.INTERVAL)

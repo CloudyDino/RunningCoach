@@ -4,7 +4,6 @@ import com.runningcoach.testing.PlanFixtures
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
-import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -139,19 +138,6 @@ class SinglesGeneratorTest {
         volumes.zipWithNext().forEachIndexed { week, (before, after) ->
             assertTrue(after <= 1.10 * before, "week ${week + 1} $after s rises over 10% on $before s")
         }
-    }
-
-    @ParameterizedTest(name = "{0} weeks")
-    @ValueSource(ints = [6, 7, 10, 14, 18, 22, 26, 30])
-    fun `the ceiling level is held into race week, not reached in its last week (COR-3)`(weeks: Int) {
-        val ceiling = 600.0 * 60
-        val plan = PlanFixtures.planAt(PlanFixtures.request(method, weeks = weeks, runsPerWeek = 6), ceiling)
-        val volumes = (0 until weeks - 1).map { PlanFixtures.weekStepVolume(plan, it, VolumeUnit.TIME_SEC) }
-        val atCeiling = volumes.count { it >= ceiling - 2 * 60 }
-
-        assertTrue(volumes.last() >= ceiling - 2 * 60, "last training week at the ceiling: $volumes")
-        // Levels spread evenly: the top level lasts as long as any other, at least the plan's share of 4 weeks.
-        assertTrue(atCeiling >= minOf(4, (weeks - 1) / 4), "ceiling held $atCeiling weeks: $volumes")
     }
 
     companion object {

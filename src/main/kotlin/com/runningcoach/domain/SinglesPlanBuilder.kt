@@ -4,7 +4,7 @@ import kotlin.math.min
 
 /**
  * Norwegian Singles time-based weeks, the template shape of `R/scripts/build_feb_singles_plan.py` (no Copeland
- * tables): weekly minutes stepping up from [START_SHARE] of the ceiling to the ceiling in levels held for weeks;
+ * tables): weekly minutes rising along the progression rule to a peak 3 weeks before race week, then tapering;
  * sub-threshold sessions rotating 3-, 6- and 10-minute reps with walk-back recoveries; easy runs and the long run
  * share the rest. Every step is timed except the race.
  */
@@ -12,19 +12,10 @@ internal object SinglesPlanBuilder : MethodPlanBuilder {
     /** First line of every easy and long run: Copeland's easy days are capped by heart rate, not pace. */
     const val EASY_NOTE = "Easy: keep heart rate at or below 70% HRmax"
 
-    private const val START_SHARE = 0.80
-
-    // Copeland progresses by time and holds each level about 4 weeks.
-    private const val HOLD_WEEKS = 4
-
-    // At least this many steps from the start level to the ceiling, so no step rises more than a third of the
-    // start-to-ceiling gap (under 10% week over week), however short the plan.
-    private const val MIN_STEPS = 3
-
     // Sub-T rep time across a week's sessions, as a share of the week (about a quarter in Copeland).
     private const val SUB_T_SHARE = 0.25
 
-    // Copeland's short taper cuts easy running by 30-40%; 60% of the last week also keeps AC 70's 70% bound.
+    // Copeland's short taper cuts easy running by 30-40%.
     private const val RACE_WEEK_SHARE = 0.6
     private const val WARM_UP_SEC = 600
     private const val MINUTE = SECONDS_PER_MINUTE.toDouble()
@@ -46,19 +37,6 @@ internal object SinglesPlanBuilder : MethodPlanBuilder {
     override val roundingUnit = MINUTE
     override val easyNote = EASY_NOTE
 
-    /**
-     * Levels spread evenly over the training weeks, the top level (the ceiling) ending the block: about
-     * [HOLD_WEEKS] weeks a level, but at least [MIN_STEPS] steps up.
-     */
-    override fun trainingWeeks(plan: PlanContext): List<Week> {
-        val trainingWeeks = plan.spec.weeks - 1
-        val steps = maxOf(MIN_STEPS, trainingWeeks / HOLD_WEEKS - 1)
-        return (0 until trainingWeeks).map { w ->
-            val level = w * (steps + 1) / trainingWeeks
-            plan.week(w, plan.spec.volumeCeiling * (START_SHARE + (1 - START_SHARE) * level / steps))
-        }
-    }
-
     /** The week's sessions in rotation, sharing [SUB_T_SHARE] of [target] as rep time; null when a rep does not fit. */
     override fun sessions(
         plan: PlanContext,
@@ -73,13 +51,13 @@ internal object SinglesPlanBuilder : MethodPlanBuilder {
         return if (sessions.any { it == null }) null else sessions.filterNotNull()
     }
 
-    /** [RACE_WEEK_SHARE] of the last training week, and race week with the race within the ceiling. */
+    /** [RACE_WEEK_SHARE] of the peak week (SPEC AC 55), and race week with the race within the ceiling. */
     override fun raceWeekBudget(
         plan: PlanContext,
         peakVolume: Double,
         lastWeekVolume: Double,
         raceVolume: Double,
-    ): Double = min(RACE_WEEK_SHARE * lastWeekVolume, plan.spec.volumeCeiling - raceVolume)
+    ): Double = min(RACE_WEEK_SHARE * peakVolume, plan.spec.volumeCeiling - raceVolume)
 
     /**
      * Warm-up, as many reps as [repBudgetSec] holds (so within [TrainingMethod.thresholdMaxSecPerSession] of sub-T,
