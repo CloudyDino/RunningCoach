@@ -14,7 +14,11 @@ import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
@@ -379,6 +383,30 @@ class PlanWriterTest {
         }
 
     @Test
+    fun `AC 86 two athletes creating the same plan name at once create one folder`() =
+        runTest {
+            val secondCheck = CompletableDeferred<Unit>()
+            server.on(HttpMethod.Get, "/athlete/$OWNER/folders") {
+                // Waits (bounded) for the other athlete's name check, which only a missing name lock lets through.
+                withTimeoutOrNull(NAME_CHECK_WAIT_MS) { secondCheck.await() }
+                respondJson("[]")
+            }
+            val intervals = Intervals()
+            intervals.onFolderList = { secondCheck.complete(Unit) }
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"timezone":"UTC"}""")
+            val writer = writer()
+
+            val results =
+                listOf(COACHED, OWNER)
+                    .map { athlete -> async { writer.create(plan, CreateMode.CREATE_ONLY, false, athleteId = athlete) } }
+                    .awaitAll()
+
+            assertEquals(1, server.writes().count { it.path == "/athlete/$OWNER/folders" })
+            assertEquals(1, results.count { it is CreateResult.Success }, "$results")
+            assertTrue(results.any { it == CreateResult.FolderExists(plan.spec.name) }, "$results")
+        }
+
+    @Test
     fun `AC 89 a plan applied by another client during the POSTs stops before the apply PUT`() =
         runTest {
             val intervals = Intervals(appliedPlanId = null)
@@ -540,6 +568,7 @@ class PlanWriterTest {
         const val APPLIED_ID = 55L
         const val OTHER_FOLDER_ID = 77L
         const val SHUFFLE_SEED = 7
+        const val NAME_CHECK_WAIT_MS = 500L
         const val DATE_LENGTH = 10
         const val NINE_CHECKS = 9
     }

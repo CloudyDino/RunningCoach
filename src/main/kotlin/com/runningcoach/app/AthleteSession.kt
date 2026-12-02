@@ -13,6 +13,7 @@ import com.runningcoach.domain.WellnessRecord
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
 import java.io.Closeable
 import java.time.Clock
 import java.time.DateTimeException
@@ -72,6 +73,9 @@ class AthleteSession(
 
     /** The per-athlete lock every intervals.icu write sequence runs under. */
     val writes = WriteCoordinator()
+
+    /** Held from a folder-name check until that folder's POST, so no two athletes' writes create same-named folders. */
+    val ownerFolderNames = Mutex()
 
     /** Switches every athlete-scoped read to [athleteId], one of [athleteIds]. */
     fun select(athleteId: String) {

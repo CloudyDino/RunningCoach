@@ -83,11 +83,34 @@ class PlanWriter(
         }
     }
 
+    /** Runs [createUnderNameLock] holding the owner's folder-name lock until its folder POST ends (or it returns). */
     private suspend fun createExclusive(
         plan: GeneratedPlan,
         mode: CreateMode,
         confirmedPlanId: Long?,
         athleteId: String,
+    ): CreateResult {
+        val names = session.ownerFolderNames
+        var held = true
+        names.lock()
+        try {
+            return createUnderNameLock(plan, mode, confirmedPlanId, athleteId) {
+                if (held) {
+                    held = false
+                    names.unlock()
+                }
+            }
+        } finally {
+            if (held) names.unlock()
+        }
+    }
+
+    private suspend fun createUnderNameLock(
+        plan: GeneratedPlan,
+        mode: CreateMode,
+        confirmedPlanId: Long?,
+        athleteId: String,
+        releaseNameLock: () -> Unit,
     ): CreateResult {
         val spec = plan.spec
         if (session.ownerFolders().any { it.name == spec.name }) return CreateResult.FolderExists(spec.name)
@@ -109,10 +132,12 @@ class PlanWriter(
         var createdFolderId: Long? = null
         val workoutIds = mutableListOf<Long>()
         var call = "POST /athlete/$ownerId/folders"
+        var callWrites = true
         val folderId =
             try {
                 val folderBody = FolderCreateDto(name = spec.name, startDateLocal = "${spec.startDate}T00:00:00")
                 val id = session.client.createFolder(ownerId, folderBody).id
+                releaseNameLock()
                 createdFolderId = id
                 for (workout in plan.workouts.sortedBy { it.day }) {
                     call = "POST /athlete/$ownerId/workouts (day ${workout.day})"
@@ -122,8 +147,10 @@ class PlanWriter(
                 if (applying) {
                     // Another client may have applied a plan during the POSTs; never replace one the user did not confirm.
                     call = "GET /athlete/$athleteId/training-plan"
+                    callWrites = false
                     val current = session.trainingPlan(athleteId).trainingPlanId
                     call = "PUT /athlete/$athleteId/training-plan"
+                    callWrites = true
                     if (current != planDto.trainingPlanId) {
                         val changed = "the applied plan changed from ${planDto.trainingPlanId ?: "none"} to ${current ?: "none"}"
                         return failure(call, id, workoutIds, "was not sent ($changed)")
@@ -132,7 +159,7 @@ class PlanWriter(
                 }
                 id
             } catch (e: IntervalsApiException) {
-                val uncertain = !call.startsWith("GET") && (e.status in SUCCESS_STATUSES || e.cause is IntervalsApiException)
+                val uncertain = callWrites && (e.status in SUCCESS_STATUSES || e.cause is IntervalsApiException)
                 return failure(call, createdFolderId, workoutIds, "failed (${e.message})", uncertain)
             } catch (e: IllegalArgumentException) {
                 return failure(call, createdFolderId, workoutIds, "failed (${e.message})")
