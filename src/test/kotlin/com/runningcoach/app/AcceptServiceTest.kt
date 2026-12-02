@@ -527,7 +527,7 @@ class AcceptServiceTest {
         }
 
     @Test
-    fun `AC 3 a record-less folder not labelled as the app writes it reports its title and pace differences as INFO, never FAIL`() =
+    fun `AC 3 a record-less folder of outside-builder steps reports its title and pace differences as INFO, never FAIL`() =
         runTest {
             val result = assertIs<AcceptResult.Success>(acceptRenamedOnExternalDoc())
 
