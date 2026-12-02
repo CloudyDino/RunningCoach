@@ -15,6 +15,7 @@ import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RulesEngine
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.TitleDeriver
+import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutSnapshot
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
@@ -535,6 +536,23 @@ class AcceptServiceTest {
                     .filter { it.status == CheckStatus.INFO }
                     .map { it.name }
             assertEquals(listOf(CheckNames.TITLE, CheckNames.PACE_TARGET), info)
+            assertTrue(result.report.checks.none { it.status == CheckStatus.FAIL }, "${result.report}")
+        }
+
+    @Test
+    fun `AC 3 a record-less folder labelled as the app writes it is still external, its title difference INFO, never FAIL`() =
+        runTest {
+            Intervals()
+            assertTrue(WorkoutClassifier.isFullyLabelled(analysed()))
+
+            val result = assertIs<AcceptResult.Success>(service().accept(suggestion(name = "Not the derived title"), context))
+
+            assertEquals(
+                CheckStatus.INFO,
+                result.report.checks
+                    .single { it.name == CheckNames.TITLE }
+                    .status,
+            )
             assertTrue(result.report.checks.none { it.status == CheckStatus.FAIL }, "${result.report}")
         }
 
