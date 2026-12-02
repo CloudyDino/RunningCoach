@@ -47,6 +47,8 @@ data class AnalysedPlan(
     val method: TrainingMethod,
     val paces: Map<Zone, PaceBand>,
     val workouts: List<ClassifiedWorkout>,
+    /** The bands the plan was classified against when a caller supplied them (the pace-based [WorkoutClassifier.classify]). */
+    val bands: MethodBands? = null,
 ) {
     val weekCount: Int = (workouts.maxOfOrNull { it.weekIndex } ?: -1) + 1
 
@@ -111,9 +113,32 @@ object WorkoutClassifier {
         method: TrainingMethod,
         raceDate: LocalDate?,
         paces: Map<Zone, PaceBand> = labelledPaces(workouts),
+    ): AnalysedPlan = classifyWith(folder, workouts, method, raceDate, paces, null, ::leafZone)
+
+    /**
+     * [workouts] classified as [classify] does, but with each paced step zoned by the [bands] band nearest its pace
+     * ([leafZone] with bands) and unpaced steps converted at `bands.e`: the pace-based reading for callers that know
+     * the anchor the plan was paced from. Edits to the plan are written at those bands.
+     */
+    fun classify(
+        folder: FolderSnapshot,
+        workouts: List<PlanWorkout>,
+        method: TrainingMethod,
+        bands: MethodBands?,
+        raceDate: LocalDate?,
+    ): AnalysedPlan = classifyWith(folder, workouts, method, raceDate, bandPaces(bands), bands) { leafZone(it, bands) }
+
+    private fun classifyWith(
+        folder: FolderSnapshot,
+        workouts: List<PlanWorkout>,
+        method: TrainingMethod,
+        raceDate: LocalDate?,
+        paces: Map<Zone, PaceBand>,
+        bands: MethodBands?,
+        zoneOf: (LeafStep) -> Zone,
     ): AnalysedPlan {
-        val start = folder.startDate ?: return AnalysedPlan(folder, method, paces, emptyList())
-        val classified = workouts.map { classifyWorkout(it, start, method.volumeUnit, paces[Zone.E], raceDate) }
+        val start = folder.startDate ?: return AnalysedPlan(folder, method, paces, emptyList(), bands)
+        val classified = workouts.map { classifyWorkout(it, start, method.volumeUnit, paces[Zone.E], raceDate, zoneOf) }
         val fallbackLongs =
             classified
                 .groupBy { it.weekIndex }
@@ -122,7 +147,22 @@ object WorkoutClassifier {
                 .mapNotNull { week -> strictlyLargestEasy(week) }
                 .toSet()
         val withLongs = classified.map { if (it in fallbackLongs) it.copy(kind = WorkoutKind.LONG) else it }
-        return AnalysedPlan(folder, method, paces, withLongs)
+        return AnalysedPlan(folder, method, paces, withLongs, bands)
+    }
+
+    /** [bands] as a plan's paces by zone: each zone's band, sub-T at its three-minute band. */
+    private fun bandPaces(bands: MethodBands?): Map<Zone, PaceBand> {
+        if (bands == null) return emptyMap()
+        val byZone =
+            listOf(
+                Zone.E to bands.e,
+                Zone.M to bands.m,
+                Zone.T to bands.t,
+                Zone.I to bands.i,
+                Zone.R to bands.r,
+                Zone.SUB_T to bands.subT3,
+            )
+        return byZone.mapNotNull { (zone, band) -> band?.let { zone to it } }.toMap()
     }
 
     /**
@@ -215,9 +255,10 @@ object WorkoutClassifier {
         unit: VolumeUnit,
         easy: PaceBand?,
         raceDate: LocalDate?,
+        zoneOf: (LeafStep) -> Zone,
     ): ClassifiedWorkout {
         val leaves = workout.doc?.leaves().orEmpty()
-        val zoned = leaves.map { it to leafZone(it) }
+        val zoned = leaves.map { it to zoneOf(it) }
         val zones = zoned.map { it.second }.toSet()
         val date = start.plusDays(workout.day.toLong())
         val kind =
@@ -269,6 +310,31 @@ object WorkoutClassifier {
      * whose label names none (a race step, or one written outside the app).
      */
     fun leafZone(leaf: LeafStep): Zone = fixedZone(leaf) ?: labelledZone(leaf) ?: Zone.E
+
+    /**
+     * [leaf]'s zone read from its pace: REST, STRIDE or HILL as [leafZone] reads them, else the [bands] band whose
+     * midpoint is nearest the leaf's pace, E without bands or pace.
+     */
+    fun leafZone(
+        leaf: LeafStep,
+        bands: MethodBands?,
+    ): Zone {
+        fixedZone(leaf)?.let { return it }
+        val pace = leaf.pace
+        if (bands == null || pace == null) return Zone.E
+        return listOf(
+            bands.e to Zone.E,
+            bands.m to Zone.M,
+            bands.t to Zone.T,
+            bands.i to Zone.I,
+            bands.r to Zone.R,
+            bands.subT3 to Zone.SUB_T,
+            bands.subT6 to Zone.SUB_T,
+            bands.subT10 to Zone.SUB_T,
+        ).mapNotNull { (band, zone) -> band?.let { it to zone } }
+            .minBy { (band, _) -> abs(band.midSecPerMi - pace.midSecPerMi) }
+            .second
+    }
 
     private fun fixedZone(leaf: LeafStep): Zone? {
         val label = leaf.label.orEmpty()

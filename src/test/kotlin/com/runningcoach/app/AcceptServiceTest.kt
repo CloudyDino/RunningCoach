@@ -9,6 +9,7 @@ import com.runningcoach.data.WorkoutDocDto
 import com.runningcoach.domain.CheckNames
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.PlanWorkout
+import com.runningcoach.domain.RulesEngine
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.TitleDeriver
 import com.runningcoach.domain.WorkoutSnapshot
@@ -136,7 +137,7 @@ class AcceptServiceTest {
             groupId = null,
             writable = true,
             // As the analysis read the served workout, so the accept's staleness check passes.
-            before = WorkoutSnapshot(derivedTitle, null, ""),
+            before = RulesEngine.snapshot(analysed().single()),
             after = WorkoutSnapshot(name, null, "- Easy 30m 9:00/mi-10:00/mi Pace"),
             currentValue = null,
             proposedValue = null,

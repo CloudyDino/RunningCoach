@@ -58,7 +58,9 @@ object RulesEngine {
         val before = target?.let { snapshot(it.workout) }
         val readBack = target?.workout?.doc?.steps
         // Accept writes the after text, so both the workout read and the proposed edit must encode (AC 62, 63). The
-        // read-back steps carry no unit, so the workout's own description is edited line by line rather than re-encoded.
+        // read-back steps carry no unit, so the workout's own description is edited line by line rather than re-encoded;
+        // a workout with steps but no description has no text to keep, so its proposed steps are encoded whole.
+        val description = target?.workout?.description
         val edited =
             if (target != null &&
                 readBack != null &&
@@ -66,7 +68,11 @@ object RulesEngine {
                 target.fullyEncodable &&
                 WorkoutClassifier.isFullyEncodable(WorkoutDoc(afterSteps))
             ) {
-                WorkoutTextEditor.edit(target.workout.description.orEmpty(), readBack, afterSteps)
+                if (description.isNullOrBlank()) {
+                    WorkoutEncoder.encode(afterSteps)
+                } else {
+                    WorkoutTextEditor.edit(description, readBack, afterSteps)
+                }
             } else {
                 null
             }
@@ -97,8 +103,21 @@ object RulesEngine {
         )
     }
 
-    /** [workout] as read, the `before` of a suggestion on it: its own description, which an edit rewrites. */
-    fun snapshot(workout: PlanWorkout): WorkoutSnapshot = WorkoutSnapshot(workout.name, workout.doc?.steps, workout.description.orEmpty())
+    /**
+     * [workout] as read, the `before` of a suggestion on it: its own description, which an edit rewrites, or its encoded
+     * steps when it has steps but no description.
+     */
+    fun snapshot(workout: PlanWorkout): WorkoutSnapshot {
+        val steps = workout.doc?.steps
+        val description = workout.description
+        val text =
+            when {
+                !description.isNullOrBlank() -> description
+                steps != null && WorkoutClassifier.isFullyEncodable(workout.doc) -> WorkoutEncoder.encode(steps)
+                else -> description.orEmpty()
+            }
+        return WorkoutSnapshot(workout.name, steps, text)
+    }
 
     /** [steps] as workout text, laid out as [WorkoutEncoder.encode] does, marking each step it cannot write. */
     private fun stepsText(steps: List<StepNode>): String =

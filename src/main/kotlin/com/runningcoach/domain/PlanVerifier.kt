@@ -70,6 +70,11 @@ data class VerificationInput(
     val futureEvents: List<CalendarEvent>?,
     val today: LocalDate,
     val scope: VerificationScope,
+    /**
+     * The bands the plan was paced from, when the caller knows them: steps are then zoned by pace, so a paced step
+     * needs no zone label. Without them, zones come from step labels.
+     */
+    val bands: MethodBands? = null,
 )
 
 /** Checks a read-back folder against what was written, ported from `R/scripts/plan_check.py`. */
@@ -83,7 +88,13 @@ object PlanVerifier {
         val scope = input.scope
         val targets = if (scope is VerificationScope.AfterAccept) workouts.filter { it.id == scope.writtenWorkoutId } else workouts
         // An unknown method still dates workouts and finds the race; method-dependent checks skip.
-        val plan = WorkoutClassifier.classify(input.folder, workouts, input.method ?: DanielsMethod(), input.raceDate)
+        val method = input.method ?: DanielsMethod()
+        val plan =
+            if (input.bands != null) {
+                WorkoutClassifier.classify(input.folder, workouts, method, input.bands, input.raceDate)
+            } else {
+                WorkoutClassifier.classify(input.folder, workouts, method, input.raceDate)
+            }
         return VerificationReport(
             listOf(
                 workoutCount(workouts, input.expectedWorkoutCount),
@@ -98,7 +109,7 @@ object PlanVerifier {
                 ) { it.durationSec != null || it.distanceM != null },
                 // A step's zone is read from its label, so a paced step without one leaves the plan unzoned.
                 stepCheck(CheckNames.PACE_TARGET, targets, input, "no pace target or zone label") {
-                    it.pace != null && WorkoutClassifier.isLabelled(it)
+                    it.pace != null && (input.bands != null || WorkoutClassifier.isLabelled(it))
                 },
                 longRun(plan, input),
                 raceDate(plan, input),
