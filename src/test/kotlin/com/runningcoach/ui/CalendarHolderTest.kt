@@ -219,11 +219,11 @@ class CalendarHolderTest {
                     .single()
             assertEquals(EntryState.MISSED, chip.state)
             assertEquals(81L, chip.workout?.id)
-            // The grid runs 2027-03-01..2027-04-04; events and runs are read a week past each edge.
+            // The grid runs 2027-03-01..2027-04-04; events are read from a year before it, and to a week past its end.
             assertTrue(
                 server.requests.any {
                     it.path == "/athlete/$OWNER/events" &&
-                        it.query["oldest"] == "2027-02-22" &&
+                        it.query["oldest"] == "2026-03-01" &&
                         it.query["newest"] == "2027-04-11"
                 },
             )
@@ -239,13 +239,45 @@ class CalendarHolderTest {
             assertTrue(
                 server.requests.any {
                     it.path == "/athlete/$OWNER/events" &&
-                        it.query["oldest"] == "2027-03-22" &&
+                        it.query["oldest"] == "2026-03-29" &&
                         it.query["newest"] == "2027-05-09"
                 },
             )
             // A month whose read starts after today has no runs to read.
             assertTrue(server.requests.none { it.path == "/athlete/$OWNER/activities" && it.query["oldest"] == "2027-03-22" })
             assertTrue(server.writes().isEmpty())
+            session.close()
+        }
+
+    @Test
+    fun `the grid reads events from a year before it and drops one that ended before it (AC 148)`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":8}""")
+            ownerFolders()
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/events",
+                body = """[{"id":501,"category":"WORKOUT","start_date_local":"2026-12-01T00:00:00"}]""",
+            )
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/activities",
+                body = """[{"id":"a1","start_date_local":"2027-03-02T07:00:00","type":"Run","paired_event_id":501}]""",
+            )
+            val session = session()
+            val holder = CalendarHolder(session, backgroundScope)
+
+            holder.refresh().join()
+
+            val query = server.requests.last { it.path == "/athlete/$OWNER/events" }.query
+            assertEquals("2026-03-01", query["oldest"])
+            // The December workout is not kept, so the run it was paired with shows unplanned.
+            assertEquals(
+                listOf(EntryState.UNPLANNED),
+                holder.state.value
+                    .entries()
+                    .map { it.state },
+            )
             session.close()
         }
 
