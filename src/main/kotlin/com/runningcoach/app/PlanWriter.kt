@@ -2,12 +2,14 @@ package com.runningcoach.app
 
 import com.runningcoach.data.FolderCreateDto
 import com.runningcoach.data.IntervalsApiException
+import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.TrainingPlanDto
 import com.runningcoach.data.WorkoutCreateDto
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.VerificationScope
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 /** Whether a new plan is only written to the owner's library or also applied to the selected athlete's calendar. */
@@ -59,7 +61,8 @@ class PlanWriter(
 ) {
     /**
      * Writes [plan] under the selected athlete's write lock: the folder, then its workouts in ascending day order, then
-     * in [CreateMode.CREATE_AND_APPLY] the apply PUT, and verifies the folder read back. Nothing is written when the
+     * in [CreateMode.CREATE_AND_APPLY] the apply PUT; then persists the folder's [PlanRecord] and verifies the folder
+     * read back. Nothing is written when the
      * folder name is taken, when applying would replace a plan and [replaceConfirmed] is false, or when the plan has a
      * date before today; the first failed write stops the sequence. Nothing is ever removed from intervals.icu.
      */
@@ -116,6 +119,20 @@ class PlanWriter(
                 return failure(call, createdFolderId, workoutIds, e)
             }
 
+        val record =
+            PlanRecord(
+                folderId = folderId,
+                ownerId = ownerId,
+                athleteId = athleteId,
+                method = spec.method.id.name,
+                raceDate = spec.raceDate.toString(),
+                raceDistanceMeters = spec.raceDistanceM,
+                requestedStartDate = spec.startDate.toString(),
+                runsPerWeek = spec.runsPerWeek,
+            )
+        withContext(session.services.ioDispatcher) {
+            session.services.prefs.update { it.copy(plans = it.plans + (folderId.toString() to record)) }
+        }
         val report =
             verifier.run(
                 folderId,
@@ -146,7 +163,7 @@ class PlanWriter(
                 workoutIds.isEmpty() -> "Created folder $folderId. $PARTIAL_FOLDER_NOTICE"
                 else -> "Created folder $folderId and workouts ${workoutIds.joinToString(", ")}. $PARTIAL_FOLDER_NOTICE"
             }
-        return CreateResult.Failure(call, folderId, workoutIds.toList(), "$call failed: ${e.message} $created")
+        return CreateResult.Failure(call, folderId, workoutIds.toList(), "$call failed (${e.message}). $created")
     }
 
     /** The selected athlete's applied plan in [dto], or null when none is applied; [today] is in the athlete's timezone. */
