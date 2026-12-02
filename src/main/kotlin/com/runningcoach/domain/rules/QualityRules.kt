@@ -1,0 +1,270 @@
+package com.runningcoach.domain.rules
+
+import com.runningcoach.domain.AnalysedPlan
+import com.runningcoach.domain.AnalysisInput
+import com.runningcoach.domain.ClassifiedWorkout
+import com.runningcoach.domain.LeafStep
+import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.RepeatBlock
+import com.runningcoach.domain.RuleIds
+import com.runningcoach.domain.SECONDS_PER_MINUTE
+import com.runningcoach.domain.StepNode
+import com.runningcoach.domain.TrainingMethod
+import com.runningcoach.domain.Vdot
+import com.runningcoach.domain.WorkoutClassifier
+import com.runningcoach.domain.WorkoutDoc
+import com.runningcoach.domain.WorkoutKind
+import com.runningcoach.domain.Zone
+import com.runningcoach.domain.ZonePoint
+import com.runningcoach.domain.formatDecimal
+import com.runningcoach.domain.formatPace
+import java.time.temporal.ChronoUnit
+import kotlin.math.abs
+
+/** `R/AGENTS.md` §6 rules 3 (per-session caps), 4 (no I work before the taper), 6 (quality days) and the threshold check. */
+internal object QualityRules {
+    private const val DAYS_PER_WEEK = 7
+
+    // Float tolerance on cap comparisons, so a session built exactly at a cap is not over it.
+    private const val CAP_EPSILON = 1e-6
+
+    // Weeks before race week in which rule 4 allows no I work.
+    private const val NO_INTERVAL_WEEKS = 3
+
+    // A threshold setting within this many sec/mi of the anchor's T pace is close enough to leave alone.
+    private const val THRESHOLD_TOLERANCE_SEC_PER_MI = 1.0
+
+    private const val PERCENT = 100
+
+    private const val PHASE_CITATION =
+        "Daniels' Running Formula ch. 13 (R, then I mid-block, then T and race pace last; no VO2max peak right before the taper)"
+    private const val THRESHOLD_CITATION = "Daniels' Running Formula ch. 5 (threshold pace read from the VDOT tables)"
+
+    /**
+     * Rule 3: a session from today over a per-session zone cap of its week's distance (AC 50-53; caps are per session,
+     * so two compliant sessions never add up, AC 51) or over the threshold-time cap (AC 54) keeps its repeats but at
+     * the most reps that comply, at least one. Races are exempt (AC 55).
+     */
+    fun rule3(input: AnalysisInput): List<RuleDraft> {
+        val plan = input.plan ?: return emptyList()
+        val method = plan.method
+        return plan.workouts
+            .filter { it.kind != WorkoutKind.RACE && it.date >= input.today && it.workout.doc != null }
+            .mapNotNull { session ->
+                val weekDistance = weekDistance(plan, session.weekIndex)
+                val zonesOver = zonesOverCap(method, session, weekDistance)
+                val timeOver = overThresholdTime(method, session)
+                if (zonesOver.isEmpty() && !timeOver) return@mapNotNull null
+                val problems =
+                    zonesOver.map { zone ->
+                        "zone $zone work is ${percent(zoneDistance(session, zone) / weekDistance)}% of the week's distance, " +
+                            "above the ${percent(method.sessionZoneCaps.getValue(zone))}% per-session cap"
+                    } +
+                        listOfNotNull(
+                            if (timeOver) {
+                                "${minutes(session.zoneTimeSec.getValue(method.thresholdZone))} min at zone ${method.thresholdZone} pace " +
+                                    "is above the ${minutes(method.thresholdMaxSecPerSession.toDouble())} min per-session cap"
+                            } else {
+                                null
+                            },
+                        )
+                RuleDraft(
+                    ruleId = RuleIds.rule(3),
+                    reason = "${problems.joinToString("; ").replaceFirstChar(Char::uppercase)}: run fewer repeats.",
+                    citation = capsCitation(method),
+                    target = session,
+                    afterSteps =
+                        fewerReps(
+                            plan,
+                            session,
+                            weekDistance,
+                            zonesOver + listOfNotNull(method.thresholdZone.takeIf { timeOver }),
+                        ),
+                    currentValue = null,
+                    proposedValue = null,
+                    groupKey = null,
+                    comparedValues = listOf(formatDecimal(weekDistance)),
+                )
+            }
+    }
+
+    /** Rule 4 (Daniels, with a race date): I work in the three weeks before race week is re-paced to the T band (AC 56). */
+    fun rule4(input: AnalysisInput): List<RuleDraft> {
+        val plan = input.plan ?: return emptyList()
+        val raceDate = input.raceDate ?: return emptyList()
+        val start = plan.folder.startDate ?: return emptyList()
+        val t = plan.bands?.t ?: return emptyList()
+        if (plan.method.id != MethodId.DANIELS) return emptyList()
+        val raceWeek = Math.floorDiv(ChronoUnit.DAYS.between(start, raceDate), DAYS_PER_WEEK.toLong()).toInt()
+        val weeks = raceWeek - NO_INTERVAL_WEEKS until raceWeek
+
+        fun repaced(leaf: LeafStep) = if (WorkoutClassifier.leafZone(leaf, plan.bands) == Zone.I) leaf.copy(pace = t) else leaf
+        return plan.workouts
+            .filter { it.weekIndex in weeks && it.kind != WorkoutKind.RACE && it.date >= input.today && Zone.I in it.zoneDistanceM }
+            .mapNotNull { session ->
+                val steps = session.workout.doc?.steps ?: return@mapNotNull null
+                RuleDraft(
+                    ruleId = RuleIds.rule(4),
+                    reason = "Interval (I) work within three weeks of race week peaks VO2max too late: run these reps at T pace instead.",
+                    citation = PHASE_CITATION,
+                    target = session,
+                    afterSteps =
+                        steps.map { node ->
+                            when (node) {
+                                is LeafStep -> repaced(node)
+                                is RepeatBlock -> node.copy(steps = node.steps.map(::repaced))
+                            }
+                        },
+                    currentValue = null,
+                    proposedValue = null,
+                    groupKey = raceDate.toString(),
+                    comparedValues = listOf(raceDate.toString()),
+                )
+            }
+    }
+
+    /**
+     * Rule 6: in each week, the quality sessions (T or I for Daniels, sub-T for Singles) after the method's weekly
+     * allowance for the athlete's run count each become easy running of equal duration (AC 58, 59). Races are exempt.
+     */
+    fun rule6(input: AnalysisInput): List<RuleDraft> {
+        val plan = input.plan ?: return emptyList()
+        val method = plan.method
+        val qualityZones = if (method.id == MethodId.DANIELS) setOf(Zone.T, Zone.I) else setOf(Zone.SUB_T)
+        val allowed = method.maxQualitySessionsPerWeek(input.runsPerWeek)
+        return (0 until plan.weekCount).flatMap { i ->
+            val weekStart = plan.folder.startDate?.plusDays(DAYS_PER_WEEK * i.toLong())
+            plan
+                .week(i)
+                .filter { w -> w.kind != WorkoutKind.RACE && w.zoneDistanceM.keys.any { it in qualityZones } }
+                .sortedWith(compareBy({ it.date }, { it.workout.id }))
+                .drop(allowed)
+                .filter { it.date >= input.today && it.workout.doc != null }
+                .map { session ->
+                    RuleDraft(
+                        ruleId = RuleIds.rule(6),
+                        reason =
+                            "More than $allowed quality ${if (allowed == 1) "session" else "sessions"} this week at " +
+                                "${input.runsPerWeek} runs a week: run this one easy for the same time.",
+                        citation = qualityDaysCitation(method),
+                        target = session,
+                        afterSteps = listOf(easyOfEqualDuration(plan, session)),
+                        currentValue = null,
+                        proposedValue = null,
+                        groupKey = weekStart.toString(),
+                        comparedValues = listOf(allowed.toString(), input.runsPerWeek.toString()),
+                    )
+                }
+        }
+    }
+
+    /**
+     * One advisory when the athlete's threshold pace setting is missing or more than a second per mile off the anchor
+     * VDOT's T pace (AC 61); skipped without an anchor or when the plan's bands could not be derived from it.
+     */
+    fun threshold(input: AnalysisInput): List<RuleDraft> {
+        val vdot = input.anchorVdot ?: return emptyList()
+        if (input.plan != null && input.plan.bands == null) return emptyList()
+        val t = Vdot.paceSecPerMi(vdot, ZonePoint.T)
+        val setting = input.thresholdPaceSetting
+        if (setting != null && abs(t - setting) <= THRESHOLD_TOLERANCE_SEC_PER_MI) return emptyList()
+        val current = setting?.let { formatPace(it) + "/mi" } ?: "not set"
+        val proposed = formatPace(t) + "/mi"
+        return listOf(
+            RuleDraft(
+                ruleId = RuleIds.THRESHOLD,
+                reason = "The Run threshold pace setting ($current) does not match the T pace of the anchor VDOT ($proposed).",
+                citation = THRESHOLD_CITATION,
+                target = null,
+                afterSteps = null,
+                currentValue = current,
+                proposedValue = proposed,
+                groupKey = null,
+                comparedValues = listOf(current, proposed),
+            ),
+        )
+    }
+
+    private fun weekDistance(
+        plan: AnalysedPlan,
+        week: Int,
+    ): Double = plan.week(week).sumOf { it.zoneDistanceM.values.sum() }
+
+    private fun zoneDistance(
+        session: ClassifiedWorkout,
+        zone: Zone,
+    ): Double = session.zoneDistanceM[zone] ?: 0.0
+
+    private fun zonesOverCap(
+        method: TrainingMethod,
+        session: ClassifiedWorkout,
+        weekDistance: Double,
+    ): List<Zone> =
+        method.sessionZoneCaps
+            .filter { (zone, cap) ->
+                zoneDistance(session, zone) > cap * weekDistance + CAP_EPSILON
+            }.keys
+            .toList()
+
+    private fun overThresholdTime(
+        method: TrainingMethod,
+        session: ClassifiedWorkout,
+    ): Boolean = (session.zoneTimeSec[method.thresholdZone] ?: 0.0) > method.thresholdMaxSecPerSession + CAP_EPSILON
+
+    /**
+     * [session]'s steps with the repeat blocks holding [zones] work cut, one block at a time, to the most reps that
+     * bring the session within its caps (the week's distance shrinking with it), at least one; null with no such block.
+     */
+    private fun fewerReps(
+        plan: AnalysedPlan,
+        session: ClassifiedWorkout,
+        weekDistance: Double,
+        zones: List<Zone>,
+    ): List<StepNode>? {
+        val steps = checkNotNull(session.workout.doc).steps
+        val blocks =
+            steps.indices.filter { i ->
+                (steps[i] as? RepeatBlock)?.steps?.any { WorkoutClassifier.leafZone(it, plan.bands) in zones } == true
+            }
+        if (blocks.none { (steps[it] as RepeatBlock).reps > 1 }) return null
+        var current = steps
+        for (i in blocks) {
+            val block = current[i] as RepeatBlock
+            for (reps in block.reps - 1 downTo 1) {
+                current = current.toMutableList().also { it[i] = block.copy(reps = reps) }
+                val cut = reclassified(plan, session, current)
+                val week = weekDistance - session.zoneDistanceM.values.sum() + cut.zoneDistanceM.values.sum()
+                if (zonesOverCap(plan.method, cut, week).isEmpty() && !overThresholdTime(plan.method, cut)) return current
+            }
+        }
+        return current
+    }
+
+    /** [session] classified again with [steps], for its zone volumes. */
+    private fun reclassified(
+        plan: AnalysedPlan,
+        session: ClassifiedWorkout,
+        steps: List<StepNode>,
+    ): ClassifiedWorkout {
+        val workout = session.workout.copy(doc = WorkoutDoc(steps))
+        return WorkoutClassifier.classify(plan.folder, listOf(workout), plan.method, plan.bands, null).workouts.single()
+    }
+
+    private fun percent(share: Double): String = formatDecimal(share * PERCENT)
+
+    private fun minutes(seconds: Double): String = formatDecimal(seconds / SECONDS_PER_MINUTE)
+
+    private fun capsCitation(method: TrainingMethod): String =
+        when (method.id) {
+            MethodId.DANIELS ->
+                "Daniels' Running Formula ch. 4 (T, I and R volume capped per single workout as a share of weekly mileage; " +
+                    "about 30 minutes of threshold work at most)"
+            MethodId.SINGLES -> "Copeland, The Norwegian Singles Method ch. 4 (sub-threshold sessions kept to a fixed amount of work)"
+        }
+
+    private fun qualityDaysCitation(method: TrainingMethod): String =
+        when (method.id) {
+            MethodId.DANIELS -> "Daniels' Running Formula ch. 13 (quality days need recovery between them; one a week here)"
+            MethodId.SINGLES -> "Copeland, The Norwegian Singles Method ch. 3 (two sub-threshold days, a third only with six or more runs)"
+        }
+}

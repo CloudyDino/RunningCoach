@@ -2,6 +2,7 @@ package com.runningcoach.domain
 
 import com.runningcoach.domain.rules.InjuryRules
 import com.runningcoach.domain.rules.LayoffRule
+import com.runningcoach.domain.rules.QualityRules
 import com.runningcoach.domain.rules.RuleDraft
 import com.runningcoach.domain.rules.VolumeRules
 
@@ -37,8 +38,12 @@ object RulesEngine {
             LayoffRule::rule0,
             VolumeRules::rule1,
             VolumeRules::rule2,
+            QualityRules::rule3,
+            QualityRules::rule4,
             VolumeRules::rule5,
+            QualityRules::rule6,
             InjuryRules::rule7,
+            QualityRules::threshold,
         ).flatMap {
             it(input)
         }
