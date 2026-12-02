@@ -35,6 +35,7 @@ data class ClassifiedWorkout(
     val volume: Double,
     val hasHillSprints: Boolean,
     val hasStrides: Boolean,
+    val fullyEncodable: Boolean,
 )
 
 /**
@@ -171,21 +172,15 @@ object WorkoutClassifier {
     }
 
     /**
-     * Whether every step of [doc] can be re-encoded as written: it is [isComplete] and each distance has its unit. A
-     * distance without a unit, alone or beside a duration as a paced step reads back, has no known written unit.
+     * Whether every step of [doc] can be re-encoded as written: it has steps, each with a duration or a distance with
+     * its unit (the encoder cannot write a unitless distance), and a pace unless it is a timed stride or hill sprint
+     * ([mayOmitPace]).
      */
-    fun isFullyEncodable(doc: WorkoutDoc?): Boolean =
-        isComplete(doc) && doc?.leaves().orEmpty().all { it.distanceM == null || it.distanceUnit != null }
-
-    /**
-     * Whether [doc] has steps, each with a duration or a distance and a pace unless it is a timed stride or hill sprint
-     * ([mayOmitPace]), whatever unit it was written in.
-     */
-    fun isComplete(doc: WorkoutDoc?): Boolean {
+    fun isFullyEncodable(doc: WorkoutDoc?): Boolean {
         val leaves = doc?.leaves().orEmpty()
         return leaves.isNotEmpty() &&
             leaves.all {
-                (it.durationSec != null || it.distanceM != null) &&
+                (it.durationSec != null || (it.distanceM != null && it.distanceUnit != null)) &&
                     (it.pace != null || (it.durationSec != null && mayOmitPace(it)))
             }
     }
@@ -297,6 +292,7 @@ object WorkoutClassifier {
             volume = leaves.sumOf { leafVolume(it, unit, easy) },
             hasHillSprints = Zone.HILL in zones,
             hasStrides = Zone.STRIDE in zones,
+            fullyEncodable = isFullyEncodable(workout.doc),
         )
     }
 

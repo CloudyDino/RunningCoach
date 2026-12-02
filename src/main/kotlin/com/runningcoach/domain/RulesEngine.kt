@@ -57,17 +57,18 @@ object RulesEngine {
         val afterSteps = draft.afterSteps
         val before = target?.let { snapshot(it.workout) }
         val readBack = target?.workout?.doc?.steps
-        // Accept writes the after text, so every proposed step must have an amount and a pace (AC 62, 63). The read-back
-        // steps carry no unit, so only the workout's own description is edited, line by line with each line keeping its
-        // unit; a workout with steps but no description has no text to keep and its edit stays advisory (AC 8). The
-        // incomplete-step marker of [stepsText] is thus only ever previewed, never written (AC 10).
+        // Accept writes the after text, so both the workout read and the proposed edit must encode (AC 62, 63). The
+        // read-back steps carry no unit, so only the workout's own description is edited, line by line with each line
+        // keeping its unit; a workout with steps but no description has no text to keep and its edit stays advisory
+        // (AC 8). The incomplete-step marker of [stepsText] is thus only ever previewed, never written (AC 10).
         val description = target?.workout?.description
         val edited =
             if (target != null &&
                 readBack != null &&
                 afterSteps != null &&
                 !description.isNullOrBlank() &&
-                WorkoutClassifier.isComplete(WorkoutDoc(afterSteps))
+                target.fullyEncodable &&
+                WorkoutClassifier.isFullyEncodable(WorkoutDoc(afterSteps))
             ) {
                 WorkoutTextEditor.edit(description, readBack, afterSteps)
             } else {

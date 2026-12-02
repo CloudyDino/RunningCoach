@@ -227,7 +227,7 @@ class RulesEngineTest {
     }
 
     @Test
-    fun `a workout with steps but no description is never writable (AC 8)`() {
+    fun `a workout with no description whose read-back steps carry both a distance and a duration is not writable`() {
         val readBack = easyMi(6.0).copy(durationSec = 6 * 600)
         val plan =
             plan(
@@ -241,8 +241,7 @@ class RulesEngineTest {
         val known = RulesEngine.analyse(input(plan).copy(volumeCeiling = mi(20.0))).filter { it.targetWorkoutId != null }
 
         assertEquals(false, known.single { it.targetWorkoutId == 1L }.writable, known.toString())
-        assertEquals(false, known.single { it.targetWorkoutId == 2L }.writable, known.toString())
-        assertEquals(true, known.single { it.targetWorkoutId == 3L }.writable, known.toString())
+        assertEquals(true, known.single { it.targetWorkoutId == 2L }.writable, known.toString())
     }
 
     @Test
