@@ -1,0 +1,139 @@
+package com.runningcoach.domain
+
+import java.security.MessageDigest
+import java.time.LocalDate
+import java.util.HexFormat
+
+/** Rule ids a suggestion carries: `R/AGENTS.md` §6 rules 0–8, the injury-confirm advisory and the threshold advisory. */
+object RuleIds {
+    fun rule(n: Int): String = "§6 rule $n"
+
+    const val INJURY_CONFIRM = "§6 rule 8 confirm"
+    const val THRESHOLD = "threshold"
+}
+
+/** Wellness `injury` at or above this, on intervals.icu's 1–4 scale, counts as a niggle worth reporting. */
+const val INJURY_NIGGLE_THRESHOLD = 2.0
+
+/** An injury the athlete reported in the app; it stays active until [resolvedOn] is set (AC 68). */
+data class InjuryReport(
+    val startDate: LocalDate,
+    val note: String,
+    val resolvedOn: LocalDate?,
+) {
+    val active: Boolean get() = resolvedOn == null
+}
+
+/** A plan workout the athlete has completed on [date]. */
+data class CompletedWorkout(
+    val workoutId: Long,
+    val date: LocalDate,
+)
+
+/**
+ * Everything one analysis reads. [plan] is null when no plan folder is analysed; [methodKnown] is false when the plan's
+ * method was neither recorded nor chosen; [volumeCeiling] is in the plan method's unit; [activities] cover
+ * [activitiesFrom] through [today]; [thresholdPaceSetting] is the athlete's Run threshold pace in sec/mi.
+ */
+data class AnalysisInput(
+    val today: LocalDate,
+    val plan: AnalysedPlan?,
+    val methodKnown: Boolean,
+    val runsPerWeek: Int,
+    val volumeCeiling: Double?,
+    val activities: List<RunActivity>,
+    val activitiesFrom: LocalDate,
+    val wellness: List<WellnessRecord>,
+    val injuryReports: List<InjuryReport>,
+    val anchorVdot: Double?,
+    val thresholdPaceSetting: Double?,
+    val raceDate: LocalDate?,
+    val completedWorkouts: List<CompletedWorkout>,
+    val rejectedFingerprints: Set<String>,
+)
+
+/** A workout as a suggestion shows it: its title, its steps (null when unparsed) and its workout text. */
+data class WorkoutSnapshot(
+    val name: String,
+    val steps: List<StepNode>?,
+    val text: String,
+)
+
+enum class Change { SAME, ADDED, REMOVED }
+
+/** One line of a before/after diff. */
+data class DiffLine(
+    val text: String,
+    val change: Change,
+)
+
+/** Line diff of [before] against [after] along their longest common subsequence; removals precede additions at a change. */
+fun diffLines(
+    before: String,
+    after: String,
+): List<DiffLine> {
+    val a = before.lines()
+    val b = after.lines()
+    // common[i][j]: longest common subsequence of a[i..] and b[j..].
+    val common = Array(a.size + 1) { IntArray(b.size + 1) }
+    for (i in a.indices.reversed()) {
+        for (j in b.indices.reversed()) {
+            common[i][j] = if (a[i] == b[j]) common[i + 1][j + 1] + 1 else maxOf(common[i + 1][j], common[i][j + 1])
+        }
+    }
+    val diff = mutableListOf<DiffLine>()
+    var i = 0
+    var j = 0
+    while (i < a.size || j < b.size) {
+        when {
+            i < a.size && j < b.size && a[i] == b[j] -> {
+                diff += DiffLine(a[i], Change.SAME)
+                i++
+                j++
+            }
+            j == b.size || (i < a.size && common[i + 1][j] >= common[i][j + 1]) -> diff += DiffLine(a[i++], Change.REMOVED)
+            else -> diff += DiffLine(b[j++], Change.ADDED)
+        }
+    }
+    return diff
+}
+
+/**
+ * One coaching suggestion. A targeted suggestion names [targetWorkoutId] and shows [before]/[after]; an advisory one
+ * has no target and states [currentValue]/[proposedValue]. Only a [writable] suggestion can be accepted. Suggestions
+ * sharing a [groupId] come from one rule action spanning several workouts.
+ */
+data class Suggestion(
+    val ruleId: String,
+    val reason: String,
+    val citation: String,
+    val targetWorkoutId: Long?,
+    val targetDate: LocalDate?,
+    val groupId: String?,
+    val writable: Boolean,
+    val before: WorkoutSnapshot?,
+    val after: WorkoutSnapshot?,
+    val currentValue: String?,
+    val proposedValue: String?,
+    val fingerprint: String,
+) {
+    /** Line diff of title plus workout text, before against after; empty without both (AC 64). */
+    fun diff(): List<DiffLine> {
+        val from = before ?: return emptyList()
+        val to = after ?: return emptyList()
+        return diffLines("${from.name}\n${from.text}", "${to.name}\n${to.text}")
+    }
+}
+
+/**
+ * A suggestion's identity across analyses: rule, target and a SHA-256 of the proposed workout text and the values the
+ * rule compared. It never includes the analysis date, so a rejection holds until the inputs change (AC 65, 66).
+ */
+fun fingerprint(
+    ruleId: String,
+    workoutId: Long?,
+    encodedText: String,
+    comparedValues: List<String>,
+): String = "$ruleId|${workoutId ?: "-"}|" + sha256Hex(encodedText + "\n" + comparedValues.joinToString("|"))
+
+private fun sha256Hex(text: String): String = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.toByteArray()))
