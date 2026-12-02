@@ -216,6 +216,17 @@ class WorkoutClassifierTest {
         assertTrue(WorkoutClassifier.isFullyEncodable(WorkoutDoc(listOf(unitless.copy(durationSec = 1800)))))
     }
 
+    @Test
+    fun `timed pace-less strides and hill sprints are fully encodable, amount-less or other pace-less steps are not (AC 9, 10)`() {
+        val strides = LeafStep(StepLabels.STRIDES, 20, null, null, null, StepIntensity.ACTIVE)
+
+        assertTrue(WorkoutClassifier.isFullyEncodable(WorkoutDoc(listOf(easy(4.0), strides))))
+        assertTrue(WorkoutClassifier.isFullyEncodable(WorkoutDoc(listOf(strides.copy(label = StepLabels.HILL_SPRINTS)))))
+        assertFalse(WorkoutClassifier.isFullyEncodable(WorkoutDoc(listOf(strides.copy(durationSec = null)))))
+        assertFalse(WorkoutClassifier.isFullyEncodable(WorkoutDoc(listOf(strides.copy(label = StepLabels.EASY)))))
+        assertFalse(WorkoutClassifier.isFullyEncodable(WorkoutDoc(listOf(easy(4.0).copy(distanceM = null, distanceUnit = null)))))
+    }
+
     companion object {
         private const val VDOT = 50.0
         private const val FOLDER_ID = 77L
