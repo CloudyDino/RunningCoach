@@ -75,6 +75,9 @@ interface TrainingMethod {
 
     fun bands(vdot: Double): MethodBands
 
+    /** Race distances other than the goal race whose predicted pace sets a band, so the anchor must resolve over each. */
+    val bandRaceDistancesM: List<Double> get() = emptyList()
+
     /**
      * The race step's band: the race pace [vdot] predicts over [raceDistanceM], [RACE_PACE_SPREAD] either side, so
      * its midpoint is the predicted pace. A race is run at race pace, not at the nearest training band.
@@ -134,6 +137,7 @@ data class SinglesMethod(
     override val titleStyle = TitleStyle.MINUTES
     override val citation = "Copeland, The Norwegian Singles Method"
     override val thresholdZone = Zone.SUB_T
+    override val bandRaceDistancesM = listOf(FIFTEEN_K_M, HALF_MARATHON_M, SUB_T10_RACE_M)
 
     // Three sub-T days need six or more run days (`R/docs/BOOK_FINDINGS.md` §5.9).
     override fun maxQualitySessionsPerWeek(runsPerWeek: Int): Int = if (runsPerWeek <= TWO_SESSION_MAX_RUNS) 2 else 3

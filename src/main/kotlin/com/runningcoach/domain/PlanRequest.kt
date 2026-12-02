@@ -66,6 +66,7 @@ object PlanRequestValidator {
     const val FIELD_LONG_RUN_DAY = "longRunDay"
     const val FIELD_RACE_DISTANCE = "raceDistanceM"
     const val FIELD_VOLUME_CEILING = "volumeCeiling"
+    const val FIELD_ANCHOR = "anchor"
 
     const val NO_ANCHOR_MESSAGE =
         "Mark an activity as a hard effort or enter a recent race result, so the plan has a fitness anchor."
@@ -132,7 +133,8 @@ object PlanRequestValidator {
                         ),
                     )
                 }
-                if (!req.raceDistanceM.isFinite() || req.raceDistanceM !in RACE_DISTANCE_M) {
+                val raceDistanceValid = req.raceDistanceM.isFinite() && req.raceDistanceM in RACE_DISTANCE_M
+                if (!raceDistanceValid) {
                     add(
                         ValidationError(
                             FIELD_RACE_DISTANCE,
@@ -140,8 +142,16 @@ object PlanRequestValidator {
                                 "${formatDecimal(RACE_DISTANCE_M.endInclusive)} m, not ${req.raceDistanceM} m.",
                         ),
                     )
-                } else if (Vdot.raceTimeSecOrNull(anchorVdot, req.raceDistanceM) == null) {
-                    add(ValidationError(FIELD_RACE_DISTANCE, "The fitness anchor predicts no race time over ${req.raceDistanceM} m."))
+                }
+                // Every band the method paces must resolve, or generation would throw on the first unresolvable one.
+                val pacedDistancesM = req.method.bandRaceDistancesM + listOfNotNull(req.raceDistanceM.takeIf { raceDistanceValid })
+                if (pacedDistancesM.any { Vdot.raceTimeSecOrNull(anchorVdot, it) == null }) {
+                    add(
+                        ValidationError(
+                            FIELD_ANCHOR,
+                            "The fitness anchor (VDOT ${formatOneDecimal(anchorVdot)}) is outside the range this method can pace.",
+                        ),
+                    )
                 }
                 if (ceiling > PlanGenerator.LARGEST_CEILING) {
                     add(ValidationError(FIELD_VOLUME_CEILING, "The weekly volume ceiling is too large to build a plan for."))

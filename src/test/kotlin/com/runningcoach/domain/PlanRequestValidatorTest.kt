@@ -200,13 +200,13 @@ class PlanRequestValidatorTest {
     }
 
     @Test
-    fun `an anchor that predicts no race time over the distance is rejected on raceDistanceM`() {
+    fun `an anchor that predicts no race time over the distance is rejected on anchor`() {
         // A 5 km in 15 s is far past any VDOT the race-time solver brackets.
         val absurd = PlanFixtures.FIVE_K_ANCHOR.copy(timeSec = 15.0)
 
         val errors = errors(PlanFixtures.request(daniels, anchor = absurd, raceDistanceM = MARATHON_M))
 
-        assertEquals(listOf(PlanRequestValidator.FIELD_RACE_DISTANCE), errors.map { it.field })
+        assertEquals(listOf(PlanRequestValidator.FIELD_ANCHOR), errors.map { it.field })
     }
 
     @Test
