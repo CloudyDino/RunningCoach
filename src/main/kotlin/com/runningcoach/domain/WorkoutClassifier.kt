@@ -1,5 +1,6 @@
 package com.runningcoach.domain
 
+import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlin.math.abs
 
@@ -52,6 +53,8 @@ data class AnalysedPlan(
     fun weekVolume(i: Int): Double = week(i).sumOf { it.volume }
 }
 
+private val DAYS_PER_WEEK = DayOfWeek.entries.size
+
 /**
  * Reads kinds and zones back from workout steps: the one zone source for verifier and rules engine, built to agree
  * with what the generator wrote.
@@ -59,6 +62,88 @@ data class AnalysedPlan(
 object WorkoutClassifier {
     // Matched as a label substring with [StepLabels.STRIDE], so `strides` and `Hill Sprints` match too.
     private const val HILL_MARKER = "hill"
+
+    // A week needs this many runs before its largest easy run stands in for a missing long run.
+    private const val FALLBACK_LONG_MIN_RUNS = 3
+
+    private val QUALITY_ZONES = setOf(Zone.T, Zone.I, Zone.R, Zone.SUB_T)
+
+    /**
+     * [workouts] dated from [folder]'s start and classified under [method]; no workouts when the folder has no start.
+     * RACE (on [raceDate], or `race` in the name or a leaf label, AC 9) wins over QUALITY (any T, I, R or sub-T leaf),
+     * which wins over LONG (`long` name or leaf label), else EASY. A week of three or more runs with no LONG then
+     * takes its strictly largest EASY run as LONG, so a label-less taper week still has a long run.
+     */
+    fun classify(
+        folder: FolderSnapshot,
+        workouts: List<PlanWorkout>,
+        method: TrainingMethod,
+        bands: MethodBands?,
+        raceDate: LocalDate?,
+    ): AnalysedPlan {
+        val start = folder.startDate ?: return AnalysedPlan(folder, method, bands, emptyList())
+        val classified = workouts.map { classifyWorkout(it, start, method.volumeUnit, bands, raceDate) }
+        val fallbackLongs =
+            classified
+                .groupBy { it.weekIndex }
+                .values
+                .filter { week -> week.size >= FALLBACK_LONG_MIN_RUNS && week.none { it.kind == WorkoutKind.LONG } }
+                .mapNotNull { week -> strictlyLargestEasy(week) }
+                .toSet()
+        val withLongs = classified.map { if (it in fallbackLongs) it.copy(kind = WorkoutKind.LONG) else it }
+        return AnalysedPlan(folder, method, bands, withLongs)
+    }
+
+    /** Whether every step of [doc] can be re-encoded as written: it has steps, each with an amount and a pace. */
+    fun isFullyEncodable(doc: WorkoutDoc?): Boolean {
+        val leaves = doc?.leaves().orEmpty()
+        return leaves.isNotEmpty() && leaves.all { (it.durationSec != null || it.distanceM != null) && it.pace != null }
+    }
+
+    private fun classifyWorkout(
+        workout: PlanWorkout,
+        start: LocalDate,
+        unit: VolumeUnit,
+        bands: MethodBands?,
+        raceDate: LocalDate?,
+    ): ClassifiedWorkout {
+        val leaves = workout.doc?.leaves().orEmpty()
+        val zoned = leaves.map { it to leafZone(it, bands) }
+        val zones = zoned.map { it.second }.toSet()
+        val date = start.plusDays(workout.day.toLong())
+        val kind =
+            when {
+                date == raceDate ||
+                    workout.name.contains(StepLabels.RACE, ignoreCase = true) ||
+                    leaves.any { it.label.orEmpty().contains(StepLabels.RACE, ignoreCase = true) } -> WorkoutKind.RACE
+                zones.any { it in QUALITY_ZONES } -> WorkoutKind.QUALITY
+                workout.name.contains(StepLabels.LONG, ignoreCase = true) || leaves.any { it.hasLabel(StepLabels.LONG) } -> WorkoutKind.LONG
+                else -> WorkoutKind.EASY
+            }
+        return ClassifiedWorkout(
+            workout = workout,
+            date = date,
+            weekIndex = Math.floorDiv(workout.day, DAYS_PER_WEEK),
+            kind = kind,
+            zoneDistanceM = zoneVolumes(zoned, VolumeUnit.DISTANCE_M),
+            zoneTimeSec = zoneVolumes(zoned, VolumeUnit.TIME_SEC),
+            volume = leaves.sumOf { it.volume(unit) },
+            hasHillSprints = Zone.HILL in zones,
+            hasStrides = Zone.STRIDE in zones,
+            fullyEncodable = isFullyEncodable(workout.doc),
+        )
+    }
+
+    private fun zoneVolumes(
+        zoned: List<Pair<LeafStep, Zone>>,
+        unit: VolumeUnit,
+    ): Map<Zone, Double> = zoned.groupBy({ it.second }, { it.first.volume(unit) }).mapValues { it.value.sum() }
+
+    private fun strictlyLargestEasy(week: List<ClassifiedWorkout>): ClassifiedWorkout? {
+        val easy = week.filter { it.kind == WorkoutKind.EASY }
+        val largest = easy.maxOfOrNull { it.volume } ?: return null
+        return easy.singleOrNull { it.volume == largest }
+    }
 
     /**
      * [leaf]'s zone: REST by intensity; STRIDE or HILL by a `stride`/`hill` label substring (AC 10), so strides at the
