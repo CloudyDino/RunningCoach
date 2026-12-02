@@ -1,0 +1,77 @@
+package com.runningcoach.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import com.runningcoach.domain.Zone
+import com.runningcoach.domain.formatMinutes
+import com.runningcoach.ui.components.ChipLook
+import com.runningcoach.ui.components.WorkoutChip
+import com.runningcoach.ui.theme.ext
+
+/** How [this] chip is drawn: a done or unplanned run is tinted, a missed workout dashed, anything else outlined. */
+val DayEntry.look: ChipLook
+    get() =
+        when (state) {
+            EntryState.COMPLETED, EntryState.UNPLANNED -> ChipLook.DONE
+            EntryState.MISSED -> ChipLook.MISSED
+            EntryState.PLANNED, EntryState.NOTE -> ChipLook.PLANNED
+        }
+
+/**
+ * The figure on [this] chip in [units]: the run's distance once done, else the planned distance or time; a missed
+ * workout says `missed` instead under its title, but keeps its figure on a [singleLine] chip. Null when there is none.
+ */
+fun DayEntry.chipMeta(
+    units: Units,
+    singleLine: Boolean = false,
+): String? =
+    when {
+        state == EntryState.MISSED && !singleLine -> "missed"
+        look == ChipLook.DONE && activity?.distanceM != null -> units.distanceWithUnit(activity.distanceM)
+        plannedDistanceM != null -> units.distanceWithUnit(plannedDistanceM)
+        plannedTimeSec != null -> formatMinutes(plannedTimeSec)
+        else -> null
+    }
+
+/** What kind of entry [this] is in words: Race, its zone, Run, Note or Workout. */
+val DayEntry.kindLabel: String
+    get() =
+        when {
+            race -> "Race"
+            zone != null -> zone.displayName
+            state == EntryState.UNPLANNED -> "Run"
+            state == EntryState.NOTE -> "Note"
+            else -> "Workout"
+        }
+
+/** The colour of [entry]'s chip: race, zone, easy for an unplanned run, neutral for an unknown workout or a note. */
+@Composable
+fun entryColor(entry: DayEntry): Color =
+    when {
+        entry.race -> ext.race
+        entry.zone != null -> ext.zone(entry.zone)
+        entry.state == EntryState.UNPLANNED -> ext.zone(Zone.E)
+        else -> ext.zoneRest
+    }
+
+/** [entry] as a [WorkoutChip] in the current units. */
+@Composable
+fun EntryChip(
+    entry: DayEntry,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    singleLine: Boolean = false,
+    selected: Boolean = false,
+    onClick: (() -> Unit)? = null,
+) = WorkoutChip(
+    entry.title,
+    entry.chipMeta(LocalUnits.current, singleLine),
+    entryColor(entry),
+    entry.look,
+    modifier,
+    compact = compact,
+    singleLine = singleLine,
+    selected = selected,
+    onClick = onClick,
+)

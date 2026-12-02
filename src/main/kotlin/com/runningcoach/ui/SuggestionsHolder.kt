@@ -5,6 +5,8 @@ import com.runningcoach.app.AcceptService
 import com.runningcoach.app.AnalysisContext
 import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AthleteSession
+import com.runningcoach.app.PreferencesException
+import com.runningcoach.app.prefsIo
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.InjuryReportRecord
 import com.runningcoach.data.IntervalsApiException
@@ -18,7 +20,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import java.io.IOException
 import java.time.LocalDate
@@ -151,23 +152,16 @@ class SuggestionsHolder(
     private suspend fun updateSettings(
         athleteId: String,
         transform: (AthleteSettings) -> AthleteSettings,
-    ): Boolean {
-        val failure =
-            try {
-                withContext(session.services.ioDispatcher) {
-                    session.services.prefs.update { p ->
-                        p.copy(athletes = p.athletes + (athleteId to transform(p.athletes[athleteId] ?: AthleteSettings())))
-                    }
-                }
-                return true
-            } catch (e: IOException) {
-                e
-            } catch (e: SerializationException) {
-                e
+    ): Boolean =
+        try {
+            session.services.prefsIo("use") { store ->
+                store.update { p -> p.copy(athletes = p.athletes + (athleteId to transform(p.athletes[athleteId] ?: AthleteSettings()))) }
             }
-        mutableState.update { it.copy(error = "Could not use the preferences file: ${failure.message}") }
-        return false
-    }
+            true
+        } catch (e: PreferencesException) {
+            mutableState.update { it.copy(error = e.message) }
+            false
+        }
 
     /** Runs [block], turning a preferences-file failure into a [LoadException] the load reports. */
     private suspend fun <T> prefsOrLoadException(block: suspend () -> T): T =

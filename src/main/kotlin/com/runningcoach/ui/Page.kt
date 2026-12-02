@@ -23,13 +23,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import com.runningcoach.ui.components.Gap
 import com.runningcoach.ui.components.Muted
+import com.runningcoach.ui.theme.Spacing
 
-/** Horizontal page padding for the current window width. */
+/** Horizontal page padding for the current window width: narrower below the Expanded width. */
 @Composable
-fun pagePadding(): Dp = if (LocalWindowWidth.current < Breakpoints.Rail) 20.dp else 28.dp
+fun pagePadding(): Dp = if (LocalWindowWidth.current < Breakpoints.Expanded) Spacing.pageCompact else Spacing.page
 
 /**
  * A scrolling page: title, muted context and right-aligned actions, a thin loading line, then [content] in a column.
@@ -49,15 +48,19 @@ fun Page(
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             Column(
-                Modifier.fillMaxSize().verticalScroll(scroll).padding(PaddingValues(start = pad, end = pad, top = 22.dp, bottom = 40.dp)),
-                verticalArrangement = Arrangement.spacedBy(Gap),
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(
+                        scroll,
+                    ).padding(PaddingValues(start = pad, end = pad, top = Spacing.wide, bottom = Spacing.pageEnd)),
+                verticalArrangement = Arrangement.spacedBy(Spacing.section),
             ) {
                 PageHeader(title, context, loading, actions)
                 content()
             }
             VerticalScrollbar(
                 rememberScrollbarAdapter(scroll),
-                Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 4.dp),
+                Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = Spacing.xs),
             )
         }
         footer?.invoke()
@@ -65,26 +68,27 @@ fun Page(
 }
 
 @Composable
-fun PageHeader(
+private fun PageHeader(
     title: String,
     context: String?,
     loading: Boolean,
     actions: @Composable RowScope.() -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
         FlowRow(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.l),
+            verticalArrangement = Arrangement.spacedBy(Spacing.m),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             Text(title, style = MaterialTheme.typography.titleLarge)
-            if (context != null && LocalWindowWidth.current >= Breakpoints.CalendarStrips) {
+            // The context line shows from the Medium width.
+            if (context != null && LocalWindowWidth.current >= Breakpoints.Medium) {
                 Muted(context, small = false)
             }
             Row(
                 Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.m, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
                 content = actions,
             )

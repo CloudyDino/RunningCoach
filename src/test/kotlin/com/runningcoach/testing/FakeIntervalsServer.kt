@@ -14,6 +14,7 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
 import io.ktor.http.headersOf
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Synthetic API key used by every test client; it is not a real intervals.icu key. */
 const val TEST_API_KEY = "synthetic-test-key-7f3a"
@@ -49,18 +50,28 @@ class FakeIntervalsServer {
     private val recorded = mutableListOf<RecordedRequest>()
     private val basePath = Url(IntervalsClient.BASE_URL).encodedPath
 
+    private val answering = AtomicInteger()
+
     val requests: List<RecordedRequest> get() = synchronized(this) { recorded.toList() }
+
+    /** Requests received and not yet answered. */
+    val inFlight: Int get() = answering.get()
 
     val engine =
         MockEngine { request ->
-            val path = request.url.encodedPath.removePrefix(basePath)
-            val body = String(request.body.toByteArray())
-            val handler =
-                synchronized(this@FakeIntervalsServer) {
-                    recorded += request.toRecorded(path, body)
-                    routes.firstOrNull { it.method == request.method && it.regex.matches(path) }?.next()
-                }
-            handler?.invoke(this, request) ?: respondJson("{}", HttpStatusCode.NotFound)
+            answering.incrementAndGet()
+            try {
+                val path = request.url.encodedPath.removePrefix(basePath)
+                val body = String(request.body.toByteArray())
+                val handler =
+                    synchronized(this@FakeIntervalsServer) {
+                        recorded += request.toRecorded(path, body)
+                        routes.firstOrNull { it.method == request.method && it.regex.matches(path) }?.next()
+                    }
+                handler?.invoke(this, request) ?: respondJson("{}", HttpStatusCode.NotFound)
+            } finally {
+                answering.decrementAndGet()
+            }
         }
 
     fun on(

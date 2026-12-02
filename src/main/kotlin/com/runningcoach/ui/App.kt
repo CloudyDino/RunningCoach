@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -45,11 +46,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.runningcoach.app.AcceptService
 import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AppServices
@@ -60,9 +59,13 @@ import com.runningcoach.data.AppInfo
 import com.runningcoach.ui.components.AppIcons
 import com.runningcoach.ui.components.Avatar
 import com.runningcoach.ui.components.Muted
+import com.runningcoach.ui.components.SelectButton
 import com.runningcoach.ui.components.WithTooltip
 import com.runningcoach.ui.components.athleteColor
 import com.runningcoach.ui.theme.RunningCoachTheme
+import com.runningcoach.ui.theme.Spacing
+import com.runningcoach.ui.theme.badge
+import com.runningcoach.ui.theme.brand
 import com.runningcoach.ui.theme.ext
 import kotlinx.coroutines.Dispatchers
 
@@ -78,19 +81,12 @@ enum class AppTab(
     SETTINGS("Settings", AppIcons.Settings),
 }
 
-/** Window widths at which the layout changes; see the design spec. */
+/** Window width classes at which layouts change; each use says what changes there. See the design spec. */
 object Breakpoints {
-    /** Below this the sidebar becomes an icon rail and two-column pages stack. */
-    val Rail = 1000.dp
-
-    /** Below this the calendar's workout detail overlays the grid instead of docking beside it. */
-    val DockedDrawer = 1180.dp
-
-    /** Below this the calendar drops its week column for a strip above each week. */
-    val CalendarStrips = 900.dp
-
-    /** Below this calendar chips show their title only. */
-    val CompactChips = 640.dp
+    val Compact = 640.dp
+    val Medium = 900.dp
+    val Expanded = 1000.dp
+    val Wide = 1180.dp
 }
 
 /** The window's current width, for layout decisions below the shell. */
@@ -135,8 +131,8 @@ fun App(
 @Composable
 fun LaunchScreen() {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            Brand(fontSize = 18)
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Spacing.section)) {
+            Brand(size = 18)
             LinearProgressIndicator(
                 Modifier.width(160.dp).height(2.dp).clip(CircleShape),
                 color = ext.data2,
@@ -147,20 +143,15 @@ fun LaunchScreen() {
     }
 }
 
-/** The brand mark: a dot in the intervals.icu red and the app name. */
+/** The brand mark: a dot in the intervals.icu red and the app name at [size] sp. */
 @Composable
 fun Brand(
     showName: Boolean = true,
-    fontSize: Int = 15,
+    size: Int = 15,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
         Box(Modifier.size(10.dp).clip(CircleShape).background(ext.brand))
-        if (showName) {
-            Text(
-                AppInfo.NAME,
-                style = MaterialTheme.typography.titleSmall.copy(fontSize = fontSize.sp, fontWeight = FontWeight.Bold),
-            )
-        }
+        if (showName) Text(AppInfo.NAME, style = MaterialTheme.typography.brand(size))
     }
 }
 
@@ -190,7 +181,8 @@ private fun Shell(
         }
     LaunchedEffect(session) { connect.refreshNames() }
     var tab by remember { mutableStateOf(initialTab) }
-    val rail = LocalWindowWidth.current < Breakpoints.Rail
+    // Below the Expanded width the sidebar becomes an icon rail.
+    val rail = LocalWindowWidth.current < Breakpoints.Expanded
     val suggestionCount =
         suggestions.state
             .collectAsState()
@@ -227,22 +219,22 @@ private fun Sidebar(
             .width(width)
             .fillMaxHeight()
             .background(ext.sidebar)
-            .padding(horizontal = if (rail) 8.dp else 10.dp, vertical = 14.dp),
+            .padding(horizontal = if (rail) Spacing.m else Spacing.ml, vertical = Spacing.xl),
         horizontalAlignment = if (rail) Alignment.CenterHorizontally else Alignment.Start,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
-        Box(Modifier.padding(start = if (rail) 0.dp else 10.dp, top = 4.dp, bottom = 14.dp)) { Brand(showName = !rail) }
+        Box(Modifier.padding(start = if (rail) 0.dp else Spacing.ml, top = Spacing.xs, bottom = Spacing.xl)) { Brand(showName = !rail) }
         AthleteSwitcher(session, connect, onManage = { onTab(AppTab.SETTINGS) }, rail = rail)
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(Spacing.ml))
         AppTab.entries.filter { it != AppTab.SETTINGS }.forEach { entry ->
             NavItem(entry, tab == entry, rail, if (entry == AppTab.SUGGESTIONS) suggestionCount else 0) { onTab(entry) }
         }
         Spacer(Modifier.weight(1f))
         NavItem(AppTab.SETTINGS, tab == AppTab.SETTINGS, rail, 0) { onTab(AppTab.SETTINGS) }
         Row(
-            Modifier.fillMaxWidth().padding(top = 6.dp).padding(horizontal = if (rail) 0.dp else 10.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().padding(top = Spacing.s).padding(horizontal = if (rail) 0.dp else Spacing.ml, vertical = Spacing.ml),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = if (rail) Arrangement.Center else Arrangement.spacedBy(10.dp),
+            horizontalArrangement = if (rail) Arrangement.Center else Arrangement.spacedBy(Spacing.ml),
         ) {
             WithTooltip("Connected to intervals.icu") { Box(Modifier.size(7.dp).clip(CircleShape).background(ext.success)) }
             if (!rail) Muted("Connected to intervals.icu")
@@ -277,9 +269,9 @@ private fun NavItem(
                 .clip(MaterialTheme.shapes.small)
                 .background(background)
                 .clickable(interaction, null, onClick = onClick)
-                .padding(horizontal = if (rail) 0.dp else 10.dp),
+                .padding(horizontal = if (rail) 0.dp else Spacing.ml),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = if (rail) Arrangement.Center else Arrangement.spacedBy(11.dp),
+            horizontalArrangement = if (rail) Arrangement.Center else Arrangement.spacedBy(Spacing.l),
         ) {
             Box {
                 Icon(entry.icon, entry.title, Modifier.size(18.dp), tint = if (selected) colors.primary else content)
@@ -288,11 +280,11 @@ private fun NavItem(
                         "$count",
                         Modifier
                             .align(Alignment.TopEnd)
-                            .padding(start = 14.dp)
+                            .padding(start = Spacing.xl)
                             .clip(CircleShape)
                             .background(colors.surfaceVariant)
-                            .padding(horizontal = 4.dp),
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                            .padding(horizontal = Spacing.xs),
+                        style = MaterialTheme.typography.badge,
                     )
                 }
             }
@@ -306,7 +298,7 @@ private fun NavItem(
                 if (count > 0) {
                     Text(
                         "$count",
-                        Modifier.clip(CircleShape).background(colors.surfaceVariant).padding(horizontal = 7.dp, vertical = 1.dp),
+                        Modifier.clip(CircleShape).background(colors.surfaceVariant).padding(horizontal = Spacing.m, vertical = 1.dp),
                         style = MaterialTheme.typography.labelSmall,
                     )
                 }
@@ -331,35 +323,32 @@ fun AthleteSwitcher(
     val colors = MaterialTheme.colorScheme
     val index = ids.indexOf(selected).coerceAtLeast(0)
     Box {
-        Row(
-            Modifier
-                .then(if (rail) Modifier.width(48.dp) else Modifier.fillMaxWidth())
-                .clip(MaterialTheme.shapes.medium)
-                .background(colors.surface)
-                .border(1.dp, if (expanded) colors.primary else colors.outline, MaterialTheme.shapes.medium)
-                .clickable { expanded = true }
-                .padding(horizontal = if (rail) 4.dp else 10.dp, vertical = if (rail) 6.dp else 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = if (rail) Arrangement.Center else Arrangement.spacedBy(10.dp),
-        ) {
-            if (rail) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Avatar(names.nameOf(selected), athleteColor(index))
-                    Icon(AppIcons.ChevronDown, "Switch athlete", Modifier.size(12.dp), tint = colors.onSurfaceVariant)
-                }
-            } else {
+        if (rail) {
+            // The rail has room only for the avatar over a chevron.
+            Column(
+                Modifier
+                    .width(48.dp)
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(colors.surface)
+                    .border(1.dp, if (expanded) colors.primary else colors.outline, MaterialTheme.shapes.medium)
+                    .clickable { expanded = true }
+                    .padding(horizontal = Spacing.xs, vertical = Spacing.s),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 Avatar(names.nameOf(selected), athleteColor(index))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        names.nameOf(selected),
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Muted(athleteSubtitle(selected == session.ownerId, ids.size))
-                }
-                Icon(AppIcons.ChevronDown, "Switch athlete", Modifier.size(16.dp), tint = colors.onSurfaceVariant)
+                Icon(AppIcons.ChevronDown, "Switch athlete", Modifier.size(12.dp), tint = colors.onSurfaceVariant)
             }
+        } else {
+            SelectButton(
+                names.nameOf(selected),
+                { expanded = true },
+                expanded = expanded,
+                fillWidth = true,
+                leading = { Avatar(names.nameOf(selected), athleteColor(index)) },
+                subtitle = athleteSubtitle(selected == session.ownerId, ids.size),
+                shape = MaterialTheme.shapes.medium,
+                contentPadding = PaddingValues(horizontal = Spacing.ml, vertical = Spacing.ml),
+            )
         }
         DropdownMenu(
             expanded = expanded,
@@ -369,7 +358,7 @@ fun AthleteSwitcher(
         ) {
             Text(
                 "ATHLETES",
-                Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                Modifier.padding(horizontal = Spacing.xxl, vertical = Spacing.s),
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.onSurfaceVariant,
             )

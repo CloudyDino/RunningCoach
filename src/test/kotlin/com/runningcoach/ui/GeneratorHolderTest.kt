@@ -155,6 +155,27 @@ class GeneratorHolderTest {
         }
 
     @Test
+    fun `a ceiling typed in miles is stored in metres and shown as typed until the stored value changes elsewhere`() =
+        runTest {
+            ownerActivities()
+            val (session, holder) = holder()
+            holder.load().join()
+            assertEquals("14.3", holder.state.value.ceilingText(Units.MILES.metres))
+
+            holder.setCeilingIn("20.0", Units.MILES.metres).join()
+
+            assertEquals("32186.88", holder.state.value.ceilingInput)
+            assertEquals(32186.88, store.load().athletes[OWNER]?.volumeCeilingMeters)
+            assertEquals("20.0", holder.state.value.ceilingText(Units.MILES.metres))
+            // Another unit shows the stored value converted, not the miles text.
+            assertEquals("32.2", holder.state.value.ceilingText(Units.KILOMETRES.metres))
+
+            holder.setMethod(MethodId.SINGLES)
+            assertEquals("120", holder.state.value.ceilingText(60.0))
+            session.close()
+        }
+
+    @Test
     fun `AC 90 declining the replace prompt sends no POST, PUT or DELETE`() =
         runTest {
             ownerActivities(appliedPlanId = APPLIED_ID)

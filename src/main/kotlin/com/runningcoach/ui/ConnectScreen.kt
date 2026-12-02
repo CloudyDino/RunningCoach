@@ -24,6 +24,7 @@ import com.runningcoach.ui.components.ErrorText
 import com.runningcoach.ui.components.Field
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Notice
+import com.runningcoach.ui.theme.Spacing
 
 /** The connect form: masked API key and own athlete id. Coached athletes are added in Settings once connected. */
 @Composable
@@ -31,8 +32,8 @@ fun ConnectScreen(holder: ConnectHolder) {
     val state by holder.state.collectAsState()
     Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
         Column(
-            Modifier.widthIn(max = 440.dp).fillMaxWidth().padding(horizontal = 24.dp, vertical = 48.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            Modifier.widthIn(max = 440.dp).fillMaxWidth().padding(horizontal = Spacing.pane, vertical = Spacing.pageEnd + Spacing.m),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xxl),
         ) {
             Brand()
             Text("Connect intervals.icu", style = MaterialTheme.typography.headlineMedium)

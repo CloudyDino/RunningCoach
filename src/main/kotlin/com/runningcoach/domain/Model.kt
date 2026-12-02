@@ -131,6 +131,14 @@ data class RunActivity(
     val averageHeartrate: Double? = null,
 )
 
+/** The run's average moving pace in seconds per mile, or null without a positive distance and a moving time. */
+val RunActivity.paceSecPerMi: Double?
+    get() {
+        val distance = distanceM?.takeIf { it > 0 } ?: return null
+        val time = movingTimeSec ?: return null
+        return time / (distance / METERS_PER_MILE)
+    }
+
 /** One interval intervals.icu detected inside an activity; [type] is e.g. `WORK` or `RECOVERY`; [elapsedTimeSec] includes stops. */
 data class ActivityInterval(
     val type: String,

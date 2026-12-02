@@ -1,13 +1,17 @@
 package com.runningcoach.ui
 
 import com.runningcoach.app.AthleteSession
+import com.runningcoach.app.PreferencesException
 import com.runningcoach.data.IntervalsApiException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
-/** Runs one load at a time in [scope]: a new load cancels the one in progress; [setStatus] tracks loading and the error. */
+/**
+ * Runs one load at a time in [scope]: a new load cancels the one in progress; [setStatus] tracks loading and the error
+ * an intervals.icu, preferences-file or other [LoadException] failure reports.
+ */
 internal class LoadRunner(
     private val scope: CoroutineScope,
     private val setStatus: (loading: Boolean, error: String?) -> Unit,
@@ -25,6 +29,8 @@ internal class LoadRunner(
                 } catch (e: IntervalsApiException) {
                     setStatus(false, e.message)
                 } catch (e: LoadException) {
+                    setStatus(false, e.message)
+                } catch (e: PreferencesException) {
                     setStatus(false, e.message)
                 }
             }.also { current = it }

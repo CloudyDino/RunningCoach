@@ -20,12 +20,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.platform.Font
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.runningcoach.domain.Zone
 
 /** How the app picks light or dark; saved in the preferences file. */
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
-/** Colours the Material scheme has no slot for: data series, attention, zones and the brand dot. */
+/** Colours the Material scheme has no slot for: data series, attention, zones, the brand dot and ink on data colours. */
 @Immutable
 data class ExtendedColors(
     val faint: Color,
@@ -48,19 +47,9 @@ data class ExtendedColors(
     val zoneStride: Color,
     val zoneRest: Color,
     val race: Color,
-) {
-    fun zone(zone: Zone): Color =
-        when (zone) {
-            Zone.E -> zoneE
-            Zone.M -> zoneM
-            Zone.SUB_T -> zoneSubT
-            Zone.T -> zoneT
-            Zone.I -> zoneI
-            Zone.R -> zoneR
-            Zone.STRIDE, Zone.HILL -> zoneStride
-            Zone.REST -> zoneRest
-        }
-}
+    /** Text drawn on a data or athlete colour, such as avatar initials. */
+    val onData: Color,
+)
 
 private val DarkExtended =
     ExtendedColors(
@@ -84,6 +73,7 @@ private val DarkExtended =
         zoneStride = Color(0xFFA598FF),
         zoneRest = Color(0xFF6E6E8C),
         race = Color(0xFFFF2E6A),
+        onData = Color(0xFF0F0F1A),
     )
 
 private val LightExtended =
@@ -108,6 +98,7 @@ private val LightExtended =
         zoneStride = Color(0xFF6D5DF0),
         zoneRest = Color(0xFF9A9AB5),
         race = Color(0xFFDD0447),
+        onData = Color(0xFF0F0F1A),
     )
 
 private val DarkScheme: ColorScheme =
@@ -217,6 +208,66 @@ private fun typography(): Typography =
 
 /** Monospaced figure and workout-text style. */
 val DataStyle: TextStyle get() = TextStyle(fontFamily = Mono, fontSize = 12.sp, lineHeight = 18.sp)
+
+/** Monospaced text by role; every figure, table cell and workout text uses one of these. */
+object DataStyles {
+    /** Chart value labels and chip volumes. */
+    val tiny: TextStyle get() = DataStyle.copy(fontSize = 10.5.sp, lineHeight = 14.sp)
+
+    /** Single-line chip volumes. */
+    val small: TextStyle get() = DataStyle.copy(fontSize = 11.sp)
+
+    /** Workout steps and diff lines. */
+    val text: TextStyle get() = DataStyle.copy(lineHeight = 20.sp)
+
+    /** Today's workout steps. */
+    val reading: TextStyle get() = DataStyle.copy(fontSize = 12.5.sp, lineHeight = 20.sp)
+
+    /** Table cells, paces and changed values. */
+    val table: TextStyle get() = DataStyle.copy(fontSize = 13.sp)
+
+    /** Stepper values. */
+    val control: TextStyle get() = DataStyle.copy(fontSize = 14.sp)
+
+    /** A figure beside a card title. */
+    val figure: TextStyle get() = DataStyle.copy(fontSize = 18.sp)
+}
+
+/** Badge counts on the icon rail. */
+val Typography.badge: TextStyle get() = labelSmall.copy(fontSize = 9.sp)
+
+/** Tags and figure units. */
+val Typography.caption: TextStyle get() = bodySmall.copy(fontSize = 11.sp)
+
+/** Chip titles. */
+val Typography.chipTitle: TextStyle get() = bodySmall.copy(fontSize = 12.sp, lineHeight = 15.sp)
+
+/** Segmented options and notices. */
+val Typography.control: TextStyle get() = bodySmall.copy(fontSize = 13.sp)
+
+/** Notice text. */
+val Typography.notice: TextStyle get() = bodyMedium.copy(fontSize = 13.sp)
+
+/** A week's figure on the calendar. */
+val Typography.weekFigure: TextStyle get() = titleSmall.copy(fontSize = 15.sp)
+
+/** Section titles in Settings. */
+val Typography.sectionTitle: TextStyle get() = titleSmall.copy(fontSize = titleMedium.fontSize)
+
+/** Suggestion card titles. */
+val Typography.cardTitle: TextStyle get() = titleMedium.copy(fontSize = 17.sp)
+
+/** A workout's title in its detail panel. */
+val Typography.detailTitle: TextStyle get() = titleMedium.copy(fontSize = 18.sp)
+
+/** Small headline figures and today's workout title. */
+val Typography.figure: TextStyle get() = titleLarge.copy(fontSize = 20.sp)
+
+/** The unit beside the headline figure. */
+val Typography.headlineUnit: TextStyle get() = headlineSmall.copy(fontSize = 26.sp)
+
+/** The brand name at [size] sp. */
+fun Typography.brand(size: Int): TextStyle = titleSmall.copy(fontSize = size.sp, fontWeight = FontWeight.Bold)
 
 private val AppShapes =
     Shapes(

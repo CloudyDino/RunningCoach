@@ -6,7 +6,6 @@ import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.PaceBand
-import com.runningcoach.domain.SECONDS_PER_MINUTE
 import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.StepNode
@@ -14,6 +13,7 @@ import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.Zone
+import com.runningcoach.domain.formatMinutes
 import com.runningcoach.domain.formatOneDecimal
 import com.runningcoach.domain.midSecPerMi
 import com.runningcoach.domain.volume
@@ -117,5 +117,5 @@ internal fun formatVolume(
 ): String =
     when (method.volumeUnit) {
         VolumeUnit.DISTANCE_M -> "${formatOneDecimal(volume / METERS_PER_MILE)} mi"
-        VolumeUnit.TIME_SEC -> "${(volume / SECONDS_PER_MINUTE).roundToInt()} min"
+        VolumeUnit.TIME_SEC -> formatMinutes(volume)
     }

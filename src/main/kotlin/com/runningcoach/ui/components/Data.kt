@@ -8,10 +8,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -31,24 +33,23 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.runningcoach.domain.Zone
-import com.runningcoach.ui.DayEntry
-import com.runningcoach.ui.EntryState
-import com.runningcoach.ui.LocalUnits
-import com.runningcoach.ui.theme.DataStyle
+import com.runningcoach.ui.theme.DataStyles
+import com.runningcoach.ui.theme.Spacing
+import com.runningcoach.ui.theme.caption
+import com.runningcoach.ui.theme.chipTitle
 import com.runningcoach.ui.theme.ext
+import com.runningcoach.ui.theme.figure
 import kotlin.math.ceil
 import kotlin.math.max
 
-enum class BarKind { PAST, NOW, DOWN, PLANNED }
+enum class BarKind { PAST, NOW, PLANNED }
 
 /** One bar; [label] is printed under it, [target] (NOW only) draws a soft cap up to the planned value. */
 data class ChartBar(
@@ -72,13 +73,13 @@ fun BarChart(
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val hair = MaterialTheme.colorScheme.outline
     val colors = ext
-    val labelStyle = TextStyle(fontSize = 11.sp, color = muted, fontFamily = MaterialTheme.typography.bodySmall.fontFamily)
-    val valueStyle = DataStyle.copy(fontSize = 10.5.sp, color = muted)
+    val labelStyle = MaterialTheme.typography.caption.copy(color = muted, lineHeight = TextUnit.Unspecified)
+    val valueStyle = DataStyles.tiny.copy(color = muted)
     Canvas(modifier.fillMaxWidth().height(height)) {
         if (bars.isEmpty()) return@Canvas
         val left = 34.dp.toPx()
-        val bottom = 22.dp.toPx()
-        val top = 14.dp.toPx()
+        val bottom = Spacing.wide.toPx()
+        val top = Spacing.xl.toPx()
         val plotH = size.height - bottom - top
         val rawMax = max(bars.maxOf { max(it.value, it.target ?: 0.0) }, ceiling ?: 0.0).coerceAtLeast(1.0)
         val step = niceStep(rawMax / 4)
@@ -113,12 +114,7 @@ fun BarChart(
                     bar.target?.takeIf { it > bar.value }?.let { t ->
                         drawRoundRect(colors.barNow.copy(alpha = 0.2f), Offset(x, y(t)), Size(w, y(0.0) - y(t)), radius)
                     }
-                    val c =
-                        when (bar.kind) {
-                            BarKind.NOW -> colors.barNow
-                            BarKind.DOWN -> hair
-                            else -> colors.barPast
-                        }
+                    val c = if (bar.kind == BarKind.NOW) colors.barNow else colors.barPast
                     drawRoundRect(c, Offset(x, y(bar.value)), Size(w, h), radius)
                 }
             }
@@ -182,50 +178,39 @@ fun ZoneDot(
     size: Dp = 8.dp,
 ) = Box(Modifier.size(size).clip(RoundedCornerShape(2.dp)).background(color))
 
-/** The colour of [entry]'s chip: race, zone, or neutral for an unknown workout or an unplanned run. */
-@Composable
-fun entryColor(entry: DayEntry): Color =
-    when {
-        entry.race -> ext.race
-        entry.zone != null -> ext.zone(entry.zone)
-        entry.state == EntryState.UNPLANNED -> ext.zone(Zone.E)
-        else -> ext.zoneRest
-    }
+/** How a [WorkoutChip] is drawn: tinted with a check (done), outlined (planned), or dashed and struck through (missed). */
+enum class ChipLook { DONE, PLANNED, MISSED }
+
+private val ChipShape = RoundedCornerShape(7.dp)
+private val ChipPaddingH = 7.dp
+private val ChipPaddingV = 4.dp
+private val ChipDot = 7.dp
 
 /**
- * A workout chip: done = tinted with a check, planned = zone outline, missed = dashed and struck through,
- * unplanned run = tinted with no plan. [compact] drops the volume line.
+ * A workout chip in [color]: [look] sets how it is drawn; [meta] is the line under the title, or beside it when
+ * [singleLine]; [compact] drops that line. Callers size it with [modifier].
  */
 @Composable
 fun WorkoutChip(
-    entry: DayEntry,
+    title: String,
+    meta: String?,
+    color: Color,
+    look: ChipLook,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
     singleLine: Boolean = false,
     selected: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) {
-    val units = LocalUnits.current
-    val zc = entryColor(entry)
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(7.dp)
-    val done = entry.state == EntryState.COMPLETED || entry.state == EntryState.UNPLANNED
-    val missed = entry.state == EntryState.MISSED
+    val missed = look == ChipLook.MISSED
     val dashed = colors.outline
-    val volume =
-        when {
-            entry.activity?.distanceM != null && done -> units.distanceWithUnit(entry.activity.distanceM)
-            entry.plannedDistanceM != null -> units.distanceWithUnit(entry.plannedDistanceM)
-            entry.plannedTimeSec != null -> "${(entry.plannedTimeSec / 60).toInt()} min"
-            else -> null
-        }
     Row(
         modifier
-            .fillMaxWidth()
-            .clip(shape)
+            .clip(ChipShape)
             .then(
-                when {
-                    missed ->
+                when (look) {
+                    ChipLook.MISSED ->
                         Modifier.drawBehind {
                             drawRoundRect(
                                 dashed,
@@ -233,49 +218,154 @@ fun WorkoutChip(
                                 style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f))),
                             )
                         }
-                    done -> Modifier.background(zc.copy(alpha = 0.16f))
-                    else -> Modifier.border(1.dp, zc.copy(alpha = 0.6f), shape)
+                    ChipLook.DONE -> Modifier.background(color.copy(alpha = 0.16f))
+                    ChipLook.PLANNED -> Modifier.border(1.dp, color.copy(alpha = 0.6f), ChipShape)
                 },
-            ).then(if (selected) Modifier.border(2.dp, colors.primary, shape) else Modifier)
+            ).then(if (selected) Modifier.border(2.dp, colors.primary, ChipShape) else Modifier)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 7.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(horizontal = ChipPaddingH, vertical = ChipPaddingV),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s),
         verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
     ) {
-        Box(Modifier.padding(top = if (singleLine) 0.dp else 5.dp)) { ZoneDot(if (missed) zc.copy(alpha = 0.45f) else zc, 7.dp) }
-        val titleStyle =
-            MaterialTheme.typography.bodySmall.copy(
-                fontSize = 12.sp,
-                lineHeight = 15.sp,
-                textDecoration = if (missed) TextDecoration.LineThrough else null,
-            )
+        Box(Modifier.padding(top = if (singleLine) 0.dp else 5.dp)) { ZoneDot(if (missed) color.copy(alpha = 0.45f) else color, ChipDot) }
+        val titleStyle = MaterialTheme.typography.chipTitle.copy(textDecoration = if (missed) TextDecoration.LineThrough else null)
         if (singleLine) {
-            Text(entry.title, Modifier.weight(1f), style = titleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            volume?.let { Text(it, style = DataStyle.copy(fontSize = 11.sp), color = colors.onSurfaceVariant, maxLines = 1) }
+            Text(
+                title,
+                if (meta != null) Modifier.weight(1f) else Modifier,
+                style = titleStyle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            meta?.let { Text(it, style = DataStyles.small, color = colors.onSurfaceVariant, maxLines = 1) }
         } else {
             Column(Modifier.weight(1f)) {
                 Text(
-                    entry.title,
+                    title,
                     style = titleStyle,
                     color = if (missed) colors.onSurfaceVariant else colors.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (!compact) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        val meta = if (missed) "missed" else volume
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                         meta?.let {
-                            Text(
-                                it,
-                                style = DataStyle.copy(fontSize = 10.5.sp, lineHeight = 14.sp),
-                                color = colors.onSurfaceVariant,
-                                maxLines = 1,
-                            )
+                            Text(it, style = DataStyles.tiny, color = colors.onSurfaceVariant, maxLines = 1)
                         }
-                        if (done) Icon(AppIcons.Check, "done", Modifier.size(11.dp), tint = zc)
+                        if (look == ChipLook.DONE) Icon(AppIcons.Check, "done", Modifier.size(11.dp), tint = color)
                     }
                 }
             }
+        }
+    }
+}
+
+/** How a [DataTable] cell is drawn. */
+enum class CellKind {
+    /** Body text. */
+    TEXT,
+
+    /** Muted body text, such as a date. */
+    LABEL,
+
+    /** Muted small text. */
+    CAPTION,
+
+    /** A right-aligned monospaced figure. */
+    NUMERIC,
+
+    /** A tag, or nothing when the cell is empty. */
+    TAG,
+}
+
+/** A [DataTable] column: its head, how its cells are drawn, and either a [weight], a fixed [width] or neither (wrap). */
+data class TableColumn(
+    val title: String,
+    val kind: CellKind = CellKind.TEXT,
+    val weight: Float? = null,
+    val width: Dp? = null,
+)
+
+/**
+ * Rows of cells under [columns]' heads (when [header]); hairlines under the head and every row when [hairlines].
+ * [leading] draws before each row's cells; [onRowClick] makes rows clickable.
+ */
+@Composable
+fun DataTable(
+    columns: List<TableColumn>,
+    rows: List<List<String>>,
+    modifier: Modifier = Modifier,
+    header: Boolean = true,
+    hairlines: Boolean = true,
+    columnGap: Dp = Spacing.m,
+    headerGap: Dp = Spacing.m,
+    rowPadding: Dp = Spacing.m,
+    leading: (@Composable (row: Int) -> Unit)? = null,
+    onRowClick: ((row: Int) -> Unit)? = null,
+) {
+    val colors = MaterialTheme.colorScheme
+
+    @Composable
+    fun RowScope.cells(
+        texts: List<String>,
+        head: Boolean,
+    ) {
+        columns.forEachIndexed { i, column ->
+            val size =
+                when {
+                    column.weight != null -> Modifier.weight(column.weight)
+                    column.width != null -> Modifier.width(column.width)
+                    else -> Modifier
+                }
+            val text = texts.getOrElse(i) { "" }
+            Box(size, contentAlignment = if (column.kind == CellKind.NUMERIC) Alignment.CenterEnd else Alignment.CenterStart) {
+                when {
+                    head -> if (text.isNotEmpty()) Cap(text)
+                    column.kind == CellKind.TAG -> if (text.isNotEmpty()) Tag(text, Tone.PRIMARY)
+                    else ->
+                        Text(
+                            text,
+                            style =
+                                when (column.kind) {
+                                    CellKind.NUMERIC -> DataStyles.table
+                                    CellKind.CAPTION -> MaterialTheme.typography.bodySmall
+                                    else -> MaterialTheme.typography.bodyMedium
+                                },
+                            color =
+                                if (column.kind == CellKind.LABEL ||
+                                    column.kind == CellKind.CAPTION
+                                ) {
+                                    colors.onSurfaceVariant
+                                } else {
+                                    colors.onSurface
+                                },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                }
+            }
+        }
+    }
+    Column(modifier) {
+        if (header) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(columnGap)) {
+                cells(columns.map { it.title }, head = true)
+            }
+            if (hairlines) Hairline(Modifier.padding(top = headerGap))
+        }
+        rows.forEachIndexed { r, texts ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .then(if (onRowClick != null) Modifier.clickable { onRowClick(r) } else Modifier)
+                    .padding(vertical = if (leading != null) 0.dp else rowPadding),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(columnGap),
+            ) {
+                leading?.invoke(r)
+                cells(texts, head = false)
+            }
+            if (hairlines) Hairline()
         }
     }
 }
@@ -287,7 +377,7 @@ fun LegendItem(
     color: Color,
     dashed: Boolean = false,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
         if (dashed) {
             Box(
                 Modifier.size(11.dp).drawBehind {
@@ -336,16 +426,16 @@ fun MiniFigure(
     value: String,
     unit: String? = null,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         Cap(label)
         Row(verticalAlignment = Alignment.Bottom) {
-            Text(value, style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp))
+            Text(value, style = MaterialTheme.typography.figure)
             unit?.let {
                 Text(
                     " $it",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 2.dp),
+                    modifier = Modifier.padding(bottom = Spacing.xxs),
                 )
             }
         }

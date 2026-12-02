@@ -1,0 +1,95 @@
+package com.runningcoach.ui
+
+import androidx.compose.runtime.staticCompositionLocalOf
+import com.runningcoach.domain.METERS_PER_MILE
+import com.runningcoach.domain.MISSING
+import com.runningcoach.domain.RunActivity
+import com.runningcoach.domain.formatMinSec
+import com.runningcoach.domain.formatOneDecimal
+import com.runningcoach.domain.paceSecPerMi
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.roundToLong
+
+/** The unit distances and paces are shown in. */
+enum class Units(
+    val distanceLabel: String,
+    /** Metres in one of this unit. */
+    val metres: Double,
+) {
+    MILES("mi", METERS_PER_MILE),
+    KILOMETRES("km", 1000.0),
+    ;
+
+    /** [distanceM] as a number in this unit. */
+    fun of(distanceM: Double): Double = distanceM / metres
+
+    /** [value] in this unit as metres; the inverse of [of]. */
+    fun toMetres(value: Double): Double = value * metres
+
+    /** [distanceM] in this unit, one decimal place, without the label. */
+    fun distance(distanceM: Double): String = formatOneDecimal(distanceM / metres)
+
+    /** [distanceM] with its label, for example `7.4 mi`. */
+    fun distanceWithUnit(distanceM: Double): String = "${distance(distanceM)} $distanceLabel"
+
+    /** A sec/mi pace as `m:ss` in this unit, without the label. */
+    fun paceValue(secPerMi: Double): String = formatMinSec((secPerMi * metres / METERS_PER_MILE).roundToLong())
+
+    /** A sec/mi pace as `m:ss /mi` or `m:ss /km`. */
+    fun pace(secPerMi: Double): String = "${paceValue(secPerMi)} /$distanceLabel"
+
+    /** A pace band as `m:ss–m:ss /mi`, or one pace when both ends show the same. */
+    fun paceRange(
+        fastSecPerMi: Double,
+        slowSecPerMi: Double,
+    ): String {
+        val fast = paceValue(fastSecPerMi)
+        val slow = paceValue(slowSecPerMi)
+        return if (fast == slow) pace(fastSecPerMi) else "$fast–${pace(slowSecPerMi)}"
+    }
+}
+
+val LocalUnits = staticCompositionLocalOf { Units.MILES }
+
+/** The date patterns every screen shows dates in. */
+object Dates {
+    /** `9 Dec` */
+    val dayMonth: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.UK)
+
+    /** `9 Dec 2026` */
+    val dayMonthYear: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.UK)
+
+    /** `Wed 9` */
+    val weekdayDay: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d", Locale.UK)
+
+    /** `Wed 9 Dec` */
+    val weekdayDayMonth: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK)
+
+    /** `December 2026` */
+    val monthYear: DateTimeFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.UK)
+}
+
+/** A run's figures as table cells; a missing figure is [MISSING]. */
+data class RunCells(
+    val date: String,
+    val name: String,
+    val distance: String,
+    val time: String,
+    val pace: String,
+    val heartRate: String,
+)
+
+/** [run]'s table cells in [units]; the pace has no unit label, the column head carries it. */
+fun runCells(
+    run: RunActivity,
+    units: Units,
+): RunCells =
+    RunCells(
+        date = run.startDateLocal.format(Dates.dayMonth),
+        name = run.name ?: run.type ?: "Run",
+        distance = run.distanceM?.let(units::distanceWithUnit) ?: MISSING,
+        time = run.movingTimeSec?.let { formatMinSec(it.toLong()) } ?: MISSING,
+        pace = run.paceSecPerMi?.let(units::paceValue) ?: MISSING,
+        heartRate = run.averageHeartrate?.let { "${it.roundToLong()} bpm" } ?: MISSING,
+    )

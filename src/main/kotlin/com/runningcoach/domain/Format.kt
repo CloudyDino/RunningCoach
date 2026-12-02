@@ -3,12 +3,22 @@ package com.runningcoach.domain
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.util.Locale
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 private const val AMOUNT_MAX_DECIMALS = 2
 
+/** Shown wherever a figure or value is missing. */
+const val MISSING = "–"
+
 /** `m:ss` for a whole number of seconds. */
 fun formatMinSec(totalSec: Long): String = "${totalSec / SECONDS_PER_MINUTE}:${(totalSec % SECONDS_PER_MINUTE).toString().padStart(2, '0')}"
+
+/** [totalSec] in whole minutes, rounded half-up. */
+fun wholeMinutes(totalSec: Double): Int = (totalSec / SECONDS_PER_MINUTE).roundToInt()
+
+/** [totalSec] as whole minutes, for example `45 min`. */
+fun formatMinutes(totalSec: Double): String = "${wholeMinutes(totalSec)} min"
 
 /** `m:ss` for a pace in seconds per mile, rounded half-up to whole seconds. */
 fun formatPace(secPerMi: Double): String = formatMinSec(secPerMi.roundToLong())

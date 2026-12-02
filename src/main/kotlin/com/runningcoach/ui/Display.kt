@@ -1,14 +1,10 @@
 package com.runningcoach.ui
 
-import androidx.compose.runtime.staticCompositionLocalOf
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.PreferencesException
 import com.runningcoach.app.prefsIo
 import com.runningcoach.data.DisplayPrefs
 import com.runningcoach.data.PreferencesStore
-import com.runningcoach.domain.METERS_PER_MILE
-import com.runningcoach.domain.formatMinSec
-import com.runningcoach.domain.formatOneDecimal
 import com.runningcoach.ui.theme.ThemeMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -16,31 +12,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlin.math.roundToLong
-
-/** The unit distances and paces are shown in. */
-enum class Units(
-    val distanceLabel: String,
-    private val metres: Double,
-) {
-    MILES("mi", METERS_PER_MILE),
-    KILOMETRES("km", 1000.0),
-    ;
-
-    /** [distanceM] as a number in this unit. */
-    fun of(distanceM: Double): Double = distanceM / metres
-
-    /** [distanceM] in this unit, one decimal place, without the label. */
-    fun distance(distanceM: Double): String = formatOneDecimal(distanceM / metres)
-
-    /** [distanceM] with its label, for example `7.4 mi`. */
-    fun distanceWithUnit(distanceM: Double): String = "${distance(distanceM)} $distanceLabel"
-
-    /** A sec/mi pace as `m:ss /mi` or `m:ss /km`. */
-    fun pace(secPerMi: Double): String = "${formatMinSec((secPerMi * metres / METERS_PER_MILE).roundToLong())} /$distanceLabel"
-}
-
-val LocalUnits = staticCompositionLocalOf { Units.MILES }
 
 /** The saved display choices. */
 data class DisplayState(

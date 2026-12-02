@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -25,14 +24,18 @@ import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.ErrorText
 import com.runningcoach.ui.components.Hairline
 import com.runningcoach.ui.components.Input
+import com.runningcoach.ui.components.Labelled
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.OptionCard
 import com.runningcoach.ui.components.Panel
 import com.runningcoach.ui.components.Segmented
+import com.runningcoach.ui.components.Split
 import com.runningcoach.ui.components.Tag
 import com.runningcoach.ui.components.athleteColor
 import com.runningcoach.ui.theme.DataStyle
+import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.ThemeMode
+import com.runningcoach.ui.theme.sectionTitle
 
 /** Account (log out), coached athletes (add, remove), display (units, theme), the AI placeholder and about. */
 @Composable
@@ -45,7 +48,8 @@ fun SettingsScreen(
     val session = state.session ?: return
     val ids by session.athletes.collectAsState()
     val writing by session.writes.inFlight.collectAsState()
-    val stacked = LocalWindowWidth.current < Breakpoints.Rail
+    // Below the Expanded width each section's title sits above its controls.
+    val stacked = LocalWindowWidth.current < Breakpoints.Expanded
     Page("Settings") {
         Section("Account", "The intervals.icu account whose API key RunningCoach uses.", stacked) {
             AccountRow(state, session.ownerId, 0) {
@@ -94,7 +98,6 @@ fun SettingsScreen(
         }
         Hairline()
         Section("AI explanations", "Optional. Off until a provider can be connected.", stacked) {
-            Segmented(listOf("Off", "Copy for AI only", "Ask AI in app"), "Off", { it }, {}, enabled = { it == "Off" })
             Muted("Provider and key settings arrive with the AI feature. AI never writes to intervals.icu.")
         }
         Hairline()
@@ -104,46 +107,31 @@ fun SettingsScreen(
     }
 }
 
+/** A titled settings section: the title and description in a fixed column beside the controls, or above them when [stacked]. */
 @Composable
 private fun Section(
     title: String,
     description: String?,
     stacked: Boolean,
     content: @Composable () -> Unit,
-) {
-    val head: @Composable () -> Unit = {
-        Column(
-            Modifier.then(if (stacked) Modifier.fillMaxWidth() else Modifier.width(220.dp)),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(title, style = MaterialTheme.typography.titleSmall.copy(fontSize = MaterialTheme.typography.titleMedium.fontSize))
+) = Split(
+    stacked,
+    1f,
+    1f,
+    {
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            Text(title, style = MaterialTheme.typography.sectionTitle)
             description?.let { Muted(it) }
         }
-    }
-    val body: @Composable (Modifier) -> Unit = { m -> Column(m, verticalArrangement = Arrangement.spacedBy(12.dp)) { content() } }
-    if (stacked) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            head()
-            body(Modifier.fillMaxWidth())
-        }
-    } else {
-        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-            head()
-            body(Modifier.weight(1f))
-        }
-    }
-}
+    },
+    { Column(verticalArrangement = Arrangement.spacedBy(Spacing.l)) { content() } },
+    gap = Spacing.pane,
+    stackedGap = Spacing.l,
+    equalHeight = false,
+    firstWidth = SectionTitleWidth,
+)
 
-@Composable
-private fun Labelled(
-    label: String,
-    content: @Composable () -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        content()
-    }
-}
+private val SectionTitleWidth = 220.dp
 
 @Composable
 private fun AccountRow(
@@ -153,9 +141,9 @@ private fun AccountRow(
     trailing: @Composable () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        Modifier.fillMaxWidth().padding(vertical = Spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.l),
     ) {
         Avatar(state.nameOf(id), athleteColor(index))
         Column(Modifier.weight(1f)) {
@@ -183,7 +171,7 @@ private fun LogoutControl(
     var open by remember { mutableStateOf(false) }
     var clear by remember { mutableStateOf(false) }
     if (!open) {
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
             AppButton("Log out", { open = true }, kind = ButtonKind.DANGER, enabled = !writing)
             if (writing) Muted(WRITE_RUNNING_TEXT)
         }
@@ -202,7 +190,7 @@ private fun LogoutControl(
             detail = "Athletes, injury reports, rejected suggestions and plan records; display settings stay",
         )
         if (writing) Muted(WRITE_RUNNING_TEXT)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
             AppButton(
                 "Log out",
                 { connect.logout(clearLocalData = clear) },
@@ -223,8 +211,8 @@ private fun AddAthlete(
     state: ConnectState,
 ) {
     val busy = state.athleteBusy || state.loggingOut
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m), verticalAlignment = Alignment.CenterVertically) {
             Input(
                 state.addAthleteInput,
                 connect::onAddAthleteInput,

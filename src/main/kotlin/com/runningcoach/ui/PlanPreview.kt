@@ -1,0 +1,112 @@
+package com.runningcoach.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.runningcoach.domain.GeneratedPlan
+import com.runningcoach.domain.PlanValidation
+import com.runningcoach.domain.SECONDS_PER_MINUTE
+import com.runningcoach.domain.VolumeUnit
+import com.runningcoach.domain.WorkoutClassifier
+import com.runningcoach.domain.WorkoutKind
+import com.runningcoach.domain.formatOneDecimal
+import com.runningcoach.domain.wholeMinutes
+import com.runningcoach.ui.components.AppButton
+import com.runningcoach.ui.components.BarChart
+import com.runningcoach.ui.components.BarKind
+import com.runningcoach.ui.components.ButtonKind
+import com.runningcoach.ui.components.Cap
+import com.runningcoach.ui.components.ChartBar
+import com.runningcoach.ui.components.ChipLook
+import com.runningcoach.ui.components.Hairline
+import com.runningcoach.ui.components.MiniFigure
+import com.runningcoach.ui.components.Muted
+import com.runningcoach.ui.components.Notice
+import com.runningcoach.ui.components.Panel
+import com.runningcoach.ui.components.PanelHeader
+import com.runningcoach.ui.components.Tone
+import com.runningcoach.ui.components.WorkoutChip
+import com.runningcoach.ui.theme.Spacing
+import com.runningcoach.ui.theme.ext
+import kotlin.math.roundToLong
+
+@Composable
+internal fun PreviewCard(
+    state: GeneratorState,
+    holder: GeneratorHolder,
+) {
+    val plan = state.preview
+    Panel(Modifier.fillMaxWidth()) {
+        PanelHeader(
+            "Preview",
+            plan?.let { "${it.spec.startDate.format(Dates.dayMonthYear)} – ${it.spec.raceDate.format(Dates.dayMonthYear)}" },
+        ) {
+            AppButton(
+                if (plan == null) "Preview plan" else "Preview again",
+                { holder.preview() },
+                kind = if (plan == null) ButtonKind.PRIMARY else ButtonKind.SECONDARY,
+            )
+        }
+        (state.validation as? PlanValidation.Blocked)?.let { Notice(it.message, tone = Tone.DANGER) }
+        if (plan == null) {
+            Muted("Fill in the form and preview: nothing is written to intervals.icu until you create the plan.", small = false)
+            return@Panel
+        }
+        PlanPreview(plan)
+    }
+}
+
+/** The plan's figures, its weekly volume against the ceiling, and each week's workouts as planned chips. */
+@Composable
+private fun PlanPreview(plan: GeneratedPlan) {
+    val units = LocalUnits.current
+    val distance = plan.spec.method.volumeUnit == VolumeUnit.DISTANCE_M
+
+    fun shown(v: Double): Double = if (distance) units.of(v) else v / SECONDS_PER_MINUTE
+
+    fun volume(v: Double): String = if (distance) units.distance(v) else "${wholeMinutes(v)}"
+    val volumeUnit = if (distance) units.distanceLabel else "min"
+    val weeks = (0 until plan.spec.weeks).map { plan.weekVolume(it) }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.wide), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
+        MiniFigure("Weeks", "${plan.spec.weeks}")
+        MiniFigure("Runs", "${plan.workouts.size}")
+        MiniFigure("Peak week", volume(weeks.maxOrNull() ?: 0.0), volumeUnit)
+        MiniFigure("VDOT", formatOneDecimal(plan.spec.anchorVdot))
+    }
+    // Down weeks get their own bar once the domain marks them; until then every week is drawn alike.
+    BarChart(
+        weeks.map { v -> ChartBar("${shown(v).roundToLong()}", shown(v), BarKind.PAST) },
+        { "${it.roundToLong()}" },
+        height = 180.dp,
+        ceiling = shown(plan.spec.volumeCeiling),
+        ceilingLabel = "ceiling ${volume(plan.spec.volumeCeiling)} $volumeUnit",
+    )
+    Hairline()
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.ml)) {
+        plan.workouts.groupBy { it.weekIndex }.forEach { (week, workouts) ->
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                    Cap("Week ${week + 1} · ${workouts.first().date.format(Dates.dayMonth)}")
+                    Muted("${volume(plan.weekVolume(week))} $volumeUnit")
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                    workouts.forEach { w ->
+                        WorkoutChip(
+                            "${dayLabel(w.date.dayOfWeek)} · ${w.name}",
+                            meta = null,
+                            color = if (w.kind == WorkoutKind.RACE) ext.race else ext.zone(WorkoutClassifier.mainZone(w.steps)),
+                            look = ChipLook.PLANNED,
+                            singleLine = true,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

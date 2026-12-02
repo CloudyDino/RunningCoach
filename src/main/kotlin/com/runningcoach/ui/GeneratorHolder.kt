@@ -5,7 +5,9 @@ import com.runningcoach.app.CreateMode
 import com.runningcoach.app.CreateResult
 import com.runningcoach.app.DtoMapping
 import com.runningcoach.app.PlanWriter
+import com.runningcoach.app.PreferencesException
 import com.runningcoach.app.ReplaceInfo
+import com.runningcoach.app.prefsIo
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.ManualRaceRecord
@@ -24,6 +26,7 @@ import com.runningcoach.domain.RUN_TYPES
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.formatDecimal
+import com.runningcoach.domain.formatOneDecimal
 import com.runningcoach.domain.methodFor
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -45,9 +48,16 @@ import java.time.LocalDate
 import java.time.format.DateTimeParseException
 import java.time.temporal.TemporalAdjusters
 
+/** The ceiling as the user typed it, in a display unit of [perUnit] metres or seconds. */
+data class TypedCeiling(
+    val text: String,
+    val perUnit: Double,
+)
+
 /**
  * The generator form for the selected athlete. Dates are `YYYY-MM-DD` text; [ceilingInput] is in the method's volume
- * unit (metres for Daniels, seconds for Singles); [recentRuns] are the lookback's runs, newest first.
+ * unit (metres for Daniels, seconds for Singles), and [typedCeiling] is the same value as typed in a display unit;
+ * [recentRuns] are the lookback's runs, newest first.
  */
 data class GeneratorState(
     val loading: Boolean = false,
@@ -61,6 +71,7 @@ data class GeneratorState(
     val unavailableDays: Set<DayOfWeek> = emptySet(),
     val longRunDay: DayOfWeek = DayOfWeek.SUNDAY,
     val ceilingInput: String = "",
+    val typedCeiling: TypedCeiling? = null,
     val hardEffortIds: Set<String> = emptySet(),
     val candidates: List<AnchorCandidate> = emptyList(),
     val recentRuns: List<RunActivity> = emptyList(),
@@ -191,6 +202,7 @@ class GeneratorHolder(
                     selectedAnchor = AnchorSelector.defaultAnchor(candidates),
                     startDate = it.startDate.ifBlank { PlanRequestValidator.defaultStartDate(day).toString() },
                     ceilingInput = ceilingFor(athleteId, it.method, runs, stored, day),
+                    typedCeiling = null,
                 )
             }
         }
@@ -199,7 +211,7 @@ class GeneratorHolder(
         edit {
             val day = today
             val ceiling = if (day == null) "" else ceilingFor(session.selectedAthleteId.value, method, it.recentRuns, settings, day)
-            it.copy(method = method, ceilingInput = ceiling)
+            it.copy(method = method, ceilingInput = ceiling, typedCeiling = null)
         }
 
     fun setName(name: String) = edit { it.copy(name = name) }
@@ -225,7 +237,7 @@ class GeneratorHolder(
      * superseded by a later valid edit is skipped, so typing writes the file once and the last edit always wins.
      */
     fun setCeiling(input: String): Job {
-        edit { it.copy(ceilingInput = input) }
+        edit { it.copy(ceilingInput = input, typedCeiling = null) }
         val athleteId = session.selectedAthleteId.value
         val unit = methodFor(state.value.method).volumeUnit
         val editId = ++ceilingEdits
@@ -243,6 +255,19 @@ class GeneratorHolder(
                 }
             }
         }
+    }
+
+    /**
+     * Sets the ceiling from [text] typed in a display unit of [perUnit] metres (distance plans) or seconds (time plans):
+     * a number is converted and saved as [setCeiling] does; the text is kept as typed for [GeneratorState.ceilingText].
+     */
+    fun setCeilingIn(
+        text: String,
+        perUnit: Double,
+    ): Job {
+        val job = setCeiling(text.trim().toDoubleOrNull()?.let { formatDecimal(it * perUnit) } ?: text)
+        mutableState.update { it.copy(typedCeiling = TypedCeiling(text, perUnit)) }
+        return job
     }
 
     /** Marks or unmarks run [activityId] as a hard effort for the selected athlete, then reloads the anchors. */
@@ -447,19 +472,9 @@ class GeneratorHolder(
         return formatDecimal(storedValue ?: Analytics.defaultVolumeCeiling(runs, day, unit))
     }
 
-    /** The stored settings for [athleteId]; an unreadable preferences file fails the load with a [LoadException]. */
+    /** The stored settings for [athleteId]; an unreadable preferences file fails the load. */
     private suspend fun readSettings(athleteId: String): AthleteSettings =
-        try {
-            withContext(session.services.ioDispatcher) {
-                session.services.prefs
-                    .load()
-                    .athletes[athleteId] ?: AthleteSettings()
-            }
-        } catch (e: IOException) {
-            throw LoadException("Could not read the preferences file: ${e.message}", e)
-        } catch (e: SerializationException) {
-            throw LoadException("Could not read the preferences file: ${e.message}", e)
-        }
+        session.services.prefsIo("read") { it.load().athletes[athleteId] ?: AthleteSettings() }
 
     /** Stores [transform] of [athleteId]'s settings; false after reporting why the preferences file could not be written. */
     private suspend fun updateSettings(
@@ -467,30 +482,23 @@ class GeneratorHolder(
         transform: (AthleteSettings) -> AthleteSettings,
     ): Boolean {
         val saved =
-            prefsIo {
-                session.services.prefs
-                    .update { p -> p.copy(athletes = p.athletes + (athleteId to transform(p.athletes[athleteId] ?: AthleteSettings()))) }
-                    .athletes
-                    .getValue(athleteId)
-            } ?: return false
+            try {
+                session.services.prefsIo("use") { store ->
+                    store
+                        .update { p ->
+                            p.copy(athletes = p.athletes + (athleteId to transform(p.athletes[athleteId] ?: AthleteSettings())))
+                        }.athletes
+                        .getValue(athleteId)
+                }
+            } catch (e: PreferencesException) {
+                mutableState.update { it.copy(error = e.message) }
+                return false
+            }
         if (athleteId == session.selectedAthleteId.value) {
             settings = saved
             mutableState.update { it.copy(hardEffortIds = saved.hardEffortActivityIds) }
         }
         return true
-    }
-
-    private suspend fun <T : Any> prefsIo(block: () -> T): T? {
-        val failure =
-            try {
-                return withContext(session.services.ioDispatcher) { block() }
-            } catch (e: IOException) {
-                e
-            } catch (e: SerializationException) {
-                e
-            }
-        mutableState.update { it.copy(error = "Could not use the preferences file: ${failure.message}") }
-        return null
     }
 
     companion object {
@@ -504,6 +512,15 @@ class GeneratorHolder(
         private const val CHECK_INTERVALS_MESSAGE = "Check intervals.icu for anything it already created."
     }
 }
+
+/**
+ * The ceiling to show in a display unit of [perUnit] metres or seconds: the text as typed in that unit, else the
+ * stored value converted, with one decimal at most.
+ */
+fun GeneratorState.ceilingText(perUnit: Double): String =
+    typedCeiling?.takeIf { it.perUnit == perUnit }?.text
+        ?: ceilingInput.trim().toDoubleOrNull()?.let { formatOneDecimal(it / perUnit).removeSuffix(".0") }
+        ?: ceilingInput
 
 /** [text] as a `YYYY-MM-DD` date, or null when it is not one. */
 internal fun parseIsoDateOrNull(text: String): LocalDate? =

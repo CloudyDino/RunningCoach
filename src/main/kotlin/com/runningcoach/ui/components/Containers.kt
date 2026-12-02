@@ -1,0 +1,203 @@
+package com.runningcoach.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.runningcoach.ui.theme.Spacing
+import com.runningcoach.ui.theme.caption
+import com.runningcoach.ui.theme.ext
+import com.runningcoach.ui.theme.notice
+
+/** A hairline-bordered card, the app's one container. */
+@Composable
+fun Panel(
+    modifier: Modifier = Modifier,
+    padding: PaddingValues = PaddingValues(horizontal = Spacing.section, vertical = Spacing.xxl),
+    spacing: Dp = Spacing.l,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Surface(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    ) {
+        Column(Modifier.padding(padding), verticalArrangement = Arrangement.spacedBy(spacing), content = content)
+    }
+}
+
+/** A card title with an optional muted period on the right and optional trailing content. */
+@Composable
+fun PanelHeader(
+    title: String,
+    period: String? = null,
+    trailing: (@Composable RowScope.() -> Unit)? = null,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.l)) {
+        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        period?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        trailing?.invoke(this)
+    }
+}
+
+/** Uppercase monospaced label for figures and column heads. */
+@Composable
+fun Cap(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) = Text(text.uppercase(), modifier = modifier, style = MaterialTheme.typography.labelSmall, color = color, maxLines = 1)
+
+@Composable
+fun Muted(
+    text: String,
+    modifier: Modifier = Modifier,
+    small: Boolean = true,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) = Text(
+    text,
+    modifier = modifier,
+    style = if (small) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
+    color = color,
+)
+
+@Composable
+fun ErrorText(
+    text: String,
+    modifier: Modifier = Modifier,
+) = Text(text, modifier = modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+
+@Composable
+fun Hairline(modifier: Modifier = Modifier) =
+    HorizontalDivider(modifier, thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+
+enum class Tone { NEUTRAL, ATTENTION, SUCCESS, DANGER, PRIMARY }
+
+@Composable
+private fun Tone.color(): Color =
+    when (this) {
+        Tone.NEUTRAL -> MaterialTheme.colorScheme.onSurfaceVariant
+        Tone.ATTENTION -> ext.attention
+        Tone.SUCCESS -> ext.success
+        Tone.DANGER -> MaterialTheme.colorScheme.error
+        Tone.PRIMARY -> MaterialTheme.colorScheme.primary
+    }
+
+/** A small rounded label, for example a state or a rule category. */
+@Composable
+fun Tag(
+    text: String,
+    tone: Tone = Tone.NEUTRAL,
+) {
+    val c = tone.color()
+    Text(
+        text,
+        Modifier
+            .clip(CircleShape)
+            .background(if (tone == Tone.NEUTRAL) MaterialTheme.colorScheme.surfaceVariant else c.copy(alpha = 0.15f))
+            .padding(horizontal = Spacing.m, vertical = Spacing.xxs),
+        style = MaterialTheme.typography.caption,
+        color = c,
+        maxLines = 1,
+    )
+}
+
+/** An inline message with an icon; [action] sits on the right. */
+@Composable
+fun Notice(
+    text: String,
+    modifier: Modifier = Modifier,
+    tone: Tone = Tone.NEUTRAL,
+    icon: ImageVector = AppIcons.Info,
+    action: (@Composable () -> Unit)? = null,
+) {
+    val colors = MaterialTheme.colorScheme
+    val accent = tone.color()
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .background(if (tone == Tone.NEUTRAL) colors.surfaceContainerLow else accent.copy(alpha = 0.1f))
+            .border(1.dp, if (tone == Tone.NEUTRAL) colors.outline else accent.copy(alpha = 0.45f), MaterialTheme.shapes.medium)
+            .padding(horizontal = Spacing.xl, vertical = Spacing.l),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.ml),
+    ) {
+        Icon(icon, null, Modifier.size(18.dp), tint = if (tone == Tone.NEUTRAL) colors.onSurfaceVariant else accent)
+        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.notice)
+        action?.invoke()
+    }
+}
+
+/** A round avatar with the athlete's initials; [flag] adds an amber attention dot. */
+@Composable
+fun Avatar(
+    name: String,
+    color: Color,
+    size: Dp = 30.dp,
+    flag: Boolean = false,
+) {
+    Box(Modifier.size(size)) {
+        Box(Modifier.size(size).clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
+            Text(
+                initials(name),
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = (size.value * 0.38f).sp),
+                color = ext.onData,
+            )
+        }
+        if (flag) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(ext.sidebar)
+                    .padding(Spacing.xxs)
+                    .clip(CircleShape)
+                    .background(ext.attention),
+            )
+        }
+    }
+}
+
+/** Up to two initials from [name]; an id like `i123456` gives its first two characters. */
+fun initials(name: String): String {
+    val words = name.trim().split(Regex("""\s+""")).filter { it.isNotEmpty() }
+    return when {
+        words.size >= 2 -> "${words.first().first()}${words.last().first()}"
+        words.size == 1 -> words.first().take(2)
+        else -> "?"
+    }.uppercase()
+}
+
+/** Avatar colour for the athlete at [index] in the switcher. */
+@Composable
+fun athleteColor(index: Int): Color {
+    val palette = listOf(ext.data1, ext.data2, ext.data3, ext.success, ext.attention, ext.zoneT)
+    return palette[index.mod(palette.size)]
+}

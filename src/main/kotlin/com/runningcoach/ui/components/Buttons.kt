@@ -1,0 +1,271 @@
+package com.runningcoach.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.TooltipArea
+import androidx.compose.foundation.TooltipPlacement
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.dp
+import com.runningcoach.ui.theme.Spacing
+
+enum class ButtonKind { PRIMARY, SECONDARY, GHOST, DANGER }
+
+/** The app's one button: 36 dp, 9 dp corners, optional leading icon and busy spinner. */
+@Composable
+fun AppButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    kind: ButtonKind = ButtonKind.SECONDARY,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+    busy: Boolean = false,
+) {
+    val content: @Composable RowScope.() -> Unit = {
+        if (busy) {
+            CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
+            Spacer(Modifier.width(Spacing.m))
+        } else if (icon != null) {
+            Icon(icon, null, Modifier.size(16.dp))
+            Spacer(Modifier.width(Spacing.m))
+        }
+        Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+    }
+    val shape = MaterialTheme.shapes.small
+    val padding = PaddingValues(horizontal = Spacing.xl)
+    val height = Modifier.heightIn(min = 36.dp).then(modifier)
+    val colors = MaterialTheme.colorScheme
+    when (kind) {
+        ButtonKind.PRIMARY ->
+            Button(onClick, height, enabled = enabled && !busy, shape = shape, contentPadding = padding, content = content)
+        ButtonKind.SECONDARY ->
+            OutlinedButton(
+                onClick,
+                height,
+                enabled = enabled && !busy,
+                shape = shape,
+                contentPadding = padding,
+                border = BorderStroke(1.dp, colors.outline),
+                colors = ButtonDefaults.outlinedButtonColors(containerColor = colors.surface, contentColor = colors.onSurface),
+                content = content,
+            )
+        ButtonKind.GHOST ->
+            TextButton(
+                onClick,
+                height,
+                enabled = enabled && !busy,
+                shape = shape,
+                contentPadding = padding,
+                colors = ButtonDefaults.textButtonColors(contentColor = colors.onSurfaceVariant),
+                content = content,
+            )
+        ButtonKind.DANGER ->
+            OutlinedButton(
+                onClick,
+                height,
+                enabled = enabled && !busy,
+                shape = shape,
+                contentPadding = padding,
+                border = BorderStroke(1.dp, colors.error.copy(alpha = 0.5f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.error),
+                content = content,
+            )
+    }
+}
+
+/** A square 36 dp icon button with a tooltip. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun IconAction(
+    icon: ImageVector,
+    tooltip: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    bordered: Boolean = true,
+) {
+    WithTooltip(tooltip) {
+        val colors = MaterialTheme.colorScheme
+        Box(
+            Modifier
+                .size(36.dp)
+                .clip(MaterialTheme.shapes.small)
+                .then(
+                    if (bordered) {
+                        Modifier
+                            .border(
+                                1.dp,
+                                colors.outline,
+                                MaterialTheme.shapes.small,
+                            ).background(colors.surface)
+                    } else {
+                        Modifier
+                    },
+                ).clickable(enabled = enabled, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, tooltip, Modifier.size(17.dp), tint = if (enabled) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.5f))
+        }
+    }
+}
+
+/** Shows [text] in a small popup while the pointer rests on [content]. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun WithTooltip(
+    text: String,
+    content: @Composable () -> Unit,
+) {
+    TooltipArea(
+        tooltip = {
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.background,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                shadowElevation = 6.dp,
+            ) {
+                Text(
+                    text,
+                    Modifier.padding(horizontal = Spacing.ml, vertical = Spacing.m).widthIn(max = 260.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        },
+        delayMillis = 400,
+        tooltipPlacement = TooltipPlacement.CursorPoint(offset = DpOffset(8.dp, 16.dp)),
+        content = content,
+    )
+}
+
+/**
+ * A bordered button showing [value] with a chevron, so it reads as a drop-down. [leading] and a muted [subtitle] under
+ * the value make it an identity switcher; [fillWidth] stretches it and pins the chevron to the end.
+ */
+@Composable
+fun SelectButton(
+    value: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    prefix: String? = null,
+    expanded: Boolean = false,
+    enabled: Boolean = true,
+    fillWidth: Boolean = false,
+    leading: (@Composable () -> Unit)? = null,
+    subtitle: String? = null,
+    shape: Shape = MaterialTheme.shapes.small,
+    contentPadding: PaddingValues = PaddingValues(start = Spacing.l, end = Spacing.ml),
+) {
+    val colors = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    Row(
+        modifier
+            .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
+            .heightIn(min = 36.dp)
+            .clip(shape)
+            .background(colors.surface)
+            .border(1.dp, if (expanded || hovered) colors.primary else colors.outline, shape)
+            .clickable(interaction, null, enabled = enabled, onClick = onClick)
+            .padding(contentPadding),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(if (leading != null) Spacing.ml else Spacing.m),
+    ) {
+        leading?.invoke()
+        prefix?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, maxLines = 1) }
+        Column(Modifier.weight(1f, fill = fillWidth)) {
+            Text(
+                value,
+                style = if (subtitle != null) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            subtitle?.let { Muted(it) }
+        }
+        Icon(AppIcons.ChevronDown, null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
+    }
+}
+
+/** A [SelectButton] that opens a menu of [options]; [fillWidth] makes it as wide as its container. */
+@Composable
+fun <T> Dropdown(
+    options: List<T>,
+    selected: T,
+    labelOf: (T) -> String,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    prefix: String? = null,
+    enabled: Boolean = true,
+    fillWidth: Boolean = false,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier.then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)) {
+        SelectButton(
+            labelOf(selected),
+            { expanded = true },
+            prefix = prefix,
+            expanded = expanded,
+            enabled = enabled,
+            fillWidth = fillWidth,
+        )
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, shape = MaterialTheme.shapes.medium) {
+            options.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(labelOf(option), style = MaterialTheme.typography.bodyMedium) },
+                    trailingIcon =
+                        if (option ==
+                            selected
+                        ) {
+                            ({ Icon(AppIcons.Check, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary) })
+                        } else {
+                            null
+                        },
+                    onClick = {
+                        expanded = false
+                        onSelect(option)
+                    },
+                )
+            }
+        }
+    }
+}

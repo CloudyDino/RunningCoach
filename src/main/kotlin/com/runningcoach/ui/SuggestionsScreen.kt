@@ -31,9 +31,12 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.runningcoach.app.AcceptResult
+import com.runningcoach.app.aiPrompt
+import com.runningcoach.app.suggestionTitle
+import com.runningcoach.app.valueChange
 import com.runningcoach.domain.Change
+import com.runningcoach.domain.DiffLine
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.MethodId
@@ -50,6 +53,9 @@ import com.runningcoach.ui.components.Panel
 import com.runningcoach.ui.components.Tag
 import com.runningcoach.ui.components.Tone
 import com.runningcoach.ui.theme.DataStyle
+import com.runningcoach.ui.theme.DataStyles
+import com.runningcoach.ui.theme.Spacing
+import com.runningcoach.ui.theme.cardTitle
 import com.runningcoach.ui.theme.ext
 
 private const val EXTERNAL_PLAN_TEXT =
@@ -112,9 +118,9 @@ fun SuggestionsScreen(holder: SuggestionsHolder) {
 @Composable
 private fun MethodChooser(holder: SuggestionsHolder) {
     Notice("This plan's training method is unknown; choose it to enable Accept.", tone = Tone.ATTENTION) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
             MethodId.entries.forEach { method ->
-                AppButton(if (method == MethodId.DANIELS) "Daniels" else "Norwegian Singles", { holder.chooseMethod(method) })
+                AppButton(method.displayName, { holder.chooseMethod(method) })
             }
         }
     }
@@ -147,11 +153,11 @@ private fun InjuryPanel(
     }
     Panel(Modifier.fillMaxWidth()) {
         Text(if (active == null) "Report injury or illness" else "Mark resolved", style = MaterialTheme.typography.titleSmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.l)) {
             Field(if (active == null) "Start date" else "Resolved on", date, { date = it }, Modifier.weight(1f), placeholder = "YYYY-MM-DD")
             if (active == null) Field("Note", note, { note = it }, Modifier.weight(2f), placeholder = "For example: sore left calf")
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
             AppButton(
                 if (active == null) "Report" else "Resolve",
                 {
@@ -179,11 +185,11 @@ private fun SuggestionCard(
     val clipboard = LocalClipboardManager.current
     Panel(Modifier.fillMaxWidth()) {
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.ml),
+            verticalArrangement = Arrangement.spacedBy(Spacing.s),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(suggestionTitle(suggestion), style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp))
+            Text(suggestionTitle(suggestion), style = MaterialTheme.typography.cardTitle)
             Tag(if (suggestion.writable) "Actionable" else "Advisory", if (suggestion.writable) Tone.PRIMARY else Tone.NEUTRAL)
             val target = suggestion.targetDate?.let { " · $it" }.orEmpty()
             Text("${suggestion.ruleId}$target", style = DataStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -192,11 +198,11 @@ private fun SuggestionCard(
         if (suggestion.before != null && suggestion.after != null) {
             DiffView(suggestion)
         } else if (suggestion.currentValue != null || suggestion.proposedValue != null) {
-            Text("${suggestion.currentValue ?: "—"} → ${suggestion.proposedValue ?: "—"}", style = DataStyle.copy(fontSize = 13.sp))
+            Text(valueChange(suggestion), style = DataStyles.table)
         }
         Muted(suggestion.citation)
         if (!suggestion.writable) Notice("Advisory only: RunningCoach will not write this change.")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.m), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
             AppButton("Accept", { holder.accept(suggestion) }, kind = ButtonKind.PRIMARY, enabled = canAccept)
             AppButton("Reject", { holder.reject(suggestion) })
             AppButton(
@@ -215,15 +221,16 @@ private fun DiffView(suggestion: Suggestion) {
     val lines = suggestion.diff()
     val now = lines.filter { it.change != Change.ADDED }
     val proposed = lines.filter { it.change != Change.REMOVED }
-    val stacked = LocalWindowWidth.current < Breakpoints.CalendarStrips
-    val pane: @Composable (String, List<com.runningcoach.domain.DiffLine>, Modifier) -> Unit = { title, list, m ->
+    // Below the Medium width Now and Proposed stack.
+    val stacked = LocalWindowWidth.current < Breakpoints.Medium
+    val pane: @Composable (String, List<DiffLine>, Modifier) -> Unit = { title, list, m ->
         Column(
             m
                 .clip(MaterialTheme.shapes.small)
                 .background(MaterialTheme.colorScheme.background)
                 .border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.small)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+                .padding(horizontal = Spacing.l, vertical = Spacing.ml),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
         ) {
             Muted(title)
             list.forEach { line ->
@@ -244,8 +251,8 @@ private fun DiffView(suggestion: Suggestion) {
                             } else {
                                 Modifier
                             },
-                        ).padding(horizontal = 4.dp),
-                    style = DataStyle.copy(fontSize = 12.sp, lineHeight = 20.sp),
+                        ).padding(horizontal = Spacing.xs),
+                    style = DataStyles.text,
                     color = color ?: MaterialTheme.colorScheme.onSurface,
                 )
             }
@@ -257,7 +264,7 @@ private fun DiffView(suggestion: Suggestion) {
             Icon(
                 AppIcons.ArrowRight,
                 null,
-                Modifier.padding(4.dp).size(16.dp).rotate(90f),
+                Modifier.padding(Spacing.xs).size(16.dp).rotate(90f),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             pane("Proposed", proposed, Modifier.fillMaxWidth())
@@ -272,19 +279,6 @@ private fun DiffView(suggestion: Suggestion) {
         }
     }
 }
-
-/** A self-contained prompt for any AI assistant: the rule, its reason and the workout before and after. */
-internal fun aiPrompt(s: Suggestion): String =
-    buildString {
-        appendLine("Explain this running-plan suggestion in plain words and say whether you agree.")
-        appendLine("Rule: ${s.ruleId}")
-        appendLine("Reason: ${s.reason}")
-        appendLine("Source: ${s.citation}")
-        s.targetDate?.let { appendLine("Workout date: $it") }
-        s.before?.let { appendLine("Workout now:\n${it.name}\n${it.text}") }
-        s.after?.let { appendLine("Proposed workout:\n${it.name}\n${it.text}") }
-        if (s.currentValue != null || s.proposedValue != null) appendLine("Change: ${s.currentValue ?: "—"} → ${s.proposedValue ?: "—"}")
-    }.trim()
 
 @Composable
 private fun AcceptResultView(result: AcceptResult) {

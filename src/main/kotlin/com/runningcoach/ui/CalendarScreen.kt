@@ -28,56 +28,48 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.runningcoach.domain.FolderCalendar
 import com.runningcoach.domain.FolderSnapshot
-import com.runningcoach.domain.METERS_PER_MILE
+import com.runningcoach.domain.MISSING
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.formatMinSec
+import com.runningcoach.domain.paceSecPerMi
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
 import com.runningcoach.ui.components.Cap
+import com.runningcoach.ui.components.CellKind
+import com.runningcoach.ui.components.DataTable
 import com.runningcoach.ui.components.Dropdown
 import com.runningcoach.ui.components.ErrorText
-import com.runningcoach.ui.components.Gap
 import com.runningcoach.ui.components.Hairline
 import com.runningcoach.ui.components.IconAction
 import com.runningcoach.ui.components.LegendItem
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Notice
 import com.runningcoach.ui.components.Panel
+import com.runningcoach.ui.components.TableColumn
 import com.runningcoach.ui.components.Tag
 import com.runningcoach.ui.components.ThinBar
 import com.runningcoach.ui.components.Tone
-import com.runningcoach.ui.components.WorkoutChip
-import com.runningcoach.ui.components.entryColor
-import com.runningcoach.ui.theme.DataStyle
+import com.runningcoach.ui.theme.DataStyles
+import com.runningcoach.ui.theme.Spacing
+import com.runningcoach.ui.theme.caption
+import com.runningcoach.ui.theme.detailTitle
 import com.runningcoach.ui.theme.ext
+import com.runningcoach.ui.theme.weekFigure
 import java.time.DayOfWeek
-import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.roundToLong
 
-private val MONTH_TITLE = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.UK)
-private val WEEK_LABEL = DateTimeFormatter.ofPattern("d MMM", Locale.UK)
-private val DETAIL_DATE = DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK)
 private val DrawerWidth = 300.dp
 private val WeekColumnWidth = 116.dp
 
-/** Display name of a training zone. */
-fun zoneName(zone: Zone): String =
-    when (zone) {
-        Zone.E -> "Easy"
-        Zone.M -> "Marathon"
-        Zone.SUB_T -> "Sub-threshold"
-        Zone.T -> "Threshold"
-        Zone.I -> "Interval"
-        Zone.R -> "Repetition"
-        Zone.STRIDE -> "Strides"
-        Zone.HILL -> "Hills"
-        Zone.REST -> "Rest"
-    }
+/** How far below the page top the overlaid detail opens, clear of the header. */
+private val DrawerTop = 72.dp
+
+/** The zones the legend explains, in order. */
+private val LEGEND_ZONES = listOf(Zone.E, Zone.M, Zone.T, Zone.I, Zone.R, Zone.STRIDE)
 
 /** The month grid (Monday first) with week totals, plan folder choice and a workout detail panel. */
 @Composable
@@ -85,11 +77,12 @@ fun CalendarScreen(holder: CalendarHolder) {
     val state by holder.state.collectAsState()
     val selected = state.selected
     val width = LocalWindowWidth.current
-    val docked = width >= Breakpoints.DockedDrawer
+    // From the Wide width the detail docks beside the grid; below it, it overlays the grid.
+    val docked = width >= Breakpoints.Wide
     val month = state.month
     Box(Modifier.fillMaxHeight()) {
         Page(
-            month?.format(MONTH_TITLE) ?: "Calendar",
+            month?.format(Dates.monthYear) ?: "Calendar",
             loading = state.loading,
             actions = {
                 IconAction(AppIcons.Refresh, "Refresh", { holder.refresh() }, enabled = !state.loading)
@@ -109,10 +102,11 @@ fun CalendarScreen(holder: CalendarHolder) {
                 }
             },
         ) {
-            Legend(width >= Breakpoints.CalendarStrips)
+            // From the Medium width the legend also explains the chip states.
+            Legend(width >= Breakpoints.Medium)
             state.error?.let { ErrorText(it) }
             (state.calendar as? FolderCalendar.Misaligned)?.let { Notice(it.error, tone = Tone.ATTENTION) }
-            Row(horizontalArrangement = Arrangement.spacedBy(Gap)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.section)) {
                 MonthGridView(state.weeks, selected, Modifier.weight(1f), holder::select)
                 if (docked) {
                     Box(Modifier.width(DrawerWidth)) {
@@ -127,7 +121,7 @@ fun CalendarScreen(holder: CalendarHolder) {
         }
         if (!docked) {
             selected?.let { entry ->
-                Box(Modifier.align(Alignment.TopEnd).padding(top = 72.dp, end = pagePadding()).width(DrawerWidth)) {
+                Box(Modifier.align(Alignment.TopEnd).padding(top = DrawerTop, end = pagePadding()).width(DrawerWidth)) {
                     Surface(shape = MaterialTheme.shapes.large, shadowElevation = 16.dp, color = MaterialTheme.colorScheme.surface) {
                         WorkoutDetail(entry, holder::clearSelection)
                     }
@@ -139,11 +133,11 @@ fun CalendarScreen(holder: CalendarHolder) {
 
 @Composable
 private fun Legend(showStates: Boolean) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        listOf(Zone.E, Zone.M, Zone.T, Zone.I, Zone.R, Zone.STRIDE).forEach { LegendItem(zoneName(it), ext.zone(it)) }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.xl), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+        LEGEND_ZONES.forEach { LegendItem(it.displayName, ext.zone(it)) }
         LegendItem("Race", ext.race)
         if (showStates) {
-            Box(Modifier.width(12.dp))
+            Box(Modifier.width(Spacing.l))
             Muted("Tinted = done · outlined = planned · dashed = missed")
         }
     }
@@ -157,8 +151,9 @@ private fun MonthGridView(
     onSelect: (DayEntry) -> Unit,
 ) {
     val width = LocalWindowWidth.current
-    val strips = width < Breakpoints.CalendarStrips
-    val compact = width < Breakpoints.CompactChips
+    // Below the Medium width the week column becomes a strip above each week; below Compact chips show their title only.
+    val strips = width < Breakpoints.Medium
+    val compact = width < Breakpoints.Compact
     val colors = MaterialTheme.colorScheme
     Column(
         modifier
@@ -168,9 +163,12 @@ private fun MonthGridView(
     ) {
         Row(Modifier.fillMaxWidth().background(ext.sidebar)) {
             DayOfWeek.entries.forEach { day ->
-                Cap(day.getDisplayName(TextStyle.SHORT, Locale.UK), Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 9.dp))
+                Cap(
+                    day.getDisplayName(TextStyle.SHORT, Locale.UK),
+                    Modifier.weight(1f).padding(horizontal = Spacing.ml, vertical = Spacing.m),
+                )
             }
-            if (!strips) Cap("Week", Modifier.width(WeekColumnWidth).padding(horizontal = 10.dp, vertical = 9.dp))
+            if (!strips) Cap("Week", Modifier.width(WeekColumnWidth).padding(horizontal = Spacing.ml, vertical = Spacing.m))
         }
         Hairline()
         weeks.forEach { week ->
@@ -209,8 +207,8 @@ private fun DayCell(
             .heightIn(min = if (compact) 92.dp else 112.dp)
             .background(background)
             .border(0.5.dp, colors.outlineVariant)
-            .padding(5.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+            .padding(Spacing.xs),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
         Box(
             Modifier
@@ -231,7 +229,7 @@ private fun DayCell(
             )
         }
         day.entries.forEach { entry ->
-            WorkoutChip(entry, compact = compact, selected = entry == selected, onClick = { onSelect(entry) })
+            EntryChip(entry, Modifier.fillMaxWidth(), compact = compact, selected = entry == selected, onClick = { onSelect(entry) })
         }
     }
 }
@@ -243,13 +241,12 @@ private fun WeekSummary(
 ) {
     Column(
         modifier
-            .background(
-                ext.sidebar,
-            ).border(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
+            .background(ext.sidebar)
+            .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+            .padding(horizontal = Spacing.ml, vertical = Spacing.m),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s),
     ) {
-        Cap(week.monday.format(WEEK_LABEL))
+        Cap(week.monday.format(Dates.dayMonth))
         WeekFigure(week)
         if (week.plannedDistanceM > 0) ThinBar((week.doneDistanceM / week.plannedDistanceM).toFloat(), ext.data1)
         if (week.missed > 0) Tag("${week.missed} missed", Tone.DANGER)
@@ -258,26 +255,22 @@ private fun WeekSummary(
     }
 }
 
+/** The week's distance: done out of planned, done alone, or planned alone before any run. */
 @Composable
 private fun WeekFigure(week: CalendarWeek) {
     val units = LocalUnits.current
+    val done = week.doneDistanceM > 0 || week.plannedDistanceM == 0.0
+    val suffix =
+        when {
+            done && week.plannedDistanceM > 0 -> " / ${units.distance(week.plannedDistanceM)} ${units.distanceLabel}"
+            done -> " ${units.distanceLabel}"
+            else -> " ${units.distanceLabel} planned"
+        }
     Row(verticalAlignment = Alignment.Bottom) {
-        val done = week.doneDistanceM > 0 || week.plannedDistanceM == 0.0
+        Text(units.distance(if (done) week.doneDistanceM else week.plannedDistanceM), style = MaterialTheme.typography.weekFigure)
         Text(
-            units.distance(if (done) week.doneDistanceM else week.plannedDistanceM),
-            style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
-        )
-        Text(
-            if (done &&
-                week.plannedDistanceM > 0
-            ) {
-                " / ${units.distance(week.plannedDistanceM)} ${units.distanceLabel}"
-            } else if (done) {
-                " ${units.distanceLabel}"
-            } else {
-                " ${units.distanceLabel} planned"
-            },
-            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+            suffix,
+            style = MaterialTheme.typography.caption,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 1.dp),
         )
@@ -287,15 +280,13 @@ private fun WeekFigure(week: CalendarWeek) {
 @Composable
 private fun WeekStrip(week: CalendarWeek) {
     Row(
-        Modifier.fillMaxWidth().background(ext.sidebar).padding(horizontal = 10.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().background(ext.sidebar).padding(horizontal = Spacing.ml, vertical = Spacing.s),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.l),
     ) {
-        Cap(week.monday.format(WEEK_LABEL))
+        Cap(week.monday.format(Dates.dayMonth))
         WeekFigure(week)
-        if (week.plannedDistanceM >
-            0
-        ) {
+        if (week.plannedDistanceM > 0) {
             Box(Modifier.width(90.dp)) { ThinBar((week.doneDistanceM / week.plannedDistanceM).toFloat(), ext.data1) }
         }
         if (week.missed > 0) Tag("${week.missed} missed", Tone.DANGER)
@@ -311,23 +302,13 @@ private fun WorkoutDetail(
     val units = LocalUnits.current
     Panel(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                val zone =
-                    if (entry.race) {
-                        "Race"
-                    } else {
-                        entry.zone?.let(::zoneName) ?: when (entry.state) {
-                            EntryState.UNPLANNED -> "Run"
-                            EntryState.NOTE -> "Note"
-                            else -> "Workout"
-                        }
-                    }
-                Cap("${entry.date.format(DETAIL_DATE)} · $zone", color = entryColor(entry))
-                Text(entry.title, style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                Cap("${entry.date.format(Dates.weekdayDayMonth)} · ${entry.kindLabel}", color = entryColor(entry))
+                Text(entry.title, style = MaterialTheme.typography.detailTitle)
             }
             IconAction(AppIcons.Close, "Close", onClose, bordered = false)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
             when (entry.state) {
                 EntryState.COMPLETED -> Tag("Done", Tone.SUCCESS)
                 EntryState.MISSED -> Tag("Missed", Tone.DANGER)
@@ -337,53 +318,38 @@ private fun WorkoutDetail(
             }
         }
         entry.workout?.description?.takeIf { it.isNotBlank() }?.let { text ->
-            Text(text.trim(), style = DataStyle.copy(fontSize = 12.sp, lineHeight = 19.sp))
+            Text(text.trim(), style = DataStyles.text)
         }
-        val activity = entry.activity
-        val rows =
-            listOfNotNull(
-                Triple(
-                    "Distance",
-                    entry.plannedDistanceM?.let(units::distanceWithUnit) ?: "–",
-                    activity?.distanceM?.let(units::distanceWithUnit) ?: "–",
-                ).takeIf { entry.plannedDistanceM != null || activity?.distanceM != null },
-                Triple(
-                    "Time",
-                    entry.plannedTimeSec?.let { formatMinSec(it.roundToLong()) } ?: "–",
-                    activity?.movingTimeSec?.let { formatMinSec(it.toLong()) } ?: "–",
-                ).takeIf { entry.plannedTimeSec != null || activity?.movingTimeSec != null },
-                activity?.takeIf { it.distanceM != null && it.distanceM > 0 && it.movingTimeSec != null }?.let {
-                    Triple("Pace", "", units.pace(it.movingTimeSec!! / (it.distanceM!! / METERS_PER_MILE)))
-                },
-                activity?.averageHeartrate?.let { Triple("Avg HR", "", "${it.roundToLong()} bpm") },
-            )
+        val rows = plannedAgainstDone(entry, units)
         if (rows.isNotEmpty()) {
-            Column {
-                DetailRow("", "Planned", "Done", header = true)
-                Hairline(Modifier.padding(top = 6.dp))
-                rows.forEach { (label, planned, done) ->
-                    DetailRow(label, planned, done, header = false)
-                    Hairline()
-                }
-            }
+            DataTable(
+                listOf(
+                    TableColumn("", weight = 1f),
+                    TableColumn("Planned", CellKind.NUMERIC, 1f),
+                    TableColumn("Done", CellKind.NUMERIC, 1f),
+                ),
+                rows,
+                columnGap = 0.dp,
+                headerGap = Spacing.s,
+            )
         }
         if (entry.state == EntryState.MISSED) Muted("Not completed by the end of its day.")
     }
 }
 
-@Composable
-private fun DetailRow(
-    label: String,
-    planned: String,
-    done: String,
-    header: Boolean,
-) {
-    Row(Modifier.fillMaxWidth().padding(vertical = if (header) 0.dp else 7.dp)) {
-        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-        listOf(planned, done).forEach { text ->
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                if (header) Cap(text) else Text(text, style = DataStyle.copy(fontSize = 13.sp))
-            }
-        }
-    }
+/** The detail table's rows: label, planned, done; a row only for figures one side has. */
+internal fun plannedAgainstDone(
+    entry: DayEntry,
+    units: Units,
+): List<List<String>> {
+    val run = entry.activity?.let { runCells(it, units) }
+    val activity = entry.activity
+    return listOfNotNull(
+        listOf("Distance", entry.plannedDistanceM?.let(units::distanceWithUnit) ?: MISSING, run?.distance ?: MISSING)
+            .takeIf { entry.plannedDistanceM != null || activity?.distanceM != null },
+        listOf("Time", entry.plannedTimeSec?.let { formatMinSec(it.roundToLong()) } ?: MISSING, run?.time ?: MISSING)
+            .takeIf { entry.plannedTimeSec != null || activity?.movingTimeSec != null },
+        activity?.paceSecPerMi?.let { listOf("Pace", "", units.pace(it)) },
+        run?.takeIf { it.heartRate != MISSING }?.let { listOf("Avg HR", "", it.heartRate) },
+    )
 }
