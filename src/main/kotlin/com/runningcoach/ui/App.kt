@@ -23,9 +23,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.runningcoach.app.AppServices
+import com.runningcoach.app.PlanWriter
+import com.runningcoach.app.VerificationRunner
+import kotlinx.coroutines.Dispatchers
 
 /** Top-level screens shown once connected, in tab order. */
-enum class AppTab { DASHBOARD, CALENDAR }
+enum class AppTab { DASHBOARD, CALENDAR, GENERATE }
 
 /** The root composable: the connect form until a session exists, then the athlete switcher and the tabs. */
 @Composable
@@ -45,6 +48,11 @@ fun App(services: AppServices) {
                 val sessionScope = rememberCoroutineScope()
                 val dashboard = remember { DashboardHolder(session, sessionScope) }
                 val calendar = remember { CalendarHolder(session, sessionScope) }
+                val generator =
+                    remember {
+                        val writer = PlanWriter(session, VerificationRunner(session))
+                        GeneratorHolder(session, writer, sessionScope, Dispatchers.Default).also { it.load() }
+                    }
                 val selected by session.selectedAthleteId.collectAsState()
                 var tab by remember { mutableStateOf(AppTab.DASHBOARD) }
                 Column {
@@ -60,6 +68,7 @@ fun App(services: AppServices) {
                     when (tab) {
                         AppTab.DASHBOARD -> DashboardScreen(dashboard)
                         AppTab.CALENDAR -> CalendarScreen(calendar)
+                        AppTab.GENERATE -> GeneratorScreen(generator)
                     }
                 }
             }
