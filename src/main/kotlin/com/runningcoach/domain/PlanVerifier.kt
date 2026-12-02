@@ -71,13 +71,31 @@ data class VerificationInput(
 
 /** Checks a read-back folder against what was written, ported from `R/scripts/plan_check.py`. */
 object PlanVerifier {
+    private const val METHOD_UNKNOWN = "method unknown"
+    private const val NO_START = "folder has no start date"
+
     fun verify(input: VerificationInput): VerificationReport {
         val workouts = input.workouts.filter { it.folderId == input.folder.id }
+        val scope = input.scope
+        val targets = if (scope is VerificationScope.AfterAccept) workouts.filter { it.id == scope.writtenWorkoutId } else workouts
+        // An unknown method still dates workouts and finds the race; method-dependent checks skip.
+        val plan = WorkoutClassifier.classify(input.folder, workouts, input.method ?: DanielsMethod(), input.bands, input.raceDate)
         return VerificationReport(
             listOf(
                 workoutCount(workouts, input.expectedWorkoutCount),
                 startAlignment(input),
                 idOrder(workouts),
+                title(targets, input),
+                stepCheck(
+                    CheckNames.DURATION,
+                    targets,
+                    input,
+                    "no duration or distance",
+                ) { it.durationSec != null || it.distanceM != null },
+                stepCheck(CheckNames.PACE_TARGET, targets, input, "no pace target") { it.pace != null },
+                longRun(plan, input),
+                raceDate(plan, input),
+                calendar(plan, input),
             ),
         )
     }
@@ -92,7 +110,7 @@ object PlanVerifier {
 
     /** A Monday start equal to the applied plan's start, else the requested (create) or pre-edit (accept) start. */
     private fun startAlignment(input: VerificationInput): CheckResult {
-        val start = input.folder.startDate ?: return fail(CheckNames.START_ALIGNMENT, "folder has no start date")
+        val start = input.folder.startDate ?: return fail(CheckNames.START_ALIGNMENT, NO_START)
         if (start.dayOfWeek != DayOfWeek.MONDAY) {
             return fail(CheckNames.START_ALIGNMENT, "folder starts on ${start.dayOfWeek}, $start, not a Monday")
         }
@@ -121,6 +139,140 @@ object PlanVerifier {
         }
         return pass(CheckNames.ID_ORDER, "ids ascend with day across ${workouts.size} workouts")
     }
+
+    /** Each target's live name is the title its steps derive (AC 18); a workout without steps fails other checks. */
+    private fun title(
+        targets: List<PlanWorkout>,
+        input: VerificationInput,
+    ): CheckResult {
+        val method = input.method ?: return skipped(CheckNames.TITLE, METHOD_UNKNOWN)
+        missingTarget(CheckNames.TITLE, targets, input)?.let { return it }
+        val mismatches =
+            targets.mapNotNull { w ->
+                val derived = w.doc?.let { TitleDeriver.derive(it, null, method.titleStyle) }
+                if (derived == null || derived == w.name) null else "workout ${w.id} '${w.name}' derives '$derived'"
+            }
+        return listResult(CheckNames.TITLE, mismatches, "${targets.size} titles match their steps")
+    }
+
+    /** Every target has steps and every step passes [ok], else FAIL naming [problem] (AC 19, 20). */
+    private fun stepCheck(
+        name: String,
+        targets: List<PlanWorkout>,
+        input: VerificationInput,
+        problem: String,
+        ok: (LeafStep) -> Boolean,
+    ): CheckResult {
+        missingTarget(name, targets, input)?.let { return it }
+        val failures =
+            targets.mapNotNull { w ->
+                val doc = w.doc ?: return@mapNotNull "workout ${w.id} has no workout_doc"
+                doc
+                    .leaves()
+                    .count { !ok(it) }
+                    .takeIf { it > 0 }
+                    ?.let { "workout ${w.id} has $it steps with $problem" }
+            }
+        return listResult(name, failures, "${targets.size} workouts checked")
+    }
+
+    /**
+     * After a create, no week is flagged beyond the method's exceptions (AC 21); after an accept, the edit adds no
+     * violating week beyond the larger of the pre-edit flagged count and the allowance (AC 26).
+     */
+    private fun longRun(
+        plan: AnalysedPlan,
+        input: VerificationInput,
+    ): CheckResult {
+        val method = input.method ?: return skipped(CheckNames.LONG_RUN, METHOD_UNKNOWN)
+        if (input.folder.startDate == null) return skipped(CheckNames.LONG_RUN, NO_START)
+        val violations = WorkoutClassifier.longRunShareViolations(plan)
+        val share = "long run above ${method.longRunMaxShare} of its week in weeks $violations"
+        return when (val scope = input.scope) {
+            VerificationScope.AfterCreate -> {
+                val flagged = WorkoutClassifier.flaggedLongRunWeeks(plan)
+                result(CheckNames.LONG_RUN, flagged.isEmpty(), "$share; beyond ${method.longRunExceptionAllowance} exceptions: $flagged")
+            }
+            is VerificationScope.AfterAccept -> {
+                val limit = maxOf(scope.preEditLongRunFlagged, method.longRunExceptionAllowance)
+                result(CheckNames.LONG_RUN, violations.size <= limit, "$share; ${violations.size} weeks, at most $limit allowed")
+            }
+        }
+    }
+
+    /** The race workout falls on the goal race date (AC 22). */
+    private fun raceDate(
+        plan: AnalysedPlan,
+        input: VerificationInput,
+    ): CheckResult {
+        val raceDate = input.raceDate ?: return skipped(CheckNames.RACE_DATE, "no goal race date stored")
+        if (input.folder.startDate == null) return skipped(CheckNames.RACE_DATE, NO_START)
+        val races = plan.workouts.filter { it.kind == WorkoutKind.RACE }
+        if (races.isEmpty()) return fail(CheckNames.RACE_DATE, "no race workout in the folder")
+        val misdated =
+            races
+                .filter { it.date != raceDate }
+                .map { "workout ${it.workout.id} '${it.workout.name}' on ${it.date}, goal race $raceDate" }
+        return listResult(CheckNames.RACE_DATE, misdated, "race on $raceDate")
+    }
+
+    /**
+     * For the applied plan, the WORKOUT events from today on match the folder's workouts from today on one-to-one by
+     * (date, name) (AC 23).
+     */
+    private fun calendar(
+        plan: AnalysedPlan,
+        input: VerificationInput,
+    ): CheckResult {
+        if (input.appliedPlan?.trainingPlanId != input.folder.id) return skipped(CheckNames.CALENDAR, "plan not applied")
+        if (input.folder.startDate == null) return skipped(CheckNames.CALENDAR, NO_START)
+        val events = input.futureEvents ?: return skipped(CheckNames.CALENDAR, "calendar events not read")
+        val expected =
+            plan.workouts
+                .filter { it.date >= input.today }
+                .groupingBy { it.date to it.workout.name }
+                .eachCount()
+        val actual =
+            events
+                .filter { it.category == CalendarEvent.WORKOUT && it.date >= input.today && it.planFolderId == input.folder.id }
+                .groupingBy { it.date to it.name }
+                .eachCount()
+        val problems =
+            (expected.keys + actual.keys).sortedBy { it.first }.mapNotNull { key ->
+                val want = expected[key] ?: 0
+                val have = actual[key] ?: 0
+                val what = "'${key.second}' on ${key.first}"
+                when {
+                    have < want -> "missing $what"
+                    have > want && want == 0 -> "stale $what"
+                    have > want -> "duplicate $what"
+                    else -> null
+                }
+            }
+        return listResult(CheckNames.CALENDAR, problems, "${expected.values.sum()} future workouts on the calendar")
+    }
+
+    /** FAIL when an accepted edit's written workout is not in the folder, so no check passes on nothing. */
+    private fun missingTarget(
+        name: String,
+        targets: List<PlanWorkout>,
+        input: VerificationInput,
+    ): CheckResult? {
+        val scope = input.scope as? VerificationScope.AfterAccept ?: return null
+        return if (targets.isEmpty()) fail(name, "written workout ${scope.writtenWorkoutId} not in the folder") else null
+    }
+
+    /** PASS with [passDetail] when [problems] is empty, else FAIL listing them. */
+    private fun listResult(
+        name: String,
+        problems: List<String>,
+        passDetail: String,
+    ) = if (problems.isEmpty()) pass(name, passDetail) else fail(name, problems.joinToString("; "))
+
+    private fun skipped(
+        name: String,
+        reason: String,
+    ) = CheckResult(name, CheckStatus.SKIPPED, reason)
 
     private fun result(
         name: String,
