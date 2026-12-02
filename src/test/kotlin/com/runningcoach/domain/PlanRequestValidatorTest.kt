@@ -9,6 +9,7 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class PlanRequestValidatorTest {
@@ -207,6 +208,33 @@ class PlanRequestValidatorTest {
         val errors = errors(PlanFixtures.request(daniels, anchor = absurd, raceDistanceM = MARATHON_M))
 
         assertEquals(listOf(PlanRequestValidator.FIELD_ANCHOR), errors.map { it.field })
+    }
+
+    @Test
+    fun `absurd anchors are rejected on anchor for both methods before any generation (AC 11)`() {
+        // An 8:00 5 km predicts a mile under the solver's floor; a 5 km taking 60 000 s predicts no race time at all.
+        val tooFast = PlanFixtures.FIVE_K_ANCHOR.copy(timeSec = 480.0) to METERS_PER_MILE
+        val tooSlow = PlanFixtures.FIVE_K_ANCHOR.copy(timeSec = 60000.0) to TEN_K_M
+
+        for (method in listOf(daniels, SinglesMethod())) {
+            for ((anchor, raceDistanceM) in listOf(tooFast, tooSlow)) {
+                val errors = errors(PlanFixtures.request(method, anchor = anchor, raceDistanceM = raceDistanceM))
+
+                assertEquals(listOf(PlanRequestValidator.FIELD_ANCHOR), errors.map { it.field }, "${method.id} ${anchor.timeSec} s")
+                assertTrue(errors.single().message.contains("VDOT"), errors.single().message)
+            }
+        }
+    }
+
+    @Test
+    fun `an anchor that resolves the race but not 30K is rejected on anchor for Singles only (AC 11)`() {
+        // A 5 km taking 20 000 s still predicts a 10K, but its 30K falls past the solver's ceiling.
+        val slow = PlanFixtures.FIVE_K_ANCHOR.copy(timeSec = 20000.0)
+
+        val errors = errors(PlanFixtures.request(SinglesMethod(), anchor = slow, raceDistanceM = TEN_K_M))
+
+        assertEquals(listOf(PlanRequestValidator.FIELD_ANCHOR), errors.map { it.field })
+        assertNotNull(Vdot.raceTimeSecOrNull(AnchorSelector.anchorVdot(slow), TEN_K_M))
     }
 
     @Test
