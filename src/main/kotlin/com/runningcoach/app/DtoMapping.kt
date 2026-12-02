@@ -14,6 +14,7 @@ import com.runningcoach.data.WorkoutDto
 import com.runningcoach.domain.ActivityInterval
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.DistanceUnit
+import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.LeafStep
@@ -72,16 +73,20 @@ object DtoMapping {
     /** One day of wellness data, dated by the record's `id`. */
     fun wellness(dto: WellnessDto): WellnessRecord = WellnessRecord(date(dto.date), dto.values)
 
-    /** A calendar event dated by its `start_date_local`; a missing name is empty. */
-    fun event(dto: EventDto): CalendarEvent =
-        CalendarEvent(
+    /** A calendar event dated by its `start_date_local` through its last covered day; a missing name is empty. */
+    fun event(dto: EventDto): CalendarEvent {
+        val date = date(dto.startDateLocal)
+        return CalendarEvent(
             id = dto.id,
             category = dto.category,
-            date = date(dto.startDateLocal),
+            date = date,
             name = dto.name.orEmpty(),
             planFolderId = dto.planFolderId,
             planWorkoutId = dto.planWorkoutId,
+            lastDate = EventSpans.lastCoveredDay(date, dto.endDateLocal),
+            description = dto.description,
         )
+    }
 
     /** A plan folder; its start date is null when intervals.icu stores none. */
     fun folder(dto: FolderDto): FolderSnapshot = FolderSnapshot(dto.id, dto.name, dto.startDateLocal?.let(::date))
