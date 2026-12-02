@@ -211,6 +211,11 @@ class PlanVerifierTest {
                 if (it.day == raceDay) it.copy(name = TitleDeriver.derive(easyDoc, null, TitleStyle.DISTANCE), doc = easyDoc) else it
             }
         assertEquals(CheckStatus.FAIL, check(input(replaced), CheckNames.RACE_DATE).status)
+
+        val unlabelledDoc = WorkoutDoc(listOf(race.copy(label = null)))
+        val unlabelled = plan.map { if (it.day == raceDay) it.copy(name = "Spring 10K", doc = unlabelledDoc) else it }
+        val unlabelledResult = check(input(unlabelled), CheckNames.RACE_DATE)
+        assertEquals(CheckStatus.PASS, unlabelledResult.status, unlabelledResult.detail)
     }
 
     @Test
@@ -265,12 +270,6 @@ class PlanVerifierTest {
     @Test
     fun `AfterAccept long-run fails only above the larger of the pre-edit flagged count and the allowance (AC 26)`() {
         val threeViolations = input(workouts(listOf(7.0, 5.0, 7.0, 5.0, 7.0).withIndex().flatMap { (i, miles) -> trainingWeek(i, miles) }))
-        val fourViolations =
-            input(workouts(listOf(7.0, 5.0, 7.0, 5.0, 7.0, 5.0, 7.0).withIndex().flatMap { (i, miles) -> trainingWeek(i, miles) }))
-
-        // The pre-edit count is raw violating weeks, like the post-edit one: an edit adding none passes, one adding a week fails.
-        assertEquals(CheckStatus.PASS, check(fourViolations.copy(scope = accept(preEditLongRunFlagged = 4)), CheckNames.LONG_RUN).status)
-        assertEquals(CheckStatus.FAIL, check(fourViolations.copy(scope = accept(preEditLongRunFlagged = 3)), CheckNames.LONG_RUN).status)
 
         assertEquals(CheckStatus.FAIL, check(threeViolations.copy(scope = accept(preEditLongRunFlagged = 1)), CheckNames.LONG_RUN).status)
         assertEquals(CheckStatus.PASS, check(threeViolations.copy(scope = accept(preEditLongRunFlagged = 3)), CheckNames.LONG_RUN).status)

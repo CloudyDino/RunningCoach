@@ -162,9 +162,9 @@ object WorkoutClassifier {
             date = date,
             weekIndex = Math.floorDiv(workout.day, DAYS_PER_WEEK),
             kind = kind,
-            zoneDistanceM = zoneVolumes(zoned, VolumeUnit.DISTANCE_M),
-            zoneTimeSec = zoneVolumes(zoned, VolumeUnit.TIME_SEC),
-            volume = leaves.sumOf { it.volume(unit) },
+            zoneDistanceM = zoneVolumes(zoned, VolumeUnit.DISTANCE_M, bands),
+            zoneTimeSec = zoneVolumes(zoned, VolumeUnit.TIME_SEC, bands),
+            volume = leaves.sumOf { leafVolume(it, unit, bands) },
             hasHillSprints = Zone.HILL in zones,
             hasStrides = Zone.STRIDE in zones,
             fullyEncodable = isFullyEncodable(workout.doc),
@@ -174,7 +174,19 @@ object WorkoutClassifier {
     private fun zoneVolumes(
         zoned: List<Pair<LeafStep, Zone>>,
         unit: VolumeUnit,
-    ): Map<Zone, Double> = zoned.groupBy({ it.second }, { it.first.volume(unit) }).mapValues { it.value.sum() }
+        bands: MethodBands?,
+    ): Map<Zone, Double> = zoned.groupBy({ it.second }, { leafVolume(it.first, unit, bands) }).mapValues { it.value.sum() }
+
+    /** [leaf]'s volume, converting an unpaced non-rest step at the easy band (its zone, E) rather than counting 0. */
+    private fun leafVolume(
+        leaf: LeafStep,
+        unit: VolumeUnit,
+        bands: MethodBands?,
+    ): Double {
+        val easy = bands?.e
+        val paced = if (leaf.pace == null && easy != null && leaf.intensity != StepIntensity.REST) leaf.copy(pace = easy) else leaf
+        return paced.volume(unit)
+    }
 
     private fun strictlyLargestEasy(week: List<ClassifiedWorkout>): ClassifiedWorkout? {
         val easy = week.filter { it.kind == WorkoutKind.EASY }

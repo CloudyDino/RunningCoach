@@ -77,6 +77,7 @@ data class VerificationInput(
 object PlanVerifier {
     private const val METHOD_UNKNOWN = "method unknown"
     private const val NO_START = "folder has no start date"
+    private val RACE_EFFORT_ZONES = setOf(Zone.M, Zone.T, Zone.I, Zone.R, Zone.SUB_T)
 
     fun verify(input: VerificationInput): VerificationReport {
         val workouts = input.workouts.filter { it.folderId == input.folder.id }
@@ -206,8 +207,9 @@ object PlanVerifier {
     }
 
     /**
-     * The race workout falls on the goal race date (AC 22). The race is found by its `race` name or label, not its
-     * kind, since the classifier makes anything on the goal date a RACE and would hide a replaced race.
+     * The race workout falls on the goal race date (AC 22). The race is one with `race` in its name or a label, or a
+     * RACE-kind workout with race-effort (M, T, I, R or sub-T) steps; the RACE kind alone would also take an easy run
+     * that replaced the race on the goal date.
      */
     private fun raceDate(
         plan: AnalysedPlan,
@@ -215,7 +217,11 @@ object PlanVerifier {
     ): CheckResult {
         val raceDate = input.raceDate ?: return skipped(CheckNames.RACE_DATE, "no goal race date stored")
         if (input.folder.startDate == null) return skipped(CheckNames.RACE_DATE, NO_START)
-        val races = plan.workouts.filter { WorkoutClassifier.isLabelledRace(it.workout) }
+        val races =
+            plan.workouts.filter {
+                WorkoutClassifier.isLabelledRace(it.workout) ||
+                    (it.kind == WorkoutKind.RACE && it.zoneDistanceM.keys.any { zone -> zone in RACE_EFFORT_ZONES })
+            }
         if (races.isEmpty()) return fail(CheckNames.RACE_DATE, "no race workout in the folder")
         val misdated =
             races

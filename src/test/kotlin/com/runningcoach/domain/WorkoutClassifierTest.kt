@@ -119,6 +119,20 @@ class WorkoutClassifierTest {
     }
 
     @Test
+    fun `an unpaced step is converted at the easy band, not counted as zero volume`() {
+        val unpaced = easy(4.0).copy(pace = null)
+        val classified = classifyOne(workout("Easy", unpaced))
+        val expectedSec = easy(4.0).volume(VolumeUnit.TIME_SEC)
+
+        assertTrue(expectedSec > 0.0)
+        assertEquals(expectedSec, classified.zoneTimeSec.getValue(Zone.E), 1e-6)
+        assertEquals(4.0 * METERS_PER_MILE, classified.volume, 1e-6)
+        val singles = SinglesMethod()
+        val timed = WorkoutClassifier.classify(folder, listOf(workout("Easy", unpaced)), singles, bands, null).workouts.single()
+        assertEquals(expectedSec, timed.volume, 1e-6)
+    }
+
+    @Test
     fun `a distance step without a unit is not fully encodable, as the encoder cannot write it`() {
         val unitless = easy(4.0).copy(distanceUnit = null)
 
