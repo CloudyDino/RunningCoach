@@ -38,7 +38,8 @@ private val SUGGESTIONS_SPACING = 8.dp
 private val ADDED_COLOR = Color(0xFF2E7D32)
 private val REMOVED_COLOR = Color(0xFFC62828)
 private const val EXTERNAL_PLAN_TEXT =
-    "This plan wasn't built by RunningCoach (some paced steps have no zone label), so its suggestions are advisory only."
+    "This plan wasn't built by RunningCoach, or intervals.icu could not read some of its workouts (a paced step has no " +
+        "zone label, or a workout has no steps), so its zones and volume are uncertain and its suggestions are advisory only."
 
 /** The suggestions tab: folder and method choice, injury reports, suggestion cards with Accept/Reject, and the last result. */
 @Composable

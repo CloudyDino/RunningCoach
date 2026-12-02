@@ -170,6 +170,32 @@ class WorkoutClassifierTest {
     }
 
     @Test
+    fun `a workout with no readable steps leaves the plan's zones and volume unknown, so it is not fully labelled`() {
+        val labelled = workout("Easy", easy(4.0))
+
+        assertTrue(WorkoutClassifier.isFullyLabelled(listOf(labelled)))
+        assertFalse(WorkoutClassifier.isFullyLabelled(listOf(labelled, labelled.copy(id = 2, doc = null))))
+        assertFalse(WorkoutClassifier.isFullyLabelled(listOf(labelled, labelled.copy(id = 2, doc = WorkoutDoc(emptyList())))))
+    }
+
+    @Test
+    fun `with bands supplied, unlabelled steps are zoned by the nearest band to their pace`() {
+        val unlabelledT = tRep(bands.t).copy(label = null)
+        val strides = LeafStep(null, 20, null, null, bands.r, StepIntensity.ACTIVE)
+
+        assertEquals(Zone.T, WorkoutClassifier.leafZone(unlabelledT, bands))
+        assertEquals(Zone.I, WorkoutClassifier.leafZone(unlabelledT.copy(pace = bands.i), bands))
+        assertEquals(Zone.R, WorkoutClassifier.leafZone(strides, bands))
+        assertEquals(Zone.STRIDE, WorkoutClassifier.leafZone(strides.copy(label = StepLabels.STRIDES), bands))
+        assertEquals(Zone.E, WorkoutClassifier.leafZone(unlabelledT, null))
+        val session = workout("T", easy(1.0), RepeatBlock(4, listOf(unlabelledT, jog())))
+        val plan = WorkoutClassifier.classify(folder, listOf(session), method, bands, null)
+        assertEquals(WorkoutKind.QUALITY, plan.workouts.single().kind)
+        assertEquals(bands, plan.bands)
+        assertEquals(bands.t, plan.paces[Zone.T])
+    }
+
+    @Test
     fun `a distance step without a unit is not fully encodable, as the encoder cannot write it`() {
         val unitless = easy(4.0).copy(distanceUnit = null)
 

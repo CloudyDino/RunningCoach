@@ -183,6 +183,14 @@ class PlanVerifierTest {
     }
 
     @Test
+    fun `pace-target needs a zone label without bands, but only a pace when the bands are supplied`() {
+        val unlabelled = plan.map { if (it.id == 2L) it.copy(doc = WorkoutDoc(listOf(easy(4.0).copy(label = null)))) else it }
+
+        assertEquals(CheckStatus.FAIL, check(input(unlabelled), CheckNames.PACE_TARGET).status)
+        assertEquals(CheckStatus.PASS, check(input(unlabelled).copy(bands = bands), CheckNames.PACE_TARGET).status)
+    }
+
+    @Test
     fun `AfterCreate long-run allows two non-consecutive exceptions, earliest first, and skips an unknown method (AC 21)`() {
         fun longRun(vararg longMiles: Double) =
             check(input(workouts(longMiles.withIndex().flatMap { (i, miles) -> trainingWeek(i, miles) })), CheckNames.LONG_RUN)
