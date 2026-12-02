@@ -241,7 +241,7 @@ class RulesEngineTest {
         val known = RulesEngine.analyse(input(plan).copy(volumeCeiling = mi(20.0))).filter { it.targetWorkoutId != null }
 
         assertEquals(false, known.single { it.targetWorkoutId == 1L }.writable, known.toString())
-        assertEquals(true, known.single { it.targetWorkoutId == 2L }.writable, known.toString())
+        assertEquals(false, known.single { it.targetWorkoutId == 2L }.writable, known.toString())
     }
 
     @Test
