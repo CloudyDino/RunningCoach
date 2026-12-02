@@ -227,6 +227,24 @@ class RulesEngineTest {
     }
 
     @Test
+    fun `a workout with no description whose read-back steps carry both a distance and a duration is not writable`() {
+        val readBack = easyMi(6.0).copy(durationSec = 6 * 600)
+        val plan =
+            plan(
+                listOf(
+                    workout(1, 0, listOf(readBack)).copy(description = null),
+                    workout(2, 1, listOf(easyMi(6.0))).copy(description = null),
+                    workout(3, 2, listOf(easyMi(6.0))),
+                    workout(4, 6, listOf(longMi(8.0))),
+                ),
+            )
+        val known = RulesEngine.analyse(input(plan).copy(volumeCeiling = mi(20.0))).filter { it.targetWorkoutId != null }
+
+        assertEquals(false, known.single { it.targetWorkoutId == 1L }.writable, known.toString())
+        assertEquals(true, known.single { it.targetWorkoutId == 2L }.writable, known.toString())
+    }
+
+    @Test
     fun `a targeted suggestion diffs title and text line by line, an advisory has no diff but both values (AC 64)`() {
         val strides =
             RepeatBlock(

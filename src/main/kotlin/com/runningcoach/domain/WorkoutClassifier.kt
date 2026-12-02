@@ -187,8 +187,8 @@ object WorkoutClassifier {
     fun isRaceLeaf(leaf: LeafStep): Boolean = leaf.label.orEmpty().contains(StepLabels.RACE, ignoreCase = true)
 
     /**
-     * Whether every workout of [workouts] has steps intervals.icu could read, and every paced step is a rest or names
-     * its zone in a label the app writes, as the generator and the rules always do. Only such a plan's zones and
+     * Whether every workout of [workouts] has steps intervals.icu could read, and every step is a rest or names its
+     * zone in a label the app writes, as the generator and the rules always do. Only such a plan's zones and
      * volume are known; a workout without readable steps hides both, and any other plan was built outside the app.
      */
     fun isFullyLabelled(workouts: List<PlanWorkout>): Boolean =
@@ -197,8 +197,11 @@ object WorkoutClassifier {
             leaves.isNotEmpty() && leaves.all(::isLabelled)
         }
 
-    /** Whether [leaf] is unpaced, or its zone or race step is read from its label or rest intensity. */
-    fun isLabelled(leaf: LeafStep): Boolean = leaf.pace == null || isRaceLeaf(leaf) || (fixedZone(leaf) ?: labelledZone(leaf)) != null
+    /**
+     * Whether [leaf]'s zone, or that it is a race step, is read from its label or rest intensity, paced or not: an
+     * unpaced step with no zone label could be quality work that would otherwise count as easy.
+     */
+    fun isLabelled(leaf: LeafStep): Boolean = isRaceLeaf(leaf) || (fixedZone(leaf) ?: labelledZone(leaf)) != null
 
     /**
      * The pace [workouts]' steps labelled with each zone carry most often, the first on a tie: the plan's own paces,

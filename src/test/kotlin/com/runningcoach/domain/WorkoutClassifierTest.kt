@@ -179,6 +179,16 @@ class WorkoutClassifierTest {
     }
 
     @Test
+    fun `an unpaced step needs a zone label too, or the plan is not fully labelled`() {
+        val unpacedEasy = easy(4.0).copy(pace = null)
+        val unpacedDrill = unpacedEasy.copy(label = "drills")
+
+        assertTrue(WorkoutClassifier.isFullyLabelled(listOf(workout("Easy", unpacedEasy))))
+        assertFalse(WorkoutClassifier.isFullyLabelled(listOf(workout("Easy", unpacedEasy, unpacedDrill))))
+        assertFalse(WorkoutClassifier.isFullyLabelled(listOf(workout("Easy", unpacedEasy.copy(label = null)))))
+    }
+
+    @Test
     fun `with bands supplied, unlabelled steps are zoned by the nearest band to their pace`() {
         val unlabelledT = tRep(bands.t).copy(label = null)
         val strides = LeafStep(null, 20, null, null, bands.r, StepIntensity.ACTIVE)

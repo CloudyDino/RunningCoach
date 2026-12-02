@@ -69,7 +69,9 @@ object RulesEngine {
                 WorkoutClassifier.isFullyEncodable(WorkoutDoc(afterSteps))
             ) {
                 if (description.isNullOrBlank()) {
-                    WorkoutEncoder.encode(afterSteps)
+                    // Without the source text a step's unit is known only when it carries one amount; a read-back step
+                    // with both a distance and a duration could be re-encoded in the wrong unit, so that edit stays advisory.
+                    WorkoutEncoder.encode(afterSteps).takeIf { hasOneAmountEach(readBack) && hasOneAmountEach(afterSteps) }
                 } else {
                     WorkoutTextEditor.edit(description, readBack, afterSteps)
                 }
@@ -118,6 +120,10 @@ object RulesEngine {
             }
         return WorkoutSnapshot(workout.name, steps, text)
     }
+
+    /** Whether every leaf of [steps] has exactly one of a duration and a distance, so its written unit is known. */
+    private fun hasOneAmountEach(steps: List<StepNode>): Boolean =
+        WorkoutDoc(steps).leaves().all { (it.durationSec == null) != (it.distanceM == null) }
 
     /** [steps] as workout text, laid out as [WorkoutEncoder.encode] does, marking each step it cannot write. */
     private fun stepsText(steps: List<StepNode>): String =
