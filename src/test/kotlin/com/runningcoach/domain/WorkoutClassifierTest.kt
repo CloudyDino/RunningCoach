@@ -223,6 +223,12 @@ class WorkoutClassifierTest {
         assertTrue(WorkoutClassifier.isFullyEncodable(WorkoutDoc(listOf(easy(4.0), strides))))
         assertTrue(WorkoutClassifier.isFullyEncodable(WorkoutDoc(listOf(strides.copy(label = StepLabels.HILL_SPRINTS)))))
         assertFalse(WorkoutClassifier.isFullyEncodable(WorkoutDoc(listOf(strides.copy(durationSec = null)))))
+        assertFalse(
+            WorkoutClassifier.isFullyEncodable(
+                WorkoutDoc(listOf(strides.copy(durationSec = null, distanceM = 100.0, distanceUnit = DistanceUnit.KM))),
+            ),
+        )
+        assertTrue(WorkoutClassifier.isFullyEncodable(WorkoutDoc(listOf(strides.copy(label = "relaxed strides")))))
         assertFalse(WorkoutClassifier.isFullyEncodable(WorkoutDoc(listOf(strides.copy(label = StepLabels.EASY)))))
         assertFalse(WorkoutClassifier.isFullyEncodable(WorkoutDoc(listOf(easy(4.0).copy(distanceM = null, distanceUnit = null)))))
     }

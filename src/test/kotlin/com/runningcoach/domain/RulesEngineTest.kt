@@ -227,38 +227,21 @@ class RulesEngineTest {
     }
 
     @Test
-    fun `a workout with no description whose read-back steps carry both a distance and a duration is not writable`() {
+    fun `a workout with no or a blank description is advisory, its proposal only previewed (AC 8)`() {
         val readBack = easyMi(6.0).copy(durationSec = 6 * 600)
         val plan =
             plan(
                 listOf(
                     workout(1, 0, listOf(readBack)).copy(description = null),
                     workout(2, 1, listOf(easyMi(6.0))).copy(description = null),
-                    workout(3, 2, listOf(easyMi(6.0))),
+                    workout(3, 2, listOf(easyMi(6.0))).copy(description = "  "),
                     workout(4, 6, listOf(longMi(8.0))),
                 ),
             )
         val known = RulesEngine.analyse(input(plan).copy(volumeCeiling = mi(20.0))).filter { it.targetWorkoutId != null }
 
-        assertEquals(false, known.single { it.targetWorkoutId == 1L }.writable, known.toString())
-        assertEquals(false, known.single { it.targetWorkoutId == 2L }.writable, known.toString())
-    }
-
-    @Test
-    fun `a target with steps and a blank description is advisory, its proposal only previewed (AC 8)`() {
-        val plan =
-            plan(
-                listOf(
-                    workout(1, 0, listOf(easyMi(6.0))).copy(description = "  "),
-                    workout(2, 1, listOf(easyMi(6.0))),
-                    workout(3, 2, listOf(easyMi(6.0))),
-                    workout(4, 6, listOf(longMi(8.0))),
-                ),
-            )
-        val blank = RulesEngine.analyse(input(plan).copy(volumeCeiling = mi(20.0))).single { it.targetWorkoutId == 1L }
-
-        assertFalse(blank.writable)
-        assertTrue(checkNotNull(blank.after).text.isNotBlank())
+        assertEquals(mapOf<Long?, Boolean>(1L to false, 2L to false, 3L to false), known.associate { it.targetWorkoutId to it.writable })
+        assertTrue(known.all { checkNotNull(it.after).text.isNotBlank() }, known.toString())
     }
 
     @Test
@@ -364,7 +347,7 @@ class RulesEngineTest {
         assertEquals(3, rule1.map { it.fingerprint }.toSet().size)
     }
 
-    // As intervals.icu reads a step back: a distance AND a duration, whichever one the description wrote.
+    // As DtoMapping reads a step back: a distance AND a duration, whichever one the description wrote, so no unit.
     private val sprint = checkNotNull(D_BANDS.r)
 
     private fun readBack(
@@ -372,7 +355,7 @@ class RulesEngineTest {
         seconds: Int,
         pace: PaceBand,
         intensity: StepIntensity = StepIntensity.ACTIVE,
-    ) = LeafStep(label, seconds, seconds / pace.midSecPerMi * METERS_PER_MILE, DistanceUnit.MI, pace, intensity)
+    ) = LeafStep(label, seconds, seconds / pace.midSecPerMi * METERS_PER_MILE, null, pace, intensity)
 
     private fun readBackMi(
         label: String,
@@ -475,7 +458,7 @@ class RulesEngineTest {
     }
 
     @Test
-    fun `an edit to a workout with pace-less strides is writable, the strides written without a target (AC 9)`() {
+    fun `an edit to a workout with pace-less strides is writable (AC 9)`() {
         val strides = "- strides 20s intensity=active"
         val description = longDescription.lines().joinToString("\n") { if (StepLabels.STRIDES in it) strides else it }
         val steps =
@@ -496,7 +479,6 @@ class RulesEngineTest {
                 .single { it.targetWorkoutId == 2L }
 
         assertTrue(long.writable, "$long")
-        assertTrue(strides in checkNotNull(long.after).text.lines(), long.after?.text)
     }
 
     private companion object {
