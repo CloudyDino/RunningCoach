@@ -127,6 +127,27 @@ class ConnectHolderTest {
         }
 
     @ParameterizedTest
+    @ValueSource(ints = [401, 403, 404])
+    fun `AC 72 a rejected own id is reported with its status and persists nothing`(status: Int) =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/i900001", HttpStatusCode.fromValue(status), "{}")
+            athleteOk("i900002")
+            val holder = holder(this)
+            holder.onApiKey(TEST_API_KEY)
+            holder.onOwnId("i900001")
+            holder.onCoachedIds("i900002")
+
+            holder.save().join()
+
+            val error = assertNotNull(holder.state.value.error)
+            assertTrue("i900001 (HTTP $status)" in error, error)
+            assertFalse("i900002" in error, error)
+            assertNull(holder.state.value.session)
+            assertTrue(secrets.entries.isEmpty())
+            assertFalse(prefsFile.exists())
+        }
+
+    @ParameterizedTest
     @ValueSource(strings = [" . ", "..", "", "   "])
     fun `AC 74 an empty or dot own id is a field error and sends no request`(ownId: String) =
         runTest {

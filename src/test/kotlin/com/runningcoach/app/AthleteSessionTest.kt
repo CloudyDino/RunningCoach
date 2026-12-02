@@ -1,12 +1,16 @@
 package com.runningcoach.app
 
+import com.runningcoach.data.API_KEY_ACCOUNT
+import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.TEST_API_KEY
 import com.runningcoach.testing.testClient
 import com.runningcoach.ui.ConnectHolder
+import com.runningcoach.ui.DashboardHolder
 import io.ktor.http.HttpMethod
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -16,7 +20,9 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class AthleteSessionTest {
@@ -49,6 +55,66 @@ class AthleteSessionTest {
 
             val session = assertNotNull(holder.state.value.session)
             assertEquals(listOf(OWNER, COACHED, OTHER), session.athleteIds)
+            session.close()
+        }
+
+    @Test
+    fun `AC 76 a restored connection lists the owner then the saved coached ids with none repeated`() =
+        runTest {
+            val services = services()
+            services.prefs.save(AppPreferences(ownerAthleteId = OWNER, coachedAthleteIds = listOf(COACHED, OWNER, OTHER, COACHED)))
+            services.secretStore.write(API_KEY_ACCOUNT, TEST_API_KEY)
+            val holder = ConnectHolder(services, this)
+
+            holder.restore().join()
+
+            val session = assertNotNull(holder.state.value.session)
+            assertEquals(listOf(OWNER, COACHED, OTHER), session.athleteIds)
+            assertEquals(OWNER, session.selectedAthleteId.value)
+            session.close()
+        }
+
+    @Test
+    fun `AC 76 a session rejects an id list that repeats an id or does not start with the owner`() {
+        val repeated = assertFailsWith<IllegalArgumentException> { session(COACHED, COACHED) }
+        assertTrue("repeat" in repeated.message.orEmpty(), repeated.message)
+        assertFailsWith<IllegalArgumentException> {
+            AthleteSession(testClient(server), OWNER, listOf(COACHED, OWNER), services())
+        }
+        val session = session(COACHED)
+        assertFailsWith<IllegalArgumentException> { session.select(OTHER) }
+        assertEquals(OWNER, session.selectedAthleteId.value)
+        session.close()
+    }
+
+    @Test
+    fun `AC 77 the dashboard reloads with the coached id after the athlete is switched`() =
+        runTest {
+            listOf(OWNER, COACHED).forEach { id ->
+                server.onJson(HttpMethod.Get, "/athlete/$id/training-plan", body = "{}")
+                server.onJson(HttpMethod.Get, "/athlete/$id/wellness", body = "[]")
+            }
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$COACHED/activities",
+                body = """[{"id":"c1","start_date_local":"2027-03-02T07:00:00","type":"Run","distance":5000}]""",
+            )
+            val session = session(COACHED)
+            val holder = DashboardHolder(session, backgroundScope)
+            holder.refresh().join()
+            val ownerRequests = server.requests.size
+
+            session.select(COACHED)
+            val reloaded = holder.state.first { it.recent.isNotEmpty() }
+
+            assertEquals(listOf("c1"), reloaded.recent.map { it.id })
+            assertNull(reloaded.error)
+            val after = server.requests.drop(ownerRequests).map { it.path }
+            assertEquals(
+                setOf("/athlete/$COACHED/training-plan", "/athlete/$COACHED/activities", "/athlete/$COACHED/wellness"),
+                after.toSet(),
+            )
             session.close()
         }
 
