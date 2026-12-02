@@ -271,6 +271,22 @@ class PlanWriterTest {
         }
 
     @Test
+    fun `AC 89 a confirmation covers only the plan it named and a plan applied since is prompted for again`() =
+        runTest {
+            val intervals = Intervals(appliedPlanId = APPLIED_ID)
+            val writer = writer()
+            assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY, false))
+            intervals.appliedPlanId = OTHER_FOLDER_ID
+
+            val bare = writer.create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = true)
+            val named = writer.create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = true, confirmedPlanId = APPLIED_ID)
+
+            assertEquals(OTHER_FOLDER_ID, assertIs<CreateResult.NeedsReplaceConfirmation>(bare).info.currentPlanId)
+            assertEquals(OTHER_FOLDER_ID, assertIs<CreateResult.NeedsReplaceConfirmation>(named).info.currentPlanId)
+            assertTrue(server.writes().isEmpty())
+        }
+
+    @Test
     fun `AC 92 a successful create and apply carries a nine-check report read with GETs after the last write`() =
         runTest {
             Intervals()
@@ -343,6 +359,21 @@ class PlanWriterTest {
             assertTrue(PlanWriter.PARTIAL_FOLDER_NOTICE !in failure.message, failure.message)
             assertTrue(server.writes().all { it.method == "POST" && it.path == "/athlete/$OWNER/folders" })
             assertTrue(store.load().plans.isEmpty())
+        }
+
+    @Test
+    fun `AC 93 a folder POST whose success body is unreadable does not claim nothing was created`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/folders", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$COACHED/training-plan", body = """{"timezone":"UTC"}""")
+            server.onJson(HttpMethod.Post, "/athlete/$OWNER/folders", body = "not json")
+
+            val failure = assertIs<CreateResult.Failure>(writer().create(plan, CreateMode.CREATE_ONLY, replaceConfirmed = false))
+
+            assertEquals("POST /athlete/$OWNER/folders", failure.failedCall)
+            assertTrue("Nothing was created." !in failure.message, failure.message)
+            assertTrue(failure.message.endsWith("may have taken effect anyway; check intervals.icu."), failure.message)
+            assertEquals(1, server.writes().size)
         }
 
     @Test

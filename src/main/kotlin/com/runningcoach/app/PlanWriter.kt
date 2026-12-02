@@ -11,6 +11,7 @@ import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.VerificationScope
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
+import java.util.concurrent.ConcurrentHashMap
 
 /** Whether a new plan is only written to the owner's library or also applied to the selected athlete's calendar. */
 enum class CreateMode { CREATE_ONLY, CREATE_AND_APPLY }
@@ -56,20 +57,27 @@ class PlanWriter(
     private val session: AthleteSession,
     private val verifier: VerificationRunner,
 ) {
+    /** The plan id each athlete's last replace confirmation named; a bare `replaceConfirmed` confirms only that plan. */
+    private val promptedPlanIds = ConcurrentHashMap<String, Long>()
+
     /**
-     * Writes [plan] under the selected athlete's write lock: the folder, then its workouts in ascending day order, then
-     * in [CreateMode.CREATE_AND_APPLY] the apply PUT; then persists the folder's [PlanRecord] and verifies the folder
-     * read back. Nothing is written when the
-     * folder name is taken, when applying would replace a plan and [replaceConfirmed] is false, or when the plan has a
-     * date before today; the first failed write stops the sequence. Nothing is ever removed from intervals.icu.
+     * Writes [plan] for [athleteId] (by default the athlete selected now) under that athlete's write lock: the folder,
+     * then its workouts in ascending day order, then in [CreateMode.CREATE_AND_APPLY] the apply PUT; then persists the
+     * folder's [PlanRecord] and verifies the folder read back. Nothing is written when the folder name is taken, when
+     * the plan has a date before today, or when applying would replace a plan that was not confirmed: [replaceConfirmed]
+     * covers only the applied plan [confirmedPlanId], by default the one the last [CreateResult.NeedsReplaceConfirmation]
+     * for [athleteId] named, and any other applied plan is prompted for again. The first failed write stops the
+     * sequence. Nothing is ever removed from intervals.icu.
      */
     suspend fun create(
         plan: GeneratedPlan,
         mode: CreateMode,
         replaceConfirmed: Boolean,
+        confirmedPlanId: Long? = null,
+        athleteId: String = session.selectedAthleteId.value,
     ): CreateResult {
-        val athleteId = session.selectedAthleteId.value
-        return when (val outcome = session.writes.runExclusive(athleteId) { createExclusive(plan, mode, replaceConfirmed, athleteId) }) {
+        val confirmed = if (replaceConfirmed) confirmedPlanId ?: promptedPlanIds[athleteId] else null
+        return when (val outcome = session.writes.runExclusive(athleteId) { createExclusive(plan, mode, confirmed, athleteId) }) {
             is Exclusive.Ran -> outcome.value
             Exclusive.Busy -> CreateResult.Busy
         }
@@ -78,7 +86,7 @@ class PlanWriter(
     private suspend fun createExclusive(
         plan: GeneratedPlan,
         mode: CreateMode,
-        replaceConfirmed: Boolean,
+        confirmedPlanId: Long?,
         athleteId: String,
     ): CreateResult {
         val spec = plan.spec
@@ -86,7 +94,13 @@ class PlanWriter(
         val planDto = session.trainingPlan(athleteId)
         val today = session.today(planDto)
         val applying = mode == CreateMode.CREATE_AND_APPLY
-        if (applying && !replaceConfirmed) replaceInfo(athleteId, planDto, today)?.let { return CreateResult.NeedsReplaceConfirmation(it) }
+        if (applying && planDto.trainingPlanId != null && planDto.trainingPlanId != confirmedPlanId) {
+            val info = replaceInfo(athleteId, planDto, today)
+            if (info != null) {
+                promptedPlanIds[athleteId] = info.currentPlanId
+                return CreateResult.NeedsReplaceConfirmation(info)
+            }
+        }
         if (spec.startDate < today || plan.workouts.any { it.date < today }) {
             return CreateResult.Failure(PREFLIGHT_CALL, "plan contains dates before today")
         }
@@ -111,7 +125,8 @@ class PlanWriter(
                 }
                 id
             } catch (e: IntervalsApiException) {
-                return failure(call, createdFolderId, workoutIds, e)
+                val uncertain = e.status in SUCCESS_STATUSES || e.cause is IntervalsApiException
+                return failure(call, createdFolderId, workoutIds, e, uncertain)
             } catch (e: IllegalArgumentException) {
                 return failure(call, createdFolderId, workoutIds, e)
             }
@@ -150,20 +165,21 @@ class PlanWriter(
         folderId: Long?,
         workoutIds: List<Long>,
         e: Exception,
+        uncertain: Boolean = false,
     ): CreateResult.Failure {
+        // The call may have taken effect anyway: a 2xx with an unreadable body, or a failed duplicate check.
+        val maybe = if (uncertain) "$call may have taken effect anyway; check intervals.icu. " else ""
         val created =
             when {
+                folderId == null && uncertain -> maybe.trimEnd()
                 folderId == null -> "Nothing was created."
-                workoutIds.isEmpty() -> "Created folder $folderId. $PARTIAL_FOLDER_NOTICE"
-                else -> "Created folder $folderId and workouts ${workoutIds.joinToString(", ")}. $PARTIAL_FOLDER_NOTICE"
+                workoutIds.isEmpty() -> "Created folder $folderId. $maybe$PARTIAL_FOLDER_NOTICE"
+                else -> "Created folder $folderId and workouts ${workoutIds.joinToString(", ")}. $maybe$PARTIAL_FOLDER_NOTICE"
             }
         return CreateResult.Failure(call, "$call failed (${e.message}). $created")
     }
 
-    /**
-     * [athleteId]'s applied plan in [dto], or null when none is applied; [today] is in the athlete's timezone. Events
-     * are read through [REPLACE_EVENT_YEARS] years so the count covers every future workout of any realistic plan.
-     */
+    /** [athleteId]'s applied plan in [dto], or null when none is applied; [today] is in the athlete's timezone. */
     private suspend fun replaceInfo(
         athleteId: String,
         dto: TrainingPlanDto,
@@ -171,7 +187,7 @@ class PlanWriter(
     ): ReplaceInfo? {
         val planId = dto.trainingPlanId ?: return null
         val futureCount =
-            session.events(today, today.plusYears(REPLACE_EVENT_YEARS), athleteId).count {
+            session.futureEvents(today, athleteId).count {
                 it.category == CalendarEvent.WORKOUT && it.planFolderId == planId && it.date >= today
             }
         return ReplaceInfo(planId, dto.trainingPlan?.name ?: "plan $planId", futureCount)
@@ -184,7 +200,6 @@ class PlanWriter(
         /** The last sentence of a failure message once a folder was created (AC 93). */
         const val PARTIAL_FOLDER_NOTICE = "The partial folder remains in intervals.icu."
 
-        /** Years of calendar events read from today when counting the future workouts a replacement removes (AC 91). */
-        const val REPLACE_EVENT_YEARS = 10L
+        private val SUCCESS_STATUSES = 200..299
     }
 }

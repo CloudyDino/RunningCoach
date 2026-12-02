@@ -22,6 +22,9 @@ import java.time.ZoneId
 /** Weeks of activity history the dashboard shows, ending today. */
 const val DASHBOARD_WEEKS = 12
 
+/** Years of calendar events read from today when looking at an applied plan's future workouts (AC 91, 92). */
+const val FUTURE_EVENT_YEARS = 10L
+
 /** Today's date in [timezone] (the athlete's `/training-plan` zone), or in [clock]'s zone when it is absent or invalid (AC 79). */
 fun todayFor(
     timezone: String?,
@@ -113,6 +116,12 @@ class AthleteSession(
         newest: LocalDate,
         athleteId: String = selected.value,
     ): List<CalendarEvent> = client.getEvents(athleteId, oldest, newest).map(DtoMapping::event)
+
+    /** [athleteId]'s calendar events from [today] through [FUTURE_EVENT_YEARS] years on. */
+    suspend fun futureEvents(
+        today: LocalDate,
+        athleteId: String,
+    ): List<CalendarEvent> = events(today, today.plusYears(FUTURE_EVENT_YEARS), athleteId)
 
     /** The owner's workout library folders and plans; coached athletes' plans are written there too. */
     suspend fun ownerFolders(): List<FolderSnapshot> = client.getFolders(ownerId).map(DtoMapping::folder)

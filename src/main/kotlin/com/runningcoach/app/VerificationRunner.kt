@@ -11,16 +11,12 @@ import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.VerificationScope
 import java.time.LocalDate
 
-/** Days of calendar events read from today when checking an applied plan's future workouts. */
-const val FUTURE_EVENT_DAYS = 366L
-
 /** Reads a just-written folder back from intervals.icu with GET requests only and verifies it. */
 class VerificationRunner(
     private val session: AthleteSession,
 ) {
     /**
-     * Verifies the owner's folder [folderId] against what was written; [athleteId]'s (by default the selected athlete's)
-     * calendar is read only when the folder is the applied plan. A folder no longer listed fails `workout-count` and
+     * Verifies the owner's folder [folderId] against what was written; [athleteId]'s calendar is read only when the folder is the applied plan. A folder no longer listed fails `workout-count` and
      * skips every other check.
      */
     suspend fun run(
@@ -31,7 +27,7 @@ class VerificationRunner(
         raceDate: LocalDate?,
         anchorVdot: Double?,
         scope: VerificationScope,
-        athleteId: String = session.selectedAthleteId.value,
+        athleteId: String,
     ): VerificationReport {
         val folder = session.ownerFolders().firstOrNull { it.id == folderId } ?: return folderNotFound(folderId)
         val workouts = session.folderWorkouts(folderId)
@@ -39,7 +35,7 @@ class VerificationRunner(
         val today = session.today(planDto)
         val applied = AppliedPlanRef(planDto.trainingPlanId, planDto.trainingPlanStartDate?.let(LocalDate::parse))
         val futureEvents =
-            if (applied.trainingPlanId == folderId) session.events(today, today.plusDays(FUTURE_EVENT_DAYS), athleteId) else null
+            if (applied.trainingPlanId == folderId) session.futureEvents(today, athleteId) else null
         return PlanVerifier.verify(
             VerificationInput(
                 folder = folder,
