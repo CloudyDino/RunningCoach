@@ -213,7 +213,7 @@ class WorkoutClassifierTest {
 
         assertTrue(WorkoutClassifier.isFullyEncodable(WorkoutDoc(listOf(easy(4.0)))))
         assertTrue(!WorkoutClassifier.isFullyEncodable(WorkoutDoc(listOf(unitless))))
-        assertTrue(WorkoutClassifier.isFullyEncodable(WorkoutDoc(listOf(unitless.copy(durationSec = 1800)))))
+        assertTrue(!WorkoutClassifier.isFullyEncodable(WorkoutDoc(listOf(unitless.copy(durationSec = 1800)))))
     }
 
     companion object {

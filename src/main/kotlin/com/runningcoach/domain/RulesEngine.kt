@@ -57,21 +57,23 @@ object RulesEngine {
         val afterSteps = draft.afterSteps
         val before = target?.let { snapshot(it.workout) }
         val readBack = target?.workout?.doc?.steps
-        // Accept writes the after text, so both the workout read and the proposed edit must encode (AC 62, 63). The
-        // read-back steps carry no unit, so the workout's own description is edited line by line rather than re-encoded;
-        // a workout with steps but no description has no text to keep, so its proposed steps are encoded whole.
+        // Accept writes the after text, so every proposed step must have an amount and a pace (AC 62, 63). The read-back
+        // steps carry no unit, so the workout's own description is edited line by line, each line keeping its unit; a
+        // workout with steps but no description has no text to keep, so its proposed steps are encoded whole.
         val description = target?.workout?.description
         val edited =
             if (target != null &&
                 readBack != null &&
                 afterSteps != null &&
-                target.fullyEncodable &&
-                WorkoutClassifier.isFullyEncodable(WorkoutDoc(afterSteps))
+                WorkoutClassifier.isComplete(WorkoutDoc(afterSteps))
             ) {
                 if (description.isNullOrBlank()) {
                     // Without the source text a step's unit is known only when it carries one amount; a read-back step
                     // with both a distance and a duration could be re-encoded in the wrong unit, so that edit stays advisory.
-                    WorkoutEncoder.encode(afterSteps).takeIf { hasOneAmountEach(readBack) && hasOneAmountEach(afterSteps) }
+                    afterSteps
+                        .takeIf {
+                            WorkoutClassifier.isFullyEncodable(WorkoutDoc(it)) && hasOneAmountEach(readBack) && hasOneAmountEach(it)
+                        }?.let(WorkoutEncoder::encode)
                 } else {
                     WorkoutTextEditor.edit(description, readBack, afterSteps)
                 }

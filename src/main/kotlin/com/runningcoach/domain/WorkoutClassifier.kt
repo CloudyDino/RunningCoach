@@ -35,7 +35,6 @@ data class ClassifiedWorkout(
     val volume: Double,
     val hasHillSprints: Boolean,
     val hasStrides: Boolean,
-    val fullyEncodable: Boolean,
 )
 
 /**
@@ -70,6 +69,9 @@ private val DAYS_PER_WEEK = DayOfWeek.entries.size
 object WorkoutClassifier {
     // Matched as a label substring with [StepLabels.STRIDE], so `strides` and `Hill Sprints` match too.
     private const val HILL_MARKER = "hill"
+
+    // Run by feel: intervals.icu credits such a step zero distance, so a duration alone writes it soundly.
+    private val PACELESS_LABELS = listOf(StepLabels.STRIDE, StepLabels.STRIDES, StepLabels.HILL_SPRINT, StepLabels.HILL_SPRINTS)
 
     // A week needs this many runs before its largest easy run stands in for a missing long run.
     private const val FALLBACK_LONG_MIN_RUNS = 3
@@ -169,14 +171,27 @@ object WorkoutClassifier {
     }
 
     /**
-     * Whether every step of [doc] can be re-encoded as written: it has steps, each with a pace and a duration or a
-     * distance with its unit (the encoder cannot write a unitless distance).
+     * Whether every step of [doc] can be re-encoded as written: it is [isComplete] and each distance has its unit. A
+     * distance without a unit, alone or beside a duration as a paced step reads back, has no known written unit.
      */
-    fun isFullyEncodable(doc: WorkoutDoc?): Boolean {
+    fun isFullyEncodable(doc: WorkoutDoc?): Boolean =
+        isComplete(doc) && doc?.leaves().orEmpty().all { it.distanceM == null || it.distanceUnit != null }
+
+    /**
+     * Whether [doc] has steps, each with a duration or a distance and a pace unless it is a timed stride or hill sprint
+     * ([mayOmitPace]), whatever unit it was written in.
+     */
+    fun isComplete(doc: WorkoutDoc?): Boolean {
         val leaves = doc?.leaves().orEmpty()
         return leaves.isNotEmpty() &&
-            leaves.all { (it.durationSec != null || (it.distanceM != null && it.distanceUnit != null)) && it.pace != null }
+            leaves.all {
+                (it.durationSec != null || it.distanceM != null) &&
+                    (it.pace != null || (it.durationSec != null && mayOmitPace(it)))
+            }
     }
+
+    /** Whether [leaf] is a stride or hill sprint, which is written with a duration and no pace target. */
+    fun mayOmitPace(leaf: LeafStep): Boolean = PACELESS_LABELS.any(leaf::hasLabel)
 
     /** Whether [workout]'s name or a leaf label contains `race` (case-insensitive), whatever its date. */
     fun isLabelledRace(workout: PlanWorkout): Boolean =
@@ -282,7 +297,6 @@ object WorkoutClassifier {
             volume = leaves.sumOf { leafVolume(it, unit, easy) },
             hasHillSprints = Zone.HILL in zones,
             hasStrides = Zone.STRIDE in zones,
-            fullyEncodable = isFullyEncodable(workout.doc),
         )
     }
 

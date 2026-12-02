@@ -2,8 +2,8 @@ package com.runningcoach.domain
 
 /**
  * Writes steps as intervals.icu workout text, honouring the silent-failure traps in `R/AGENTS.md` §8: whole
- * seconds instead of fractional minutes, a pace target on every step, the label before the amount, and `km`
- * for metric distances (`5000m` parses as minutes, `5k` not at all).
+ * seconds instead of fractional minutes, a pace target on every step but a timed stride or hill sprint, the label
+ * before the amount, and `km` for metric distances (`5000m` parses as minutes, `5k` not at all).
  */
 object WorkoutEncoder {
     // Below this a whole-minute step stays in seconds, so a short recovery reads `60s` rather than `1m`.
@@ -20,7 +20,8 @@ object WorkoutEncoder {
         }
 
     /**
-     * `- [<label> ]<amount> <fast>/mi-<slow>/mi Pace intensity=<wire>`; throws for a step with no pace or no amount.
+     * `- [<label> ]<amount> <fast>/mi-<slow>/mi Pace intensity=<wire>`; throws for a step with no amount, or no pace
+     * unless it is a stride or hill sprint ([WorkoutClassifier.mayOmitPace]), which is written without its target.
      * The step's band and intensity are written as given: the generator, which knows the bands, gives every
      * recovery step the REST band and [StepIntensity.REST] (AC 141). [amount] lets an edit keep a step's
      * original amount text.
@@ -29,13 +30,14 @@ object WorkoutEncoder {
         step: LeafStep,
         amount: String = amount(step),
     ): String {
-        val pace = requireNotNull(step.pace) { "Step '${step.label}' has no pace target" }
+        val pace = step.pace
+        require(pace != null || WorkoutClassifier.mayOmitPace(step)) { "Step '${step.label}' has no pace target" }
         val parts =
             listOfNotNull(
                 step.label?.takeIf { it.isNotBlank() },
                 amount,
-                pace.wireText(),
-                "Pace",
+                pace?.wireText(),
+                pace?.let { "Pace" },
                 "intensity=${step.intensity.wire}",
             )
         return "- " + parts.joinToString(" ")
