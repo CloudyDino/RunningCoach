@@ -133,8 +133,7 @@ object PlanRequestValidator {
                         ),
                     )
                 }
-                val raceDistanceValid = req.raceDistanceM.isFinite() && req.raceDistanceM in RACE_DISTANCE_M
-                if (!raceDistanceValid) {
+                if (!req.raceDistanceM.isFinite() || req.raceDistanceM !in RACE_DISTANCE_M) {
                     add(
                         ValidationError(
                             FIELD_RACE_DISTANCE,
@@ -142,10 +141,10 @@ object PlanRequestValidator {
                                 "${formatDecimal(RACE_DISTANCE_M.endInclusive)} m, not ${req.raceDistanceM} m.",
                         ),
                     )
-                }
-                // Every band the method paces must resolve, or generation would throw on the first unresolvable one.
-                val pacedDistancesM = req.method.bandRaceDistancesM + listOfNotNull(req.raceDistanceM.takeIf { raceDistanceValid })
-                if (pacedDistancesM.any { Vdot.raceTimeSecOrNull(anchorVdot, it) == null }) {
+                } else if (Vdot.raceTimeSecOrNull(anchorVdot, req.raceDistanceM) == null) {
+                    add(ValidationError(FIELD_RACE_DISTANCE, "The fitness anchor predicts no race time over ${req.raceDistanceM} m."))
+                } else if (req.method.bandRaceDistancesM.any { Vdot.raceTimeSecOrNull(anchorVdot, it) == null }) {
+                    // Generation would throw on the first band whose race distance the anchor cannot pace.
                     add(
                         ValidationError(
                             FIELD_ANCHOR,
