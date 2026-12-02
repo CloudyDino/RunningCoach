@@ -50,6 +50,7 @@ class PlanWriterTest {
         private val appliedPlanJson: String? = null,
         private val events: String = "[]",
         private val failingWorkoutDay: Int? = null,
+        private val failApply: Boolean = false,
     ) {
         val folders = existingFolders.mapIndexed { i, name -> """{"id":${i + 1},"name":"$name"}""" }.toMutableList()
         val workouts = mutableListOf<String>()
@@ -84,6 +85,7 @@ class PlanWriterTest {
                 respondJson("""{"training_plan_id":$appliedPlanId,"timezone":"UTC"$start$embedded}""")
             }
             server.on(HttpMethod.Put, "/athlete/$COACHED/training-plan") {
+                if (failApply) return@on respondJson("{}", HttpStatusCode.ServiceUnavailable)
                 val body = lastBody()
                 appliedPlanId = body["training_plan_id"]!!.jsonPrimitive.long
                 appliedStart = body["training_plan_start_date"]!!.jsonPrimitive.content
@@ -115,12 +117,30 @@ class PlanWriterTest {
         runTest {
             Intervals()
 
-            assertIs<CreateResult.Success>(writer().create(plan, CreateMode.CREATE_ONLY, replaceConfirmed = false))
+            val result = assertIs<CreateResult.Success>(writer().create(plan, CreateMode.CREATE_ONLY, replaceConfirmed = false))
 
             val writes = server.writes()
             assertEquals(listOf("POST" to "/athlete/$OWNER/folders"), writes.take(1).map { it.method to it.path })
             assertEquals(List(plan.workouts.size) { "POST" to "/athlete/$OWNER/workouts" }, writes.drop(1).map { it.method to it.path })
+            assertTrue(
+                writes.drop(1).all {
+                    Json
+                        .parseToJsonElement(it.body)
+                        .jsonObject["folder_id"]!!
+                        .jsonPrimitive.long == FOLDER_ID
+                },
+            )
             assertTrue(server.requests.none { it.method == "PUT" })
+            assertEquals(false, result.applied)
+            assertTrue(result.written.none { it.type == WrittenObject.TRAINING_PLAN })
+            // AC 92 for create only: the report is read back with GETs after the last workout POST.
+            assertEquals(NINE_CHECKS, result.report.checks.size)
+            val afterWrites = server.requests.drop(server.requests.indexOfLast { it.method != "GET" } + 1)
+            assertTrue(afterWrites.all { it.method == "GET" })
+            assertTrue(
+                afterWrites.map { it.path }.containsAll(listOf("/athlete/$OWNER/folders", "/athlete/$OWNER/workouts")),
+                "$afterWrites",
+            )
         }
 
     @Test
@@ -160,6 +180,18 @@ class PlanWriterTest {
 
             assertEquals(CreateResult.FolderExists(plan.spec.name), result)
             assertTrue(server.writes().isEmpty())
+        }
+
+    @Test
+    fun `AC 86 a folder whose name differs only in case does not block creation`() =
+        runTest {
+            val variant = plan.spec.name.uppercase()
+            check(variant != plan.spec.name)
+            Intervals(existingFolders = listOf(variant, "${plan.spec.name} "))
+
+            assertIs<CreateResult.Success>(writer().create(plan, CreateMode.CREATE_ONLY, replaceConfirmed = false))
+
+            assertEquals("POST" to "/athlete/$OWNER/folders", server.writes().first().let { it.method to it.path })
         }
 
     @Test
@@ -303,7 +335,49 @@ class PlanWriterTest {
             assertEquals("POST /athlete/$OWNER/folders", failure.failedCall)
             assertEquals(null, failure.createdFolderId)
             assertTrue(failure.createdWorkoutIds.isEmpty())
-            assertTrue(server.writes().all { it.path == "/athlete/$OWNER/folders" })
+            assertTrue(failure.message.startsWith("POST /athlete/$OWNER/folders failed"), failure.message)
+            assertTrue(failure.message.endsWith("Nothing was created."), failure.message)
+            assertTrue(PlanWriter.PARTIAL_FOLDER_NOTICE !in failure.message, failure.message)
+            assertTrue(server.writes().all { it.method == "POST" && it.path == "/athlete/$OWNER/folders" })
+            assertTrue(store.load().plans.isEmpty())
+        }
+
+    @Test
+    fun `AC 93 a failure on the first workout names the folder only and keeps the partial-folder notice`() =
+        runTest {
+            val firstDay = plan.workouts.minOf { it.day }
+            Intervals(failingWorkoutDay = firstDay)
+
+            val failure = assertIs<CreateResult.Failure>(writer().create(plan, CreateMode.CREATE_ONLY, replaceConfirmed = false))
+
+            assertEquals("POST /athlete/$OWNER/workouts (day $firstDay)", failure.failedCall)
+            assertEquals(FOLDER_ID, failure.createdFolderId)
+            assertTrue(failure.createdWorkoutIds.isEmpty())
+            assertTrue(failure.message.endsWith("Created folder $FOLDER_ID. ${PlanWriter.PARTIAL_FOLDER_NOTICE}"), failure.message)
+            assertTrue(server.writes().drop(1).all { it.body.contains("\"day\":$firstDay,") })
+            assertTrue(store.load().plans.isEmpty())
+        }
+
+    @Test
+    fun `AC 93 a failed apply PUT lists the folder and every workout and sends nothing after it`() =
+        runTest {
+            Intervals(failApply = true)
+
+            val failure = assertIs<CreateResult.Failure>(writer().create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = false))
+
+            val ids = List(plan.workouts.size) { WORKOUT_ID_BASE + it }
+            assertEquals("PUT /athlete/$COACHED/training-plan", failure.failedCall)
+            assertEquals(FOLDER_ID, failure.createdFolderId)
+            assertEquals(ids, failure.createdWorkoutIds)
+            val created = "Created folder $FOLDER_ID and workouts ${ids.joinToString(", ")}. ${PlanWriter.PARTIAL_FOLDER_NOTICE}"
+            assertTrue(failure.message.endsWith(created), failure.message)
+            val writes = server.writes()
+            val firstPut = writes.indexOfFirst { it.method == "PUT" }
+            assertEquals(1 + plan.workouts.size, firstPut)
+            assertEquals(IntervalsClient.MAX_ATTEMPTS, writes.drop(firstPut).size)
+            assertTrue(writes.drop(firstPut).all { it.method == "PUT" })
+            assertTrue(server.requests.none { it.method == "DELETE" })
+            assertTrue(store.load().plans.isEmpty())
         }
 
     @Test
@@ -344,5 +418,6 @@ class PlanWriterTest {
         const val OTHER_FOLDER_ID = 77L
         const val SHUFFLE_SEED = 7
         const val DATE_LENGTH = 10
+        const val NINE_CHECKS = 9
     }
 }

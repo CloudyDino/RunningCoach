@@ -2,6 +2,7 @@ package com.runningcoach.ui
 
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
+import com.runningcoach.app.CreateResult
 import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.VerificationRunner
 import com.runningcoach.data.PreferencesStore
@@ -12,6 +13,7 @@ import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.PlanFixtures
+import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
 import io.ktor.http.HttpMethod
 import kotlinx.coroutines.flow.first
@@ -26,6 +28,8 @@ import java.time.DayOfWeek
 import java.time.ZoneOffset
 import java.time.temporal.TemporalAdjusters
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -171,9 +175,75 @@ class GeneratorHolderTest {
             session.close()
         }
 
+    /** The owner's library: an initially empty folder list that grows with the POSTs, and an apply PUT that is echoed. */
+    private fun ownerWrites() {
+        val folders = mutableListOf<String>()
+        var nextWorkoutId = WORKOUT_ID_BASE
+        server.on(HttpMethod.Get, "/athlete/$OWNER/folders") { respondJson(folders.joinToString(",", "[", "]")) }
+        server.on(HttpMethod.Post, "/athlete/$OWNER/folders") {
+            folders += """{"id":$FOLDER_ID,"name":"Spring 10K"}"""
+            respondJson("""{"id":$FOLDER_ID,"name":"Spring 10K"}""")
+        }
+        server.on(HttpMethod.Post, "/athlete/$OWNER/workouts") { respondJson("""{"id":${nextWorkoutId++}}""") }
+        server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", body = "[]")
+        server.on(HttpMethod.Put, "/athlete/$OWNER/training-plan") { respondJson(server.requests.last().body) }
+        server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
+    }
+
+    /** Loads the owner, fills a valid form and previews it. */
+    private suspend fun GeneratorHolder.previewValidPlan() {
+        load().join()
+        fillValidForm()
+        setCeiling("${PlanFixtures.GENEROUS_CEILING}").join()
+        preview().join()
+        assertNotNull(state.value.preview, "${state.value.validation} ${state.value.fieldErrors}")
+    }
+
+    @Test
+    fun `AC 83 create only from the generator writes the folder and workouts without an apply PUT`() =
+        runTest {
+            ownerActivities()
+            ownerWrites()
+            val (session, holder) = holder()
+            holder.previewValidPlan()
+
+            holder.createOnly().join()
+
+            val state = holder.state.value
+            assertNull(state.error)
+            val result = assertIs<CreateResult.Success>(state.result)
+            assertFalse(result.applied)
+            assertEquals("POST" to "/athlete/$OWNER/folders", server.writes().first().let { it.method to it.path })
+            assertTrue(server.writes().none { it.method == "PUT" })
+            session.close()
+        }
+
+    @Test
+    fun `AC 91 confirming the replace prompt applies the new plan and sends no DELETE`() =
+        runTest {
+            ownerActivities(appliedPlanId = APPLIED_ID)
+            ownerWrites()
+            val (session, holder) = holder()
+            holder.previewValidPlan()
+            holder.createAndApply().join()
+            assertNotNull(holder.state.value.replacePrompt)
+            assertTrue(server.writes().isEmpty())
+
+            holder.confirmReplace().join()
+
+            val state = holder.state.value
+            assertNull(state.replacePrompt)
+            assertTrue(assertIs<CreateResult.Success>(state.result).applied)
+            assertEquals("PUT" to "/athlete/$OWNER/training-plan", server.writes().last().let { it.method to it.path })
+            assertTrue(server.requests.none { it.method == "DELETE" })
+            session.close()
+        }
+
     private companion object {
         const val OWNER = "i900001"
         const val COACHED = "i900002"
         const val APPLIED_ID = 55L
+        const val FOLDER_ID = 4200L
+        const val WORKOUT_ID_BASE = 9000L
     }
 }
