@@ -4,6 +4,7 @@ import com.runningcoach.data.IntervalsClient
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.CheckNames
+import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.testing.FakeIntervalsServer
@@ -56,10 +57,12 @@ class PlanWriterTest {
         val workouts = mutableListOf<String>()
         var appliedStart: String? = null
         var plansAtFirstVerification: Map<String, PlanRecord>? = null
+        var onFolderList: () -> Unit = {}
         private var nextWorkoutId = WORKOUT_ID_BASE
 
         init {
             server.on(HttpMethod.Get, "/athlete/$OWNER/folders") {
+                onFolderList()
                 if (server.writes().isNotEmpty() && plansAtFirstVerification == null) plansAtFirstVerification = store.load().plans
                 respondJson(folders.joinToString(",", "[", "]"))
             }
@@ -97,9 +100,11 @@ class PlanWriterTest {
         private fun lastBody() = Json.parseToJsonElement(server.requests.last().body).jsonObject
     }
 
+    private lateinit var session: AthleteSession
+
     private fun writer(): PlanWriter {
         val services = AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {})
-        val session = AthleteSession(testClient(server), OWNER, listOf(OWNER, COACHED), services)
+        session = AthleteSession(testClient(server), OWNER, listOf(OWNER, COACHED), services)
         session.select(COACHED)
         return PlanWriter(session, VerificationRunner(session))
     }
@@ -132,9 +137,9 @@ class PlanWriterTest {
             )
             assertTrue(server.requests.none { it.method == "PUT" })
             assertEquals(false, result.applied)
-            assertTrue(result.written.none { it.type == WrittenObject.TRAINING_PLAN })
             // AC 92 for create only: the report is read back with GETs after the last workout POST.
             assertEquals(NINE_CHECKS, result.report.checks.size)
+            assertWrittenChecksPass(result)
             val afterWrites = server.requests.drop(server.requests.indexOfLast { it.method != "GET" } + 1)
             assertTrue(afterWrites.all { it.method == "GET" })
             assertTrue(
@@ -204,7 +209,6 @@ class PlanWriterTest {
             assertTrue(result.applied)
             assertEquals(plan.workouts.size, result.workoutIds.size)
             assertEquals("PUT" to "/athlete/$COACHED/training-plan", server.writes().last().let { it.method to it.path })
-            assertEquals(WrittenObject(WrittenObject.TRAINING_PLAN, COACHED), result.written.last())
         }
 
     @Test
@@ -286,6 +290,7 @@ class PlanWriterTest {
                     CheckNames.CALENDAR,
                 )
             assertEquals(names, result.report.checks.map { it.name })
+            assertWrittenChecksPass(result)
             val requests = server.requests
             val lastWrite = requests.indexOfLast { it.method != "GET" }
             val afterWrites = requests.drop(lastWrite + 1)
@@ -311,10 +316,10 @@ class PlanWriterTest {
 
             val failure = assertIs<CreateResult.Failure>(result)
             assertEquals("POST /athlete/$OWNER/workouts (day ${days[2]})", failure.failedCall)
-            assertEquals(FOLDER_ID, failure.createdFolderId)
-            assertEquals(listOf(WORKOUT_ID_BASE, WORKOUT_ID_BASE + 1), failure.createdWorkoutIds)
-            listOf(FOLDER_ID, WORKOUT_ID_BASE, WORKOUT_ID_BASE + 1).forEach { assertTrue("$it" in failure.message, failure.message) }
-            assertTrue(failure.message.endsWith("The partial folder remains in intervals.icu."), failure.message)
+            assertTrue(failure.message.startsWith("POST /athlete/$OWNER/workouts (day ${days[2]}) failed"), failure.message)
+            val workouts = "$WORKOUT_ID_BASE, ${WORKOUT_ID_BASE + 1}"
+            val created = "Created folder $FOLDER_ID and workouts $workouts. ${PlanWriter.PARTIAL_FOLDER_NOTICE}"
+            assertTrue(failure.message.endsWith(created), failure.message)
             val firstFailure = server.writes().indexOfFirst { it.body.contains("\"day\":${days[2]},") }
             val later = server.writes().drop(firstFailure)
             assertEquals(IntervalsClient.MAX_ATTEMPTS, later.size)
@@ -333,8 +338,6 @@ class PlanWriterTest {
             val failure = assertIs<CreateResult.Failure>(writer().create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = false))
 
             assertEquals("POST /athlete/$OWNER/folders", failure.failedCall)
-            assertEquals(null, failure.createdFolderId)
-            assertTrue(failure.createdWorkoutIds.isEmpty())
             assertTrue(failure.message.startsWith("POST /athlete/$OWNER/folders failed"), failure.message)
             assertTrue(failure.message.endsWith("Nothing was created."), failure.message)
             assertTrue(PlanWriter.PARTIAL_FOLDER_NOTICE !in failure.message, failure.message)
@@ -351,8 +354,6 @@ class PlanWriterTest {
             val failure = assertIs<CreateResult.Failure>(writer().create(plan, CreateMode.CREATE_ONLY, replaceConfirmed = false))
 
             assertEquals("POST /athlete/$OWNER/workouts (day $firstDay)", failure.failedCall)
-            assertEquals(FOLDER_ID, failure.createdFolderId)
-            assertTrue(failure.createdWorkoutIds.isEmpty())
             assertTrue(failure.message.endsWith("Created folder $FOLDER_ID. ${PlanWriter.PARTIAL_FOLDER_NOTICE}"), failure.message)
             assertTrue(server.writes().drop(1).all { it.body.contains("\"day\":$firstDay,") })
             assertTrue(store.load().plans.isEmpty())
@@ -367,8 +368,6 @@ class PlanWriterTest {
 
             val ids = List(plan.workouts.size) { WORKOUT_ID_BASE + it }
             assertEquals("PUT /athlete/$COACHED/training-plan", failure.failedCall)
-            assertEquals(FOLDER_ID, failure.createdFolderId)
-            assertEquals(ids, failure.createdWorkoutIds)
             val created = "Created folder $FOLDER_ID and workouts ${ids.joinToString(", ")}. ${PlanWriter.PARTIAL_FOLDER_NOTICE}"
             assertTrue(failure.message.endsWith(created), failure.message)
             val writes = server.writes()
@@ -402,6 +401,53 @@ class PlanWriterTest {
             assertEquals(expected, store.load().plans["$FOLDER_ID"])
             assertEquals(expected, assertNotNull(intervals.plansAtFirstVerification)["$FOLDER_ID"])
         }
+
+    @Test
+    fun `AC 89 switching athletes during the folder check still asks to replace the captured athlete's plan`() =
+        runTest {
+            val intervals = Intervals(appliedPlanId = APPLIED_ID)
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"timezone":"UTC"}""")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
+            val writer = writer()
+            intervals.onFolderList = { session.select(OWNER) }
+
+            val result = writer.create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = false)
+
+            assertEquals(APPLIED_ID, assertIs<CreateResult.NeedsReplaceConfirmation>(result).info.currentPlanId)
+            assertTrue(server.writes().isEmpty())
+            assertTrue(ownerCalendarReads().isEmpty())
+        }
+
+    @Test
+    fun `AC 92 switching athletes during the writes still verifies against the captured athlete`() =
+        runTest {
+            val intervals = Intervals()
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"timezone":"UTC"}""")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
+            val writer = writer()
+            intervals.onFolderList = { if (server.writes().isNotEmpty()) session.select(OWNER) }
+
+            val result = assertIs<CreateResult.Success>(writer.create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = false))
+
+            assertEquals(OWNER, session.selectedAthleteId.value)
+            val alignment = result.report.checks.single { it.name == CheckNames.START_ALIGNMENT }
+            assertEquals(CheckStatus.PASS, alignment.status, "$alignment")
+            assertTrue(ownerCalendarReads().isEmpty())
+        }
+
+    /** Reads of the owner's own applied plan or calendar, which a write for [COACHED] must never make. */
+    private fun ownerCalendarReads() =
+        server.requests.filter {
+            it.path == "/athlete/$OWNER/training-plan" || it.path == "/athlete/$OWNER/events"
+        }
+
+    /** The checks the [Intervals] fake can satisfy pass, so the verifier got the plan's own count and start date. */
+    private fun assertWrittenChecksPass(result: CreateResult.Success) {
+        val byName = result.report.checks.associateBy { it.name }
+        listOf(CheckNames.WORKOUT_COUNT, CheckNames.START_ALIGNMENT, CheckNames.ID_ORDER).forEach {
+            assertEquals(CheckStatus.PASS, byName.getValue(it).status, "${byName[it]}")
+        }
+    }
 
     private fun event(
         id: Long,

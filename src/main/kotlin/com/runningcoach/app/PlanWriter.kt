@@ -28,7 +28,6 @@ sealed interface CreateResult {
         val folderId: Long,
         val workoutIds: List<Long>,
         val applied: Boolean,
-        val written: List<WrittenObject>,
         val report: VerificationReport,
     ) : CreateResult
 
@@ -42,11 +41,9 @@ sealed interface CreateResult {
         val name: String,
     ) : CreateResult
 
-    /** [failedCall] failed and nothing was written after it; [createdFolderId] and [createdWorkoutIds] remain (AC 93). */
+    /** [failedCall] failed and nothing was written after it; [message] lists what was created before it (AC 93). */
     data class Failure(
         val failedCall: String,
-        val createdFolderId: Long?,
-        val createdWorkoutIds: List<Long>,
         val message: String,
     ) : CreateResult
 
@@ -86,12 +83,12 @@ class PlanWriter(
     ): CreateResult {
         val spec = plan.spec
         if (session.ownerFolders().any { it.name == spec.name }) return CreateResult.FolderExists(spec.name)
-        val planDto = session.trainingPlan()
+        val planDto = session.trainingPlan(athleteId)
         val today = session.today(planDto)
         val applying = mode == CreateMode.CREATE_AND_APPLY
-        if (applying && !replaceConfirmed) replaceInfo(planDto, today)?.let { return CreateResult.NeedsReplaceConfirmation(it) }
+        if (applying && !replaceConfirmed) replaceInfo(athleteId, planDto, today)?.let { return CreateResult.NeedsReplaceConfirmation(it) }
         if (spec.startDate < today || plan.workouts.any { it.date < today }) {
-            return CreateResult.Failure(PREFLIGHT_CALL, null, emptyList(), "plan contains dates before today")
+            return CreateResult.Failure(PREFLIGHT_CALL, "plan contains dates before today")
         }
 
         val ownerId = session.ownerId
@@ -142,12 +139,9 @@ class PlanWriter(
                 spec.raceDate,
                 spec.anchorVdot,
                 VerificationScope.AfterCreate,
+                athleteId,
             )
-        val written =
-            listOf(WrittenObject(WrittenObject.FOLDER, folderId.toString())) +
-                workoutIds.map { WrittenObject(WrittenObject.WORKOUT, it.toString()) } +
-                listOfNotNull(WrittenObject(WrittenObject.TRAINING_PLAN, athleteId).takeIf { applying })
-        return CreateResult.Success(folderId, workoutIds.toList(), applying, written, report)
+        return CreateResult.Success(folderId, workoutIds.toList(), applying, report)
     }
 
     /** A stopped write sequence; the message lists what was created before [call] failed (AC 93). */
@@ -163,17 +157,21 @@ class PlanWriter(
                 workoutIds.isEmpty() -> "Created folder $folderId. $PARTIAL_FOLDER_NOTICE"
                 else -> "Created folder $folderId and workouts ${workoutIds.joinToString(", ")}. $PARTIAL_FOLDER_NOTICE"
             }
-        return CreateResult.Failure(call, folderId, workoutIds.toList(), "$call failed (${e.message}). $created")
+        return CreateResult.Failure(call, "$call failed (${e.message}). $created")
     }
 
-    /** The selected athlete's applied plan in [dto], or null when none is applied; [today] is in the athlete's timezone. */
+    /**
+     * [athleteId]'s applied plan in [dto], or null when none is applied; [today] is in the athlete's timezone. Events
+     * are read through [REPLACE_EVENT_YEARS] years so the count covers every future workout of any realistic plan.
+     */
     private suspend fun replaceInfo(
+        athleteId: String,
         dto: TrainingPlanDto,
         today: LocalDate,
     ): ReplaceInfo? {
         val planId = dto.trainingPlanId ?: return null
         val futureCount =
-            session.events(today, today.plusDays(FUTURE_EVENT_DAYS)).count {
+            session.events(today, today.plusYears(REPLACE_EVENT_YEARS), athleteId).count {
                 it.category == CalendarEvent.WORKOUT && it.planFolderId == planId && it.date >= today
             }
         return ReplaceInfo(planId, dto.trainingPlan?.name ?: "plan $planId", futureCount)
@@ -185,5 +183,8 @@ class PlanWriter(
 
         /** The last sentence of a failure message once a folder was created (AC 93). */
         const val PARTIAL_FOLDER_NOTICE = "The partial folder remains in intervals.icu."
+
+        /** Years of calendar events read from today when counting the future workouts a replacement removes (AC 91). */
+        const val REPLACE_EVENT_YEARS = 10L
     }
 }

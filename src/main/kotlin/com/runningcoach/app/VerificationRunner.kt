@@ -19,8 +19,9 @@ class VerificationRunner(
     private val session: AthleteSession,
 ) {
     /**
-     * Verifies the owner's folder [folderId] against what was written; the selected athlete's calendar is read only
-     * when the folder is the applied plan. A folder no longer listed fails `workout-count` and skips every other check.
+     * Verifies the owner's folder [folderId] against what was written; [athleteId]'s (by default the selected athlete's)
+     * calendar is read only when the folder is the applied plan. A folder no longer listed fails `workout-count` and
+     * skips every other check.
      */
     suspend fun run(
         folderId: Long,
@@ -30,14 +31,15 @@ class VerificationRunner(
         raceDate: LocalDate?,
         anchorVdot: Double?,
         scope: VerificationScope,
+        athleteId: String = session.selectedAthleteId.value,
     ): VerificationReport {
         val folder = session.ownerFolders().firstOrNull { it.id == folderId } ?: return folderNotFound(folderId)
         val workouts = session.folderWorkouts(folderId)
-        val planDto = session.trainingPlan()
+        val planDto = session.trainingPlan(athleteId)
         val today = session.today(planDto)
         val applied = AppliedPlanRef(planDto.trainingPlanId, planDto.trainingPlanStartDate?.let(LocalDate::parse))
         val futureEvents =
-            if (applied.trainingPlanId == folderId) session.events(today, today.plusDays(FUTURE_EVENT_DAYS)) else null
+            if (applied.trainingPlanId == folderId) session.events(today, today.plusDays(FUTURE_EVENT_DAYS), athleteId) else null
         return PlanVerifier.verify(
             VerificationInput(
                 folder = folder,

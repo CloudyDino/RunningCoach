@@ -76,8 +76,8 @@ class AthleteSession(
         selected.value = athleteId
     }
 
-    /** The plan applied to the selected athlete. */
-    suspend fun trainingPlan(): TrainingPlanDto = client.getTrainingPlan(selected.value)
+    /** The plan applied to [athleteId], by default the selected athlete. */
+    suspend fun trainingPlan(athleteId: String = selected.value): TrainingPlanDto = client.getTrainingPlan(athleteId)
 
     /** Today in the selected athlete's `/training-plan` timezone (AC 79). */
     suspend fun today(): LocalDate = today(trainingPlan())
@@ -107,11 +107,12 @@ class AthleteSession(
         newest: LocalDate,
     ): List<WellnessRecord> = client.getWellness(selected.value, oldest, newest).map(DtoMapping::wellness)
 
-    /** The selected athlete's calendar events from [oldest] to [newest]. */
+    /** [athleteId]'s calendar events from [oldest] to [newest], by default the selected athlete's. */
     suspend fun events(
         oldest: LocalDate,
         newest: LocalDate,
-    ): List<CalendarEvent> = client.getEvents(selected.value, oldest, newest).map(DtoMapping::event)
+        athleteId: String = selected.value,
+    ): List<CalendarEvent> = client.getEvents(athleteId, oldest, newest).map(DtoMapping::event)
 
     /** The owner's workout library folders and plans; coached athletes' plans are written there too. */
     suspend fun ownerFolders(): List<FolderSnapshot> = client.getFolders(ownerId).map(DtoMapping::folder)
