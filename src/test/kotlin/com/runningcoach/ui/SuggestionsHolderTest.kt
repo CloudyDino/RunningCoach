@@ -9,20 +9,29 @@ import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.DtoMapping
 import com.runningcoach.app.VerificationRunner
 import com.runningcoach.data.AthleteSettings
+import com.runningcoach.data.InjuryReportRecord
+import com.runningcoach.data.IntervalsJson
 import com.runningcoach.data.ManualRaceRecord
+import com.runningcoach.data.PaceTargetDto
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
+import com.runningcoach.data.StepDto
+import com.runningcoach.data.WorkoutDocDto
 import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.DanielsMethod
+import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.RuleIds
+import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.Vdot
 import com.runningcoach.domain.WorkoutSnapshot
 import com.runningcoach.domain.ZonePoint
+import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatPace
+import com.runningcoach.domain.midSecPerMi
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.PlanFixtures
@@ -33,6 +42,10 @@ import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
@@ -41,6 +54,7 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.temporal.TemporalAdjusters
+import kotlin.math.roundToInt
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -197,15 +211,19 @@ class SuggestionsHolderTest {
         quality: Pair<String, PaceBand>? = null,
     ): SuggestionsHolder {
         val pace = paceJson(DanielsMethod().bands(vdotOf(pacedBy)).e)
+
+        // Each description is the one step line the workout_doc was parsed from.
+        fun km(metres: Double) = "${formatDecimal(metres / METERS_PER_KM)}km"
+
         val qualityRun =
             quality?.let { (label, band) ->
-                """,{"id":$THRESHOLD_ID,"folder_id":$FOLDER_ID,"day":4,"name":"Session",""" +
+                """,{"id":$THRESHOLD_ID,"folder_id":$FOLDER_ID,"day":4,"name":"Session","description":"- $label ${km(THRESHOLD_M)}",""" +
                     """"workout_doc":{"steps":[{"text":"$label","distance":$THRESHOLD_M,${paceJson(band)}}]}}"""
             }
         workoutsJson =
-            """[{"id":$EASY_ID,"folder_id":$FOLDER_ID,"day":5,"name":"Easy run",""" +
+            """[{"id":$EASY_ID,"folder_id":$FOLDER_ID,"day":5,"name":"Easy run","description":"- Easy ${km(EASY_RUN_M)}",""" +
             """"workout_doc":{"steps":[{"text":"Easy","distance":$EASY_RUN_M,$pace}]}},""" +
-            """{"id":$WORKOUT_ID,"folder_id":$FOLDER_ID,"day":6,"name":"Long run",""" +
+            """{"id":$WORKOUT_ID,"folder_id":$FOLDER_ID,"day":6,"name":"Long run","description":"- Long ${km(LONG_RUN_M)}",""" +
             """"workout_doc":{"steps":[{"text":"Long","distance":$LONG_RUN_M,$pace}]}}""" +
             qualityRun.orEmpty() + "]"
         val record =
@@ -357,6 +375,85 @@ class SuggestionsHolderTest {
             assertEquals(before + 1, wellnessReads())
         }
 
+    @Test
+    fun `accepting an edit to a read-back workout PUTs its description with only the edited lines changed`() =
+        runTest {
+            val bands = DanielsMethod().bands(vdotOf(recentRace))
+
+            // intervals.icu reads every paced step back with a distance AND a duration, whichever the description wrote.
+            fun step(
+                label: String,
+                seconds: Int,
+                band: PaceBand,
+                intensity: StepIntensity,
+            ) = StepDto(
+                text = label,
+                distance = seconds / band.midSecPerMi * METERS_PER_MILE,
+                duration = seconds.toDouble(),
+                intensity = intensity.wire,
+                pace = PaceTargetDto(band.fastSecPerMi, band.slowSecPerMi, "secs/mi"),
+            )
+
+            fun easyMiles(miles: Int) =
+                step(StepLabels.EASY, (miles * bands.e.midSecPerMi).roundToInt(), bands.e, StepIntensity.ACTIVE)
+                    .copy(distance = miles * METERS_PER_MILE)
+            val hills =
+                StepDto(
+                    reps = HILL_REPS,
+                    steps =
+                        listOf(
+                            step(StepLabels.HILL_SPRINTS, HILL_SEC, checkNotNull(bands.r), StepIntensity.INTERVAL),
+                            step(StepLabels.WALK_BACK, WALK_BACK_SEC, bands.rest, StepIntensity.REST),
+                        ),
+                )
+            val doc = WorkoutDocDto(steps = listOf(easyMiles(3), hills, easyMiles(1)))
+            val description =
+                """
+                Keep it conversational.
+
+                - easy 3mi 9:20/mi-9:40/mi Pace intensity=active
+
+                6x
+                - hill sprints 10s 6:00/mi-6:30/mi Pace intensity=interval
+                - walk back 90s 12:00/mi-14:00/mi Pace intensity=rest
+
+                - easy 1mi 9:20/mi-9:40/mi Pace intensity=active
+                """.trimIndent()
+            val docJson = IntervalsJson.encodeToString(WorkoutDocDto.serializer(), doc)
+            workoutsJson =
+                """[{"id":$WORKOUT_ID,"folder_id":$FOLDER_ID,"day":${folderStart.until(today).days},"name":"Easy 4.0 mi",""" +
+                """"description":${JsonPrimitive(description)},"workout_doc":$docJson}]"""
+            val record = PlanRecord(folderId = FOLDER_ID, ownerId = ATHLETE, athleteId = ATHLETE, method = MethodId.DANIELS.name)
+            val injured = AthleteSettings(injuryReports = listOf(InjuryReportRecord(today.toString(), "sore calf")))
+            PreferencesStore(prefsFile).update {
+                it.copy(plans = mapOf(FOLDER_ID.toString() to record), athletes = mapOf(ATHLETE to injured))
+            }
+            server.onJson(HttpMethod.Put, "/athlete/$ATHLETE/workouts/$WORKOUT_ID", body = """{"id":$WORKOUT_ID}""")
+            server.on(HttpMethod.Put, "/athlete/$ATHLETE/training-plan") { respondJson(server.requests.last().body) }
+            val holder = holder()
+            holder.analyse().join()
+            val edit = checkNotNull(holder.state.value.context).suggestions.single { it.targetWorkoutId == WORKOUT_ID }
+            assertEquals(RuleIds.rule(8), edit.ruleId)
+            assertTrue(edit.writable, "$edit")
+
+            holder.accept(edit).join()
+
+            val put = server.requests.single { it.method == "PUT" && it.path == "/athlete/$ATHLETE/workouts/$WORKOUT_ID" }
+            assertEquals(
+                """
+                Keep it conversational.
+
+                - easy 3mi 9:20/mi-9:40/mi Pace intensity=active
+
+                - easy 1mi 9:20/mi-9:40/mi Pace intensity=active
+                """.trimIndent(),
+                Json
+                    .parseToJsonElement(put.body)
+                    .jsonObject["description"]!!
+                    .jsonPrimitive.content,
+            )
+        }
+
     private fun edit(date: LocalDate) =
         Suggestion(
             ruleId = RuleIds.rule(1),
@@ -391,5 +488,9 @@ class SuggestionsHolderTest {
         const val OLDER_RACE_DAYS_AGO = 20L
         const val SLOWER_RACE_SEC = 1450.0
         const val OTHER_ATHLETE = "i900012"
+        const val HILL_REPS = 6
+        const val HILL_SEC = 10
+        const val WALK_BACK_SEC = 90
+        const val METERS_PER_KM = 1000.0
     }
 }

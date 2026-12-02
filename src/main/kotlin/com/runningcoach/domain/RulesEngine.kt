@@ -56,22 +56,31 @@ object RulesEngine {
         val target = draft.target
         val afterSteps = draft.afterSteps
         val before = target?.let { snapshot(it.workout) }
-        val after =
-            if (target != null && afterSteps != null) {
-                val method = checkNotNull(input.plan) { "A targeted draft comes from the analysed plan" }.method
-                WorkoutSnapshot(TitleDeriver.derive(WorkoutDoc(afterSteps), null, method.titleStyle), afterSteps, stepsText(afterSteps))
+        val readBack = target?.workout?.doc?.steps
+        // Accept writes the after text, so both the workout read and the proposed edit must encode (AC 62, 63). The
+        // read-back steps carry no unit, so the workout's own description is edited line by line rather than re-encoded.
+        val edited =
+            if (target != null &&
+                readBack != null &&
+                afterSteps != null &&
+                target.fullyEncodable &&
+                WorkoutClassifier.isFullyEncodable(WorkoutDoc(afterSteps))
+            ) {
+                WorkoutTextEditor.edit(target.workout.description.orEmpty(), readBack, afterSteps)
             } else {
                 null
             }
-        // Accept writes the after text, so both the workout read and the proposed edit must encode (AC 62, 63), and an
-        // edit is only as sound as the zones it was built from, which only a fully labelled plan states.
-        val writable =
-            target != null &&
-                afterSteps != null &&
-                target.fullyEncodable &&
-                WorkoutClassifier.isFullyEncodable(WorkoutDoc(afterSteps)) &&
-                input.methodKnown &&
-                input.fullyLabelled
+        val after =
+            if (target != null && afterSteps != null) {
+                val method = checkNotNull(input.plan) { "A targeted draft comes from the analysed plan" }.method
+                // A description that cannot be edited still gets a preview of the proposed steps; it is never written.
+                val text = edited ?: stepsText(afterSteps)
+                WorkoutSnapshot(TitleDeriver.derive(WorkoutDoc(afterSteps), null, method.titleStyle), afterSteps, text)
+            } else {
+                null
+            }
+        // An edit is only as sound as the zones it was built from, which only a fully labelled plan states.
+        val writable = edited != null && input.methodKnown && input.fullyLabelled
         return Suggestion(
             ruleId = draft.ruleId,
             reason = draft.reason,
@@ -88,13 +97,8 @@ object RulesEngine {
         )
     }
 
-    /** [workout] as read, the `before` of a suggestion on it: its encoded steps when they encode, else its raw description. */
-    fun snapshot(workout: PlanWorkout): WorkoutSnapshot {
-        val steps = workout.doc?.steps
-        val encodable = WorkoutClassifier.isFullyEncodable(workout.doc)
-        val text = if (encodable && steps != null) WorkoutEncoder.encode(steps) else workout.description.orEmpty()
-        return WorkoutSnapshot(workout.name, steps, text)
-    }
+    /** [workout] as read, the `before` of a suggestion on it: its own description, which an edit rewrites. */
+    fun snapshot(workout: PlanWorkout): WorkoutSnapshot = WorkoutSnapshot(workout.name, workout.doc?.steps, workout.description.orEmpty())
 
     /** [steps] as workout text, laid out as [WorkoutEncoder.encode] does, marking each step it cannot write. */
     private fun stepsText(steps: List<StepNode>): String =

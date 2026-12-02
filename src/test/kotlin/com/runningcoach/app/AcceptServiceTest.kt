@@ -11,7 +11,6 @@ import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.TitleDeriver
-import com.runningcoach.domain.WorkoutEncoder
 import com.runningcoach.domain.WorkoutSnapshot
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
@@ -57,7 +56,6 @@ class AcceptServiceTest {
     private val doc =
         WorkoutDocDto(steps = listOf(StepDto(text = "Easy", duration = EASY_SEC, pace = PaceTargetDto(EASY_FAST, EASY_SLOW, "secs/mi"))))
     private val derivedTitle = TitleDeriver.derive(checkNotNull(DtoMapping.doc(doc)), null, method.titleStyle)
-    private val encodedSteps = WorkoutEncoder.encode(checkNotNull(DtoMapping.doc(doc)).steps)
     private val workoutDate = FOLDER_START.plusDays(WORKOUT_DAY.toLong())
 
     /** A stateful stand-in for the owner's folder [FOLDER_ID] and the coached athlete's applied plan. */
@@ -138,7 +136,7 @@ class AcceptServiceTest {
             groupId = null,
             writable = true,
             // As the analysis read the served workout, so the accept's staleness check passes.
-            before = WorkoutSnapshot(derivedTitle, null, encodedSteps),
+            before = WorkoutSnapshot(derivedTitle, null, ""),
             after = WorkoutSnapshot(name, null, "- Easy 30m 9:00/mi-10:00/mi Pace"),
             currentValue = null,
             proposedValue = null,
@@ -352,17 +350,21 @@ class AcceptServiceTest {
         }
 
     @Test
-    fun `accepting keeps the workout's notes around the new steps`() =
+    fun `accepting sends the suggestion's edited description as it stands, notes included`() =
         runTest {
-            val notes = "Keep the heart rate under 150.\n- Easy 30m 9:00/mi-10:00/mi Pace\nFinish relaxed."
+            val notes = "Keep the heart rate under 150.\n\n- Easy 30m 9:00/mi-10:00/mi Pace\n\nFinish relaxed."
             Intervals().apply { description = notes }
+            val edit =
+                suggestion().copy(
+                    before = WorkoutSnapshot(derivedTitle, null, notes),
+                    after = WorkoutSnapshot(derivedTitle, null, notes.replace("30m", "25m")),
+                )
 
-            service().accept(suggestion(), context.copy(analysedWorkouts = analysed(description = notes)))
+            service().accept(edit, context.copy(analysedWorkouts = analysed(description = notes)))
 
             val put = server.requests.first { it.method == "PUT" && it.path == "/athlete/$OWNER/workouts/$WORKOUT_ID" }
             val body = Json.parseToJsonElement(put.body).jsonObject
-            val sent = body["description"]!!.jsonPrimitive.content
-            assertEquals("Keep the heart rate under 150.\n\n${suggestion().after!!.text}\n\nFinish relaxed.", sent)
+            assertEquals(checkNotNull(edit.after).text, body["description"]!!.jsonPrimitive.content)
         }
 
     @Test

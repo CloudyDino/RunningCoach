@@ -15,7 +15,9 @@ import com.runningcoach.domain.RuleFixtures.tRep
 import com.runningcoach.domain.RuleFixtures.workout
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
+import kotlin.math.roundToInt
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -74,12 +76,20 @@ internal object RuleFixtures {
             easyMin(10, StepLabels.COOL_DOWN).copy(intensity = StepIntensity.COOLDOWN),
         )
 
+    /** A workout as the app writes it: its description is its encoded steps when they encode. */
     fun workout(
         id: Long,
         day: Int,
         steps: List<StepNode>,
         name: String = "Run $id",
-    ) = PlanWorkout(id, FOLDER_ID, day, name, null, WorkoutDoc(steps))
+    ) = PlanWorkout(
+        id,
+        FOLDER_ID,
+        day,
+        name,
+        if (WorkoutClassifier.isFullyEncodable(WorkoutDoc(steps))) WorkoutEncoder.encode(steps) else null,
+        WorkoutDoc(steps),
+    )
 
     fun plan(
         workouts: List<PlanWorkout>,
@@ -296,5 +306,115 @@ class RulesEngineTest {
         assertEquals(1, rule1.map { it.groupId }.toSet().size)
         assertNotNull(rule1.first().groupId)
         assertEquals(3, rule1.map { it.fingerprint }.toSet().size)
+    }
+
+    // As intervals.icu reads a step back: a distance AND a duration, whichever one the description wrote.
+    private val sprint = checkNotNull(D_BANDS.r)
+
+    private fun readBack(
+        label: String,
+        seconds: Int,
+        pace: PaceBand,
+        intensity: StepIntensity = StepIntensity.ACTIVE,
+    ) = LeafStep(label, seconds, seconds / pace.midSecPerMi * METERS_PER_MILE, DistanceUnit.MI, pace, intensity)
+
+    private fun readBackMi(
+        label: String,
+        miles: Double,
+    ) = readBack(label, (miles * D_BANDS.e.midSecPerMi).roundToInt(), D_BANDS.e).copy(distanceM = mi(miles))
+
+    private val hillDescription =
+        """
+        Keep it conversational.
+
+        - easy 3mi 9:20/mi-9:40/mi Pace intensity=active
+
+        6x
+        - hill sprints 10s 6:00/mi-6:30/mi Pace intensity=interval
+        - walk back 90s 12:00/mi-14:00/mi Pace intensity=rest
+
+        - easy 1mi 9:20/mi-9:40/mi Pace intensity=active
+        """.trimIndent()
+
+    private val hillSteps =
+        listOf(
+            readBackMi(StepLabels.EASY, 3.0),
+            RepeatBlock(
+                6,
+                listOf(
+                    readBack(StepLabels.HILL_SPRINTS, 10, sprint, StepIntensity.INTERVAL),
+                    readBack(StepLabels.WALK_BACK, 90, D_BANDS.rest, StepIntensity.REST),
+                ),
+            ),
+            readBackMi(StepLabels.EASY, 1.0),
+        )
+
+    private val longDescription =
+        """
+        - long 10mi 9:00/mi-9:30/mi Pace intensity=active
+
+        4x
+        - strides 20s 6:00/mi-6:30/mi Pace intensity=active
+        - walk back 60s 12:00/mi-14:00/mi Pace intensity=rest
+        """.trimIndent()
+
+    private val longSteps =
+        listOf(
+            readBackMi(StepLabels.LONG, 10.0),
+            RepeatBlock(
+                4,
+                listOf(
+                    readBack(StepLabels.STRIDES, 20, sprint),
+                    readBack(StepLabels.WALK_BACK, 60, D_BANDS.rest, StepIntensity.REST),
+                ),
+            ),
+        )
+
+    private fun injured(hillDescription: String): List<Suggestion> {
+        val workouts =
+            listOf(
+                workout(1, 0, hillSteps).copy(description = hillDescription),
+                workout(2, 6, longSteps).copy(description = longDescription),
+            )
+        return RulesEngine.analyse(input(plan(workouts)).copy(injuryReports = listOf(InjuryReport(START, "sore calf", null))))
+    }
+
+    @Test
+    fun `an edit to a read-back workout rewrites only the edited lines of its description, distance steps staying distance`() {
+        val suggestions = injured(hillDescription)
+        val hills = suggestions.single { it.targetWorkoutId == 1L }
+        val long = suggestions.single { it.targetWorkoutId == 2L }
+
+        assertTrue(hills.writable && long.writable, "$suggestions")
+        assertEquals(hillDescription, hills.before?.text)
+        assertEquals(
+            """
+            Keep it conversational.
+
+            - easy 3mi 9:20/mi-9:40/mi Pace intensity=active
+
+            - easy 1mi 9:20/mi-9:40/mi Pace intensity=active
+            """.trimIndent(),
+            hills.after?.text,
+        )
+        assertEquals(fingerprint(hills.ruleId, 1L, checkNotNull(hills.after).text, listOf(START.toString(), "2.0 mi")), hills.fingerprint)
+
+        // The long run loses the cut in miles, and its strides keep their lines.
+        val longLines = checkNotNull(long.after).text.lines()
+        assertTrue(longLines.first().startsWith("- long 7mi "), "$longLines")
+        assertTrue(longDescription.lines().drop(1).all { it in longLines }, "$longLines")
+        val added = longLines.single { WorkoutClassifier.INJURY_CUT_LABEL in it }
+        assertTrue(Regex("""\s1mi\s""").containsMatchIn(added), added)
+    }
+
+    @Test
+    fun `an edit to a read-back workout whose description does not line up with its steps is advisory`() {
+        val handWritten = hillDescription.replace("6x\n", "Six hill sprints:\n")
+
+        val hills = injured(handWritten).single { it.targetWorkoutId == 1L }
+
+        assertFalse(hills.writable)
+        assertEquals(handWritten, hills.before?.text)
+        assertNotNull(hills.after)
     }
 }

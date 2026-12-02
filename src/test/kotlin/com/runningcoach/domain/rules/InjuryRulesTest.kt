@@ -153,7 +153,7 @@ class InjuryRulesTest {
             if (it.id ==
                 s.targetWorkoutId
             ) {
-                it.copy(name = after.name, doc = WorkoutDoc(checkNotNull(after.steps)))
+                it.copy(name = after.name, description = after.text, doc = WorkoutDoc(checkNotNull(after.steps)))
             } else {
                 it
             }

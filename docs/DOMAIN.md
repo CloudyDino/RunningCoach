@@ -201,6 +201,16 @@ with the volume counting only the easy, non-repeat running.
 Source: [TitleDeriver.kt](/src/main/kotlin/com/runningcoach/domain/TitleDeriver.kt)
 Test: [TitleDeriverTest.kt](/src/test/kotlin/com/runningcoach/domain/TitleDeriverTest.kt)
 
+### Trap: Read-back steps do not say their unit
+
+`workout_doc` gives every paced step both a distance and a duration, with nothing saying which one the description
+wrote, so re-encoding read-back steps turns `3mi` into `1710s`. An edit to an existing workout rewrites its own
+description, copying every untouched line byte for byte and writing a changed step in its line's unit; a description
+that cannot be edited that way makes the suggestion advisory.
+
+Source: [WorkoutTextEditor.kt](/src/main/kotlin/com/runningcoach/domain/WorkoutTextEditor.kt)
+Test: [WorkoutTextEditorTest.kt](/src/test/kotlin/com/runningcoach/domain/WorkoutTextEditorTest.kt)
+
 ### Trap: The `folder` filter leaks
 
 Listing workouts for one folder has returned workouts from other folders. The client filters the response by folder

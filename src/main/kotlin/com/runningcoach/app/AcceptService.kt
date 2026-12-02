@@ -61,11 +61,13 @@ class AcceptService(
      * [ctx]'s folder is the athlete's applied plan, the apply PUT with the plan id and start date read before the edit
      * (AC 97, 99), so the calendar shows the edited workout, unless a re-read shows another plan or start was applied
      * meanwhile; then verifies the folder read back. Calendar events are never written (AC 98). The first failed
-     * request stops the sequence, and a failure after the workout PUT lists what was written. The workout's notes (its
-     * non-step description lines) are kept. An advisory suggestion, or one whose workout is undated or dated before
-     * today (AC 104), is [AcceptResult.NotWritable]; one whose folder, settings or plan record changed since
-     * [ctx]'s analysis is [AcceptResult.Stale]. Nothing is written in either case. Every request goes to [athleteId]
-     * even if another athlete is selected meanwhile, so pass the athlete [ctx] was analysed for.
+     * request stops the sequence, and a failure after the workout PUT lists what was written. The PUT description is
+     * the suggestion's after text: the workout's own description with only the edited step lines rewritten
+     * (`WorkoutTextEditor`), so notes and untouched steps keep their text and unit. An advisory suggestion, or one
+     * whose workout is undated or dated before today (AC 104), is [AcceptResult.NotWritable]; one whose folder,
+     * settings or plan record changed since [ctx]'s analysis is [AcceptResult.Stale]. Nothing is written in either
+     * case. Every request goes to [athleteId] even if another athlete is selected meanwhile, so pass the athlete [ctx]
+     * was analysed for.
      */
     suspend fun accept(
         suggestion: Suggestion,
@@ -116,8 +118,7 @@ class AcceptService(
         val workoutCall = "PUT /athlete/$ownerId/workouts/$workoutId"
         val workout = WrittenObject(WrittenObject.WORKOUT, workoutId.toString())
         try {
-            val description = withNotes(after.text, current.description)
-            session.client.updateWorkout(ownerId, workoutId, WorkoutUpdateDto(name = after.name, description = description))
+            session.client.updateWorkout(ownerId, workoutId, WorkoutUpdateDto(name = after.name, description = after.text))
         } catch (e: IntervalsApiException) {
             return failure(workoutCall, emptyList(), workout, e)
         }
@@ -190,29 +191,8 @@ class AcceptService(
             else -> AcceptResult.Failure(call, written, "$call failed (${e.message}).")
         }
 
-    /**
-     * [steps] as the new description, keeping every line of [description] that is not a step (a note, such as an
-     * easy run's heart-rate instruction): notes before the first step stay before the steps, the rest follow them.
-     */
-    private fun withNotes(
-        steps: String,
-        description: String?,
-    ): String {
-        val lines = description.orEmpty().lines()
-        val firstStep = lines.indexOfFirst(::isStepLine).let { if (it < 0) lines.size else it }
-        val notesBefore = lines.take(firstStep).filter { it.isNotBlank() }
-        val notesAfter = lines.drop(firstStep).filter { it.isNotBlank() && !isStepLine(it) }
-        return listOf(notesBefore, listOf(steps), notesAfter)
-            .filter { it.isNotEmpty() }
-            .joinToString("\n\n") { it.joinToString("\n") }
-    }
-
-    private fun isStepLine(line: String): Boolean = line.trimStart().startsWith("-") || REPEAT_HEADER.matches(line.trim())
-
     companion object {
         /** [AcceptResult.NotWritable.reason] for a workout dated before today, or undated (AC 104). */
         const val PAST_WORKOUT_REASON = "workout is dated before today"
-
-        private val REPEAT_HEADER = Regex("""\d+x""")
     }
 }
