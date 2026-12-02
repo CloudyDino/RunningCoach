@@ -191,6 +191,32 @@ class PlanVerifierTest {
     }
 
     @Test
+    fun `an external plan's long-run, title and pace-target breaches are INFO, never FAIL (AC 3)`() {
+        val breaching =
+            renamed(workouts(trainingWeek(0, 7.0) + trainingWeek(1, 7.0) + listOf(14 to easy(3.0), raceDay to race)), 3)
+                .map { if (it.id == 2L) it.copy(doc = WorkoutDoc(listOf(easy(4.0).copy(pace = null)))) else it }
+        val ruleChecks = listOf(CheckNames.TITLE, CheckNames.PACE_TARGET, CheckNames.LONG_RUN)
+
+        val own = PlanVerifier.verify(input(breaching))
+        val external = PlanVerifier.verify(input(breaching).copy(external = true))
+
+        assertEquals(ruleChecks.toSet(), own.failing.map { it.name }.toSet())
+        assertTrue(external.passed, external.failing.toString())
+        assertEquals(ruleChecks.toSet(), external.checks.filter { it.status == CheckStatus.INFO }.map { it.name }.toSet())
+        assertEquals(own.checks.map { it.detail }, external.checks.map { it.detail })
+    }
+
+    @Test
+    fun `an external folder starting on a Wednesday still fails start-alignment (AC 4)`() {
+        val wednesday = start.plusDays(2)
+        val external =
+            input().copy(folder = folder.copy(startDate = wednesday), appliedPlan = AppliedPlanRef(FOLDER_ID, wednesday), external = true)
+
+        assertEquals(CheckStatus.FAIL, check(external, CheckNames.START_ALIGNMENT).status)
+        assertTrue(CheckNames.START_ALIGNMENT in PlanVerifier.verify(external).failing.map { it.name })
+    }
+
+    @Test
     fun `AfterCreate long-run allows two non-consecutive exceptions, earliest first, and skips an unknown method (AC 21)`() {
         fun longRun(vararg longMiles: Double) =
             check(input(workouts(longMiles.withIndex().flatMap { (i, miles) -> trainingWeek(i, miles) })), CheckNames.LONG_RUN)
