@@ -1,0 +1,170 @@
+package com.runningcoach.domain.rules
+
+import com.runningcoach.domain.AnalysedPlan
+import com.runningcoach.domain.AnalysisInput
+import com.runningcoach.domain.INJURY_NIGGLE_THRESHOLD
+import com.runningcoach.domain.InjuryReport
+import com.runningcoach.domain.LeafStep
+import com.runningcoach.domain.RepeatBlock
+import com.runningcoach.domain.RuleIds
+import com.runningcoach.domain.StepNode
+import com.runningcoach.domain.WorkoutClassifier
+import com.runningcoach.domain.WorkoutKind
+import com.runningcoach.domain.Zone
+import com.runningcoach.domain.formatDecimal
+
+/** `R/AGENTS.md` §6 rule 8 (symptoms override everything), its wellness confirm prompt, and rule 7 (hill sprints). */
+internal object InjuryRules {
+    // intervals.icu's wellness field for the 1–4 injury score.
+    private const val INJURY_FIELD = "injury"
+
+    // A report covers its start day and the six after it.
+    private const val REPORT_WINDOW_DAYS = 6L
+
+    // How recent a wellness injury score must be to prompt a report.
+    private const val CONFIRM_WINDOW_DAYS = 3L
+
+    // How far back a completed hill-sprint workout can explain a next-morning niggle.
+    private const val HILL_LOOKBACK_DAYS = 14L
+
+    private const val SYMPTOMS_CITATION =
+        "Copeland, The Norwegian Singles Method ch. 7 (train around a niggle, never through it); " +
+            "Hudson & Fitzgerald, Run Faster from the 5K to the Marathon (hill sprints are the first thing to drop)"
+    private const val HILLS_CITATION =
+        "Hudson & Fitzgerald, Run Faster from the 5K to the Marathon (hill sprints for injury-prone runners); " +
+            "Copeland, The Norwegian Singles Method ch. 7 (back off when a niggle appears)"
+
+    /**
+     * Rule 8 for [report]: in its week (from today at the earliest) each quality session becomes easy running of equal
+     * duration (AC 32) and hill sprints go while strides stay (AC 34); the first long run from then on loses the
+     * method's injury cut (AC 33). One draft per changed workout, all in one group.
+     */
+    fun rule8(
+        input: AnalysisInput,
+        report: InjuryReport,
+    ): List<RuleDraft> {
+        val plan = input.plan ?: return emptyList()
+        val from = maxOf(input.today, report.startDate)
+        val to = report.startDate.plusDays(REPORT_WINDOW_DAYS)
+        val firstLong =
+            plan.workouts
+                .filter { it.kind == WorkoutKind.LONG && it.date >= from }
+                .minWithOrNull(compareBy({ it.date }, { it.workout.id }))
+        val longCut = plan.method.injuryLongRunCut
+        return plan.workouts.mapNotNull { workout ->
+            var steps = workout.workout.doc?.steps ?: return@mapNotNull null
+            val actions = mutableListOf<String>()
+            val inWindow = workout.date in from..to
+            if (inWindow && workout.kind == WorkoutKind.QUALITY) {
+                steps = listOf(easyOfEqualDuration(plan, workout))
+                actions += "the quality session becomes easy running of the same duration"
+            } else if (inWindow && workout.hasHillSprints) {
+                steps = withoutHills(plan, steps)
+                actions += "hill sprints are dropped, strides kept"
+            }
+            if (workout == firstLong) {
+                val cut = minOf(longCut, workout.volume - plan.method.easyRunMinimum)
+                val cutSteps = if (cut > 0) shortened(plan, steps, cut) else null
+                if (cutSteps != null) {
+                    steps = cutSteps
+                    actions += "the long run is ${formatVolume(plan.method, cut)} shorter"
+                }
+            }
+            if (actions.isEmpty()) return@mapNotNull null
+            RuleDraft(
+                ruleId = RuleIds.rule(8),
+                reason = "Injury reported from ${report.startDate}: ${actions.joinToString("; ")}. Do not train through symptoms.",
+                citation = SYMPTOMS_CITATION,
+                target = workout,
+                afterSteps = steps,
+                currentValue = null,
+                proposedValue = null,
+                groupKey = report.startDate.toString(),
+                comparedValues = listOf(report.startDate.toString(), formatVolume(plan.method, longCut)),
+            )
+        }
+    }
+
+    /**
+     * One advisory when the latest wellness injury score is from the last three days and at least
+     * [INJURY_NIGGLE_THRESHOLD], prompting an injury report (AC 35-37).
+     */
+    fun confirm(input: AnalysisInput): List<RuleDraft> {
+        val latest =
+            input.wellness
+                .filter { it.date <= input.today && INJURY_FIELD in it.values }
+                .maxByOrNull { it.date } ?: return emptyList()
+        val score = latest.values.getValue(INJURY_FIELD)
+        if (latest.date < input.today.minusDays(CONFIRM_WINDOW_DAYS) || score < INJURY_NIGGLE_THRESHOLD) return emptyList()
+        return listOf(
+            RuleDraft(
+                ruleId = RuleIds.INJURY_CONFIRM,
+                reason =
+                    "Wellness on ${latest.date} scores injury ${formatDecimal(score)}. If something hurts, report it so the plan " +
+                        "cuts to easy running until it settles.",
+                citation = SYMPTOMS_CITATION,
+                target = null,
+                afterSteps = null,
+                currentValue = "injury ${formatDecimal(score)} on ${latest.date}, no injury reported",
+                proposedValue = "report the injury",
+                groupKey = null,
+                comparedValues = listOf(latest.date.toString(), formatDecimal(score)),
+            ),
+        )
+    }
+
+    /**
+     * Rule 7: when the morning after a hill-sprint workout completed in the last two weeks scores injury at least
+     * [INJURY_NIGGLE_THRESHOLD], every workout from today with hill sprints drops them and keeps its strides (AC 60).
+     */
+    fun rule7(input: AnalysisInput): List<RuleDraft> {
+        val plan = input.plan ?: return emptyList()
+        val byId = plan.workouts.associateBy { it.workout.id }
+        val injuryByDate = input.wellness.mapNotNull { r -> r.values[INJURY_FIELD]?.let { r.date to it } }.toMap()
+        val trigger =
+            input.completedWorkouts
+                .filter { it.date in input.today.minusDays(HILL_LOOKBACK_DAYS)..input.today }
+                .filter { byId[it.workoutId]?.hasHillSprints == true }
+                .filter { (injuryByDate[it.date.plusDays(1)] ?: 0.0) >= INJURY_NIGGLE_THRESHOLD }
+                .maxWithOrNull(compareBy({ it.date }, { it.workoutId })) ?: return emptyList()
+        val score = formatDecimal(injuryByDate.getValue(trigger.date.plusDays(1)))
+        return plan.workouts
+            .filter { it.date >= input.today && it.hasHillSprints }
+            .mapNotNull { workout ->
+                val steps = workout.workout.doc?.steps ?: return@mapNotNull null
+                RuleDraft(
+                    ruleId = RuleIds.rule(7),
+                    reason =
+                        "Injury scored $score the morning after hill sprints on ${trigger.date}: drop the hill sprints and keep the strides.",
+                    citation = HILLS_CITATION,
+                    target = workout,
+                    afterSteps = withoutHills(plan, steps),
+                    currentValue = null,
+                    proposedValue = null,
+                    groupKey = trigger.date.toString(),
+                    comparedValues = listOf(trigger.date.toString(), trigger.workoutId.toString(), score),
+                )
+            }
+    }
+
+    /** [steps] without hill steps, and without repeat blocks left holding only recovery; stride steps stay. */
+    private fun withoutHills(
+        plan: AnalysedPlan,
+        steps: List<StepNode>,
+    ): List<StepNode> {
+        fun isHill(leaf: LeafStep) = WorkoutClassifier.leafZone(leaf, plan.bands) == Zone.HILL
+        return steps.mapNotNull { node ->
+            when (node) {
+                is LeafStep -> node.takeUnless(::isHill)
+                is RepeatBlock -> {
+                    val kept = node.steps.filterNot(::isHill)
+                    when {
+                        kept.size == node.steps.size -> node
+                        kept.all { WorkoutClassifier.leafZone(it, plan.bands) == Zone.REST } -> null
+                        else -> node.copy(steps = kept)
+                    }
+                }
+            }
+        }
+    }
+}

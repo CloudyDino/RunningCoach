@@ -1,7 +1,22 @@
 package com.runningcoach.domain.rules
 
+import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.ClassifiedWorkout
+import com.runningcoach.domain.DistanceUnit
+import com.runningcoach.domain.LeafStep
+import com.runningcoach.domain.METERS_PER_MILE
+import com.runningcoach.domain.SECONDS_PER_MINUTE
+import com.runningcoach.domain.StepIntensity
+import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.StepNode
+import com.runningcoach.domain.TrainingMethod
+import com.runningcoach.domain.VolumeUnit
+import com.runningcoach.domain.WorkoutClassifier
+import com.runningcoach.domain.Zone
+import com.runningcoach.domain.formatOneDecimal
+import com.runningcoach.domain.midSecPerMi
+import com.runningcoach.domain.volume
+import kotlin.math.roundToInt
 
 /**
  * One rule's proposal before the engine turns it into a suggestion. [target] and [afterSteps] describe a workout
@@ -19,3 +34,61 @@ internal data class RuleDraft(
     val groupKey: String?,
     val comparedValues: List<String>,
 )
+
+/** One easy step of [volume] in [plan]'s method unit (miles for distance, whole seconds for time) at the easy band. */
+internal fun easyLeaf(
+    plan: AnalysedPlan,
+    volume: Double,
+): LeafStep =
+    when (plan.method.volumeUnit) {
+        VolumeUnit.DISTANCE_M -> LeafStep(StepLabels.EASY, null, volume, DistanceUnit.MI, plan.bands?.e, StepIntensity.ACTIVE)
+        VolumeUnit.TIME_SEC -> LeafStep(StepLabels.EASY, volume.roundToInt(), null, null, plan.bands?.e, StepIntensity.ACTIVE)
+    }
+
+/** One easy step lasting as long as [workout] is planned to, at the easy band's midpoint. */
+internal fun easyOfEqualDuration(
+    plan: AnalysedPlan,
+    workout: ClassifiedWorkout,
+): LeafStep {
+    val seconds = workout.zoneTimeSec.values.sum()
+    // Only a zoned plan has quality work to convert, and zones come from bands.
+    val easy = checkNotNull(plan.bands) { "Converting a session to easy running needs the plan's bands" }.e
+    val volume =
+        when (plan.method.volumeUnit) {
+            VolumeUnit.DISTANCE_M -> seconds / easy.midSecPerMi * METERS_PER_MILE
+            VolumeUnit.TIME_SEC -> seconds
+        }
+    return easyLeaf(plan, volume)
+}
+
+/**
+ * [steps] with their top-level easy-zone steps scaled down together so the workout loses [reduction] in the plan's
+ * unit, or null when it has no easy step to take it from. Repeats, strides and hills keep their size.
+ */
+internal fun shortened(
+    plan: AnalysedPlan,
+    steps: List<StepNode>,
+    reduction: Double,
+): List<StepNode>? {
+    val easyLeaves = steps.filterIsInstance<LeafStep>().filter { WorkoutClassifier.leafZone(it, plan.bands) == Zone.E }
+    val easyVolume = easyLeaves.sumOf { it.copy(pace = it.pace ?: plan.bands?.e).volume(plan.method.volumeUnit) }
+    if (easyVolume <= 0.0) return null
+    val factor = ((easyVolume - reduction) / easyVolume).coerceAtLeast(0.0)
+    return steps.map { node ->
+        if (node is LeafStep && easyLeaves.any { it === node }) {
+            node.copy(distanceM = node.distanceM?.times(factor), durationSec = node.durationSec?.let { (it * factor).roundToInt() })
+        } else {
+            node
+        }
+    }
+}
+
+/** [volume] in [method]'s unit for a reason line: `4.2 mi` or `35 min`. */
+internal fun formatVolume(
+    method: TrainingMethod,
+    volume: Double,
+): String =
+    when (method.volumeUnit) {
+        VolumeUnit.DISTANCE_M -> "${formatOneDecimal(volume / METERS_PER_MILE)} mi"
+        VolumeUnit.TIME_SEC -> "${(volume / SECONDS_PER_MINUTE).roundToInt()} min"
+    }
