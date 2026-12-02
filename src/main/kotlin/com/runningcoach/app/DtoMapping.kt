@@ -118,12 +118,16 @@ object DtoMapping {
     private fun node(step: StepDto): StepNode =
         if (step.reps != null) RepeatBlock(step.reps, step.steps.orEmpty().map(::leaf)) else leaf(step)
 
+    /**
+     * A read-back step in the unit its DTO states: a distance alone is a distance step, a duration alone a time step.
+     * A paced step comes back with both and nothing saying which was written, so it keeps both amounts and no unit.
+     */
     private fun leaf(step: StepDto): LeafStep =
         LeafStep(
             label = step.text,
             durationSec = step.duration?.roundToInt(),
             distanceM = step.distance,
-            distanceUnit = step.distance?.let(::distanceUnit),
+            distanceUnit = step.distance?.takeIf { step.duration == null }?.let(::distanceUnit),
             pace = pace(step),
             intensity = StepIntensity.entries.firstOrNull { it.wire == step.intensity } ?: StepIntensity.ACTIVE,
         )
