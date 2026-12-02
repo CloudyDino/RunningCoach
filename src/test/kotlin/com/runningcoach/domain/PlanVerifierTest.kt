@@ -202,7 +202,13 @@ class PlanVerifierTest {
 
         assertEquals(ruleChecks.toSet(), own.failing.map { it.name }.toSet())
         assertTrue(external.passed, external.failing.toString())
-        assertEquals(ruleChecks.toSet(), external.checks.filter { it.status == CheckStatus.INFO }.map { it.name }.toSet())
+        assertEquals(
+            ruleChecks.toSet(),
+            external.checks
+                .filter { it.status == CheckStatus.INFO }
+                .map { it.name }
+                .toSet(),
+        )
         assertEquals(own.checks.map { it.detail }, external.checks.map { it.detail })
     }
 
