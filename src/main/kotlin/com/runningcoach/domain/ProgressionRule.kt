@@ -44,4 +44,50 @@ object ProgressionRule {
                 (minutes * SECONDS_PER_MINUTE).toDouble()
             }
         }
+
+    /**
+     * Full-week levels for weeks 1..[buildWeeks], week 1 at [current], with no ceiling or per-run guard. Below
+     * [established] each level is held [REGAIN_HOLD_WEEKS] then rises to the next regain tier (AC 49); from
+     * [established], or from week 1 without regain, each level is held [BUILD_HOLD_WEEKS] from the week it was first
+     * reached then rises by the build step (AC 47, 48, 50). Empty when [buildWeeks] is not positive.
+     */
+    fun levels(
+        current: Double,
+        established: Double?,
+        runsPerWeek: Int,
+        perSessionStep: Double,
+        buildWeeks: Int,
+    ): List<Double> {
+        val result = mutableListOf<Double>()
+        var level = current
+        var weeksAtLevel = 0
+        repeat(buildWeeks.coerceAtLeast(0)) {
+            val hold = if (regaining(level, established)) REGAIN_HOLD_WEEKS else BUILD_HOLD_WEEKS
+            if (weeksAtLevel >= hold) {
+                level = nextLevel(level, established, runsPerWeek, perSessionStep)
+                weeksAtLevel = 0
+            }
+            result += level
+            weeksAtLevel++
+        }
+        return result
+    }
+
+    private fun regaining(
+        level: Double,
+        established: Double?,
+    ): Boolean = established != null && level < established
+
+    /** The level after [previous]: the first regain tier above it while below [established], else one build rise. */
+    private fun nextLevel(
+        previous: Double,
+        established: Double?,
+        runsPerWeek: Int,
+        perSessionStep: Double,
+    ): Double {
+        if (established != null && previous < established) {
+            return REGAIN_TIERS.map { it * established }.first { it > previous }
+        }
+        return previous + minOf(runsPerWeek, MAX_BUILD_RISE_STEPS) * perSessionStep
+    }
 }
