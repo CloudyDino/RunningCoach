@@ -1,5 +1,6 @@
 package com.runningcoach.app
 
+import com.runningcoach.data.EventDto
 import com.runningcoach.data.PaceTargetDto
 import com.runningcoach.data.StepDto
 import com.runningcoach.data.WorkoutDocDto
@@ -15,6 +16,7 @@ import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.WorkoutEncoder
 import com.runningcoach.domain.leaves
 import org.junit.jupiter.api.Test
+import java.time.LocalDate
 import kotlin.math.abs
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -83,5 +85,24 @@ class DtoMappingTest {
         assertEquals(2 * METERS_PER_MILE, leaf.distanceM)
         assertEquals(1140, leaf.durationSec)
         assertEquals("19m", WorkoutEncoder.amount(leaf))
+    }
+
+    private fun coveredDays(endDateLocal: String?): List<LocalDate> {
+        val event = DtoMapping.event(EventDto(7, "SICK", "2026-11-24T00:00:00", "Cold", endDateLocal = endDateLocal))
+        return generateSequence(event.date) { it.plusDays(1) }.takeWhile { it <= event.lastDate }.toList()
+    }
+
+    @Test
+    fun `an exclusive midnight end covers each day up to the day before it (AC 21)`() {
+        val days = coveredDays("2026-11-28T00:00:00")
+
+        assertEquals((24..27).map { LocalDate.of(2026, 11, it) }, days)
+    }
+
+    @Test
+    fun `a missing end, an end on the start or an end before it covers only the start (AC 22, 23)`() {
+        for (end in listOf(null, "2026-11-24T00:00:00", "2026-11-20T00:00:00")) {
+            assertEquals(listOf(LocalDate.of(2026, 11, 24)), coveredDays(end), "end $end")
+        }
     }
 }
