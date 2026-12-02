@@ -22,11 +22,32 @@ data class PlannedWorkout(
     val volume: Double,
 )
 
-/** A generated plan, workouts in day order; every pace is from [bands] except the race's [TrainingMethod.raceBand]. */
+/** Where a week sits on the plan's volume curve (SPEC AC 144). */
+enum class PlanPhaseName { BASE, BUILD, PEAK, TAPER }
+
+/**
+ * One plan week: [index] is its offset in weeks from the plan start, [fullWeek] its full-week number (week 1 is the
+ * first), [volume] its total in the method's unit, race included. [downWeek] is the down-week hook (SPEC AC 81).
+ */
+data class PlannedWeek(
+    val index: Int,
+    val fullWeek: Int?,
+    val phase: PlanPhaseName?,
+    val downWeek: Boolean = false,
+    val volume: Double,
+)
+
+/**
+ * A generated plan, workouts in day order; every pace is from [bands] except the race's [TrainingMethod.raceBand].
+ * [weeks] lists every week through race week; [longestWeek1Run] is week 1's longest run when the per-run guard
+ * shortened a week-1 run (SPEC AC 61), else null.
+ */
 data class GeneratedPlan(
     val spec: PlanSpec,
     val bands: MethodBands,
     val workouts: List<PlannedWorkout>,
+    val weeks: List<PlannedWeek> = emptyList(),
+    val longestWeek1Run: Double? = null,
 ) {
     fun weekVolume(weekIndex: Int): Double = workouts.filter { it.weekIndex == weekIndex }.sumOf { it.volume }
 
@@ -54,10 +75,36 @@ object PlanGenerator {
         require(
             spec.startDate.dayOfWeek == DayOfWeek.MONDAY && spec.weeks == PlanRequestValidator.planWeeks(spec.startDate, spec.raceDate),
         ) { "Plan start ${spec.startDate}, race ${spec.raceDate} and ${spec.weeks} weeks disagree" }
+        require(spec.currentVolume != null) { "Plan ${spec.name} has no current weekly volume; see PlanRequestValidator" }
         val layout = layout(spec)
         require(layout.fits()) { "Ceiling ${spec.volumeCeiling} does not fit the plan; see PlanGenerator.minimumCeiling" }
-        return GeneratedPlan(spec, layout.plan.bands, layout.workouts().map { layout.plan.planned(it) }.sortedBy { it.day })
+        val workouts = layout.workouts().map { layout.plan.planned(it) }.sortedBy { it.day }
+        val levels = layout.plan.levels
+        val weeks =
+            (0 until spec.weeks).map { index ->
+                val fullWeek = index + 1
+                PlannedWeek(
+                    index = index,
+                    fullWeek = fullWeek,
+                    phase = phase(fullWeek, spec.buildWeeks, levels),
+                    volume = workouts.filter { it.weekIndex == index }.sumOf { it.volume },
+                )
+            }
+        return GeneratedPlan(spec, layout.plan.bands, workouts, weeks)
     }
+
+    /** BASE before the first level rise, BUILD until the week before the peak, PEAK at week B, TAPER after it. */
+    private fun phase(
+        fullWeek: Int,
+        buildWeeks: Int,
+        levels: List<Double>,
+    ): PlanPhaseName =
+        when {
+            fullWeek > buildWeeks -> PlanPhaseName.TAPER
+            fullWeek == buildWeeks -> PlanPhaseName.PEAK
+            levels[fullWeek - 1] > levels.first() -> PlanPhaseName.BUILD
+            else -> PlanPhaseName.BASE
+        }
 
     /**
      * The smallest weekly volume ceiling, in the method's unit, that [spec]'s plan fits within: every run keeps the
@@ -205,6 +252,15 @@ internal class PlanContext(
     val roundingLoss = 2 * unit
     private val volumeUnit = spec.method.volumeUnit
     private val shakeoutUnits = ceil(spec.method.easyRunMinimum / unit - FLOOR_SLACK).toInt()
+
+    /** One run's share of a build rise and of the per-run guard's headroom (SPEC AC 48, 56). */
+    val perSessionStep = ProgressionRule.perSessionStep(volumeUnit, bands.e.fastSecPerMi)
+
+    private val currentVolume = checkNotNull(spec.currentVolume) { "Plan ${spec.name} has no current weekly volume" }
+
+    /** The progression rule's unguarded levels for full weeks 1..B (SPEC AC 144). */
+    val levels: List<Double> =
+        ProgressionRule.levels(currentVolume, spec.establishedVolume, spec.runsPerWeek, perSessionStep, spec.buildWeeks)
 
     /** The method's training weeks, the taper applied to the last of them, then race week. */
     fun layout(): Layout {
