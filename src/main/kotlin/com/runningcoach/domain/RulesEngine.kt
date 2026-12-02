@@ -58,25 +58,18 @@ object RulesEngine {
         val before = target?.let { snapshot(it.workout) }
         val readBack = target?.workout?.doc?.steps
         // Accept writes the after text, so every proposed step must have an amount and a pace (AC 62, 63). The read-back
-        // steps carry no unit, so the workout's own description is edited line by line, each line keeping its unit; a
-        // workout with steps but no description has no text to keep, so its proposed steps are encoded whole.
+        // steps carry no unit, so only the workout's own description is edited, line by line with each line keeping its
+        // unit; a workout with steps but no description has no text to keep and its edit stays advisory (AC 8). The
+        // incomplete-step marker of [stepsText] is thus only ever previewed, never written (AC 10).
         val description = target?.workout?.description
         val edited =
             if (target != null &&
                 readBack != null &&
                 afterSteps != null &&
+                !description.isNullOrBlank() &&
                 WorkoutClassifier.isComplete(WorkoutDoc(afterSteps))
             ) {
-                if (description.isNullOrBlank()) {
-                    // Without the source text a step's unit is known only when it carries one amount; a read-back step
-                    // with both a distance and a duration could be re-encoded in the wrong unit, so that edit stays advisory.
-                    afterSteps
-                        .takeIf {
-                            WorkoutClassifier.isFullyEncodable(WorkoutDoc(it)) && hasOneAmountEach(readBack) && hasOneAmountEach(it)
-                        }?.let(WorkoutEncoder::encode)
-                } else {
-                    WorkoutTextEditor.edit(description, readBack, afterSteps)
-                }
+                WorkoutTextEditor.edit(description, readBack, afterSteps)
             } else {
                 null
             }
@@ -122,10 +115,6 @@ object RulesEngine {
             }
         return WorkoutSnapshot(workout.name, steps, text)
     }
-
-    /** Whether every leaf of [steps] has exactly one of a duration and a distance, so its written unit is known. */
-    private fun hasOneAmountEach(steps: List<StepNode>): Boolean =
-        WorkoutDoc(steps).leaves().all { (it.durationSec == null) != (it.distanceM == null) }
 
     /** [steps] as workout text, laid out as [WorkoutEncoder.encode] does, marking each step it cannot write. */
     private fun stepsText(steps: List<StepNode>): String =
