@@ -144,37 +144,27 @@ internal object QualityRules {
             .filter { it.weekIndex in weeks && it.kind != WorkoutKind.RACE && it.date >= input.today && Zone.I in it.zoneDistanceM }
             .mapNotNull { session ->
                 val steps = session.workout.doc?.steps ?: return@mapNotNull null
-                if (t == null) {
-                    return@mapNotNull RuleDraft(
-                        ruleId = RuleIds.rule(4),
-                        reason =
-                            "Interval (I) work within three weeks of race week peaks VO2max too late: run these reps at T " +
-                                "pace instead. The plan labels no T pace to write, so re-pace them by hand.",
-                        citation = PHASE_CITATION,
-                        target = session,
-                        afterSteps = null,
-                        currentValue = null,
-                        proposedValue = null,
-                        groupKey = raceDate.toString(),
-                        comparedValues = listOf(raceDate.toString(), NO_T_PACE),
-                    )
-                }
                 RuleDraft(
                     ruleId = RuleIds.rule(4),
-                    reason = "Interval (I) work within three weeks of race week peaks VO2max too late: run these reps at T pace instead.",
+                    reason =
+                        "Interval (I) work within three weeks of race week peaks VO2max too late: run these reps at T pace instead." +
+                            if (t == null) " The plan labels no T pace to write, so re-pace them by hand." else "",
                     citation = PHASE_CITATION,
                     target = session,
+                    // Without a labelled T pace there is nothing to write: the session gets the advice alone.
                     afterSteps =
-                        steps.map { node ->
-                            when (node) {
-                                is LeafStep -> repaced(node)
-                                is RepeatBlock -> node.copy(steps = node.steps.map(::repaced))
+                        t?.let {
+                            steps.map { node ->
+                                when (node) {
+                                    is LeafStep -> repaced(node)
+                                    is RepeatBlock -> node.copy(steps = node.steps.map(::repaced))
+                                }
                             }
                         },
                     currentValue = null,
                     proposedValue = null,
                     groupKey = raceDate.toString(),
-                    comparedValues = listOf(raceDate.toString()),
+                    comparedValues = listOfNotNull(raceDate.toString(), NO_T_PACE.takeIf { t == null }),
                 )
             }
     }
