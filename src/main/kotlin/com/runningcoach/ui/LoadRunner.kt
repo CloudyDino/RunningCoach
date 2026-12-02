@@ -24,10 +24,18 @@ internal class LoadRunner(
                     setStatus(false, null)
                 } catch (e: IntervalsApiException) {
                     setStatus(false, e.message)
+                } catch (e: LoadException) {
+                    setStatus(false, e.message)
                 }
             }.also { current = it }
     }
 }
+
+/** A load step that failed outside intervals.icu; [message] is shown to the user. */
+internal class LoadException(
+    message: String,
+    cause: Throwable,
+) : Exception(message, cause)
 
 /** Calls [action] for every athlete selected after now; the current athlete is the caller's to load. */
 internal fun AthleteSession.onAthleteChange(

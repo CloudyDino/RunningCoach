@@ -1,0 +1,270 @@
+package com.runningcoach.ui
+
+import com.runningcoach.app.AthleteSession
+import com.runningcoach.app.CreateResult
+import com.runningcoach.app.DtoMapping
+import com.runningcoach.app.PlanWriter
+import com.runningcoach.app.ReplaceInfo
+import com.runningcoach.data.AthleteSettings
+import com.runningcoach.data.ManualRaceRecord
+import com.runningcoach.domain.Analytics
+import com.runningcoach.domain.AnchorCandidate
+import com.runningcoach.domain.AnchorSelector
+import com.runningcoach.domain.GeneratedPlan
+import com.runningcoach.domain.LOOKBACK_WEEKS
+import com.runningcoach.domain.MARATHON_M
+import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.PlanRequestValidator
+import com.runningcoach.domain.PlanValidation
+import com.runningcoach.domain.RUN_TYPES
+import com.runningcoach.domain.RunActivity
+import com.runningcoach.domain.VolumeUnit
+import com.runningcoach.domain.formatDecimal
+import com.runningcoach.domain.methodFor
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerializationException
+import java.io.IOException
+import java.time.DayOfWeek
+import java.time.LocalDate
+
+/**
+ * The generator form for the selected athlete. Dates are `YYYY-MM-DD` text; [ceilingInput] is in the method's volume
+ * unit (metres for Daniels, seconds for Singles); [recentRuns] are the lookback's runs, newest first.
+ */
+data class GeneratorState(
+    val loading: Boolean = false,
+    val error: String? = null,
+    val method: MethodId = MethodId.DANIELS,
+    val name: String = "",
+    val raceDate: String = "",
+    val raceDistanceM: Double = MARATHON_M,
+    val startDate: String = "",
+    val runsPerWeek: Int = 5,
+    val unavailableDays: Set<DayOfWeek> = emptySet(),
+    val longRunDay: DayOfWeek = DayOfWeek.SUNDAY,
+    val ceilingInput: String = "",
+    val hardEffortIds: Set<String> = emptySet(),
+    val candidates: List<AnchorCandidate> = emptyList(),
+    val recentRuns: List<RunActivity> = emptyList(),
+    val selectedAnchor: AnchorCandidate? = null,
+    val validation: PlanValidation? = null,
+    val fieldErrors: Map<String, String> = emptyMap(),
+    val preview: GeneratedPlan? = null,
+    val replacePrompt: ReplaceInfo? = null,
+    val result: CreateResult? = null,
+    val writing: Boolean = false,
+)
+
+/**
+ * Builds a plan for the selected athlete from the form, anchors and volume ceiling. Loading and previewing only read
+ * from intervals.icu (AC 81); plan validation and generation run on [compute], never on the UI thread.
+ */
+class GeneratorHolder(
+    private val session: AthleteSession,
+    private val writer: PlanWriter,
+    private val scope: CoroutineScope,
+    private val compute: CoroutineDispatcher,
+) {
+    private val mutableState = MutableStateFlow(GeneratorState())
+    val state: StateFlow<GeneratorState> = mutableState.asStateFlow()
+    private val loads = LoadRunner(scope) { loading, error -> mutableState.update { it.copy(loading = loading, error = error) } }
+
+    /** The selected athlete's stored settings and today, as of the last [load]; [today] is null until one completes. */
+    private var settings = AthleteSettings()
+    private var today: LocalDate? = null
+
+    init {
+        session.onAthleteChange(scope) {
+            // The previous athlete's anchors and ceiling never apply to the new selection.
+            mutableState.value = GeneratorState()
+            settings = AthleteSettings()
+            today = null
+            load()
+        }
+    }
+
+    /**
+     * Reads the selected athlete's [LOOKBACK_WEEKS] weeks of activities (race and hard-effort runs with their intervals)
+     * and stored settings, then sets the anchor candidates, default anchor, default start date and the ceiling: the
+     * stored value for the method's unit, else the best completed week (AC 82).
+     */
+    fun load(): Job =
+        loads.launch {
+            val athleteId = session.selectedAthleteId.value
+            val day = session.today()
+            val stored = readSettings(athleteId)
+            val from = day.minusWeeks(LOOKBACK_WEEKS.toLong())
+            val listed = session.activities(from, day)
+            val detailIds = listed.filter { it.race || it.id in stored.hardEffortActivityIds }.map { it.id }.toSet()
+            val activities = if (detailIds.isEmpty()) listed else session.activities(from, day, detailIds)
+            settings = stored
+            today = day
+            val runs = activities.filter { it.type in RUN_TYPES }.sortedByDescending { it.startDateLocal }
+            val candidates = candidatesFor(runs, stored, day)
+            mutableState.update {
+                it.copy(
+                    recentRuns = runs,
+                    hardEffortIds = stored.hardEffortActivityIds,
+                    candidates = candidates,
+                    selectedAnchor = AnchorSelector.defaultAnchor(candidates),
+                    startDate = it.startDate.ifBlank { PlanRequestValidator.defaultStartDate(day).toString() },
+                    ceilingInput = ceilingFor(it.method, runs, stored, day),
+                )
+            }
+        }
+
+    fun setMethod(method: MethodId) =
+        edit {
+            val day = today
+            it.copy(method = method, ceilingInput = if (day == null) "" else ceilingFor(method, it.recentRuns, settings, day))
+        }
+
+    fun setName(name: String) = edit { it.copy(name = name) }
+
+    fun setRaceDate(date: String) = edit { it.copy(raceDate = date) }
+
+    fun setRaceDistance(distanceM: Double) = edit { it.copy(raceDistanceM = distanceM) }
+
+    fun setStartDate(date: String) = edit { it.copy(startDate = date) }
+
+    fun setRunsPerWeek(runs: Int) = edit { it.copy(runsPerWeek = runs) }
+
+    fun toggleUnavailableDay(day: DayOfWeek) =
+        edit { it.copy(unavailableDays = if (day in it.unavailableDays) it.unavailableDays - day else it.unavailableDays + day) }
+
+    fun setLongRunDay(day: DayOfWeek) = edit { it.copy(longRunDay = day) }
+
+    fun selectAnchor(anchor: AnchorCandidate) = edit { it.copy(selectedAnchor = anchor) }
+
+    /**
+     * Sets the ceiling text and, when it is a positive number, stores it for the selected athlete in the method's unit
+     * (AC 82); other athletes keep their own.
+     */
+    fun setCeiling(input: String): Job {
+        edit { it.copy(ceilingInput = input) }
+        val athleteId = session.selectedAthleteId.value
+        val unit = methodFor(state.value.method).volumeUnit
+        val value = input.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+        return scope.launch {
+            if (value == null) return@launch
+            updateSettings(athleteId) {
+                when (unit) {
+                    VolumeUnit.DISTANCE_M -> it.copy(volumeCeilingMeters = value)
+                    VolumeUnit.TIME_SEC -> it.copy(volumeCeilingSeconds = value)
+                }
+            }
+        }
+    }
+
+    /** Marks or unmarks run [activityId] as a hard effort for the selected athlete, then reloads the anchors. */
+    fun toggleHardEffort(activityId: String): Job =
+        scope.launch {
+            val athleteId = session.selectedAthleteId.value
+            val updated =
+                updateSettings(athleteId) {
+                    val ids = it.hardEffortActivityIds
+                    it.copy(hardEffortActivityIds = if (activityId in ids) ids - activityId else ids + activityId)
+                }
+            if (updated) load().join()
+        }
+
+    /** Stores a race result entered by hand for the selected athlete and adds it to the anchor candidates. */
+    fun addManualRace(
+        date: LocalDate,
+        distanceM: Double,
+        timeSec: Double,
+    ): Job =
+        scope.launch {
+            val athleteId = session.selectedAthleteId.value
+            val record = ManualRaceRecord(date.toString(), distanceM, timeSec)
+            if (!updateSettings(athleteId) { it.copy(manualRaceResults = it.manualRaceResults + record) }) return@launch
+            val day = today ?: return@launch
+            val candidates = candidatesFor(state.value.recentRuns, settings, day)
+            mutableState.update {
+                it.copy(
+                    candidates = candidates,
+                    selectedAnchor = it.selectedAnchor ?: AnchorSelector.defaultAnchor(candidates),
+                )
+            }
+        }
+
+    /** Applies an input change; any preview no longer matches the inputs, so it is dropped. */
+    private fun edit(transform: (GeneratorState) -> GeneratorState) =
+        mutableState.update { transform(it).copy(preview = null, validation = null, result = null) }
+
+    private fun candidatesFor(
+        runs: List<RunActivity>,
+        stored: AthleteSettings,
+        day: LocalDate,
+    ): List<AnchorCandidate> =
+        AnchorSelector.candidates(runs, stored.hardEffortActivityIds, stored.manualRaceResults.map(DtoMapping::manualRace), day)
+
+    private fun ceilingFor(
+        method: MethodId,
+        runs: List<RunActivity>,
+        stored: AthleteSettings,
+        day: LocalDate,
+    ): String {
+        val unit = methodFor(method).volumeUnit
+        val storedValue =
+            when (unit) {
+                VolumeUnit.DISTANCE_M -> stored.volumeCeilingMeters
+                VolumeUnit.TIME_SEC -> stored.volumeCeilingSeconds
+            }
+        return formatDecimal(storedValue ?: Analytics.defaultVolumeCeiling(runs, day, unit))
+    }
+
+    /** The stored settings for [athleteId]; an unreadable preferences file fails the load with a [LoadException]. */
+    private suspend fun readSettings(athleteId: String): AthleteSettings =
+        try {
+            withContext(session.services.ioDispatcher) {
+                session.services.prefs
+                    .load()
+                    .athletes[athleteId] ?: AthleteSettings()
+            }
+        } catch (e: IOException) {
+            throw LoadException("Could not read the preferences file: ${e.message}", e)
+        } catch (e: SerializationException) {
+            throw LoadException("Could not read the preferences file: ${e.message}", e)
+        }
+
+    /** Stores [transform] of [athleteId]'s settings; false after reporting why the preferences file could not be written. */
+    private suspend fun updateSettings(
+        athleteId: String,
+        transform: (AthleteSettings) -> AthleteSettings,
+    ): Boolean {
+        val saved =
+            prefsIo {
+                session.services.prefs
+                    .update { p -> p.copy(athletes = p.athletes + (athleteId to transform(p.athletes[athleteId] ?: AthleteSettings()))) }
+                    .athletes
+                    .getValue(athleteId)
+            } ?: return false
+        if (athleteId == session.selectedAthleteId.value) {
+            settings = saved
+            mutableState.update { it.copy(hardEffortIds = saved.hardEffortActivityIds) }
+        }
+        return true
+    }
+
+    private suspend fun <T : Any> prefsIo(block: () -> T): T? {
+        val failure =
+            try {
+                return withContext(session.services.ioDispatcher) { block() }
+            } catch (e: IOException) {
+                e
+            } catch (e: SerializationException) {
+                e
+            }
+        mutableState.update { it.copy(error = "Could not use the preferences file: ${failure.message}") }
+        return null
+    }
+}
