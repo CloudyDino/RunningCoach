@@ -23,10 +23,7 @@ import kotlinx.serialization.SerializationException
 import java.io.IOException
 import java.time.LocalDate
 
-/**
- * The selected athlete's suggestions: [context] is the last analysis, [result] the last Accept's outcome, [writing]
- * whether a write for the athlete is in flight (AC 101).
- */
+/** The selected athlete's last analysis, last Accept outcome, and whether a write for them is in flight (AC 101). */
 data class SuggestionsState(
     val loading: Boolean = false,
     val error: String? = null,
@@ -87,9 +84,8 @@ class SuggestionsHolder(
     }
 
     /**
-     * Writes [s] back to its workout and shows the result, then analyses again after anything that may have written or
-     * a refusal because the plan changed. Does nothing while a write for the selected athlete is in flight; a result
-     * for an athlete no longer selected is not shown. A thrown failure drops the listed edits until the next analysis.
+     * Writes [s] and shows the result, then analyses again after anything that may have written or a Stale refusal.
+     * Does nothing while the athlete has a write in flight; a thrown failure drops the listed edits.
      */
     fun accept(s: Suggestion): Job {
         if (state.value.writing) return Job().apply { complete() }
@@ -102,8 +98,7 @@ class SuggestionsHolder(
                     val result = if (ctx == null) AcceptResult.NotWritable(METHOD_UNKNOWN_REASON) else accept.accept(s, ctx, athleteId)
                     if (athleteId != session.selectedAthleteId.value) return@launch
                     mutableState.update { it.copy(result = result) }
-                    // The listed edits were built from the workout as analysed. After anything that may have written,
-                    // even a failed PUT, or a stale refusal, they are no longer safe to leave actionable.
+                    // After anything that may have written, or a stale refusal, the listed edits are out of date.
                     val refresh =
                         when (result) {
                             is AcceptResult.Success, is AcceptResult.VerificationFailed, is AcceptResult.Failure -> true
@@ -184,10 +179,7 @@ class SuggestionsHolder(
             throw LoadException("Could not read the preferences file: ${e.message}", e)
         }
 
-    /**
-     * This state with the listed suggestions and accept context dropped: they were built from inputs that may no longer
-     * hold, so they must not stay actionable until an analysis succeeds.
-     */
+    /** This state without the listed edits and accept context, which may rest on inputs that no longer hold. */
     private fun SuggestionsState.withoutActions() = copy(context = context?.copy(suggestions = emptyList(), accept = null))
 
     companion object {

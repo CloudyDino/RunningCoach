@@ -28,10 +28,7 @@ sealed interface AcceptResult {
         val failingChecks: List<String> get() = report.failing.map { it.name }
     }
 
-    /**
-     * [failedCall] failed and nothing was written after it; [written] lists what was written before it (AC 100), and
-     * [uncertain] what the failed call may still have changed (a transport failure or server error after sending).
-     */
+    /** [failedCall] failed; [written] lists what was written before it (AC 100), [uncertain] what it may still have changed. */
     data class Failure(
         val failedCall: String,
         val written: List<WrittenObject>,
@@ -57,17 +54,11 @@ class AcceptService(
     private val verifier: VerificationRunner,
 ) {
     /**
-     * Writes [suggestion]'s edit for [athleteId], by default the selected athlete, under that athlete's write lock: the workout PUT under the owner, then, when
-     * [ctx]'s folder is the athlete's applied plan, the apply PUT with the plan id and start date read before the edit
-     * (AC 97, 99), so the calendar shows the edited workout, unless a re-read shows another plan or start was applied
-     * meanwhile; then verifies the folder read back. Calendar events are never written (AC 98). The first failed
-     * request stops the sequence, and a failure after the workout PUT lists what was written. The PUT description is
-     * the suggestion's after text: the workout's own description with only the edited step lines rewritten
-     * (`WorkoutTextEditor`), so notes and untouched steps keep their text and unit. An advisory suggestion, or one
-     * whose workout is undated or dated before today (AC 104), is [AcceptResult.NotWritable]; one whose folder,
-     * settings or plan record changed since [ctx]'s analysis is [AcceptResult.Stale]. Nothing is written in either
-     * case. Every request goes to [athleteId] even if another athlete is selected meanwhile, so pass the athlete [ctx]
-     * was analysed for.
+     * Writes [suggestion]'s edit for [athleteId] (the athlete [ctx] was analysed for) under its write lock: the workout
+     * PUT under the owner with the suggestion's after text, then, for the applied plan, the apply PUT with the pre-edit
+     * plan id and start unless another was applied meanwhile (AC 97, 99), then the read-back. Events are never written
+     * (AC 98); the first failed request stops the sequence. Advisory or past-dated: NotWritable (AC 104); inputs
+     * changed since [ctx]'s analysis: Stale. Nothing is written in either case.
      */
     suspend fun accept(
         suggestion: Suggestion,
@@ -97,8 +88,7 @@ class AcceptService(
         // Checked under the lock, so a Busy accept sends nothing; today reuses the pre-edit read.
         val date = suggestion.targetDate
         if (date == null || date < session.today(pre)) return AcceptResult.NotWritable(PAST_WORKOUT_REASON)
-        // The edit was built from the inputs as analysed: after any workout was added, removed, moved or edited
-        // (notes included), or for a suggestion from another analysis than [ctx], it must not be written.
+        // An edit built from inputs that changed since [ctx]'s analysis (any workout, notes included) must not be written.
         val folder = session.ownerFolders().firstOrNull { it.id == ctx.folderId } ?: return AcceptResult.Stale
         val workouts = session.folderWorkouts(folder.id)
         val current = workouts.firstOrNull { it.id == workoutId } ?: return AcceptResult.Stale

@@ -32,10 +32,8 @@ private const val ANALYSIS_EVENTS_BACK_DAYS = 28L
 private const val ANALYSIS_EVENTS_AHEAD_DAYS = 366L
 
 /**
- * What an Accept on the analysed folder needs: the inputs to verify the folder afterwards
- * (`VerificationScope.AfterAccept`), and the folder's [analysedWorkouts] and [preEditStartDate], the athlete's
- * [analysedSettings] and the folder's [analysedRecord] as analysed, so an Accept after any of them changed is refused
- * instead of writing an edit built on the old inputs.
+ * What an Accept on the analysed folder needs: the read-back inputs (`VerificationScope.AfterAccept`), and the analysed
+ * workouts, start date, settings and record, so an Accept after any of them changed is refused.
  */
 data class AcceptContext(
     val folderId: Long,
@@ -53,10 +51,8 @@ data class AcceptContext(
 fun AthleteSettings.forAccept(): AthleteSettings = copy(rejectedFingerprints = emptySet())
 
 /**
- * One analysis: the owner's [folders], the analysed [folderId] (null when none), whether the folder's method is known,
- * and the ordered [suggestions]. [accept] is null when nothing can be accepted: no folder, or its method is unknown.
- * [fullyLabelled] is false for a plan built outside the app (`WorkoutClassifier.isFullyLabelled`): its zones are
- * unknown, so every suggestion on it is advisory. [activeInjury] is the latest unresolved injury report.
+ * One analysis of [folderId] (null when none) among the owner's [folders]. [accept] is null with no folder or an unknown
+ * method; without [fullyLabelled] (`WorkoutClassifier.isFullyLabelled`) every suggestion is advisory.
  */
 data class AnalysisContext(
     val folders: List<FolderSnapshot>,
@@ -73,10 +69,8 @@ class AnalysisService(
     private val session: AthleteSession,
 ) {
     /**
-     * Analyses the owner's folder [folderId], by default the selected athlete's applied plan when the owner has it.
-     * The method is the folder's [PlanRecord] method, else [methodOverride], which is then stored as the folder's
-     * record; with neither, suggestions use Daniels but are not writable (AC 63). Throws on a failed request or an
-     * unreadable preferences file.
+     * Analyses the owner's folder [folderId], by default the athlete's applied plan. The method is the folder's record,
+     * else [methodOverride] (then stored); with neither, suggestions use Daniels but are not writable (AC 63).
      */
     suspend fun analyse(
         folderId: Long?,
