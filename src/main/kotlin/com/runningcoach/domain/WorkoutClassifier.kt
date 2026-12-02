@@ -71,6 +71,11 @@ object WorkoutClassifier {
     // Matched as a label substring with [StepLabels.STRIDE], so `strides` and `Hill Sprints` match too.
     private const val HILL_MARKER = "hill"
 
+    // Builder titles outside the app: a goal-pace long run stays LONG whatever its steps' zones, and a time trial is
+    // race-effort work, never an easy run.
+    private const val LONG_RUN_TITLE = "Long Run"
+    private const val TIME_TRIAL_MARKER = "time trial"
+
     // A week needs this many runs before its largest easy run stands in for a missing long run.
     private const val FALLBACK_LONG_MIN_RUNS = 3
 
@@ -105,8 +110,9 @@ object WorkoutClassifier {
 
     /**
      * [workouts] dated from [folder]'s start and classified under [method]; no workouts when the folder has no start.
-     * RACE (on [raceDate], or `race` in the name or a leaf label, AC 9) wins over QUALITY (any T, I, R or sub-T leaf),
-     * which wins over LONG (`long` name or leaf label), else EASY. A week of three or more runs with no LONG then
+     * RACE (on [raceDate], or `race` in the name or a leaf label, AC 9) wins over LONG for a name starting `Long Run`,
+     * then QUALITY (any T, I, R or sub-T leaf, or `time trial` in the name or a leaf label), then LONG (`long` name or
+     * leaf label), else EASY. A week of three or more runs with no LONG then
      * takes its strictly largest EASY run as LONG, so a label-less taper week still has a long run. [paces] default to
      * [workouts]' own; pass the whole plan's when classifying some of its workouts.
      */
@@ -278,7 +284,8 @@ object WorkoutClassifier {
         val kind =
             when {
                 date == raceDate || isLabelledRace(workout) -> WorkoutKind.RACE
-                zones.any { it in QUALITY_ZONES } -> WorkoutKind.QUALITY
+                workout.name.trimStart().startsWith(LONG_RUN_TITLE, ignoreCase = true) -> WorkoutKind.LONG
+                zones.any { it in QUALITY_ZONES } || isTimeTrial(workout) -> WorkoutKind.QUALITY
                 workout.name.contains(StepLabels.LONG, ignoreCase = true) || leaves.any { it.hasLabel(StepLabels.LONG) } -> WorkoutKind.LONG
                 else -> WorkoutKind.EASY
             }
@@ -295,6 +302,13 @@ object WorkoutClassifier {
             fullyEncodable = isFullyEncodable(workout.doc),
         )
     }
+
+    private fun isTimeTrial(workout: PlanWorkout): Boolean =
+        workout.name.contains(TIME_TRIAL_MARKER, ignoreCase = true) ||
+            workout.doc
+                ?.leaves()
+                .orEmpty()
+                .any { it.label.orEmpty().contains(TIME_TRIAL_MARKER, ignoreCase = true) }
 
     private fun zoneVolumes(
         zoned: List<Pair<LeafStep, Zone>>,
