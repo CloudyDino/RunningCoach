@@ -51,13 +51,13 @@ internal object SinglesPlanBuilder : MethodPlanBuilder {
         return if (sessions.any { it == null }) null else sessions.filterNotNull()
     }
 
-    /** [RACE_WEEK_SHARE] of the peak week (SPEC AC 55), and race week with the race within the ceiling. */
+    /** [RACE_WEEK_SHARE] of the peak week (SPEC AC 55), and race week with the race no higher than the peak (AC 54). */
     override fun raceWeekBudget(
         plan: PlanContext,
         peakVolume: Double,
         lastWeekVolume: Double,
         raceVolume: Double,
-    ): Double = min(RACE_WEEK_SHARE * peakVolume, plan.spec.volumeCeiling - raceVolume)
+    ): Double = min(RACE_WEEK_SHARE * peakVolume, peakVolume - raceVolume)
 
     /**
      * Warm-up, as many reps as [repBudgetSec] holds (so within [TrainingMethod.thresholdMaxSecPerSession] of sub-T,

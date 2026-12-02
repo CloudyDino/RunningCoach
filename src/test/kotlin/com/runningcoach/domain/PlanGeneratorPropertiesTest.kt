@@ -16,7 +16,7 @@ import kotlin.test.assertTrue
  * races and ceilings. Volumes are summed from each workout's steps, never read from the generator's own figures.
  */
 class PlanGeneratorPropertiesTest {
-    /** [ceiling] is a factor of the plan's minimum ceiling, or null for [ABSOLUTE_CEILINGS]. */
+    /** [ceiling] is a factor of the athlete's current weekly volume. */
     data class Case(
         val method: TrainingMethod,
         val runsPerWeek: Int,
@@ -25,11 +25,11 @@ class PlanGeneratorPropertiesTest {
         val longRunDay: DayOfWeek,
         val raceDay: DayOfWeek,
         val raceDistanceM: Double,
-        val ceiling: Double?,
+        val ceiling: Double,
     ) {
         override fun toString() =
             "${method.id} runs=$runsPerWeek weeks=$weeks off=$unavailableDays long=$longRunDay race=$raceDay " +
-                "$raceDistanceM m ceiling ${ceiling?.let { "×$it" } ?: "absolute"}"
+                "$raceDistanceM m ceiling ×$ceiling"
     }
 
     @ParameterizedTest(name = "{0}")
@@ -45,9 +45,8 @@ class PlanGeneratorPropertiesTest {
                 raceDistanceM = case.raceDistanceM,
                 raceDay = case.raceDay,
             )
-        val plan =
-            case.ceiling?.let { PlanFixtures.plan(request, it) }
-                ?: PlanFixtures.planAt(request, ABSOLUTE_CEILINGS.getValue(case.method.id))
+        val current = checkNotNull(request.currentVolume)
+        val plan = PlanFixtures.planAt(request, minOf(case.ceiling * current, PlanFixtures.GENEROUS_CEILING))
         val spec = plan.spec
         val method = spec.method
         val unit = method.volumeUnit
@@ -80,7 +79,7 @@ class PlanGeneratorPropertiesTest {
         }
         plan.workouts.filter { it.kind == WorkoutKind.LONG }.forEach { assertEquals(case.longRunDay, it.date.dayOfWeek, "AC 59 $it") }
 
-        // COR-2: the taper keeps the long run and quality sessions clear of the days before the race.
+        // AC 18: the taper keeps the long run and quality sessions clear of the days before the race.
         for (workout in nonRace) {
             val daysBefore = ChronoUnit.DAYS.between(workout.date, spec.raceDate)
             if (workout.kind == WorkoutKind.LONG) assertTrue(daysBefore >= LONG_RUN_TAPER_DAYS, "long run $daysBefore days before the race")
@@ -92,7 +91,7 @@ class PlanGeneratorPropertiesTest {
         }
 
         for (week in 0..raceWeek) {
-            assertTrue(weekVolume(week) <= spec.volumeCeiling + 1e-6, "AC 60 week $week ${weekVolume(week)} > ${spec.volumeCeiling}")
+            assertTrue(weekVolume(week) <= spec.volumeCeiling + 1e-6, "AC 52 week $week ${weekVolume(week)} > ${spec.volumeCeiling}")
         }
 
         // AC 61 on the longest easy or long run of each week, whatever its label; no easy run outruns the long run.
@@ -120,12 +119,7 @@ class PlanGeneratorPropertiesTest {
             }
         }
 
-        if (method.id == MethodId.DANIELS) {
-            val volumes = (0..raceWeek).map(weekVolume)
-            val peak = raceWeek - 3
-            volumes.forEachIndexed { week, v -> assertTrue(v <= volumes[peak] + 1e-6, "AC 69 week $week $v above peak ${volumes[peak]}") }
-            for (week in peak + 1..raceWeek) assertTrue(volumes[week] < volumes[week - 1], "AC 69 week $week not below week ${week - 1}")
-        }
+        assertRamp(plan, current, weekVolume)
 
         for (workout in plan.workouts) {
             val thresholdSec = PlanFixtures.zoneVolume(workout, method.thresholdZone, bands, VolumeUnit.TIME_SEC)
@@ -153,6 +147,58 @@ class PlanGeneratorPropertiesTest {
             val run = workout.steps.first() as LeafStep
             assertTrue(run.volume(unit) >= method.easyRunMinimum - 1e-9, "easy-run minimum: $workout")
         }
+    }
+
+    /** AC 44, 51, 53-56 and 81: week 1, the per-run guard, the peak 3 weeks before race week and the taper shares. */
+    private fun assertRamp(
+        plan: GeneratedPlan,
+        current: Double,
+        weekVolume: (Int) -> Double,
+    ) {
+        val spec = plan.spec
+        val unit = spec.method.volumeUnit
+        val rounding = ProgressionRule.volumeStep(unit)
+        val raceWeek = spec.weeks - 1
+        val volumes = (0..raceWeek).map(weekVolume)
+        val step = ProgressionRule.perSessionStep(unit, plan.bands.e.fastSecPerMi)
+        val baseline = ProgressionRule.baselineRun(spec.recentLongestRun, current, spec.runsPerWeek, spec.currentVolumeEdited, rounding)
+
+        val week1 = minOf(current, spec.volumeCeiling, spec.runsPerWeek * ProgressionRule.perRunLimit(baseline, 0.0, step))
+        assertEquals(week1, volumes[0], rounding, "AC 44 week 1")
+
+        var earlierLongest = 0.0
+        for (week in 0..raceWeek) {
+            val runs =
+                plan.workouts.filter { it.weekIndex == week && it.kind != WorkoutKind.RACE }.map {
+                    PlanFixtures.stepVolume(
+                        it,
+                        unit,
+                    )
+                }
+            val limit = ProgressionRule.perRunLimit(baseline, earlierLongest, step)
+            runs.forEach { assertTrue(it <= limit + 1e-6, "AC 56 week $week run $it above $limit") }
+            earlierLongest = maxOf(earlierLongest, runs.maxOrNull() ?: 0.0)
+        }
+
+        val peak = spec.buildWeeks - 1
+        val safeRampPeak = PlanGenerator.safeRampPeak(spec)
+        (0 until raceWeek).forEach { assertTrue(volumes[it] <= volumes[peak] + 1e-6, "AC 53 week $it ${volumes[it]} above the peak") }
+        (peak + 1 until raceWeek).forEach { assertTrue(volumes[it] < volumes[it - 1], "AC 53 week $it not below week ${it - 1}") }
+        assertEquals(minOf(spec.volumeCeiling, safeRampPeak), volumes[peak], rounding, "AC 51 peak")
+        if (spec.volumeCeiling > safeRampPeak) volumes.forEach { assertTrue(it <= safeRampPeak + 1e-6, "AC 54 $it above $safeRampPeak") }
+
+        assertEquals(TAPER_SHARES[0] * volumes[peak], volumes[peak + 1], rounding, "AC 55 week F-2")
+        assertTrue(volumes[peak + 2] <= TAPER_SHARES[1] * volumes[peak] + rounding, "AC 55 week F-1 ${volumes[peak + 2]}")
+        val raceWeekShare = if (spec.method.id == MethodId.DANIELS) DANIELS_RACE_WEEK_SHARE else SINGLES_RACE_WEEK_SHARE
+        val raceWeekEasy =
+            plan.workouts
+                .filter {
+                    it.weekIndex == raceWeek && it.kind != WorkoutKind.RACE
+                }.sumOf { PlanFixtures.stepVolume(it, unit) }
+        assertTrue(raceWeekEasy <= raceWeekShare * volumes[peak] + rounding, "AC 55 race week $raceWeekEasy")
+
+        assertEquals((0..raceWeek).toList(), plan.weeks.map { it.index }, "one planned week per week")
+        assertTrue(plan.weeks.none { it.downWeek }, "AC 81 down weeks")
     }
 
     @Test
@@ -218,8 +264,12 @@ class PlanGeneratorPropertiesTest {
         // Days the last long run keeps clear of the race (COR-2).
         private const val LONG_RUN_TAPER_DAYS = 6L
 
-        // Realistic upper weekly ceilings every grid plan fits under: 60 mi, 7.5 h.
-        private val ABSOLUTE_CEILINGS = mapOf(MethodId.DANIELS to 60 * METERS_PER_MILE, MethodId.SINGLES to 450.0 * 60)
+        // Race-week easy running as a share of the peak (SPEC AC 55).
+        private const val DANIELS_RACE_WEEK_SHARE = 0.5
+        private const val SINGLES_RACE_WEEK_SHARE = 0.6
+
+        // Ceilings as factors of current volume: at it, well above it, and effectively none (AC 54).
+        private val CEILING_FACTORS = listOf(1.0, 3.0, 1e6)
 
         private val OFF_DAYS = listOf(emptySet(), setOf(DayOfWeek.WEDNESDAY, DayOfWeek.SATURDAY))
         private val LONG_RUN_DAYS = listOf(DayOfWeek.SUNDAY, DayOfWeek.WEDNESDAY, DayOfWeek.SATURDAY)
@@ -239,7 +289,7 @@ class PlanGeneratorPropertiesTest {
                     (3..7).filter { it <= DayOfWeek.entries.size - off.size }.flatMap { runs ->
                         listOf(6, 7, 12, 18, 30).flatMap { weeks ->
                             listOf(TEN_K_M, MARATHON_M).flatMap { race ->
-                                listOf(1.0, 1.5, 3.0, null).map { ceiling ->
+                                CEILING_FACTORS.map { ceiling ->
                                     val i = index++
                                     val longRunDay = (LONG_RUN_DAYS - off).let { it[i % it.size] }
                                     Case(method, runs, weeks, off, longRunDay, RACE_DAYS[i / 3 % RACE_DAYS.size], race, ceiling)

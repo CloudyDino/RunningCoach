@@ -129,6 +129,13 @@ class PlanRequestValidatorTest {
     }
 
     @Test
+    fun `no current weekly volume blocks and asks for one`() {
+        val result = PlanRequestValidator.validate(PlanFixtures.request(daniels, currentVolume = null))
+
+        assertEquals(PlanValidation.Blocked(PlanRequestValidator.NO_CURRENT_VOLUME_MESSAGE), result)
+    }
+
+    @Test
     fun `every invalid field is reported at once`() {
         val request =
             PlanFixtures

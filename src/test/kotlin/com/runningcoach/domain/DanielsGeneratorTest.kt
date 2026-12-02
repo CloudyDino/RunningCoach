@@ -1,6 +1,7 @@
 package com.runningcoach.domain
 
 import com.runningcoach.testing.PlanFixtures
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
@@ -114,6 +115,39 @@ class DanielsGeneratorTest {
         }
     }
 
+    @Test
+    fun `a 9 mi athlete with a 3 mi longest run gets no week-1 run over 4 mi (AC 57)`() {
+        val plan = PlanGenerator.generate(PlanFixtures.rampSpec(miles(9), miles(3), runs = 3, ceiling = miles(30), weeks = 12))
+
+        plan.workouts.filter { it.weekIndex == 0 }.forEach {
+            assertTrue(PlanFixtures.stepVolume(it, VolumeUnit.DISTANCE_M) <= miles(4) + 1e-6, "week-1 run $it")
+        }
+    }
+
+    @Test
+    fun `a 20 mi athlete with an 8 mi longest run starts at 19 to 21 mi (AC 58)`() {
+        val plan = PlanGenerator.generate(PlanFixtures.rampSpec(miles(20), miles(8), runs = 3, ceiling = miles(50), weeks = 12))
+
+        val week1 = PlanFixtures.weekStepVolume(plan, 0, VolumeUnit.DISTANCE_M)
+        assertTrue(week1 in miles(19)..miles(21), "week 1 ${week1 / METERS_PER_MILE} mi")
+    }
+
+    @Test
+    fun `a 20 mi athlete holds 4 weeks at each level and peaks at 26 mi in week 9 (AC 145)`() {
+        val spec = PlanFixtures.rampSpec(miles(20), miles(8), runs = 3, ceiling = PlanFixtures.GENEROUS_CEILING, weeks = 12)
+        val plan = PlanGenerator.generate(spec)
+        val levels = List(4) { 20 } + List(4) { 23 } + 26
+
+        levels.forEachIndexed { week, level ->
+            assertEquals(miles(level), PlanFixtures.weekStepVolume(plan, week, VolumeUnit.DISTANCE_M), HALF_MILE, "full week ${week + 1}")
+        }
+        assertEquals(miles(26), PlanGenerator.safeRampPeak(spec), HALF_MILE)
+        val phases = List(4) { PlanPhaseName.BASE } + List(4) { PlanPhaseName.BUILD } + PlanPhaseName.PEAK + List(3) { PlanPhaseName.TAPER }
+        assertEquals(phases, plan.weeks.map { it.phase })
+    }
+
+    private fun miles(n: Int) = n * METERS_PER_MILE
+
     /** The weeks of each zone's quality sessions, read from the sessions' work steps. */
     private fun qualityWeeksByZone(plan: GeneratedPlan): Map<Zone, List<Int>> =
         plan.workouts
@@ -133,6 +167,9 @@ class DanielsGeneratorTest {
             .toSet()
 
     companion object {
+        // Week volumes land within strides and tenth-of-a-mile rounding of their level.
+        private const val HALF_MILE = METERS_PER_MILE / 2
+
         private val CEILING_FACTORS = listOf(1.0, 1.6, 3.0)
 
         private fun cases(weeks: List<Int>): List<Arguments> =
