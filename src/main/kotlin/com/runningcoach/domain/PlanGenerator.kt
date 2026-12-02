@@ -262,6 +262,28 @@ internal class PlanContext(
     val levels: List<Double> =
         ProgressionRule.levels(currentVolume, spec.establishedVolume, spec.runsPerWeek, perSessionStep, spec.buildWeeks)
 
+    private val baselineRun =
+        ProgressionRule.baselineRun(
+            spec.recentLongestRun,
+            currentVolume,
+            spec.runsPerWeek,
+            floor = spec.currentVolumeEdited,
+            roundingStep = ProgressionRule.volumeStep(volumeUnit),
+        )
+
+    /** The longest any run may be, given [previousRuns], the run volumes of every earlier plan week (SPEC AC 56). */
+    fun perRunLimit(previousRuns: List<Double>): Double =
+        ProgressionRule.perRunLimit(baselineRun, previousRuns.maxOrNull() ?: 0.0, perSessionStep)
+
+    /**
+     * Full week [fullWeek]'s target, for weeks 1..B: the least of the ceiling, the week's progression level and the
+     * week's runs each at [perRunLimit] after [previousRuns] (SPEC AC 44, 52, 144).
+     */
+    fun target(
+        fullWeek: Int,
+        previousRuns: List<Double>,
+    ): Double = minOf(spec.volumeCeiling, levels[fullWeek - 1], spec.runsPerWeek * perRunLimit(previousRuns))
+
     /** The method's training weeks, the taper applied to the last of them, then race week. */
     fun layout(): Layout {
         val weeks = builder.trainingWeeks(this)
