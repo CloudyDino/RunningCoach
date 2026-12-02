@@ -3,6 +3,7 @@ package com.runningcoach
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import com.runningcoach.app.AppServices
+import com.runningcoach.app.PlanAnchorStore
 import com.runningcoach.data.AppInfo
 import com.runningcoach.data.KeyringSecretStore
 import com.runningcoach.data.PreferencesStore
@@ -22,6 +23,7 @@ fun main() {
             Clock.systemDefaultZone(),
             { delay(it) },
             { System.err.println(it) },
+            planAnchors = PlanAnchorStore(defaultAppDataDir().resolve("plan-anchors.json")),
         )
     application {
         Window(onCloseRequest = ::exitApplication, title = AppInfo.NAME) {

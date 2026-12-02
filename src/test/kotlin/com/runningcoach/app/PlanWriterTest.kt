@@ -508,6 +508,16 @@ class PlanWriterTest {
         }
 
     @Test
+    fun `a successful create stores the anchor the plan was paced from for later analyses`() =
+        runTest {
+            Intervals()
+
+            assertIs<CreateResult.Success>(writer().create(plan, CreateMode.CREATE_ONLY, replaceConfirmed = false))
+
+            assertEquals(plan.spec.anchorVdot, session.services.planAnchors.anchorOf(FOLDER_ID))
+        }
+
+    @Test
     fun `AC 89 switching athletes during the folder check still asks to replace the captured athlete's plan`() =
         runTest {
             val intervals = Intervals(appliedPlanId = APPLIED_ID)

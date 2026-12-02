@@ -1,6 +1,5 @@
 package com.runningcoach.domain
 
-import com.runningcoach.domain.rules.InjuryRules
 import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlin.math.abs
@@ -87,6 +86,12 @@ object WorkoutClassifier {
             StepLabels.SUB_T to Zone.SUB_T,
         )
 
+    /**
+     * Starts the label of the step that marks a rule 8 long-run cut as applied; the report's start date follows in
+     * words, since intervals.icu would read digits in a label as an amount. The marked step stays at the E band.
+     */
+    const val INJURY_CUT_LABEL = "injury cut"
+
     // Paces are written to the whole second, so a read-back pace is within a second of the band it was written from.
     private const val PACE_MATCH_TOLERANCE_SEC = 1.0
 
@@ -166,7 +171,7 @@ object WorkoutClassifier {
 
     private fun isInjuryCutMarker(leaf: LeafStep): Boolean {
         val label = leaf.label.orEmpty().trim()
-        return label.startsWith(InjuryRules.INJURY_CUT_LABEL, ignoreCase = true)
+        return label.startsWith(INJURY_CUT_LABEL, ignoreCase = true)
     }
 
     private fun zoneBands(

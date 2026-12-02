@@ -33,10 +33,6 @@ internal object InjuryRules {
     // How far back a completed hill-sprint workout can explain a next-morning niggle.
     private const val HILL_LOOKBACK_DAYS = 14L
 
-    // Starts the label of the step that marks a rule 8 long-run cut as applied; the report's start date follows in
-    // words, since intervals.icu would read digits in a label as an amount. The marked step stays at the E band.
-    internal const val INJURY_CUT_LABEL = "injury cut"
-
     private val DAY_ORDINALS =
         listOf(
             "first",
@@ -295,7 +291,7 @@ internal object InjuryRules {
             report.startDate.month
                 .getDisplayName(TextStyle.FULL, Locale.ENGLISH)
                 .lowercase(Locale.ENGLISH)
-        return "$INJURY_CUT_LABEL $month ${DAY_ORDINALS[report.startDate.dayOfMonth - 1]}"
+        return "${WorkoutClassifier.INJURY_CUT_LABEL} $month ${DAY_ORDINALS[report.startDate.dayOfMonth - 1]}"
     }
 
     /** [steps] without hill steps, and without repeat blocks left holding only recovery; stride steps stay. */

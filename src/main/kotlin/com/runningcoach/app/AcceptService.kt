@@ -57,24 +57,25 @@ class AcceptService(
     private val verifier: VerificationRunner,
 ) {
     /**
-     * Writes [suggestion]'s edit under the selected athlete's write lock: the workout PUT under the owner, then, when
+     * Writes [suggestion]'s edit for [athleteId], by default the selected athlete, under that athlete's write lock: the workout PUT under the owner, then, when
      * [ctx]'s folder is the athlete's applied plan, the apply PUT with the plan id and start date read before the edit
      * (AC 97, 99), so the calendar shows the edited workout, unless a re-read shows another plan or start was applied
      * meanwhile; then verifies the folder read back. Calendar events are never written (AC 98). The first failed
      * request stops the sequence, and a failure after the workout PUT lists what was written. The workout's notes (its
      * non-step description lines) are kept. An advisory suggestion, or one whose workout is undated or dated before
      * today (AC 104), is [AcceptResult.NotWritable]; one whose folder, settings or plan record changed since
-     * [ctx]'s analysis is [AcceptResult.Stale]. Nothing is written in either case.
+     * [ctx]'s analysis is [AcceptResult.Stale]. Nothing is written in either case. Every request goes to [athleteId]
+     * even if another athlete is selected meanwhile, so pass the athlete [ctx] was analysed for.
      */
     suspend fun accept(
         suggestion: Suggestion,
         ctx: AcceptContext,
+        athleteId: String = session.selectedAthleteId.value,
     ): AcceptResult {
         if (!suggestion.writable) return AcceptResult.NotWritable("the suggestion is advisory only")
         val after = suggestion.after
         val workoutId = suggestion.targetWorkoutId
         if (after == null || workoutId == null) return AcceptResult.NotWritable("the suggestion has no workout edit")
-        val athleteId = session.selectedAthleteId.value
         val outcome = session.writes.runExclusive(athleteId) { acceptExclusive(suggestion, after, workoutId, ctx, athleteId) }
         return when (outcome) {
             is Exclusive.Ran -> outcome.value
