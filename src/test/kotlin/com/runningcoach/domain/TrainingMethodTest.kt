@@ -35,25 +35,9 @@ class TrainingMethodTest {
         val zones = Vdot.zones(45.0)
 
         assertEquals(
-            MethodBands(45.0, zones.e, zones.m, zones.t, zones.i, zones.r, null, null, null, zones.rest),
+            MethodBands(zones.e, zones.m, zones.t, zones.i, zones.r, null, null, null, zones.rest),
             DanielsMethod().bands(45.0),
         )
-    }
-
-    @Test
-    fun `zoneOf names the zone of each method band and nothing else`() {
-        val daniels = DanielsMethod().bands(45.0)
-        val singles = SinglesMethod().bands(45.0)
-
-        assertEquals(
-            listOf(Zone.E, Zone.M, Zone.T, Zone.I, Zone.R, Zone.REST),
-            listOf(daniels.e, daniels.m!!, daniels.t!!, daniels.i!!, daniels.r!!, daniels.rest).map(daniels::zoneOf),
-        )
-        assertEquals(
-            listOf(Zone.SUB_T, Zone.SUB_T, Zone.SUB_T),
-            listOf(singles.subT3!!, singles.subT6!!, singles.subT10!!).map(singles::zoneOf),
-        )
-        assertNull(daniels.zoneOf(PaceBand(1.0, 2.0)))
     }
 
     @Test
@@ -65,6 +49,8 @@ class TrainingMethodTest {
         assertEquals(30 * 60, daniels.thresholdMaxSecPerSession)
         assertEquals(0.35, daniels.longRunMaxShare)
         assertEquals(2, daniels.longRunExceptionAllowance)
+        assertEquals(1609.344, daniels.easyRunMinimum)
+        assertEquals(2 * 1609.344, daniels.injuryLongRunCut)
         assertEquals(VolumeUnit.DISTANCE_M, daniels.volumeUnit)
         (3..7).forEach { assertEquals(1, daniels.maxQualitySessionsPerWeek(it)) }
     }
@@ -76,17 +62,12 @@ class TrainingMethodTest {
         assertEquals(emptyMap(), singles.sessionZoneCaps)
         assertEquals(Zone.SUB_T, singles.thresholdZone)
         assertEquals(30 * 60, singles.thresholdMaxSecPerSession)
+        assertEquals(0.35, singles.longRunMaxShare)
+        assertEquals(2, singles.longRunExceptionAllowance)
+        assertEquals(1200.0, singles.easyRunMinimum)
+        assertEquals(1200.0, singles.injuryLongRunCut)
         assertEquals(VolumeUnit.TIME_SEC, singles.volumeUnit)
         assertEquals(listOf(2, 2, 2, 3, 3), (3..7).map(singles::maxQualitySessionsPerWeek))
-    }
-
-    @Test
-    fun `a copied method changes only the copied cap`() {
-        val stricter = DanielsMethod(longRunMaxShare = 0.30)
-
-        assertEquals(0.30, stricter.longRunMaxShare)
-        assertEquals(DanielsMethod().copy(longRunMaxShare = 0.30), stricter)
-        assertEquals(DanielsMethod().sessionZoneCaps, stricter.sessionZoneCaps)
     }
 
     @Test

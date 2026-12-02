@@ -74,11 +74,28 @@ object PlanFixtures {
             else -> error("Expected a valid request, got $v")
         }
 
-    /** A leaf's zone as the Step 1.5 classifier reads it: strides by label, else by exact band. */
+    /**
+     * A generated leaf's zone: strides by label, else the method band its pace is exactly (generated plans carry
+     * the band objects themselves); null for any other pace, such as the race band. Not the Step 1.5 classifier,
+     * which reads read-back paces by nearest band; switch to it once it lands.
+     */
     fun zoneOf(
         leaf: LeafStep,
         bands: MethodBands,
-    ): Zone? = if (leaf.hasLabel(StepLabels.STRIDES)) Zone.STRIDE else leaf.pace?.let(bands::zoneOf)
+    ): Zone? {
+        val pace = leaf.pace ?: return null
+        return when {
+            leaf.hasLabel(StepLabels.STRIDES) -> Zone.STRIDE
+            pace == bands.e -> Zone.E
+            pace == bands.m -> Zone.M
+            pace == bands.t -> Zone.T
+            pace == bands.i -> Zone.I
+            pace == bands.r -> Zone.R
+            pace == bands.subT3 || pace == bands.subT6 || pace == bands.subT10 -> Zone.SUB_T
+            pace == bands.rest -> Zone.REST
+            else -> null
+        }
+    }
 
     /** Volume in [unit] of [workout]'s leaves in [zone]. */
     fun zoneVolume(

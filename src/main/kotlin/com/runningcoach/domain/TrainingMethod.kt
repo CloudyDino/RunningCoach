@@ -29,7 +29,6 @@ enum class Phase { BASE, R, I, T, SUB_T, RACE }
  * engine and verifier all read bands from here so a plan's paces have one source.
  */
 data class MethodBands(
-    val vdot: Double,
     val e: PaceBand,
     val m: PaceBand?,
     val t: PaceBand?,
@@ -42,19 +41,6 @@ data class MethodBands(
 ) {
     /** Every band this method prescribes. */
     fun all(): Set<PaceBand> = setOfNotNull(e, m, t, i, r, subT3, subT6, subT10, rest)
-
-    /** The zone [band] is exactly one of this method's bands for; null for any other band. */
-    fun zoneOf(band: PaceBand): Zone? =
-        when (band) {
-            e -> Zone.E
-            m -> Zone.M
-            t -> Zone.T
-            i -> Zone.I
-            r -> Zone.R
-            subT3, subT6, subT10 -> Zone.SUB_T
-            rest -> Zone.REST
-            else -> null
-        }
 }
 
 /**
@@ -118,7 +104,7 @@ data class DanielsMethod(
 
     override fun bands(vdot: Double): MethodBands {
         val z = Vdot.zones(vdot)
-        return MethodBands(vdot, z.e, z.m, z.t, z.i, z.r, subT3 = null, subT6 = null, subT10 = null, rest = z.rest)
+        return MethodBands(z.e, z.m, z.t, z.i, z.r, subT3 = null, subT6 = null, subT10 = null, rest = z.rest)
     }
 }
 
@@ -131,7 +117,7 @@ data class SinglesMethod(
     override val longRunExceptionAllowance: Int = LONG_RUN_EXCEPTION_ALLOWANCE,
     override val sessionZoneCaps: Map<Zone, Double> = emptyMap(),
     override val thresholdMaxSecPerSession: Int = THRESHOLD_MAX_MINUTES * SECONDS_PER_MINUTE,
-    override val injuryLongRunCut: Double = SINGLES_MINIMUM_RUN_SEC,
+    override val injuryLongRunCut: Double = INJURY_LONG_RUN_CUT_SEC,
     override val easyRunMinimum: Double = SINGLES_MINIMUM_RUN_SEC,
 ) : TrainingMethod {
     override val id = MethodId.SINGLES
@@ -146,7 +132,6 @@ data class SinglesMethod(
     override fun bands(vdot: Double): MethodBands {
         val z = Vdot.zones(vdot)
         return MethodBands(
-            vdot = vdot,
             e = z.e,
             m = null,
             t = null,
@@ -165,8 +150,11 @@ data class SinglesMethod(
     ): PaceBand = Vdot.racePaceSecPerMi(vdot, raceDistanceM).let { PaceBand(it, it * SUB_T_SLOW_FACTOR) }
 
     private companion object {
-        // Copeland: no run under 20 minutes; also what an injury takes off the long run.
+        // Copeland: no run under 20 minutes.
         const val SINGLES_MINIMUM_RUN_SEC = 1200.0
+
+        // SPEC "Rule 8 action amounts": an injury takes 20 minutes off the long run.
+        const val INJURY_LONG_RUN_CUT_SEC = 1200.0
         const val TWO_SESSION_MAX_RUNS = 5
         const val SUB_T_SLOW_FACTOR = 1.02
 
