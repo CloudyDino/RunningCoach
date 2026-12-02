@@ -295,7 +295,8 @@ class SuggestionsHolderTest {
     @Test
     fun `threshold advice uses the current fitness anchor, not the older race the plan was paced from`() =
         runTest {
-            val context = analysedOverCeiling(races = listOf(recentRace), pacedBy = olderSlowerRace)
+            val olderT = checkNotNull(DanielsMethod().bands(vdotOf(olderSlowerRace)).t)
+            val context = analysedOverCeiling(races = listOf(recentRace), pacedBy = olderSlowerRace, quality = StepLabels.T to olderT)
 
             val threshold = context.suggestions.single { it.ruleId == RuleIds.THRESHOLD }
             assertEquals(formatPace(Vdot.paceSecPerMi(vdotOf(recentRace), ZonePoint.T)) + "/mi", threshold.proposedValue)
