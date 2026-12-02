@@ -252,8 +252,9 @@ class WriteSafetyTest {
                 ).create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = false)
             assertIs<CreateResult.Success>(result, "$result")
             val first = plan.workouts.minBy { it.day }
+            // As an analysis of the created folder would read it: the created workout carries no steps or description.
             val edit =
-                writableSuggestion(result.workoutIds.first(), first.date)
+                writableSuggestion(result.workoutIds.first(), first.date).copy(before = WorkoutSnapshot("w${first.day}", null, ""))
             val accepted = AcceptService(session, VerificationRunner(session)).accept(edit, acceptContext(CREATED_FOLDER_ID))
             assertTrue(accepted is AcceptResult.Success || accepted is AcceptResult.VerificationFailed, "$accepted")
 

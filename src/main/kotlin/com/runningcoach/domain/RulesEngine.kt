@@ -55,7 +55,7 @@ object RulesEngine {
     ): Suggestion {
         val target = draft.target
         val afterSteps = draft.afterSteps
-        val before = target?.let { snapshot(it) }
+        val before = target?.let { snapshot(it.workout) }
         val after =
             if (target != null && afterSteps != null) {
                 val method = checkNotNull(input.plan) { "A targeted draft comes from the analysed plan" }.method
@@ -86,11 +86,11 @@ object RulesEngine {
         )
     }
 
-    /** The workout as read: its encoded steps when they encode, else its raw description. */
-    private fun snapshot(target: ClassifiedWorkout): WorkoutSnapshot {
-        val workout = target.workout
+    /** [workout] as read, the `before` of a suggestion on it: its encoded steps when they encode, else its raw description. */
+    fun snapshot(workout: PlanWorkout): WorkoutSnapshot {
         val steps = workout.doc?.steps
-        val text = if (target.fullyEncodable && steps != null) WorkoutEncoder.encode(steps) else workout.description.orEmpty()
+        val encodable = WorkoutClassifier.isFullyEncodable(workout.doc)
+        val text = if (encodable && steps != null) WorkoutEncoder.encode(steps) else workout.description.orEmpty()
         return WorkoutSnapshot(workout.name, steps, text)
     }
 

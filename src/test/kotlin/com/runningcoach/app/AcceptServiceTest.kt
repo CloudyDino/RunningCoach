@@ -9,6 +9,7 @@ import com.runningcoach.domain.CheckNames
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.TitleDeriver
+import com.runningcoach.domain.WorkoutEncoder
 import com.runningcoach.domain.WorkoutSnapshot
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
@@ -53,6 +54,7 @@ class AcceptServiceTest {
     private val doc =
         WorkoutDocDto(steps = listOf(StepDto(text = "Easy", duration = EASY_SEC, pace = PaceTargetDto(EASY_FAST, EASY_SLOW, "secs/mi"))))
     private val derivedTitle = TitleDeriver.derive(checkNotNull(DtoMapping.doc(doc)), null, method.titleStyle)
+    private val encodedSteps = WorkoutEncoder.encode(checkNotNull(DtoMapping.doc(doc)).steps)
     private val workoutDate = FOLDER_START.plusDays(WORKOUT_DAY.toLong())
 
     /** A stateful stand-in for the owner's folder [FOLDER_ID] and the coached athlete's applied plan. */
@@ -60,8 +62,11 @@ class AcceptServiceTest {
         var appliedPlanId: Long? = FOLDER_ID,
         val appliedStart: String = FOLDER_START.toString(),
         private val failWorkoutPut: Boolean = false,
+        var workoutDay: Int = WORKOUT_DAY,
     ) {
         var workoutName = derivedTitle
+        var unreadablePut = false
+        var failEvents = false
         var putStarted = CompletableDeferred<Unit>()
         var releasePut: CompletableDeferred<Unit>? = null
         val verifyStarted = CompletableDeferred<Unit>()
@@ -81,7 +86,7 @@ class AcceptServiceTest {
             server.on(HttpMethod.Get, "/athlete/$OWNER/workouts") {
                 val docJson = IntervalsJson.encodeToString(WorkoutDocDto.serializer(), doc)
                 respondJson(
-                    """[{"id":$WORKOUT_ID,"folder_id":$FOLDER_ID,"day":$WORKOUT_DAY,"name":"$workoutName","workout_doc":$docJson}]""",
+                    """[{"id":$WORKOUT_ID,"folder_id":$FOLDER_ID,"day":$workoutDay,"name":"$workoutName","workout_doc":$docJson}]""",
                 )
             }
             server.on(HttpMethod.Put, "/athlete/$OWNER/workouts/$WORKOUT_ID") {
@@ -90,10 +95,11 @@ class AcceptServiceTest {
                 releasePut?.await()
                 if (failWorkoutPut) return@on respondJson("{}", HttpStatusCode.ServiceUnavailable)
                 workoutName = body["name"]!!.jsonPrimitive.content
-                respondJson("""{"id":$WORKOUT_ID}""")
+                respondJson(if (unreadablePut) "not json" else """{"id":$WORKOUT_ID}""")
             }
             server.on(HttpMethod.Put, "/athlete/$COACHED/training-plan") { respondJson(server.requests.last().body) }
             server.on(HttpMethod.Get, "/athlete/$COACHED/events") {
+                if (failEvents) return@on respondJson("{}", HttpStatusCode.BadRequest)
                 respondJson(
                     """[{"id":$EVENT_ID,"category":"WORKOUT","start_date_local":"${workoutDate}T00:00:00","name":"$workoutName",""" +
                         """"plan_folder_id":$FOLDER_ID,"plan_workout_id":$WORKOUT_ID}]""",
@@ -124,7 +130,8 @@ class AcceptServiceTest {
             targetDate = workoutDate,
             groupId = null,
             writable = true,
-            before = WorkoutSnapshot(derivedTitle, null, "- Easy 30m 9:00/mi-10:00/mi Pace"),
+            // As the analysis read the served workout, so the accept's staleness check passes.
+            before = WorkoutSnapshot(derivedTitle, null, encodedSteps),
             after = WorkoutSnapshot(name, null, "- Easy 30m 9:00/mi-10:00/mi Pace"),
             currentValue = null,
             proposedValue = null,
@@ -294,6 +301,47 @@ class AcceptServiceTest {
         }
 
     @Test
+    fun `a workout edited or moved by another client since the analysis is not overwritten`() =
+        runTest {
+            val intervals = Intervals()
+            val accept = service()
+
+            intervals.workoutName = "Edited elsewhere"
+            assertEquals(AcceptResult.NotWritable(AcceptService.STALE_REASON), accept.accept(suggestion(), context))
+            intervals.workoutName = derivedTitle
+            intervals.workoutDay = WORKOUT_DAY + 1
+            assertEquals(AcceptResult.NotWritable(AcceptService.STALE_REASON), accept.accept(suggestion(), context))
+
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+        }
+
+    @Test
+    fun `a read failing after the writes is a failure listing what was written`() =
+        runTest {
+            Intervals().apply { failEvents = true }
+
+            val result = assertIs<AcceptResult.Failure>(service().accept(suggestion(), context))
+
+            assertEquals("GET /athlete/$COACHED/events", result.failedCall)
+            assertEquals(
+                listOf(WrittenObject(WrittenObject.WORKOUT, WORKOUT_ID.toString()), WrittenObject(WrittenObject.TRAINING_PLAN, COACHED)),
+                result.written,
+            )
+        }
+
+    @Test
+    fun `a workout PUT answered with an unreadable success body is listed as written and nothing follows it`() =
+        runTest {
+            Intervals().apply { unreadablePut = true }
+
+            val result = assertIs<AcceptResult.Failure>(service().accept(suggestion(), context))
+
+            assertEquals("PUT /athlete/$OWNER/workouts/$WORKOUT_ID", result.failedCall)
+            assertEquals(listOf(WrittenObject(WrittenObject.WORKOUT, WORKOUT_ID.toString())), result.written)
+            assertTrue(server.writes().none { it.path.endsWith("/training-plan") }, "${server.writes()}")
+        }
+
+    @Test
     fun `AC 104 an undated or past-dated accept is not writable and sends no write`() =
         runTest {
             Intervals()
@@ -310,7 +358,7 @@ class AcceptServiceTest {
     @Test
     fun `AC 104 an accept dated today is still written`() =
         runTest {
-            Intervals()
+            Intervals(workoutDay = FOLDER_START.until(today).days)
 
             val result = service().accept(suggestion().copy(targetDate = today), context)
 

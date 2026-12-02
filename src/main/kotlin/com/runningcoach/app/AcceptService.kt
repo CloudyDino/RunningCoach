@@ -1,7 +1,10 @@
 package com.runningcoach.app
 
 import com.runningcoach.data.IntervalsApiException
+import com.runningcoach.data.TrainingPlanDto
 import com.runningcoach.data.WorkoutUpdateDto
+import com.runningcoach.domain.FolderSnapshot
+import com.runningcoach.domain.RulesEngine
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.VerificationScope
@@ -48,9 +51,10 @@ class AcceptService(
      * Writes [suggestion]'s edit under the selected athlete's write lock: the workout PUT under the owner, then, when
      * [ctx]'s folder is the athlete's applied plan, the apply PUT with the plan id and start date read before the edit
      * (AC 97, 99), so the calendar shows the edited workout, unless a re-read shows another plan or start was applied
-     * meanwhile; then verifies the folder read back. Calendar events are
-     * never written (AC 98). The first failed write stops the sequence. An advisory suggestion, or one whose workout is
-     * undated or dated before today, is [AcceptResult.NotWritable] and nothing is written (AC 104).
+     * meanwhile; then verifies the folder read back. Calendar events are never written (AC 98). The first failed
+     * request stops the sequence, and a failure after the workout PUT lists what was written. An advisory suggestion,
+     * one whose workout is undated or dated before today (AC 104), or one whose workout was moved, edited or removed
+     * since the analysis, is [AcceptResult.NotWritable] and nothing is written.
      */
     suspend fun accept(
         suggestion: Suggestion,
@@ -80,30 +84,59 @@ class AcceptService(
         // Checked under the lock, so a Busy accept sends nothing; today reuses the pre-edit read.
         val date = suggestion.targetDate
         if (date == null || date < session.today(pre)) return AcceptResult.NotWritable(PAST_WORKOUT_REASON)
+        // The edit was built from the workout as analysed; a workout moved or edited since must not be overwritten.
+        val folder = session.ownerFolders().firstOrNull { it.id == ctx.folderId } ?: return AcceptResult.NotWritable(STALE_REASON)
+        val current = session.folderWorkouts(folder.id).firstOrNull { it.id == workoutId }
+        val currentDate = current?.let { w -> folder.startDate?.plusDays(w.day.toLong()) }
+        val before = current?.let(RulesEngine::snapshot)
+        if (currentDate != date || before?.name != suggestion.before?.name || before?.text != suggestion.before?.text) {
+            return AcceptResult.NotWritable(STALE_REASON)
+        }
 
         val workoutCall = "PUT /athlete/$ownerId/workouts/$workoutId"
+        val workout = WrittenObject(WrittenObject.WORKOUT, workoutId.toString())
         try {
             session.client.updateWorkout(ownerId, workoutId, WorkoutUpdateDto(name = after.name, description = after.text))
         } catch (e: IntervalsApiException) {
-            return AcceptResult.Failure(workoutCall, emptyList(), "$workoutCall failed (${e.message}).")
+            // A success status with an unreadable body means the server most likely applied the edit.
+            val maybeWritten = if (e.answeredSuccess()) listOf(workout) else emptyList()
+            return AcceptResult.Failure(workoutCall, maybeWritten, "$workoutCall failed (${e.message}).")
         }
-        val written = mutableListOf(WrittenObject(WrittenObject.WORKOUT, workoutId.toString()))
+        val written = mutableListOf(workout)
+        // Once the workout is written, every later failure is reported with it rather than thrown past it.
+        return try {
+            afterWorkoutPut(ctx, workoutId, athleteId, pre, folder, written)
+        } catch (e: IntervalsApiException) {
+            val call = "${e.method} ${e.path}"
+            AcceptResult.Failure(call, written.toList(), "$call failed after the workout was written (${e.message}).")
+        }
+    }
 
+    private suspend fun afterWorkoutPut(
+        ctx: AcceptContext,
+        workoutId: Long,
+        athleteId: String,
+        pre: TrainingPlanDto,
+        folder: FolderSnapshot,
+        written: MutableList<WrittenObject>,
+    ): AcceptResult {
         if (pre.trainingPlanId == ctx.folderId) {
             val applyCall = "PUT /athlete/$athleteId/training-plan"
             // Another client may have applied a different plan since the pre-edit read; re-applying would undo it.
             val current = session.trainingPlan(athleteId)
             if (current.trainingPlanId != pre.trainingPlanId || current.trainingPlanStartDate != pre.trainingPlanStartDate) {
-                return AcceptResult.Failure(applyCall, written, "$applyCall was not sent (the applied plan changed during the edit).")
+                val message = "$applyCall was not sent (the applied plan changed during the edit)."
+                return AcceptResult.Failure(applyCall, written.toList(), message)
             }
             val startDate =
                 pre.trainingPlanStartDate?.let(LocalDate::parse)
-                    ?: session.ownerFolders().firstOrNull { it.id == ctx.folderId }?.startDate
-                    ?: return AcceptResult.Failure(applyCall, written, "$applyCall was not sent (the plan has no start date).")
+                    ?: folder.startDate
+                    ?: return AcceptResult.Failure(applyCall, written.toList(), "$applyCall was not sent (the plan has no start date).")
             try {
                 session.client.applyTrainingPlan(athleteId, ctx.folderId, startDate)
             } catch (e: IntervalsApiException) {
-                return AcceptResult.Failure(applyCall, written, "$applyCall failed (${e.message}).")
+                if (e.answeredSuccess()) written += WrittenObject(WrittenObject.TRAINING_PLAN, athleteId)
+                return AcceptResult.Failure(applyCall, written.toList(), "$applyCall failed (${e.message}).")
             }
             written += WrittenObject(WrittenObject.TRAINING_PLAN, athleteId)
         }
@@ -119,11 +152,19 @@ class AcceptService(
                 VerificationScope.AfterAccept(workoutId, ctx.preEditLongRunFlagged, ctx.preEditStartDate),
                 athleteId,
             )
-        return if (report.passed) AcceptResult.Success(written, report) else AcceptResult.VerificationFailed(written, report)
+        val list = written.toList()
+        return if (report.passed) AcceptResult.Success(list, report) else AcceptResult.VerificationFailed(list, report)
     }
+
+    private fun IntervalsApiException.answeredSuccess() = status != null && status in SUCCESS_STATUSES
 
     companion object {
         /** [AcceptResult.NotWritable.reason] for a workout dated before today, or undated (AC 104). */
         const val PAST_WORKOUT_REASON = "workout is dated before today"
+
+        /** [AcceptResult.NotWritable.reason] when the workout was moved, edited or removed since the analysis. */
+        const val STALE_REASON = "the workout changed since the analysis; analyse again"
+
+        private val SUCCESS_STATUSES = 200..299
     }
 }
