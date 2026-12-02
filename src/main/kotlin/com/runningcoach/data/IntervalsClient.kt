@@ -14,6 +14,8 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.content.TextContent
 import io.ktor.http.encodeURLPathPart
 import io.ktor.http.isSuccess
+import kotlinx.serialization.MissingFieldException
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
@@ -251,7 +253,10 @@ class IntervalsClient(
         }
     }
 
-    /** Applies [parse]; a failure is reported without its message or cause, which can quote the body (and so a key). */
+    /**
+     * Applies [parse]; a failure names only the JSON location that failed, never the exception's message text or
+     * cause, which can quote the body (and so a key).
+     */
     private fun <R> parseOrThrow(
         method: HttpMethod,
         path: String,
@@ -261,9 +266,19 @@ class IntervalsClient(
         try {
             parse(outcome.body)
         } catch (e: RuntimeException) {
-            val message = "${method.value} $path returned an unreadable body: ${e::class.simpleName}"
-            throw IntervalsApiException(method.value, path, outcome.status, message)
+            val location = jsonLocation(e)
+            val detail = if (location == null) ": ${e::class.simpleName}" else " at $location"
+            throw IntervalsApiException(method.value, path, outcome.status, "${method.value} $path returned an unreadable body$detail")
         }
+
+    /** The JSON path (plus any missing field names) a serialization failure reports, or null when it names none. */
+    private fun jsonLocation(e: RuntimeException): String? {
+        if (e !is SerializationException) return null
+        // Everything after "JSON input:" is the body itself.
+        val jsonPath = JSON_PATH.find(e.message.orEmpty().substringBefore(JSON_INPUT_MARKER))?.groupValues?.get(1)
+        if (e is MissingFieldException) return e.missingFields.joinToString { "${jsonPath ?: "$"}.$it" }
+        return jsonPath
+    }
 
     /** Percent-encodes an id as exactly one path segment, so no id can change which endpoint is called. */
     private fun segment(id: String): String {
@@ -335,5 +350,9 @@ class IntervalsClient(
         private const val RETRY_BACKOFF_MILLIS = 2000L
         private const val API_KEY_FIELD = "icu_api_key"
         private val RETRYABLE_STATUSES = setOf(429, 500, 502, 503, 504)
+        private const val JSON_INPUT_MARKER = "JSON input:"
+
+        /** kotlinx.serialization's "at path: $[0].id" suffix: key names and indices only, never values. */
+        private val JSON_PATH = Regex("""at path: (\$\S*)""")
     }
 }
