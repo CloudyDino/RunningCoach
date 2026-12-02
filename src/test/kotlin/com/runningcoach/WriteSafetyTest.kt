@@ -141,7 +141,10 @@ class WriteSafetyTest {
             body =
                 """
                 [{"id":"a2","start_date_local":"2027-02-28T09:00:00","type":"Run","distance":5000,"moving_time":1500,"elapsed_time":1500,"race":true},
-                 {"id":"a1","start_date_local":"2027-02-23T07:00:00","type":"Run","distance":10000,"moving_time":3000}]
+                 {"id":"a1","start_date_local":"2027-02-23T07:00:00","type":"Run","distance":10000,"moving_time":3000},
+                 {"id":"a3","start_date_local":"2027-02-16T07:00:00","type":"Run","distance":20000,"moving_time":6000},
+                 {"id":"a4","start_date_local":"2027-02-09T07:00:00","type":"Run","distance":20000,"moving_time":6000},
+                 {"id":"a5","start_date_local":"2027-02-02T07:00:00","type":"Run","distance":23000,"moving_time":6900}]
                 """.trimIndent(),
         )
         server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities/.+", body = """[{"id":"a2","icu_intervals":[]}]""")

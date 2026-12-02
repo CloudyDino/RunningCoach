@@ -5,7 +5,7 @@ import kotlin.math.min
 
 /**
  * Daniels distance-based weeks, the structure of `R/scripts/build_feb_direct_plan.py` without its athlete numbers:
- * base, R, I and T phases in that order; volume ramping to the ceiling 3 weeks before race week, then descending;
+ * base, R, I and T phases in that order; volume rising along the progression rule to a peak 3 weeks before race week, then descending;
  * one quality session a week sized to the per-session caps; strides on one easy run as the second stimulus.
  */
 internal object DanielsPlanBuilder : MethodPlanBuilder {
@@ -16,8 +16,6 @@ internal object DanielsPlanBuilder : MethodPlanBuilder {
     // weeks also keep I out of the last 3 weeks before race week.
     private const val MIN_T_WEEKS = 3
 
-    private const val RAMP_START_SHARE = 0.75
-    private val TAPER_SHARES = listOf(0.88, 0.76)
     private const val RACE_WEEK_SHARE = 0.5
     private const val MAX_REPS = 8
     private const val STRIDE_REPS = 6
@@ -56,25 +54,7 @@ internal object DanielsPlanBuilder : MethodPlanBuilder {
     override val roundingUnit = TENTH_MILE
     override val easyNote: String? = null
 
-    /** The peak week at the ceiling; earlier weeks ramp up to it, never above it; later weeks strictly descend. */
-    override fun trainingWeeks(plan: PlanContext): List<Week> {
-        val ceiling = plan.spec.volumeCeiling
-        val peak = plan.spec.weeks - 1 - WEEKS_AFTER_PEAK
-        val peakWeek = plan.week(peak, ceiling)
-        val ramp =
-            (0 until peak).map { w ->
-                plan.week(w, min(ceiling * (RAMP_START_SHARE + (1 - RAMP_START_SHARE) * w / peak), peakWeek.volume))
-            }
-        // Each taper week also stays a unit under the built week before it, which a capped week may fall short of.
-        val taper =
-            TAPER_SHARES
-                .withIndex()
-                .runningFold(
-                    peakWeek,
-                ) { previous, (i, share) -> plan.week(peak + 1 + i, min(ceiling * share, previous.volume - plan.unit)) }
-                .drop(1)
-        return ramp + peakWeek + taper
-    }
+    override fun trainingWeeks(plan: PlanContext): List<Week> = plan.progressionWeeks()
 
     override fun sessions(
         plan: PlanContext,
@@ -95,14 +75,15 @@ internal object DanielsPlanBuilder : MethodPlanBuilder {
         return pickSpaced(schedule.runDays - fixed, 1, fixed).single() to strides(plan.bands)
     }
 
-    /** Half the last training week, and strictly below it with the race included (AC 69). */
+    /** Half the peak week (SPEC AC 55), and strictly below the last training week with the race included. */
     override fun raceWeekBudget(
         plan: PlanContext,
+        peakVolume: Double,
         lastWeekVolume: Double,
         raceVolume: Double,
-    ): Double = min(RACE_WEEK_SHARE * lastWeekVolume, lastWeekVolume - raceVolume - plan.unit)
+    ): Double = min(RACE_WEEK_SHARE * peakVolume, lastWeekVolume - raceVolume - plan.unit)
 
-    /** AC 69: the week 3 weeks before race week is at least every other week, and each later week strictly less. */
+    /** SPEC AC 53: the week 3 weeks before race week is at least every other week, and each later week strictly less. */
     override fun shapeHolds(weekVolumes: List<Double>): Boolean {
         val peak = weekVolumes.size - 1 - WEEKS_AFTER_PEAK
         return weekVolumes.all { it <= weekVolumes[peak] } &&

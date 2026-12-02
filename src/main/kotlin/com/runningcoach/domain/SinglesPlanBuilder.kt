@@ -76,6 +76,7 @@ internal object SinglesPlanBuilder : MethodPlanBuilder {
     /** [RACE_WEEK_SHARE] of the last training week, and race week with the race within the ceiling. */
     override fun raceWeekBudget(
         plan: PlanContext,
+        peakVolume: Double,
         lastWeekVolume: Double,
         raceVolume: Double,
     ): Double = min(RACE_WEEK_SHARE * lastWeekVolume, plan.spec.volumeCeiling - raceVolume)

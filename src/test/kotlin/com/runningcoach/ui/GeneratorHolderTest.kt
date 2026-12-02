@@ -63,7 +63,8 @@ class GeneratorHolderTest {
 
     /**
      * The owner's lookback: the week of Feb 22 has the most distance (10 + 8 km + a 5 km race = 23 km, 6900 s) and the
-     * week of Feb 15 the most time (15 km in 7200 s); the current week's run never counts.
+     * week of Feb 15 the most time (15 km in 7200 s); the current week's run never counts. The 20 km weeks of Feb 1
+     * and Feb 8 give a 4-week current volume a 5-run Daniels plan can start from.
      */
     private fun ownerActivities(appliedPlanId: Long? = null) {
         server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":$appliedPlanId,"timezone":"UTC"}""")
@@ -76,7 +77,9 @@ class GeneratorHolderTest {
                  {"id":"a4","start_date_local":"2027-02-28T09:00:00","type":"Run","distance":5000,"moving_time":1500,"elapsed_time":1500,"race":true},
                  {"id":"a2","start_date_local":"2027-02-24T07:00:00","type":"Run","distance":8000,"moving_time":2400},
                  {"id":"a1","start_date_local":"2027-02-23T07:00:00","type":"Run","distance":10000,"moving_time":3000},
-                 {"id":"a3","start_date_local":"2027-02-16T07:00:00","type":"Run","distance":15000,"moving_time":7200}]
+                 {"id":"a3","start_date_local":"2027-02-16T07:00:00","type":"Run","distance":15000,"moving_time":7200},
+                 {"id":"a6","start_date_local":"2027-02-09T07:00:00","type":"Run","distance":20000,"moving_time":6000},
+                 {"id":"a7","start_date_local":"2027-02-02T07:00:00","type":"Run","distance":20000,"moving_time":6000}]
                 """.trimIndent(),
         )
         server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities/.+", body = """[{"id":"a4","icu_intervals":[]}]""")

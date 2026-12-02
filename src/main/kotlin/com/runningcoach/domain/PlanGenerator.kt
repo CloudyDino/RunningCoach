@@ -218,9 +218,10 @@ internal interface MethodPlanBuilder {
     /** Steps added to one easy run every training week, and that run's day; null for none. */
     fun extra(plan: PlanContext): Pair<DayOfWeek, StepNode>? = null
 
-    /** The most race week's easy runs may total, given the last training week's and the race's volume. */
+    /** The most race week's easy runs may total, given the plan's peak, the last training week's and the race's volume. */
     fun raceWeekBudget(
         plan: PlanContext,
+        peakVolume: Double,
         lastWeekVolume: Double,
         raceVolume: Double,
     ): Double
@@ -231,6 +232,9 @@ internal interface MethodPlanBuilder {
 
 // Every method's long run starts at this share of its week's target and grows only to fit the easy runs under it.
 private const val LONG_RUN_SHARE = 0.30
+
+// Taper weeks F-2 and F-1 as shares of the peak week's volume (SPEC AC 55).
+internal val TAPER_SHARES = listOf(0.88, 0.76)
 
 // The long run plus at least one easy run, so quality days never fill a week.
 private const val MIN_NON_QUALITY_RUNS = 2
@@ -289,6 +293,28 @@ internal class PlanContext(
         previousRuns: List<Double>,
     ): Double = minOf(spec.volumeCeiling, levels[fullWeek - 1], spec.runsPerWeek * perRunLimit(previousRuns))
 
+    /**
+     * Full weeks 1..B at their [target]s, so week B peaks (SPEC AC 51, 53), then the taper weeks at [TAPER_SHARES]
+     * of that peak (AC 55), each also a unit under the week before. Every run keeps [perRunLimit] of the weeks
+     * before it. A build week whose rounding lands above the peak is rebuilt to the peak's volume.
+     */
+    fun progressionWeeks(): List<Week> {
+        val runs = mutableListOf<Double>()
+
+        fun next(
+            index: Int,
+            target: Double,
+        ) = week(index, target, runLimit = perRunLimit(runs)).also { built -> runs += built.workouts.map { it.volume } }
+        val build = (1..spec.buildWeeks).map { next(it - 1, target(it, runs)) }
+        val peak = build.last()
+        val ramp = build.dropLast(1).map { if (it.volume > peak.volume) week(it.index, peak.volume, runLimit = it.runLimit) else it }
+        val taper =
+            TAPER_SHARES
+                .runningFold(peak) { previous, share -> next(previous.index + 1, minOf(share * peak.volume, previous.volume - unit)) }
+                .drop(1)
+        return ramp + peak + taper
+    }
+
     /** The method's training weeks, the taper applied to the last of them, then race week. */
     fun layout(): Layout {
         val weeks = builder.trainingWeeks(this)
@@ -296,7 +322,7 @@ internal class PlanContext(
         val last = training.last()
         val raceStep = LeafStep(StepLabels.RACE, null, spec.raceDistanceM, DistanceUnit.KM, raceBand(), StepIntensity.INTERVAL)
         val race = draft(spec.raceDate, WorkoutKind.RACE, listOf(raceStep), null)
-        val budget = builder.raceWeekBudget(this, last.volume, race.volume)
+        val budget = builder.raceWeekBudget(this, weeks[spec.buildWeeks - 1].volume, last.volume, race.volume)
         // Never longer than the last week's shortest easy run, so the taper never lengthens a run.
         val runCap = last.easyUnits.minOrNull() ?: 0
         val raceWeekDays = schedule.raceWeekEasyDays
