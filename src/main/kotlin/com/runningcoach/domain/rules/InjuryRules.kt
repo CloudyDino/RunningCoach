@@ -12,6 +12,10 @@ import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.formatDecimal
+import com.runningcoach.domain.hasLabel
+import com.runningcoach.domain.leaves
+import com.runningcoach.domain.volume
+import kotlin.math.roundToInt
 
 /** `R/AGENTS.md` §6 rule 8 (symptoms override everything), its wellness confirm prompt, and rule 7 (hill sprints). */
 internal object InjuryRules {
@@ -26,6 +30,12 @@ internal object InjuryRules {
 
     // How far back a completed hill-sprint workout can explain a next-morning niggle.
     private const val HILL_LOOKBACK_DAYS = 14L
+
+    // Labels the step that marks a rule 8 long-run cut as applied; no digits, which intervals.icu would read as an amount.
+    private const val INJURY_CUT_LABEL = "injury cut"
+
+    // The marker step takes at most this share of the step it is split from.
+    private const val MAX_MARKER_SHARE = 0.5
 
     private const val SYMPTOMS_CITATION =
         "Copeland, The Norwegian Singles Method ch. 7 (train around a niggle, never through it); " +
@@ -46,17 +56,24 @@ internal object InjuryRules {
         val plan = input.plan ?: return emptyList()
         val from = maxOf(input.today, report.startDate)
         val to = report.startDate.plusDays(REPORT_WINDOW_DAYS)
+        // An accepted cut leaves a marked step in the plan, so the report never cuts a long run twice, even when
+        // the cut run stops being the week's long run and another one takes its place.
+        val alreadyCut =
+            plan.workouts.any { w ->
+                w.date >= report.startDate &&
+                    w.workout.doc
+                        ?.leaves()
+                        .orEmpty()
+                        .any { it.hasLabel(INJURY_CUT_LABEL) }
+            }
         val firstLong =
             plan.workouts
-                .filter { it.kind == WorkoutKind.LONG && it.date >= from }
+                .filter { !alreadyCut && it.kind == WorkoutKind.LONG && it.date >= from }
                 .minWithOrNull(compareBy({ it.date }, { it.workout.id }))
         val longCut = plan.method.injuryLongRunCut
-        // Accepting the cut writes this into the long run's title, so reanalysis does not cut the same run again.
-        val cutMarker = "(injury cut ${report.startDate})"
         return plan.workouts.mapNotNull { workout ->
             var steps = workout.workout.doc?.steps ?: return@mapNotNull null
             val actions = mutableListOf<String>()
-            var titleNote: String? = null
             val inWindow = workout.date in from..to
             if (inWindow && workout.kind == WorkoutKind.QUALITY) {
                 steps = listOf(easyOfEqualDuration(plan, workout))
@@ -65,14 +82,11 @@ internal object InjuryRules {
                 steps = withoutHills(plan, steps)
                 actions += "hill sprints are dropped, strides kept"
             }
-            if (workout == firstLong && cutMarker in workout.workout.name) {
-                titleNote = cutMarker
-            } else if (workout == firstLong) {
+            if (workout == firstLong) {
                 val cut = minOf(longCut, workout.volume - plan.method.easyRunMinimum)
                 val cutSteps = if (cut > 0) shortened(plan, steps, cut) else null
                 if (cutSteps != null) {
-                    steps = cutSteps
-                    titleNote = cutMarker
+                    steps = withCutMarker(plan, cutSteps)
                     actions += "the long run is ${formatVolume(plan.method, cut)} shorter"
                 }
             }
@@ -87,7 +101,6 @@ internal object InjuryRules {
                 proposedValue = null,
                 groupKey = report.startDate.toString(),
                 comparedValues = listOf(report.startDate.toString(), formatVolume(plan.method, longCut)),
-                titleNote = titleNote,
             )
         }
     }
@@ -152,6 +165,25 @@ internal object InjuryRules {
                     comparedValues = listOf(trigger.date.toString(), trigger.workoutId.toString(), score),
                 )
             }
+    }
+
+    /**
+     * [steps] with the end of their last easy step split off under [INJURY_CUT_LABEL] (at most the method's shortest
+     * easy run, at most half the step). Volume, pace, title and kind stay; only the label marks the cut as applied.
+     */
+    private fun withCutMarker(
+        plan: AnalysedPlan,
+        steps: List<StepNode>,
+    ): List<StepNode> {
+        val i = steps.indexOfLast { it is LeafStep && WorkoutClassifier.leafZone(it, plan.bands) == Zone.E }
+        val leaf = steps.getOrNull(i) as? LeafStep ?: return steps
+        val volume = leaf.copy(pace = leaf.pace ?: plan.bands?.e).volume(plan.method.volumeUnit)
+        val share = if (volume > 0) minOf(MAX_MARKER_SHARE, plan.method.easyRunMinimum / volume) else 1.0
+        val markerDuration = leaf.durationSec?.let { (it * share).roundToInt() }
+        val marker = leaf.copy(label = INJURY_CUT_LABEL, distanceM = leaf.distanceM?.times(share), durationSec = markerDuration)
+        val rest = leaf.copy(distanceM = leaf.distanceM?.times(1 - share), durationSec = leaf.durationSec?.minus(markerDuration ?: 0))
+        val split = if (share >= 1.0) listOf(marker) else listOf(rest, marker)
+        return steps.subList(0, i) + split + steps.subList(i + 1, steps.size)
     }
 
     /** [steps] without hill steps, and without repeat blocks left holding only recovery; stride steps stay. */

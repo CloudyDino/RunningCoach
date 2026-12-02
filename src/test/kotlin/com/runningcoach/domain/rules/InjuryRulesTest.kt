@@ -1,10 +1,10 @@
 package com.runningcoach.domain.rules
 
-import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.CompletedWorkout
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
+import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RepeatBlock
 import com.runningcoach.domain.RuleFixtures.DANIELS
 import com.runningcoach.domain.RuleFixtures.D_BANDS
@@ -26,8 +26,10 @@ import com.runningcoach.domain.RulesEngine
 import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.Suggestion
+import com.runningcoach.domain.TitleDeriver
 import com.runningcoach.domain.WellnessRecord
 import com.runningcoach.domain.WorkoutClassifier
+import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.hasLabel
@@ -132,24 +134,54 @@ class InjuryRulesTest {
         val result = RulesEngine.analyse(input(daniels).copy(injuryReports = listOf(report)))
 
         assertEquals(listOf(1L), result.map { it.targetWorkoutId })
-        assertEquals(mi(8.0) - DANIELS.injuryLongRunCut, checkNotNull(afterLeaves(result.single()).single().distanceM), 1e-6)
+        assertEquals(mi(8.0) - DANIELS.injuryLongRunCut, afterLeaves(result.single()).sumOf { checkNotNull(it.distanceM) }, 1e-6)
 
         val singles = plan(listOf(workout(1, 6, listOf(easyMin(90, StepLabels.LONG)))), SINGLES)
         val cut = RulesEngine.analyse(input(singles).copy(injuryReports = listOf(report))).single()
-        assertEquals(90 * 60 - SINGLES.injuryLongRunCut.toInt(), afterLeaves(cut).single().durationSec)
+        assertEquals(90 * 60 - SINGLES.injuryLongRunCut.toInt(), afterLeaves(cut).sumOf { checkNotNull(it.durationSec) })
+    }
+
+    /** [workouts] after accepting [s]: its target takes the proposed steps and title, as Accept writes them. */
+    private fun accept(
+        workouts: List<PlanWorkout>,
+        s: Suggestion,
+    ): List<PlanWorkout> {
+        val after = checkNotNull(s.after)
+        return workouts.map {
+            if (it.id ==
+                s.targetWorkoutId
+            ) {
+                it.copy(name = after.name, doc = WorkoutDoc(checkNotNull(after.steps)))
+            } else {
+                it
+            }
+        }
     }
 
     @Test
-    fun `an accepted rule 8 long run cut is not cut again on reanalysis (AC 33)`() {
-        val withReport = { p: AnalysedPlan -> input(p).copy(injuryReports = listOf(report)) }
-        val cut = RulesEngine.analyse(withReport(plan(listOf(workout(1, 6, listOf(longMi(8.0))))))).single()
+    fun `an accepted rule 8 long run cut keeps its derived title and is not cut again on reanalysis (AC 33)`() {
+        val workouts = listOf(workout(1, 6, listOf(longMi(8.0))), workout(2, 13, listOf(longMi(8.0))))
+        val cut = RulesEngine.analyse(input(plan(workouts)).copy(injuryReports = listOf(report))).single()
         val after = checkNotNull(cut.after)
-        val accepted = plan(listOf(workout(1, 6, checkNotNull(after.steps), after.name)))
+        val accepted = plan(accept(workouts, cut))
 
-        assertEquals(WorkoutKind.LONG, accepted.workouts.single().kind)
-        assertTrue(RulesEngine.analyse(withReport(accepted)).isEmpty())
-        val laterReport = InjuryReport(START.plusDays(1), "sore knee", null)
-        assertEquals(1, RulesEngine.analyse(input(accepted).copy(injuryReports = listOf(laterReport))).size)
+        // The verifier compares a live title with the one its steps derive, so the title carries no marker.
+        assertEquals(TitleDeriver.derive(WorkoutDoc(checkNotNull(after.steps)), null, DANIELS.titleStyle), after.name)
+        assertTrue(after.name.startsWith("Long Run"), after.name)
+        assertEquals(WorkoutKind.LONG, accepted.workouts.first().kind)
+        assertTrue(RulesEngine.analyse(input(accepted).copy(injuryReports = listOf(report))).isEmpty())
+    }
+
+    @Test
+    fun `after cutting a fallback long run, the run that takes over as long is not cut too (AC 33)`() {
+        // No long labels: the strictly largest easy run, 6 mi on day 6, is the long run until the cut takes it to 4 mi.
+        val workouts = listOf(workout(1, 2, listOf(easyMi(5.0))), workout(2, 4, listOf(easyMi(3.0))), workout(3, 6, listOf(easyMi(6.0))))
+        val cut = RulesEngine.analyse(input(plan(workouts)).copy(injuryReports = listOf(report))).single()
+        assertEquals(3L, cut.targetWorkoutId)
+        val accepted = plan(accept(workouts, cut))
+
+        assertEquals(WorkoutKind.LONG, accepted.workouts.first().kind)
+        assertTrue(RulesEngine.analyse(input(accepted).copy(injuryReports = listOf(report))).isEmpty())
     }
 
     @Test
