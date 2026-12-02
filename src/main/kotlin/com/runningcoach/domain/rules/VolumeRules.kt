@@ -44,11 +44,15 @@ internal object VolumeRules {
             if (weekStart.plusDays(DAYS_PER_WEEK - 1L) < input.today || volume <= ceiling + VOLUME_EPSILON) return@flatMap emptyList()
             val easyRuns = plan.week(i).filter { it.kind == WorkoutKind.EASY && it.date >= input.today && it.workout.doc != null }
             val targets = waterFill(easyRuns, volume - ceiling, method.easyRunMinimum)
+            var cut = 0.0
             val cuts =
                 easyRuns.mapNotNull { run ->
                     val target = targets.getValue(run)
                     if (target >= run.volume - VOLUME_EPSILON) return@mapNotNull null
-                    val steps = shortened(plan, checkNotNull(run.workout.doc).steps, run.volume - target) ?: return@mapNotNull null
+                    val runSteps = checkNotNull(run.workout.doc).steps
+                    val steps = shortened(plan, runSteps, run.volume - target) ?: return@mapNotNull null
+                    // Only easy steps shrink, so a run with less easy volume than its share leaves the rest over.
+                    cut += minOf(run.volume - target, easyVolume(plan, runSteps))
                     RuleDraft(
                         ruleId = RuleIds.rule(1),
                         reason =
@@ -63,7 +67,6 @@ internal object VolumeRules {
                         comparedValues = listOf(ceiling.toString(), formatVolume(method, volume)),
                     )
                 }
-            val cut = easyRuns.sumOf { it.volume - targets.getValue(it) }
             val left = volume - ceiling - cut
             if (left <= VOLUME_EPSILON) return@flatMap cuts
             cuts + leftoverDraft(method, weekStart, volume, ceiling, left)
@@ -190,7 +193,8 @@ internal object VolumeRules {
             currentValue = formatVolume(method, volume),
             proposedValue = formatVolume(method, ceiling),
             groupKey = weekStart.toString(),
-            comparedValues = listOf(ceiling.toString(), formatVolume(method, volume), formatVolume(method, left)),
+            comparedValues =
+                listOf(weekStart.toString(), ceiling.toString(), formatVolume(method, volume), formatVolume(method, left)),
         )
 
     private fun weekStart(

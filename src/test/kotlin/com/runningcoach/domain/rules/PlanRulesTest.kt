@@ -119,6 +119,36 @@ class PlanRulesTest {
     }
 
     @Test
+    fun `rule 1 counts only the cut a run can take, and advisories of equal weeks differ (AC 46)`() {
+        // Run 1 is easy running inside a repeat block, which rule 1 cannot shorten: its share of the cut is left over.
+        val blocked =
+            plan(
+                listOf(
+                    workout(1, 0, listOf(RepeatBlock(2, listOf(easyMi(2.5))))),
+                    workout(2, 2, listOf(easyMi(5.0))),
+                    workout(3, 6, listOf(longMi(8.0))),
+                ),
+            )
+        val rule1 = analyse(input(blocked).copy(volumeCeiling = mi(16.0)), RuleIds.rule(1))
+
+        assertEquals(listOf(2L, null), rule1.map { it.targetWorkoutId })
+        assertTrue("stays 1.0 mi over" in rule1.last().reason, rule1.last().reason)
+
+        val twoWeeks =
+            plan(
+                listOf(0, 7).flatMap { d ->
+                    listOf(
+                        workout(d + 1L, d, listOf(easyMi(2.0))),
+                        workout(d + 2L, d + 2, listOf(easyMi(2.0))),
+                        workout(d + 3L, d + 6, listOf(longMi(8.0))),
+                    )
+                },
+            )
+        val advisories = analyse(input(twoWeeks).copy(volumeCeiling = mi(8.0)), RuleIds.rule(1)).filter { it.targetWorkoutId == null }
+        assertEquals(2, advisories.map { it.fingerprint }.toSet().size)
+    }
+
+    @Test
     fun `a week exactly at the ceiling, or no ceiling, gives no rule 1 suggestion (AC 47)`() {
         val plan = plan(listOf(workout(1, 0, listOf(easyMi(5.0))), workout(2, 2, listOf(easyMi(5.0))), workout(3, 6, listOf(longMi(5.0)))))
 
@@ -240,6 +270,31 @@ class PlanRulesTest {
     }
 
     @Test
+    fun `a rule 3 breach no rep count can fix is an advisory, not a writable edit (AC 54, 64)`() {
+        fun daniels(work: List<StepNode>) =
+            plan(
+                listOf(
+                    workout(1, 0, listOf(easyMi(15.0))),
+                    workout(2, 1, work),
+                    workout(3, 3, listOf(easyMi(15.0))),
+                    workout(4, 6, listOf(longMi(15.0))),
+                ),
+            )
+        val longReps = session(2, LeafStep(StepLabels.T, 40 * 60, null, null, D_BANDS.t, StepIntensity.INTERVAL))
+        val tempo = listOf(LeafStep(StepLabels.T, 35 * 60, null, null, D_BANDS.t, StepIntensity.INTERVAL))
+
+        for (work in listOf(longReps, tempo)) {
+            val s = analyse(input(daniels(work)), RuleIds.rule(3)).single()
+            assertNull(s.targetWorkoutId)
+            assertFalse(s.writable)
+            assertTrue(s.diff().isEmpty())
+            assertTrue("30 min" in checkNotNull(s.proposedValue), s.proposedValue)
+            assertNotNull(s.currentValue)
+            assertTrue(START.plusDays(1).toString() in s.reason, s.reason)
+        }
+    }
+
+    @Test
     fun `race workouts never produce rule 3, 4 or 6 suggestions (AC 55)`() {
         fun race(pace: PaceBand) = listOf(LeafStep(StepLabels.RACE, null, 10000.0, DistanceUnit.KM, pace, StepIntensity.INTERVAL))
         val plan =
@@ -257,12 +312,15 @@ class PlanRulesTest {
 
     @Test
     fun `I work in the 3 weeks before race week is re-paced to the T band (AC 56)`() {
-        val plan = plan(listOf(workout(1, 2, session(3, iRep())), workout(2, 9, session(3, iRep()))))
+        val plan = plan(listOf(workout(1, 2, session(3, iRep())), workout(2, 9, session(3, iRep())), workout(3, 29, session(3, iRep()))))
         val rule4 = analyse(input(plan).copy(raceDate = START.plusDays(28)), RuleIds.rule(4))
 
         assertEquals(listOf(2L), rule4.map { it.targetWorkoutId })
-        val reps = afterLeaves(rule4.single()).filter { it.hasLabel(StepLabels.I) }
+        val reps = afterLeaves(rule4.single()).filter { it.intensity == StepIntensity.INTERVAL }
         assertTrue(reps.isNotEmpty() && reps.all { it.pace == D_BANDS.t })
+        // The reps are relabelled too, so the derived title no longer calls them intervals.
+        assertTrue(reps.all { it.hasLabel(StepLabels.T) })
+        assertTrue("Threshold" in checkNotNull(rule4.single().after).name, rule4.single().after?.name)
     }
 
     @Test
@@ -338,6 +396,9 @@ class PlanRulesTest {
         assertEquals("not set", unset.currentValue)
         assertEquals(formatPace(t) + "/mi", unset.proposedValue)
         assertTrue(threshold(t + 0.5).isEmpty())
+        assertTrue(threshold(t + 1.0).isEmpty())
+        assertEquals(1, threshold(t + 1.1).size)
+        assertEquals(1, threshold(t - 1.1).size)
         val off = threshold(t + 3.0).single()
         assertEquals(formatPace(t + 3.0) + "/mi", off.currentValue)
         assertEquals(formatPace(t) + "/mi", off.proposedValue)

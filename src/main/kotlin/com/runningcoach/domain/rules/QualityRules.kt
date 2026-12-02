@@ -8,6 +8,7 @@ import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.RepeatBlock
 import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.SECONDS_PER_MINUTE
+import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.StepNode
 import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.Vdot
@@ -18,6 +19,7 @@ import com.runningcoach.domain.Zone
 import com.runningcoach.domain.ZonePoint
 import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatPace
+import com.runningcoach.domain.hasLabel
 import java.time.temporal.ChronoUnit
 import kotlin.math.abs
 
@@ -68,18 +70,39 @@ internal object QualityRules {
                                 null
                             },
                         )
+                val overZones = zonesOver + listOfNotNull(method.thresholdZone.takeIf { timeOver })
+                val afterSteps = fewerReps(plan, session, weekDistance, overZones)
+                if (afterSteps == null) {
+                    // No rep count fits the caps, so there is no edit to offer: say what to change instead.
+                    val caps =
+                        zonesOver.map { "zone $it at most ${percent(method.sessionZoneCaps.getValue(it))}% of the week" } +
+                            listOfNotNull(
+                                if (timeOver) {
+                                    "at most ${minutes(
+                                        method.thresholdMaxSecPerSession.toDouble(),
+                                    )} min at zone ${method.thresholdZone}"
+                                } else {
+                                    null
+                                },
+                            )
+                    return@mapNotNull RuleDraft(
+                        ruleId = RuleIds.rule(3),
+                        reason = "The session on ${session.date}: ${problems.joinToString("; ")}. Shorten its work to fit the cap.",
+                        citation = capsCitation(method),
+                        target = null,
+                        afterSteps = null,
+                        currentValue = problems.joinToString("; "),
+                        proposedValue = caps.joinToString("; "),
+                        groupKey = null,
+                        comparedValues = listOf(session.workout.id.toString(), session.date.toString(), formatDecimal(weekDistance)),
+                    )
+                }
                 RuleDraft(
                     ruleId = RuleIds.rule(3),
                     reason = "${problems.joinToString("; ").replaceFirstChar(Char::uppercase)}: run fewer repeats.",
                     citation = capsCitation(method),
                     target = session,
-                    afterSteps =
-                        fewerReps(
-                            plan,
-                            session,
-                            weekDistance,
-                            zonesOver + listOfNotNull(method.thresholdZone.takeIf { timeOver }),
-                        ),
+                    afterSteps = afterSteps,
                     currentValue = null,
                     proposedValue = null,
                     groupKey = null,
@@ -98,7 +121,13 @@ internal object QualityRules {
         val raceWeek = Math.floorDiv(ChronoUnit.DAYS.between(start, raceDate), DAYS_PER_WEEK.toLong()).toInt()
         val weeks = raceWeek - NO_INTERVAL_WEEKS until raceWeek
 
-        fun repaced(leaf: LeafStep) = if (WorkoutClassifier.leafZone(leaf, plan.bands) == Zone.I) leaf.copy(pace = t) else leaf
+        fun repaced(leaf: LeafStep) =
+            when {
+                WorkoutClassifier.leafZone(leaf, plan.bands) != Zone.I -> leaf
+                // The label names the work kind in the derived title, so an `I` rep at T pace becomes a `T` rep.
+                leaf.hasLabel(StepLabels.I) -> leaf.copy(label = StepLabels.T, pace = t)
+                else -> leaf.copy(pace = t)
+            }
         return plan.workouts
             .filter { it.weekIndex in weeks && it.kind != WorkoutKind.RACE && it.date >= input.today && Zone.I in it.zoneDistanceM }
             .mapNotNull { session ->
@@ -213,7 +242,7 @@ internal object QualityRules {
 
     /**
      * [session]'s steps with the repeat blocks holding [zones] work cut, one block at a time, to the most reps that
-     * bring the session within its caps (the week's distance shrinking with it), at least one; null with no such block.
+     * bring the session within its caps (the week's distance shrinking with it); null when no rep count does.
      */
     private fun fewerReps(
         plan: AnalysedPlan,
@@ -237,7 +266,7 @@ internal object QualityRules {
                 if (zonesOverCap(plan.method, cut, week).isEmpty() && !overThresholdTime(plan.method, cut)) return current
             }
         }
-        return current
+        return null
     }
 
     /** [session] classified again with [steps], for its zone volumes. */
