@@ -64,6 +64,7 @@ object PlanRequestValidator {
     const val FIELD_RACE_DATE = "raceDate"
     const val FIELD_START_DATE = "startDate"
     const val FIELD_LONG_RUN_DAY = "longRunDay"
+    const val FIELD_RACE_DISTANCE = "raceDistanceM"
     const val FIELD_VOLUME_CEILING = "volumeCeiling"
 
     const val NO_ANCHOR_MESSAGE =
@@ -73,6 +74,9 @@ object PlanRequestValidator {
     // SPEC "Generator input limits and constraints".
     private val RUNS_PER_WEEK = 3..7
     private val PLAN_WEEKS = 6..30
+
+    // The standard race distances anchors normalise to (SPEC AC 45), a mile through a marathon.
+    private val RACE_DISTANCE_M = METERS_PER_MILE..MARATHON_M
     private const val TENTHS = 10.0
 
     /** The first Monday strictly after [today], so a Monday's default is the next week. */
@@ -84,7 +88,10 @@ object PlanRequestValidator {
         raceDate: LocalDate,
     ): Int = ChronoUnit.WEEKS.between(start, raceDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))).toInt() + 1
 
-    /** A missing anchor or ceiling blocks; otherwise every invalid input is reported at once. */
+    /**
+     * A missing anchor or ceiling blocks. Otherwise every invalid field is reported at once; whether the ceiling
+     * fits the plan is checked only once every other field is valid, because the plan must be built to know.
+     */
     fun validate(req: PlanRequest): PlanValidation {
         val anchor = req.anchor ?: return PlanValidation.Blocked(NO_ANCHOR_MESSAGE)
         val ceiling = req.volumeCeiling?.takeIf { it > 0.0 } ?: return PlanValidation.Blocked(NO_CEILING_MESSAGE)
@@ -92,6 +99,7 @@ object PlanRequestValidator {
         val availableDays = DayOfWeek.entries.size - req.unavailableDays.size
         val startIsMonday = start.dayOfWeek == DayOfWeek.MONDAY
         val weeks = planWeeks(start, req.raceDate)
+        val anchorVdot = AnchorSelector.anchorVdot(anchor)
         val errors =
             buildList {
                 if (req.runsPerWeek !in RUNS_PER_WEEK) {
@@ -124,6 +132,20 @@ object PlanRequestValidator {
                         ),
                     )
                 }
+                if (!req.raceDistanceM.isFinite() || req.raceDistanceM !in RACE_DISTANCE_M) {
+                    add(
+                        ValidationError(
+                            FIELD_RACE_DISTANCE,
+                            "The race distance must be ${formatDecimal(RACE_DISTANCE_M.start)} m to " +
+                                "${formatDecimal(RACE_DISTANCE_M.endInclusive)} m, not ${req.raceDistanceM} m.",
+                        ),
+                    )
+                } else if (Vdot.raceTimeSecOrNull(anchorVdot, req.raceDistanceM) == null) {
+                    add(ValidationError(FIELD_RACE_DISTANCE, "The fitness anchor predicts no race time over ${req.raceDistanceM} m."))
+                }
+                if (ceiling > PlanGenerator.LARGEST_CEILING) {
+                    add(ValidationError(FIELD_VOLUME_CEILING, "The weekly volume ceiling is too large to build a plan for."))
+                }
                 if (req.longRunDay in req.unavailableDays) {
                     add(
                         ValidationError(
@@ -146,22 +168,34 @@ object PlanRequestValidator {
                 unavailableDays = req.unavailableDays,
                 longRunDay = req.longRunDay,
                 volumeCeiling = ceiling,
-                anchorVdot = AnchorSelector.anchorVdot(anchor),
+                anchorVdot = anchorVdot,
             )
-        // Below this the easy runs drop under the method minimum or race week cannot taper (a marathon on a low ceiling).
-        val minimum = PlanGenerator.minimumCeiling(spec)
-        if (ceiling < minimum) {
-            val needed = volumeText(minimum, req.method.volumeUnit)
-            return PlanValidation.Invalid(
-                listOf(
-                    ValidationError(
-                        FIELD_VOLUME_CEILING,
-                        "The weekly volume ceiling must be at least $needed for ${req.runsPerWeek} runs a week and this race.",
-                    ),
-                ),
-            )
-        }
-        return PlanValidation.Ok(spec)
+        if (PlanGenerator.fits(spec)) return PlanValidation.Ok(spec)
+        // Too low a ceiling leaves runs under the method minimum or no room to taper (a marathon on a low ceiling).
+        val minimum =
+            PlanGenerator.minimumCeiling(spec).let {
+                if (it >
+                    ceiling
+                ) {
+                    it
+                } else {
+                    PlanGenerator.smallestFittingCeiling(spec, ceiling)
+                }
+            }
+        val error =
+            if (minimum.isInfinite()) {
+                ValidationError(
+                    FIELD_RUNS_PER_WEEK,
+                    "No weekly volume ceiling fits ${req.runsPerWeek} runs a week for this race and race day; add a run a week.",
+                )
+            } else {
+                ValidationError(
+                    FIELD_VOLUME_CEILING,
+                    "The weekly volume ceiling must be at least ${volumeText(minimum, req.method.volumeUnit)} for " +
+                        "${req.runsPerWeek} runs a week and this race.",
+                )
+            }
+        return PlanValidation.Invalid(listOf(error))
     }
 
     /** [volume] rounded up to the unit the user enters it in, so entering the text clears the check. */

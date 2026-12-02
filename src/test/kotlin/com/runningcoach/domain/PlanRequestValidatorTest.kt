@@ -177,4 +177,62 @@ class PlanRequestValidatorTest {
             assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request.copy(volumeCeiling = minimum)), "${method.id}")
         }
     }
+
+    @ParameterizedTest(name = "{0} m")
+    @ValueSource(doubles = [Double.NaN, Double.POSITIVE_INFINITY, 0.0, -5000.0, 800.0, 50000.0])
+    fun `a race distance that is not a mile to a marathon is rejected on raceDistanceM without throwing (COR-4)`(distanceM: Double) {
+        for (method in listOf(daniels, SinglesMethod())) {
+            val errors = errors(PlanFixtures.request(method, raceDistanceM = distanceM))
+
+            assertEquals(listOf(PlanRequestValidator.FIELD_RACE_DISTANCE), errors.map { it.field }, "${method.id}")
+        }
+    }
+
+    @ParameterizedTest(name = "{0} m")
+    @ValueSource(doubles = [1609.344, 5000.0, 42195.0])
+    fun `race distances from a mile to a marathon are accepted`(distanceM: Double) {
+        for (method in listOf(daniels, SinglesMethod())) {
+            assertIs<PlanValidation.Ok>(
+                PlanRequestValidator.validate(PlanFixtures.request(method, raceDistanceM = distanceM)),
+                "${method.id}",
+            )
+        }
+    }
+
+    @Test
+    fun `an anchor that predicts no race time over the distance is rejected on raceDistanceM`() {
+        // A 5 km in 15 s is far past any VDOT the race-time solver brackets.
+        val absurd = PlanFixtures.FIVE_K_ANCHOR.copy(timeSec = 15.0)
+
+        val errors = errors(PlanFixtures.request(daniels, anchor = absurd, raceDistanceM = MARATHON_M))
+
+        assertEquals(listOf(PlanRequestValidator.FIELD_RACE_DISTANCE), errors.map { it.field })
+    }
+
+    @Test
+    fun `a ceiling above the largest buildable one is rejected on volumeCeiling`() {
+        val errors = errors(PlanFixtures.request(daniels, ceiling = PlanGenerator.LARGEST_CEILING * 2))
+
+        assertEquals(listOf(PlanRequestValidator.FIELD_VOLUME_CEILING), errors.map { it.field })
+    }
+
+    @Test
+    fun `realistic absolute ceilings are accepted and the minimums stay well under them (TEST-8)`() {
+        val singles = SinglesMethod()
+        // Synthetic AGENTS.md-scale weeks: a 25 mi 10 km block, a 45 mi marathon block, five hours of Singles.
+        val realistic =
+            listOf(
+                PlanFixtures.request(daniels, runsPerWeek = 5, raceDistanceM = TEN_K_M, ceiling = 25 * METERS_PER_MILE),
+                PlanFixtures.request(daniels, runsPerWeek = 5, raceDistanceM = MARATHON_M, ceiling = 45 * METERS_PER_MILE),
+                PlanFixtures.request(daniels, runsPerWeek = 4, raceDistanceM = TEN_K_M, ceiling = 20 * METERS_PER_MILE),
+                PlanFixtures.request(singles, runsPerWeek = 5, raceDistanceM = TEN_K_M, ceiling = 300.0 * 60),
+                PlanFixtures.request(singles, runsPerWeek = 4, raceDistanceM = HALF_MARATHON_M, ceiling = 240.0 * 60),
+            )
+        for (request in realistic) {
+            assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request), "${request.method.id} ${request.volumeCeiling}")
+        }
+        assertTrue(PlanFixtures.minimumCeiling(realistic[0]) <= 18 * METERS_PER_MILE, "Daniels 10 km minimum")
+        assertTrue(PlanFixtures.minimumCeiling(realistic[1]) <= 42 * METERS_PER_MILE, "Daniels marathon minimum")
+        assertTrue(PlanFixtures.minimumCeiling(realistic[3]) <= 270.0 * 60, "Singles 10 km minimum")
+    }
 }
