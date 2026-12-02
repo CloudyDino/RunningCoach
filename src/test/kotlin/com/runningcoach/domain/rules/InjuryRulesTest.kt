@@ -206,17 +206,29 @@ class InjuryRulesTest {
 
     @Test
     fun `a long run whose easy running cannot lose the whole cut gets an advisory, not a partial edit (AC 33)`() {
-        // Only 1 or 1.5 mi of top-level easy running: not enough to take the 2 mi cut from.
+        // Only 1, 1.5 or exactly 2 mi of top-level easy running: not enough to take the 2 mi cut from and keep a step.
         val mostlyReps = listOf(easyMi(1.0, StepLabels.LONG), RepeatBlock(3, listOf(easyMi(1.0))))
         val partly = listOf(easyMi(1.5, StepLabels.LONG), RepeatBlock(3, listOf(easyMi(1.0))))
+        val exactly = listOf(easyMi(2.0, StepLabels.LONG), RepeatBlock(3, listOf(easyMi(1.0))))
 
-        for (steps in listOf(mostlyReps, partly)) {
+        for (steps in listOf(mostlyReps, partly, exactly)) {
             val s = RulesEngine.analyse(input(plan(listOf(workout(1, 6, steps)))).copy(injuryReports = listOf(report))).single()
             assertNull(s.targetWorkoutId)
             assertFalse(s.writable)
             assertTrue("2.0 mi" in s.reason && START.plusDays(6).toString() in s.reason, s.reason)
             assertNotNull(s.proposedValue)
         }
+    }
+
+    @Test
+    fun `an unread first long run gets the cut as an advisory instead of being skipped (AC 33)`() {
+        val unread = workout(1, 6, emptyList(), "Long run").copy(description = "8 miles easy", doc = null)
+        val s = RulesEngine.analyse(input(plan(listOf(unread))).copy(injuryReports = listOf(report))).single()
+
+        assertEquals(RuleIds.rule(8), s.ruleId)
+        assertNull(s.targetWorkoutId)
+        assertFalse(s.writable)
+        assertTrue("2.0 mi" in s.reason && START.plusDays(6).toString() in s.reason, s.reason)
     }
 
     @Test

@@ -114,7 +114,10 @@ internal object InjuryRules {
                 .minWithOrNull(compareBy({ it.date }, { it.workout.id }))
         val longCut = plan.method.injuryLongRunCut
         return plan.workouts.flatMap { workout ->
-            var steps = workout.workout.doc?.steps ?: return@flatMap emptyList()
+            // An unread long run cannot be edited, but it still owes the cut: say so rather than skip it.
+            var steps =
+                workout.workout.doc?.steps
+                    ?: return@flatMap listOfNotNull(if (workout == firstLong) longCutAdvisory(plan, report, workout, longCut) else null)
             val actions = mutableListOf<String>()
             val inWindow = workout.date in from..to
             if (inWindow && workout.kind == WorkoutKind.QUALITY) {
@@ -154,7 +157,10 @@ internal object InjuryRules {
         }
     }
 
-    /** Rule 8's long-run cut as advice, for a long run whose top-level easy running cannot lose [cut] (AC 33). */
+    /**
+     * Rule 8's long-run cut as advice, for a long run whose top-level easy running cannot lose [cut] or whose steps
+     * could not be read (AC 33).
+     */
     private fun longCutAdvisory(
         plan: AnalysedPlan,
         report: InjuryReport,
@@ -162,17 +168,34 @@ internal object InjuryRules {
         cut: Double,
     ): RuleDraft {
         val method = plan.method
+        val readable = long.workout.doc != null
+        val why = if (readable) "too little of it is plain easy running to cut here" else "its steps could not be read"
         return RuleDraft(
             ruleId = RuleIds.rule(8),
             reason =
                 "Injury reported from ${report.startDate}: the long run on ${long.date} should be ${formatVolume(method, cut)} " +
-                    "shorter, but too little of it is plain easy running to cut here: shorten it by hand, repeats included. " +
-                    "Do not train through symptoms.",
+                    "shorter, but $why: shorten it by hand, repeats included. Do not train through symptoms.",
             citation = SYMPTOMS_CITATION,
             target = null,
             afterSteps = null,
-            currentValue = "long run ${formatVolume(method, long.volume)} on ${long.date}",
-            proposedValue = "long run at most ${formatVolume(method, long.volume - cut)}",
+            currentValue =
+                if (readable) {
+                    "long run ${formatVolume(
+                        method,
+                        long.volume,
+                    )} on ${long.date}"
+                } else {
+                    "long run on ${long.date}, steps not read"
+                },
+            proposedValue =
+                if (readable) {
+                    "long run at most ${formatVolume(
+                        method,
+                        long.volume - cut,
+                    )}"
+                } else {
+                    "long run ${formatVolume(method, cut)} shorter"
+                },
             groupKey = report.startDate.toString(),
             comparedValues =
                 listOf(
