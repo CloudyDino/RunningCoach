@@ -5,6 +5,7 @@ import com.runningcoach.data.WorkoutUpdateDto
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.VerificationScope
+import com.runningcoach.domain.WorkoutSnapshot
 import java.time.LocalDate
 
 sealed interface AcceptResult {
@@ -46,7 +47,8 @@ class AcceptService(
     /**
      * Writes [suggestion]'s edit under the selected athlete's write lock: the workout PUT under the owner, then, when
      * [ctx]'s folder is the athlete's applied plan, the apply PUT with the plan id and start date read before the edit
-     * (AC 97, 99), so the calendar shows the edited workout; then verifies the folder read back. Calendar events are
+     * (AC 97, 99), so the calendar shows the edited workout, unless a re-read shows another plan or start was applied
+     * meanwhile; then verifies the folder read back. Calendar events are
      * never written (AC 98). The first failed write stops the sequence. An advisory suggestion, or one whose workout is
      * undated or dated before today, is [AcceptResult.NotWritable] and nothing is written (AC 104).
      */
@@ -54,9 +56,13 @@ class AcceptService(
         suggestion: Suggestion,
         ctx: AcceptContext,
     ): AcceptResult {
-        notWritable(suggestion)?.let { return it }
+        if (!suggestion.writable) return AcceptResult.NotWritable("the suggestion is advisory only")
+        val after = suggestion.after
+        val workoutId = suggestion.targetWorkoutId
+        if (after == null || workoutId == null) return AcceptResult.NotWritable("the suggestion has no workout edit")
         val athleteId = session.selectedAthleteId.value
-        return when (val outcome = session.writes.runExclusive(athleteId) { acceptExclusive(suggestion, ctx, athleteId) }) {
+        val outcome = session.writes.runExclusive(athleteId) { acceptExclusive(suggestion, after, workoutId, ctx, athleteId) }
+        return when (outcome) {
             is Exclusive.Ran -> outcome.value
             Exclusive.Busy -> AcceptResult.Busy
         }
@@ -64,14 +70,14 @@ class AcceptService(
 
     private suspend fun acceptExclusive(
         suggestion: Suggestion,
+        after: WorkoutSnapshot,
+        workoutId: Long,
         ctx: AcceptContext,
         athleteId: String,
     ): AcceptResult {
-        val after = checkNotNull(suggestion.after)
-        val workoutId = checkNotNull(suggestion.targetWorkoutId)
         val ownerId = session.ownerId
         val pre = session.trainingPlan(athleteId)
-        // Today comes from the pre-edit read, so a Busy accept sends no request at all (AC 101).
+        // Checked under the lock, so a Busy accept sends nothing; today reuses the pre-edit read.
         val date = suggestion.targetDate
         if (date == null || date < session.today(pre)) return AcceptResult.NotWritable(PAST_WORKOUT_REASON)
 
@@ -85,6 +91,11 @@ class AcceptService(
 
         if (pre.trainingPlanId == ctx.folderId) {
             val applyCall = "PUT /athlete/$athleteId/training-plan"
+            // Another client may have applied a different plan since the pre-edit read; re-applying would undo it.
+            val current = session.trainingPlan(athleteId)
+            if (current.trainingPlanId != pre.trainingPlanId || current.trainingPlanStartDate != pre.trainingPlanStartDate) {
+                return AcceptResult.Failure(applyCall, written, "$applyCall was not sent (the applied plan changed during the edit).")
+            }
             val startDate =
                 pre.trainingPlanStartDate?.let(LocalDate::parse)
                     ?: session.ownerFolders().firstOrNull { it.id == ctx.folderId }?.startDate
@@ -109,15 +120,6 @@ class AcceptService(
                 athleteId,
             )
         return if (report.passed) AcceptResult.Success(written, report) else AcceptResult.VerificationFailed(written, report)
-    }
-
-    /** Why [suggestion] cannot be written whatever the date, or null when it can; sends no request. */
-    private fun notWritable(suggestion: Suggestion): AcceptResult.NotWritable? {
-        if (!suggestion.writable) return AcceptResult.NotWritable("the suggestion is advisory only")
-        if (suggestion.after == null || suggestion.targetWorkoutId == null) {
-            return AcceptResult.NotWritable("the suggestion has no workout edit")
-        }
-        return null
     }
 
     companion object {

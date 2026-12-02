@@ -57,23 +57,27 @@ class AcceptServiceTest {
 
     /** A stateful stand-in for the owner's folder [FOLDER_ID] and the coached athlete's applied plan. */
     private inner class Intervals(
-        val appliedPlanId: Long? = FOLDER_ID,
+        var appliedPlanId: Long? = FOLDER_ID,
         val appliedStart: String = FOLDER_START.toString(),
         private val failWorkoutPut: Boolean = false,
     ) {
         var workoutName = derivedTitle
         var putStarted = CompletableDeferred<Unit>()
         var releasePut: CompletableDeferred<Unit>? = null
+        val verifyStarted = CompletableDeferred<Unit>()
+        var releaseVerify: CompletableDeferred<Unit>? = null
 
         init {
             server.on(HttpMethod.Get, "/athlete/$COACHED/training-plan") {
                 respondJson("""{"training_plan_id":$appliedPlanId,"training_plan_start_date":"$appliedStart","timezone":"UTC"}""")
             }
-            server.onJson(
-                HttpMethod.Get,
-                "/athlete/$OWNER/folders",
-                body = """[{"id":$FOLDER_ID,"name":"Spring block","start_date_local":"${FOLDER_START}T00:00:00"}]""",
-            )
+            server.on(HttpMethod.Get, "/athlete/$OWNER/folders") {
+                releaseVerify?.let {
+                    verifyStarted.complete(Unit)
+                    it.await()
+                }
+                respondJson("""[{"id":$FOLDER_ID,"name":"Spring block","start_date_local":"${FOLDER_START}T00:00:00"}]""")
+            }
             server.on(HttpMethod.Get, "/athlete/$OWNER/workouts") {
                 val docJson = IntervalsJson.encodeToString(WorkoutDocDto.serializer(), doc)
                 respondJson(
@@ -221,7 +225,17 @@ class AcceptServiceTest {
             assertIs<CreateResult.Failure>(ownerResult)
             assertTrue(server.writes().any { it.method == "POST" && it.path == "/athlete/$OWNER/folders" })
 
+            // Held on a verification-only read: the athlete stays locked until verification ends.
+            intervals.releaseVerify = CompletableDeferred()
             intervals.releasePut!!.complete(Unit)
+            intervals.verifyStarted.await()
+            val sentInVerification = server.requests.size
+            assertEquals(AcceptResult.Busy, accept.accept(suggestion(), context))
+            assertEquals(sentInVerification, server.requests.size)
+            assertTrue(COACHED in session.writes.inFlight.value)
+            holder.state.first { it.writing }
+
+            intervals.releaseVerify!!.complete(Unit)
             val done = first.await()
             assertIs<AcceptResult.Success>(done, "$done")
             assertTrue(COACHED !in session.writes.inFlight.value)
@@ -260,6 +274,23 @@ class AcceptServiceTest {
             assertEquals(emptySet(), session.writes.inFlight.value)
             suggestions.state.first { !it.writing }
             generator.state.first { !it.writing }
+        }
+
+    @Test
+    fun `an applied plan changed by another client during the edit is not re-applied over`() =
+        runTest {
+            val intervals = Intervals().apply { releasePut = CompletableDeferred() }
+            val accept = service()
+
+            val pending = async { accept.accept(suggestion(), context) }
+            intervals.putStarted.await()
+            intervals.appliedPlanId = OTHER_FOLDER_ID
+            intervals.releasePut!!.complete(Unit)
+
+            val result = assertIs<AcceptResult.Failure>(pending.await())
+            assertEquals("PUT /athlete/$COACHED/training-plan", result.failedCall)
+            assertEquals(listOf(WrittenObject(WrittenObject.WORKOUT, WORKOUT_ID.toString())), result.written)
+            assertTrue(server.writes().none { it.path.endsWith("/training-plan") }, "${server.writes()}")
         }
 
     @Test
@@ -314,9 +345,13 @@ class AcceptServiceTest {
             assertTrue(CheckNames.TITLE in result.failingChecks, "${result.failingChecks}")
             assertEquals(result.report.failing.map { it.name }, result.failingChecks)
             assertEquals(2, result.written.size)
-            val firstVerificationGet = server.requests.indexOfLast { it.method != "GET" } + 1
-            assertTrue(server.requests.drop(firstVerificationGet).isNotEmpty())
-            assertTrue(server.requests.drop(firstVerificationGet).all { it.method == "GET" })
+            assertEquals(
+                listOf("PUT" to "/athlete/$OWNER/workouts/$WORKOUT_ID", "PUT" to "/athlete/$COACHED/training-plan"),
+                server.writes().map { it.method to it.path },
+            )
+            val afterWrites = server.requests.drop(indexOf("PUT", "/athlete/$COACHED/training-plan") + 1)
+            assertTrue(afterWrites.any { it.path == "/athlete/$OWNER/folders" }, "$afterWrites")
+            assertTrue(afterWrites.all { it.method == "GET" }, "$afterWrites")
         }
 
     private companion object {
