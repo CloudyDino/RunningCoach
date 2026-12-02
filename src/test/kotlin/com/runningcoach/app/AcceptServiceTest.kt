@@ -15,6 +15,7 @@ import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
+import com.runningcoach.ui.GeneratorHolder
 import com.runningcoach.ui.SuggestionsHolder
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
@@ -225,6 +226,65 @@ class AcceptServiceTest {
             assertIs<AcceptResult.Success>(done, "$done")
             assertTrue(COACHED !in session.writes.inFlight.value)
             holder.state.first { !it.writing }
+        }
+
+    @Test
+    fun `AC 101 an Accept while a create for the athlete is in flight is Busy, sends nothing and both holders show writing`() =
+        runTest {
+            Intervals()
+            val folderPostStarted = CompletableDeferred<Unit>()
+            val releaseFolderPost = CompletableDeferred<Unit>()
+            server.on(HttpMethod.Post, "/athlete/$OWNER/folders") {
+                folderPostStarted.complete(Unit)
+                releaseFolderPost.await()
+                respondJson("""{"error":"rejected"}""", HttpStatusCode.UnprocessableEntity)
+            }
+            val accept = service(services(StandardTestDispatcher(testScheduler)))
+            val writer = PlanWriter(session, VerificationRunner(session))
+            val suggestions = SuggestionsHolder(session, AnalysisService(session), accept, backgroundScope)
+            val generator = GeneratorHolder(session, writer, backgroundScope, StandardTestDispatcher(testScheduler))
+            val plan = PlanFixtures.plan(PlanFixtures.request(method), 1.2)
+
+            val create = async { writer.create(plan, CreateMode.CREATE_ONLY, replaceConfirmed = false) }
+            folderPostStarted.await()
+            val sentBefore = server.requests.size
+
+            assertEquals(AcceptResult.Busy, accept.accept(suggestion(), context))
+            assertEquals(sentBefore, server.requests.size)
+            assertEquals(setOf(COACHED), session.writes.inFlight.value)
+            suggestions.state.first { it.writing }
+            generator.state.first { it.writing }
+
+            releaseFolderPost.complete(Unit)
+            assertIs<CreateResult.Failure>(create.await())
+            assertEquals(emptySet(), session.writes.inFlight.value)
+            suggestions.state.first { !it.writing }
+            generator.state.first { !it.writing }
+        }
+
+    @Test
+    fun `AC 104 an undated or past-dated accept is not writable and sends no write`() =
+        runTest {
+            Intervals()
+            val accept = service()
+
+            listOf(null, today.minusDays(1)).forEach { date ->
+                val result = accept.accept(suggestion().copy(targetDate = date), context)
+
+                assertEquals(AcceptResult.NotWritable(AcceptService.PAST_WORKOUT_REASON), result, "date $date")
+            }
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+        }
+
+    @Test
+    fun `AC 104 an accept dated today is still written`() =
+        runTest {
+            Intervals()
+
+            val result = service().accept(suggestion().copy(targetDate = today), context)
+
+            assertTrue(result is AcceptResult.Success || result is AcceptResult.VerificationFailed, "$result")
+            assertTrue(server.writes().any { it.method == "PUT" && it.path == "/athlete/$OWNER/workouts/$WORKOUT_ID" })
         }
 
     @Test
