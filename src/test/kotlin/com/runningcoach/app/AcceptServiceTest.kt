@@ -3,7 +3,6 @@ package com.runningcoach.app
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.IntervalsJson
 import com.runningcoach.data.PaceTargetDto
-import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.data.StepDto
 import com.runningcoach.data.WorkoutDocDto
@@ -442,14 +441,8 @@ class AcceptServiceTest {
     fun `AC 103 a failing read-back check is verification-failed by name with no write after the verification GETs`() =
         runTest {
             Intervals()
-            // An app-written folder, so its title check FAILs rather than reporting INFO.
-            val record = PlanRecord(FOLDER_ID, OWNER, COACHED, method.id.name)
-            val services = services().also { s -> s.prefs.update { it.copy(plans = mapOf(FOLDER_ID.toString() to record)) } }
 
-            val result =
-                assertIs<AcceptResult.VerificationFailed>(
-                    service(services).accept(suggestion(name = "Not the derived title"), context.copy(analysedRecord = record)),
-                )
+            val result = assertIs<AcceptResult.VerificationFailed>(service().accept(suggestion(name = "Not the derived title"), context))
 
             assertTrue(CheckNames.TITLE in result.failingChecks, "${result.failingChecks}")
             assertEquals(result.report.failing.map { it.name }, result.failingChecks)
