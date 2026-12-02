@@ -1,0 +1,260 @@
+package com.runningcoach.ui.theme
+
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.platform.Font
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.runningcoach.domain.Zone
+
+/** How the app picks light or dark; saved in the preferences file. */
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
+/** Colours the Material scheme has no slot for: data series, attention, zones and the brand dot. */
+@Immutable
+data class ExtendedColors(
+    val faint: Color,
+    val sidebar: Color,
+    val data1: Color,
+    val data2: Color,
+    val data3: Color,
+    val barPast: Color,
+    val barNow: Color,
+    val figure: Color,
+    val brand: Color,
+    val attention: Color,
+    val success: Color,
+    val zoneE: Color,
+    val zoneM: Color,
+    val zoneSubT: Color,
+    val zoneT: Color,
+    val zoneI: Color,
+    val zoneR: Color,
+    val zoneStride: Color,
+    val zoneRest: Color,
+    val race: Color,
+) {
+    fun zone(zone: Zone): Color =
+        when (zone) {
+            Zone.E -> zoneE
+            Zone.M -> zoneM
+            Zone.SUB_T -> zoneSubT
+            Zone.T -> zoneT
+            Zone.I -> zoneI
+            Zone.R -> zoneR
+            Zone.STRIDE, Zone.HILL -> zoneStride
+            Zone.REST -> zoneRest
+        }
+}
+
+private val DarkExtended =
+    ExtendedColors(
+        faint = Color(0xFF6E6E8C),
+        sidebar = Color(0xFF14142A),
+        data1 = Color(0xFF22D3EE),
+        data2 = Color(0xFFA598FF),
+        data3 = Color(0xFFFF4D7D),
+        barPast = Color(0xFF1C8FA6),
+        barNow = Color(0xFF22D3EE),
+        figure = Color(0xFF22D3EE),
+        brand = Color(0xFFDD0447),
+        attention = Color(0xFFF5B942),
+        success = Color(0xFF4ADE80),
+        zoneE = Color(0xFF22D3EE),
+        zoneM = Color(0xFF4ADE80),
+        zoneSubT = Color(0xFFE2E86B),
+        zoneT = Color(0xFFFB923C),
+        zoneI = Color(0xFFFF4D7D),
+        zoneR = Color(0xFFC084FC),
+        zoneStride = Color(0xFFA598FF),
+        zoneRest = Color(0xFF6E6E8C),
+        race = Color(0xFFFF2E6A),
+    )
+
+private val LightExtended =
+    ExtendedColors(
+        faint = Color(0xFF8A8AA8),
+        sidebar = Color(0xFFF8F8FC),
+        data1 = Color(0xFF2B87AB),
+        data2 = Color(0xFF6D5DF0),
+        data3 = Color(0xFFD0436E),
+        barPast = Color(0xFF9CCBDF),
+        barNow = Color(0xFF2B87AB),
+        figure = Color(0xFF1F6F8E),
+        brand = Color(0xFFDD0447),
+        attention = Color(0xFFB7791F),
+        success = Color(0xFF15803D),
+        zoneE = Color(0xFF0EA5C6),
+        zoneM = Color(0xFF16A34A),
+        zoneSubT = Color(0xFFA3A30B),
+        zoneT = Color(0xFFEA7A1F),
+        zoneI = Color(0xFFE11D5A),
+        zoneR = Color(0xFF9333EA),
+        zoneStride = Color(0xFF6D5DF0),
+        zoneRest = Color(0xFF9A9AB5),
+        race = Color(0xFFDD0447),
+    )
+
+private val DarkScheme: ColorScheme =
+    darkColorScheme(
+        primary = Color(0xFFA598FF),
+        onPrimary = Color(0xFF0F0F1A),
+        primaryContainer = Color(0x1FA598FF),
+        onPrimaryContainer = Color(0xFFE8E8F0),
+        secondary = Color(0xFF22D3EE),
+        onSecondary = Color(0xFF0F0F1A),
+        background = Color(0xFF0F0F1A),
+        onBackground = Color(0xFFE8E8F0),
+        surface = Color(0xFF1A1A2E),
+        onSurface = Color(0xFFE8E8F0),
+        surfaceVariant = Color(0xFF252540),
+        onSurfaceVariant = Color(0xFF9E9EB8),
+        surfaceContainerLowest = Color(0xFF0F0F1A),
+        surfaceContainerLow = Color(0xFF14142A),
+        surfaceContainer = Color(0xFF1A1A2E),
+        surfaceContainerHigh = Color(0xFF1F1F36),
+        surfaceContainerHighest = Color(0xFF252540),
+        outline = Color(0xFF3A3A52),
+        outlineVariant = Color(0xFF2C2C44),
+        error = Color(0xFFFF6B7F),
+        onError = Color(0xFF0F0F1A),
+    )
+
+private val LightScheme: ColorScheme =
+    lightColorScheme(
+        primary = Color(0xFF2A1C89),
+        onPrimary = Color(0xFFFFFFFF),
+        primaryContainer = Color(0x142A1C89),
+        onPrimaryContainer = Color(0xFF1A1A2E),
+        secondary = Color(0xFF2B87AB),
+        onSecondary = Color(0xFFFFFFFF),
+        background = Color(0xFFFFFFFF),
+        onBackground = Color(0xFF1A1A2E),
+        surface = Color(0xFFFFFFFF),
+        onSurface = Color(0xFF1A1A2E),
+        surfaceVariant = Color(0xFFEDEDF5),
+        onSurfaceVariant = Color(0xFF5C5C82),
+        surfaceContainerLowest = Color(0xFFFFFFFF),
+        surfaceContainerLow = Color(0xFFF8F8FC),
+        surfaceContainer = Color(0xFFFFFFFF),
+        surfaceContainerHigh = Color(0xFFF3F3F9),
+        surfaceContainerHighest = Color(0xFFEDEDF5),
+        outline = Color(0xFFDDDDE8),
+        outlineVariant = Color(0xFFE8E8F0),
+        error = Color(0xFFC2334A),
+        onError = Color(0xFFFFFFFF),
+    )
+
+private fun bundledFont(
+    file: String,
+    weight: FontWeight,
+) = Font(
+    identity = file,
+    data =
+        checkNotNull(ExtendedColors::class.java.classLoader.getResourceAsStream("font/$file")) { "Missing font $file" }
+            .use { it.readBytes() },
+    weight = weight,
+    style = FontStyle.Normal,
+)
+
+/** Roboto for words; bundled so every OS renders the same. */
+val Sans: FontFamily by lazy {
+    FontFamily(
+        bundledFont("roboto_light.ttf", FontWeight.Light),
+        bundledFont("roboto_regular.ttf", FontWeight.Normal),
+        bundledFont("roboto_medium.ttf", FontWeight.Medium),
+        bundledFont("roboto_bold.ttf", FontWeight.Bold),
+    )
+}
+
+/** JetBrains Mono for figures, column heads and workout text. */
+val Mono: FontFamily by lazy {
+    FontFamily(
+        bundledFont("jetbrainsmono_regular.ttf", FontWeight.Normal),
+        bundledFont("jetbrainsmono_medium.ttf", FontWeight.Medium),
+    )
+}
+
+private fun sans(
+    size: Int,
+    line: Int,
+    weight: FontWeight = FontWeight.Normal,
+) = TextStyle(fontFamily = Sans, fontWeight = weight, fontSize = size.sp, lineHeight = line.sp)
+
+private fun typography(): Typography =
+    Typography(
+        displayLarge = sans(72, 72, FontWeight.Bold).copy(letterSpacing = (-2).sp),
+        displayMedium = sans(56, 60, FontWeight.Bold).copy(letterSpacing = (-1.5).sp),
+        displaySmall = sans(36, 42, FontWeight.Medium),
+        headlineLarge = sans(32, 38, FontWeight.Medium),
+        headlineMedium = sans(28, 34, FontWeight.Medium),
+        headlineSmall = sans(20, 28, FontWeight.Light),
+        titleLarge = sans(22, 28, FontWeight.Medium),
+        titleMedium = sans(16, 22, FontWeight.Medium),
+        titleSmall = sans(14, 20, FontWeight.Medium),
+        bodyLarge = sans(15, 22),
+        bodyMedium = sans(14, 20),
+        bodySmall = sans(12, 17),
+        labelLarge = sans(14, 20, FontWeight.Medium),
+        labelMedium = sans(12, 16, FontWeight.Medium),
+        labelSmall = TextStyle(fontFamily = Mono, fontSize = 11.sp, lineHeight = 15.sp, letterSpacing = 0.7.sp),
+    )
+
+/** Monospaced figure and workout-text style. */
+val DataStyle: TextStyle get() = TextStyle(fontFamily = Mono, fontSize = 12.sp, lineHeight = 18.sp)
+
+private val AppShapes =
+    Shapes(
+        extraSmall = RoundedCornerShape(7.dp),
+        small = RoundedCornerShape(9.dp),
+        medium = RoundedCornerShape(12.dp),
+        large = RoundedCornerShape(16.dp),
+        extraLarge = RoundedCornerShape(20.dp),
+    )
+
+val LocalExtendedColors = staticCompositionLocalOf { DarkExtended }
+
+/** The app's extended colours; use with `MaterialTheme.colorScheme` for everything else. */
+val ext: ExtendedColors
+    @Composable get() = LocalExtendedColors.current
+
+/** Whether [this] resolves to dark right now. */
+@Composable
+fun ThemeMode.isDark(): Boolean =
+    when (this) {
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
+
+/** Material3 theme in the intervals.icu visual language: ink ground, hairline cards, cyan/violet/pink data colours. */
+@Composable
+fun RunningCoachTheme(
+    mode: ThemeMode = ThemeMode.SYSTEM,
+    content: @Composable () -> Unit,
+) {
+    val dark = mode.isDark()
+    CompositionLocalProvider(LocalExtendedColors provides if (dark) DarkExtended else LightExtended) {
+        MaterialTheme(
+            colorScheme = if (dark) DarkScheme else LightScheme,
+            typography = typography(),
+            shapes = AppShapes,
+            content = content,
+        )
+    }
+}

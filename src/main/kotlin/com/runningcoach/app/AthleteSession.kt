@@ -43,22 +43,42 @@ fun todayFor(
 /**
  * One connected intervals.icu account. Athlete-scoped reads go to the [selectedAthleteId] (AC 77); folders and
  * workouts always live under [ownerId], the account the API key belongs to. [athleteIds] is the owner followed by
- * every coached athlete, none repeated (AC 76). The session owns [client] and closes it on [close].
+ * every coached athlete, none repeated (AC 76); coached athletes can be added and removed while connected. The
+ * session owns [client] and closes it on [close].
  */
 class AthleteSession(
     val client: IntervalsClient,
     val ownerId: String,
-    val athleteIds: List<String>,
+    athleteIds: List<String>,
     val services: AppServices,
 ) : Closeable {
     init {
-        require(athleteIds.firstOrNull() == ownerId && athleteIds.distinct() == athleteIds) {
-            "athleteIds must start with the owner and repeat no id: $athleteIds"
-        }
+        requireValidIds(athleteIds)
     }
+
+    private val ids = MutableStateFlow(athleteIds)
+
+    /** The owner then the coached athletes, as they change. */
+    val athletes: StateFlow<List<String>> = ids.asStateFlow()
+
+    /** The current athlete list. */
+    val athleteIds: List<String> get() = ids.value
 
     private val selected = MutableStateFlow(ownerId)
     val selectedAthleteId: StateFlow<String> = selected.asStateFlow()
+
+    /** Replaces the coached athletes; selects the owner when the selected athlete is no longer listed. */
+    fun setCoached(coachedIds: List<String>) {
+        val next = Companion.athleteIds(ownerId, coachedIds)
+        requireValidIds(next)
+        ids.value = next
+        if (selected.value !in next) selected.value = ownerId
+    }
+
+    private fun requireValidIds(list: List<String>) =
+        require(list.firstOrNull() == ownerId && list.distinct() == list) {
+            "athleteIds must start with the owner and repeat no id: $list"
+        }
 
     /** The per-athlete lock every intervals.icu write sequence runs under. */
     val writes = WriteCoordinator()

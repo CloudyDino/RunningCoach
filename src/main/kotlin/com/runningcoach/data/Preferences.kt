@@ -21,6 +21,16 @@ data class AppPreferences(
     val athletes: Map<String, AthleteSettings> = emptyMap(),
     /** Keyed by plan folder id. */
     val plans: Map<String, PlanRecord> = emptyMap(),
+    /** Athlete display names from `GET /athlete/{id}`, keyed by athlete id; a cache, refreshed on every connect. */
+    val athleteNames: Map<String, String> = emptyMap(),
+    val display: DisplayPrefs = DisplayPrefs(),
+)
+
+/** How the app shows itself; [units] is `MILES` or `KILOMETRES`, [theme] is `SYSTEM`, `LIGHT` or `DARK`. */
+@Serializable
+data class DisplayPrefs(
+    val units: String = "MILES",
+    val theme: String = "SYSTEM",
 )
 
 /** Per-athlete settings and history kept by the app. */

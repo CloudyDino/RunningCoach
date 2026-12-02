@@ -127,6 +127,8 @@ data class RunActivity(
     val race: Boolean,
     val pairedEventId: Long?,
     val intervals: List<ActivityInterval> = emptyList(),
+    val name: String? = null,
+    val averageHeartrate: Double? = null,
 )
 
 /** One interval intervals.icu detected inside an activity; [type] is e.g. `WORK` or `RECOVERY`; [elapsedTimeSec] includes stops. */

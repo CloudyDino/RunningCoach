@@ -18,6 +18,7 @@ import java.nio.file.Path
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneOffset
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -172,6 +173,58 @@ class CalendarHolderTest {
                 holder.state.value.events
                     .map { it.state },
             )
+            session.close()
+        }
+
+    @Test
+    fun `the month grid reads the events and runs over its weeks and steps between months`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":8}""")
+            ownerFolders()
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/events",
+                body = """[{"id":501,"category":"WORKOUT","start_date_local":"2027-03-01T00:00:00","name":"Easy","plan_workout_id":81}]""",
+            )
+            val session = session()
+            val holder = CalendarHolder(session, backgroundScope)
+
+            holder.refresh().join()
+
+            val march = holder.state.value
+            assertEquals(YearMonth.of(2027, 3), march.month)
+            assertEquals(5, march.weeks.size)
+            val chip =
+                march.weeks
+                    .first()
+                    .days
+                    .first()
+                    .entries
+                    .single()
+            assertEquals(EntryState.MISSED, chip.state)
+            assertEquals(81L, chip.workout?.id)
+            assertTrue(
+                server.requests.any {
+                    it.path == "/athlete/$OWNER/events" &&
+                        it.query["oldest"] == "2027-03-01" &&
+                        it.query["newest"] == "2027-04-04"
+                },
+            )
+
+            holder.stepMonth(1).join()
+
+            assertEquals(YearMonth.of(2027, 4), holder.state.value.month)
+            assertTrue(
+                server.requests.any {
+                    it.path == "/athlete/$OWNER/events" &&
+                        it.query["oldest"] == "2027-03-29" &&
+                        it.query["newest"] == "2027-05-02"
+                },
+            )
+            // A month that starts after today has no runs to read.
+            assertTrue(server.requests.none { it.path == "/athlete/$OWNER/activities" && it.query["oldest"] == "2027-03-29" })
+            assertTrue(server.writes().isEmpty())
             session.close()
         }
 

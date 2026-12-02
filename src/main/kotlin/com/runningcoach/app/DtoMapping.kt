@@ -65,6 +65,8 @@ object DtoMapping {
                 detail?.icuIntervals.orEmpty().mapNotNull { interval ->
                     interval.elapsedTime?.let { ActivityInterval(interval.type.orEmpty(), it, interval.distance ?: 0.0) }
                 },
+            name = dto.name,
+            averageHeartrate = dto.averageHeartrate,
         )
 
     /** One day of wellness data, dated by the record's `id`. */

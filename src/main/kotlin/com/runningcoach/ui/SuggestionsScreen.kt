@@ -1,19 +1,22 @@
 package com.runningcoach.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -23,54 +26,82 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.runningcoach.app.AcceptResult
 import com.runningcoach.domain.Change
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.Suggestion
+import com.runningcoach.ui.components.AppButton
+import com.runningcoach.ui.components.AppIcons
+import com.runningcoach.ui.components.ButtonKind
+import com.runningcoach.ui.components.Dropdown
+import com.runningcoach.ui.components.ErrorText
+import com.runningcoach.ui.components.Field
+import com.runningcoach.ui.components.Muted
+import com.runningcoach.ui.components.Notice
+import com.runningcoach.ui.components.Panel
+import com.runningcoach.ui.components.Tag
+import com.runningcoach.ui.components.Tone
+import com.runningcoach.ui.theme.DataStyle
+import com.runningcoach.ui.theme.ext
 
-private val SUGGESTIONS_PADDING = 16.dp
-private val SUGGESTIONS_SPACING = 8.dp
-private val ADDED_COLOR = Color(0xFF2E7D32)
-private val REMOVED_COLOR = Color(0xFFC62828)
 private const val EXTERNAL_PLAN_TEXT =
     "This plan wasn't built by RunningCoach, or intervals.icu could not read some of its workouts (a paced step has no " +
         "zone label, or a workout has no steps), so its zones and volume are uncertain and its suggestions are advisory only."
 
-/** The suggestions tab: folder and method choice, injury reports, suggestion cards with Accept/Reject, and the last result. */
+/** The suggestions page: folder and method choice, injury reports, suggestion cards with Accept/Reject, and the last result. */
 @Composable
 fun SuggestionsScreen(holder: SuggestionsHolder) {
     val state by holder.state.collectAsState()
     val context = state.context
-    LazyColumn(Modifier.fillMaxSize().padding(SUGGESTIONS_PADDING), verticalArrangement = Arrangement.spacedBy(SUGGESTIONS_SPACING)) {
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(SUGGESTIONS_SPACING), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = { holder.analyse() }, enabled = !state.loading) { Text("Analyse") }
-                if (state.loading || state.writing) CircularProgressIndicator()
+    val count = context?.suggestions?.size
+    Page(
+        "Suggestions",
+        context =
+            count?.let {
+                "$it for ${context.folders
+                    .firstOrNull { f ->
+                        f.id == state.selectedFolderId ?: context.folderId
+                    }?.name ?: "this plan"}"
+            },
+        loading = state.loading || state.writing,
+        actions = {
+            if (context != null && context.folders.isNotEmpty()) {
+                val selected = context.folders.firstOrNull { it.id == (state.selectedFolderId ?: context.folderId) }
+                Dropdown<FolderSnapshot?>(
+                    context.folders,
+                    selected,
+                    { it?.name ?: "Choose a plan" },
+                    { folder -> folder?.let { holder.selectFolder(it.id) } },
+                    Modifier.widthIn(max = 280.dp),
+                    prefix = "Plan",
+                )
             }
-            state.error?.let { ErrorText(it) }
-        }
+            AppButton("Analyse again", { holder.analyse() }, icon = AppIcons.Refresh, enabled = !state.loading)
+        },
+    ) {
+        state.error?.let { ErrorText(it) }
         if (context != null) {
-            item {
-                val selected = context.folders.firstOrNull { it.id == state.selectedFolderId }
-                Picker<FolderSnapshot?>("Plan folder", context.folders, selected, { it?.name ?: "none selected" }) { folder ->
-                    folder?.let { holder.selectFolder(it.id) }
-                }
-            }
-            if (context.folderId != null && !context.methodKnown) item { MethodChooser(holder) }
-            if (!context.fullyLabelled) item { ErrorText(EXTERNAL_PLAN_TEXT) }
+            if (context.folderId != null && !context.methodKnown) MethodChooser(holder)
+            if (!context.fullyLabelled) Notice(EXTERNAL_PLAN_TEXT, tone = Tone.ATTENTION)
         }
-        item { InjuryForm(context?.activeInjury, holder) }
-        state.result?.let { result -> item { AcceptResultView(result) } }
+        InjuryPanel(context?.activeInjury, holder)
+        state.result?.let { AcceptResultView(it) }
         if (context != null && !state.loading) {
             if (context.suggestions.isEmpty()) {
-                item { Text("No suggestions.") }
+                Panel(Modifier.fillMaxWidth()) {
+                    Text("No suggestions", style = MaterialTheme.typography.titleMedium)
+                    Muted("The plan passes every rule for the runs and wellness on record.", small = false)
+                }
             }
-            items(context.suggestions) { suggestion ->
+            context.suggestions.forEach { suggestion ->
                 SuggestionCard(suggestion, canAccept = suggestion.writable && !state.writing, holder)
             }
         }
@@ -80,13 +111,10 @@ fun SuggestionsScreen(holder: SuggestionsHolder) {
 /** Shown while the folder's method is unknown: its suggestions cannot be accepted until one is chosen (AC 63). */
 @Composable
 private fun MethodChooser(holder: SuggestionsHolder) {
-    Column {
-        ErrorText("This plan's training method is unknown; choose it to enable Accept.")
-        Row(horizontalArrangement = Arrangement.spacedBy(SUGGESTIONS_SPACING)) {
+    Notice("This plan's training method is unknown; choose it to enable Accept.", tone = Tone.ATTENTION) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MethodId.entries.forEach { method ->
-                OutlinedButton(onClick = { holder.chooseMethod(method) }) {
-                    Text(method.name.lowercase().replaceFirstChar { it.uppercase() })
-                }
+                AppButton(if (method == MethodId.DANIELS) "Daniels" else "Norwegian Singles", { holder.chooseMethod(method) })
             }
         }
     }
@@ -94,38 +122,50 @@ private fun MethodChooser(holder: SuggestionsHolder) {
 
 /** Reports an injury from a start date, or resolves the active one on a date; dates are `YYYY-MM-DD`. */
 @Composable
-private fun InjuryForm(
+private fun InjuryPanel(
     active: InjuryReport?,
     holder: SuggestionsHolder,
 ) {
+    var open by remember { mutableStateOf(false) }
     var date by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     val parsedDate = parseIsoDateOrNull(date)
-    Column {
-        SectionTitle("Injury or illness")
-        if (active != null) Text("Active since ${active.startDate}: ${active.note}")
-        Row(horizontalArrangement = Arrangement.spacedBy(SUGGESTIONS_SPACING), verticalAlignment = Alignment.CenterVertically) {
-            val label = if (active == null) "Start date (YYYY-MM-DD)" else "Resolved on (YYYY-MM-DD)"
-            OutlinedTextField(date, { date = it }, label = { Text(label) }, singleLine = true)
-            if (active == null) {
-                OutlinedTextField(note, { note = it }, label = { Text("Note") }, singleLine = true)
-                Button(
-                    onClick = {
-                        if (parsedDate != null) holder.reportInjury(parsedDate, note.trim())
-                        date = ""
-                        note = ""
-                    },
-                    enabled = parsedDate != null,
-                ) { Text("Report") }
-            } else {
-                Button(
-                    onClick = {
-                        if (parsedDate != null) holder.resolveInjury(parsedDate)
-                        date = ""
-                    },
-                    enabled = parsedDate != null,
-                ) { Text("Resolve") }
+    if (!open) {
+        if (active == null) {
+            Notice(
+                "No injury or illness reported. Reporting one pauses quality sessions and adds return-to-run suggestions.",
+                icon = AppIcons.Heart,
+            ) {
+                AppButton("Report injury or illness", { open = true })
             }
+        } else {
+            Notice("Injury or illness since ${active.startDate}: ${active.note}", tone = Tone.ATTENTION, icon = AppIcons.Heart) {
+                AppButton("Mark resolved", { open = true })
+            }
+        }
+        return
+    }
+    Panel(Modifier.fillMaxWidth()) {
+        Text(if (active == null) "Report injury or illness" else "Mark resolved", style = MaterialTheme.typography.titleSmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Field(if (active == null) "Start date" else "Resolved on", date, { date = it }, Modifier.weight(1f), placeholder = "YYYY-MM-DD")
+            if (active == null) Field("Note", note, { note = it }, Modifier.weight(2f), placeholder = "For example: sore left calf")
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AppButton(
+                if (active == null) "Report" else "Resolve",
+                {
+                    if (parsedDate != null) {
+                        if (active == null) holder.reportInjury(parsedDate, note.trim()) else holder.resolveInjury(parsedDate)
+                    }
+                    date = ""
+                    note = ""
+                    open = false
+                },
+                kind = ButtonKind.PRIMARY,
+                enabled = parsedDate != null,
+            )
+            AppButton("Cancel", { open = false }, kind = ButtonKind.GHOST)
         }
     }
 }
@@ -136,64 +176,149 @@ private fun SuggestionCard(
     canAccept: Boolean,
     holder: SuggestionsHolder,
 ) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(SUGGESTIONS_SPACING), verticalArrangement = Arrangement.spacedBy(SUGGESTIONS_SPACING)) {
-            val target = suggestion.targetDate?.let { "  ($it)" }.orEmpty()
-            SectionTitle("${suggestion.ruleId}$target")
-            Text(suggestion.reason)
-            Text(suggestion.citation, style = MaterialTheme.typography.bodySmall)
-            if (suggestion.currentValue != null || suggestion.proposedValue != null) {
-                Text("${suggestion.currentValue ?: "—"} → ${suggestion.proposedValue ?: "—"}")
-            }
-            suggestion.diff().forEach { line ->
-                val (prefix, color) =
-                    when (line.change) {
-                        Change.SAME -> "  " to Color.Unspecified
-                        Change.ADDED -> "+ " to ADDED_COLOR
-                        Change.REMOVED -> "- " to REMOVED_COLOR
-                    }
-                Text(prefix + line.text, color = color, fontFamily = FontFamily.Monospace)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(SUGGESTIONS_SPACING)) {
-                Button(onClick = { holder.accept(suggestion) }, enabled = canAccept) { Text("Accept") }
-                OutlinedButton(onClick = { holder.reject(suggestion) }) { Text("Reject") }
-            }
+    val clipboard = LocalClipboardManager.current
+    Panel(Modifier.fillMaxWidth()) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(suggestionTitle(suggestion), style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp))
+            Tag(if (suggestion.writable) "Actionable" else "Advisory", if (suggestion.writable) Tone.PRIMARY else Tone.NEUTRAL)
+            val target = suggestion.targetDate?.let { " · $it" }.orEmpty()
+            Text("${suggestion.ruleId}$target", style = DataStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text(suggestion.reason, Modifier.widthIn(max = 760.dp), style = MaterialTheme.typography.bodyMedium)
+        if (suggestion.before != null && suggestion.after != null) {
+            DiffView(suggestion)
+        } else if (suggestion.currentValue != null || suggestion.proposedValue != null) {
+            Text("${suggestion.currentValue ?: "—"} → ${suggestion.proposedValue ?: "—"}", style = DataStyle.copy(fontSize = 13.sp))
+        }
+        Muted(suggestion.citation)
+        if (!suggestion.writable) Notice("Advisory only: RunningCoach will not write this change.")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            AppButton("Accept", { holder.accept(suggestion) }, kind = ButtonKind.PRIMARY, enabled = canAccept)
+            AppButton("Reject", { holder.reject(suggestion) })
+            AppButton(
+                "Copy for AI",
+                { clipboard.setText(AnnotatedString(aiPrompt(suggestion))) },
+                kind = ButtonKind.GHOST,
+                icon = AppIcons.Copy,
+            )
         }
     }
 }
 
+/** Now and Proposed side by side (stacked when narrow); removed lines red, added lines green. */
+@Composable
+private fun DiffView(suggestion: Suggestion) {
+    val lines = suggestion.diff()
+    val now = lines.filter { it.change != Change.ADDED }
+    val proposed = lines.filter { it.change != Change.REMOVED }
+    val stacked = LocalWindowWidth.current < Breakpoints.CalendarStrips
+    val pane: @Composable (String, List<com.runningcoach.domain.DiffLine>, Modifier) -> Unit = { title, list, m ->
+        Column(
+            m
+                .clip(MaterialTheme.shapes.small)
+                .background(MaterialTheme.colorScheme.background)
+                .border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.small)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Muted(title)
+            list.forEach { line ->
+                val color =
+                    when (line.change) {
+                        Change.ADDED -> ext.success
+                        Change.REMOVED -> MaterialTheme.colorScheme.error
+                        Change.SAME -> null
+                    }.takeIf { line.text.isNotBlank() }
+                Text(
+                    line.text.ifEmpty { " " },
+                    Modifier
+                        .then(
+                            if (color !=
+                                null
+                            ) {
+                                Modifier.clip(MaterialTheme.shapes.extraSmall).background(color.copy(alpha = 0.12f))
+                            } else {
+                                Modifier
+                            },
+                        ).padding(horizontal = 4.dp),
+                    style = DataStyle.copy(fontSize = 12.sp, lineHeight = 20.sp),
+                    color = color ?: MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+    }
+    if (stacked) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            pane("Now", now, Modifier.fillMaxWidth())
+            Icon(
+                AppIcons.ArrowRight,
+                null,
+                Modifier.padding(4.dp).size(16.dp).rotate(90f),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            pane("Proposed", proposed, Modifier.fillMaxWidth())
+        }
+    } else {
+        Row(Modifier.height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+            pane("Now", now, Modifier.weight(1f).fillMaxHeight())
+            Box(Modifier.width(28.dp), contentAlignment = Alignment.Center) {
+                Icon(AppIcons.ArrowRight, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            pane("Proposed", proposed, Modifier.weight(1f).fillMaxHeight())
+        }
+    }
+}
+
+/** A self-contained prompt for any AI assistant: the rule, its reason and the workout before and after. */
+internal fun aiPrompt(s: Suggestion): String =
+    buildString {
+        appendLine("Explain this running-plan suggestion in plain words and say whether you agree.")
+        appendLine("Rule: ${s.ruleId}")
+        appendLine("Reason: ${s.reason}")
+        appendLine("Source: ${s.citation}")
+        s.targetDate?.let { appendLine("Workout date: $it") }
+        s.before?.let { appendLine("Workout now:\n${it.name}\n${it.text}") }
+        s.after?.let { appendLine("Proposed workout:\n${it.name}\n${it.text}") }
+        if (s.currentValue != null || s.proposedValue != null) appendLine("Change: ${s.currentValue ?: "—"} → ${s.proposedValue ?: "—"}")
+    }.trim()
+
 @Composable
 private fun AcceptResultView(result: AcceptResult) {
     when (result) {
-        is AcceptResult.Success -> {
-            Column {
-                SectionTitle("Accepted. Written to intervals.icu:")
-                result.written.forEach { Text("${it.type} ${it.id}") }
+        is AcceptResult.Success ->
+            Panel(Modifier.fillMaxWidth()) {
+                Notice("Accepted and written to intervals.icu.", tone = Tone.SUCCESS, icon = AppIcons.Check)
+                result.written.forEach { Muted("${it.type} ${it.id}") }
                 VerificationReportView(result.report)
             }
-        }
-        is AcceptResult.VerificationFailed -> {
-            Column {
-                ErrorText("Written, but verification failed: ${result.failingChecks.joinToString(", ")}")
-                result.written.forEach { Text("${it.type} ${it.id}") }
+        is AcceptResult.VerificationFailed ->
+            Panel(Modifier.fillMaxWidth()) {
+                Notice("Written, but verification failed: ${result.failingChecks.joinToString(", ")}", tone = Tone.DANGER)
+                result.written.forEach { Muted("${it.type} ${it.id}") }
                 VerificationReportView(result.report)
             }
-        }
-        is AcceptResult.Failure -> {
-            Column {
-                ErrorText(result.message)
+        is AcceptResult.Failure ->
+            Panel(Modifier.fillMaxWidth()) {
+                Notice(result.message, tone = Tone.DANGER)
                 if (result.written.isNotEmpty()) {
-                    Text("Already written to intervals.icu before it stopped:")
-                    result.written.forEach { Text("${it.type} ${it.id}") }
+                    Muted("Already written to intervals.icu before it stopped:")
+                    result.written.forEach { Muted("${it.type} ${it.id}") }
                 }
                 if (result.uncertain.isNotEmpty()) {
-                    Text("May have been changed in intervals.icu; check the workout and the applied plan:")
-                    result.uncertain.forEach { Text("${it.type} ${it.id}") }
+                    Muted("May have been changed in intervals.icu; check the workout and the applied plan:")
+                    result.uncertain.forEach { Muted("${it.type} ${it.id}") }
                 }
             }
-        }
-        is AcceptResult.NotWritable -> ErrorText("Not written: ${result.reason}.")
-        AcceptResult.Busy -> ErrorText("Another write for this athlete is still running.")
-        AcceptResult.Stale -> ErrorText("Not written: the plan or its settings changed since the analysis; it is being analysed again.")
+        is AcceptResult.NotWritable -> Notice("Not written: ${result.reason}.", tone = Tone.ATTENTION)
+        AcceptResult.Busy -> Notice("Another write for this athlete is still running.", tone = Tone.ATTENTION)
+        AcceptResult.Stale ->
+            Notice(
+                "Not written: the plan or its settings changed since the analysis; it is being analysed again.",
+                tone = Tone.ATTENTION,
+            )
     }
 }

@@ -111,8 +111,14 @@ class AthleteSessionTest {
             assertEquals(listOf("c1"), reloaded.recent.map { it.id })
             assertNull(reloaded.error)
             val after = server.requests.drop(ownerRequests).map { it.path }
+            // The plan context's events read is athlete-scoped too; the applied plan "{}" has no folder to read.
             assertEquals(
-                setOf("/athlete/$COACHED/training-plan", "/athlete/$COACHED/activities", "/athlete/$COACHED/wellness"),
+                setOf(
+                    "/athlete/$COACHED/training-plan",
+                    "/athlete/$COACHED/activities",
+                    "/athlete/$COACHED/wellness",
+                    "/athlete/$COACHED/events",
+                ),
                 after.toSet(),
             )
             session.close()
@@ -172,6 +178,25 @@ class AthleteSessionTest {
             assertEquals(LocalDate.of(2027, 3, 3), todayFor(null, clock))
             assertEquals(LocalDate.of(2027, 3, 3), todayFor("Not/AZone", clock))
             assertEquals(LocalDate.of(2027, 3, 3), todayFor("", clock))
+            session.close()
+        }
+
+    @Test
+    fun `replacing the coached athletes keeps the owner first and moves a removed selection back to the owner`() =
+        runTest {
+            val services = services()
+            services.prefs.save(AppPreferences(ownerAthleteId = OWNER, coachedAthleteIds = listOf(COACHED)))
+            services.secretStore.write(API_KEY_ACCOUNT, TEST_API_KEY)
+            val holder = ConnectHolder(services, this)
+            holder.restore().join()
+            val session = assertNotNull(holder.state.value.session)
+            session.select(COACHED)
+
+            session.setCoached(listOf(OTHER, OWNER, OTHER))
+
+            assertEquals(listOf(OWNER, OTHER), session.athleteIds)
+            assertEquals(listOf(OWNER, OTHER), session.athletes.value)
+            assertEquals(OWNER, session.selectedAthleteId.value)
             session.close()
         }
 

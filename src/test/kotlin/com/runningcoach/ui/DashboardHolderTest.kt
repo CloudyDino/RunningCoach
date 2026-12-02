@@ -3,6 +3,8 @@ package com.runningcoach.ui
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.data.PreferencesStore
+import com.runningcoach.domain.PaceBand
+import com.runningcoach.domain.Zone
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.testClient
@@ -18,6 +20,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -94,6 +97,77 @@ class DashboardHolderTest {
             assertTrue(failed.recent.isEmpty())
             assertTrue(failed.weeks.isEmpty())
             assertTrue(failed.wellness.isEmpty())
+            session.close()
+        }
+
+    @Test
+    fun `the dashboard reads the applied plan around today for this week, the next days and the planned weeks`() =
+        runTest {
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/training-plan",
+                body = """{"training_plan_id":7,"training_plan":{"id":7,"name":"Synthetic plan"}}""",
+            )
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/activities",
+                body = """[{"id":"a1","start_date_local":"2027-03-02T07:00:00","type":"Run","distance":8000,"paired_event_id":501}]""",
+            )
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/workouts",
+                body =
+                    """[{"id":71,"folder_id":7,"day":0,"name":"Easy","workout_doc":{"steps":""" +
+                        """[{"text":"easy","distance":8000,"pace":{"start":530,"end":580,"units":"secs/mi"}}]}}]""",
+            )
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/events",
+                body =
+                    """
+                    [{"id":501,"category":"WORKOUT","start_date_local":"2027-03-02T00:00:00","name":"Easy","plan_workout_id":71},
+                     {"id":502,"category":"WORKOUT","start_date_local":"2027-03-04T00:00:00","name":"Easy","plan_workout_id":71},
+                     {"id":503,"category":"WORKOUT","start_date_local":"2027-03-09T00:00:00","name":"Easy","plan_workout_id":71}]
+                    """.trimIndent(),
+            )
+            val session = session()
+            val holder = DashboardHolder(session, backgroundScope)
+
+            holder.refresh().join()
+
+            val state = holder.state.value
+            assertNull(state.error)
+            val plan = assertNotNull(state.plan)
+            assertEquals("Synthetic plan", plan.planName)
+            assertEquals(2, plan.plannedThisWeek)
+            assertEquals(1, plan.doneThisWeek)
+            assertEquals(listOf(LocalDate.of(2027, 3, 4), LocalDate.of(2027, 3, 9)), plan.upcoming.map { it.date })
+            assertEquals(LocalDate.of(2027, 3, 8) to 8000.0, plan.plannedWeeks.first())
+            assertEquals(PLANNED_WEEKS_AHEAD, plan.plannedWeeks.size)
+            assertEquals(PaceBand(530.0, 580.0), plan.paces[Zone.E])
+            val events = server.requests.last { it.path == "/athlete/$OWNER/events" }.query
+            assertEquals("2027-03-01", events["oldest"])
+            assertEquals("2027-04-04", events["newest"])
+            assertTrue(server.writes().isEmpty())
+            session.close()
+        }
+
+    @Test
+    fun `a plan that cannot be read leaves the plan context empty without failing the dashboard`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":7}""")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", HttpStatusCode.Forbidden, "{}")
+            val session = session()
+            val holder = DashboardHolder(session, backgroundScope)
+
+            holder.refresh().join()
+
+            assertNull(holder.state.value.error)
+            assertNull(holder.state.value.plan)
+            assertEquals(LocalDate.of(2027, 3, 3), holder.state.value.today)
             session.close()
         }
 
