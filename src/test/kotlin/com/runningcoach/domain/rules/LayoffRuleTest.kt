@@ -1,0 +1,158 @@
+package com.runningcoach.domain.rules
+
+import com.runningcoach.domain.AnalysedPlan
+import com.runningcoach.domain.RuleFixtures.D_BANDS
+import com.runningcoach.domain.RuleFixtures.SINGLES
+import com.runningcoach.domain.RuleFixtures.afterLeaves
+import com.runningcoach.domain.RuleFixtures.easyMi
+import com.runningcoach.domain.RuleFixtures.easyMin
+import com.runningcoach.domain.RuleFixtures.input
+import com.runningcoach.domain.RuleFixtures.mi
+import com.runningcoach.domain.RuleFixtures.plan
+import com.runningcoach.domain.RuleFixtures.workout
+import com.runningcoach.domain.RuleIds
+import com.runningcoach.domain.RulesEngine
+import com.runningcoach.domain.RunActivity
+import com.runningcoach.domain.StepIntensity
+import com.runningcoach.domain.StepLabels
+import com.runningcoach.domain.Suggestion
+import org.junit.jupiter.api.Test
+import java.time.DayOfWeek
+import java.time.LocalDate
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class LayoffRuleTest {
+    // Before the break: 5 mi (50 min) every Monday, Wednesday, Friday and Sunday, so each complete week is 20 mi or
+    // 200 min over 4 runs. The last run is Wednesday 2027-03-03; the gap starts the next day.
+    private val preFrom = LocalDate.of(2027, 1, 4)
+    private val lastRun = LocalDate.of(2027, 3, 3)
+    private val runDays = setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY, DayOfWeek.SUNDAY)
+
+    private fun run(
+        date: LocalDate,
+        distanceM: Double? = mi(5.0),
+    ) = RunActivity("a$date", date.atTime(7, 0), "Run", distanceM, 3000, 3000, false, null)
+
+    private val preBreak =
+        generateSequence(preFrom) { it.plusDays(1) }
+            .takeWhile { it <= lastRun }
+            .filter { it.dayOfWeek in runDays }
+            .map { run(it) }
+            .toList()
+
+    private fun gapEnd(gap: Int): LocalDate = lastRun.plusDays(gap.toLong())
+
+    /** The pre-break runs, a [gap]-day break, then a run on each of the [runsAfter] days after it. */
+    private fun activities(
+        gap: Int,
+        runsAfter: Int,
+    ) = preBreak + (1..runsAfter).map { run(gapEnd(gap).plusDays(it.toLong())) }
+
+    // An easy 4 mi run every day from 2027-03-11 (day 10) to 2027-04-10 (day 40); ids are days.
+    private val daniels = plan((10..40).map { workout(it.toLong(), it, listOf(easyMi(4.0))) })
+
+    private fun analyse(
+        activities: List<RunActivity>,
+        today: LocalDate,
+        plan: AnalysedPlan = daniels,
+        activitiesFrom: LocalDate = preFrom,
+    ) = RulesEngine
+        .analyse(input(plan, today).copy(activities = activities, activitiesFrom = activitiesFrom, runsPerWeek = 4))
+        .filter { it.ruleId == RuleIds.rule(0) }
+
+    private fun List<Suggestion>.targeted() = filter { it.targetWorkoutId != null }
+
+    private fun List<Suggestion>.goal() = single { it.targetWorkoutId == null }
+
+    private fun distances(suggestions: List<Suggestion>) =
+        suggestions.targeted().associate { checkNotNull(it.targetWorkoutId) to checkNotNull(afterLeaves(it).single().distanceM) }
+
+    @Test
+    fun `a 6+ day gap, ongoing or recently ended, makes every run in the return window from today one easy step (AC 38)`() {
+        // Ended: 10 days, 03-04 to 03-13, runs again from 03-14; window 03-14 to 03-23, clipped to today 03-17.
+        val ended = analyse(activities(10, 3), LocalDate.of(2027, 3, 17))
+        assertEquals((16L..22L).toList(), ended.targeted().map { it.targetWorkoutId })
+
+        // Ongoing: no run from 03-04 through yesterday 03-11, so 8 days; window 03-12 to 03-19.
+        val ongoing = analyse(preBreak, LocalDate.of(2027, 3, 12))
+        assertEquals((11L..18L).toList(), ongoing.targeted().map { it.targetWorkoutId })
+
+        (ended + ongoing).targeted().forEach { s ->
+            val step = afterLeaves(s).single()
+            assertEquals(StepLabels.EASY, step.label)
+            assertEquals(StepIntensity.ACTIVE, step.intensity)
+        }
+    }
+
+    @Test
+    fun `return runs cap at 50 then 75 percent of pre-break weekly volume per run, rounded down (AC 39)`() {
+        // Ended 10-day gap: 03-14 to 03-18 at 20 mi × 0.50 / 4 = 2.5 mi, then 20 × 0.75 / 4 = 3.75 → 3.7 mi.
+        val ended = distances(analyse(activities(10, 3), LocalDate.of(2027, 3, 17)))
+        (16L..17L).forEach { assertEquals(mi(2.5), ended.getValue(it), 1e-6) }
+        (18L..22L).forEach { assertEquals(mi(3.7), ended.getValue(it), 1e-6) }
+
+        // Ongoing 8-day gap: first ceil(8/2) = 4 days, 03-12 to 03-15, at the half cap.
+        val ongoing = distances(analyse(preBreak, LocalDate.of(2027, 3, 12)))
+        (11L..14L).forEach { assertEquals(mi(2.5), ongoing.getValue(it), 1e-6) }
+        (15L..18L).forEach { assertEquals(mi(3.7), ongoing.getValue(it), 1e-6) }
+
+        // Singles: 200 min weeks give 25 min, then 37.5 → 37 whole minutes.
+        val singles = plan((10..40).map { workout(it.toLong(), it, listOf(easyMin(40))) }, SINGLES)
+        val minutes =
+            analyse(activities(10, 3), LocalDate.of(2027, 3, 17), singles)
+                .targeted()
+                .associate { it.targetWorkoutId to afterLeaves(it).single().durationSec }
+        assertEquals(25 * 60, minutes[16L])
+        assertEquals(37 * 60, minutes[18L])
+    }
+
+    @Test
+    fun `rule 0 keeps the easy pace band and changes no band (AC 40)`() {
+        val suggestions = analyse(activities(10, 3), LocalDate.of(2027, 3, 17)).targeted()
+
+        assertTrue(suggestions.isNotEmpty())
+        suggestions.forEach { s -> afterLeaves(s).forEach { assertEquals(D_BANDS.e, it.pace) } }
+        assertEquals(D_BANDS, daniels.bands)
+    }
+
+    @Test
+    fun `the goal advisory moves the goal 1 percent per full week missed, or asks for a new race past 28 days (AC 41)`() {
+        fun goal(gap: Int) = analyse(activities(gap, 1), gapEnd(gap).plusDays(2)).goal()
+
+        assertEquals("race goal 1% slower", goal(10).proposedValue)
+        assertEquals("race goal 3% slower", goal(21).proposedValue)
+        assertEquals("choose a new race", goal(35).proposedValue)
+        assertNotNull(goal(10).currentValue)
+    }
+
+    @Test
+    fun `a 5 day gap produces no rule 0 suggestion (AC 42)`() {
+        assertTrue(analyse(activities(5, 1), gapEnd(5).plusDays(2)).isEmpty())
+        assertTrue(analyse(preBreak, lastRun.plusDays(6)).isEmpty())
+    }
+
+    @Test
+    fun `with no complete week before the gap, rule 0 gives exactly one advisory naming the gap (AC 43)`() {
+        val from = LocalDate.of(2027, 3, 1)
+        val result = analyse(listOf(run(from), run(lastRun), run(gapEnd(10).plusDays(1))), LocalDate.of(2027, 3, 17), activitiesFrom = from)
+
+        assertEquals(1, result.size)
+        assertNull(result.single().targetWorkoutId)
+        assertFalse(result.single().writable)
+        assertTrue("10" in result.single().reason)
+    }
+
+    @Test
+    fun `a run with null or zero distance inside the gap does not end it (AC 44)`() {
+        val today = LocalDate.of(2027, 3, 17)
+        val inGap = LocalDate.of(2027, 3, 8)
+        val withEmptyRuns = activities(10, 3) + run(inGap, distanceM = null) + run(inGap.plusDays(1), distanceM = 0.0)
+
+        assertEquals(analyse(activities(10, 3), today), analyse(withEmptyRuns, today))
+        assertTrue(analyse(withEmptyRuns, today).isNotEmpty())
+    }
+}
