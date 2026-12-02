@@ -118,6 +118,15 @@ class WorkoutClassifierTest {
         assertTrue(report.passed, "$name: ${report.failing}")
     }
 
+    @Test
+    fun `a distance step without a unit is not fully encodable, as the encoder cannot write it`() {
+        val unitless = easy(4.0).copy(distanceUnit = null)
+
+        assertTrue(WorkoutClassifier.isFullyEncodable(WorkoutDoc(listOf(easy(4.0)))))
+        assertTrue(!WorkoutClassifier.isFullyEncodable(WorkoutDoc(listOf(unitless))))
+        assertTrue(WorkoutClassifier.isFullyEncodable(WorkoutDoc(listOf(unitless.copy(durationSec = 1800)))))
+    }
+
     companion object {
         private const val VDOT = 50.0
         private const val FOLDER_ID = 77L

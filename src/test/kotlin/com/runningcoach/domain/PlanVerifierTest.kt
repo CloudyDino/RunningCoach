@@ -124,9 +124,12 @@ class PlanVerifierTest {
 
     @Test
     fun `start-alignment fails when the folder start is not a Monday or is absent (AC 16)`() {
-        val tuesday = input().copy(folder = folder.copy(startDate = start.plusDays(1)), requestedStartDate = start.plusDays(1))
+        val tuesdayStart = start.plusDays(1)
+        val tuesday = input().copy(folder = folder.copy(startDate = tuesdayStart), appliedPlan = AppliedPlanRef(FOLDER_ID, tuesdayStart))
+        val tuesdayResult = check(tuesday, CheckNames.START_ALIGNMENT)
 
-        assertEquals(CheckStatus.FAIL, check(tuesday, CheckNames.START_ALIGNMENT).status)
+        assertEquals(CheckStatus.FAIL, tuesdayResult.status)
+        assertTrue("not a Monday" in tuesdayResult.detail, tuesdayResult.detail)
         assertEquals(CheckStatus.FAIL, check(input().copy(folder = folder.copy(startDate = null)), CheckNames.START_ALIGNMENT).status)
     }
 
@@ -164,6 +167,14 @@ class PlanVerifierTest {
     }
 
     @Test
+    fun `duration and pace-target fail a workout whose doc has no steps`() {
+        val noSteps = input(plan.map { if (it.id == 2L) it.copy(doc = WorkoutDoc(emptyList())) else it })
+
+        assertEquals(CheckStatus.FAIL, check(noSteps, CheckNames.DURATION).status)
+        assertEquals(CheckStatus.FAIL, check(noSteps, CheckNames.PACE_TARGET).status)
+    }
+
+    @Test
     fun `pace-target fails on a step with no pace and on a workout with no doc (AC 20)`() {
         val noPace = plan.map { if (it.id == 2L) it.copy(doc = WorkoutDoc(listOf(easy(4.0).copy(pace = null)))) else it }
         val noDoc = plan.map { if (it.id == 2L) it.copy(doc = null) else it }
@@ -193,6 +204,13 @@ class PlanVerifierTest {
         assertEquals(CheckStatus.FAIL, check(input(moved).copy(futureEvents = eventsFor(plan)), CheckNames.RACE_DATE).status)
         assertEquals(CheckStatus.SKIPPED, noGoal.status)
         assertTrue(noGoal.detail.isNotEmpty())
+
+        val easyDoc = WorkoutDoc(listOf(easy(3.0)))
+        val replaced =
+            plan.map {
+                if (it.day == raceDay) it.copy(name = TitleDeriver.derive(easyDoc, null, TitleStyle.DISTANCE), doc = easyDoc) else it
+            }
+        assertEquals(CheckStatus.FAIL, check(input(replaced), CheckNames.RACE_DATE).status)
     }
 
     @Test
@@ -239,11 +257,20 @@ class PlanVerifierTest {
         assertEquals(CheckStatus.FAIL, check(writtenRenamed, CheckNames.TITLE).status)
         assertEquals(CheckStatus.PASS, check(untouchedNoDoc, CheckNames.DURATION).status)
         assertEquals(CheckStatus.PASS, check(untouchedNoDoc, CheckNames.PACE_TARGET).status)
+        val writtenNoDoc = untouchedNoDoc.copy(scope = accept(writtenWorkoutId = 3))
+        assertEquals(CheckStatus.FAIL, check(writtenNoDoc, CheckNames.DURATION).status)
+        assertEquals(CheckStatus.FAIL, check(writtenNoDoc, CheckNames.PACE_TARGET).status)
     }
 
     @Test
     fun `AfterAccept long-run fails only above the larger of the pre-edit flagged count and the allowance (AC 26)`() {
         val threeViolations = input(workouts(listOf(7.0, 5.0, 7.0, 5.0, 7.0).withIndex().flatMap { (i, miles) -> trainingWeek(i, miles) }))
+        val fourViolations =
+            input(workouts(listOf(7.0, 5.0, 7.0, 5.0, 7.0, 5.0, 7.0).withIndex().flatMap { (i, miles) -> trainingWeek(i, miles) }))
+
+        // The pre-edit count is raw violating weeks, like the post-edit one: an edit adding none passes, one adding a week fails.
+        assertEquals(CheckStatus.PASS, check(fourViolations.copy(scope = accept(preEditLongRunFlagged = 4)), CheckNames.LONG_RUN).status)
+        assertEquals(CheckStatus.FAIL, check(fourViolations.copy(scope = accept(preEditLongRunFlagged = 3)), CheckNames.LONG_RUN).status)
 
         assertEquals(CheckStatus.FAIL, check(threeViolations.copy(scope = accept(preEditLongRunFlagged = 1)), CheckNames.LONG_RUN).status)
         assertEquals(CheckStatus.PASS, check(threeViolations.copy(scope = accept(preEditLongRunFlagged = 3)), CheckNames.LONG_RUN).status)
@@ -285,6 +312,7 @@ class PlanVerifierTest {
                 ).status,
             )
             assertEquals(CheckStatus.FAIL, check(missingEvent.copy(scope = scope), CheckNames.CALENDAR).status)
+            assertEquals(CheckStatus.PASS, check(input().copy(scope = scope), CheckNames.CALENDAR).status)
         }
     }
 

@@ -100,11 +100,23 @@ object WorkoutClassifier {
         return AnalysedPlan(folder, method, bands, withLongs)
     }
 
-    /** Whether every step of [doc] can be re-encoded as written: it has steps, each with an amount and a pace. */
+    /**
+     * Whether every step of [doc] can be re-encoded as written: it has steps, each with a pace and a duration or a
+     * distance with its unit (the encoder cannot write a unitless distance).
+     */
     fun isFullyEncodable(doc: WorkoutDoc?): Boolean {
         val leaves = doc?.leaves().orEmpty()
-        return leaves.isNotEmpty() && leaves.all { (it.durationSec != null || it.distanceM != null) && it.pace != null }
+        return leaves.isNotEmpty() &&
+            leaves.all { (it.durationSec != null || (it.distanceM != null && it.distanceUnit != null)) && it.pace != null }
     }
+
+    /** Whether [workout]'s name or a leaf label contains `race` (case-insensitive), whatever its date. */
+    fun isLabelledRace(workout: PlanWorkout): Boolean =
+        workout.name.contains(StepLabels.RACE, ignoreCase = true) ||
+            workout.doc
+                ?.leaves()
+                .orEmpty()
+                .any { it.label.orEmpty().contains(StepLabels.RACE, ignoreCase = true) }
 
     /** Ascending indices of weeks with volume in which some LONG run passes the method's long-run share. */
     fun longRunShareViolations(plan: AnalysedPlan): List<Int> =
@@ -140,9 +152,7 @@ object WorkoutClassifier {
         val date = start.plusDays(workout.day.toLong())
         val kind =
             when {
-                date == raceDate ||
-                    workout.name.contains(StepLabels.RACE, ignoreCase = true) ||
-                    leaves.any { it.label.orEmpty().contains(StepLabels.RACE, ignoreCase = true) } -> WorkoutKind.RACE
+                date == raceDate || isLabelledRace(workout) -> WorkoutKind.RACE
                 zones.any { it in QUALITY_ZONES } -> WorkoutKind.QUALITY
                 workout.name.contains(StepLabels.LONG, ignoreCase = true) || leaves.any { it.hasLabel(StepLabels.LONG) } -> WorkoutKind.LONG
                 else -> WorkoutKind.EASY

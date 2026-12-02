@@ -43,7 +43,11 @@ data class AppliedPlanRef(
 sealed interface VerificationScope {
     data object AfterCreate : VerificationScope
 
-    /** [preEditLongRunFlagged] and [preEditStartDate] are the folder's before the edit. */
+    /**
+     * [preEditLongRunFlagged] is the pre-edit plan's raw violating-week count,
+     * `WorkoutClassifier.longRunShareViolations(pre-edit plan).size`, the unit the post-edit count is compared in;
+     * [preEditStartDate] is the folder's start before the edit.
+     */
     data class AfterAccept(
         val writtenWorkoutId: Long,
         val preEditLongRunFlagged: Int,
@@ -137,7 +141,7 @@ object PlanVerifier {
             }
             largestEarlier = (sameDay + listOfNotNull(largestEarlier)).maxBy { it.id }
         }
-        return pass(CheckNames.ID_ORDER, "ids ascend with day across ${workouts.size} workouts")
+        return result(CheckNames.ID_ORDER, true, "ids ascend with day across ${workouts.size} workouts")
     }
 
     /** Each target's live name is the title its steps derive (AC 18); a workout without steps fails other checks. */
@@ -155,7 +159,7 @@ object PlanVerifier {
         return listResult(CheckNames.TITLE, mismatches, "${targets.size} titles match their steps")
     }
 
-    /** Every target has steps and every step passes [ok], else FAIL naming [problem] (AC 19, 20). */
+    /** Every target has at least one step and every step passes [ok], else FAIL naming [problem] (AC 19, 20). */
     private fun stepCheck(
         name: String,
         targets: List<PlanWorkout>,
@@ -167,8 +171,9 @@ object PlanVerifier {
         val failures =
             targets.mapNotNull { w ->
                 val doc = w.doc ?: return@mapNotNull "workout ${w.id} has no workout_doc"
-                doc
-                    .leaves()
+                val leaves = doc.leaves()
+                if (leaves.isEmpty()) return@mapNotNull "workout ${w.id} has no steps"
+                leaves
                     .count { !ok(it) }
                     .takeIf { it > 0 }
                     ?.let { "workout ${w.id} has $it steps with $problem" }
@@ -178,7 +183,7 @@ object PlanVerifier {
 
     /**
      * After a create, no week is flagged beyond the method's exceptions (AC 21); after an accept, the edit adds no
-     * violating week beyond the larger of the pre-edit flagged count and the allowance (AC 26).
+     * violating week beyond the larger of the pre-edit violating-week count and the allowance (AC 26).
      */
     private fun longRun(
         plan: AnalysedPlan,
@@ -200,14 +205,17 @@ object PlanVerifier {
         }
     }
 
-    /** The race workout falls on the goal race date (AC 22). */
+    /**
+     * The race workout falls on the goal race date (AC 22). The race is found by its `race` name or label, not its
+     * kind, since the classifier makes anything on the goal date a RACE and would hide a replaced race.
+     */
     private fun raceDate(
         plan: AnalysedPlan,
         input: VerificationInput,
     ): CheckResult {
         val raceDate = input.raceDate ?: return skipped(CheckNames.RACE_DATE, "no goal race date stored")
         if (input.folder.startDate == null) return skipped(CheckNames.RACE_DATE, NO_START)
-        val races = plan.workouts.filter { it.kind == WorkoutKind.RACE }
+        val races = plan.workouts.filter { WorkoutClassifier.isLabelledRace(it.workout) }
         if (races.isEmpty()) return fail(CheckNames.RACE_DATE, "no race workout in the folder")
         val misdated =
             races
@@ -267,7 +275,7 @@ object PlanVerifier {
         name: String,
         problems: List<String>,
         passDetail: String,
-    ) = if (problems.isEmpty()) pass(name, passDetail) else fail(name, problems.joinToString("; "))
+    ) = if (problems.isEmpty()) result(name, true, passDetail) else fail(name, problems.joinToString("; "))
 
     private fun skipped(
         name: String,
@@ -279,11 +287,6 @@ object PlanVerifier {
         ok: Boolean,
         detail: String,
     ) = CheckResult(name, if (ok) CheckStatus.PASS else CheckStatus.FAIL, detail)
-
-    private fun pass(
-        name: String,
-        detail: String,
-    ) = CheckResult(name, CheckStatus.PASS, detail)
 
     private fun fail(
         name: String,
