@@ -81,6 +81,9 @@ class LayoffRuleTest {
         val ongoing = analyse(preBreak, LocalDate.of(2027, 3, 12))
         assertEquals((11L..18L).toList(), ongoing.targeted().map { it.targetWorkoutId })
 
+        // A 10-day gap ending 03-13 has a window through 03-23; from 03-24 on it is over.
+        assertTrue(analyse(activities(10, 10), LocalDate.of(2027, 3, 24)).isEmpty())
+
         (ended + ongoing).targeted().forEach { s ->
             val step = afterLeaves(s).single()
             assertEquals(StepLabels.EASY, step.label)
@@ -123,8 +126,11 @@ class LayoffRuleTest {
     fun `the goal advisory moves the goal 1 percent per full week missed, or asks for a new race past 28 days (AC 41)`() {
         fun goal(gap: Int) = analyse(activities(gap, 1), gapEnd(gap).plusDays(2)).goal()
 
+        assertEquals("keep the race goal", goal(6).proposedValue)
         assertEquals("race goal 1% slower", goal(10).proposedValue)
         assertEquals("race goal 3% slower", goal(21).proposedValue)
+        assertEquals("race goal 4% slower", goal(28).proposedValue)
+        assertEquals("choose a new race", goal(29).proposedValue)
         assertEquals("choose a new race", goal(35).proposedValue)
         assertNotNull(goal(10).currentValue)
     }

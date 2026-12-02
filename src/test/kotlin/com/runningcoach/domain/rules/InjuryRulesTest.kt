@@ -31,6 +31,7 @@ import com.runningcoach.domain.Zone
 import com.runningcoach.domain.hasLabel
 import com.runningcoach.domain.midSecPerMi
 import org.junit.jupiter.api.Test
+import java.time.LocalDate
 import kotlin.math.roundToInt
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -103,6 +104,24 @@ class InjuryRulesTest {
     }
 
     @Test
+    fun `rule 8 covers quality sessions from today through report start + 6 days only (AC 32)`() {
+        val plan =
+            plan(
+                listOf(
+                    workout(1, 3, session(3, tRep())),
+                    workout(2, 5, session(3, tRep())),
+                    workout(3, 8, session(3, tRep())),
+                    workout(4, 9, session(3, tRep())),
+                ),
+            )
+        // Reported on day 2, so the window runs to day 8; today is day 4, so day 3 has passed and day 9 is outside.
+        val late = InjuryReport(START.plusDays(2), "sore calf", null)
+        val result = RulesEngine.analyse(input(plan, START.plusDays(4)).copy(injuryReports = listOf(late)))
+
+        assertEquals(listOf(2L, 3L), result.map { it.targetWorkoutId })
+    }
+
+    @Test
     fun `rule 8 cuts the first long run from the report on by the method's injury cut, 2 mi or 20 min (AC 33)`() {
         assertEquals(mi(2.0), DANIELS.injuryLongRunCut, 1e-9)
         assertEquals(20.0 * 60, SINGLES.injuryLongRunCut)
@@ -116,6 +135,15 @@ class InjuryRulesTest {
         val singles = plan(listOf(workout(1, 6, listOf(easyMin(90, StepLabels.LONG)))), SINGLES)
         val cut = RulesEngine.analyse(input(singles).copy(injuryReports = listOf(report))).single()
         assertEquals(90 * 60 - SINGLES.injuryLongRunCut.toInt(), afterLeaves(cut).single().durationSec)
+    }
+
+    @Test
+    fun `rule 8 cuts the first long run on or after today when the report started earlier (AC 33)`() {
+        val daniels =
+            plan(listOf(workout(1, 1, listOf(longMi(8.0))), workout(2, 6, listOf(longMi(8.0))), workout(3, 13, listOf(longMi(8.0)))))
+        val result = RulesEngine.analyse(input(daniels, START.plusDays(3)).copy(injuryReports = listOf(report)))
+
+        assertEquals(listOf(2L), result.map { it.targetWorkoutId })
     }
 
     @Test
@@ -149,6 +177,12 @@ class InjuryRulesTest {
         assertEquals(1, confirm.size)
         assertNull(confirm.single().targetWorkoutId)
         assertTrue(result.ofRule(RuleIds.rule(1)).isNotEmpty())
+
+        // A later record without an injury score does not hide it; one dated today − 4 days is too old.
+        val masked = wellness + WellnessRecord(START.minusDays(1), mapOf("hrv" to 61.0))
+        assertEquals(1, RulesEngine.analyse(input(overCeiling).copy(wellness = masked)).ofRule(RuleIds.INJURY_CONFIRM).size)
+        val stale = listOf(WellnessRecord(START.minusDays(4), mapOf("injury" to 3.0)))
+        assertTrue(RulesEngine.analyse(input(overCeiling).copy(wellness = stale)).ofRule(RuleIds.INJURY_CONFIRM).isEmpty())
     }
 
     @Test
@@ -186,24 +220,31 @@ class InjuryRulesTest {
                     workout(2, 7, listOf(easyMi(4.0), hillSprints(), strides())),
                     workout(3, 10, listOf(easyMi(4.0))),
                     workout(4, 14, listOf(easyMi(4.0), hillSprints())),
+                    workout(5, 21, listOf(easyMi(4.0), hillSprints())),
                 ),
             )
 
-        fun rule7(score: Double) =
-            RulesEngine
-                .analyse(
-                    input(plan, START.plusDays(2)).copy(
-                        wellness = listOf(WellnessRecord(START.plusDays(1), mapOf("injury" to score))),
-                        completedWorkouts = listOf(CompletedWorkout(1, START)),
-                    ),
-                ).ofRule(RuleIds.rule(7))
+        fun rule7(
+            score: Double,
+            today: LocalDate = START.plusDays(2),
+        ) = RulesEngine
+            .analyse(
+                input(plan, today).copy(
+                    wellness = listOf(WellnessRecord(START.plusDays(1), mapOf("injury" to score))),
+                    completedWorkouts = listOf(CompletedWorkout(1, START)),
+                ),
+            ).ofRule(RuleIds.rule(7))
 
         val dropped = rule7(2.0)
 
-        assertEquals(listOf(2L, 4L), dropped.map { it.targetWorkoutId })
+        assertEquals(listOf(2L, 4L, 5L), dropped.map { it.targetWorkoutId })
         dropped.forEach { assertTrue(Zone.HILL !in zones(it)) }
         assertEquals(6, afterLeaves(dropped.first()).count { it.hasLabel(StepLabels.STRIDES) })
         assertTrue(rule7(1.0).isEmpty())
+
+        // The hill workout counts for 14 days after it is completed, not 15.
+        assertEquals(listOf(4L, 5L), rule7(2.0, START.plusDays(14)).map { it.targetWorkoutId })
+        assertTrue(rule7(2.0, START.plusDays(15)).isEmpty())
     }
 
     @Test
