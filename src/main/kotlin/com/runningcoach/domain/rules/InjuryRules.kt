@@ -2,6 +2,7 @@ package com.runningcoach.domain.rules
 
 import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.AnalysisInput
+import com.runningcoach.domain.ClassifiedWorkout
 import com.runningcoach.domain.INJURY_NIGGLE_THRESHOLD
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.LeafStep
@@ -71,6 +72,9 @@ internal object InjuryRules {
             "thirty first",
         )
 
+    // Float tolerance so a cut never leaves an easy step too small to carry the marker.
+    private const val CUT_EPSILON = 1e-6
+
     // The marker step takes at most this share of the step it is split from.
     private const val MAX_MARKER_SHARE = 0.5
 
@@ -109,8 +113,8 @@ internal object InjuryRules {
                 .filter { !alreadyCut && it.kind == WorkoutKind.LONG && it.date >= from }
                 .minWithOrNull(compareBy({ it.date }, { it.workout.id }))
         val longCut = plan.method.injuryLongRunCut
-        return plan.workouts.mapNotNull { workout ->
-            var steps = workout.workout.doc?.steps ?: return@mapNotNull null
+        return plan.workouts.flatMap { workout ->
+            var steps = workout.workout.doc?.steps ?: return@flatMap emptyList()
             val actions = mutableListOf<String>()
             val inWindow = workout.date in from..to
             if (inWindow && workout.kind == WorkoutKind.QUALITY) {
@@ -120,28 +124,64 @@ internal object InjuryRules {
                 steps = withoutHills(plan, steps)
                 actions += "hill sprints are dropped, strides kept"
             }
+            var cutAdvisory: RuleDraft? = null
             if (workout == firstLong) {
-                // Only top-level easy running shrinks, and at least the shortest easy run of it stays to carry the marker.
-                val cut = minOf(longCut, workout.volume - plan.method.easyRunMinimum, easyVolume(plan, steps) - plan.method.easyRunMinimum)
-                val cutSteps = if (cut > 0) shortened(plan, steps, cut) else null
+                // The method's cut, never taking the run below the shortest easy run.
+                val cut = minOf(longCut, workout.volume - plan.method.easyRunMinimum)
+                // Only top-level easy running shrinks, and some of it must stay to carry the marker; a partial cut
+                // would mark the report as handled, so a run that cannot lose the whole cut gets an advisory instead.
+                val cutSteps = if (cut > 0 && cut < easyVolume(plan, steps) - CUT_EPSILON) shortened(plan, steps, cut) else null
                 if (cutSteps != null) {
                     steps = withCutMarker(plan, cutSteps, marker)
                     actions += "the long run is ${formatVolume(plan.method, cut)} shorter"
+                } else if (cut > 0) {
+                    cutAdvisory = longCutAdvisory(plan, report, workout, cut)
                 }
             }
-            if (actions.isEmpty()) return@mapNotNull null
-            RuleDraft(
-                ruleId = RuleIds.rule(8),
-                reason = "Injury reported from ${report.startDate}: ${actions.joinToString("; ")}. Do not train through symptoms.",
-                citation = SYMPTOMS_CITATION,
-                target = workout,
-                afterSteps = steps,
-                currentValue = null,
-                proposedValue = null,
-                groupKey = report.startDate.toString(),
-                comparedValues = listOf(report.startDate.toString(), formatVolume(plan.method, longCut)),
-            )
+            if (actions.isEmpty()) return@flatMap listOfNotNull(cutAdvisory)
+            listOfNotNull(cutAdvisory) +
+                RuleDraft(
+                    ruleId = RuleIds.rule(8),
+                    reason = "Injury reported from ${report.startDate}: ${actions.joinToString("; ")}. Do not train through symptoms.",
+                    citation = SYMPTOMS_CITATION,
+                    target = workout,
+                    afterSteps = steps,
+                    currentValue = null,
+                    proposedValue = null,
+                    groupKey = report.startDate.toString(),
+                    comparedValues = listOf(report.startDate.toString(), formatVolume(plan.method, longCut)),
+                )
         }
+    }
+
+    /** Rule 8's long-run cut as advice, for a long run whose top-level easy running cannot lose [cut] (AC 33). */
+    private fun longCutAdvisory(
+        plan: AnalysedPlan,
+        report: InjuryReport,
+        long: ClassifiedWorkout,
+        cut: Double,
+    ): RuleDraft {
+        val method = plan.method
+        return RuleDraft(
+            ruleId = RuleIds.rule(8),
+            reason =
+                "Injury reported from ${report.startDate}: the long run on ${long.date} should be ${formatVolume(method, cut)} " +
+                    "shorter, but too little of it is plain easy running to cut here: shorten it by hand, repeats included. " +
+                    "Do not train through symptoms.",
+            citation = SYMPTOMS_CITATION,
+            target = null,
+            afterSteps = null,
+            currentValue = "long run ${formatVolume(method, long.volume)} on ${long.date}",
+            proposedValue = "long run at most ${formatVolume(method, long.volume - cut)}",
+            groupKey = report.startDate.toString(),
+            comparedValues =
+                listOf(
+                    report.startDate.toString(),
+                    long.workout.id.toString(),
+                    formatVolume(method, long.volume),
+                    formatVolume(method, cut),
+                ),
+        )
     }
 
     /**

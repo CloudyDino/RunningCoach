@@ -38,6 +38,8 @@ import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import kotlin.math.roundToInt
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -195,17 +197,26 @@ class InjuryRulesTest {
         assertEquals(1L, again.targetWorkoutId)
         assertEquals(mi(8.0) - 2 * DANIELS.injuryLongRunCut, afterLeaves(again).sumOf { checkNotNull(it.distanceM) }, 1e-6)
 
-        // A run marked a year earlier on the same day of the year, so with the same label, is before this report.
-        val lastYear = workout(9, -7, listOf(longMi(6.0), easyMi(1.0, "injury cut march first")))
-        val result = RulesEngine.analyse(input(plan(listOf(lastYear) + workouts)).copy(injuryReports = listOf(report)))
+        // A run before this report's start that carries the same label (as a cut from an earlier year would) does not
+        // block the cut.
+        val markedBefore = workout(9, -7, listOf(longMi(6.0), easyMi(1.0, "injury cut march first")))
+        val result = RulesEngine.analyse(input(plan(listOf(markedBefore) + workouts)).copy(injuryReports = listOf(report)))
         assertEquals(listOf(1L), result.map { it.targetWorkoutId })
     }
 
     @Test
-    fun `a long run with too little top-level easy running loses only what it can, never claiming the full cut (AC 33)`() {
+    fun `a long run whose easy running cannot lose the whole cut gets an advisory, not a partial edit (AC 33)`() {
+        // Only 1 or 1.5 mi of top-level easy running: not enough to take the 2 mi cut from.
         val mostlyReps = listOf(easyMi(1.0, StepLabels.LONG), RepeatBlock(3, listOf(easyMi(1.0))))
+        val partly = listOf(easyMi(1.5, StepLabels.LONG), RepeatBlock(3, listOf(easyMi(1.0))))
 
-        assertTrue(RulesEngine.analyse(input(plan(listOf(workout(1, 6, mostlyReps)))).copy(injuryReports = listOf(report))).isEmpty())
+        for (steps in listOf(mostlyReps, partly)) {
+            val s = RulesEngine.analyse(input(plan(listOf(workout(1, 6, steps)))).copy(injuryReports = listOf(report))).single()
+            assertNull(s.targetWorkoutId)
+            assertFalse(s.writable)
+            assertTrue("2.0 mi" in s.reason && START.plusDays(6).toString() in s.reason, s.reason)
+            assertNotNull(s.proposedValue)
+        }
     }
 
     @Test
