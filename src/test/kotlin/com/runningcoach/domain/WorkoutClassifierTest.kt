@@ -272,6 +272,16 @@ class WorkoutClassifierTest {
         assertFalse(WorkoutClassifier.isFullyLabelled(workouts))
     }
 
+    @Test
+    fun `an unpaced step labelled as a time trial makes its workout QUALITY whatever its name (AC 2)`() {
+        val trial = LeafStep("5K Time Trial", null, 5000.0, DistanceUnit.KM, null, StepIntensity.ACTIVE)
+        val workouts = listOf(PlanWorkout(1L, FOLDER_ID, 5, "Saturday 5K", null, WorkoutDoc(listOf(trial))))
+
+        val plan = WorkoutClassifier.classify(folder, workouts, method, null)
+
+        assertEquals(WorkoutKind.QUALITY, plan.workouts.single().kind)
+    }
+
     companion object {
         private const val VDOT = 50.0
         private const val FOLDER_ID = 77L

@@ -3,11 +3,14 @@ package com.runningcoach.app
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.IntervalsJson
 import com.runningcoach.data.PaceTargetDto
+import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.data.StepDto
 import com.runningcoach.data.WorkoutDocDto
 import com.runningcoach.domain.CheckNames
+import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.DanielsMethod
+import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RulesEngine
 import com.runningcoach.domain.Suggestion
@@ -65,10 +68,12 @@ class AcceptServiceTest {
         val appliedStart: String = FOLDER_START.toString(),
         private val failWorkoutPut: Boolean = false,
         var workoutDay: Int = WORKOUT_DAY,
+        private val workoutDoc: WorkoutDocDto = doc,
     ) {
         var workoutName = derivedTitle
         var description: String? = null
         var otherWorkout = false
+        var otherWorkoutDay = 0
         var unreadablePut = false
         var failEvents = false
         var putStarted = CompletableDeferred<Unit>()
@@ -88,11 +93,11 @@ class AcceptServiceTest {
                 respondJson("""[{"id":$FOLDER_ID,"name":"Spring block","start_date_local":"${FOLDER_START}T00:00:00"}]""")
             }
             server.on(HttpMethod.Get, "/athlete/$OWNER/workouts") {
-                val docJson = IntervalsJson.encodeToString(WorkoutDocDto.serializer(), doc)
+                val docJson = IntervalsJson.encodeToString(WorkoutDocDto.serializer(), workoutDoc)
                 respondJson(
                     """[{"id":$WORKOUT_ID,"folder_id":$FOLDER_ID,"day":$workoutDay,"name":"$workoutName",""" +
                         """"description":${JsonPrimitive(description)},"workout_doc":$docJson}""" +
-                        (if (otherWorkout) """,{"id":$OTHER_WORKOUT_ID,"folder_id":$FOLDER_ID,"day":0,"name":"Easy"}]""" else "]"),
+                        (if (otherWorkout) ",${otherWorkoutJson()}]" else "]"),
                 )
             }
             server.on(HttpMethod.Put, "/athlete/$OWNER/workouts/$WORKOUT_ID") {
@@ -108,12 +113,21 @@ class AcceptServiceTest {
                 if (failEvents) return@on respondJson("{}", HttpStatusCode.BadRequest)
                 respondJson(
                     """[{"id":$EVENT_ID,"category":"WORKOUT","start_date_local":"${workoutDate}T00:00:00","name":"$workoutName",""" +
-                        """"plan_folder_id":$FOLDER_ID,"plan_workout_id":$WORKOUT_ID}]""",
+                        """"plan_folder_id":$FOLDER_ID,"plan_workout_id":$WORKOUT_ID}""" +
+                        (if (otherWorkout) ",${otherEvent()}]" else "]"),
                 )
             }
         }
 
         private fun lastBody() = Json.parseToJsonElement(server.requests.last().body).jsonObject
+
+        private fun otherWorkoutJson() = """{"id":$OTHER_WORKOUT_ID,"folder_id":$FOLDER_ID,"day":$otherWorkoutDay,"name":"Easy"}"""
+
+        private fun otherEvent(): String {
+            val date = FOLDER_START.plusDays(otherWorkoutDay.toLong())
+            return """{"id":${EVENT_ID + 1},"category":"WORKOUT","start_date_local":"${date}T00:00:00",""" +
+                """"name":"Easy","plan_folder_id":$FOLDER_ID,"plan_workout_id":$OTHER_WORKOUT_ID}"""
+        }
     }
 
     private lateinit var session: AthleteSession
@@ -159,7 +173,22 @@ class AcceptServiceTest {
     private fun analysed(
         day: Int = WORKOUT_DAY,
         description: String? = null,
-    ) = listOf(PlanWorkout(WORKOUT_ID, FOLDER_ID, day, derivedTitle, description, DtoMapping.doc(doc)))
+        workoutDoc: WorkoutDocDto = doc,
+    ) = listOf(PlanWorkout(WORKOUT_ID, FOLDER_ID, day, derivedTitle, description, DtoMapping.doc(workoutDoc)))
+
+    // As an outside builder writes it: the step's label names no zone, so the folder is not labelled as the app writes it.
+    private val externalDoc =
+        WorkoutDocDto(
+            steps = listOf(StepDto(text = "Goal Pace", duration = EASY_SEC, pace = PaceTargetDto(EASY_FAST, EASY_SLOW, "secs/mi"))),
+        )
+
+    /** Accepts a renamed edit on a folder served with [externalDoc], so the read-back title differs from the derived one. */
+    private suspend fun acceptRenamedOnExternalDoc(record: PlanRecord? = null): AcceptResult {
+        Intervals(workoutDoc = externalDoc)
+        val analysedWorkouts = analysed(workoutDoc = externalDoc)
+        val edit = suggestion(name = "Saturday Goal Pace").copy(before = RulesEngine.snapshot(analysedWorkouts.single()))
+        return service().accept(edit, context.copy(analysedWorkouts = analysedWorkouts, analysedRecord = record))
+    }
 
     private fun indexOf(
         method: String,
@@ -374,17 +403,26 @@ class AcceptServiceTest {
             val lines =
                 listOf("Easy aerobic run  ", "", "Notes:\tstay relaxed ", "- Bring water", "", "- Easy 30m 9:00/mi-10:00/mi Pace", "")
             val description = lines.joinToString("\n")
-            Intervals().apply { this.description = description }
+            Intervals().apply {
+                this.description = description
+                otherWorkout = true
+                otherWorkoutDay = WORKOUT_DAY + 1
+            }
             val edit =
                 suggestion().copy(
                     before = WorkoutSnapshot(derivedTitle, null, description),
                     after = WorkoutSnapshot(derivedTitle, null, description.replace("30m", "25m")),
                 )
+            val other = PlanWorkout(OTHER_WORKOUT_ID, FOLDER_ID, WORKOUT_DAY + 1, "Easy", null, null)
 
-            val result = service().accept(edit, context.copy(analysedWorkouts = analysed(description = description)))
+            val result =
+                service().accept(
+                    edit,
+                    context.copy(expectedWorkoutCount = 2, analysedWorkouts = analysed(description = description) + other),
+                )
 
             assertTrue(PreferencesStore(dir.resolve("preferences.json")).load().plans.isEmpty())
-            assertIs<AcceptResult.Success>(result)
+            assertIs<AcceptResult.Success>(result, "$result")
             val workoutPuts = server.writes().filter { it.method == "PUT" && "/workouts" in it.path }
             assertEquals(listOf("/athlete/$OWNER/workouts/$WORKOUT_ID"), workoutPuts.map { it.path })
             val body = Json.parseToJsonElement(workoutPuts.single().body).jsonObject
@@ -480,6 +518,31 @@ class AcceptServiceTest {
             val afterWrites = server.requests.drop(indexOf("PUT", "/athlete/$COACHED/training-plan") + 1)
             assertTrue(afterWrites.any { it.path == "/athlete/$OWNER/folders" }, "$afterWrites")
             assertTrue(afterWrites.all { it.method == "GET" }, "$afterWrites")
+        }
+
+    @Test
+    fun `AC 3 a record-less folder not labelled as the app writes it reports its title and pace differences as INFO, never FAIL`() =
+        runTest {
+            val result = assertIs<AcceptResult.Success>(acceptRenamedOnExternalDoc())
+
+            val info =
+                result.report.checks
+                    .filter { it.status == CheckStatus.INFO }
+                    .map { it.name }
+            assertEquals(listOf(CheckNames.TITLE, CheckNames.PACE_TARGET), info)
+            assertTrue(result.report.checks.none { it.status == CheckStatus.FAIL }, "${result.report}")
+        }
+
+    @Test
+    fun `AC 3 the same unlabelled folder with an app-written plan record still fails its title and pace checks`() =
+        runTest {
+            val record = PlanRecord(folderId = FOLDER_ID, ownerId = OWNER, athleteId = COACHED, method = MethodId.DANIELS.name)
+            PreferencesStore(dir.resolve("preferences.json")).update { it.copy(plans = mapOf(FOLDER_ID.toString() to record)) }
+
+            val result = assertIs<AcceptResult.VerificationFailed>(acceptRenamedOnExternalDoc(record))
+
+            assertEquals(listOf(CheckNames.TITLE, CheckNames.PACE_TARGET), result.failingChecks)
+            assertTrue(result.report.checks.none { it.status == CheckStatus.INFO }, "${result.report}")
         }
 
     private companion object {
