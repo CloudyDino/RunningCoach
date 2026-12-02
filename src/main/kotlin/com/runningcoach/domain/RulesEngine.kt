@@ -79,7 +79,11 @@ object RulesEngine {
                 val method = checkNotNull(input.plan) { "A targeted draft comes from the analysed plan" }.method
                 // A description that cannot be edited still gets a preview of the proposed steps; it is never written.
                 val text = edited ?: stepsText(afterSteps)
-                WorkoutSnapshot(TitleDeriver.derive(WorkoutDoc(afterSteps), null, method.titleStyle), afterSteps, text)
+                // The workout keeps its own name (an external builder's title included) unless the edit changes its title.
+                val derived = TitleDeriver.derive(WorkoutDoc(afterSteps), null, method.titleStyle)
+                val readBackTitle = readBack?.let { TitleDeriver.derive(WorkoutDoc(it), null, method.titleStyle) }
+                val name = if (derived == readBackTitle) target.workout.name else derived
+                WorkoutSnapshot(name, afterSteps, text)
             } else {
                 null
             }
