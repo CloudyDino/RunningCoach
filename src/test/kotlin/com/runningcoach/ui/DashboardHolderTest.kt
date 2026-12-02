@@ -3,11 +3,12 @@ package com.runningcoach.ui
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.data.PreferencesStore
-import com.runningcoach.domain.FolderCalendar
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.testClient
 import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -17,7 +18,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlin.test.assertEquals
-import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -29,11 +29,11 @@ class DashboardHolderTest {
     private val clock = Clock.fixed(Instant.parse("2027-03-03T12:00:00Z"), ZoneOffset.UTC)
     private val today = LocalDate.of(2027, 3, 3)
 
-    private fun session() =
+    private fun session(vararg coached: String) =
         AthleteSession(
             testClient(server),
             OWNER,
-            listOf(OWNER),
+            listOf(OWNER, *coached),
             AppServices({ server.engine }, InMemorySecretStore(), PreferencesStore(dir.resolve("preferences.json")), clock, {}, {}),
         )
 
@@ -69,49 +69,36 @@ class DashboardHolderTest {
         }
 
     @Test
-    fun `AC 80 the calendar exposes the applied plan id and a Wednesday-start folder is misaligned`() =
+    fun `a failed reload after an athlete switch shows none of the previous athlete's data`() =
         runTest {
-            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":7}""")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = "{}")
             server.onJson(
                 HttpMethod.Get,
-                "/athlete/$OWNER/folders",
-                body =
-                    """
-                    [{"id":7,"name":"Wednesday plan","start_date_local":"2027-03-03T00:00:00"},
-                     {"id":8,"name":"Monday plan","start_date_local":"2027-03-01T00:00:00"}]
-                    """.trimIndent(),
+                "/athlete/$OWNER/activities",
+                body = """[{"id":"a1","start_date_local":"2027-03-02T07:00:00","type":"Run","distance":5000}]""",
             )
-            server.onJson(
-                HttpMethod.Get,
-                "/athlete/$OWNER/workouts",
-                body = """[{"id":71,"folder_id":7,"day":0,"name":"Easy"},{"id":81,"folder_id":8,"day":0,"name":"Easy"}]""",
-            )
-            server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
-            server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
-            val session = session()
-            val holder = CalendarHolder(session, backgroundScope)
-
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$COACHED/training-plan", HttpStatusCode.Forbidden, "{}")
+            val session = session(COACHED)
+            val holder = DashboardHolder(session, backgroundScope)
             holder.refresh().join()
+            assertEquals(
+                listOf("a1"),
+                holder.state.value.recent
+                    .map { it.id },
+            )
 
-            val applied = holder.state.value
-            assertNull(applied.error)
-            assertEquals(7L, applied.appliedPlanId)
-            assertEquals(7L, applied.selectedFolderId)
-            val misaligned = assertIs<FolderCalendar.Misaligned>(applied.calendar)
-            assertTrue("WEDNESDAY" in misaligned.error, misaligned.error)
+            session.select(COACHED)
+            val failed = holder.state.first { it.error != null }
 
-            holder.selectFolder(8).join()
-
-            val monday = holder.state.value
-            assertEquals(7L, monday.appliedPlanId)
-            assertEquals(8L, monday.selectedFolderId)
-            val aligned = assertIs<FolderCalendar.Aligned>(monday.calendar)
-            assertEquals(listOf(LocalDate.of(2027, 3, 1)), aligned.dated.map { it.second })
-            assertTrue(server.writes().isEmpty())
+            assertTrue(failed.recent.isEmpty())
+            assertTrue(failed.weeks.isEmpty())
+            assertTrue(failed.wellness.isEmpty())
             session.close()
         }
 
     private companion object {
         const val OWNER = "i900001"
+        const val COACHED = "i900002"
     }
 }

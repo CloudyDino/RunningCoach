@@ -1,8 +1,6 @@
 package com.runningcoach.ui
 
 import com.runningcoach.app.AthleteSession
-import com.runningcoach.app.todayFor
-import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.domain.CalendarMapper
 import com.runningcoach.domain.EventStatus
 import com.runningcoach.domain.FolderCalendar
@@ -12,9 +10,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 /**
@@ -39,52 +35,39 @@ class CalendarHolder(
 ) {
     private val mutableState = MutableStateFlow(CalendarState())
     val state: StateFlow<CalendarState> = mutableState.asStateFlow()
-    private var current: Job? = null
+    private val loads = LoadRunner(scope) { loading, error -> mutableState.update { it.copy(loading = loading, error = error) } }
 
     init {
         refresh()
-        // The current athlete is loaded above; only a later selection reloads.
-        scope.launch {
-            session.selectedAthleteId.drop(1).collect {
-                mutableState.update { it.copy(selectedFolderId = null) }
-                refresh()
-            }
+        session.onAthleteChange(scope) {
+            // The owner's folders stay; nothing of the previous athlete is shown under the new selection.
+            mutableState.update { CalendarState(folders = it.folders) }
+            refresh()
         }
     }
 
     /** Reloads folders and the applied plan; keeps the selected folder while it exists, else selects the applied plan. */
     fun refresh(): Job =
-        launchLoad {
+        loads.launch {
             val plan = session.trainingPlan()
             val folders = session.ownerFolders()
             val appliedPlanId = plan.trainingPlanId
             val selected = state.value.selectedFolderId?.takeIf { id -> folders.any { it.id == id } } ?: appliedPlanId
             mutableState.update { it.copy(folders = folders, appliedPlanId = appliedPlanId, selectedFolderId = selected) }
-            loadCalendar(selected, todayFor(plan.timezone, session.services.clock))
+            loadCalendar(selected, session.today(plan))
         }
 
     /** Shows folder [id] on the calendar. */
     fun selectFolder(id: Long): Job =
-        launchLoad {
+        loads.launch {
             mutableState.update { it.copy(selectedFolderId = id) }
             loadCalendar(id, session.today())
         }
 
-    private fun launchLoad(load: suspend () -> Unit): Job {
-        current?.cancel()
-        return scope
-            .launch {
-                mutableState.update { it.copy(loading = true, error = null) }
-                try {
-                    load()
-                    mutableState.update { it.copy(loading = false) }
-                } catch (e: IntervalsApiException) {
-                    mutableState.update { it.copy(loading = false, error = e.message) }
-                }
-            }.also { current = it }
-    }
-
-    /** Dates [folderId]'s workouts and reads the events, and the activities completing them, over the dated span. */
+    /**
+     * Dates [folderId]'s workouts and reads the events over the dated span, and the activities completing them from the
+     * span's start through today, since a planned workout may be run after its date.
+     */
     private suspend fun loadCalendar(
         folderId: Long?,
         today: LocalDate,
@@ -102,7 +85,7 @@ class CalendarHolder(
             } else {
                 val first = dates.min()
                 val last = dates.max()
-                val activities = if (first <= today) session.activities(first, minOf(last, today)) else emptyList()
+                val activities = if (first <= today) session.activities(first, today) else emptyList()
                 CalendarMapper.eventStatuses(session.events(first, last), activities, today)
             }
         mutableState.update { it.copy(calendar = calendar, events = events) }

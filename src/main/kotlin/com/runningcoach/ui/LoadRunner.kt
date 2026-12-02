@@ -1,0 +1,36 @@
+package com.runningcoach.ui
+
+import com.runningcoach.app.AthleteSession
+import com.runningcoach.data.IntervalsApiException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
+
+/** Runs one load at a time in [scope]: a new load cancels the one in progress; [setStatus] tracks loading and the error. */
+internal class LoadRunner(
+    private val scope: CoroutineScope,
+    private val setStatus: (loading: Boolean, error: String?) -> Unit,
+) {
+    private var current: Job? = null
+
+    fun launch(load: suspend () -> Unit): Job {
+        current?.cancel()
+        return scope
+            .launch {
+                setStatus(true, null)
+                try {
+                    load()
+                    setStatus(false, null)
+                } catch (e: IntervalsApiException) {
+                    setStatus(false, e.message)
+                }
+            }.also { current = it }
+    }
+}
+
+/** Calls [action] for every athlete selected after now; the current athlete is the caller's to load. */
+internal fun AthleteSession.onAthleteChange(
+    scope: CoroutineScope,
+    action: () -> Unit,
+): Job = scope.launch { selectedAthleteId.drop(1).collect { action() } }
