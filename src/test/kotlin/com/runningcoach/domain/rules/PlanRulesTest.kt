@@ -32,6 +32,7 @@ import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.StepNode
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.Vdot
+import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.ZonePoint
 import com.runningcoach.domain.formatPace
 import com.runningcoach.domain.hasLabel
@@ -174,6 +175,28 @@ class PlanRulesTest {
 
         // Two consecutive weeks over: only the first can be an exception.
         assertEquals(listOf(13L), analyse(input(longRunWeeks(6.0, 6.0, 3.0, 3.0)), RuleIds.rule(2)).map { it.targetWorkoutId })
+    }
+
+    @Test
+    fun `rule 2 gives an advisory, not a writable edit, when easy running cannot cover the cut (AC 48)`() {
+        // Week 1's 6 mi long run has only 1 mi of top-level easy running; the cap needs about 2.8 mi off.
+        val reps = listOf(easyMi(1.0), RepeatBlock(5, listOf(easyMi(1.0))))
+        val partly =
+            plan(
+                longRunWeeks(6.0, 6.0, 6.0, 6.0, 3.0).workouts.map {
+                    if (it.workout.id == 13L) it.workout.copy(doc = WorkoutDoc(reps)) else it.workout
+                },
+            )
+        val result = analyse(input(partly), RuleIds.rule(2))
+        assertEquals(listOf(33L, null), result.map { it.targetWorkoutId })
+        assertFalse(result.last().writable)
+        assertNotNull(result.last().currentValue)
+
+        // Weeks of a long run alone have a 0 mi target: an advisory, never a 0 mi run.
+        val alone = plan((0..2).map { workout(it + 1L, 7 * it + 6, listOf(longMi(8.0))) })
+        val flagged = analyse(input(alone), RuleIds.rule(2)).single()
+        assertNull(flagged.targetWorkoutId)
+        assertTrue(START.plusDays(13).toString() in flagged.reason, flagged.reason)
     }
 
     @Test

@@ -92,7 +92,12 @@ internal object VolumeRules {
                 val rest = weekVolume - long.volume
                 val target = cap * rest / (1 - cap)
                 if (long.volume <= target + VOLUME_EPSILON) return@mapNotNull null
-                val steps = shortened(plan, checkNotNull(long.workout.doc).steps, long.volume - target) ?: return@mapNotNull null
+                val longSteps = checkNotNull(long.workout.doc).steps
+                val needed = long.volume - target
+                // Only top-level easy running shrinks; when it cannot cover the cut, say so rather than claim the cap.
+                val steps =
+                    if (needed <= easyVolume(plan, longSteps) + VOLUME_EPSILON) shortened(plan, longSteps, needed) else null
+                if (steps == null) return@mapNotNull longRunAdvisory(method, long, weekVolume, target, rest)
                 RuleDraft(
                     ruleId = RuleIds.rule(2),
                     reason =
@@ -110,6 +115,31 @@ internal object VolumeRules {
             }
         }
     }
+
+    private fun longRunAdvisory(
+        method: TrainingMethod,
+        long: ClassifiedWorkout,
+        weekVolume: Double,
+        target: Double,
+        rest: Double,
+    ): RuleDraft =
+        RuleDraft(
+            ruleId = RuleIds.rule(2),
+            reason =
+                "The long run on ${long.date} is ${percent(
+                    long.volume / weekVolume,
+                )}% of its week, above ${percent(method.longRunMaxShare)}%, " +
+                    "in more weeks than the ${method.longRunExceptionAllowance} non-consecutive exceptions allow, and its easy running " +
+                    "cannot be cut to ${formatVolume(method, target)}: restructure the run or add easy volume to the week.",
+            citation = longRunCitation(method),
+            target = null,
+            afterSteps = null,
+            currentValue = "long run ${formatVolume(method, long.volume)} on ${long.date}",
+            proposedValue = "long run at most ${formatVolume(method, target)}",
+            groupKey = LONG_RUN_GROUP,
+            comparedValues =
+                listOf(long.workout.id.toString(), long.date.toString(), formatDecimal(method.longRunMaxShare), formatVolume(method, rest)),
+        )
 
     /**
      * Rule 5 (Daniels, with a race date): one advisory when a week out-builds the week three weeks before race week or

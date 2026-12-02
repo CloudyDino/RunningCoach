@@ -66,7 +66,8 @@ internal fun easyOfEqualDuration(
 
 /**
  * [steps] with their top-level easy-zone steps scaled down together so the workout loses [reduction] in the plan's
- * unit, or null when it has no easy step to take it from. Repeats, strides and hills keep their size.
+ * unit, or null when it has no easy step to take it from or the cut would leave it empty. Repeats, strides and
+ * hills keep their size.
  */
 internal fun shortened(
     plan: AnalysedPlan,
@@ -77,8 +78,11 @@ internal fun shortened(
     val easyVolume = easyVolume(plan, steps)
     if (easyVolume <= 0.0) return null
     val factor = ((easyVolume - reduction) / easyVolume).coerceAtLeast(0.0)
-    // A cut that takes all the easy running drops those steps rather than writing zero-length ones.
-    if (factor < EMPTY_FACTOR && easyLeaves.size < steps.size) return steps.filterNot { node -> easyLeaves.any { it === node } }
+    // A cut that takes all the easy running drops those steps rather than writing zero-length ones; with nothing
+    // else in the workout there is nothing left to propose.
+    if (factor < EMPTY_FACTOR) {
+        return if (easyLeaves.size < steps.size) steps.filterNot { node -> easyLeaves.any { it === node } } else null
+    }
     return steps.map { node ->
         if (node is LeafStep && easyLeaves.any { it === node }) {
             node.copy(distanceM = node.distanceM?.times(factor), durationSec = node.durationSec?.let { (it * factor).roundToInt() })
