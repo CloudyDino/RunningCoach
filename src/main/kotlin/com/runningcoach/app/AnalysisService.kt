@@ -10,14 +10,20 @@ import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.LOOKBACK_WEEKS
+import com.runningcoach.domain.MethodBands
 import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RUN_TYPES
 import com.runningcoach.domain.RulesEngine
+import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutKind
+import com.runningcoach.domain.Zone
+import com.runningcoach.domain.hasLabel
+import com.runningcoach.domain.leaves
 import com.runningcoach.domain.methodFor
 import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
@@ -44,8 +50,9 @@ data class AcceptContext(
 /**
  * One analysis: the owner's [folders], the analysed [folderId] (null when none), whether the folder's method is known,
  * and the ordered [suggestions]. [accept] is null when nothing can be accepted: no folder, or its method is unknown.
- * Without [paceZonesKnown] (no fitness anchor, or no bands for it) every step counts as easy, so no workout edit is
- * writable. [activeInjury] is the latest unresolved injury report read for this analysis.
+ * Without [paceZonesKnown] the pace bands are missing (no fitness anchor) or disagree with the zones the plan's own
+ * step labels name (the plan was built from another anchor), so quality sessions may read as easy runs, quality
+ * checks may be missing, and no workout edit is writable. [activeInjury] is the latest unresolved injury report.
  */
 data class AnalysisContext(
     val folders: List<FolderSnapshot>,
@@ -53,9 +60,19 @@ data class AnalysisContext(
     val methodKnown: Boolean,
     val suggestions: List<Suggestion>,
     val accept: AcceptContext?,
-    val paceZonesKnown: Boolean = true,
-    val activeInjury: InjuryReport? = null,
+    val paceZonesKnown: Boolean,
+    val activeInjury: InjuryReport?,
 )
+
+/** Step labels the generator writes that name the step's pace zone. */
+private val LABELLED_ZONES =
+    mapOf(
+        StepLabels.EASY to Zone.E,
+        StepLabels.T to Zone.T,
+        StepLabels.I to Zone.I,
+        StepLabels.R to Zone.R,
+        StepLabels.SUB_T to Zone.SUB_T,
+    )
 
 /** Assembles the rules engine's input for the selected athlete from intervals.icu, with GET requests only (AC 95). */
 class AnalysisService(
@@ -134,9 +151,10 @@ class AnalysisService(
                     rejectedFingerprints = settings.rejectedFingerprints,
                 ),
             )
-        // Without bands a quality session classifies as easy, so an edit built on that reading must not be written.
+        // Without trustworthy bands a quality session can classify as easy, so no edit built on that may be written.
+        val paceZonesKnown = bands != null && plan?.workouts.orEmpty().all { labelledZonesAgree(it.workout, bands) }
         val suggestions =
-            if (bands != null) analysed else analysed.map { s -> if (s.targetWorkoutId != null) s.copy(writable = false) else s }
+            if (paceZonesKnown) analysed else analysed.map { s -> if (s.targetWorkoutId != null) s.copy(writable = false) else s }
         val accept =
             if (folder == null || plan == null || methodId == null) {
                 null
@@ -152,8 +170,33 @@ class AnalysisService(
                 )
             }
         val activeInjury = injuryReports.filter { it.active }.maxByOrNull { it.startDate }
-        return AnalysisContext(folders, folder?.id, methodId != null, suggestions, accept, bands != null, activeInjury)
+        return AnalysisContext(
+            folders = folders,
+            folderId = folder?.id,
+            methodKnown = methodId != null,
+            suggestions = suggestions,
+            accept = accept,
+            paceZonesKnown = paceZonesKnown,
+            activeInjury = activeInjury,
+        )
     }
+
+    /**
+     * Whether every paced step of [workout] labelled with a zone (easy, T, I, R, sub-T) classifies into that zone under
+     * [bands]; a mismatch means the plan was paced from another fitness anchor than the current one.
+     */
+    private fun labelledZonesAgree(
+        workout: PlanWorkout,
+        bands: MethodBands,
+    ): Boolean =
+        workout.doc
+            ?.leaves()
+            .orEmpty()
+            .filter { it.pace != null }
+            .all { leaf ->
+                val labelled = LABELLED_ZONES.entries.firstOrNull { leaf.hasLabel(it.key) }?.value
+                labelled == null || WorkoutClassifier.leafZone(leaf, bands) == labelled
+            }
 
     /** Stores [method] as folder [folderId]'s record, so later analyses and verifications use it. */
     private suspend fun storeMethod(

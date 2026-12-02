@@ -37,7 +37,10 @@ private val SUGGESTIONS_PADDING = 16.dp
 private val SUGGESTIONS_SPACING = 8.dp
 private val ADDED_COLOR = Color(0xFF2E7D32)
 private val REMOVED_COLOR = Color(0xFFC62828)
-private const val NO_PACE_ZONES_TEXT = "No recent fitness anchor, so pace zones are unknown; workout edits are advisory only."
+private const val NO_PACE_ZONES_TEXT =
+    "Pace zones are unavailable (no recent fitness anchor) or disagree with the plan's own paces. Quality sessions may " +
+        "read as easy runs, so the quality-session checks (§6 rules 3, 4 and 6, the threshold advice and the injury " +
+        "conversions of quality sessions) could not run reliably, and workout edits are advisory only."
 
 /** The suggestions tab: folder and method choice, injury reports, suggestion cards with Accept/Reject, and the last result. */
 @Composable
@@ -62,10 +65,12 @@ fun SuggestionsScreen(holder: SuggestionsHolder) {
             if (context.folderId != null && !context.methodKnown) item { MethodChooser(holder) }
             if (!context.paceZonesKnown) item { ErrorText(NO_PACE_ZONES_TEXT) }
         }
-        item { InjuryForm(state.activeInjury, holder) }
+        item { InjuryForm(context?.activeInjury, holder) }
         state.result?.let { result -> item { AcceptResultView(result) } }
         if (context != null && !state.loading) {
-            if (context.suggestions.isEmpty()) item { Text("No suggestions.") }
+            if (context.suggestions.isEmpty()) {
+                item { Text(if (context.paceZonesKnown) "No suggestions." else "No suggestions from the checks that could run.") }
+            }
             items(context.suggestions) { suggestion ->
                 SuggestionCard(suggestion, canAccept = suggestion.writable && !state.writing, holder)
             }

@@ -8,7 +8,6 @@ import com.runningcoach.app.AthleteSession
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.InjuryReportRecord
 import com.runningcoach.data.IntervalsApiException
-import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.Suggestion
 import kotlinx.coroutines.CoroutineScope
@@ -26,7 +25,7 @@ import java.time.LocalDate
 
 /**
  * The selected athlete's suggestions: [context] is the last analysis, [result] the last Accept's outcome, [writing]
- * whether a write for the athlete is in flight (AC 101), and [activeInjury] the latest unresolved injury report.
+ * whether a write for the athlete is in flight (AC 101).
  */
 data class SuggestionsState(
     val loading: Boolean = false,
@@ -35,7 +34,6 @@ data class SuggestionsState(
     val selectedFolderId: Long? = null,
     val result: AcceptResult? = null,
     val writing: Boolean = false,
-    val activeInjury: InjuryReport? = null,
 )
 
 /**
@@ -89,9 +87,9 @@ class SuggestionsHolder(
     }
 
     /**
-     * Writes [s] back to its workout and shows the result, then analyses again whenever anything was written. Does
-     * nothing while a write for the selected athlete is in flight; a result for an athlete no longer selected is not
-     * shown.
+     * Writes [s] back to its workout and shows the result, then analyses again after anything that may have written or
+     * a refusal because the workout changed. Does nothing while a write for the selected athlete is in flight; a result
+     * for an athlete no longer selected is not shown. A thrown failure drops the listed edits until the next analysis.
      */
     fun accept(s: Suggestion): Job {
         if (state.value.writing) return Job().apply { complete() }
@@ -104,14 +102,15 @@ class SuggestionsHolder(
                     val result = if (ctx == null) AcceptResult.NotWritable(METHOD_UNKNOWN_REASON) else accept.accept(s, ctx)
                     if (athleteId != session.selectedAthleteId.value) return@launch
                     mutableState.update { it.copy(result = result) }
-                    val wrote =
+                    // The listed edits were built from the workout as analysed. After anything that may have written,
+                    // even a failed PUT, or a stale refusal, they are no longer safe to leave actionable.
+                    val refresh =
                         when (result) {
-                            is AcceptResult.Success, is AcceptResult.VerificationFailed -> true
-                            is AcceptResult.Failure -> result.written.isNotEmpty()
-                            else -> false
+                            is AcceptResult.Success, is AcceptResult.VerificationFailed, is AcceptResult.Failure -> true
+                            is AcceptResult.NotWritable -> result.reason == AcceptService.STALE_REASON
+                            AcceptResult.Busy -> false
                         }
-                    // The listed edits were built from the workout before this write; never leave them actionable.
-                    if (wrote) analyse().join()
+                    if (refresh) analyse().join()
                     return@launch
                 } catch (e: IntervalsApiException) {
                     e
@@ -121,7 +120,13 @@ class SuggestionsHolder(
                     e
                 }
             if (athleteId != session.selectedAthleteId.value) return@launch
-            mutableState.update { it.copy(error = "Accepting stopped: ${failure.message}. $CHECK_INTERVALS_MESSAGE") }
+            // What was written is unknown, so the listed edits are no longer safe to accept until analysed again.
+            mutableState.update {
+                it.copy(
+                    context = it.context?.copy(suggestions = emptyList(), accept = null),
+                    error = "Accepting stopped: ${failure.message}. $CHECK_INTERVALS_MESSAGE",
+                )
+            }
         }
     }
 
@@ -143,7 +148,7 @@ class SuggestionsHolder(
             // to the workouts before a write, so they are dropped rather than left actionable.
             mutableState.update { it.copy(context = it.context?.copy(suggestions = emptyList(), accept = null)) }
             val context = prefsOrLoadException { analysis.analyse(state.value.selectedFolderId, methodOverride) }
-            mutableState.update { it.copy(context = context, selectedFolderId = context.folderId, activeInjury = context.activeInjury) }
+            mutableState.update { it.copy(context = context, selectedFolderId = context.folderId) }
         }
 
     private fun updateThenAnalyse(transform: (AthleteSettings) -> AthleteSettings): Job {

@@ -6,10 +6,14 @@ import com.runningcoach.app.AnalysisContext
 import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
+import com.runningcoach.app.DtoMapping
 import com.runningcoach.app.VerificationRunner
 import com.runningcoach.data.AthleteSettings
+import com.runningcoach.data.ManualRaceRecord
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
+import com.runningcoach.domain.AnchorSelector
+import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.Suggestion
@@ -157,13 +161,28 @@ class SuggestionsHolderTest {
             assertTrue(server.writes().isEmpty(), "${server.writes()}")
         }
 
-    /** One week with an easy run and a long run, over the ceiling, with a Daniels record asking for an earlier start. */
-    private suspend fun TestScope.analysedOverCeiling(): AnalysisContext {
+    /**
+     * One week with an easy run and a long run paced at the anchor's E band, over the ceiling, with a Daniels record
+     * asking for an earlier start. [anchored] stores the race the anchor comes from; [mislabelled] adds a step labelled
+     * T but paced at that E band, as in a plan generated from a slower anchor.
+     */
+    private suspend fun TestScope.analysedOverCeiling(
+        anchored: Boolean = false,
+        mislabelled: Boolean = false,
+    ): AnalysisContext {
+        val race = ManualRaceRecord(today.minusDays(RACE_DAYS_AGO).toString(), RACE_M, RACE_SEC)
+        val candidates = AnchorSelector.candidates(emptyList(), emptySet(), listOf(DtoMapping.manualRace(race)), today)
+        val e = DanielsMethod().bands(AnchorSelector.anchorVdot(checkNotNull(AnchorSelector.defaultAnchor(candidates)))).e
+        val pace = """"pace":{"start":${e.fastSecPerMi},"end":${e.slowSecPerMi},"units":"secs/mi"}"""
+        val threshold =
+            """,{"id":$THRESHOLD_ID,"folder_id":$FOLDER_ID,"day":4,"name":"Threshold",""" +
+                """"workout_doc":{"steps":[{"text":"T","distance":$THRESHOLD_M,$pace}]}}"""
         workoutsJson =
             """[{"id":$EASY_ID,"folder_id":$FOLDER_ID,"day":5,"name":"Easy run",""" +
-            """"workout_doc":{"steps":[{"text":"Easy","distance":$EASY_RUN_M}]}},""" +
+            """"workout_doc":{"steps":[{"text":"Easy","distance":$EASY_RUN_M,$pace}]}},""" +
             """{"id":$WORKOUT_ID,"folder_id":$FOLDER_ID,"day":6,"name":"Long run",""" +
-            """"workout_doc":{"steps":[{"text":"Long","distance":$LONG_RUN_M}]}}]"""
+            """"workout_doc":{"steps":[{"text":"Long","distance":$LONG_RUN_M,$pace}]}}""" +
+            (if (mislabelled) threshold else "") + "]"
         val record =
             PlanRecord(
                 folderId = FOLDER_ID,
@@ -175,7 +194,14 @@ class SuggestionsHolderTest {
         PreferencesStore(prefsFile).update {
             it.copy(
                 plans = mapOf(FOLDER_ID.toString() to record),
-                athletes = mapOf(ATHLETE to AthleteSettings(volumeCeilingMeters = CEILING_M)),
+                athletes =
+                    mapOf(
+                        ATHLETE to
+                            AthleteSettings(
+                                volumeCeilingMeters = CEILING_M,
+                                manualRaceResults = if (anchored) listOf(race) else emptyList(),
+                            ),
+                    ),
             )
         }
         val holder = holder()
@@ -184,9 +210,29 @@ class SuggestionsHolderTest {
     }
 
     @Test
+    fun `with an anchor that matches the plan's paces a workout edit is writable`() =
+        runTest {
+            val context = analysedOverCeiling(anchored = true)
+
+            assertTrue(context.paceZonesKnown)
+            assertTrue(context.suggestions.any { it.targetWorkoutId != null && it.writable }, "${context.suggestions}")
+        }
+
+    @Test
     fun `without a fitness anchor no workout edit is writable`() =
         runTest {
             val context = analysedOverCeiling()
+
+            assertFalse(context.paceZonesKnown)
+            val targeted = context.suggestions.filter { it.targetWorkoutId != null }
+            assertTrue(targeted.isNotEmpty(), "${context.suggestions}")
+            assertTrue(targeted.none { it.writable }, "$targeted")
+        }
+
+    @Test
+    fun `an anchor whose bands read a T-labelled step as easy makes every workout edit advisory`() =
+        runTest {
+            val context = analysedOverCeiling(anchored = true, mislabelled = true)
 
             assertFalse(context.paceZonesKnown)
             val targeted = context.suggestions.filter { it.targetWorkoutId != null }
@@ -228,6 +274,10 @@ class SuggestionsHolderTest {
             val record = PlanRecord(folderId = FOLDER_ID, ownerId = ATHLETE, athleteId = ATHLETE, method = MethodId.DANIELS.name)
             PreferencesStore(prefsFile).update { it.copy(plans = mapOf(FOLDER_ID.toString() to record)) }
             server.onJson(HttpMethod.Put, "/athlete/$ATHLETE/workouts/$WORKOUT_ID", body = """{"id":$WORKOUT_ID}""")
+            // Dated today and read as the edit's `before`, so the accept's staleness check passes.
+            workoutsJson =
+                """[{"id":$WORKOUT_ID,"folder_id":$FOLDER_ID,"day":${folderStart.until(today).days},""" +
+                """"name":"Easy 5.0 mi","description":"- Easy 50m"}]"""
             val holder = holder()
             holder.analyse().join()
             val wellnessReads = { server.requests.count { it.path == "/athlete/$ATHLETE/wellness" } }
@@ -267,5 +317,10 @@ class SuggestionsHolderTest {
         const val EASY_ID = 4001L
         const val EASY_RUN_M = 8000.0
         const val CEILING_M = 20000.0
+        const val THRESHOLD_ID = 4002L
+        const val THRESHOLD_M = 1000.0
+        const val RACE_DAYS_AGO = 10L
+        const val RACE_M = 5000.0
+        const val RACE_SEC = 1200.0
     }
 }
