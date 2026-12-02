@@ -105,6 +105,27 @@ class WorkoutTextEditorTest {
     }
 
     @Test
+    fun `a step inserted beside a timed step is written as time, as the injury cut splits a timed long run`() {
+        val description = "- long 90m 9:00/mi-9:30/mi Pace intensity=active"
+        // intervals.icu reads it back with a distance too, whose unit the app infers.
+        val read = readBack(StepLabels.LONG, 5400, long, StepIntensity.ACTIVE).copy(distanceUnit = DistanceUnit.MI)
+        val half = checkNotNull(read.distanceM) / 2
+        val rest = read.copy(durationSec = 2700, distanceM = half)
+        val marker = rest.copy(label = "injury cut march first")
+
+        val edited = WorkoutTextEditor.edit(description, listOf(read), listOf(rest, marker))
+
+        assertEquals(
+            """
+            - long 45m 9:00/mi-9:30/mi Pace intensity=active
+
+            - injury cut march first 45m 9:00/mi-9:30/mi Pace intensity=active
+            """.trimIndent(),
+            edited,
+        )
+    }
+
+    @Test
     fun `a re-paced step keeps its original amount text and a repeat count change keeps its step lines`() {
         val block = hillDoc[1] as RepeatBlock
         val after = listOf(hillDoc[0], block.copy(reps = 4), (hillDoc[2] as LeafStep).copy(pace = long))

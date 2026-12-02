@@ -6,7 +6,8 @@ package com.runningcoach.domain
  * intervals.icu reads every paced step back with both a distance and a duration and nothing saying which one
  * the author wrote, so re-encoding a read-back doc silently turns `3mi` into `1710s`. Here every unchanged step
  * line is copied verbatim, and a changed step keeps its original line's unit, plus its amount text when that
- * amount is unchanged.
+ * amount is unchanged. An inserted step (such as a split-off injury-cut marker) takes the unit of the line it is
+ * placed next to.
  */
 object WorkoutTextEditor {
     private val STEP_LINE = Regex("""^\s*-\s""")
@@ -104,11 +105,31 @@ object WorkoutTextEditor {
     private fun encodeNewLeaf(step: LeafStep): String? =
         if (step.distanceM != null && step.distanceUnit == null) null else WorkoutEncoder.encodeLeaf(step)
 
-    private fun encodeNew(node: StepNode): List<String>? =
+    private fun encodeNew(
+        node: StepNode,
+        neighbour: Amount? = null,
+    ): List<String>? =
         when (node) {
-            is LeafStep -> encodeNewLeaf(node)?.let(::listOf)
-            is RepeatBlock -> listOf("${node.reps}x") + node.steps.map { encodeNewLeaf(it) ?: return null }
+            is LeafStep -> encodeNewLeaf(inUnitOf(node, neighbour))?.let(::listOf)
+            is RepeatBlock -> listOf("${node.reps}x") + node.steps.map { encodeNewLeaf(inUnitOf(it, neighbour)) ?: return null }
         }
+
+    /**
+     * [leaf] in [neighbour]'s unit when it carries that amount: a read-back leaf has both a distance and a duration,
+     * so without this an inserted step would be written as a distance next to timed steps.
+     */
+    private fun inUnitOf(
+        leaf: LeafStep,
+        neighbour: Amount?,
+    ): LeafStep {
+        val unit = neighbour?.unit
+        return when {
+            neighbour == null -> leaf
+            unit == null && leaf.durationSec != null -> leaf.copy(distanceM = null, distanceUnit = null)
+            unit != null && leaf.distanceM != null -> leaf.copy(distanceUnit = unit)
+            else -> leaf
+        }
+    }
 
     private fun rewriteLeaf(
         before: LeafStep,
@@ -164,9 +185,12 @@ object WorkoutTextEditor {
             val olds = before.subList(from, to)
             olds.zip(news).forEach { (old, new) -> if (!rewrite(old, new)) return false }
             olds.drop(news.size).forEach { remove(it, separator) }
-            val added = news.drop(olds.size).map { encodeNew(it) ?: return false }
-            if (added.isEmpty()) return true
+            val inserted = news.drop(olds.size)
+            if (inserted.isEmpty()) return true
             val anchorAfter = olds.lastOrNull() ?: before.getOrNull(from - 1)
+            val neighbourLine = anchorAfter?.lines?.last() ?: before.getOrNull(to)?.lines?.first()
+            val neighbour = neighbourLine?.let { amountOf(lines[it]) }
+            val added = inserted.map { encodeNew(it, neighbour) ?: return false }
             if (anchorAfter != null) {
                 val last = anchorAfter.lines.last()
                 replaced[last] = current(last) + added.flatMap { separator + it }
