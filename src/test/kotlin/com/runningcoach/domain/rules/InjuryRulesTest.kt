@@ -1,0 +1,219 @@
+package com.runningcoach.domain.rules
+
+import com.runningcoach.domain.CompletedWorkout
+import com.runningcoach.domain.InjuryReport
+import com.runningcoach.domain.LeafStep
+import com.runningcoach.domain.METERS_PER_MILE
+import com.runningcoach.domain.RepeatBlock
+import com.runningcoach.domain.RuleFixtures.DANIELS
+import com.runningcoach.domain.RuleFixtures.D_BANDS
+import com.runningcoach.domain.RuleFixtures.SINGLES
+import com.runningcoach.domain.RuleFixtures.START
+import com.runningcoach.domain.RuleFixtures.afterLeaves
+import com.runningcoach.domain.RuleFixtures.easyMi
+import com.runningcoach.domain.RuleFixtures.easyMin
+import com.runningcoach.domain.RuleFixtures.input
+import com.runningcoach.domain.RuleFixtures.longMi
+import com.runningcoach.domain.RuleFixtures.mi
+import com.runningcoach.domain.RuleFixtures.plan
+import com.runningcoach.domain.RuleFixtures.session
+import com.runningcoach.domain.RuleFixtures.singlesSession
+import com.runningcoach.domain.RuleFixtures.tRep
+import com.runningcoach.domain.RuleFixtures.workout
+import com.runningcoach.domain.RuleIds
+import com.runningcoach.domain.RulesEngine
+import com.runningcoach.domain.StepIntensity
+import com.runningcoach.domain.StepLabels
+import com.runningcoach.domain.Suggestion
+import com.runningcoach.domain.WellnessRecord
+import com.runningcoach.domain.WorkoutClassifier
+import com.runningcoach.domain.Zone
+import com.runningcoach.domain.hasLabel
+import com.runningcoach.domain.midSecPerMi
+import org.junit.jupiter.api.Test
+import kotlin.math.roundToInt
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class InjuryRulesTest {
+    private val report = InjuryReport(START, "sore foot", null)
+
+    private fun hillSprints() =
+        RepeatBlock(
+            6,
+            listOf(
+                LeafStep(StepLabels.HILL_SPRINTS, 8, null, null, D_BANDS.r, StepIntensity.ACTIVE),
+                LeafStep(StepLabels.WALK_BACK, 90, null, null, D_BANDS.rest, StepIntensity.REST),
+            ),
+        )
+
+    private fun strides() =
+        RepeatBlock(
+            6,
+            listOf(
+                LeafStep(StepLabels.STRIDES, 20, null, null, D_BANDS.r, StepIntensity.ACTIVE),
+                LeafStep(StepLabels.WALK_BACK, 60, null, null, D_BANDS.rest, StepIntensity.REST),
+            ),
+        )
+
+    // Three easy 5 mi runs, a T session on day 1 and an 8 mi long run: well over a 20 mi ceiling.
+    private val overCeiling =
+        plan(
+            listOf(
+                workout(1, 0, listOf(easyMi(5.0))),
+                workout(2, 1, session(2, tRep())),
+                workout(3, 2, listOf(easyMi(5.0))),
+                workout(4, 4, listOf(easyMi(5.0))),
+                workout(5, 6, listOf(longMi(8.0))),
+            ),
+        )
+
+    private fun List<Suggestion>.ofRule(id: String) = filter { it.ruleId == id }
+
+    private fun zones(s: Suggestion) = afterLeaves(s).map { WorkoutClassifier.leafZone(it, D_BANDS) }
+
+    @Test
+    fun `rule 8 turns each quality session in the report week into one easy step of equal planned duration (AC 32)`() {
+        val daniels = plan(listOf(workout(1, 1, session(3, tRep())), workout(2, 8, session(3, tRep())), workout(3, 6, listOf(longMi(8.0)))))
+        val result = RulesEngine.analyse(input(daniels).copy(injuryReports = listOf(report)))
+        val easy = afterLeaves(result.single { it.targetWorkoutId == 1L }).single()
+
+        assertEquals(StepLabels.EASY, easy.label)
+        assertEquals(D_BANDS.e, easy.pace)
+        assertEquals(StepIntensity.ACTIVE, easy.intensity)
+        val planned =
+            daniels.workouts
+                .first { it.workout.id == 1L }
+                .zoneTimeSec.values
+                .sum()
+        assertEquals(planned, checkNotNull(easy.distanceM) / METERS_PER_MILE * D_BANDS.e.midSecPerMi, 1e-6)
+        assertTrue(result.none { it.targetWorkoutId == 2L })
+
+        val singles = plan(listOf(workout(1, 1, singlesSession(4, 8)), workout(3, 6, listOf(easyMin(90, StepLabels.LONG)))), SINGLES)
+        val singlesEasy = afterLeaves(RulesEngine.analyse(input(singles).copy(injuryReports = listOf(report))).first()).single()
+        assertEquals(
+            singles.workouts
+                .first()
+                .zoneTimeSec.values
+                .sum()
+                .roundToInt(),
+            singlesEasy.durationSec,
+        )
+    }
+
+    @Test
+    fun `rule 8 cuts the first long run from the report on by the method's injury cut, 2 mi or 20 min (AC 33)`() {
+        assertEquals(mi(2.0), DANIELS.injuryLongRunCut, 1e-9)
+        assertEquals(20.0 * 60, SINGLES.injuryLongRunCut)
+
+        val daniels = plan(listOf(workout(1, 13, listOf(longMi(8.0))), workout(2, 20, listOf(longMi(8.0)))))
+        val result = RulesEngine.analyse(input(daniels).copy(injuryReports = listOf(report)))
+
+        assertEquals(listOf(1L), result.map { it.targetWorkoutId })
+        assertEquals(mi(8.0) - DANIELS.injuryLongRunCut, checkNotNull(afterLeaves(result.single()).single().distanceM), 1e-6)
+
+        val singles = plan(listOf(workout(1, 6, listOf(easyMin(90, StepLabels.LONG)))), SINGLES)
+        val cut = RulesEngine.analyse(input(singles).copy(injuryReports = listOf(report))).single()
+        assertEquals(90 * 60 - SINGLES.injuryLongRunCut.toInt(), afterLeaves(cut).single().durationSec)
+    }
+
+    @Test
+    fun `rule 8 drops hill sprints and hill-only repeat blocks in the report week and keeps strides (AC 34)`() {
+        val hillLeaf = LeafStep(StepLabels.HILL_SPRINT, 8, null, null, D_BANDS.r, StepIntensity.ACTIVE)
+        val plan =
+            plan(
+                listOf(
+                    workout(1, 2, listOf(easyMi(4.0), hillLeaf, hillSprints(), strides())),
+                    workout(2, 10, listOf(easyMi(4.0), hillSprints())),
+                ),
+            )
+        val s = RulesEngine.analyse(input(plan).copy(injuryReports = listOf(report))).single()
+
+        assertEquals(1L, s.targetWorkoutId)
+        assertTrue(Zone.HILL !in zones(s))
+        assertEquals(6, afterLeaves(s).count { it.hasLabel(StepLabels.STRIDES) })
+        assertEquals(listOf(strides()), checkNotNull(s.after?.steps).filterIsInstance<RepeatBlock>())
+    }
+
+    @Test
+    fun `a recent wellness injury score of 2 or more gives one untargeted confirm advisory beside other rules (AC 35)`() {
+        val wellness =
+            listOf(
+                WellnessRecord(START.minusDays(10), mapOf("injury" to 1.0)),
+                WellnessRecord(START.minusDays(3), mapOf("injury" to 2.0)),
+            )
+        val result = RulesEngine.analyse(input(overCeiling).copy(wellness = wellness, volumeCeiling = mi(20.0)))
+        val confirm = result.ofRule(RuleIds.INJURY_CONFIRM)
+
+        assertEquals(1, confirm.size)
+        assertNull(confirm.single().targetWorkoutId)
+        assertTrue(result.ofRule(RuleIds.rule(1)).isNotEmpty())
+    }
+
+    @Test
+    fun `an old injury score followed by recent scores of 1 gives no confirm (AC 36)`() {
+        val wellness =
+            listOf(
+                WellnessRecord(START.minusWeeks(10), mapOf("injury" to 3.0)),
+                WellnessRecord(START.minusDays(2), mapOf("injury" to 1.0)),
+                WellnessRecord(START.minusDays(1), mapOf("injury" to 1.0)),
+            )
+
+        assertTrue(RulesEngine.analyse(input(overCeiling).copy(wellness = wellness)).ofRule(RuleIds.INJURY_CONFIRM).isEmpty())
+    }
+
+    @Test
+    fun `wellness without an injury score gives no injury suggestion (AC 37)`() {
+        val plan = plan(listOf(workout(1, 0, listOf(easyMi(4.0), hillSprints())), workout(2, 7, listOf(easyMi(4.0), hillSprints()))))
+        val noInjury =
+            input(plan, START.plusDays(2)).copy(
+                wellness = listOf(WellnessRecord(START.plusDays(1), mapOf("hrv" to 55.0)), WellnessRecord(START.plusDays(2), emptyMap())),
+                completedWorkouts = listOf(CompletedWorkout(1, START)),
+            )
+        val injuryRules = setOf(RuleIds.INJURY_CONFIRM, RuleIds.rule(7), RuleIds.rule(8))
+
+        assertTrue(RulesEngine.analyse(noInjury).none { it.ruleId in injuryRules })
+        assertTrue(RulesEngine.analyse(noInjury.copy(wellness = emptyList())).none { it.ruleId in injuryRules })
+    }
+
+    @Test
+    fun `an injury score of 2 the day after completed hill sprints drops hills from future workouts, keeping strides (AC 60)`() {
+        val plan =
+            plan(
+                listOf(
+                    workout(1, 0, listOf(easyMi(4.0), hillSprints())),
+                    workout(2, 7, listOf(easyMi(4.0), hillSprints(), strides())),
+                    workout(3, 10, listOf(easyMi(4.0))),
+                    workout(4, 14, listOf(easyMi(4.0), hillSprints())),
+                ),
+            )
+
+        fun rule7(score: Double) =
+            RulesEngine
+                .analyse(
+                    input(plan, START.plusDays(2)).copy(
+                        wellness = listOf(WellnessRecord(START.plusDays(1), mapOf("injury" to score))),
+                        completedWorkouts = listOf(CompletedWorkout(1, START)),
+                    ),
+                ).ofRule(RuleIds.rule(7))
+
+        val dropped = rule7(2.0)
+
+        assertEquals(listOf(2L, 4L), dropped.map { it.targetWorkoutId })
+        dropped.forEach { assertTrue(Zone.HILL !in zones(it)) }
+        assertEquals(6, afterLeaves(dropped.first()).count { it.hasLabel(StepLabels.STRIDES) })
+        assertTrue(rule7(1.0).isEmpty())
+    }
+
+    @Test
+    fun `a report stays active until resolved, after which other rules return (AC 68)`() {
+        val base = input(overCeiling).copy(volumeCeiling = mi(20.0))
+        val active = RulesEngine.analyse(base.copy(injuryReports = listOf(report)))
+        val resolved = RulesEngine.analyse(base.copy(injuryReports = listOf(report.copy(resolvedOn = START))))
+
+        assertTrue(active.isNotEmpty() && active.all { it.ruleId == RuleIds.rule(8) })
+        assertTrue(resolved.ofRule(RuleIds.rule(1)).isNotEmpty())
+        assertTrue(resolved.ofRule(RuleIds.rule(8)).isEmpty())
+    }
+}
