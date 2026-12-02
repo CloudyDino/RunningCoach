@@ -1,11 +1,13 @@
 package com.runningcoach.ui
 
 import com.runningcoach.app.AthleteSession
+import com.runningcoach.app.CreateMode
 import com.runningcoach.app.CreateResult
 import com.runningcoach.app.DtoMapping
 import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.ReplaceInfo
 import com.runningcoach.data.AthleteSettings
+import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.ManualRaceRecord
 import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.AnchorCandidate
@@ -14,6 +16,8 @@ import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.LOOKBACK_WEEKS
 import com.runningcoach.domain.MARATHON_M
 import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.PlanGenerator
+import com.runningcoach.domain.PlanRequest
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanValidation
 import com.runningcoach.domain.RUN_TYPES
@@ -27,6 +31,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -34,6 +39,7 @@ import kotlinx.serialization.SerializationException
 import java.io.IOException
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.format.DateTimeParseException
 
 /**
  * The generator form for the selected athlete. Dates are `YYYY-MM-DD` text; [ceilingInput] is in the method's volume
@@ -82,9 +88,13 @@ class GeneratorHolder(
     private var today: LocalDate? = null
 
     init {
+        scope.launch {
+            combine(session.writes.inFlight, session.selectedAthleteId) { ids, id -> id in ids }
+                .collect { writing -> mutableState.update { it.copy(writing = writing) } }
+        }
         session.onAthleteChange(scope) {
             // The previous athlete's anchors and ceiling never apply to the new selection.
-            mutableState.value = GeneratorState()
+            mutableState.update { GeneratorState(writing = it.writing) }
             settings = AthleteSettings()
             today = null
             load()
@@ -196,6 +206,107 @@ class GeneratorHolder(
             }
         }
 
+    /**
+     * Validates the form on [compute] and, when valid, generates the preview there too. Unparseable text fields and
+     * the validator's errors land in [GeneratorState.fieldErrors] by `FIELD_` name. Sends no request (AC 81).
+     */
+    fun preview(): Job =
+        scope.launch {
+            val form = state.value
+            val day = today
+            if (day == null) {
+                mutableState.update { it.copy(error = NOT_LOADED_MESSAGE) }
+                return@launch
+            }
+            val errors = mutableMapOf<String, String>()
+            if (form.name.isBlank()) errors[FIELD_NAME] = "Enter a plan name."
+            val raceDate = parseDate(form.raceDate)
+            if (raceDate == null) errors[PlanRequestValidator.FIELD_RACE_DATE] = "Enter the race date as YYYY-MM-DD."
+            val startDate = form.startDate.takeIf { it.isNotBlank() }?.let(::parseDate)
+            if (form.startDate.isNotBlank() && startDate == null) {
+                errors[PlanRequestValidator.FIELD_START_DATE] = "Enter the start date as YYYY-MM-DD."
+            }
+            val ceiling =
+                form.ceilingInput
+                    .trim()
+                    .takeIf { it.isNotEmpty() }
+                    ?.toDoubleOrNull()
+            if (form.ceilingInput.isNotBlank() && ceiling == null) {
+                errors[PlanRequestValidator.FIELD_VOLUME_CEILING] = "Enter the weekly volume ceiling as a number."
+            }
+            if (raceDate == null || errors.isNotEmpty()) {
+                mutableState.update { it.copy(error = null, fieldErrors = errors, validation = null, preview = null) }
+                return@launch
+            }
+            val request =
+                PlanRequest(
+                    name = form.name.trim(),
+                    method = methodFor(form.method),
+                    anchor = form.selectedAnchor,
+                    raceDate = raceDate,
+                    raceDistanceM = form.raceDistanceM,
+                    startDate = startDate,
+                    runsPerWeek = form.runsPerWeek,
+                    unavailableDays = form.unavailableDays,
+                    longRunDay = form.longRunDay,
+                    volumeCeiling = ceiling,
+                    today = day,
+                )
+            val (validation, plan) =
+                withContext(compute) {
+                    val validation = PlanRequestValidator.validate(request)
+                    validation to (validation as? PlanValidation.Ok)?.let { PlanGenerator.generate(it.spec) }
+                }
+            val fieldErrors = (validation as? PlanValidation.Invalid)?.errors.orEmpty().associate { it.field to it.message }
+            mutableState.update { it.copy(error = null, fieldErrors = fieldErrors, validation = validation, preview = plan) }
+        }
+
+    /** Writes the preview to the owner's library only. */
+    fun createOnly(): Job = write(CreateMode.CREATE_ONLY, replaceConfirmed = false)
+
+    /** Writes the preview and applies it; an applied plan first raises [GeneratorState.replacePrompt] (AC 89). */
+    fun createAndApply(): Job = write(CreateMode.CREATE_AND_APPLY, replaceConfirmed = false)
+
+    /** Accepts replacing the applied plan and runs "Create and apply" again. */
+    fun confirmReplace(): Job {
+        mutableState.update { it.copy(replacePrompt = null) }
+        return write(CreateMode.CREATE_AND_APPLY, replaceConfirmed = true)
+    }
+
+    /** Dismisses the replace prompt without sending any request (AC 90). */
+    fun declineReplace() = mutableState.update { it.copy(replacePrompt = null) }
+
+    private fun write(
+        mode: CreateMode,
+        replaceConfirmed: Boolean,
+    ): Job {
+        val plan = checkNotNull(state.value.preview) { "Preview a plan before creating it" }
+        return scope.launch {
+            mutableState.update { it.copy(error = null, result = null) }
+            val failure =
+                try {
+                    val result = writer.create(plan, mode, replaceConfirmed)
+                    mutableState.update {
+                        if (result is CreateResult.NeedsReplaceConfirmation) {
+                            it.copy(
+                                replacePrompt = result.info,
+                            )
+                        } else {
+                            it.copy(result = result)
+                        }
+                    }
+                    return@launch
+                } catch (e: IntervalsApiException) {
+                    e
+                } catch (e: IOException) {
+                    e
+                } catch (e: SerializationException) {
+                    e
+                }
+            mutableState.update { it.copy(error = "Creating the plan stopped: ${failure.message}. $CHECK_INTERVALS_MESSAGE") }
+        }
+    }
+
     /** Applies an input change; any preview no longer matches the inputs, so it is dropped. */
     private fun edit(transform: (GeneratorState) -> GeneratorState) =
         mutableState.update { transform(it).copy(preview = null, validation = null, result = null) }
@@ -266,5 +377,20 @@ class GeneratorHolder(
             }
         mutableState.update { it.copy(error = "Could not use the preferences file: ${failure.message}") }
         return null
+    }
+
+    private fun parseDate(text: String): LocalDate? =
+        try {
+            LocalDate.parse(text.trim())
+        } catch (e: DateTimeParseException) {
+            null
+        }
+
+    companion object {
+        /** [GeneratorState.fieldErrors] key for the plan (folder) name, which the request validator does not check. */
+        const val FIELD_NAME = "name"
+
+        private const val NOT_LOADED_MESSAGE = "The athlete's data has not loaded yet; refresh before previewing."
+        private const val CHECK_INTERVALS_MESSAGE = "Check intervals.icu for anything it already created."
     }
 }
