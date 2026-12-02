@@ -101,6 +101,13 @@ class WorkoutEncoderTest {
     }
 
     @Test
+    fun `a step with both amounts and no unit is written by its duration, never as a distance (AC 19)`() {
+        val ambiguous = distance(StepLabels.EASY, 2 * METERS_PER_MILE, DistanceUnit.MI).copy(distanceUnit = null, durationSec = 1140)
+
+        assertEquals("19m", WorkoutEncoder.amount(ambiguous))
+    }
+
+    @Test
     fun `repeat blocks are an Nx line then their steps, blocks separated by blank lines (AC 144)`() {
         val expected =
             """
