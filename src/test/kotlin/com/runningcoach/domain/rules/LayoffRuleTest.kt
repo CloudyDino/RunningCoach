@@ -83,6 +83,8 @@ class LayoffRuleTest {
 
         // A 10-day gap ending 03-13 has a window through 03-23; from 03-24 on it is over.
         assertTrue(analyse(activities(10, 10), LocalDate.of(2027, 3, 24)).isEmpty())
+        // On 03-23, the window's last day, it still applies.
+        assertEquals(listOf(22L), analyse(activities(10, 9), LocalDate.of(2027, 3, 23)).targeted().map { it.targetWorkoutId })
 
         (ended + ongoing).targeted().forEach { s ->
             val step = afterLeaves(s).single()
@@ -102,6 +104,11 @@ class LayoffRuleTest {
         val ongoing = distances(analyse(preBreak, LocalDate.of(2027, 3, 12)))
         (11L..14L).forEach { assertEquals(mi(2.5), ongoing.getValue(it), 1e-6) }
         (15L..18L).forEach { assertEquals(mi(3.7), ongoing.getValue(it), 1e-6) }
+
+        // Odd 7-day gap: ceil(7/2) = 4 days, 03-11 to 03-14, at the half cap.
+        val odd = distances(analyse(activities(7, 1), gapEnd(7).plusDays(1)))
+        (10L..13L).forEach { assertEquals(mi(2.5), odd.getValue(it), 1e-6) }
+        (14L..16L).forEach { assertEquals(mi(3.7), odd.getValue(it), 1e-6) }
 
         // Singles: 200 min weeks give 25 min, then 37.5 → 37 whole minutes.
         val singles = plan((10..40).map { workout(it.toLong(), it, listOf(easyMin(40))) }, SINGLES)
@@ -150,6 +157,16 @@ class LayoffRuleTest {
         assertNull(result.single().targetWorkoutId)
         assertFalse(result.single().writable)
         assertTrue("10" in result.single().reason)
+    }
+
+    @Test
+    fun `run-free complete weeks before the gap give the advisory, never a zero-length run (AC 43)`() {
+        val from = LocalDate.of(2027, 2, 1)
+        val result = analyse(listOf(run(lastRun), run(gapEnd(10).plusDays(1))), LocalDate.of(2027, 3, 17), activitiesFrom = from)
+
+        assertEquals(1, result.size)
+        assertNull(result.single().targetWorkoutId)
+        assertFalse(result.single().writable)
     }
 
     @Test

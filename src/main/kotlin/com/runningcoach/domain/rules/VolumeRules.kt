@@ -43,7 +43,12 @@ internal object VolumeRules {
             val volume = plan.weekVolume(i)
             if (weekStart.plusDays(DAYS_PER_WEEK - 1L) < input.today || volume <= ceiling + VOLUME_EPSILON) return@flatMap emptyList()
             val easyRuns = plan.week(i).filter { it.kind == WorkoutKind.EASY && it.date >= input.today && it.workout.doc != null }
-            val targets = waterFill(easyRuns, volume - ceiling, method.easyRunMinimum)
+            // A run gives up only its top-level easy steps, and never drops below the method's shortest easy run.
+            val floors =
+                easyRuns.associateWith { run ->
+                    maxOf(method.easyRunMinimum, run.volume - easyVolume(plan, checkNotNull(run.workout.doc).steps))
+                }
+            val targets = waterFill(easyRuns, volume - ceiling, floors)
             var cut = 0.0
             val cuts =
                 easyRuns.mapNotNull { run ->
@@ -147,27 +152,27 @@ internal object VolumeRules {
 
     /**
      * Each run's new volume after taking [excess] off [runs] in proportion to their size, a run that would fall below
-     * [minimum] stopping there and the rest sharing what it could not take.
+     * its floor in [floors] stopping there and the rest sharing what it could not take.
      */
     private fun waterFill(
         runs: List<ClassifiedWorkout>,
         excess: Double,
-        minimum: Double,
+        floors: Map<ClassifiedWorkout, Double>,
     ): Map<ClassifiedWorkout, Double> {
         val targets = runs.associateWith { it.volume }.toMutableMap()
         var remaining = excess
-        var active = runs.filter { it.volume > minimum }
+        var active = runs.filter { it.volume > floors.getValue(it) + VOLUME_EPSILON }
         while (remaining > VOLUME_EPSILON && active.isNotEmpty()) {
             val total = active.sumOf { targets.getValue(it) }
             val share = remaining / total
-            val floored = active.filter { targets.getValue(it) * (1 - share) < minimum }
+            val floored = active.filter { targets.getValue(it) * (1 - share) < floors.getValue(it) }
             if (floored.isEmpty()) {
                 active.forEach { targets[it] = targets.getValue(it) * (1 - share) }
                 remaining = 0.0
             } else {
                 floored.forEach {
-                    remaining -= targets.getValue(it) - minimum
-                    targets[it] = minimum
+                    remaining -= targets.getValue(it) - floors.getValue(it)
+                    targets[it] = floors.getValue(it)
                 }
                 active = active - floored.toSet()
             }
@@ -186,7 +191,10 @@ internal object VolumeRules {
             ruleId = RuleIds.rule(1),
             reason =
                 "Week of $weekStart stays ${formatVolume(method, left)} over the ${formatVolume(method, ceiling)} ceiling even with " +
-                    "every easy run at the ${formatVolume(method, method.easyRunMinimum)} minimum: drop a run or shorten a session.",
+                    "the easy runs cut as far as they go (none below ${formatVolume(
+                        method,
+                        method.easyRunMinimum,
+                    )}): drop a run or shorten a session.",
             citation = ceilingCitation(method),
             target = null,
             afterSteps = null,

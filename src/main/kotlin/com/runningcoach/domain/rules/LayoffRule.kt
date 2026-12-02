@@ -62,6 +62,8 @@ internal object LayoffRule {
         val plan = input.plan ?: return listOf(goalDraft(gap))
         val method = plan.method
         val mean = preBreakMean(input, method, gap.start) ?: return listOf(noBaselineDraft(gap))
+        // A baseline too small to give even the first-half run a whole unit sizes nothing: never propose an empty run.
+        if (floorToUnit(mean * FIRST_HALF_SHARE / input.runsPerWeek, method) <= 0.0) return listOf(noBaselineDraft(gap))
         val firstHalfEnd = windowStart.plusDays((gap.days + 1) / 2 - 1L)
         val runs =
             plan.workouts

@@ -21,8 +21,7 @@ import kotlin.math.roundToInt
 /**
  * One rule's proposal before the engine turns it into a suggestion. [target] and [afterSteps] describe a workout
  * edit; an advisory has neither and states [currentValue]/[proposedValue]. Drafts of one rule sharing a [groupKey]
- * come from one action; [comparedValues] are the inputs the rule compared, part of the fingerprint. [titleNote] is
- * appended to the derived after title, so a later analysis can tell the edit was applied.
+ * come from one action; [comparedValues] are the inputs the rule compared, part of the fingerprint.
  */
 internal data class RuleDraft(
     val ruleId: String,
@@ -34,8 +33,10 @@ internal data class RuleDraft(
     val proposedValue: String?,
     val groupKey: String?,
     val comparedValues: List<String>,
-    val titleNote: String? = null,
 )
+
+// Below this share of their size left, easy steps are cut away entirely.
+private const val EMPTY_FACTOR = 1e-9
 
 /** One easy step of [volume] in [plan]'s method unit (metres for distance, seconds for time) at the easy band. */
 internal fun easyLeaf(
@@ -72,10 +73,12 @@ internal fun shortened(
     steps: List<StepNode>,
     reduction: Double,
 ): List<StepNode>? {
-    val easyLeaves = steps.filterIsInstance<LeafStep>().filter { WorkoutClassifier.leafZone(it, plan.bands) == Zone.E }
+    val easyLeaves = easyLeaves(plan, steps)
     val easyVolume = easyVolume(plan, steps)
     if (easyVolume <= 0.0) return null
     val factor = ((easyVolume - reduction) / easyVolume).coerceAtLeast(0.0)
+    // A cut that takes all the easy running drops those steps rather than writing zero-length ones.
+    if (factor < EMPTY_FACTOR && easyLeaves.size < steps.size) return steps.filterNot { node -> easyLeaves.any { it === node } }
     return steps.map { node ->
         if (node is LeafStep && easyLeaves.any { it === node }) {
             node.copy(distanceM = node.distanceM?.times(factor), durationSec = node.durationSec?.let { (it * factor).roundToInt() })
@@ -89,11 +92,12 @@ internal fun shortened(
 internal fun easyVolume(
     plan: AnalysedPlan,
     steps: List<StepNode>,
-): Double =
-    steps
-        .filterIsInstance<LeafStep>()
-        .filter { WorkoutClassifier.leafZone(it, plan.bands) == Zone.E }
-        .sumOf { it.copy(pace = it.pace ?: plan.bands?.e).volume(plan.method.volumeUnit) }
+): Double = easyLeaves(plan, steps).sumOf { it.copy(pace = it.pace ?: plan.bands?.e).volume(plan.method.volumeUnit) }
+
+private fun easyLeaves(
+    plan: AnalysedPlan,
+    steps: List<StepNode>,
+): List<LeafStep> = steps.filterIsInstance<LeafStep>().filter { WorkoutClassifier.leafZone(it, plan.bands) == Zone.E }
 
 /** [volume] in [method]'s unit for a reason line: `4.2 mi` or `35 min`. */
 internal fun formatVolume(

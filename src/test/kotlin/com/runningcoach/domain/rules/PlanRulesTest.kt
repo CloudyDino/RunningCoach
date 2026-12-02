@@ -119,20 +119,24 @@ class PlanRulesTest {
     }
 
     @Test
-    fun `rule 1 counts only the cut a run can take, and advisories of equal weeks differ (AC 46)`() {
-        // Run 1 is easy running inside a repeat block, which rule 1 cannot shorten: its share of the cut is left over.
-        val blocked =
-            plan(
-                listOf(
-                    workout(1, 0, listOf(RepeatBlock(2, listOf(easyMi(2.5))))),
-                    workout(2, 2, listOf(easyMi(5.0))),
-                    workout(3, 6, listOf(longMi(8.0))),
-                ),
-            )
-        val rule1 = analyse(input(blocked).copy(volumeCeiling = mi(16.0)), RuleIds.rule(1))
+    fun `rule 1 cuts only what runs can give, the rest from other runs, then the leftover, and advisories of equal weeks differ (AC 46)`() {
+        // Run 1 can give only its 1 mi top-level step (repeat blocks keep their size), so run 2 takes the rest.
+        fun week(
+            run1: List<StepNode>,
+            run2Miles: Double,
+        ) = plan(listOf(workout(1, 0, run1), workout(2, 2, listOf(easyMi(run2Miles))), workout(3, 6, listOf(longMi(8.0)))))
+        val blockedReps = RepeatBlock(2, listOf(easyMi(2.5)))
+        val partly = analyse(input(week(listOf(easyMi(1.0), blockedReps), 6.0)).copy(volumeCeiling = mi(16.0)), RuleIds.rule(1))
 
-        assertEquals(listOf(2L, null), rule1.map { it.targetWorkoutId })
-        assertTrue("stays 1.0 mi over" in rule1.last().reason, rule1.last().reason)
+        assertEquals(listOf(1L, 2L), partly.map { it.targetWorkoutId })
+        // Its whole easy step goes, rather than staying as a 0 mi step.
+        assertEquals(listOf<StepNode>(blockedReps), partly[0].after?.steps)
+        assertEquals(mi(3.0), distance(partly[1]), 1e-6)
+
+        // Fully blocked run 1 and a 2 mi run 2 that stops at the 1 mi minimum: 1 mi of the 2 mi excess is left.
+        val stuck = analyse(input(week(listOf(blockedReps), 2.0)).copy(volumeCeiling = mi(13.0)), RuleIds.rule(1))
+        assertEquals(listOf(2L, null), stuck.map { it.targetWorkoutId })
+        assertTrue("stays 1.0 mi over" in stuck.last().reason, stuck.last().reason)
 
         val twoWeeks =
             plan(
