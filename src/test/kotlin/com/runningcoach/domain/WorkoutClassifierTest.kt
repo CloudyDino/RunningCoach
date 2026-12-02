@@ -234,7 +234,7 @@ class WorkoutClassifierTest {
     }
 
     @Test
-    fun `an external folder's builder titles classify without throwing, names unchanged, long run LONG and time trials not EASY (AC 1, 2)`() {
+    fun `external builder titles classify without throwing, names kept, long run LONG, time trials not EASY (AC 1, 2)`() {
         val warmUp = easy(1.0).copy(label = StepLabels.WARM_UP)
         val coolDown = easy(1.0).copy(label = StepLabels.COOL_DOWN)
         val timeTrial = LeafStep("5K time trial", null, 5000.0, DistanceUnit.KM, bands.i, StepIntensity.ACTIVE)
