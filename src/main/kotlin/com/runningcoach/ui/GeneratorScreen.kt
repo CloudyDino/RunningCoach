@@ -15,7 +15,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -77,10 +76,10 @@ fun GeneratorScreen(holder: GeneratorHolder) {
                 Button(onClick = { holder.load() }, enabled = !state.loading) { Text("Reload athlete data") }
                 if (state.loading) CircularProgressIndicator()
             }
-            state.error?.let { GeneratorError(it) }
+            state.error?.let { ErrorText(it) }
         }
         item { PlanInputs(state, holder) }
-        item { GeneratorTitle("Fitness anchor") }
+        item { SectionTitle("Fitness anchor") }
         if (state.candidates.isEmpty()) item { Text(PlanRequestValidator.NO_ANCHOR_MESSAGE) }
         items(state.candidates) { candidate ->
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -89,7 +88,7 @@ fun GeneratorScreen(holder: GeneratorHolder) {
             }
         }
         item { ManualRaceForm(holder) }
-        item { GeneratorTitle("Recent runs — tick the hard efforts") }
+        item { SectionTitle("Recent runs — tick the hard efforts") }
         items(state.recentRuns) { run ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = run.id in state.hardEffortIds, onCheckedChange = { holder.toggleHardEffort(run.id) })
@@ -100,7 +99,7 @@ fun GeneratorScreen(holder: GeneratorHolder) {
         }
         item {
             Button(onClick = { holder.preview() }) { Text("Preview") }
-            (state.validation as? PlanValidation.Blocked)?.let { GeneratorError(it.message) }
+            (state.validation as? PlanValidation.Blocked)?.let { ErrorText(it.message) }
         }
         state.preview?.let { plan -> previewItems(plan) }
         item {
@@ -133,10 +132,10 @@ fun GeneratorScreen(holder: GeneratorHolder) {
 @Composable
 fun VerificationReportView(report: VerificationReport) {
     Column {
-        GeneratorTitle(if (report.passed) "Verification passed" else "Verification failed: ${report.failing.size} checks")
+        SectionTitle(if (report.passed) "Verification passed" else "Verification failed: ${report.failing.size} checks")
         report.checks.forEach { check ->
             val line = "${check.status}  ${check.name}: ${check.detail}"
-            if (check.status == CheckStatus.FAIL) GeneratorError(line) else Text(line)
+            if (check.status == CheckStatus.FAIL) ErrorText(line) else Text(line)
         }
     }
 }
@@ -157,10 +156,10 @@ private fun PlanInputs(
         LabelledField("Plan name", state.name, holder::setName, errors[GeneratorHolder.FIELD_NAME])
         LabelledField("Race date (YYYY-MM-DD)", state.raceDate, holder::setRaceDate, errors[PlanRequestValidator.FIELD_RACE_DATE])
         Picker("Race distance", AnchorSelector.STANDARD_DISTANCES_M, state.raceDistanceM, ::distanceLabel, holder::setRaceDistance)
-        errors[PlanRequestValidator.FIELD_RACE_DISTANCE]?.let { GeneratorError(it) }
+        errors[PlanRequestValidator.FIELD_RACE_DISTANCE]?.let { ErrorText(it) }
         LabelledField("Start date (a Monday)", state.startDate, holder::setStartDate, errors[PlanRequestValidator.FIELD_START_DATE])
         Picker("Runs per week", (1..DayOfWeek.entries.size).toList(), state.runsPerWeek, Int::toString, holder::setRunsPerWeek)
-        errors[PlanRequestValidator.FIELD_RUNS_PER_WEEK]?.let { GeneratorError(it) }
+        errors[PlanRequestValidator.FIELD_RUNS_PER_WEEK]?.let { ErrorText(it) }
         Text("Unavailable days")
         FlowRow {
             DayOfWeek.entries.forEach { day ->
@@ -171,7 +170,7 @@ private fun PlanInputs(
             }
         }
         Picker("Long run day", DayOfWeek.entries, state.longRunDay, ::dayLabel, holder::setLongRunDay)
-        errors[PlanRequestValidator.FIELD_LONG_RUN_DAY]?.let { GeneratorError(it) }
+        errors[PlanRequestValidator.FIELD_LONG_RUN_DAY]?.let { ErrorText(it) }
         val unit = if (methodFor(state.method).volumeUnit == VolumeUnit.DISTANCE_M) "metres" else "seconds"
         OutlinedTextField(
             value = state.ceilingInput,
@@ -180,7 +179,7 @@ private fun PlanInputs(
             isError = PlanRequestValidator.FIELD_VOLUME_CEILING in errors,
             singleLine = true,
         )
-        errors[PlanRequestValidator.FIELD_VOLUME_CEILING]?.let { GeneratorError(it) }
+        errors[PlanRequestValidator.FIELD_VOLUME_CEILING]?.let { ErrorText(it) }
     }
 }
 
@@ -193,7 +192,7 @@ private fun ManualRaceForm(holder: GeneratorHolder) {
     val parsedDate = parseIsoDateOrNull(date)
     val parsedTime = parseFinishTime(time)
     Column {
-        GeneratorTitle("Add a race result")
+        SectionTitle("Add a race result")
         Row(horizontalArrangement = Arrangement.spacedBy(GENERATOR_SPACING), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(date, { date = it }, label = { Text("Date (YYYY-MM-DD)") }, singleLine = true)
             Picker("Distance", AnchorSelector.STANDARD_DISTANCES_M, distanceM, ::distanceLabel) { distanceM = it }
@@ -211,7 +210,7 @@ private fun ManualRaceForm(holder: GeneratorHolder) {
 }
 
 private fun LazyListScope.previewItems(plan: GeneratedPlan) {
-    item { GeneratorTitle("Preview: ${plan.spec.weeks} weeks from ${plan.spec.startDate}, ${plan.workouts.size} workouts") }
+    item { SectionTitle("Preview: ${plan.spec.weeks} weeks from ${plan.spec.startDate}, ${plan.workouts.size} workouts") }
     items(plan.workouts) { workout ->
         val volume =
             when (plan.spec.method.volumeUnit) {
@@ -230,9 +229,9 @@ private fun CreateResultView(result: CreateResult) {
             Text("Created folder ${result.folderId} with ${result.workoutIds.size} workouts$applied.")
             VerificationReportView(result.report)
         }
-        is CreateResult.FolderExists -> GeneratorError("A folder named \"${result.name}\" already exists; choose another plan name.")
-        is CreateResult.Failure -> GeneratorError(result.message)
-        CreateResult.Busy -> GeneratorError("Another write for this athlete is still running.")
+        is CreateResult.FolderExists -> ErrorText("A folder named \"${result.name}\" already exists; choose another plan name.")
+        is CreateResult.Failure -> ErrorText(result.message)
+        CreateResult.Busy -> ErrorText("Another write for this athlete is still running.")
         // The holder turns this into the replace dialog and never stores it as a result.
         is CreateResult.NeedsReplaceConfirmation -> Unit
     }
@@ -247,12 +246,12 @@ private fun LabelledField(
 ) {
     Column {
         OutlinedTextField(value, onChange, label = { Text(label) }, isError = error != null, singleLine = true)
-        error?.let { GeneratorError(it) }
+        error?.let { ErrorText(it) }
     }
 }
 
 @Composable
-private fun <T> Picker(
+internal fun <T> Picker(
     label: String,
     options: List<T>,
     selected: T,
@@ -273,12 +272,6 @@ private fun <T> Picker(
         }
     }
 }
-
-@Composable
-private fun GeneratorTitle(text: String) = Text(text, style = MaterialTheme.typography.titleMedium)
-
-@Composable
-private fun GeneratorError(text: String) = Text(text, color = MaterialTheme.colorScheme.error)
 
 private fun anchorText(c: AnchorCandidate): String =
     "${c.date}  ${c.source}  ${distanceLabel(c.distanceM)} in ${formatMinSec(c.timeSec.roundToLong())}"

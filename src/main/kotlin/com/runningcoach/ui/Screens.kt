@@ -132,9 +132,9 @@ private fun RefreshRow(
 }
 
 @Composable
-private fun SectionTitle(text: String) = Text(text, style = MaterialTheme.typography.titleMedium)
+internal fun SectionTitle(text: String) = Text(text, style = MaterialTheme.typography.titleMedium)
 
 @Composable
-private fun ErrorText(text: String) = Text(text, color = MaterialTheme.colorScheme.error)
+internal fun ErrorText(text: String) = Text(text, color = MaterialTheme.colorScheme.error)
 
 private fun miles(distanceM: Double): String = formatOneDecimal(distanceM / METERS_PER_MILE)

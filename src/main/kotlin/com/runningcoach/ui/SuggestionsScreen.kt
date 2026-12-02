@@ -11,13 +11,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -30,8 +27,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.runningcoach.app.AcceptResult
-import com.runningcoach.app.AnalysisContext
 import com.runningcoach.domain.Change
+import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.Suggestion
@@ -40,6 +37,7 @@ private val SUGGESTIONS_PADDING = 16.dp
 private val SUGGESTIONS_SPACING = 8.dp
 private val ADDED_COLOR = Color(0xFF2E7D32)
 private val REMOVED_COLOR = Color(0xFFC62828)
+private const val NO_PACE_ZONES_TEXT = "No recent fitness anchor, so pace zones are unknown; workout edits are advisory only."
 
 /** The suggestions tab: folder and method choice, injury reports, suggestion cards with Accept/Reject, and the last result. */
 @Composable
@@ -52,40 +50,24 @@ fun SuggestionsScreen(holder: SuggestionsHolder) {
                 Button(onClick = { holder.analyse() }, enabled = !state.loading) { Text("Analyse") }
                 if (state.loading || state.writing) CircularProgressIndicator()
             }
-            state.error?.let { SuggestionsError(it) }
+            state.error?.let { ErrorText(it) }
         }
         if (context != null) {
-            item { FolderPicker(context, state.selectedFolderId, holder::selectFolder) }
+            item {
+                val selected = context.folders.firstOrNull { it.id == state.selectedFolderId }
+                Picker<FolderSnapshot?>("Plan folder", context.folders, selected, { it?.name ?: "none selected" }) { folder ->
+                    folder?.let { holder.selectFolder(it.id) }
+                }
+            }
             if (context.folderId != null && !context.methodKnown) item { MethodChooser(holder) }
+            if (!context.paceZonesKnown) item { ErrorText(NO_PACE_ZONES_TEXT) }
         }
         item { InjuryForm(state.activeInjury, holder) }
         state.result?.let { result -> item { AcceptResultView(result) } }
-        if (context != null) {
+        if (context != null && !state.loading) {
             if (context.suggestions.isEmpty()) item { Text("No suggestions.") }
             items(context.suggestions) { suggestion ->
                 SuggestionCard(suggestion, canAccept = suggestion.writable && !state.writing, holder)
-            }
-        }
-    }
-}
-
-@Composable
-private fun FolderPicker(
-    context: AnalysisContext,
-    selectedId: Long?,
-    onSelect: (Long) -> Unit,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Plan folder:")
-        val name = context.folders.firstOrNull { it.id == selectedId }?.name ?: "none selected"
-        TextButton(onClick = { expanded = true }) { Text(name) }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            context.folders.forEach { folder ->
-                DropdownMenuItem(text = { Text(folder.name) }, onClick = {
-                    expanded = false
-                    onSelect(folder.id)
-                })
             }
         }
     }
@@ -95,7 +77,7 @@ private fun FolderPicker(
 @Composable
 private fun MethodChooser(holder: SuggestionsHolder) {
     Column {
-        SuggestionsError("This plan's training method is unknown; choose it to enable Accept.")
+        ErrorText("This plan's training method is unknown; choose it to enable Accept.")
         Row(horizontalArrangement = Arrangement.spacedBy(SUGGESTIONS_SPACING)) {
             MethodId.entries.forEach { method ->
                 OutlinedButton(onClick = { holder.chooseMethod(method) }) {
@@ -116,7 +98,7 @@ private fun InjuryForm(
     var note by remember { mutableStateOf("") }
     val parsedDate = parseIsoDateOrNull(date)
     Column {
-        SuggestionsTitle("Injury or illness")
+        SectionTitle("Injury or illness")
         if (active != null) Text("Active since ${active.startDate}: ${active.note}")
         Row(horizontalArrangement = Arrangement.spacedBy(SUGGESTIONS_SPACING), verticalAlignment = Alignment.CenterVertically) {
             val label = if (active == null) "Start date (YYYY-MM-DD)" else "Resolved on (YYYY-MM-DD)"
@@ -153,7 +135,7 @@ private fun SuggestionCard(
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(SUGGESTIONS_SPACING), verticalArrangement = Arrangement.spacedBy(SUGGESTIONS_SPACING)) {
             val target = suggestion.targetDate?.let { "  ($it)" }.orEmpty()
-            SuggestionsTitle("${suggestion.ruleId}$target")
+            SectionTitle("${suggestion.ruleId}$target")
             Text(suggestion.reason)
             Text(suggestion.citation, style = MaterialTheme.typography.bodySmall)
             if (suggestion.currentValue != null || suggestion.proposedValue != null) {
@@ -181,26 +163,28 @@ private fun AcceptResultView(result: AcceptResult) {
     when (result) {
         is AcceptResult.Success -> {
             Column {
-                SuggestionsTitle("Accepted. Written to intervals.icu:")
+                SectionTitle("Accepted. Written to intervals.icu:")
                 result.written.forEach { Text("${it.type} ${it.id}") }
                 VerificationReportView(result.report)
             }
         }
         is AcceptResult.VerificationFailed -> {
             Column {
-                SuggestionsError("Written, but verification failed: ${result.failingChecks.joinToString(", ")}")
+                ErrorText("Written, but verification failed: ${result.failingChecks.joinToString(", ")}")
                 result.written.forEach { Text("${it.type} ${it.id}") }
                 VerificationReportView(result.report)
             }
         }
-        is AcceptResult.Failure -> SuggestionsError("${result.failedCall} failed: ${result.message}")
-        is AcceptResult.NotWritable -> SuggestionsError("Not written: ${result.reason}.")
-        AcceptResult.Busy -> SuggestionsError("Another write for this athlete is still running.")
+        is AcceptResult.Failure -> {
+            Column {
+                ErrorText(result.message)
+                if (result.written.isNotEmpty()) {
+                    Text("Already written to intervals.icu before it stopped:")
+                    result.written.forEach { Text("${it.type} ${it.id}") }
+                }
+            }
+        }
+        is AcceptResult.NotWritable -> ErrorText("Not written: ${result.reason}.")
+        AcceptResult.Busy -> ErrorText("Another write for this athlete is still running.")
     }
 }
-
-@Composable
-private fun SuggestionsTitle(text: String) = Text(text, style = MaterialTheme.typography.titleMedium)
-
-@Composable
-private fun SuggestionsError(text: String) = Text(text, color = MaterialTheme.colorScheme.error)

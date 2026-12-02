@@ -172,8 +172,12 @@ class WriteSafetyTest {
             connect.save().join()
             val session = assertNotNull(connect.state.value.session, "${connect.state.value}")
 
-            DashboardHolder(session, backgroundScope).refresh().join()
-            CalendarHolder(session, backgroundScope).refresh().join()
+            val dashboard = DashboardHolder(session, backgroundScope)
+            dashboard.refresh().join()
+            assertNull(dashboard.state.value.error, "${dashboard.state.value}")
+            val calendar = CalendarHolder(session, backgroundScope)
+            calendar.refresh().join()
+            assertNull(calendar.state.value.error, "${calendar.state.value}")
 
             val generator =
                 GeneratorHolder(
