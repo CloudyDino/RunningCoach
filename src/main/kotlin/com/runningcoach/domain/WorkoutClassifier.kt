@@ -195,12 +195,7 @@ object WorkoutClassifier {
     fun mayOmitPace(leaf: LeafStep): Boolean = labelZone(leaf.label.orEmpty()) != null
 
     /** Whether [workout]'s name or a leaf label contains `race` (case-insensitive), whatever its date. */
-    fun isLabelledRace(workout: PlanWorkout): Boolean =
-        workout.name.contains(StepLabels.RACE, ignoreCase = true) ||
-            workout.doc
-                ?.leaves()
-                .orEmpty()
-                .any(::isRaceLeaf)
+    fun isLabelledRace(workout: PlanWorkout): Boolean = mentions(workout, StepLabels.RACE)
 
     /** Whether [leaf]'s label contains `race` (case-insensitive). */
     fun isRaceLeaf(leaf: LeafStep): Boolean = leaf.label.orEmpty().contains(StepLabels.RACE, ignoreCase = true)
@@ -285,7 +280,7 @@ object WorkoutClassifier {
             when {
                 date == raceDate || isLabelledRace(workout) -> WorkoutKind.RACE
                 workout.name.trimStart().startsWith(LONG_RUN_TITLE, ignoreCase = true) -> WorkoutKind.LONG
-                zones.any { it in QUALITY_ZONES } || isTimeTrial(workout) -> WorkoutKind.QUALITY
+                zones.any { it in QUALITY_ZONES } || mentions(workout, TIME_TRIAL_MARKER) -> WorkoutKind.QUALITY
                 workout.name.contains(StepLabels.LONG, ignoreCase = true) || leaves.any { it.hasLabel(StepLabels.LONG) } -> WorkoutKind.LONG
                 else -> WorkoutKind.EASY
             }
@@ -303,12 +298,16 @@ object WorkoutClassifier {
         )
     }
 
-    private fun isTimeTrial(workout: PlanWorkout): Boolean =
-        workout.name.contains(TIME_TRIAL_MARKER, ignoreCase = true) ||
+    /** Whether [workout]'s name or a leaf label contains [marker] (case-insensitive). */
+    private fun mentions(
+        workout: PlanWorkout,
+        marker: String,
+    ): Boolean =
+        workout.name.contains(marker, ignoreCase = true) ||
             workout.doc
                 ?.leaves()
                 .orEmpty()
-                .any { it.label.orEmpty().contains(TIME_TRIAL_MARKER, ignoreCase = true) }
+                .any { it.label.orEmpty().contains(marker, ignoreCase = true) }
 
     private fun zoneVolumes(
         zoned: List<Pair<LeafStep, Zone>>,
