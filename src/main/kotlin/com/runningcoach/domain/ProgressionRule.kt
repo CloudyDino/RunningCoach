@@ -73,6 +73,37 @@ object ProgressionRule {
         return result
     }
 
+    /** The largest allowed one-week rise from [previous]: to the next regain tier below [established], else one build rise. */
+    fun maxRise(
+        previous: Double,
+        established: Double?,
+        runsPerWeek: Int,
+        perSessionStep: Double,
+    ): Double = nextLevel(previous, established, runsPerWeek, perSessionStep) - previous
+
+    /** The per-run cap plus one per-session step: no run may be longer than this (AC 56). */
+    fun perRunLimit(
+        recentBaseline: Double,
+        earlierPlanLongest: Double,
+        perSessionStep: Double,
+    ): Double = maxOf(recentBaseline, earlierPlanLongest) + perSessionStep
+
+    /**
+     * The recent-run baseline: [recentLongest], but when it is absent or [floor] is set (an edited current volume),
+     * at least [current] ÷ [runsPerWeek] rounded to [roundingStep] (AC 56).
+     */
+    fun baselineRun(
+        recentLongest: Double?,
+        current: Double,
+        runsPerWeek: Int,
+        floor: Boolean,
+        roundingStep: Double,
+    ): Double {
+        if (recentLongest != null && !floor) return recentLongest
+        val share = (current / runsPerWeek / roundingStep).roundToInt() * roundingStep
+        return maxOf(recentLongest ?: 0.0, share)
+    }
+
     private fun regaining(
         level: Double,
         established: Double?,
