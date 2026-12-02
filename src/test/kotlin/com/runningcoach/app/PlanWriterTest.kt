@@ -58,6 +58,7 @@ class PlanWriterTest {
         var appliedStart: String? = null
         var plansAtFirstVerification: Map<String, PlanRecord>? = null
         var onFolderList: () -> Unit = {}
+        var onWorkoutPost: () -> Unit = {}
         private var nextWorkoutId = WORKOUT_ID_BASE
 
         init {
@@ -73,6 +74,7 @@ class PlanWriterTest {
             }
             server.on(HttpMethod.Get, "/athlete/$OWNER/workouts") { respondJson(workouts.joinToString(",", "[", "]")) }
             server.on(HttpMethod.Post, "/athlete/$OWNER/workouts") {
+                onWorkoutPost()
                 val body = lastBody()
                 if (body["day"]!!.jsonPrimitive.int == failingWorkoutDay) {
                     respondJson("{}", HttpStatusCode.InternalServerError)
@@ -374,6 +376,50 @@ class PlanWriterTest {
             assertTrue("Nothing was created." !in failure.message, failure.message)
             assertTrue(failure.message.endsWith("may have taken effect anyway; check intervals.icu."), failure.message)
             assertEquals(1, server.writes().size)
+        }
+
+    @Test
+    fun `AC 89 a plan applied by another client during the POSTs stops before the apply PUT`() =
+        runTest {
+            val intervals = Intervals(appliedPlanId = null)
+            intervals.onWorkoutPost = { intervals.appliedPlanId = OTHER_FOLDER_ID }
+
+            val failure = assertIs<CreateResult.Failure>(writer().create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = false))
+
+            assertEquals("PUT /athlete/$COACHED/training-plan", failure.failedCall)
+            assertTrue(failure.message.startsWith("PUT /athlete/$COACHED/training-plan was not sent"), failure.message)
+            assertTrue(failure.message.endsWith(PlanWriter.PARTIAL_FOLDER_NOTICE), failure.message)
+            assertTrue(server.writes().none { it.method == "PUT" })
+            assertEquals(OTHER_FOLDER_ID, intervals.appliedPlanId)
+        }
+
+    @Test
+    fun `AC 93 a workout POST whose success body is unreadable is reported as uncertain before the partial-folder notice`() =
+        runTest {
+            Intervals()
+            server.onJson(HttpMethod.Post, "/athlete/$OWNER/workouts", body = "not json")
+            val days = plan.workouts.map { it.day }.sorted()
+
+            val failure = assertIs<CreateResult.Failure>(writer().create(plan, CreateMode.CREATE_ONLY, replaceConfirmed = false))
+
+            val call = "POST /athlete/$OWNER/workouts (day ${days[1]})"
+            val uncertain = "$call may have taken effect anyway; check intervals.icu. "
+            val ending = "Created folder $FOLDER_ID and workouts $WORKOUT_ID_BASE. $uncertain"
+            assertTrue(failure.message.endsWith(ending + PlanWriter.PARTIAL_FOLDER_NOTICE), failure.message)
+        }
+
+    @Test
+    fun `AC 93 a folder POST whose duplicate check fails does not claim nothing was created`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/folders", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/folders", HttpStatusCode.ServiceUnavailable, "{}")
+            server.onJson(HttpMethod.Get, "/athlete/$COACHED/training-plan", body = """{"timezone":"UTC"}""")
+            server.onJson(HttpMethod.Post, "/athlete/$OWNER/folders", HttpStatusCode.ServiceUnavailable, "{}")
+
+            val failure = assertIs<CreateResult.Failure>(writer().create(plan, CreateMode.CREATE_ONLY, replaceConfirmed = false))
+
+            assertTrue("Nothing was created." !in failure.message, failure.message)
+            assertTrue(failure.message.endsWith("may have taken effect anyway; check intervals.icu."), failure.message)
         }
 
     @Test

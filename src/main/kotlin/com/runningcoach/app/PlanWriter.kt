@@ -120,15 +120,22 @@ class PlanWriter(
                     workoutIds += session.client.createWorkout(ownerId, body).id
                 }
                 if (applying) {
+                    // Another client may have applied a plan during the POSTs; never replace one the user did not confirm.
+                    call = "GET /athlete/$athleteId/training-plan"
+                    val current = session.trainingPlan(athleteId).trainingPlanId
                     call = "PUT /athlete/$athleteId/training-plan"
+                    if (current != planDto.trainingPlanId) {
+                        val changed = "the applied plan changed from ${planDto.trainingPlanId ?: "none"} to ${current ?: "none"}"
+                        return failure(call, id, workoutIds, "was not sent ($changed)")
+                    }
                     session.client.applyTrainingPlan(athleteId, id, spec.startDate)
                 }
                 id
             } catch (e: IntervalsApiException) {
-                val uncertain = e.status in SUCCESS_STATUSES || e.cause is IntervalsApiException
-                return failure(call, createdFolderId, workoutIds, e, uncertain)
+                val uncertain = !call.startsWith("GET") && (e.status in SUCCESS_STATUSES || e.cause is IntervalsApiException)
+                return failure(call, createdFolderId, workoutIds, "failed (${e.message})", uncertain)
             } catch (e: IllegalArgumentException) {
-                return failure(call, createdFolderId, workoutIds, e)
+                return failure(call, createdFolderId, workoutIds, "failed (${e.message})")
             }
 
         val record =
@@ -159,12 +166,12 @@ class PlanWriter(
         return CreateResult.Success(folderId, workoutIds.toList(), applying, report)
     }
 
-    /** A stopped write sequence; the message lists what was created before [call] failed (AC 93). */
+    /** A stopped write sequence: [call] then [reason]; the message lists what was created before it (AC 93). */
     private fun failure(
         call: String,
         folderId: Long?,
         workoutIds: List<Long>,
-        e: Exception,
+        reason: String,
         uncertain: Boolean = false,
     ): CreateResult.Failure {
         // The call may have taken effect anyway: a 2xx with an unreadable body, or a failed duplicate check.
@@ -176,7 +183,7 @@ class PlanWriter(
                 workoutIds.isEmpty() -> "Created folder $folderId. $maybe$PARTIAL_FOLDER_NOTICE"
                 else -> "Created folder $folderId and workouts ${workoutIds.joinToString(", ")}. $maybe$PARTIAL_FOLDER_NOTICE"
             }
-        return CreateResult.Failure(call, "$call failed (${e.message}). $created")
+        return CreateResult.Failure(call, "$call $reason. $created")
     }
 
     /** [athleteId]'s applied plan in [dto], or null when none is applied; [today] is in the athlete's timezone. */
