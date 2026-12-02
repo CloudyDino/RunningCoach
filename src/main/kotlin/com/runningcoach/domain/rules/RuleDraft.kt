@@ -21,7 +21,8 @@ import kotlin.math.roundToInt
 /**
  * One rule's proposal before the engine turns it into a suggestion. [target] and [afterSteps] describe a workout
  * edit; an advisory has neither and states [currentValue]/[proposedValue]. Drafts of one rule sharing a [groupKey]
- * come from one action; [comparedValues] are the inputs the rule compared, part of the fingerprint.
+ * come from one action; [comparedValues] are the inputs the rule compared, part of the fingerprint. [titleNote] is
+ * appended to the derived after title, so a later analysis can tell the edit was applied.
  */
 internal data class RuleDraft(
     val ruleId: String,
@@ -33,9 +34,10 @@ internal data class RuleDraft(
     val proposedValue: String?,
     val groupKey: String?,
     val comparedValues: List<String>,
+    val titleNote: String? = null,
 )
 
-/** One easy step of [volume] in [plan]'s method unit (miles for distance, whole seconds for time) at the easy band. */
+/** One easy step of [volume] in [plan]'s method unit (metres for distance, seconds for time) at the easy band. */
 internal fun easyLeaf(
     plan: AnalysedPlan,
     volume: Double,
@@ -71,7 +73,7 @@ internal fun shortened(
     reduction: Double,
 ): List<StepNode>? {
     val easyLeaves = steps.filterIsInstance<LeafStep>().filter { WorkoutClassifier.leafZone(it, plan.bands) == Zone.E }
-    val easyVolume = easyLeaves.sumOf { it.copy(pace = it.pace ?: plan.bands?.e).volume(plan.method.volumeUnit) }
+    val easyVolume = easyVolume(plan, steps)
     if (easyVolume <= 0.0) return null
     val factor = ((easyVolume - reduction) / easyVolume).coerceAtLeast(0.0)
     return steps.map { node ->
@@ -82,6 +84,16 @@ internal fun shortened(
         }
     }
 }
+
+/** The volume of [steps]' top-level easy-zone steps in [plan]'s unit: all that [shortened] can take a cut from. */
+internal fun easyVolume(
+    plan: AnalysedPlan,
+    steps: List<StepNode>,
+): Double =
+    steps
+        .filterIsInstance<LeafStep>()
+        .filter { WorkoutClassifier.leafZone(it, plan.bands) == Zone.E }
+        .sumOf { it.copy(pace = it.pace ?: plan.bands?.e).volume(plan.method.volumeUnit) }
 
 /** [volume] in [method]'s unit for a reason line: `4.2 mi` or `35 min`. */
 internal fun formatVolume(

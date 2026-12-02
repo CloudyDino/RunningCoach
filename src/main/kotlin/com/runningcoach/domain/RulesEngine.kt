@@ -59,7 +59,8 @@ object RulesEngine {
         val after =
             if (target != null && afterSteps != null) {
                 val method = checkNotNull(input.plan) { "A targeted draft comes from the analysed plan" }.method
-                WorkoutSnapshot(TitleDeriver.derive(WorkoutDoc(afterSteps), null, method.titleStyle), afterSteps, stepsText(afterSteps))
+                val title = TitleDeriver.derive(WorkoutDoc(afterSteps), null, method.titleStyle)
+                WorkoutSnapshot(listOfNotNull(title, draft.titleNote).joinToString(" "), afterSteps, stepsText(afterSteps))
             } else {
                 null
             }

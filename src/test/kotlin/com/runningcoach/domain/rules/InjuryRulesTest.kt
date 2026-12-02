@@ -1,5 +1,6 @@
 package com.runningcoach.domain.rules
 
+import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.CompletedWorkout
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.LeafStep
@@ -27,6 +28,7 @@ import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.WellnessRecord
 import com.runningcoach.domain.WorkoutClassifier
+import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.hasLabel
 import com.runningcoach.domain.midSecPerMi
@@ -135,6 +137,19 @@ class InjuryRulesTest {
         val singles = plan(listOf(workout(1, 6, listOf(easyMin(90, StepLabels.LONG)))), SINGLES)
         val cut = RulesEngine.analyse(input(singles).copy(injuryReports = listOf(report))).single()
         assertEquals(90 * 60 - SINGLES.injuryLongRunCut.toInt(), afterLeaves(cut).single().durationSec)
+    }
+
+    @Test
+    fun `an accepted rule 8 long run cut is not cut again on reanalysis (AC 33)`() {
+        val withReport = { p: AnalysedPlan -> input(p).copy(injuryReports = listOf(report)) }
+        val cut = RulesEngine.analyse(withReport(plan(listOf(workout(1, 6, listOf(longMi(8.0))))))).single()
+        val after = checkNotNull(cut.after)
+        val accepted = plan(listOf(workout(1, 6, checkNotNull(after.steps), after.name)))
+
+        assertEquals(WorkoutKind.LONG, accepted.workouts.single().kind)
+        assertTrue(RulesEngine.analyse(withReport(accepted)).isEmpty())
+        val laterReport = InjuryReport(START.plusDays(1), "sore knee", null)
+        assertEquals(1, RulesEngine.analyse(input(accepted).copy(injuryReports = listOf(laterReport))).size)
     }
 
     @Test

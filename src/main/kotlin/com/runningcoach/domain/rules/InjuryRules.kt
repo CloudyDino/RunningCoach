@@ -51,9 +51,12 @@ internal object InjuryRules {
                 .filter { it.kind == WorkoutKind.LONG && it.date >= from }
                 .minWithOrNull(compareBy({ it.date }, { it.workout.id }))
         val longCut = plan.method.injuryLongRunCut
+        // Accepting the cut writes this into the long run's title, so reanalysis does not cut the same run again.
+        val cutMarker = "(injury cut ${report.startDate})"
         return plan.workouts.mapNotNull { workout ->
             var steps = workout.workout.doc?.steps ?: return@mapNotNull null
             val actions = mutableListOf<String>()
+            var titleNote: String? = null
             val inWindow = workout.date in from..to
             if (inWindow && workout.kind == WorkoutKind.QUALITY) {
                 steps = listOf(easyOfEqualDuration(plan, workout))
@@ -62,11 +65,14 @@ internal object InjuryRules {
                 steps = withoutHills(plan, steps)
                 actions += "hill sprints are dropped, strides kept"
             }
-            if (workout == firstLong) {
+            if (workout == firstLong && cutMarker in workout.workout.name) {
+                titleNote = cutMarker
+            } else if (workout == firstLong) {
                 val cut = minOf(longCut, workout.volume - plan.method.easyRunMinimum)
                 val cutSteps = if (cut > 0) shortened(plan, steps, cut) else null
                 if (cutSteps != null) {
                     steps = cutSteps
+                    titleNote = cutMarker
                     actions += "the long run is ${formatVolume(plan.method, cut)} shorter"
                 }
             }
@@ -81,6 +87,7 @@ internal object InjuryRules {
                 proposedValue = null,
                 groupKey = report.startDate.toString(),
                 comparedValues = listOf(report.startDate.toString(), formatVolume(plan.method, longCut)),
+                titleNote = titleNote,
             )
         }
     }
