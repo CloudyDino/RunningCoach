@@ -505,8 +505,13 @@ class AcceptServiceTest {
     fun `AC 103 a failing read-back check is verification-failed by name with no write after the verification GETs`() =
         runTest {
             Intervals()
+            val record = PlanRecord(folderId = FOLDER_ID, ownerId = OWNER, athleteId = COACHED, method = MethodId.DANIELS.name)
+            PreferencesStore(dir.resolve("preferences.json")).update { it.copy(plans = mapOf(FOLDER_ID.toString() to record)) }
 
-            val result = assertIs<AcceptResult.VerificationFailed>(service().accept(suggestion(name = "Not the derived title"), context))
+            val result =
+                assertIs<AcceptResult.VerificationFailed>(
+                    service().accept(suggestion(name = "Not the derived title"), context.copy(analysedRecord = record)),
+                )
 
             assertTrue(CheckNames.TITLE in result.failingChecks, "${result.failingChecks}")
             assertEquals(result.report.failing.map { it.name }, result.failingChecks)
