@@ -304,7 +304,30 @@ class PlanRulesTest {
         assertEquals(2L, s.targetWorkoutId)
         val tMiles = afterLeaves(s).filter { it.hasLabel(StepLabels.T) }.sumOf { checkNotNull(it.distanceM) } / METERS_PER_MILE
         assertTrue(tMiles * checkNotNull(D_BANDS.t).midSecPerMi <= 30 * 60, "$tMiles mi of T")
-        assertTrue(tMiles > 0)
+        // No more cut than the cap needs: one more 0.1 mi rep would break it.
+        assertTrue((tMiles + 0.1) * checkNotNull(D_BANDS.t).midSecPerMi > 30 * 60, "$tMiles mi of T")
+    }
+
+    @Test
+    fun `past the exhaustive limit rule 3 still cuts no block further than the cap needs (AC 54)`() {
+        // 4 x 3 min, 3 x 10 min and eight 2 x 1 min sub-T blocks: 3072 combinations, 58 min of sub-T against a 30 min cap.
+        fun jog() = LeafStep(StepLabels.JOG, 60, null, null, S_BANDS.rest, StepIntensity.REST)
+
+        fun block(
+            reps: Int,
+            minutes: Int,
+        ) = RepeatBlock(reps, listOf(subTRep(minutes), jog()))
+        val session = listOf(block(4, 3), block(3, 10)) + List(8) { block(2, 1) }
+        val singles =
+            plan(
+                listOf(workout(1, 0, listOf(easyMin(40))), workout(2, 1, session), workout(3, 6, listOf(easyMin(60, StepLabels.LONG)))),
+                SINGLES,
+            )
+        val s = analyse(input(singles), RuleIds.rule(3)).single()
+        val subT = afterLeaves(s).filter { it.hasLabel(StepLabels.SUB_T) }.sumOf { checkNotNull(it.durationSec) }
+
+        assertEquals(30 * 60, subT)
+        assertTrue(checkNotNull(s.after?.steps).filterIsInstance<RepeatBlock>().first().reps > 1)
     }
 
     @Test

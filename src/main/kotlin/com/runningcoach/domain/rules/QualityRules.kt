@@ -249,8 +249,8 @@ internal object QualityRules {
      * [session]'s steps with the repeat blocks holding [zones] work cut to the rep counts (at least one each) that
      * bring the session within its caps (the week's distance shrinking with it) while keeping the most volume; null
      * when no rep counts do. Up to [MAX_REP_COMBINATIONS] combinations every one is tried, so one block is never cut
-     * further than the caps need; beyond that, rep counts come from imported workouts and could be huge, so each block
-     * in turn is cut to its most fitting reps by binary search, keeping the work bounded.
+     * further than the caps need; beyond that, rep counts come from imported workouts and could be huge, so every block
+     * starts at one rep and each in turn gets back the most reps that fit by binary search, keeping the work bounded.
      */
     private fun fewerReps(
         plan: AnalysedPlan,
@@ -280,26 +280,26 @@ internal object QualityRules {
         var combinations = 1L
         for (i in blocks) combinations = minOf(combinations * (steps[i] as RepeatBlock).reps, MAX_REP_COMBINATIONS + 1L)
         if (combinations > MAX_REP_COMBINATIONS) {
-            var current = steps
+            // Start every block at one rep; if even that does not fit, nothing does. Then give each block in turn back
+            // the most reps that still fit, so no block can take another rep at the end and none is cut needlessly.
+            var current = blocks.fold(steps) { acc, i -> withReps(acc, i, 1) }
+            if (fit(current) == null) return null
             for (i in blocks) {
                 // Fewer reps never add work, so the fitting rep counts of one block are a prefix from 1.
-                var low = 1
-                var high = (current[i] as RepeatBlock).reps
-                var best: List<StepNode>? = null
+                var low = 2
+                var high = (steps[i] as RepeatBlock).reps
                 while (low <= high) {
                     val mid = (low + high) / 2
                     val candidate = withReps(current, i, mid)
                     if (candidate != steps && fit(candidate) != null) {
-                        best = candidate
+                        current = candidate
                         low = mid + 1
                     } else {
                         high = mid - 1
                     }
                 }
-                if (best != null) return best
-                current = withReps(current, i, 1)
             }
-            return null
+            return current
         }
 
         var best: List<StepNode>? = null
