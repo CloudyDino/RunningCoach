@@ -341,10 +341,13 @@ class GeneratorHolder(
                 mutableState.update { it.copy(error = null, fieldErrors = errors, validation = null, preview = null) }
                 return@launch
             }
+            val method = methodFor(form.method)
+            val unit = method.volumeUnit
+            val reports = settings.injuryReports.map(DtoMapping::injuryReport)
             val request =
                 PlanRequest(
                     name = form.name.trim(),
-                    method = methodFor(form.method),
+                    method = method,
                     anchor = form.selectedAnchor,
                     raceDate = raceDate,
                     raceDistanceM = form.raceDistanceM,
@@ -354,6 +357,9 @@ class GeneratorHolder(
                     longRunDay = form.longRunDay,
                     volumeCeiling = ceiling,
                     today = day,
+                    currentVolume = Analytics.currentVolume(form.recentRuns, day, unit, emptyList(), reports),
+                    establishedVolume = Analytics.establishedVolume(form.recentRuns, day, unit),
+                    recentLongestRun = Analytics.recentLongestRun(form.recentRuns, day, unit),
                 )
             val (validation, plan) =
                 withContext(compute) {

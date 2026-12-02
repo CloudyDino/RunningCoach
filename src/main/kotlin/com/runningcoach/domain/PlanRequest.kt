@@ -8,7 +8,11 @@ import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 import kotlin.math.ceil
 
-/** What the user asked for; [startDate] null means the default start, [volumeCeiling] is in the method's unit. */
+/**
+ * What the user asked for; [startDate] null means the default start, [volumeCeiling] is in the method's unit.
+ * [currentVolume], [establishedVolume] and [recentLongestRun] are in the method's unit too (SPEC AC 40, 43, 56);
+ * [currentVolumeEdited] marks a current volume the user typed rather than the computed one.
+ */
 data class PlanRequest(
     val name: String,
     val method: TrainingMethod,
@@ -21,6 +25,10 @@ data class PlanRequest(
     val longRunDay: DayOfWeek,
     val volumeCeiling: Double?,
     val today: LocalDate,
+    val currentVolume: Double? = null,
+    val currentVolumeEdited: Boolean = false,
+    val establishedVolume: Double? = null,
+    val recentLongestRun: Double? = null,
 )
 
 /** A rejected input; [field] is one of the `FIELD_` names on [PlanRequestValidator]. */
@@ -44,7 +52,10 @@ sealed interface PlanValidation {
     ) : PlanValidation
 }
 
-/** A validated request: [startDate] is a Monday, [weeks] includes race week, [anchorVdot] sets every band. */
+/**
+ * A validated request: [startDate] is a Monday, [weeks] includes race week, [anchorVdot] sets every band. The
+ * volume inputs are [PlanRequest]'s; the generator requires [currentVolume].
+ */
 data class PlanSpec(
     val name: String,
     val method: TrainingMethod,
@@ -57,7 +68,14 @@ data class PlanSpec(
     val longRunDay: DayOfWeek,
     val volumeCeiling: Double,
     val anchorVdot: Double,
-)
+    val currentVolume: Double? = null,
+    val currentVolumeEdited: Boolean = false,
+    val establishedVolume: Double? = null,
+    val recentLongestRun: Double? = null,
+) {
+    /** Build weeks B = F − 3, ending at the peak week (SPEC AC 144). */
+    val buildWeeks: Int get() = (weeks - 3).coerceAtLeast(0)
+}
 
 object PlanRequestValidator {
     const val FIELD_RUNS_PER_WEEK = "runsPerWeek"
@@ -71,6 +89,7 @@ object PlanRequestValidator {
     const val NO_ANCHOR_MESSAGE =
         "Mark an activity as a hard effort or enter a recent race result, so the plan has a fitness anchor."
     const val NO_CEILING_MESSAGE = "Enter a weekly volume ceiling, so the plan knows how much volume it may build to."
+    const val NO_CURRENT_VOLUME_MESSAGE = "Enter your current weekly volume"
 
     // SPEC "Generator input limits and constraints".
     private val RUNS_PER_WEEK = 3..7
@@ -90,12 +109,13 @@ object PlanRequestValidator {
     ): Int = ChronoUnit.WEEKS.between(start, raceDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))).toInt() + 1
 
     /**
-     * A missing anchor or ceiling blocks. Otherwise every invalid field is reported at once; whether the ceiling
+     * A missing anchor, ceiling or current volume blocks. Otherwise every invalid field is reported at once; whether the ceiling
      * fits the plan is checked only once every other field is valid, because the plan must be built to know.
      */
     fun validate(req: PlanRequest): PlanValidation {
         val anchor = req.anchor ?: return PlanValidation.Blocked(NO_ANCHOR_MESSAGE)
         val ceiling = req.volumeCeiling?.takeIf { it > 0.0 } ?: return PlanValidation.Blocked(NO_CEILING_MESSAGE)
+        val currentVolume = req.currentVolume ?: return PlanValidation.Blocked(NO_CURRENT_VOLUME_MESSAGE)
         val start = req.startDate ?: defaultStartDate(req.today)
         val availableDays = DayOfWeek.entries.size - req.unavailableDays.size
         val startIsMonday = start.dayOfWeek == DayOfWeek.MONDAY
@@ -178,6 +198,10 @@ object PlanRequestValidator {
                 longRunDay = req.longRunDay,
                 volumeCeiling = ceiling,
                 anchorVdot = anchorVdot,
+                currentVolume = currentVolume,
+                currentVolumeEdited = req.currentVolumeEdited,
+                establishedVolume = req.establishedVolume,
+                recentLongestRun = req.recentLongestRun,
             )
         if (PlanGenerator.fits(spec)) return PlanValidation.Ok(spec)
         // Too low a ceiling leaves runs under the method minimum or no room to taper (a marathon on a low ceiling).

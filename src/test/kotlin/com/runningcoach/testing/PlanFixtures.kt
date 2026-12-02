@@ -45,6 +45,7 @@ object PlanFixtures {
         raceDay: DayOfWeek = DayOfWeek.SATURDAY,
         ceiling: Double? = GENEROUS_CEILING,
         anchor: AnchorCandidate? = FIVE_K_ANCHOR,
+        currentVolume: Double? = GENEROUS_CEILING,
     ): PlanRequest {
         val start = PlanRequestValidator.defaultStartDate(TODAY)
         return PlanRequest(
@@ -59,6 +60,7 @@ object PlanFixtures {
             longRunDay = longRunDay,
             volumeCeiling = ceiling,
             today = TODAY,
+            currentVolume = currentVolume,
         )
     }
 
