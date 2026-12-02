@@ -3,16 +3,17 @@ package com.runningcoach.domain
 import java.time.DayOfWeek
 import java.time.LocalDate
 
-enum class CheckStatus { PASS, FAIL, SKIPPED }
+/** A check's outcome; INFO reports a rule-check difference on an external plan that is not held to the app's rules. */
+enum class CheckStatus { PASS, FAIL, SKIPPED, INFO }
 
-/** One verification check's outcome; [detail] is never empty and says why when FAIL or SKIPPED. */
+/** One verification check's outcome; [detail] is never empty and says why when FAIL, SKIPPED or INFO. */
 data class CheckResult(
     val name: String,
     val status: CheckStatus,
     val detail: String,
 )
 
-/** Every check in [CheckNames] order; [passed] when none FAILs (AC 13). */
+/** Every check in [CheckNames] order; [passed] when none FAILs, INFO included (AC 13). */
 data class VerificationReport(
     val checks: List<CheckResult>,
 ) {
@@ -75,6 +76,8 @@ data class VerificationInput(
      * needs no zone label. Without them, zones come from step labels.
      */
     val bands: MethodBands? = null,
+    /** Whether the folder has no app-written plan record: its rule-check failures are then reported as INFO. */
+    val external: Boolean = false,
 )
 
 /** Checks a read-back folder against what was written, ported from `R/scripts/plan_check.py`. */
@@ -82,6 +85,9 @@ object PlanVerifier {
     private const val METHOD_UNKNOWN = "method unknown"
     private const val NO_START = "folder has no start date"
     private val RACE_EFFORT_ZONES = setOf(Zone.M, Zone.T, Zone.I, Zone.R, Zone.SUB_T)
+
+    // The checks of the app's own plan rules; an external plan's structure still FAILs on every other check.
+    private val RULE_CHECKS = setOf(CheckNames.TITLE, CheckNames.PACE_TARGET, CheckNames.LONG_RUN)
 
     fun verify(input: VerificationInput): VerificationReport {
         val workouts = input.workouts.filter { it.folderId == input.folder.id }
@@ -95,7 +101,7 @@ object PlanVerifier {
             } else {
                 WorkoutClassifier.classify(input.folder, workouts, method, input.raceDate)
             }
-        return VerificationReport(
+        val checks =
             listOf(
                 workoutCount(workouts, input.expectedWorkoutCount),
                 startAlignment(input),
@@ -114,9 +120,12 @@ object PlanVerifier {
                 longRun(plan, input),
                 raceDate(plan, input),
                 calendar(plan, input),
-            ),
-        )
+            )
+        return VerificationReport(if (input.external) checks.map(::asInfoWhenRule) else checks)
     }
+
+    private fun asInfoWhenRule(check: CheckResult): CheckResult =
+        if (check.status == CheckStatus.FAIL && check.name in RULE_CHECKS) check.copy(status = CheckStatus.INFO) else check
 
     private fun workoutCount(
         workouts: List<PlanWorkout>,
