@@ -9,7 +9,13 @@ import kotlinx.coroutines.flow.update
 data class WrittenObject(
     val type: String,
     val id: String,
-)
+) {
+    companion object {
+        const val FOLDER = "folder"
+        const val WORKOUT = "workout"
+        const val TRAINING_PLAN = "training-plan"
+    }
+}
 
 /** The outcome of [WriteCoordinator.runExclusive]: the block's value, or [Busy] when it did not run. */
 sealed interface Exclusive<out T> {
