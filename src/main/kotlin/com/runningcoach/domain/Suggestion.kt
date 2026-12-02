@@ -52,6 +52,8 @@ data class AnalysisInput(
     val rejectedFingerprints: Set<String>,
     /** False for a plan built outside the app (`WorkoutClassifier.isFullyLabelled`); every edit to it is then advisory. */
     val fullyLabelled: Boolean = true,
+    /** SICK, INJURED and HOLIDAY spans overlapping the analysis window. */
+    val calendarSpans: List<CalendarSpan> = emptyList(),
 )
 
 /** A workout as a suggestion shows it: its title, its steps (null when unparsed) and its workout text. */
