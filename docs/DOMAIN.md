@@ -1,0 +1,211 @@
+# Domain notes
+
+How the coach reasons about plans, paces and the intervals.icu API, in this project's own words. Each entry links
+the code that implements it and the test that pins it. Sources are cited by book and chapter only.
+
+## Plan rules (§6)
+
+The rules engine only reads; every rule proposes edits that the athlete accepts or rejects one by one. An active
+injury report silences every rule except rule 8.
+
+### §6 rule 0: Return after a layoff
+
+After a stretch of run-free days, the same number of days that follow it are a return window. In its first half each
+run is capped at about half of the athlete's usual per-run volume before the break, and in the second half at about
+three quarters. Paces stay where they were: a short break costs little fitness, so the goal moves instead of the
+paces. Without a complete week before the break there is no baseline, and only advice is given (Daniels' Running
+Formula, ch. 9).
+
+Source: [LayoffRule.kt](/src/main/kotlin/com/runningcoach/domain/rules/LayoffRule.kt)
+Test: [LayoffRuleTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/LayoffRuleTest.kt)
+
+### §6 rule 1: Weekly volume ceiling
+
+A week planned above the athlete's weekly ceiling sheds the excess from its easy runs, in proportion to their size.
+No easy run drops below the method's shortest run; long runs, sessions and races are left alone. When the floors stop
+the cut short, an advisory names what is left over (Daniels ch. 4; Copeland ch. 4).
+
+Source: [VolumeRules.kt](/src/main/kotlin/com/runningcoach/domain/rules/VolumeRules.kt)
+Test: [PlanRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/PlanRulesTest.kt)
+
+### §6 rule 2: Long-run share
+
+A long run should stay within a fixed share of its week. A plan may break that limit in a couple of weeks as long as
+they are not next to each other; any other offending week has its long run shortened to the share of the rest of
+the week, or gets an advisory when easy running cannot absorb the cut.
+
+Source: [VolumeRules.kt](/src/main/kotlin/com/runningcoach/domain/rules/VolumeRules.kt)
+Source: [WorkoutClassifier.kt](/src/main/kotlin/com/runningcoach/domain/WorkoutClassifier.kt)
+Test: [PlanRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/PlanRulesTest.kt)
+
+### §6 rule 3: Per-session quality caps
+
+For the distance-based method, a single session's threshold, interval and repetition work are each capped at a share
+of that week's distance, and threshold work also has a time cap per session. An over-cap session loses repetitions
+until it fits; when no repetition count fits, an advisory is given instead (Daniels ch. 4; Copeland ch. 4).
+
+Source: [QualityRules.kt](/src/main/kotlin/com/runningcoach/domain/rules/QualityRules.kt)
+Test: [PlanRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/PlanRulesTest.kt)
+
+### §6 rule 4: Phase order before the race
+
+The training block moves from fast repetitions through intervals to threshold and race-pace work. Interval work
+planned in the last few weeks before race week is re-paced to threshold, so there is no VO2max peak right before the
+taper (Daniels ch. 13).
+
+Source: [QualityRules.kt](/src/main/kotlin/com/runningcoach/domain/rules/QualityRules.kt)
+Test: [PlanRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/PlanRulesTest.kt)
+
+### §6 rule 5: Peak then taper
+
+Volume should peak about three weeks before race week and fall every week after that, while intensity stays. A week
+that builds past the peak, or a taper week that does not drop, gives one advisory; matching the peak is fine
+(Daniels ch. 13).
+
+Source: [VolumeRules.kt](/src/main/kotlin/com/runningcoach/domain/rules/VolumeRules.kt)
+Test: [PlanRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/PlanRulesTest.kt)
+
+### §6 rule 6: Quality days per week
+
+Hard days need easy days between them. The distance-based method allows one quality day a week; the time-based
+method allows two, or three for athletes running six or more days. Extra quality sessions become easy running of the
+same duration; races do not count (Daniels ch. 13; Copeland ch. 3).
+
+Source: [QualityRules.kt](/src/main/kotlin/com/runningcoach/domain/rules/QualityRules.kt)
+Test: [PlanRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/PlanRulesTest.kt)
+
+### §6 rule 7: Hill sprints and niggles
+
+When the morning after a recent hill-sprint workout shows a raised injury score, the coming workouts drop their hill
+sprints and keep their strides: hill sprints are the first thing an injury-prone runner gives up (Hudson &
+Fitzgerald, Run Faster; Copeland ch. 7).
+
+Source: [InjuryRules.kt](/src/main/kotlin/com/runningcoach/domain/rules/InjuryRules.kt)
+Test: [InjuryRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/InjuryRulesTest.kt)
+
+### §6 rule 8: Train around an injury
+
+While an injury report is open, the week's quality sessions become easy running of equal duration, hill sprints go
+while strides stay, and the next long run is shortened by a fixed amount. A recent raised injury score with no report
+prompts the athlete to file one (Copeland ch. 7).
+
+Source: [InjuryRules.kt](/src/main/kotlin/com/runningcoach/domain/rules/InjuryRules.kt)
+Source: [RulesEngine.kt](/src/main/kotlin/com/runningcoach/domain/RulesEngine.kt)
+Test: [InjuryRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/InjuryRulesTest.kt)
+
+## Pace maths
+
+### Pace: VDOT from a race
+
+A race's distance and time give an average velocity. The oxygen cost of running at that velocity, divided by the
+share of VO2max a runner can hold for that race's duration, is the race's VDOT (Daniels ch. 5).
+
+Source: [Vdot.kt](/src/main/kotlin/com/runningcoach/domain/Vdot.kt)
+Test: [VdotTest.kt](/src/test/kotlin/com/runningcoach/domain/VdotTest.kt)
+
+### Pace: Zone paces
+
+Each training zone runs at a fixed fraction of VO2max. Solving for the velocity whose oxygen cost equals that
+fraction of the athlete's VDOT gives the zone's pace; easy and recovery are deliberately wide bands, while marathon,
+threshold, interval and repetition paces get narrow bands around their centre (Daniels ch. 5).
+
+Source: [Vdot.kt](/src/main/kotlin/com/runningcoach/domain/Vdot.kt)
+Test: [VdotTest.kt](/src/test/kotlin/com/runningcoach/domain/VdotTest.kt)
+
+### Pace: Singles sub-threshold equivalents
+
+The time-based method has no VDOT table of its own. Its short, medium and long sub-threshold reps are paced from the
+predicted race pace over a matching race distance, with the band running from that pace to slightly slower; easy and
+recovery bands come from the VDOT tables (Copeland ch. 4).
+
+Source: [TrainingMethod.kt](/src/main/kotlin/com/runningcoach/domain/TrainingMethod.kt)
+Test: [TrainingMethodTest.kt](/src/test/kotlin/com/runningcoach/domain/TrainingMethodTest.kt)
+
+### Pace: Anchor normalisation
+
+A fitness anchor is a race, a run the athlete marked as a hard effort, or a result entered by hand; easy-run pace
+never is. An effort close to a standard race distance is rescaled to that distance in proportion to its time, so a
+slightly long course does not understate fitness.
+
+Source: [Anchor.kt](/src/main/kotlin/com/runningcoach/domain/Anchor.kt)
+Test: [AnchorTest.kt](/src/test/kotlin/com/runningcoach/domain/AnchorTest.kt)
+
+### Pace: Recovery stripping
+
+Standing or jogging recoveries inside a recorded effort are not race time. Their distance and elapsed time come off
+the activity's distance and elapsed time, like from like; taking them off moving time would remove standing twice and
+inflate the VDOT.
+
+Source: [Anchor.kt](/src/main/kotlin/com/runningcoach/domain/Anchor.kt)
+Test: [AnchorTest.kt](/src/test/kotlin/com/runningcoach/domain/AnchorTest.kt)
+
+## intervals.icu traps (§8)
+
+### Trap: `day` is an offset from the folder start
+
+A plan workout's `day` counts from the folder's start date, so day 0 is the start date itself. A folder that does not
+start on a Monday cannot be laid out in weeks and is reported instead of being guessed at.
+
+Source: [Calendar.kt](/src/main/kotlin/com/runningcoach/domain/Calendar.kt)
+Test: [CalendarTest.kt](/src/test/kotlin/com/runningcoach/domain/CalendarTest.kt)
+
+### Trap: Whole seconds, never fractional minutes
+
+The workout text parser silently misreads fractional minutes. Durations are written as whole minutes when long enough
+and otherwise as whole seconds.
+
+Source: [WorkoutEncoder.kt](/src/main/kotlin/com/runningcoach/domain/WorkoutEncoder.kt)
+Test: [WorkoutEncoderTest.kt](/src/test/kotlin/com/runningcoach/domain/WorkoutEncoderTest.kt)
+
+### Trap: Every step needs a target
+
+A step without a pace target is accepted but loses its intensity on the calendar. The encoder refuses to write a step
+without a pace or without an amount.
+
+Source: [WorkoutEncoder.kt](/src/main/kotlin/com/runningcoach/domain/WorkoutEncoder.kt)
+Test: [WorkoutEncoderTest.kt](/src/test/kotlin/com/runningcoach/domain/WorkoutEncoderTest.kt)
+
+### Trap: Label before the amount
+
+A step label written after the duration or distance is read as part of the amount. Labels always come first.
+
+Source: [WorkoutEncoder.kt](/src/main/kotlin/com/runningcoach/domain/WorkoutEncoder.kt)
+Test: [WorkoutEncoderTest.kt](/src/test/kotlin/com/runningcoach/domain/WorkoutEncoderTest.kt)
+
+### Trap: Kilometres are written `5km`
+
+Metric distances are written with the `km` unit attached to the number; other spellings are taken for a different
+unit or ignored.
+
+Source: [WorkoutEncoder.kt](/src/main/kotlin/com/runningcoach/domain/WorkoutEncoder.kt)
+Test: [WorkoutEncoderTest.kt](/src/test/kotlin/com/runningcoach/domain/WorkoutEncoderTest.kt)
+
+### Trap: `workout_doc.distance` is not the run's distance
+
+The parsed document's total distance cannot be trusted for a title. Titles are derived from the parsed steps instead,
+with the volume counting only the easy, non-repeat running.
+
+Source: [TitleDeriver.kt](/src/main/kotlin/com/runningcoach/domain/TitleDeriver.kt)
+Test: [TitleDeriverTest.kt](/src/test/kotlin/com/runningcoach/domain/TitleDeriverTest.kt)
+
+### Trap: The `folder` filter leaks
+
+Listing workouts for one folder has returned workouts from other folders. The client filters the response by folder
+id again and sorts it by id, which is creation order.
+
+Source: [IntervalsClient.kt](/src/main/kotlin/com/runningcoach/data/IntervalsClient.kt)
+Test: [IntervalsClientTest.kt](/src/test/kotlin/com/runningcoach/data/IntervalsClientTest.kt)
+
+### Trap: Send a User-Agent
+
+Requests without an identifying User-Agent may be refused. Every request names the app and its version.
+
+Source: [IntervalsClient.kt](/src/main/kotlin/com/runningcoach/data/IntervalsClient.kt)
+Test: [IntervalsClientTest.kt](/src/test/kotlin/com/runningcoach/data/IntervalsClientTest.kt)
+
+### Trap: Basic auth with a fixed user name
+
+The API key is the password of HTTP Basic auth, and the user name is the literal `API_KEY`, not the athlete id.
+
+Source: [IntervalsClient.kt](/src/main/kotlin/com/runningcoach/data/IntervalsClient.kt)
+Test: [IntervalsClientTest.kt](/src/test/kotlin/com/runningcoach/data/IntervalsClientTest.kt)
