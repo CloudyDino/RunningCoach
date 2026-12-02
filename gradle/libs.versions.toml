@@ -6,6 +6,7 @@ compose-material3 = "1.13.0"
 ktor = "3.6.2"
 kotlinx-serialization-json = "1.13.0"
 kotlinx-coroutines = "1.11.0"
+# Exact pin: SecretStore.MISSING_ENTRY_MESSAGES matches this library's not-found message text, which can change in any release.
 java-keyring = "1.0.4"
 junit = "5.14.5"
 ktlint-gradle = "14.2.0"
