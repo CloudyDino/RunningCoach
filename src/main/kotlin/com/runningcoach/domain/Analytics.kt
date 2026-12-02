@@ -22,6 +22,8 @@ data class WellnessSeries(
 object Analytics {
     private const val CURRENT_VOLUME_WEEKS = 4L
     private const val DAYS_PER_WEEK = 7L
+    private const val ESTABLISHED_LOOKBACK_WEEKS = 52L
+    private const val ESTABLISHED_RUN_WEEKS = 3
 
     /** Whether [a] adds to weekly volume: a running type with a positive distance (AC 1, 2). */
     fun countsForVolume(a: RunActivity): Boolean = a.type in RUN_TYPES && (a.distanceM ?: 0.0) > 0
@@ -92,6 +94,43 @@ object Analytics {
             }.map { it.volume(unit) }
             .takeIf { it.isNotEmpty() }
             ?.average()
+    }
+
+    /**
+     * Established prior volume in [unit]: over the [ESTABLISHED_LOOKBACK_WEEKS] completed weeks before [today]'s week,
+     * the largest minimum of any [ESTABLISHED_RUN_WEEKS] consecutive weeks; null when that is not positive (AC 43).
+     */
+    fun establishedVolume(
+        activities: List<RunActivity>,
+        today: LocalDate,
+        unit: VolumeUnit,
+    ): Double? {
+        val currentWeek = monday(today)
+        return weeklyVolumes(activities, currentWeek.minusWeeks(ESTABLISHED_LOOKBACK_WEEKS), currentWeek.minusWeeks(1))
+            .windowed(ESTABLISHED_RUN_WEEKS)
+            .maxOfOrNull { window -> window.minOf { it.volume(unit) } }
+            ?.takeIf { it > 0.0 }
+    }
+
+    /**
+     * The longest single counted run in [unit] (distance or moving time) of the [CURRENT_VOLUME_WEEKS] completed weeks
+     * before [today]'s week, or null when there is none.
+     */
+    fun recentLongestRun(
+        activities: List<RunActivity>,
+        today: LocalDate,
+        unit: VolumeUnit,
+    ): Double? {
+        val currentWeek = monday(today)
+        val from = currentWeek.minusWeeks(CURRENT_VOLUME_WEEKS)
+        return activities
+            .filter { countsForVolume(it) && it.startDateLocal.toLocalDate().let { day -> day >= from && day < currentWeek } }
+            .mapNotNull {
+                when (unit) {
+                    VolumeUnit.DISTANCE_M -> it.distanceM
+                    VolumeUnit.TIME_SEC -> it.movingTimeSec?.toDouble()
+                }
+            }.maxOrNull()
     }
 
     private fun WeekVolume.volume(unit: VolumeUnit): Double =
