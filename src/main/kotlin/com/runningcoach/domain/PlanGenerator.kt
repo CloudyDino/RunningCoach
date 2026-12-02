@@ -114,6 +114,13 @@ object PlanGenerator {
      */
     fun minimumCeiling(spec: PlanSpec): Double = smallestFittingCeiling(spec, 0.0)
 
+    /**
+     * The safe-ramp peak: [spec]'s week-B volume built with no effective ceiling, so only the progression rule and
+     * the per-run guard bound it (SPEC AC 54, 144).
+     */
+    fun safeRampPeak(spec: PlanSpec): Double =
+        generate(spec.copy(volumeCeiling = LARGEST_CEILING)).weeks.single { it.fullWeek == spec.buildWeeks }.volume
+
     /** Whether [spec]'s plan fits its own ceiling; the validator's and [generate]'s check. */
     internal fun fits(spec: PlanSpec): Boolean = layout(spec).fits()
 
@@ -224,11 +231,6 @@ internal interface MethodPlanBuilder {
 
 // Every method's long run starts at this share of its week's target and grows only to fit the easy runs under it.
 private const val LONG_RUN_SHARE = 0.30
-
-// The race-taper windows: a long run fewer days than this before the race, or a quality session fewer days than
-// this before it, becomes a shakeout (`R/AGENTS.md` §6 rule 5; `R/docs/BOOK_FINDINGS.md` §5.7's ~5-day taper).
-private const val LONG_RUN_MIN_DAYS_BEFORE_RACE = 6L
-private const val QUALITY_MIN_DAYS_BEFORE_RACE = 4L
 
 // The long run plus at least one easy run, so quality days never fill a week.
 private const val MIN_NON_QUALITY_RUNS = 2
@@ -478,8 +480,8 @@ internal class PlanContext(
      */
     private fun taper(week: Week): Week {
         fun daysBefore(day: DayOfWeek) = ChronoUnit.DAYS.between(dateIn(week.index, day), spec.raceDate)
-        val longOut = spec.longRunDay.takeIf { daysBefore(it) < LONG_RUN_MIN_DAYS_BEFORE_RACE }
-        val qualityOut = week.qualityDays.filter { daysBefore(it) < QUALITY_MIN_DAYS_BEFORE_RACE }
+        val longOut = spec.longRunDay.takeIf { daysBefore(it) < spec.method.longRunMinDaysBeforeRace }
+        val qualityOut = week.qualityDays.filter { daysBefore(it) < spec.method.qualityMinDaysBeforeRace }
         val out = listOfNotNull(longOut) + qualityOut
         if (out.isEmpty()) return week
         val cut = week.workouts.filter { it.date.dayOfWeek in out }.sumOf { it.volume }

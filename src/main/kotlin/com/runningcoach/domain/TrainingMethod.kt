@@ -73,6 +73,12 @@ interface TrainingMethod {
     /** Shortest easy run, in [volumeUnit]. */
     val easyRunMinimum: Double
 
+    /** A long run fewer days than this before the race becomes a shakeout. */
+    val longRunMinDaysBeforeRace: Long
+
+    /** A quality session fewer days than this before the race becomes a shakeout. */
+    val qualityMinDaysBeforeRace: Long
+
     fun bands(vdot: Double): MethodBands
 
     /** Race distances other than the goal race whose predicted pace sets a band, so the anchor must resolve over each. */
@@ -96,6 +102,10 @@ private const val LONG_RUN_MAX_SHARE = 0.35
 private const val LONG_RUN_EXCEPTION_ALLOWANCE = 2
 private const val THRESHOLD_MAX_MINUTES = 30
 
+// The race-taper windows (`R/AGENTS.md` §6 rule 5; `R/docs/BOOK_FINDINGS.md` §5.7's ~5-day taper): no long run in
+// the 6 days before the race for either method.
+private const val LONG_RUN_MIN_DAYS_BEFORE_RACE = 6L
+
 /** Daniels' Running Formula, distance-based: per-session T/I/R caps and one quality day a week. */
 data class DanielsMethod(
     override val longRunMaxShare: Double = LONG_RUN_MAX_SHARE,
@@ -110,6 +120,10 @@ data class DanielsMethod(
     override val titleStyle = TitleStyle.DISTANCE
     override val citation = "Daniels' Running Formula"
     override val thresholdZone = Zone.T
+    override val longRunMinDaysBeforeRace = LONG_RUN_MIN_DAYS_BEFORE_RACE
+
+    // No T, I or R session in the 4 days before the race.
+    override val qualityMinDaysBeforeRace = 4L
 
     // `R/AGENTS.md` §6 rule 6: the second quality day is the first thing that breaks these runners.
     override fun maxQualitySessionsPerWeek(runsPerWeek: Int): Int = 1
@@ -138,6 +152,10 @@ data class SinglesMethod(
     override val citation = "Copeland, The Norwegian Singles Method"
     override val thresholdZone = Zone.SUB_T
     override val bandRaceDistancesM = listOf(FIFTEEN_K_M, HALF_MARATHON_M, SUB_T10_RACE_M)
+    override val longRunMinDaysBeforeRace = LONG_RUN_MIN_DAYS_BEFORE_RACE
+
+    // Copeland keeps a sharpener 2 days out; only the day before the race is clear of sub-T work (SPEC AC 18).
+    override val qualityMinDaysBeforeRace = 2L
 
     // Three sub-T days need six or more run days (`R/docs/BOOK_FINDINGS.md` §5.9).
     override fun maxQualitySessionsPerWeek(runsPerWeek: Int): Int = if (runsPerWeek <= TWO_SESSION_MAX_RUNS) 2 else 3

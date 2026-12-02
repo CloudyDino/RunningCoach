@@ -87,7 +87,7 @@ class PlanGeneratorPropertiesTest {
             if (workout.kind ==
                 WorkoutKind.QUALITY
             ) {
-                assertTrue(daysBefore >= QUALITY_TAPER_DAYS, "session $daysBefore days before the race")
+                assertTrue(daysBefore >= spec.method.qualityMinDaysBeforeRace, "session $daysBefore days before the race")
             }
         }
 
@@ -203,7 +203,7 @@ class PlanGeneratorPropertiesTest {
 
                 assertTrue(ChronoUnit.DAYS.between(lastLong.date, raceDate) >= LONG_RUN_TAPER_DAYS, "${method.id} runs=$runs $lastLong")
                 assertTrue(
-                    ChronoUnit.DAYS.between(lastSession.date, raceDate) >= QUALITY_TAPER_DAYS,
+                    ChronoUnit.DAYS.between(lastSession.date, raceDate) >= method.qualityMinDaysBeforeRace,
                     "${method.id} runs=$runs $lastSession",
                 )
                 val raceWeek = plan.spec.weeks - 1
@@ -215,9 +215,8 @@ class PlanGeneratorPropertiesTest {
     }
 
     companion object {
-        // Days the last long run and the last quality session keep clear of the race (COR-2).
+        // Days the last long run keeps clear of the race (COR-2).
         private const val LONG_RUN_TAPER_DAYS = 6L
-        private const val QUALITY_TAPER_DAYS = 4L
 
         // Realistic upper weekly ceilings every grid plan fits under: 60 mi, 7.5 h.
         private val ABSOLUTE_CEILINGS = mapOf(MethodId.DANIELS to 60 * METERS_PER_MILE, MethodId.SINGLES to 450.0 * 60)
