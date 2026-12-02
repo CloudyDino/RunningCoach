@@ -22,14 +22,18 @@ object WorkoutEncoder {
     /**
      * `- [<label> ]<amount> <fast>/mi-<slow>/mi Pace intensity=<wire>`; throws for a step with no pace or no amount.
      * The step's band and intensity are written as given: the generator, which knows the bands, gives every
-     * recovery step the REST band and [StepIntensity.REST] (AC 141).
+     * recovery step the REST band and [StepIntensity.REST] (AC 141). [amount] lets an edit keep a step's
+     * original amount text.
      */
-    fun encodeLeaf(step: LeafStep): String {
+    fun encodeLeaf(
+        step: LeafStep,
+        amount: String = amount(step),
+    ): String {
         val pace = requireNotNull(step.pace) { "Step '${step.label}' has no pace target" }
         val parts =
             listOfNotNull(
                 step.label?.takeIf { it.isNotBlank() },
-                amount(step),
+                amount,
                 pace.wireText(),
                 "Pace",
                 "intensity=${step.intensity.wire}",

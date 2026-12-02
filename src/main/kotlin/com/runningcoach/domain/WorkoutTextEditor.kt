@@ -1,0 +1,246 @@
+package com.runningcoach.domain
+
+/**
+ * Rewrites an existing workout's `description` for an edited step list, touching only the edited lines.
+ *
+ * intervals.icu reads every paced step back with both a distance and a duration and nothing saying which one
+ * the author wrote, so re-encoding a read-back doc silently turns `3mi` into `1710s`. Here every unchanged step
+ * line is copied verbatim, and a changed step keeps its original line's unit, plus its amount text when that
+ * amount is unchanged.
+ */
+object WorkoutTextEditor {
+    private val STEP_LINE = Regex("""^\s*-\s""")
+    private val REPEAT_LINE = Regex("""(?:^|\s)(\d+)x\s*$""")
+    private val DISTANCE_AMOUNT = Regex("""^\d+(?:\.\d+)?(mi|km)$""")
+    private val TIME_AMOUNT = Regex("""^(?:\d+(?:\.\d+)?[hms])+$""")
+    private val WHITESPACE = Regex("""\s+""")
+    private val TOP_LEVEL_SEPARATOR = listOf("")
+
+    /**
+     * [description] with [before] (the doc intervals.icu parsed from it) edited into [after]; null when the
+     * description's step lines do not line up with [before], or a changed step's unit cannot be known.
+     */
+    fun edit(
+        description: String,
+        before: List<StepNode>,
+        after: List<StepNode>,
+    ): String? {
+        val lines = description.split("\n")
+        val located = locate(lines, before) ?: return null
+        val edits = Edits(lines)
+        return if (edits.apply(located, after, TOP_LEVEL_SEPARATOR)) edits.render() else null
+    }
+
+    /** A step node of the original doc with the description line indices it was parsed from. */
+    private class Located(
+        val node: StepNode,
+        val lines: List<Int>,
+        val children: List<Located>,
+    )
+
+    /** The amount token of a step line; [unit] is null for a time amount. */
+    private class Amount(
+        val token: String,
+        val unit: DistanceUnit?,
+    )
+
+    private fun isStep(line: String) = STEP_LINE.containsMatchIn(line)
+
+    private fun repeatReps(line: String): Int? =
+        if (isStep(line)) {
+            null
+        } else {
+            REPEAT_LINE
+                .find(line)
+                ?.groupValues
+                ?.get(1)
+                ?.toInt()
+        }
+
+    private fun locate(
+        lines: List<String>,
+        nodes: List<StepNode>,
+    ): List<Located>? {
+        var cursor = 0
+
+        fun nextStructural(): Int? {
+            while (cursor < lines.size && !isStep(lines[cursor]) && repeatReps(lines[cursor]) == null) cursor++
+            return if (cursor < lines.size) cursor++ else null
+        }
+
+        val located =
+            nodes.map { node ->
+                val at = nextStructural() ?: return null
+                when (node) {
+                    is LeafStep -> if (isStep(lines[at])) Located(node, listOf(at), emptyList()) else return null
+                    is RepeatBlock -> {
+                        if (repeatReps(lines[at]) != node.reps) return null
+                        val children =
+                            node.steps.mapIndexed { i, step ->
+                                val child = at + 1 + i
+                                if (child >= lines.size || !isStep(lines[child])) return null
+                                Located(step, listOf(child), emptyList())
+                            }
+                        cursor = at + 1 + node.steps.size
+                        Located(node, listOf(at) + children.flatMap { it.lines }, children)
+                    }
+                }
+            }
+        return if (nextStructural() == null) located else null
+    }
+
+    private fun amountOf(line: String): Amount? =
+        line
+            .trim()
+            .removePrefix("-")
+            .trim()
+            .split(WHITESPACE)
+            .firstNotNullOfOrNull { token ->
+                DISTANCE_AMOUNT.find(token)?.let { Amount(token, if (it.groupValues[1] == "mi") DistanceUnit.MI else DistanceUnit.KM) }
+                    ?: if (TIME_AMOUNT.matches(token)) Amount(token, null) else null
+            }
+
+    /** A step with no original line; refused when it carries a distance without saying its unit. */
+    private fun encodeNewLeaf(step: LeafStep): String? =
+        if (step.distanceM != null && step.distanceUnit == null) null else WorkoutEncoder.encodeLeaf(step)
+
+    private fun encodeNew(node: StepNode): List<String>? =
+        when (node) {
+            is LeafStep -> encodeNewLeaf(node)?.let(::listOf)
+            is RepeatBlock -> listOf("${node.reps}x") + node.steps.map { encodeNewLeaf(it) ?: return null }
+        }
+
+    private fun rewriteLeaf(
+        before: LeafStep,
+        line: String,
+        after: LeafStep,
+    ): String? {
+        if (after == before) return line
+        val original = amountOf(line) ?: return null
+        val unit = original.unit
+        val step =
+            when {
+                unit != null && after.distanceM != null -> after.copy(distanceUnit = unit)
+                unit == null && after.durationSec != null -> after.copy(distanceM = null, distanceUnit = null)
+                else -> return encodeNewLeaf(after)
+            }
+        val amountUnchanged = if (unit != null) step.distanceM == before.distanceM else step.durationSec == before.durationSec
+        return WorkoutEncoder.encodeLeaf(step, if (amountUnchanged) original.token else WorkoutEncoder.amount(step))
+    }
+
+    private class Edits(
+        private val lines: List<String>,
+    ) {
+        private val replaced = mutableMapOf<Int, List<String>>()
+
+        private fun current(i: Int) = replaced[i] ?: listOf(lines[i])
+
+        fun render(): String = lines.indices.flatMap(::current).joinToString("\n")
+
+        /** Edits [before] into [after], pairing unchanged nodes by longest common subsequence. */
+        fun apply(
+            before: List<Located>,
+            after: List<StepNode>,
+            separator: List<String>,
+        ): Boolean {
+            var b = 0
+            var a = 0
+            for ((matchB, matchA) in commonPairs(before.map { it.node }, after) + (before.size to after.size)) {
+                if (!hunk(before, b, matchB, after.subList(a, matchA), separator)) return false
+                b = matchB + 1
+                a = matchA + 1
+            }
+            return true
+        }
+
+        /** Changed nodes pair up in order; leftover old nodes are dropped and leftover new nodes inserted. */
+        private fun hunk(
+            before: List<Located>,
+            from: Int,
+            to: Int,
+            news: List<StepNode>,
+            separator: List<String>,
+        ): Boolean {
+            val olds = before.subList(from, to)
+            olds.zip(news).forEach { (old, new) -> if (!rewrite(old, new)) return false }
+            olds.drop(news.size).forEach { remove(it, separator) }
+            val added = news.drop(olds.size).map { encodeNew(it) ?: return false }
+            if (added.isEmpty()) return true
+            val anchorAfter = olds.lastOrNull() ?: before.getOrNull(from - 1)
+            if (anchorAfter != null) {
+                val last = anchorAfter.lines.last()
+                replaced[last] = current(last) + added.flatMap { separator + it }
+            } else {
+                val first = before.getOrNull(to)?.lines?.first() ?: return false
+                replaced[first] = added.flatMap { it + separator } + current(first)
+            }
+            return true
+        }
+
+        private fun rewrite(
+            old: Located,
+            new: StepNode,
+        ): Boolean {
+            val node = old.node
+            when {
+                node is LeafStep && new is LeafStep -> {
+                    val i = old.lines.single()
+                    replaced[i] = listOf(rewriteLeaf(node, lines[i], new) ?: return false)
+                }
+                node is RepeatBlock && new is RepeatBlock -> {
+                    val header = old.lines.first()
+                    if (node.reps != new.reps) {
+                        val reps = REPEAT_LINE.find(lines[header])!!.groups[1]!!.range
+                        replaced[header] = listOf(lines[header].replaceRange(reps, new.reps.toString()))
+                    }
+                    return apply(old.children, new.steps, emptyList())
+                }
+                else -> {
+                    replaced[old.lines.first()] = encodeNew(new) ?: return false
+                    old.lines.drop(1).forEach { replaced[it] = emptyList() }
+                }
+            }
+            return true
+        }
+
+        /** Drops [old]'s lines and, between top-level nodes, one adjacent blank separator. */
+        private fun remove(
+            old: Located,
+            separator: List<String>,
+        ) {
+            old.lines.forEach { replaced[it] = emptyList() }
+            if (separator.isEmpty()) return
+            val blank =
+                listOf(old.lines.last() + 1, old.lines.first() - 1).firstOrNull {
+                    it in lines.indices &&
+                        it !in replaced &&
+                        lines[it].isBlank()
+                }
+            if (blank != null) replaced[blank] = emptyList()
+        }
+    }
+
+    /** Index pairs of a longest common subsequence of [a] and [b], in order. */
+    private fun <T> commonPairs(
+        a: List<T>,
+        b: List<T>,
+    ): List<Pair<Int, Int>> {
+        val len = Array(a.size + 1) { IntArray(b.size + 1) }
+        for (i in a.indices.reversed()) {
+            for (j in b.indices.reversed()) {
+                len[i][j] = if (a[i] == b[j]) len[i + 1][j + 1] + 1 else maxOf(len[i + 1][j], len[i][j + 1])
+            }
+        }
+        val pairs = mutableListOf<Pair<Int, Int>>()
+        var i = 0
+        var j = 0
+        while (i < a.size && j < b.size) {
+            when {
+                a[i] == b[j] -> pairs += (i++ to j++)
+                len[i + 1][j] >= len[i][j + 1] -> i++
+                else -> j++
+            }
+        }
+        return pairs
+    }
+}
