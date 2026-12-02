@@ -64,7 +64,8 @@ fun VerificationReportView(report: VerificationReport) {
             val (mark, tone) =
                 when (check.status) {
                     CheckStatus.FAIL -> "✕" to MaterialTheme.colorScheme.error
-                    else -> "✓" to ext.success
+                    CheckStatus.INFO -> "ℹ" to MaterialTheme.colorScheme.onSurfaceVariant
+                    CheckStatus.PASS, CheckStatus.SKIPPED -> "✓" to ext.success
                 }
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
                 Text(mark, style = MaterialTheme.typography.bodySmall, color = tone)
