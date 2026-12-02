@@ -50,6 +50,8 @@ data class AnalysisInput(
     val raceDate: LocalDate?,
     val completedWorkouts: List<CompletedWorkout>,
     val rejectedFingerprints: Set<String>,
+    /** False when the plan's zones cannot be trusted (no anchor its paces were written from); every edit is then advisory. */
+    val paceZonesKnown: Boolean = true,
 )
 
 /** A workout as a suggestion shows it: its title, its steps (null when unparsed) and its workout text. */

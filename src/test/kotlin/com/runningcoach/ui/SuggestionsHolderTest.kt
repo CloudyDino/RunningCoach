@@ -247,13 +247,34 @@ class SuggestionsHolderTest {
         }
 
     @Test
+    fun `an easy-only plan paced from an older slower race is analysed against that race, though the newer one zones it alike`() =
+        runTest {
+            val context = analysedOverCeiling(races = listOf(olderSlowerRace, recentRace), pacedBy = olderSlowerRace)
+
+            assertTrue(context.paceZonesKnown)
+            assertEquals(vdotOf(olderSlowerRace), assertNotNull(context.accept).anchorVdot)
+        }
+
+    @Test
+    fun `a plan carrying an applied injury-cut marker keeps its edits writable`() =
+        runTest {
+            val e = DanielsMethod().bands(vdotOf(recentRace)).e
+            val context = analysedOverCeiling(races = listOf(recentRace), quality = "injury cut march first" to e)
+
+            assertTrue(context.paceZonesKnown)
+            assertTrue(context.suggestions.any { it.targetWorkoutId != null && it.writable }, "${context.suggestions}")
+        }
+
+    @Test
     fun `a paced step without a zone label cannot be checked, so every workout edit is advisory`() =
         runTest {
             val t = checkNotNull(DanielsMethod().bands(vdotOf(recentRace)).t)
             val context = analysedOverCeiling(races = listOf(recentRace), quality = "Tempo" to t)
 
             assertFalse(context.paceZonesKnown)
-            assertTrue(context.suggestions.filter { it.targetWorkoutId != null }.none { it.writable }, "${context.suggestions}")
+            val targeted = context.suggestions.filter { it.targetWorkoutId != null }
+            assertTrue(targeted.isNotEmpty(), "${context.suggestions}")
+            assertTrue(targeted.none { it.writable }, "$targeted")
         }
 
     @Test

@@ -120,13 +120,8 @@ class SuggestionsHolder(
                     e
                 }
             if (athleteId != session.selectedAthleteId.value) return@launch
-            // What was written is unknown, so the listed edits are no longer safe to accept until analysed again.
-            mutableState.update {
-                it.copy(
-                    context = it.context?.copy(suggestions = emptyList(), accept = null),
-                    error = "Accepting stopped: ${failure.message}. $CHECK_INTERVALS_MESSAGE",
-                )
-            }
+            // What was written is unknown.
+            mutableState.update { it.withoutActions().copy(error = "Accepting stopped: ${failure.message}. $CHECK_INTERVALS_MESSAGE") }
         }
     }
 
@@ -144,9 +139,8 @@ class SuggestionsHolder(
 
     private fun analyseWith(methodOverride: MethodId?): Job =
         loads.launch {
-            // Until this analysis succeeds, the previous one's cards and accept context belong to another folder or
-            // to the workouts before a write, so they are dropped rather than left actionable.
-            mutableState.update { it.copy(context = it.context?.copy(suggestions = emptyList(), accept = null)) }
+            // Until this analysis succeeds, the previous one's cards belong to another folder or to the plan before a write.
+            mutableState.update { it.withoutActions() }
             val context = prefsOrLoadException { analysis.analyse(state.value.selectedFolderId, methodOverride) }
             mutableState.update { it.copy(context = context, selectedFolderId = context.folderId) }
         }
@@ -189,6 +183,12 @@ class SuggestionsHolder(
         } catch (e: SerializationException) {
             throw LoadException("Could not read the preferences file: ${e.message}", e)
         }
+
+    /**
+     * This state with the listed suggestions and accept context dropped: they were built from inputs that may no longer
+     * hold, so they must not stay actionable until an analysis succeeds.
+     */
+    private fun SuggestionsState.withoutActions() = copy(context = context?.copy(suggestions = emptyList(), accept = null))
 
     companion object {
         /** [AcceptResult.NotWritable.reason] while the analysed plan's method is unknown (AC 63). */

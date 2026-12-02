@@ -63,13 +63,15 @@ object RulesEngine {
             } else {
                 null
             }
-        // Accept writes the after text, so both the workout read and the proposed edit must encode (AC 62, 63).
+        // Accept writes the after text, so both the workout read and the proposed edit must encode (AC 62, 63), and an
+        // edit is only as sound as the zones it was built from.
         val writable =
             target != null &&
                 afterSteps != null &&
                 target.fullyEncodable &&
                 WorkoutClassifier.isFullyEncodable(WorkoutDoc(afterSteps)) &&
-                input.methodKnown
+                input.methodKnown &&
+                input.paceZonesKnown
         return Suggestion(
             ruleId = draft.ruleId,
             reason = draft.reason,

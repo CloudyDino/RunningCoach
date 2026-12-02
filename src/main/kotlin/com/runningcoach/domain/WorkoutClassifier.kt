@@ -1,5 +1,6 @@
 package com.runningcoach.domain
 
+import com.runningcoach.domain.rules.InjuryRules
 import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlin.math.abs
@@ -71,6 +72,24 @@ object WorkoutClassifier {
 
     private val QUALITY_ZONES = setOf(Zone.T, Zone.I, Zone.R, Zone.SUB_T)
 
+    // Step labels that name the step's pace zone, as the generator writes them.
+    private val LABELLED_ZONES =
+        mapOf(
+            StepLabels.EASY to Zone.E,
+            StepLabels.LONG to Zone.E,
+            StepLabels.WARM_UP to Zone.E,
+            StepLabels.COOL_DOWN to Zone.E,
+            StepLabels.JOG to Zone.E,
+            StepLabels.WALK_BACK to Zone.E,
+            StepLabels.T to Zone.T,
+            StepLabels.I to Zone.I,
+            StepLabels.R to Zone.R,
+            StepLabels.SUB_T to Zone.SUB_T,
+        )
+
+    // Paces are written to the whole second, so a read-back pace is within a second of the band it was written from.
+    private const val PACE_MATCH_TOLERANCE_SEC = 1.0
+
     // Float tolerance on the share comparison, the generator's, so a long run built exactly at the share passes.
     private const val SHARE_EPSILON = 1e-6
 
@@ -116,7 +135,56 @@ object WorkoutClassifier {
             workout.doc
                 ?.leaves()
                 .orEmpty()
-                .any { it.label.orEmpty().contains(StepLabels.RACE, ignoreCase = true) }
+                .any(::isRaceLeaf)
+
+    /** Whether [leaf]'s label contains `race` (case-insensitive). */
+    fun isRaceLeaf(leaf: LeafStep): Boolean = leaf.label.orEmpty().contains(StepLabels.RACE, ignoreCase = true)
+
+    /**
+     * Whether [workout]'s paces were written from [bands]: every paced step is zoned without bands (a rest, strides or
+     * hills), is a race step, or names its zone in its label (as the generator and the rules write them) and carries
+     * one of that zone's bands to the second the pace text is written in. Bands from another anchor, or a paced step
+     * whose zone its label does not name, fail: the step's zone could then only be guessed from the nearest band.
+     */
+    fun pacesMatchBands(
+        workout: PlanWorkout,
+        bands: MethodBands,
+    ): Boolean =
+        workout.doc
+            ?.leaves()
+            .orEmpty()
+            .filter { it.pace != null }
+            .all { leaf ->
+                leafZone(leaf, null) != Zone.E ||
+                    isRaceLeaf(leaf) ||
+                    labelledZone(leaf)?.let { zone -> zoneBands(zone, bands).any { it.sameAs(checkNotNull(leaf.pace)) } } == true
+            }
+
+    private fun labelledZone(leaf: LeafStep): Zone? =
+        LABELLED_ZONES.entries.firstOrNull { leaf.hasLabel(it.key) }?.value
+            ?: Zone.E.takeIf { isInjuryCutMarker(leaf) }
+
+    private fun isInjuryCutMarker(leaf: LeafStep): Boolean {
+        val label = leaf.label.orEmpty().trim()
+        return label.startsWith(InjuryRules.INJURY_CUT_LABEL, ignoreCase = true)
+    }
+
+    private fun zoneBands(
+        zone: Zone,
+        bands: MethodBands,
+    ): List<PaceBand> =
+        when (zone) {
+            Zone.E -> listOf(bands.e)
+            Zone.T -> listOfNotNull(bands.t)
+            Zone.I -> listOfNotNull(bands.i)
+            Zone.R -> listOfNotNull(bands.r)
+            Zone.SUB_T -> listOfNotNull(bands.subT3, bands.subT6, bands.subT10)
+            else -> emptyList()
+        }
+
+    private fun PaceBand.sameAs(other: PaceBand): Boolean =
+        abs(minOf(fastSecPerMi, slowSecPerMi) - minOf(other.fastSecPerMi, other.slowSecPerMi)) <= PACE_MATCH_TOLERANCE_SEC &&
+            abs(maxOf(fastSecPerMi, slowSecPerMi) - maxOf(other.fastSecPerMi, other.slowSecPerMi)) <= PACE_MATCH_TOLERANCE_SEC
 
     /** Ascending indices of weeks with volume in which some LONG run passes the method's long-run share. */
     fun longRunShareViolations(plan: AnalysedPlan): List<Int> =

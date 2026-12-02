@@ -1,5 +1,6 @@
 package com.runningcoach.app
 
+import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.IntervalsJson
 import com.runningcoach.data.PaceTargetDto
 import com.runningcoach.data.PreferencesStore
@@ -337,6 +338,21 @@ class AcceptServiceTest {
         }
 
     @Test
+    fun `athlete settings changed since the analysis make the accept stale, a rejected fingerprint does not`() =
+        runTest {
+            Intervals()
+            val accept = service()
+            val prefs = session.services.prefs
+
+            prefs.update { it.copy(athletes = mapOf(COACHED to AthleteSettings(volumeCeilingMeters = CHANGED_CEILING_M))) }
+            assertEquals(AcceptResult.Stale, accept.accept(suggestion(), context))
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+
+            prefs.update { it.copy(athletes = mapOf(COACHED to AthleteSettings(rejectedFingerprints = setOf("other")))) }
+            assertIs<AcceptResult.Success>(accept.accept(suggestion(), context))
+        }
+
+    @Test
     fun `accepting keeps the workout's notes around the new steps`() =
         runTest {
             val notes = "Keep the heart rate under 150.\n- Easy 30m 9:00/mi-10:00/mi Pace\nFinish relaxed."
@@ -445,6 +461,7 @@ class AcceptServiceTest {
         const val OTHER_FOLDER_ID = 301L
         const val WORKOUT_ID = 3000L
         const val OTHER_WORKOUT_ID = 3001L
+        const val CHANGED_CEILING_M = 40000.0
         const val EVENT_ID = 9000L
         const val WORKOUT_DAY = 3
         const val EASY_SEC = 1800.0

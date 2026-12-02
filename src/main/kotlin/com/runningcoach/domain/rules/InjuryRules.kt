@@ -34,8 +34,8 @@ internal object InjuryRules {
     private const val HILL_LOOKBACK_DAYS = 14L
 
     // Starts the label of the step that marks a rule 8 long-run cut as applied; the report's start date follows in
-    // words, since intervals.icu would read digits in a label as an amount.
-    private const val INJURY_CUT_LABEL = "injury cut"
+    // words, since intervals.icu would read digits in a label as an amount. The marked step stays at the E band.
+    internal const val INJURY_CUT_LABEL = "injury cut"
 
     private val DAY_ORDINALS =
         listOf(

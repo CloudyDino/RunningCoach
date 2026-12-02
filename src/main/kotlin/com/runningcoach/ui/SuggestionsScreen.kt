@@ -27,7 +27,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.runningcoach.app.AcceptResult
-import com.runningcoach.app.AcceptService
 import com.runningcoach.domain.Change
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.InjuryReport
@@ -195,6 +194,6 @@ private fun AcceptResultView(result: AcceptResult) {
         }
         is AcceptResult.NotWritable -> ErrorText("Not written: ${result.reason}.")
         AcceptResult.Busy -> ErrorText("Another write for this athlete is still running.")
-        AcceptResult.Stale -> ErrorText("Not written: ${AcceptService.STALE_REASON}.")
+        AcceptResult.Stale -> ErrorText("Not written: the plan or its settings changed since the analysis; it is being analysed again.")
     }
 }

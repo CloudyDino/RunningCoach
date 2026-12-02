@@ -1,5 +1,6 @@
 package com.runningcoach.app
 
+import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.TrainingPlanDto
 import com.runningcoach.data.WorkoutUpdateDto
@@ -9,6 +10,7 @@ import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.VerificationScope
 import com.runningcoach.domain.WorkoutSnapshot
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 sealed interface AcceptResult {
@@ -61,8 +63,8 @@ class AcceptService(
      * meanwhile; then verifies the folder read back. Calendar events are never written (AC 98). The first failed
      * request stops the sequence, and a failure after the workout PUT lists what was written. The workout's notes (its
      * non-step description lines) are kept. An advisory suggestion, or one whose workout is undated or dated before
-     * today (AC 104), is [AcceptResult.NotWritable]; one whose folder changed since [ctx]'s analysis is
-     * [AcceptResult.Stale]. Nothing is written in either case.
+     * today (AC 104), is [AcceptResult.NotWritable]; one whose folder, settings or plan record changed since
+     * [ctx]'s analysis is [AcceptResult.Stale]. Nothing is written in either case.
      */
     suspend fun accept(
         suggestion: Suggestion,
@@ -92,8 +94,8 @@ class AcceptService(
         // Checked under the lock, so a Busy accept sends nothing; today reuses the pre-edit read.
         val date = suggestion.targetDate
         if (date == null || date < session.today(pre)) return AcceptResult.NotWritable(PAST_WORKOUT_REASON)
-        // The edit was built from the folder as analysed: any workout added, removed, moved or edited since (notes
-        // included), or a suggestion from another analysis than [ctx], must not be written.
+        // The edit was built from the inputs as analysed: after any workout was added, removed, moved or edited
+        // (notes included), or for a suggestion from another analysis than [ctx], it must not be written.
         val folder = session.ownerFolders().firstOrNull { it.id == ctx.folderId } ?: return AcceptResult.Stale
         val workouts = session.folderWorkouts(folder.id)
         val current = workouts.firstOrNull { it.id == workoutId } ?: return AcceptResult.Stale
@@ -105,6 +107,10 @@ class AcceptService(
                 before.name == suggestion.before?.name &&
                 before.text == suggestion.before?.text
         if (!unchanged) return AcceptResult.Stale
+        // So are the athlete's settings (ceiling, races, injury reports) and the folder's record (method, race date).
+        val prefs = withContext(session.services.ioDispatcher) { session.services.prefs.load() }
+        val settings = (prefs.athletes[athleteId] ?: AthleteSettings()).forAccept()
+        if (settings != ctx.analysedSettings || prefs.plans[ctx.folderId.toString()] != ctx.analysedRecord) return AcceptResult.Stale
 
         val workoutCall = "PUT /athlete/$ownerId/workouts/$workoutId"
         val workout = WrittenObject(WrittenObject.WORKOUT, workoutId.toString())
@@ -206,9 +212,6 @@ class AcceptService(
     companion object {
         /** [AcceptResult.NotWritable.reason] for a workout dated before today, or undated (AC 104). */
         const val PAST_WORKOUT_REASON = "workout is dated before today"
-
-        /** What [AcceptResult.Stale] tells the user. */
-        const val STALE_REASON = "the plan changed since the analysis; it is being analysed again"
 
         private val REPEAT_HEADER = Regex("""\d+x""")
     }
