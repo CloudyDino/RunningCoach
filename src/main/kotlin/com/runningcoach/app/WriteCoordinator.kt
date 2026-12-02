@@ -28,29 +28,47 @@ sealed interface Exclusive<out T> {
     data object Busy : Exclusive<Nothing>
 }
 
-/** Allows at most one write sequence, including its read-back verification, per athlete at a time. */
+/**
+ * Allows at most one write sequence, including its read-back verification, per athlete at a time. Once [close]d, for
+ * example while the session logs out, it starts no write at all.
+ */
 class WriteCoordinator {
     private val running = MutableStateFlow<Set<String>>(emptySet())
+    private val lock = Any()
+    private var closed = false
 
     /** The athlete ids with a write sequence in progress. */
     val inFlight: StateFlow<Set<String>> = running.asStateFlow()
 
-    /** Runs [block] unless a write for [athleteId] is already in flight, in which case it returns [Exclusive.Busy] at once. */
+    /**
+     * Runs [block] unless a write for [athleteId] is already in flight or the coordinator is closed, in which case it
+     * returns [Exclusive.Busy] at once.
+     */
     suspend fun <T> runExclusive(
         athleteId: String,
         block: suspend () -> T,
     ): Exclusive<T> {
-        while (true) {
-            val current = running.value
-            if (athleteId in current) return Exclusive.Busy
-            if (running.compareAndSet(current, current + athleteId)) break
+        synchronized(lock) {
+            if (closed || athleteId in running.value) return Exclusive.Busy
+            running.update { it + athleteId }
         }
         try {
             return Exclusive.Ran(block())
         } finally {
-            running.update { it - athleteId }
+            synchronized(lock) { running.update { it - athleteId } }
         }
     }
+
+    /** Refuses every later write and returns true; returns false, staying open, while any write is in flight. */
+    fun close(): Boolean =
+        synchronized(lock) {
+            if (running.value.isNotEmpty()) return false
+            closed = true
+            true
+        }
+
+    /** Allows writes again after [close], for a logout that did not go ahead. */
+    fun reopen() = synchronized(lock) { closed = false }
 }
 
 /**

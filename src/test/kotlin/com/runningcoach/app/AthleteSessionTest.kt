@@ -46,10 +46,11 @@ class AthleteSessionTest {
     fun `AC 76 the switcher lists the owner then every coached id with none repeated`() =
         runTest {
             listOf(OWNER, COACHED, OTHER).forEach { server.onJson(HttpMethod.Get, "/athlete/$it", body = """{"id":"$it"}""") }
-            val holder = ConnectHolder(services(), this)
+            val services = services()
+            services.prefs.save(AppPreferences(ownerAthleteId = OWNER, coachedAthleteIds = listOf(COACHED, OTHER, COACHED, OWNER)))
+            val holder = ConnectHolder(services, this)
             holder.onApiKey(TEST_API_KEY)
             holder.onOwnId(OWNER)
-            holder.onCoachedIds("$COACHED, $OTHER $COACHED,$OWNER")
 
             holder.save().join()
 
@@ -95,6 +96,7 @@ class AthleteSessionTest {
                 server.onJson(HttpMethod.Get, "/athlete/$id/wellness", body = "[]")
             }
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$COACHED/events", body = "[]")
             server.onJson(
                 HttpMethod.Get,
                 "/athlete/$COACHED/activities",
@@ -106,7 +108,8 @@ class AthleteSessionTest {
             val ownerRequests = server.requests.size
 
             session.select(COACHED)
-            val reloaded = holder.state.first { it.recent.isNotEmpty() }
+            // Loading clears only after the plan context's events read, the last request of the reload.
+            val reloaded = holder.state.first { it.recent.isNotEmpty() && !it.loading }
 
             assertEquals(listOf("c1"), reloaded.recent.map { it.id })
             assertNull(reloaded.error)

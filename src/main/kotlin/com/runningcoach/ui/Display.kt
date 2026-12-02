@@ -2,7 +2,10 @@ package com.runningcoach.ui
 
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.runningcoach.app.AppServices
+import com.runningcoach.app.PreferencesException
+import com.runningcoach.app.prefsIo
 import com.runningcoach.data.DisplayPrefs
+import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.formatMinSec
 import com.runningcoach.domain.formatOneDecimal
@@ -13,9 +16,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.serialization.SerializationException
-import java.io.IOException
 import kotlin.math.roundToLong
 
 /** The unit distances and paces are shown in. */
@@ -58,7 +58,7 @@ class DisplayHolder(
 
     fun load(): Job =
         scope.launch {
-            val prefs = io { services.prefs.load() } ?: return@launch
+            val prefs = prefs("read") { it.load() } ?: return@launch
             mutableState.value = prefs.display.toState()
         }
 
@@ -68,17 +68,18 @@ class DisplayHolder(
 
     private fun save(next: DisplayState): Job {
         mutableState.value = next
-        return scope.launch { io { services.prefs.update { it.copy(display = DisplayPrefs(next.units.name, next.theme.name)) } } }
+        return scope.launch { prefs("save") { p -> p.update { it.copy(display = DisplayPrefs(next.units.name, next.theme.name)) } } }
     }
 
-    private suspend fun <T : Any> io(block: () -> T): T? =
+    /** Display choices are not worth interrupting anyone for: a preferences failure is logged and the defaults stay. */
+    private suspend fun <T : Any> prefs(
+        verb: String,
+        block: (PreferencesStore) -> T,
+    ): T? =
         try {
-            withContext(services.ioDispatcher) { block() }
-        } catch (e: IOException) {
-            services.logger("Could not use the preferences file: ${e.message}")
-            null
-        } catch (e: SerializationException) {
-            services.logger("Could not use the preferences file: ${e.message}")
+            services.prefsIo(verb, block)
+        } catch (e: PreferencesException) {
+            services.logger(e.message.orEmpty())
             null
         }
 

@@ -9,18 +9,31 @@ import com.runningcoach.data.PreferencesStore
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.TEST_API_KEY
+import com.runningcoach.testing.respondJson
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
+import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Clock
+import java.util.concurrent.CountDownLatch
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /** Startup state, athlete names, adding and removing coached athletes, and logging out. */
@@ -32,8 +45,20 @@ class AccountTest {
     private val secrets = InMemorySecretStore()
     private val prefs by lazy { PreferencesStore(dir.resolve("preferences.json")) }
 
-    private fun holder(scope: CoroutineScope) =
-        ConnectHolder(AppServices({ server.engine }, secrets, prefs, Clock.systemUTC(), {}, {}), scope)
+    private fun holder(
+        scope: CoroutineScope,
+        secretStore: com.runningcoach.data.SecretStore = secrets,
+    ) = ConnectHolder(AppServices({ server.engine }, secretStore, prefs, Clock.systemUTC(), {}, {}), scope)
+
+    /** Makes every later preferences read and write fail: a non-empty directory stands where the file belongs. */
+    private fun breakPreferences() {
+        val file = dir.resolve("preferences.json")
+        Files.deleteIfExists(file)
+        Files.createDirectories(file)
+        Files.writeString(file.resolve("blocker"), "x")
+    }
+
+    private fun ConnectHolder.add(id: String) = also { onAddAthleteInput(id) }.addCoached()
 
     private fun named(
         id: String,
@@ -119,7 +144,7 @@ class AccountTest {
             named(COACHED, "Coached Example")
             val holder = connected(this)
 
-            holder.addCoached(" $COACHED ").join()
+            holder.add(" $COACHED ").join()
 
             val state = holder.state.value
             assertNull(state.athleteError)
@@ -128,6 +153,7 @@ class AccountTest {
             assertEquals(listOf(COACHED), prefs.load().coachedAthleteIds)
             assertEquals("Coached Example", prefs.load().athleteNames[COACHED])
             assertEquals(listOf("/athlete/$COACHED"), server.requests.map { it.path })
+            assertEquals("", state.addAthleteInput)
             state.session?.close()
         }
 
@@ -137,7 +163,7 @@ class AccountTest {
             server.onJson(HttpMethod.Get, "/athlete/$COACHED", HttpStatusCode.Forbidden, "{}")
             val holder = connected(this)
 
-            holder.addCoached(COACHED).join()
+            holder.add(COACHED).join()
 
             val state = holder.state.value
             assertTrue("HTTP 403" in assertNotNull(state.athleteError))
@@ -151,9 +177,9 @@ class AccountTest {
         runTest {
             val holder = connected(this, COACHED)
 
-            holder.addCoached("..").join()
+            holder.add("..").join()
             assertNotNull(holder.state.value.athleteError)
-            holder.addCoached(COACHED).join()
+            holder.add(COACHED).join()
             assertTrue("already listed" in assertNotNull(holder.state.value.athleteError))
 
             assertTrue(server.requests.isEmpty())
@@ -183,9 +209,15 @@ class AccountTest {
     fun `the owner cannot be removed`() =
         runTest {
             val holder = connected(this, COACHED)
+            // A shown field error stays as it is: the guard returns before any edit starts or the file is written.
+            holder.add("..").join()
+            val shown = assertNotNull(holder.state.value.athleteError)
+            breakPreferences()
 
             holder.removeCoached(OWNER).join()
 
+            assertEquals(shown, holder.state.value.athleteError)
+            assertFalse(holder.state.value.athleteBusy)
             assertEquals(
                 listOf(OWNER, COACHED),
                 holder.state.value.session
@@ -259,6 +291,301 @@ class AccountTest {
             val reloaded = DisplayHolder(services, this).also { it.load().join() }
 
             assertEquals(DisplayState(Units.KILOMETRES, com.runningcoach.ui.theme.ThemeMode.DARK), reloaded.state.value)
+        }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `restoring a stored key keeps the starting flag set until the session opens, so the form never flashes`() =
+        runTest {
+            prefs.save(AppPreferences(ownerAthleteId = OWNER, coachedAthleteIds = listOf(COACHED)))
+            secrets.entries[API_KEY_ACCOUNT] = TEST_API_KEY
+            val holder = holder(this)
+            val seen = mutableListOf<ConnectState>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { holder.state.toList(seen) }
+
+            holder.restore().join()
+
+            assertTrue(seen.none { !it.starting && it.session == null }, seen.toString())
+            assertTrue(seen.takeWhile { it.session == null }.all { it.starting })
+            assertFalse(seen.last().starting)
+            assertNotNull(seen.last().session).close()
+        }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["no key", "keychain error", "preferences error"])
+    fun `a restore that cannot reconnect clears the starting flag and shows the form`(case: String) =
+        runTest {
+            val store = InMemorySecretStore()
+            when (case) {
+                "no key" -> prefs.save(AppPreferences(ownerAthleteId = OWNER))
+                "keychain error" -> {
+                    prefs.save(AppPreferences(ownerAthleteId = OWNER))
+                    store.entries[API_KEY_ACCOUNT] = TEST_API_KEY
+                    store.failOnRead = true
+                }
+                else -> Files.writeString(dir.resolve("preferences.json"), "not json")
+            }
+            val holder = holder(this, store)
+
+            holder.restore().join()
+
+            val state = holder.state.value
+            assertFalse(state.starting)
+            assertNull(state.session)
+            when (case) {
+                "no key" -> assertNull(state.error)
+                "keychain error" -> assertTrue("secret store" in assertNotNull(state.error))
+                else -> assertTrue("preferences file" in assertNotNull(state.error))
+            }
+            assertEquals(if (case == "preferences error") "" else OWNER, state.ownIdInput)
+            assertTrue(server.requests.isEmpty())
+        }
+
+    @Test
+    fun `refreshing names merges with the cache and a failed read keeps the cached name`() =
+        runTest {
+            named(OWNER, "Owner Example")
+            named(COACHED, "Coached Example")
+            server.onJson(HttpMethod.Get, "/athlete/$OTHER", HttpStatusCode.Forbidden, "{}")
+            val holder = connected(this, COACHED, OTHER, names = mapOf(OTHER to "Cached Other"))
+
+            holder.refreshNames().join()
+
+            val expected = mapOf(OWNER to "Owner Example", COACHED to "Coached Example", OTHER to "Cached Other")
+            assertEquals(expected, holder.state.value.athleteNames)
+            assertEquals(expected, prefs.load().athleteNames)
+            holder.state.value.session
+                ?.close()
+        }
+
+    @Test
+    fun `a name refresh still running when local data is removed writes nothing back`() =
+        runTest {
+            val entered = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            server.on(HttpMethod.Get, "/athlete/$OWNER") {
+                entered.complete(Unit)
+                release.await()
+                respondJson("""{"id":"$OWNER","name":"Owner Example"}""")
+            }
+            val holder = connected(this)
+            val refresh = holder.refreshNames()
+            entered.await()
+
+            val logout = holder.logout(clearLocalData = true)
+            release.complete(Unit)
+            logout.join()
+            refresh.join()
+
+            assertNull(holder.state.value.session)
+            assertTrue(
+                holder.state.value.athleteNames
+                    .isEmpty(),
+            )
+            assertEquals(AppPreferences(), prefs.load())
+        }
+
+    @Test
+    fun `reconnecting after logging out and keeping local data keeps the coached athletes`() =
+        runTest {
+            named(OWNER, "Owner Example")
+            val holder = connected(this, COACHED, OTHER)
+            holder.logout(clearLocalData = false).join()
+
+            holder.onApiKey(TEST_API_KEY)
+            holder.save().join()
+
+            assertNull(holder.state.value.error)
+            assertEquals(listOf(OWNER, COACHED, OTHER), assertNotNull(holder.state.value.session).athleteIds)
+            assertEquals(listOf(COACHED, OTHER), prefs.load().coachedAthleteIds)
+            // The saved coached athletes were checked when they were added; connecting checks only the owner.
+            assertEquals(listOf("/athlete/$OWNER"), server.requests.map { it.path })
+            holder.state.value.session
+                ?.close()
+        }
+
+    @Test
+    fun `a saved coached athlete intervals icu now refuses does not stop the owner connecting after a restart`() =
+        runTest {
+            named(OWNER, "Owner Example")
+            server.onJson(HttpMethod.Get, "/athlete/$COACHED", HttpStatusCode.Forbidden, "{}")
+            prefs.save(AppPreferences(ownerAthleteId = OWNER, coachedAthleteIds = listOf(COACHED)))
+            val holder = holder(this)
+            holder.restore().join()
+            assertNull(holder.state.value.session)
+
+            holder.onApiKey(TEST_API_KEY)
+            holder.save().join()
+
+            assertNull(holder.state.value.error)
+            assertEquals(listOf(OWNER, COACHED), assertNotNull(holder.state.value.session).athleteIds)
+            holder.state.value.session
+                ?.close()
+        }
+
+    @Test
+    fun `connecting as another owner does not carry over the previous owner's coached athletes`() =
+        runTest {
+            named(OTHER, "Other Example")
+            prefs.save(AppPreferences(ownerAthleteId = OWNER, coachedAthleteIds = listOf(COACHED)))
+            val holder = holder(this)
+            holder.onApiKey(TEST_API_KEY)
+            holder.onOwnId(OTHER)
+
+            holder.save().join()
+
+            assertEquals(listOf(OTHER), assertNotNull(holder.state.value.session).athleteIds)
+            assertEquals(OTHER, prefs.load().ownerAthleteId)
+            assertTrue(prefs.load().coachedAthleteIds.isEmpty())
+            holder.state.value.session
+                ?.close()
+        }
+
+    @Test
+    fun `logging out is refused while a plan write runs and works once it has finished`() =
+        runTest {
+            val holder = connected(this, COACHED)
+            val session = assertNotNull(holder.state.value.session)
+            val started = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val write = launch { session.writes.runExclusive(COACHED) { started.complete(Unit).also { release.await() } } }
+            started.await()
+
+            holder.logout(clearLocalData = true).join()
+
+            assertSame(session, holder.state.value.session)
+            assertFalse(holder.state.value.loggingOut)
+            assertTrue("plan write" in assertNotNull(holder.state.value.error))
+            assertEquals(TEST_API_KEY, secrets.entries[API_KEY_ACCOUNT])
+            assertEquals(listOf(COACHED), prefs.load().coachedAthleteIds)
+
+            release.complete(Unit)
+            write.join()
+            holder.logout(clearLocalData = true).join()
+
+            assertNull(holder.state.value.session)
+            assertFalse(API_KEY_ACCOUNT in secrets.entries)
+        }
+
+    @Test
+    fun `no write can start once a logout has begun`() =
+        runTest {
+            val entered = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            val slowDelete =
+                object : com.runningcoach.data.SecretStore by secrets {
+                    override fun delete(account: String) {
+                        entered.countDown()
+                        release.await()
+                        secrets.delete(account)
+                    }
+                }
+            prefs.save(AppPreferences(ownerAthleteId = OWNER))
+            secrets.entries[API_KEY_ACCOUNT] = TEST_API_KEY
+            val holder = holder(this, slowDelete).also { it.restore().join() }
+            val session = assertNotNull(holder.state.value.session)
+
+            val logout = holder.logout(clearLocalData = false)
+            assertTrue(holder.state.value.loggingOut)
+            withContext(Dispatchers.IO) { entered.await() }
+            val attempt = session.writes.runExclusive(OWNER) { "wrote" }
+            release.countDown()
+            logout.join()
+
+            assertEquals(com.runningcoach.app.Exclusive.Busy, attempt)
+            assertNull(holder.state.value.session)
+        }
+
+    @Test
+    fun `a second add while one is running is ignored, so neither athlete is lost`() =
+        runTest {
+            named(COACHED, "Coached Example")
+            named(OTHER, "Other Example")
+            val holder = connected(this)
+
+            val first = holder.add(COACHED)
+            val second = holder.add(OTHER)
+            first.join()
+            second.join()
+
+            assertEquals(listOf(OWNER, COACHED), assertNotNull(holder.state.value.session).athleteIds)
+            assertEquals(listOf(COACHED), prefs.load().coachedAthleteIds)
+            assertEquals(OTHER, holder.state.value.addAthleteInput)
+            assertEquals(listOf("/athlete/$COACHED"), server.requests.map { it.path })
+            holder.state.value.session
+                ?.close()
+        }
+
+    @Test
+    fun `pressing connect again while connecting starts no second connect`() =
+        runTest {
+            named(OWNER, "Owner Example")
+            val holder = holder(this)
+            holder.onApiKey(TEST_API_KEY)
+            holder.onOwnId(OWNER)
+
+            val first = holder.save()
+            val second = holder.save()
+            first.join()
+            second.join()
+
+            assertEquals(1, server.requests.count { it.path == "/athlete/$OWNER" })
+            assertNotNull(holder.state.value.session).close()
+        }
+
+    @Test
+    fun `adding or removing an athlete when the preferences cannot be saved reports it and leaves the session as it was`() =
+        runTest {
+            named(OTHER, "Other Example")
+            val holder = connected(this, COACHED)
+            val session = assertNotNull(holder.state.value.session)
+            breakPreferences()
+
+            holder.add(OTHER).join()
+
+            assertTrue("preferences file" in assertNotNull(holder.state.value.athleteError))
+            assertEquals(listOf(OWNER, COACHED), session.athleteIds)
+
+            holder.removeCoached(COACHED).join()
+
+            assertTrue("preferences file" in assertNotNull(holder.state.value.athleteError))
+            assertEquals(listOf(OWNER, COACHED), session.athleteIds)
+            session.close()
+        }
+
+    @Test
+    fun `an athlete that cannot be checked for another reason is reported and nothing changes`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$COACHED", HttpStatusCode.InternalServerError, "{}")
+            val holder = connected(this)
+
+            holder.add(COACHED).join()
+
+            assertTrue("Could not check athlete $COACHED" in assertNotNull(holder.state.value.athleteError))
+            assertEquals(listOf(OWNER), assertNotNull(holder.state.value.session).athleteIds)
+            assertTrue(prefs.load().coachedAthleteIds.isEmpty())
+            holder.state.value.session
+                ?.close()
+        }
+
+    @Test
+    fun `an athlete whose plan write is running cannot be removed`() =
+        runTest {
+            val holder = connected(this, COACHED)
+            val session = assertNotNull(holder.state.value.session)
+            val started = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val write = launch { session.writes.runExclusive(COACHED) { started.complete(Unit).also { release.await() } } }
+            started.await()
+
+            holder.removeCoached(COACHED).join()
+
+            assertTrue("still running" in assertNotNull(holder.state.value.athleteError))
+            assertEquals(listOf(OWNER, COACHED), session.athleteIds)
+            assertEquals(listOf(COACHED), prefs.load().coachedAthleteIds)
+            release.complete(Unit)
+            write.join()
+            session.close()
         }
 
     private companion object {

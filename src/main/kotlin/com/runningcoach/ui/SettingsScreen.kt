@@ -44,11 +44,12 @@ fun SettingsScreen(
     val displayState by display.state.collectAsState()
     val session = state.session ?: return
     val ids by session.athletes.collectAsState()
+    val writing by session.writes.inFlight.collectAsState()
     val stacked = LocalWindowWidth.current < Breakpoints.Rail
     Page("Settings") {
         Section("Account", "The intervals.icu account whose API key RunningCoach uses.", stacked) {
             AccountRow(state, session.ownerId, 0) {
-                LogoutControl(connect)
+                LogoutControl(connect, writing = writing.isNotEmpty(), loggingOut = state.loggingOut)
             }
             state.error?.let { ErrorText(it) }
         }
@@ -59,12 +60,17 @@ fun SettingsScreen(
                     if (id == session.ownerId) {
                         Tag("You")
                     } else {
-                        AppButton("Remove", { connect.removeCoached(id) }, kind = ButtonKind.GHOST, enabled = !state.athleteBusy)
+                        AppButton(
+                            "Remove",
+                            { connect.removeCoached(id) },
+                            kind = ButtonKind.GHOST,
+                            enabled = !state.athleteBusy && !state.loggingOut && id !in writing,
+                        )
                     }
                 }
                 Hairline()
             }
-            AddAthlete(connect, state.athleteBusy, state.athleteError)
+            AddAthlete(connect, state)
         }
         Hairline()
         Section("Display", null, stacked) {
@@ -164,13 +170,23 @@ private fun AccountRow(
     }
 }
 
-/** Log out with an explicit choice: keep the athletes and settings on this computer, or remove them. */
+/**
+ * Log out with an explicit choice: keep the athletes and settings on this computer, or remove them. Disabled while a
+ * plan write is running, so a write is never cut off halfway.
+ */
 @Composable
-private fun LogoutControl(connect: ConnectHolder) {
+private fun LogoutControl(
+    connect: ConnectHolder,
+    writing: Boolean,
+    loggingOut: Boolean,
+) {
     var open by remember { mutableStateOf(false) }
     var clear by remember { mutableStateOf(false) }
     if (!open) {
-        AppButton("Log out", { open = true }, kind = ButtonKind.DANGER)
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            AppButton("Log out", { open = true }, kind = ButtonKind.DANGER, enabled = !writing)
+            if (writing) Muted(WRITE_RUNNING_TEXT)
+        }
         return
     }
     Panel(Modifier.widthIn(max = 520.dp)) {
@@ -185,29 +201,45 @@ private fun LogoutControl(connect: ConnectHolder) {
             { clear = true },
             detail = "Athletes, injury reports, rejected suggestions and plan records; display settings stay",
         )
+        if (writing) Muted(WRITE_RUNNING_TEXT)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AppButton("Log out", { connect.logout(clearLocalData = clear) }, kind = ButtonKind.DANGER)
-            AppButton("Cancel", { open = false }, kind = ButtonKind.GHOST)
+            AppButton(
+                "Log out",
+                { connect.logout(clearLocalData = clear) },
+                kind = ButtonKind.DANGER,
+                enabled = !writing,
+                busy = loggingOut,
+            )
+            AppButton("Cancel", { open = false }, kind = ButtonKind.GHOST, enabled = !loggingOut)
         }
     }
 }
 
+private const val WRITE_RUNNING_TEXT = "A plan write is running. Log out once it finishes."
+
 @Composable
 private fun AddAthlete(
     connect: ConnectHolder,
-    busy: Boolean,
-    error: String?,
+    state: ConnectState,
 ) {
-    var id by remember { mutableStateOf("") }
+    val busy = state.athleteBusy || state.loggingOut
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Input(id, { id = it }, Modifier.weight(1f), placeholder = "Athlete id, for example i123456", isError = error != null) {
-                connect.addCoached(id).invokeOnCompletion { if (connect.state.value.athleteError == null) id = "" }
-            }
-            AppButton("Add athlete", {
-                connect.addCoached(id).invokeOnCompletion { if (connect.state.value.athleteError == null) id = "" }
-            }, kind = ButtonKind.PRIMARY, busy = busy, enabled = id.isNotBlank())
+            Input(
+                state.addAthleteInput,
+                connect::onAddAthleteInput,
+                Modifier.weight(1f),
+                placeholder = "Athlete id, for example i123456",
+                isError = state.athleteError != null,
+            ) { connect.addCoached() }
+            AppButton(
+                "Add athlete",
+                { connect.addCoached() },
+                kind = ButtonKind.PRIMARY,
+                busy = busy,
+                enabled = state.addAthleteInput.isNotBlank(),
+            )
         }
-        error?.let { ErrorText(it) }
+        state.athleteError?.let { ErrorText(it) }
     }
 }

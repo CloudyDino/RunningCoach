@@ -164,7 +164,10 @@ fun Brand(
     }
 }
 
-/** The connected app: sidebar (or rail) and the selected page. A new session gets fresh holders on its own scope. */
+/**
+ * The connected app: sidebar (or rail) and the selected page. A new session gets fresh holders on the session's own
+ * scope, which logging out cancels, and waits for, before it closes the session's client.
+ */
 @Composable
 private fun Shell(
     session: AthleteSession,
@@ -172,7 +175,7 @@ private fun Shell(
     display: DisplayHolder,
     initialTab: AppTab,
 ) {
-    val sessionScope = rememberCoroutineScope()
+    val sessionScope = remember { connect.sessionScope(session) }
     val dashboard = remember { DashboardHolder(session, sessionScope) }
     val calendar = remember { CalendarHolder(session, sessionScope) }
     val generator =

@@ -7,6 +7,9 @@ import com.runningcoach.data.SecretStore
 import io.ktor.client.engine.HttpClientEngine
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerializationException
+import java.io.IOException
 import java.time.Clock
 
 /**
@@ -28,3 +31,25 @@ class AppServices(
     fun clientFor(apiKey: String): IntervalsClient =
         IntervalsClient(engineFactory(), ApiCredentials(apiKey), IntervalsClient.BASE_URL, delayMillis, logger)
 }
+
+/** The preferences file could not be read, written or parsed; [message] is shown to the user as it is. */
+class PreferencesException(
+    message: String,
+    cause: Throwable,
+) : Exception(message, cause)
+
+/**
+ * Runs [block] on [AppServices.prefs] on the I/O dispatcher. Every caller handles the file failing the same way: an
+ * I/O or format error becomes a [PreferencesException] reading "Could not [verb] the preferences file: <cause>".
+ */
+suspend fun <T> AppServices.prefsIo(
+    verb: String,
+    block: (PreferencesStore) -> T,
+): T =
+    try {
+        withContext(ioDispatcher) { block(prefs) }
+    } catch (e: IOException) {
+        throw PreferencesException("Could not $verb the preferences file: ${e.message}", e)
+    } catch (e: SerializationException) {
+        throw PreferencesException("Could not $verb the preferences file: ${e.message}", e)
+    }

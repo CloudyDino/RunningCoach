@@ -89,34 +89,36 @@ class ConnectHolderTest {
         }
 
     @Test
-    fun `AC 72 a rejected athlete id lists every failing id with its status and persists nothing`() =
+    fun `AC 72 connect checks only the own id, so a saved coached id intervals icu now refuses never blocks it`() =
         runTest {
             athleteOk("i900001")
             server.onJson(HttpMethod.Get, "/athlete/i900003", HttpStatusCode.Forbidden, "{}")
+            // i900002 has no route, so the fake server would answer 404.
+            PreferencesStore(prefsFile).save(AppPreferences(ownerAthleteId = "i900001", coachedAthleteIds = listOf("i900002", "i900003")))
             val holder = holder(this)
             holder.onApiKey(TEST_API_KEY)
             holder.onOwnId("i900001")
-            // i900002 has no route, so the fake server answers 404.
-            holder.onCoachedIds("i900002, i900003")
 
             holder.save().join()
 
-            val error = assertNotNull(holder.state.value.error)
-            assertTrue("i900002 (HTTP 404)" in error, error)
-            assertTrue("i900003 (HTTP 403)" in error, error)
-            assertNull(holder.state.value.session)
-            assertTrue(secrets.entries.isEmpty())
-            assertFalse(prefsFile.exists())
+            assertNull(holder.state.value.error)
+            assertEquals(listOf("i900001", "i900002", "i900003"), assertNotNull(holder.state.value.session).athleteIds)
+            assertEquals(listOf("/athlete/i900001"), server.requests.map { it.path })
+            assertEquals(listOf("i900002", "i900003"), PreferencesStore(prefsFile).load().coachedAthleteIds)
+            holder.state.value.session
+                ?.close()
         }
 
     @Test
-    fun `AC 73 when every id returns 200 the own and coached ids are persisted`() =
+    fun `AC 73 when the own id returns 200 it is persisted with the coached ids saved for that owner`() =
         runTest {
-            athleteOk("i900001", "i900002", "i900003")
+            athleteOk("i900001")
+            PreferencesStore(prefsFile).save(
+                AppPreferences(ownerAthleteId = "i900001", coachedAthleteIds = listOf("i900002", "i900003", "i900002", "i900001")),
+            )
             val holder = holder(this)
             holder.onApiKey(TEST_API_KEY)
             holder.onOwnId(" i900001 ")
-            holder.onCoachedIds("i900002 i900003, i900002 i900001")
 
             holder.save().join()
 
@@ -135,10 +137,11 @@ class ConnectHolderTest {
         runTest {
             server.onJson(HttpMethod.Get, "/athlete/i900001", HttpStatusCode.fromValue(status), "{}")
             athleteOk("i900002")
+            val saved = AppPreferences(ownerAthleteId = "i900001", coachedAthleteIds = listOf("i900002"))
+            PreferencesStore(prefsFile).save(saved)
             val holder = holder(this)
             holder.onApiKey(TEST_API_KEY)
             holder.onOwnId("i900001")
-            holder.onCoachedIds("i900002")
 
             holder.save().join()
 
@@ -147,7 +150,7 @@ class ConnectHolderTest {
             assertFalse("i900002" in error, error)
             assertNull(holder.state.value.session)
             assertTrue(secrets.entries.isEmpty())
-            assertFalse(prefsFile.exists())
+            assertEquals(saved, PreferencesStore(prefsFile).load())
         }
 
     @ParameterizedTest
@@ -167,19 +170,22 @@ class ConnectHolderTest {
         }
 
     @ParameterizedTest
-    @ValueSource(strings = [" . ", "..", "i900002, .."])
-    fun `AC 74 a dot coached id is a field error and sends no request`(coachedIds: String) =
+    @ValueSource(strings = [" . ", "..", "..."])
+    fun `AC 74 a dot coached id is a field error and sends no request`(coachedId: String) =
         runTest {
+            PreferencesStore(prefsFile).save(AppPreferences(ownerAthleteId = "i900001"))
+            secrets.entries[API_KEY_ACCOUNT] = TEST_API_KEY
             val holder = holder(this)
-            holder.onApiKey(TEST_API_KEY)
-            holder.onOwnId("i900001")
-            holder.onCoachedIds(coachedIds)
+            holder.restore().join()
+            holder.onAddAthleteInput(coachedId)
 
-            holder.save().join()
+            holder.addCoached().join()
 
-            val error = assertNotNull(holder.state.value.error)
-            assertTrue("Coached athlete ids" in error, error)
+            val error = assertNotNull(holder.state.value.athleteError)
+            assertTrue("Athlete id" in error, error)
             assertTrue(server.requests.isEmpty())
+            holder.state.value.session
+                ?.close()
         }
 
     @Test
@@ -218,23 +224,20 @@ class ConnectHolderTest {
         }
 
     @Test
-    fun `AC 72 a rejected id is still listed when a later id fails with another status`() =
+    fun `AC 72 an own id that cannot be checked for another reason is reported and persists nothing`() =
         runTest {
-            athleteOk("i900001")
-            server.onJson(HttpMethod.Get, "/athlete/i900003", HttpStatusCode.Forbidden, "{}")
-            server.onJson(HttpMethod.Get, "/athlete/i900004", HttpStatusCode.InternalServerError, "{}")
+            server.onJson(HttpMethod.Get, "/athlete/i900001", HttpStatusCode.InternalServerError, "{}")
             val holder = holder(this)
             holder.onApiKey(TEST_API_KEY)
             holder.onOwnId("i900001")
-            holder.onCoachedIds("i900003, i900004")
 
             holder.save().join()
 
             val error = assertNotNull(holder.state.value.error)
-            assertTrue("i900003 (HTTP 403)" in error, error)
-            assertTrue("i900004" in error, error)
+            assertTrue("Could not check athlete i900001" in error, error)
             assertNull(holder.state.value.session)
             assertTrue(secrets.entries.isEmpty())
+            assertFalse(prefsFile.exists())
         }
 
     @Test
