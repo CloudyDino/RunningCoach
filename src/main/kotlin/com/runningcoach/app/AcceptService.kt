@@ -166,7 +166,6 @@ class AcceptService(
                 ctx.method,
                 null,
                 ctx.raceDate,
-                ctx.anchorVdot,
                 VerificationScope.AfterAccept(workoutId, ctx.preEditLongRunFlagged, ctx.preEditStartDate),
                 athleteId,
             )

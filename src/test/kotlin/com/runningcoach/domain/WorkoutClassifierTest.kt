@@ -7,6 +7,7 @@ import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import java.time.LocalDate
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class WorkoutClassifierTest {
@@ -18,6 +19,10 @@ class WorkoutClassifierTest {
     private fun easy(miles: Double) =
         LeafStep(StepLabels.EASY, null, miles * METERS_PER_MILE, DistanceUnit.MI, bands.e, StepIntensity.ACTIVE)
 
+    private fun tRep(pace: PaceBand?) = LeafStep(StepLabels.T, null, METERS_PER_MILE, DistanceUnit.MI, pace, StepIntensity.INTERVAL)
+
+    private fun jog() = LeafStep(StepLabels.JOG, 60, null, null, bands.rest, StepIntensity.REST)
+
     private fun workout(
         name: String,
         vararg steps: StepNode,
@@ -27,13 +32,13 @@ class WorkoutClassifierTest {
     private fun classifyOne(
         workout: PlanWorkout,
         raceDate: LocalDate? = null,
-    ) = WorkoutClassifier.classify(folder, listOf(workout), method, bands, raceDate).workouts.single()
+    ) = WorkoutClassifier.classify(folder, listOf(workout), method, raceDate).workouts.single()
 
     @Test
     fun `a race is RACE before any QUALITY test, by label, name or goal race date (AC 9)`() {
         val generated = PlanFixtures.plan(PlanFixtures.request(method), 1.0)
-        val race = readBack(generated).let { WorkoutClassifier.classify(it.first, it.second, method, generated.bands, null) }
-        val threshold = LeafStep(null, null, 5000.0, DistanceUnit.KM, bands.t, StepIntensity.INTERVAL)
+        val race = readBack(generated).let { WorkoutClassifier.classify(it.first, it.second, method, null) }
+        val threshold = LeafStep(StepLabels.T, null, 5000.0, DistanceUnit.KM, bands.t, StepIntensity.INTERVAL)
 
         assertEquals(WorkoutKind.RACE, race.workouts.last().kind)
         assertEquals(WorkoutKind.RACE, classifyOne(workout("RACE Spring 5K", threshold)).kind)
@@ -43,16 +48,16 @@ class WorkoutClassifierTest {
     }
 
     @Test
-    fun `stride and hill labels zone as STRIDE and HILL before nearest band, so R-paced strides are not QUALITY (AC 10)`() {
+    fun `stride and hill labels zone as STRIDE and HILL before zone labels, so R-paced strides are not QUALITY (AC 10)`() {
         val strides = LeafStep(StepLabels.STRIDES, 20, null, null, bands.r, StepIntensity.ACTIVE)
         val hill = LeafStep("Hill Sprints", 10, null, null, bands.r, StepIntensity.ACTIVE)
         val walk = LeafStep(StepLabels.WALK_BACK, 60, null, null, bands.rest, StepIntensity.REST)
         val withStrides = classifyOne(workout("Easy 4.0 mi + 6 Strides", easy(4.0), RepeatBlock(6, listOf(strides, walk))))
         val withHills = classifyOne(workout("Easy 4.0 mi + 6 Hill Sprints", easy(4.0), RepeatBlock(6, listOf(hill, walk))))
 
-        assertEquals(Zone.STRIDE, WorkoutClassifier.leafZone(strides.copy(label = "Stride"), bands))
-        assertEquals(Zone.HILL, WorkoutClassifier.leafZone(hill, bands))
-        assertEquals(Zone.R, WorkoutClassifier.leafZone(strides.copy(label = StepLabels.R), bands))
+        assertEquals(Zone.STRIDE, WorkoutClassifier.leafZone(strides.copy(label = "Stride")))
+        assertEquals(Zone.HILL, WorkoutClassifier.leafZone(hill))
+        assertEquals(Zone.R, WorkoutClassifier.leafZone(strides.copy(label = StepLabels.R)))
         assertEquals(WorkoutKind.EASY, withStrides.kind)
         assertTrue(withStrides.hasStrides)
         assertEquals(WorkoutKind.EASY, withHills.kind)
@@ -70,7 +75,7 @@ class WorkoutClassifierTest {
             step: LeafStep,
         ) = PlanWorkout(id, FOLDER_ID, day, "Run", null, WorkoutDoc(listOf(step)))
         val weeks = (0 until 4).flatMap { w -> week.mapIndexed { i, (day, step) -> run(w * 10L + i, w * 7 + day, step) } }
-        val plan = WorkoutClassifier.classify(folder, weeks, method, bands, null)
+        val plan = WorkoutClassifier.classify(folder, weeks, method, null)
 
         assertEquals(listOf(0, 1, 2, 3), WorkoutClassifier.longRunShareViolations(plan))
         assertEquals(listOf(1, 3), WorkoutClassifier.flaggedLongRunWeeks(plan))
@@ -84,7 +89,7 @@ class WorkoutClassifierTest {
     ) {
         val (folder, workouts) = readBack(plan)
 
-        val analysed = WorkoutClassifier.classify(folder, workouts, plan.spec.method, plan.bands, plan.spec.raceDate)
+        val analysed = WorkoutClassifier.classify(folder, workouts, plan.spec.method, plan.spec.raceDate)
 
         val weeks = plan.workouts.maxOf { it.weekIndex } + 1
         assertEquals(weeks, analysed.weekCount)
@@ -104,7 +109,6 @@ class WorkoutClassifierTest {
                 workouts = workouts,
                 expectedWorkoutCount = plan.workouts.size,
                 method = plan.spec.method,
-                bands = plan.bands,
                 appliedPlan = null,
                 requestedStartDate = plan.spec.startDate,
                 raceDate = plan.spec.raceDate,
@@ -119,17 +123,50 @@ class WorkoutClassifierTest {
     }
 
     @Test
-    fun `an unpaced step is converted at the easy band, not counted as zero volume`() {
-        val unpaced = easy(4.0).copy(pace = null)
-        val classified = classifyOne(workout("Easy", unpaced))
+    fun `an unpaced step is converted at the plan's labelled easy pace, not counted as zero volume`() {
+        val workouts = listOf(workout("Easy", easy(4.0).copy(pace = null)), workout("Easy", easy(3.0), day = 1))
+        val classified = WorkoutClassifier.classify(folder, workouts, method, null).workouts.first()
         val expectedSec = easy(4.0).volume(VolumeUnit.TIME_SEC)
 
         assertTrue(expectedSec > 0.0)
         assertEquals(expectedSec, classified.zoneTimeSec.getValue(Zone.E), 1e-6)
         assertEquals(4.0 * METERS_PER_MILE, classified.volume, 1e-6)
-        val singles = SinglesMethod()
-        val timed = WorkoutClassifier.classify(folder, listOf(workout("Easy", unpaced)), singles, bands, null).workouts.single()
+        val timed = WorkoutClassifier.classify(folder, workouts, SinglesMethod(), null).workouts.first()
         assertEquals(expectedSec, timed.volume, 1e-6)
+    }
+
+    @Test
+    fun `a fully labelled plan with a hand-repaced workout still classifies by label and keeps its own paces`() {
+        val session = listOf(easy(1.0), RepeatBlock(4, listOf(tRep(bands.t), jog())), easy(1.0))
+        val repaced = listOf(easy(1.0), RepeatBlock(3, listOf(tRep(bands.e), jog())), easy(1.0))
+        val workouts = listOf(workout("T", *session.toTypedArray()), workout("T", *repaced.toTypedArray(), day = 2).copy(id = 2))
+
+        val plan = WorkoutClassifier.classify(folder, workouts, method, null)
+
+        assertTrue(WorkoutClassifier.isFullyLabelled(workouts))
+        assertEquals(listOf(WorkoutKind.QUALITY, WorkoutKind.QUALITY), plan.workouts.map { it.kind })
+        assertEquals(3 * METERS_PER_MILE, plan.workouts[1].zoneDistanceM.getValue(Zone.T), 1e-6)
+        assertEquals(bands.t, plan.paces[Zone.T])
+        assertEquals(bands.e, plan.paces[Zone.E])
+    }
+
+    @Test
+    fun `removing a paced step's zone label makes the plan external and the step reads as easy`() {
+        val labelled = listOf(workout("T", easy(1.0), RepeatBlock(4, listOf(tRep(bands.t), jog()))))
+        val unlabelled = listOf(workout("T", easy(1.0), RepeatBlock(4, listOf(tRep(bands.t).copy(label = null), jog()))))
+        val renamed = listOf(workout("T", easy(1.0), RepeatBlock(4, listOf(tRep(bands.t).copy(label = "Tempo"), jog()))))
+
+        assertTrue(WorkoutClassifier.isFullyLabelled(labelled))
+        assertFalse(WorkoutClassifier.isFullyLabelled(unlabelled))
+        assertFalse(WorkoutClassifier.isFullyLabelled(renamed))
+        assertEquals(
+            WorkoutKind.EASY,
+            WorkoutClassifier
+                .classify(folder, unlabelled, method, null)
+                .workouts
+                .single()
+                .kind,
+        )
     }
 
     @Test

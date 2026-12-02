@@ -47,7 +47,6 @@ class PlanVerifierTest {
             workouts = workouts,
             expectedWorkoutCount = workouts.size,
             method = method,
-            bands = bands,
             appliedPlan = AppliedPlanRef(FOLDER_ID, start),
             requestedStartDate = start,
             raceDate = start.plusDays(raceDay.toLong()),
@@ -212,10 +211,10 @@ class PlanVerifierTest {
             }
         assertEquals(CheckStatus.FAIL, check(input(replaced), CheckNames.RACE_DATE).status)
 
-        val unlabelledDoc = WorkoutDoc(listOf(race.copy(label = null)))
-        val unlabelled = plan.map { if (it.day == raceDay) it.copy(name = "Spring 10K", doc = unlabelledDoc) else it }
-        val unlabelledResult = check(input(unlabelled), CheckNames.RACE_DATE)
-        assertEquals(CheckStatus.PASS, unlabelledResult.status, unlabelledResult.detail)
+        val zonedDoc = WorkoutDoc(listOf(race.copy(label = StepLabels.T)))
+        val zoned = plan.map { if (it.day == raceDay) it.copy(name = "Spring 10K", doc = zonedDoc) else it }
+        val zonedResult = check(input(zoned), CheckNames.RACE_DATE)
+        assertEquals(CheckStatus.PASS, zonedResult.status, zonedResult.detail)
     }
 
     @Test

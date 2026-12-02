@@ -64,7 +64,6 @@ data class VerificationInput(
     val workouts: List<PlanWorkout>,
     val expectedWorkoutCount: Int,
     val method: TrainingMethod?,
-    val bands: MethodBands?,
     val appliedPlan: AppliedPlanRef?,
     val requestedStartDate: LocalDate?,
     val raceDate: LocalDate?,
@@ -84,7 +83,7 @@ object PlanVerifier {
         val scope = input.scope
         val targets = if (scope is VerificationScope.AfterAccept) workouts.filter { it.id == scope.writtenWorkoutId } else workouts
         // An unknown method still dates workouts and finds the race; method-dependent checks skip.
-        val plan = WorkoutClassifier.classify(input.folder, workouts, input.method ?: DanielsMethod(), input.bands, input.raceDate)
+        val plan = WorkoutClassifier.classify(input.folder, workouts, input.method ?: DanielsMethod(), input.raceDate)
         return VerificationReport(
             listOf(
                 workoutCount(workouts, input.expectedWorkoutCount),
@@ -97,7 +96,10 @@ object PlanVerifier {
                     input,
                     "no duration or distance",
                 ) { it.durationSec != null || it.distanceM != null },
-                stepCheck(CheckNames.PACE_TARGET, targets, input, "no pace target") { it.pace != null },
+                // A step's zone is read from its label, so a paced step without one leaves the plan unzoned.
+                stepCheck(CheckNames.PACE_TARGET, targets, input, "no pace target or zone label") {
+                    it.pace != null && WorkoutClassifier.isLabelled(it)
+                },
                 longRun(plan, input),
                 raceDate(plan, input),
                 calendar(plan, input),

@@ -85,10 +85,7 @@ internal object RuleFixtures {
         workouts: List<PlanWorkout>,
         method: TrainingMethod = DANIELS,
         raceDate: LocalDate? = null,
-    ): AnalysedPlan {
-        val bands = if (method.id == MethodId.DANIELS) D_BANDS else S_BANDS
-        return WorkoutClassifier.classify(FolderSnapshot(FOLDER_ID, "Spring", START), workouts, method, bands, raceDate)
-    }
+    ): AnalysedPlan = WorkoutClassifier.classify(FolderSnapshot(FOLDER_ID, "Spring", START), workouts, method, raceDate)
 
     /** Input with nothing but [plan] and [today]: no ceiling, activities, wellness, reports or anchor. */
     fun input(

@@ -16,6 +16,7 @@ import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.Suggestion
+import com.runningcoach.domain.Zone
 import org.junit.jupiter.api.Test
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -126,7 +127,7 @@ class LayoffRuleTest {
 
         assertTrue(suggestions.isNotEmpty())
         suggestions.forEach { s -> afterLeaves(s).forEach { assertEquals(D_BANDS.e, it.pace) } }
-        assertEquals(D_BANDS, daniels.bands)
+        assertEquals(D_BANDS.e, daniels.paces[Zone.E])
     }
 
     @Test

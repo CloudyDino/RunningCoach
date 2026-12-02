@@ -78,7 +78,7 @@ class InjuryRulesTest {
 
     private fun List<Suggestion>.ofRule(id: String) = filter { it.ruleId == id }
 
-    private fun zones(s: Suggestion) = afterLeaves(s).map { WorkoutClassifier.leafZone(it, D_BANDS) }
+    private fun zones(s: Suggestion) = afterLeaves(s).map { WorkoutClassifier.leafZone(it) }
 
     @Test
     fun `rule 8 turns each quality session in the report week into one easy step of equal planned duration (AC 32)`() {

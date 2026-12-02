@@ -178,8 +178,6 @@ class PlanWriter(
             )
         withContext(session.services.ioDispatcher) {
             session.services.prefs.update { it.copy(plans = it.plans + (folderId.toString() to record)) }
-            // Analysis judges the plan against the anchor its paces were written from, however old that race gets.
-            session.services.planAnchors.store(folderId, spec.anchorVdot)
         }
         val report =
             verifier.run(
@@ -188,7 +186,6 @@ class PlanWriter(
                 spec.method,
                 spec.startDate,
                 spec.raceDate,
-                spec.anchorVdot,
                 VerificationScope.AfterCreate,
                 athleteId,
             )

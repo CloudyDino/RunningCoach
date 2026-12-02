@@ -295,7 +295,6 @@ class WriteSafetyTest {
         AcceptContext(
             folderId,
             DanielsMethod(),
-            anchorVdot = null,
             raceDate = null,
             expectedWorkoutCount = 1,
             preEditLongRunFlagged = 0,

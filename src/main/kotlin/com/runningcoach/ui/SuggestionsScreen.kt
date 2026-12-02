@@ -27,21 +27,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.runningcoach.app.AcceptResult
-import com.runningcoach.app.AnalysisContext
 import com.runningcoach.domain.Change
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.Suggestion
-import com.runningcoach.domain.formatOneDecimal
 
 private val SUGGESTIONS_PADDING = 16.dp
 private val SUGGESTIONS_SPACING = 8.dp
 private val ADDED_COLOR = Color(0xFF2E7D32)
 private val REMOVED_COLOR = Color(0xFFC62828)
-private const val NO_PACE_ZONES_TEXT =
-    "Pace zones are unavailable or disagree with the plan's own paces; quality-session checks may be incomplete and " +
-        "workout edits are advisory only until the plan's anchor is known."
+private const val EXTERNAL_PLAN_TEXT =
+    "This plan wasn't built by RunningCoach (some paced steps have no zone label), so its suggestions are advisory only."
 
 /** The suggestions tab: folder and method choice, injury reports, suggestion cards with Accept/Reject, and the last result. */
 @Composable
@@ -64,48 +61,17 @@ fun SuggestionsScreen(holder: SuggestionsHolder) {
                 }
             }
             if (context.folderId != null && !context.methodKnown) item { MethodChooser(holder) }
-            if (!context.paceZonesKnown) item { ErrorText(NO_PACE_ZONES_TEXT) }
-            if (context.folderId != null && context.methodKnown) item { AnchorChooser(context, holder) }
+            if (!context.fullyLabelled) item { ErrorText(EXTERNAL_PLAN_TEXT) }
         }
         item { InjuryForm(context?.activeInjury, holder) }
         state.result?.let { result -> item { AcceptResultView(result) } }
         if (context != null && !state.loading) {
             if (context.suggestions.isEmpty()) {
-                item { Text(if (context.paceZonesKnown) "No suggestions." else "No suggestions from the checks that could run.") }
+                item { Text("No suggestions.") }
             }
             items(context.suggestions) { suggestion ->
                 SuggestionCard(suggestion, canAccept = suggestion.writable && !state.writing, holder)
             }
-        }
-    }
-}
-
-/**
- * The anchor (VDOT) the folder's paces are judged against: shown when known, and chosen here, from the anchor
- * candidates or by hand, when the plan was created elsewhere or its race is no longer a candidate.
- */
-@Composable
-private fun AnchorChooser(
-    context: AnalysisContext,
-    holder: SuggestionsHolder,
-) {
-    var typed by remember { mutableStateOf("") }
-    val vdot = typed.trim().toDoubleOrNull()?.takeIf { it > 0.0 }
-    Column {
-        val current = context.planAnchorVdot?.let { "VDOT ${formatOneDecimal(it)}" } ?: "unknown"
-        Text("Plan paces judged against: $current. Choose the anchor this plan was paced from:")
-        Row(horizontalArrangement = Arrangement.spacedBy(SUGGESTIONS_SPACING), verticalAlignment = Alignment.CenterVertically) {
-            context.anchorChoices.forEach { choice ->
-                OutlinedButton(onClick = { holder.chooseAnchor(choice) }) { Text("VDOT ${formatOneDecimal(choice)}") }
-            }
-            OutlinedTextField(typed, { typed = it }, label = { Text("VDOT") }, singleLine = true)
-            Button(
-                onClick = {
-                    if (vdot != null) holder.chooseAnchor(vdot)
-                    typed = ""
-                },
-                enabled = vdot != null,
-            ) { Text("Use") }
         }
     }
 }

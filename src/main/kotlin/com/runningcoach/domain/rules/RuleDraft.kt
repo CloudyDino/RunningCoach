@@ -38,24 +38,26 @@ internal data class RuleDraft(
 // Below this share of their size left, easy steps are cut away entirely.
 private const val EMPTY_FACTOR = 1e-9
 
-/** One easy step of [volume] in [plan]'s method unit (metres for distance, seconds for time) at the easy band. */
+/** One easy step of [volume] in [plan]'s method unit (metres for distance, seconds for time) at the plan's easy pace. */
 internal fun easyLeaf(
     plan: AnalysedPlan,
     volume: Double,
 ): LeafStep =
     when (plan.method.volumeUnit) {
-        VolumeUnit.DISTANCE_M -> LeafStep(StepLabels.EASY, null, volume, DistanceUnit.MI, plan.bands?.e, StepIntensity.ACTIVE)
-        VolumeUnit.TIME_SEC -> LeafStep(StepLabels.EASY, volume.roundToInt(), null, null, plan.bands?.e, StepIntensity.ACTIVE)
+        VolumeUnit.DISTANCE_M -> LeafStep(StepLabels.EASY, null, volume, DistanceUnit.MI, plan.paces[Zone.E], StepIntensity.ACTIVE)
+        VolumeUnit.TIME_SEC -> LeafStep(StepLabels.EASY, volume.roundToInt(), null, null, plan.paces[Zone.E], StepIntensity.ACTIVE)
     }
 
-/** One easy step lasting as long as [workout] is planned to, at the easy band's midpoint. */
+/**
+ * One easy step lasting as long as [workout] is planned to, at the plan's easy pace; a timed step without a pace,
+ * which cannot be written, when the plan has no labelled easy pace to convert a distance at.
+ */
 internal fun easyOfEqualDuration(
     plan: AnalysedPlan,
     workout: ClassifiedWorkout,
 ): LeafStep {
     val seconds = workout.zoneTimeSec.values.sum()
-    // Only a zoned plan has quality work to convert, and zones come from bands.
-    val easy = checkNotNull(plan.bands) { "Converting a session to easy running needs the plan's bands" }.e
+    val easy = plan.paces[Zone.E] ?: return LeafStep(StepLabels.EASY, seconds.roundToInt(), null, null, null, StepIntensity.ACTIVE)
     val volume =
         when (plan.method.volumeUnit) {
             VolumeUnit.DISTANCE_M -> seconds / easy.midSecPerMi * METERS_PER_MILE
@@ -96,12 +98,12 @@ internal fun shortened(
 internal fun easyVolume(
     plan: AnalysedPlan,
     steps: List<StepNode>,
-): Double = easyLeaves(plan, steps).sumOf { it.copy(pace = it.pace ?: plan.bands?.e).volume(plan.method.volumeUnit) }
+): Double = easyLeaves(plan, steps).sumOf { it.copy(pace = it.pace ?: plan.paces[Zone.E]).volume(plan.method.volumeUnit) }
 
 private fun easyLeaves(
     plan: AnalysedPlan,
     steps: List<StepNode>,
-): List<LeafStep> = steps.filterIsInstance<LeafStep>().filter { WorkoutClassifier.leafZone(it, plan.bands) == Zone.E }
+): List<LeafStep> = steps.filterIsInstance<LeafStep>().filter { WorkoutClassifier.leafZone(it) == Zone.E }
 
 /** [volume] in [method]'s unit for a reason line: `4.2 mi` or `35 min`. */
 internal fun formatVolume(

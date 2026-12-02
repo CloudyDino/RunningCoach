@@ -274,7 +274,7 @@ internal object InjuryRules {
         steps: List<StepNode>,
         label: String,
     ): List<StepNode> {
-        val i = steps.indexOfLast { it is LeafStep && WorkoutClassifier.leafZone(it, plan.bands) == Zone.E }
+        val i = steps.indexOfLast { it is LeafStep && WorkoutClassifier.leafZone(it) == Zone.E }
         val leaf = steps.getOrNull(i) as? LeafStep ?: return steps
         val volume = easyVolume(plan, listOf(leaf))
         val share = if (volume > 0) minOf(MAX_MARKER_SHARE, plan.method.easyRunMinimum / volume) else 1.0
@@ -299,7 +299,7 @@ internal object InjuryRules {
         plan: AnalysedPlan,
         steps: List<StepNode>,
     ): List<StepNode> {
-        fun isHill(leaf: LeafStep) = WorkoutClassifier.leafZone(leaf, plan.bands) == Zone.HILL
+        fun isHill(leaf: LeafStep) = WorkoutClassifier.leafZone(leaf) == Zone.HILL
         return steps.mapNotNull { node ->
             when (node) {
                 is LeafStep -> node.takeUnless(::isHill)
@@ -307,7 +307,7 @@ internal object InjuryRules {
                     val kept = node.steps.filterNot(::isHill)
                     when {
                         kept.size == node.steps.size -> node
-                        kept.all { WorkoutClassifier.leafZone(it, plan.bands) == Zone.REST } -> null
+                        kept.all { WorkoutClassifier.leafZone(it) == Zone.REST } -> null
                         else -> node.copy(steps = kept)
                     }
                 }

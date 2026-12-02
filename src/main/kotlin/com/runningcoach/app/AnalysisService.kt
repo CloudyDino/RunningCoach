@@ -40,7 +40,6 @@ private const val ANALYSIS_EVENTS_AHEAD_DAYS = 366L
 data class AcceptContext(
     val folderId: Long,
     val method: TrainingMethod,
-    val anchorVdot: Double?,
     val raceDate: LocalDate?,
     val expectedWorkoutCount: Int,
     val preEditLongRunFlagged: Int,
@@ -56,10 +55,8 @@ fun AthleteSettings.forAccept(): AthleteSettings = copy(rejectedFingerprints = e
 /**
  * One analysis: the owner's [folders], the analysed [folderId] (null when none), whether the folder's method is known,
  * and the ordered [suggestions]. [accept] is null when nothing can be accepted: no folder, or its method is unknown.
- * [paceZonesKnown] is true when the plan's own anchor, [planAnchorVdot], is known: stored for the folder (at creation
- * or chosen by the user from [anchorChoices] or by hand), or the anchor candidate whose bands the plan's paces carry
- * exactly (`WorkoutClassifier.pacesMatchBands`); the plan is then analysed against it. Otherwise quality sessions may
- * read as easy runs, quality checks may be incomplete, and no workout edit is writable. [activeInjury] is the latest unresolved injury report.
+ * [fullyLabelled] is false for a plan built outside the app (`WorkoutClassifier.isFullyLabelled`): its zones are
+ * unknown, so every suggestion on it is advisory. [activeInjury] is the latest unresolved injury report.
  */
 data class AnalysisContext(
     val folders: List<FolderSnapshot>,
@@ -67,10 +64,8 @@ data class AnalysisContext(
     val methodKnown: Boolean,
     val suggestions: List<Suggestion>,
     val accept: AcceptContext?,
-    val paceZonesKnown: Boolean,
+    val fullyLabelled: Boolean,
     val activeInjury: InjuryReport?,
-    val planAnchorVdot: Double?,
-    val anchorChoices: List<Double>,
 )
 
 /** Assembles the rules engine's input for the selected athlete from intervals.icu, with GET requests only (AC 95). */
@@ -110,30 +105,12 @@ class AnalysisService(
 
         val candidates =
             AnchorSelector.candidates(runs, settings.hardEffortActivityIds, settings.manualRaceResults.map(DtoMapping::manualRace), today)
-        val defaultAnchor = AnchorSelector.defaultAnchor(candidates)
-        // Current fitness, for advice about the athlete rather than the plan (the threshold pace setting).
-        val currentVdot = defaultAnchor?.let(AnchorSelector::anchorVdot)
-        val anchorChoices =
-            (listOfNotNull(defaultAnchor) + candidates.sortedByDescending { it.date })
-                .distinct()
-                .map(AnchorSelector::anchorVdot)
+        // Current fitness, only for advice about the athlete (the threshold pace setting); the plan is read by its labels.
+        val currentVdot = AnchorSelector.defaultAnchor(candidates)?.let(AnchorSelector::anchorVdot)
         val workouts = folder?.let { session.folderWorkouts(it.id) }.orEmpty()
-        // The plan is judged against the anchor its paces were written from: the one stored for the folder (at
-        // creation, or chosen by the user), else the default anchor or the newest candidate whose bands every paced
-        // step carries exactly. Without one, no zone can be trusted and every edit is advisory.
-        val anchors = session.services.planAnchors
-        val storedAnchor = folder?.let { f -> withContext(session.services.ioDispatcher) { anchors.anchorOf(f.id) } }
-        val planAnchorVdot =
-            storedAnchor?.takeIf { bandsOrNull(method, it) != null }
-                ?: anchorChoices.firstOrNull { vdot ->
-                    val candidateBands = bandsOrNull(method, vdot)
-                    candidateBands != null && workouts.all { WorkoutClassifier.pacesMatchBands(it, candidateBands) }
-                }
-        val paceZonesKnown = planAnchorVdot != null
-        val anchorVdot = planAnchorVdot ?: currentVdot
-        val bands = bandsOrNull(method, anchorVdot)
+        val fullyLabelled = WorkoutClassifier.isFullyLabelled(workouts)
         val storedRaceDate = record?.raceDate?.let(LocalDate::parse)
-        val plan = folder?.let { WorkoutClassifier.classify(it, workouts, method, bands, storedRaceDate) }
+        val plan = folder?.let { WorkoutClassifier.classify(it, workouts, method, storedRaceDate) }
         val raceDate = storedRaceDate ?: plan?.workouts?.filter { it.kind == WorkoutKind.RACE }?.minOfOrNull { it.date }
         // An empty folder has no runs to share a week's volume between; one keeps the per-run division defined.
         val runsPerWeek = record?.runsPerWeek ?: plan?.let { p -> (0 until p.weekCount).maxOfOrNull { p.week(it).size } } ?: 1
@@ -168,7 +145,7 @@ class AnalysisService(
                     raceDate = raceDate,
                     completedWorkouts = completed,
                     rejectedFingerprints = settings.rejectedFingerprints,
-                    paceZonesKnown = paceZonesKnown,
+                    fullyLabelled = fullyLabelled,
                 ),
             )
         val accept =
@@ -178,7 +155,6 @@ class AnalysisService(
                 AcceptContext(
                     folderId = folder.id,
                     method = method,
-                    anchorVdot = anchorVdot,
                     raceDate = raceDate,
                     expectedWorkoutCount = plan.workouts.size,
                     preEditLongRunFlagged = WorkoutClassifier.longRunShareViolations(plan).size,
@@ -195,10 +171,8 @@ class AnalysisService(
             methodKnown = methodId != null,
             suggestions = suggestions,
             accept = accept,
-            paceZonesKnown = paceZonesKnown,
+            fullyLabelled = fullyLabelled,
             activeInjury = activeInjury,
-            planAnchorVdot = planAnchorVdot,
-            anchorChoices = anchorChoices,
         )
     }
 

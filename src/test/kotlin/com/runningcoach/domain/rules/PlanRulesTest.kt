@@ -411,8 +411,9 @@ class PlanRulesTest {
     }
 
     @Test
-    fun `I work in the 3 weeks before race week is re-paced to the T band (AC 56)`() {
-        val plan = plan(listOf(workout(1, 2, session(3, iRep())), workout(2, 9, session(3, iRep())), workout(3, 29, session(3, iRep()))))
+    fun `I work in the 3 weeks before race week is re-paced to the plan's T pace (AC 56)`() {
+        val sessions = listOf(workout(1, 2, session(3, iRep())), workout(2, 9, session(3, iRep())), workout(3, 29, session(3, iRep())))
+        val plan = plan(sessions + workout(4, 4, session(2, tRep())))
         val rule4 = analyse(input(plan).copy(raceDate = START.plusDays(28)), RuleIds.rule(4))
 
         assertEquals(listOf(2L), rule4.map { it.targetWorkoutId })

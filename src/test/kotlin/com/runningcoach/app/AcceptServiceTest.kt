@@ -149,7 +149,6 @@ class AcceptServiceTest {
         AcceptContext(
             folderId = FOLDER_ID,
             method = method,
-            anchorVdot = null,
             raceDate = null,
             expectedWorkoutCount = 1,
             preEditLongRunFlagged = 0,

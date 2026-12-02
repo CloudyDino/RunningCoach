@@ -5,10 +5,8 @@ import com.runningcoach.data.IntervalsClient
 import com.runningcoach.data.TrainingPlanDto
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.FolderSnapshot
-import com.runningcoach.domain.MethodBands
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RunActivity
-import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.WellnessRecord
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,15 +38,6 @@ fun todayFor(
             }
         } ?: clock.zone
     return LocalDate.now(clock.withZone(zone))
-}
-
-/** [method]'s bands at [vdot], or null when either is unknown or the VDOT is too extreme for the method to compute bands. */
-fun bandsOrNull(
-    method: TrainingMethod?,
-    vdot: Double?,
-): MethodBands? {
-    if (method == null || vdot == null) return null
-    return runCatching { method.bands(vdot) }.getOrNull()
 }
 
 /**

@@ -89,7 +89,7 @@ object PlanFixtures {
     fun zoneOf(
         leaf: LeafStep,
         bands: MethodBands,
-    ): Zone? = if (leaf.pace == null || leaf.pace !in bands.all()) null else WorkoutClassifier.leafZone(leaf, bands)
+    ): Zone? = if (leaf.pace == null || leaf.pace !in bands.all()) null else WorkoutClassifier.leafZone(leaf)
 
     /** Volume in [unit] of [workout]'s leaves in [zone]. */
     fun zoneVolume(

@@ -50,8 +50,8 @@ data class AnalysisInput(
     val raceDate: LocalDate?,
     val completedWorkouts: List<CompletedWorkout>,
     val rejectedFingerprints: Set<String>,
-    /** False when the plan's zones cannot be trusted (no anchor its paces were written from); every edit is then advisory. */
-    val paceZonesKnown: Boolean = true,
+    /** False for a plan built outside the app (`WorkoutClassifier.isFullyLabelled`); every edit to it is then advisory. */
+    val fullyLabelled: Boolean = true,
 )
 
 /** A workout as a suggestion shows it: its title, its steps (null when unparsed) and its workout text. */

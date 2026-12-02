@@ -8,6 +8,19 @@ the code that implements it and the test that pins it. Sources are cited by book
 The rules engine only reads; every rule proposes edits that the athlete accepts or rejects one by one. An active
 injury report silences every rule except rule 8.
 
+Decision: plans are read by their step labels, not their paces. A step's zone comes from its label (`easy`, `long`,
+`warm up`, `cool down`, `jog`, `walk back`, `T`, `I`, `R`, `sub-T`), from rest intensity, or from a `stride`/`hill`
+label; its pace is never matched to the nearest band of a guessed anchor. A plan is fully labelled when every paced
+step is a rest or carries one of these labels (or `race` or an injury-cut marker), as the app's generator and rules
+always write them. Only a fully labelled plan gets writable suggestions. Any other plan (built by a script, imported or
+hand-edited) is external: every suggestion on it is advisory, with a note that the app did not build it. A fully
+labelled plan whose paces were changed by hand still reads by its labels, and edits use the plan's own labelled
+paces. No anchor is stored for a plan, and the athlete never picks one. The current fitness anchor only drives
+advice about the athlete (the threshold pace setting). Verification after an Accept checks labels, structure and
+units, not anchor bands. This replaces per-plan anchor storage, which could trust an anchor that the plan's paces
+disagreed with. See [WorkoutClassifier.kt](/src/main/kotlin/com/runningcoach/domain/WorkoutClassifier.kt) and
+[WorkoutClassifierTest.kt](/src/test/kotlin/com/runningcoach/domain/WorkoutClassifierTest.kt).
+
 ### §6 rule 0: Return after a layoff
 
 After a stretch of run-free days, the same number of days that follow it are a return window. In its first half each
@@ -50,8 +63,8 @@ Test: [PlanRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/PlanRule
 ### §6 rule 4: Phase order before the race
 
 The training block moves from fast repetitions through intervals to threshold and race-pace work. Interval work
-planned in the last few weeks before race week is re-paced to threshold, so there is no VO2max peak right before the
-taper (Daniels ch. 13).
+planned in the last few weeks before race week is re-paced to the plan's own threshold pace, so there is no VO2max
+peak right before the taper (Daniels ch. 13).
 
 Source: [QualityRules.kt](/src/main/kotlin/com/runningcoach/domain/rules/QualityRules.kt)
 Test: [PlanRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/PlanRulesTest.kt)

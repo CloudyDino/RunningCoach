@@ -38,11 +38,14 @@ data class ClassifiedWorkout(
     val fullyEncodable: Boolean,
 )
 
-/** A folder's workouts classified under [method], in folder order; week 0 starts on the folder start date. */
+/**
+ * A folder's workouts classified under [method], in folder order; week 0 starts on the folder start date. [paces] are
+ * the plan's own paces by zone ([WorkoutClassifier.labelledPaces]), which edits to it are written at.
+ */
 data class AnalysedPlan(
     val folder: FolderSnapshot,
     val method: TrainingMethod,
-    val bands: MethodBands?,
+    val paces: Map<Zone, PaceBand>,
     val workouts: List<ClassifiedWorkout>,
 ) {
     val weekCount: Int = (workouts.maxOfOrNull { it.weekIndex } ?: -1) + 1
@@ -59,8 +62,8 @@ data class AnalysedPlan(
 private val DAYS_PER_WEEK = DayOfWeek.entries.size
 
 /**
- * Reads kinds and zones back from workout steps: the one zone source for verifier and rules engine, built to agree
- * with what the generator wrote.
+ * Reads kinds and zones back from workout step labels, never from paces: the one zone source for verifier and rules
+ * engine, built to agree with what the generator wrote.
  */
 object WorkoutClassifier {
     // Matched as a label substring with [StepLabels.STRIDE], so `strides` and `Hill Sprints` match too.
@@ -92,9 +95,6 @@ object WorkoutClassifier {
      */
     const val INJURY_CUT_LABEL = "injury cut"
 
-    // Paces are written to the whole second, so a read-back pace is within a second of the band it was written from.
-    private const val PACE_MATCH_TOLERANCE_SEC = 1.0
-
     // Float tolerance on the share comparison, the generator's, so a long run built exactly at the share passes.
     private const val SHARE_EPSILON = 1e-6
 
@@ -102,17 +102,18 @@ object WorkoutClassifier {
      * [workouts] dated from [folder]'s start and classified under [method]; no workouts when the folder has no start.
      * RACE (on [raceDate], or `race` in the name or a leaf label, AC 9) wins over QUALITY (any T, I, R or sub-T leaf),
      * which wins over LONG (`long` name or leaf label), else EASY. A week of three or more runs with no LONG then
-     * takes its strictly largest EASY run as LONG, so a label-less taper week still has a long run.
+     * takes its strictly largest EASY run as LONG, so a label-less taper week still has a long run. [paces] default to
+     * [workouts]' own; pass the whole plan's when classifying some of its workouts.
      */
     fun classify(
         folder: FolderSnapshot,
         workouts: List<PlanWorkout>,
         method: TrainingMethod,
-        bands: MethodBands?,
         raceDate: LocalDate?,
+        paces: Map<Zone, PaceBand> = labelledPaces(workouts),
     ): AnalysedPlan {
-        val start = folder.startDate ?: return AnalysedPlan(folder, method, bands, emptyList())
-        val classified = workouts.map { classifyWorkout(it, start, method.volumeUnit, bands, raceDate) }
+        val start = folder.startDate ?: return AnalysedPlan(folder, method, paces, emptyList())
+        val classified = workouts.map { classifyWorkout(it, start, method.volumeUnit, paces[Zone.E], raceDate) }
         val fallbackLongs =
             classified
                 .groupBy { it.weekIndex }
@@ -121,7 +122,7 @@ object WorkoutClassifier {
                 .mapNotNull { week -> strictlyLargestEasy(week) }
                 .toSet()
         val withLongs = classified.map { if (it in fallbackLongs) it.copy(kind = WorkoutKind.LONG) else it }
-        return AnalysedPlan(folder, method, bands, withLongs)
+        return AnalysedPlan(folder, method, paces, withLongs)
     }
 
     /**
@@ -146,23 +147,36 @@ object WorkoutClassifier {
     fun isRaceLeaf(leaf: LeafStep): Boolean = leaf.label.orEmpty().contains(StepLabels.RACE, ignoreCase = true)
 
     /**
-     * Whether [workout]'s paces were written from [bands]: every paced step is zoned without bands (a rest, strides or
-     * hills), is a race step, or names its zone in its label (as the generator and the rules write them) and carries
-     * one of that zone's bands to the second the pace text is written in. Bands from another anchor, or a paced step
-     * whose zone its label does not name, fail: the step's zone could then only be guessed from the nearest band.
+     * Whether every paced step of [workouts] is a rest or names its zone in a label the app writes, as the generator
+     * and the rules always do. Only such a plan's zones are known; any other plan was built outside the app.
      */
-    fun pacesMatchBands(
-        workout: PlanWorkout,
-        bands: MethodBands,
-    ): Boolean =
-        workout.doc
-            ?.leaves()
-            .orEmpty()
-            .filter { it.pace != null }
-            .all { leaf ->
-                leafZone(leaf, null) != Zone.E ||
-                    isRaceLeaf(leaf) ||
-                    labelledZone(leaf)?.let { zone -> zoneBands(zone, bands).any { it.sameAs(checkNotNull(leaf.pace)) } } == true
+    fun isFullyLabelled(workouts: List<PlanWorkout>): Boolean =
+        workouts.all { w ->
+            w.doc
+                ?.leaves()
+                .orEmpty()
+                .all(::isLabelled)
+        }
+
+    /** Whether [leaf] is unpaced, or its zone or race step is read from its label or rest intensity. */
+    fun isLabelled(leaf: LeafStep): Boolean = leaf.pace == null || isRaceLeaf(leaf) || (fixedZone(leaf) ?: labelledZone(leaf)) != null
+
+    /**
+     * The pace [workouts]' steps labelled with each zone carry most often, the first on a tie: the plan's own paces,
+     * whatever anchor they came from.
+     */
+    fun labelledPaces(workouts: List<PlanWorkout>): Map<Zone, PaceBand> =
+        workouts
+            .flatMap { it.doc?.leaves().orEmpty() }
+            .filter { fixedZone(it) == null }
+            .mapNotNull { leaf -> leaf.pace?.let { pace -> labelledZone(leaf)?.let { it to pace } } }
+            .groupBy({ it.first }, { it.second })
+            .mapValues { (_, paces) ->
+                paces
+                    .groupingBy { it }
+                    .eachCount()
+                    .maxBy { it.value }
+                    .key
             }
 
     private fun labelledZone(leaf: LeafStep): Zone? =
@@ -173,23 +187,6 @@ object WorkoutClassifier {
         val label = leaf.label.orEmpty().trim()
         return label.startsWith(INJURY_CUT_LABEL, ignoreCase = true)
     }
-
-    private fun zoneBands(
-        zone: Zone,
-        bands: MethodBands,
-    ): List<PaceBand> =
-        when (zone) {
-            Zone.E -> listOf(bands.e)
-            Zone.T -> listOfNotNull(bands.t)
-            Zone.I -> listOfNotNull(bands.i)
-            Zone.R -> listOfNotNull(bands.r)
-            Zone.SUB_T -> listOfNotNull(bands.subT3, bands.subT6, bands.subT10)
-            else -> emptyList()
-        }
-
-    private fun PaceBand.sameAs(other: PaceBand): Boolean =
-        abs(minOf(fastSecPerMi, slowSecPerMi) - minOf(other.fastSecPerMi, other.slowSecPerMi)) <= PACE_MATCH_TOLERANCE_SEC &&
-            abs(maxOf(fastSecPerMi, slowSecPerMi) - maxOf(other.fastSecPerMi, other.slowSecPerMi)) <= PACE_MATCH_TOLERANCE_SEC
 
     /** Ascending indices of weeks with volume in which some LONG run passes the method's long-run share. */
     fun longRunShareViolations(plan: AnalysedPlan): List<Int> =
@@ -216,11 +213,11 @@ object WorkoutClassifier {
         workout: PlanWorkout,
         start: LocalDate,
         unit: VolumeUnit,
-        bands: MethodBands?,
+        easy: PaceBand?,
         raceDate: LocalDate?,
     ): ClassifiedWorkout {
         val leaves = workout.doc?.leaves().orEmpty()
-        val zoned = leaves.map { it to leafZone(it, bands) }
+        val zoned = leaves.map { it to leafZone(it) }
         val zones = zoned.map { it.second }.toSet()
         val date = start.plusDays(workout.day.toLong())
         val kind =
@@ -235,9 +232,9 @@ object WorkoutClassifier {
             date = date,
             weekIndex = Math.floorDiv(workout.day, DAYS_PER_WEEK),
             kind = kind,
-            zoneDistanceM = zoneVolumes(zoned, VolumeUnit.DISTANCE_M, bands),
-            zoneTimeSec = zoneVolumes(zoned, VolumeUnit.TIME_SEC, bands),
-            volume = leaves.sumOf { leafVolume(it, unit, bands) },
+            zoneDistanceM = zoneVolumes(zoned, VolumeUnit.DISTANCE_M, easy),
+            zoneTimeSec = zoneVolumes(zoned, VolumeUnit.TIME_SEC, easy),
+            volume = leaves.sumOf { leafVolume(it, unit, easy) },
             hasHillSprints = Zone.HILL in zones,
             hasStrides = Zone.STRIDE in zones,
             fullyEncodable = isFullyEncodable(workout.doc),
@@ -247,16 +244,15 @@ object WorkoutClassifier {
     private fun zoneVolumes(
         zoned: List<Pair<LeafStep, Zone>>,
         unit: VolumeUnit,
-        bands: MethodBands?,
-    ): Map<Zone, Double> = zoned.groupBy({ it.second }, { leafVolume(it.first, unit, bands) }).mapValues { it.value.sum() }
+        easy: PaceBand?,
+    ): Map<Zone, Double> = zoned.groupBy({ it.second }, { leafVolume(it.first, unit, easy) }).mapValues { it.value.sum() }
 
-    /** [leaf]'s volume, converting an unpaced non-rest step at the easy band (its zone, E) rather than counting 0. */
+    /** [leaf]'s volume, converting an unpaced non-rest step at the plan's [easy] pace rather than counting 0. */
     private fun leafVolume(
         leaf: LeafStep,
         unit: VolumeUnit,
-        bands: MethodBands?,
+        easy: PaceBand?,
     ): Double {
-        val easy = bands?.e
         val paced = if (leaf.pace == null && easy != null && leaf.intensity != StepIntensity.REST) leaf.copy(pace = easy) else leaf
         return paced.volume(unit)
     }
@@ -268,33 +264,19 @@ object WorkoutClassifier {
     }
 
     /**
-     * [leaf]'s zone: REST by intensity; STRIDE or HILL by a `stride`/`hill` label substring (AC 10), so strides at the
-     * R band never count as R work; else the band whose midpoint is nearest the leaf's, E without bands or pace.
+     * [leaf]'s zone, from its label and intensity alone: REST by intensity; STRIDE or HILL by a `stride`/`hill` label
+     * substring (AC 10), so strides at the R band never count as R work; else the zone its label names, E for a step
+     * whose label names none (a race step, or one written outside the app).
      */
-    fun leafZone(
-        leaf: LeafStep,
-        bands: MethodBands?,
-    ): Zone {
+    fun leafZone(leaf: LeafStep): Zone = fixedZone(leaf) ?: labelledZone(leaf) ?: Zone.E
+
+    private fun fixedZone(leaf: LeafStep): Zone? {
         val label = leaf.label.orEmpty()
-        val pace = leaf.pace
         return when {
             leaf.intensity == StepIntensity.REST -> Zone.REST
             label.contains(StepLabels.STRIDE, ignoreCase = true) -> Zone.STRIDE
             label.contains(HILL_MARKER, ignoreCase = true) -> Zone.HILL
-            bands == null || pace == null -> Zone.E
-            else ->
-                listOf(
-                    bands.e to Zone.E,
-                    bands.m to Zone.M,
-                    bands.t to Zone.T,
-                    bands.i to Zone.I,
-                    bands.r to Zone.R,
-                    bands.subT3 to Zone.SUB_T,
-                    bands.subT6 to Zone.SUB_T,
-                    bands.subT10 to Zone.SUB_T,
-                ).mapNotNull { (band, zone) -> band?.let { it to zone } }
-                    .minBy { (band, _) -> abs(band.midSecPerMi - pace.midSecPerMi) }
-                    .second
+            else -> null
         }
     }
 }

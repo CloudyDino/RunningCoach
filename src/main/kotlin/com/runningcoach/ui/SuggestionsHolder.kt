@@ -74,27 +74,6 @@ class SuggestionsHolder(
     /** Records [id] as the selected folder's method when none is recorded, then analyses it again (AC 63). */
     fun chooseMethod(id: MethodId): Job = analyseWith(methodOverride = id)
 
-    /**
-     * Stores [vdot] as the anchor the analysed folder's paces were written from, so its zones (and so its edits) can
-     * be trusted, then analyses it again. Does nothing while no folder is analysed.
-     */
-    fun chooseAnchor(vdot: Double): Job {
-        val folderId = state.value.context?.folderId ?: return Job().apply { complete() }
-        return scope.launch {
-            val failure =
-                try {
-                    withContext(session.services.ioDispatcher) { session.services.planAnchors.store(folderId, vdot) }
-                    analyse().join()
-                    return@launch
-                } catch (e: IOException) {
-                    e
-                } catch (e: SerializationException) {
-                    e
-                }
-            mutableState.update { it.copy(error = "Could not store the plan's anchor: ${failure.message}") }
-        }
-    }
-
     /** Stores [s]'s fingerprint for the selected athlete, so later analyses omit it (AC 96), and drops it from the list. */
     fun reject(s: Suggestion): Job {
         val athleteId = session.selectedAthleteId.value

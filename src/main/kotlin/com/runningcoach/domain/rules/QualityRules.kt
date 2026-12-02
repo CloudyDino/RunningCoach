@@ -116,19 +116,22 @@ internal object QualityRules {
             }
     }
 
-    /** Rule 4 (Daniels, with a race date): I work in the three weeks before race week is re-paced to the T band (AC 56). */
+    /**
+     * Rule 4 (Daniels, with a race date): I work in the three weeks before race week is re-paced to the plan's own T
+     * pace (AC 56); skipped when no step of the plan is labelled T.
+     */
     fun rule4(input: AnalysisInput): List<RuleDraft> {
         val plan = input.plan ?: return emptyList()
         val raceDate = input.raceDate ?: return emptyList()
         val start = plan.folder.startDate ?: return emptyList()
-        val t = plan.bands?.t ?: return emptyList()
+        val t = plan.paces[Zone.T] ?: return emptyList()
         if (plan.method.id != MethodId.DANIELS) return emptyList()
         val raceWeek = Math.floorDiv(ChronoUnit.DAYS.between(start, raceDate), DAYS_PER_WEEK.toLong()).toInt()
         val weeks = raceWeek - NO_INTERVAL_WEEKS until raceWeek
 
         fun repaced(leaf: LeafStep) =
             when {
-                WorkoutClassifier.leafZone(leaf, plan.bands) != Zone.I -> leaf
+                WorkoutClassifier.leafZone(leaf) != Zone.I -> leaf
                 // The label names the work kind in the derived title, so an `I` rep at T pace becomes a `T` rep.
                 leaf.hasLabel(StepLabels.I) -> leaf.copy(label = StepLabels.T, pace = t)
                 else -> leaf.copy(pace = t)
@@ -194,11 +197,10 @@ internal object QualityRules {
 
     /**
      * One advisory when the athlete's threshold pace setting is missing or more than a second per mile off the anchor
-     * VDOT's T pace (AC 61); skipped without an anchor or when the plan's bands could not be derived from it.
+     * VDOT's T pace (AC 61); skipped without an anchor.
      */
     fun threshold(input: AnalysisInput): List<RuleDraft> {
         val vdot = input.anchorVdot ?: return emptyList()
-        if (input.plan != null && input.plan.bands == null) return emptyList()
         val t = Vdot.paceSecPerMi(vdot, ZonePoint.T)
         val setting = input.thresholdPaceSetting
         if (setting != null && abs(t - setting) <= THRESHOLD_TOLERANCE_SEC_PER_MI) return emptyList()
@@ -261,7 +263,7 @@ internal object QualityRules {
         val steps = checkNotNull(session.workout.doc).steps
         val blocks =
             steps.indices.filter { i ->
-                (steps[i] as? RepeatBlock)?.steps?.any { WorkoutClassifier.leafZone(it, plan.bands) in zones } == true
+                (steps[i] as? RepeatBlock)?.steps?.any { WorkoutClassifier.leafZone(it) in zones } == true
             }
         if (blocks.none { (steps[it] as RepeatBlock).reps > 1 }) return null
 
@@ -331,7 +333,7 @@ internal object QualityRules {
         steps: List<StepNode>,
     ): ClassifiedWorkout {
         val workout = session.workout.copy(doc = WorkoutDoc(steps))
-        return WorkoutClassifier.classify(plan.folder, listOf(workout), plan.method, plan.bands, null).workouts.single()
+        return WorkoutClassifier.classify(plan.folder, listOf(workout), plan.method, null, plan.paces).workouts.single()
     }
 
     private fun percent(share: Double): String = formatDecimal(share * PERCENT)

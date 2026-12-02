@@ -25,7 +25,6 @@ class VerificationRunner(
         method: TrainingMethod?,
         requestedStartDate: LocalDate?,
         raceDate: LocalDate?,
-        anchorVdot: Double?,
         scope: VerificationScope,
         athleteId: String,
     ): VerificationReport {
@@ -42,7 +41,6 @@ class VerificationRunner(
                 workouts = workouts,
                 expectedWorkoutCount = expectedWorkoutCount,
                 method = method,
-                bands = bandsOrNull(method, anchorVdot),
                 appliedPlan = applied,
                 requestedStartDate = requestedStartDate,
                 raceDate = raceDate,

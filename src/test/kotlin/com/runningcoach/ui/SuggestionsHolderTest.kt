@@ -7,7 +7,6 @@ import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.DtoMapping
-import com.runningcoach.app.PlanAnchorStore
 import com.runningcoach.app.VerificationRunner
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.ManualRaceRecord
@@ -85,12 +84,11 @@ class SuggestionsHolderTest {
     /** A new store, session and holder on [prefsFile], as after an app restart. */
     private fun TestScope.holder(athletes: List<String> = listOf(ATHLETE)): SuggestionsHolder {
         val io = StandardTestDispatcher(testScheduler)
-        val services = AppServices({ server.engine }, InMemorySecretStore(), PreferencesStore(prefsFile), clock, {}, {}, io, anchorStore)
+        val services = AppServices({ server.engine }, InMemorySecretStore(), PreferencesStore(prefsFile), clock, {}, {}, io)
         val session = AthleteSession(testClient(server), ATHLETE, athletes, services).also { lastSession = it }
         return SuggestionsHolder(session, AnalysisService(session), AcceptService(session, VerificationRunner(session)), backgroundScope)
     }
 
-    private val anchorStore by lazy { PlanAnchorStore(dir.resolve("plan-anchors.json")) }
     private lateinit var lastSession: AthleteSession
 
     @Test
@@ -184,24 +182,21 @@ class SuggestionsHolderTest {
         races: List<ManualRaceRecord> = emptyList(),
         pacedBy: ManualRaceRecord = recentRace,
         quality: Pair<String, PaceBand>? = null,
-        easyPace: PaceBand? = null,
     ): AnalysisContext {
-        val holder = overCeilingHolder(races, pacedBy, quality, easyPace)
+        val holder = overCeilingHolder(races, pacedBy, quality)
         return assertNotNull(holder.state.value.context, "${holder.state.value}")
     }
 
     /**
-     * A holder that analysed one week with an easy run and a long run paced at [easyPace], by default [pacedBy]'s E
-     * band, over the ceiling, with a Daniels record asking for an earlier start, and [races] stored as the athlete's
+     * A holder that analysed one week with an easy run and a long run paced at [pacedBy]'s E band, over the ceiling, with a Daniels record asking for an earlier start, and [races] stored as the athlete's
      * results. [quality] adds a run of one step with that label and pace.
      */
     private suspend fun TestScope.overCeilingHolder(
         races: List<ManualRaceRecord> = emptyList(),
         pacedBy: ManualRaceRecord = recentRace,
         quality: Pair<String, PaceBand>? = null,
-        easyPace: PaceBand? = null,
     ): SuggestionsHolder {
-        val pace = paceJson(easyPace ?: DanielsMethod().bands(vdotOf(pacedBy)).e)
+        val pace = paceJson(DanielsMethod().bands(vdotOf(pacedBy)).e)
         val qualityRun =
             quality?.let { (label, band) ->
                 """,{"id":$THRESHOLD_ID,"folder_id":$FOLDER_ID,"day":4,"name":"Session",""" +
@@ -240,122 +235,52 @@ class SuggestionsHolderTest {
     }
 
     @Test
-    fun `with an anchor that matches the plan's paces a workout edit is writable`() =
+    fun `a fully labelled plan gets writable workout edits without any fitness anchor`() =
         runTest {
-            val context = analysedOverCeiling(races = listOf(recentRace))
+            val context = analysedOverCeiling()
 
-            assertTrue(context.paceZonesKnown)
+            assertTrue(context.fullyLabelled)
             assertTrue(context.suggestions.any { it.targetWorkoutId != null && it.writable }, "${context.suggestions}")
         }
 
     @Test
-    fun `a plan paced from an older slower race is analysed against that race, not the newer one`() =
+    fun `a fully labelled plan with a T step hand-repaced to easy pace keeps writable edits`() =
         runTest {
-            val older = DanielsMethod().bands(vdotOf(olderSlowerRace))
-            val context =
-                analysedOverCeiling(
-                    races = listOf(olderSlowerRace, recentRace),
-                    pacedBy = olderSlowerRace,
-                    quality = StepLabels.T to checkNotNull(older.t),
-                )
+            val e = DanielsMethod().bands(vdotOf(recentRace)).e
+            val context = analysedOverCeiling(quality = StepLabels.T to e)
 
-            assertTrue(context.paceZonesKnown)
-            assertEquals(vdotOf(olderSlowerRace), assertNotNull(context.accept).anchorVdot)
+            assertTrue(context.fullyLabelled)
             assertTrue(context.suggestions.any { it.targetWorkoutId != null && it.writable }, "${context.suggestions}")
-        }
-
-    @Test
-    fun `an easy-only plan paced from an older slower race is analysed against that race, though the newer one zones it alike`() =
-        runTest {
-            val context = analysedOverCeiling(races = listOf(olderSlowerRace, recentRace), pacedBy = olderSlowerRace)
-
-            assertTrue(context.paceZonesKnown)
-            assertEquals(vdotOf(olderSlowerRace), assertNotNull(context.accept).anchorVdot)
         }
 
     @Test
     fun `a plan carrying an applied injury-cut marker keeps its edits writable`() =
         runTest {
             val e = DanielsMethod().bands(vdotOf(recentRace)).e
-            val context = analysedOverCeiling(races = listOf(recentRace), quality = "injury cut march first" to e)
+            val context = analysedOverCeiling(quality = "injury cut march first" to e)
 
-            assertTrue(context.paceZonesKnown)
+            assertTrue(context.fullyLabelled)
             assertTrue(context.suggestions.any { it.targetWorkoutId != null && it.writable }, "${context.suggestions}")
         }
 
     @Test
-    fun `a paced step without a zone label cannot be checked, so every workout edit is advisory`() =
+    fun `an external plan, with a paced step whose label names no zone, gets only advisory suggestions`() =
         runTest {
             val t = checkNotNull(DanielsMethod().bands(vdotOf(recentRace)).t)
             val context = analysedOverCeiling(races = listOf(recentRace), quality = "Tempo" to t)
 
-            assertFalse(context.paceZonesKnown)
-            val targeted = context.suggestions.filter { it.targetWorkoutId != null }
-            assertTrue(targeted.isNotEmpty(), "${context.suggestions}")
-            assertTrue(targeted.none { it.writable }, "$targeted")
+            assertFalse(context.fullyLabelled)
+            assertTrue(context.suggestions.any { it.targetWorkoutId != null }, "${context.suggestions}")
+            assertTrue(context.suggestions.none { it.writable }, "${context.suggestions}")
         }
 
     @Test
-    fun `a stored plan anchor is used after its race has aged out of the candidates`() =
+    fun `threshold advice uses the current fitness anchor, not the older race the plan was paced from`() =
         runTest {
-            anchorStore.store(FOLDER_ID, vdotOf(olderSlowerRace))
-
-            val context = analysedOverCeiling(pacedBy = olderSlowerRace)
-
-            assertTrue(context.paceZonesKnown)
-            assertEquals(vdotOf(olderSlowerRace), context.planAnchorVdot)
-            assertTrue(context.suggestions.any { it.targetWorkoutId != null && it.writable }, "${context.suggestions}")
-        }
-
-    @Test
-    fun `an imported plan with its own pace ranges becomes writable once the user chooses its anchor`() =
-        runTest {
-            val e = DanielsMethod().bands(vdotOf(recentRace)).e
-            val custom = PaceBand(e.fastSecPerMi - CUSTOM_RANGE_SEC, e.slowSecPerMi + CUSTOM_RANGE_SEC)
-            val holder = overCeilingHolder(races = listOf(recentRace), easyPace = custom)
-            assertFalse(checkNotNull(holder.state.value.context).paceZonesKnown)
-
-            holder.chooseAnchor(vdotOf(recentRace)).join()
-
-            val context = assertNotNull(holder.state.value.context, "${holder.state.value}")
-            assertTrue(context.paceZonesKnown)
-            assertTrue(context.suggestions.any { it.targetWorkoutId != null && it.writable }, "${context.suggestions}")
-            assertEquals(vdotOf(recentRace), anchorStore.anchorOf(FOLDER_ID))
-        }
-
-    @Test
-    fun `threshold advice uses the current fitness anchor, not the older anchor the plan was paced from`() =
-        runTest {
-            anchorStore.store(FOLDER_ID, vdotOf(olderSlowerRace))
-
             val context = analysedOverCeiling(races = listOf(recentRace), pacedBy = olderSlowerRace)
 
             val threshold = context.suggestions.single { it.ruleId == RuleIds.THRESHOLD }
             assertEquals(formatPace(Vdot.paceSecPerMi(vdotOf(recentRace), ZonePoint.T)) + "/mi", threshold.proposedValue)
-            assertEquals(vdotOf(olderSlowerRace), context.planAnchorVdot)
-        }
-
-    @Test
-    fun `without a fitness anchor no workout edit is writable`() =
-        runTest {
-            val context = analysedOverCeiling()
-
-            assertFalse(context.paceZonesKnown)
-            val targeted = context.suggestions.filter { it.targetWorkoutId != null }
-            assertTrue(targeted.isNotEmpty(), "${context.suggestions}")
-            assertTrue(targeted.none { it.writable }, "$targeted")
-        }
-
-    @Test
-    fun `an anchor whose bands read a T-labelled step as easy makes every workout edit advisory`() =
-        runTest {
-            val e = DanielsMethod().bands(vdotOf(recentRace)).e
-            val context = analysedOverCeiling(races = listOf(recentRace), quality = StepLabels.T to e)
-
-            assertFalse(context.paceZonesKnown)
-            val targeted = context.suggestions.filter { it.targetWorkoutId != null }
-            assertTrue(targeted.isNotEmpty(), "${context.suggestions}")
-            assertTrue(targeted.none { it.writable }, "$targeted")
         }
 
     @Test
@@ -465,7 +390,6 @@ class SuggestionsHolderTest {
         const val RACE_SEC = 1200.0
         const val OLDER_RACE_DAYS_AGO = 20L
         const val SLOWER_RACE_SEC = 1450.0
-        const val CUSTOM_RANGE_SEC = 12.0
         const val OTHER_ATHLETE = "i900012"
     }
 }
