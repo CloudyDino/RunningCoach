@@ -219,11 +219,11 @@ class CalendarHolderTest {
                     .single()
             assertEquals(EntryState.MISSED, chip.state)
             assertEquals(81L, chip.workout?.id)
-            // The grid runs 2027-03-01..2027-04-04; events are read from a year before it, and to a week past its end.
+            // The grid runs 2027-03-01..2027-04-04; events and runs are read a week past each edge.
             assertTrue(
                 server.requests.any {
                     it.path == "/athlete/$OWNER/events" &&
-                        it.query["oldest"] == "2026-03-01" &&
+                        it.query["oldest"] == "2027-02-22" &&
                         it.query["newest"] == "2027-04-11"
                 },
             )
@@ -239,7 +239,7 @@ class CalendarHolderTest {
             assertTrue(
                 server.requests.any {
                     it.path == "/athlete/$OWNER/events" &&
-                        it.query["oldest"] == "2026-03-29" &&
+                        it.query["oldest"] == "2027-03-22" &&
                         it.query["newest"] == "2027-05-09"
                 },
             )
@@ -269,8 +269,11 @@ class CalendarHolderTest {
 
             holder.refresh().join()
 
-            val query = server.requests.last { it.path == "/athlete/$OWNER/events" }.query
-            assertEquals("2026-03-01", query["oldest"])
+            assertTrue(
+                server.requests.any {
+                    it.path == "/athlete/$OWNER/events" && it.query["oldest"] == "2026-03-01" && it.query["newest"] == "2027-02-21"
+                },
+            )
             // The December workout is not kept, so the run it was paired with shows unplanned.
             assertEquals(
                 listOf(EntryState.UNPLANNED),
