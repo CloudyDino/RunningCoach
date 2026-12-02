@@ -1,0 +1,117 @@
+package com.runningcoach.app
+
+import com.runningcoach.data.AthleteDto
+import com.runningcoach.data.IntervalsClient
+import com.runningcoach.data.TrainingPlanDto
+import com.runningcoach.domain.CalendarEvent
+import com.runningcoach.domain.FolderSnapshot
+import com.runningcoach.domain.MethodBands
+import com.runningcoach.domain.PlanWorkout
+import com.runningcoach.domain.RunActivity
+import com.runningcoach.domain.TrainingMethod
+import com.runningcoach.domain.WellnessRecord
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.io.Closeable
+import java.time.Clock
+import java.time.DateTimeException
+import java.time.LocalDate
+import java.time.ZoneId
+
+/** Weeks of activity history the dashboard shows, ending today. */
+const val DASHBOARD_WEEKS = 12
+
+/** Today's date in [timezone] (the athlete's `/training-plan` zone), or in [clock]'s zone when it is absent or invalid (AC 79). */
+fun todayFor(
+    timezone: String?,
+    clock: Clock,
+): LocalDate {
+    val zone =
+        timezone?.let {
+            try {
+                ZoneId.of(it)
+            } catch (e: DateTimeException) {
+                null
+            }
+        } ?: clock.zone
+    return LocalDate.now(clock.withZone(zone))
+}
+
+/** [method]'s bands at [vdot], or null when either is unknown or the VDOT is too extreme for the method to compute bands. */
+fun bandsOrNull(
+    method: TrainingMethod?,
+    vdot: Double?,
+): MethodBands? {
+    if (method == null || vdot == null) return null
+    return runCatching { method.bands(vdot) }.getOrNull()
+}
+
+/**
+ * One connected intervals.icu account. Athlete-scoped reads go to the [selectedAthleteId] (AC 77); folders and
+ * workouts always live under [ownerId], the account the API key belongs to. [athleteIds] is the owner followed by
+ * every coached athlete, none repeated (AC 76). The session owns [client] and closes it on [close].
+ */
+class AthleteSession(
+    val client: IntervalsClient,
+    val ownerId: String,
+    val athleteIds: List<String>,
+    val services: AppServices,
+) : Closeable {
+    init {
+        require(athleteIds.firstOrNull() == ownerId && athleteIds.distinct() == athleteIds) {
+            "athleteIds must start with the owner and repeat no id: $athleteIds"
+        }
+    }
+
+    private val selected = MutableStateFlow(ownerId)
+    val selectedAthleteId: StateFlow<String> = selected.asStateFlow()
+
+    /** Switches every athlete-scoped read to [athleteId], one of [athleteIds]. */
+    fun select(athleteId: String) {
+        require(athleteId in athleteIds) { "Unknown athlete id: $athleteId" }
+        selected.value = athleteId
+    }
+
+    /** The plan applied to the selected athlete. */
+    suspend fun trainingPlan(): TrainingPlanDto = client.getTrainingPlan(selected.value)
+
+    /** Today in the selected athlete's `/training-plan` timezone (AC 79). */
+    suspend fun today(): LocalDate = todayFor(trainingPlan().timezone, services.clock)
+
+    /** The selected athlete's profile. */
+    suspend fun athlete(): AthleteDto = client.getAthlete(selected.value)
+
+    /** The selected athlete's activities from [oldest] to [newest]; those in [withIntervalsFor] carry their recorded intervals. */
+    suspend fun activities(
+        oldest: LocalDate,
+        newest: LocalDate,
+        withIntervalsFor: Set<String> = emptySet(),
+    ): List<RunActivity> {
+        val athleteId = selected.value
+        val activities = client.getActivities(athleteId, oldest, newest)
+        val detailIds = activities.map { it.id }.filter { it in withIntervalsFor }
+        val details = if (detailIds.isEmpty()) emptyMap() else client.getActivityDetails(athleteId, detailIds).associateBy { it.id }
+        return activities.map { DtoMapping.activity(it, details[it.id]) }
+    }
+
+    /** The selected athlete's wellness records from [oldest] to [newest]. */
+    suspend fun wellness(
+        oldest: LocalDate,
+        newest: LocalDate,
+    ): List<WellnessRecord> = client.getWellness(selected.value, oldest, newest).map(DtoMapping::wellness)
+
+    /** The selected athlete's calendar events from [oldest] to [newest]. */
+    suspend fun events(
+        oldest: LocalDate,
+        newest: LocalDate,
+    ): List<CalendarEvent> = client.getEvents(selected.value, oldest, newest).map(DtoMapping::event)
+
+    /** The owner's workout library folders and plans; coached athletes' plans are written there too. */
+    suspend fun ownerFolders(): List<FolderSnapshot> = client.getFolders(ownerId).map(DtoMapping::folder)
+
+    /** The workouts of the owner's folder [folderId], in creation order. */
+    suspend fun folderWorkouts(folderId: Long): List<PlanWorkout> = client.getWorkouts(ownerId, folderId).map(DtoMapping::workout)
+
+    override fun close() = client.close()
+}
