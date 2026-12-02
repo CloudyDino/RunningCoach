@@ -1,7 +1,11 @@
 package com.runningcoach.app
 
+import com.runningcoach.data.IntervalsApiException
+import com.runningcoach.data.WorkoutUpdateDto
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.VerificationReport
+import com.runningcoach.domain.VerificationScope
+import java.time.LocalDate
 
 sealed interface AcceptResult {
     /** The edit was written and the folder read back passed every check; [written] lists each changed object (AC 102). */
@@ -39,6 +43,70 @@ class AcceptService(
     private val session: AthleteSession,
     private val verifier: VerificationRunner,
 ) {
+    /**
+     * Writes [suggestion]'s edit under the selected athlete's write lock: the workout PUT under the owner, then, when
+     * [ctx]'s folder is the athlete's applied plan, the apply PUT with the plan id and start date read before the edit
+     * (AC 97, 99), so the calendar shows the edited workout; then verifies the folder read back. Calendar events are
+     * never written (AC 98). The first failed write stops the sequence.
+     */
+    suspend fun accept(
+        suggestion: Suggestion,
+        ctx: AcceptContext,
+    ): AcceptResult {
+        notWritable(suggestion)?.let { return it }
+        val athleteId = session.selectedAthleteId.value
+        return when (val outcome = session.writes.runExclusive(athleteId) { acceptExclusive(suggestion, ctx, athleteId) }) {
+            is Exclusive.Ran -> outcome.value
+            Exclusive.Busy -> AcceptResult.Busy
+        }
+    }
+
+    private suspend fun acceptExclusive(
+        suggestion: Suggestion,
+        ctx: AcceptContext,
+        athleteId: String,
+    ): AcceptResult {
+        val after = checkNotNull(suggestion.after)
+        val workoutId = checkNotNull(suggestion.targetWorkoutId)
+        val ownerId = session.ownerId
+        val pre = session.trainingPlan(athleteId)
+
+        val workoutCall = "PUT /athlete/$ownerId/workouts/$workoutId"
+        try {
+            session.client.updateWorkout(ownerId, workoutId, WorkoutUpdateDto(name = after.name, description = after.text))
+        } catch (e: IntervalsApiException) {
+            return AcceptResult.Failure(workoutCall, emptyList(), "$workoutCall failed (${e.message}).")
+        }
+        val written = mutableListOf(WrittenObject(WrittenObject.WORKOUT, workoutId.toString()))
+
+        if (pre.trainingPlanId == ctx.folderId) {
+            val applyCall = "PUT /athlete/$athleteId/training-plan"
+            val startDate =
+                pre.trainingPlanStartDate?.let(LocalDate::parse)
+                    ?: session.ownerFolders().firstOrNull { it.id == ctx.folderId }?.startDate
+                    ?: return AcceptResult.Failure(applyCall, written, "$applyCall was not sent (the plan has no start date).")
+            try {
+                session.client.applyTrainingPlan(athleteId, ctx.folderId, startDate)
+            } catch (e: IntervalsApiException) {
+                return AcceptResult.Failure(applyCall, written, "$applyCall failed (${e.message}).")
+            }
+            written += WrittenObject(WrittenObject.TRAINING_PLAN, athleteId)
+        }
+
+        val report =
+            verifier.run(
+                ctx.folderId,
+                ctx.expectedWorkoutCount,
+                ctx.method,
+                null,
+                ctx.raceDate,
+                ctx.anchorVdot,
+                VerificationScope.AfterAccept(workoutId, ctx.preEditLongRunFlagged, ctx.preEditStartDate),
+                athleteId,
+            )
+        return if (report.passed) AcceptResult.Success(written, report) else AcceptResult.VerificationFailed(written, report)
+    }
+
     /** Why [suggestion] cannot be written, or null when it can; sends no write request (AC 104). */
     private suspend fun notWritable(suggestion: Suggestion): AcceptResult.NotWritable? {
         if (!suggestion.writable) return AcceptResult.NotWritable("the suggestion is advisory only")
