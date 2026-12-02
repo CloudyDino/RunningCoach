@@ -1,0 +1,89 @@
+package com.runningcoach.domain
+
+import org.junit.jupiter.api.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class ProgressionTest {
+    private val mile = METERS_PER_MILE
+    private val tolerance = 1e-9
+
+    private fun assertLevels(
+        expected: List<Double>,
+        actual: List<Double>,
+    ) {
+        assertEquals(expected.size, actual.size, "levels $actual")
+        expected.zip(actual).forEach { (e, a) -> assertEquals(e, a, tolerance, "levels $actual") }
+    }
+
+    @Test
+    fun `build from current holds each level 4 weeks then rises 1 mi per weekly run (AC 47)`() {
+        val levels = ProgressionRule.levels(20 * mile, null, 3, ProgressionRule.perSessionStep(VolumeUnit.DISTANCE_M, null), 9)
+
+        assertLevels(listOf(20, 20, 20, 20, 23, 23, 23, 23, 26).map { it * mile }, levels)
+    }
+
+    @Test
+    fun `singles time step is a mile at the E fast bound rounded to the minute and the rise is one step per run (AC 48)`() {
+        val step = ProgressionRule.perSessionStep(VolumeUnit.TIME_SEC, 500.0)
+        val levels = ProgressionRule.levels(3600.0, null, 3, step, 5)
+
+        assertEquals(480.0, step)
+        assertLevels(listOf(3600.0, 3600.0, 3600.0, 3600.0, 3600.0 + 3 * 480.0), levels)
+    }
+
+    @Test
+    fun `singles time step without an E band uses the 10 minute app default`() {
+        assertEquals(600.0, ProgressionRule.perSessionStep(VolumeUnit.TIME_SEC, null))
+    }
+
+    @Test
+    fun `regain climbs the tiers of established volume two weeks each and never above it (AC 49)`() {
+        val levels = ProgressionRule.levels(10.0, 40.0, 3, 1.0, 10)
+
+        assertLevels(listOf(10.0, 10.0, 40.0 / 3, 40.0 / 3, 20.0, 20.0, 30.0, 30.0, 40.0, 40.0), levels)
+        assertTrue(levels.all { it <= 40.0 })
+    }
+
+    @Test
+    fun `after reaching established volume levels hold 4 weeks then follow the build step (AC 50)`() {
+        val levels = ProgressionRule.levels(10.0, 40.0, 3, 1.0, 14)
+
+        assertLevels(listOf(40.0, 40.0, 40.0, 40.0, 43.0, 43.0), levels.drop(8))
+    }
+
+    @Test
+    fun `an established volume at or below current builds from current`() {
+        assertLevels(ProgressionRule.levels(20.0, null, 3, 1.0, 6), ProgressionRule.levels(20.0, 15.0, 3, 1.0, 6))
+    }
+
+    @Test
+    fun `no build weeks gives no levels`() {
+        assertEquals(emptyList<Double>(), ProgressionRule.levels(20.0, null, 3, 1.0, 0))
+    }
+
+    @Test
+    fun `a build rise is capped at 10 steps however many runs a week`() {
+        assertEquals(10.0, ProgressionRule.maxRise(20.0, null, 12, 1.0), tolerance)
+        assertEquals(30.0, ProgressionRule.levels(20.0, null, 12, 1.0, 5).last(), tolerance)
+    }
+
+    @Test
+    fun `the max rise below established volume reaches the next tier`() {
+        assertEquals(20.0 - 40.0 / 3, ProgressionRule.maxRise(40.0 / 3, 40.0, 3, 1.0), tolerance)
+    }
+
+    @Test
+    fun `the per-run limit is the larger baseline plus one step`() {
+        assertEquals(9.0, ProgressionRule.perRunLimit(8.0, 6.0, 1.0))
+        assertEquals(11.0, ProgressionRule.perRunLimit(8.0, 10.0, 1.0))
+    }
+
+    @Test
+    fun `the baseline run is floored at current over runs per week when there is no recent run or the floor is set`() {
+        assertEquals(3.0, ProgressionRule.baselineRun(3.0, 12.0, 3, floor = false, roundingStep = 1.0))
+        assertEquals(4.0, ProgressionRule.baselineRun(null, 12.0, 3, floor = false, roundingStep = 1.0))
+        assertEquals(4.0, ProgressionRule.baselineRun(3.0, 12.0, 3, floor = true, roundingStep = 1.0))
+        assertEquals(6.0, ProgressionRule.baselineRun(6.0, 12.0, 3, floor = true, roundingStep = 1.0))
+    }
+}
