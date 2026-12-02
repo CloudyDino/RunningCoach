@@ -1,0 +1,303 @@
+package com.runningcoach.domain
+
+import com.runningcoach.domain.RuleFixtures.D_BANDS
+import com.runningcoach.domain.RuleFixtures.START
+import com.runningcoach.domain.RuleFixtures.VDOT
+import com.runningcoach.domain.RuleFixtures.afterLeaves
+import com.runningcoach.domain.RuleFixtures.easyMi
+import com.runningcoach.domain.RuleFixtures.iRep
+import com.runningcoach.domain.RuleFixtures.input
+import com.runningcoach.domain.RuleFixtures.longMi
+import com.runningcoach.domain.RuleFixtures.mi
+import com.runningcoach.domain.RuleFixtures.plan
+import com.runningcoach.domain.RuleFixtures.session
+import com.runningcoach.domain.RuleFixtures.tRep
+import com.runningcoach.domain.RuleFixtures.workout
+import org.junit.jupiter.api.Test
+import java.time.LocalDate
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** Small plans and inputs shared by the rules-engine tests: a synthetic folder starting on Monday [START]. */
+internal object RuleFixtures {
+    val START: LocalDate = LocalDate.of(2027, 3, 1)
+    const val FOLDER_ID = 900L
+    const val VDOT = 40.0
+    val DANIELS = DanielsMethod()
+    val SINGLES = SinglesMethod()
+    val D_BANDS = DANIELS.bands(VDOT)
+    val S_BANDS = SINGLES.bands(VDOT)
+
+    fun mi(miles: Double) = miles * METERS_PER_MILE
+
+    fun easyMi(
+        miles: Double,
+        label: String = StepLabels.EASY,
+    ) = LeafStep(label, null, mi(miles), DistanceUnit.MI, D_BANDS.e, StepIntensity.ACTIVE)
+
+    fun longMi(miles: Double) = easyMi(miles, StepLabels.LONG)
+
+    fun easyMin(
+        minutes: Int,
+        label: String = StepLabels.EASY,
+    ) = LeafStep(label, minutes * SECONDS_PER_MINUTE, null, null, S_BANDS.e, StepIntensity.ACTIVE)
+
+    fun tRep(miles: Double = 1.0) = LeafStep(StepLabels.T, null, mi(miles), DistanceUnit.MI, D_BANDS.t, StepIntensity.INTERVAL)
+
+    fun iRep(km: Double = 1.0) = LeafStep(StepLabels.I, null, km * 1000, DistanceUnit.KM, D_BANDS.i, StepIntensity.INTERVAL)
+
+    fun rRep(km: Double = 0.4) = LeafStep(StepLabels.R, null, km * 1000, DistanceUnit.KM, D_BANDS.r, StepIntensity.INTERVAL)
+
+    fun subTRep(minutes: Int) = LeafStep(StepLabels.SUB_T, minutes * SECONDS_PER_MINUTE, null, null, S_BANDS.subT10, StepIntensity.INTERVAL)
+
+    /** A Daniels session: 1 mi warm-up, [reps] × [rep] with a 60 s jog, 1 mi cool-down. */
+    fun session(
+        reps: Int,
+        rep: LeafStep,
+    ): List<StepNode> =
+        listOf(
+            LeafStep(StepLabels.WARM_UP, null, mi(1.0), DistanceUnit.MI, D_BANDS.e, StepIntensity.WARMUP),
+            RepeatBlock(reps, listOf(rep, LeafStep(StepLabels.JOG, 60, null, null, D_BANDS.rest, StepIntensity.REST))),
+            LeafStep(StepLabels.COOL_DOWN, null, mi(1.0), DistanceUnit.MI, D_BANDS.e, StepIntensity.COOLDOWN),
+        )
+
+    /** A Singles session: 10 min warm-up, [reps] × [minutes] sub-T with a 60 s jog, 10 min cool-down. */
+    fun singlesSession(
+        reps: Int,
+        minutes: Int,
+    ): List<StepNode> =
+        listOf(
+            easyMin(10, StepLabels.WARM_UP).copy(intensity = StepIntensity.WARMUP),
+            RepeatBlock(reps, listOf(subTRep(minutes), LeafStep(StepLabels.JOG, 60, null, null, S_BANDS.rest, StepIntensity.REST))),
+            easyMin(10, StepLabels.COOL_DOWN).copy(intensity = StepIntensity.COOLDOWN),
+        )
+
+    fun workout(
+        id: Long,
+        day: Int,
+        steps: List<StepNode>,
+        name: String = "Run $id",
+    ) = PlanWorkout(id, FOLDER_ID, day, name, null, WorkoutDoc(steps))
+
+    fun plan(
+        workouts: List<PlanWorkout>,
+        method: TrainingMethod = DANIELS,
+        raceDate: LocalDate? = null,
+    ): AnalysedPlan {
+        val bands = if (method.id == MethodId.DANIELS) D_BANDS else S_BANDS
+        return WorkoutClassifier.classify(FolderSnapshot(FOLDER_ID, "Spring", START), workouts, method, bands, raceDate)
+    }
+
+    /** Input with nothing but [plan] and [today]: no ceiling, activities, wellness, reports or anchor. */
+    fun input(
+        plan: AnalysedPlan?,
+        today: LocalDate = START,
+    ) = AnalysisInput(
+        today = today,
+        plan = plan,
+        methodKnown = true,
+        runsPerWeek = 5,
+        volumeCeiling = null,
+        activities = emptyList(),
+        activitiesFrom = today.minusWeeks(LOOKBACK_WEEKS.toLong()),
+        wellness = emptyList(),
+        injuryReports = emptyList(),
+        anchorVdot = null,
+        thresholdPaceSetting = null,
+        raceDate = null,
+        completedWorkouts = emptyList(),
+        rejectedFingerprints = emptySet(),
+    )
+
+    /** The proposed workout's steps in execution order. */
+    fun afterLeaves(s: Suggestion): List<LeafStep> = WorkoutDoc(checkNotNull(checkNotNull(s.after).steps)).leaves()
+}
+
+class RulesEngineTest {
+    // Week 0: easy runs on days 0 and 4, a T session over its cap (day 1), an I session as a second quality day (day 3).
+    private val mixed =
+        plan(
+            listOf(
+                workout(1, 0, listOf(easyMi(5.0))),
+                workout(2, 1, session(4, tRep())),
+                workout(3, 3, session(3, iRep())),
+                workout(4, 4, listOf(easyMi(5.0))),
+                workout(5, 6, listOf(longMi(8.0))),
+            ),
+        )
+
+    private fun mixedInput(withWellness: Boolean = true) =
+        input(mixed).copy(
+            volumeCeiling = mi(25.0),
+            anchorVdot = VDOT,
+            wellness = if (withWellness) listOf(WellnessRecord(START.minusDays(1), mapOf("injury" to 3.0))) else emptyList(),
+        )
+
+    private fun List<Suggestion>.keys() = map { it.ruleId to it.targetWorkoutId }
+
+    @Test
+    fun `analysing identical inputs twice gives equal suggestions in equal order (AC 28)`() {
+        val first = RulesEngine.analyse(mixedInput())
+
+        assertTrue(first.isNotEmpty())
+        assertEquals(first, RulesEngine.analyse(mixedInput()))
+    }
+
+    @Test
+    fun `suggestions run confirm, rule 8, rules 0 to 7, threshold, within a rule by date, then id, undated last (AC 29)`() {
+        assertEquals(
+            listOf(
+                RuleIds.INJURY_CONFIRM to null,
+                RuleIds.rule(1) to 1L,
+                RuleIds.rule(1) to 4L,
+                RuleIds.rule(3) to 2L,
+                RuleIds.rule(6) to 3L,
+                RuleIds.THRESHOLD to null,
+            ),
+            RulesEngine.analyse(mixedInput()).keys(),
+        )
+
+        val sameDay =
+            plan(listOf(workout(7, 2, listOf(easyMi(5.0))), workout(6, 2, listOf(easyMi(5.0))), workout(5, 6, listOf(longMi(8.0)))))
+        val rule1 = RulesEngine.analyse(input(sameDay).copy(volumeCeiling = mi(4.0)))
+
+        assertEquals(listOf(6L, 7L, null), rule1.filter { it.ruleId == RuleIds.rule(1) }.map { it.targetWorkoutId })
+    }
+
+    @Test
+    fun `every suggestion has a reason, a known rule id and a book citation with a chapter (AC 30)`() {
+        val ruleId = Regex("""§6 rule [0-8]|§6 rule 8 confirm|threshold""")
+        val books = listOf("Daniels' Running Formula", "The Norwegian Singles Method", "Run Faster")
+        val all =
+            RulesEngine.analyse(mixedInput()) +
+                RulesEngine.analyse(mixedInput().copy(injuryReports = listOf(InjuryReport(START, "sore foot", null))))
+
+        assertTrue(all.size > 6)
+        for (s in all) {
+            assertTrue(s.reason.isNotBlank(), "empty reason: $s")
+            assertTrue(ruleId.matches(s.ruleId), "rule id ${s.ruleId}")
+            assertTrue("ch." in s.citation && books.any { it in s.citation }, "citation ${s.citation}")
+        }
+    }
+
+    @Test
+    fun `an unresolved injury report leaves only rule 8 suggestions, even over the ceiling (AC 31)`() {
+        val result = RulesEngine.analyse(mixedInput().copy(injuryReports = listOf(InjuryReport(START, "sore foot", null))))
+
+        assertTrue(result.isNotEmpty())
+        assertTrue(result.all { it.ruleId == RuleIds.rule(8) }, result.keys().toString())
+    }
+
+    @Test
+    fun `a suggestion on a fully encodable workout of a known method is writable (AC 62)`() {
+        val s = RulesEngine.analyse(mixedInput()).first { it.ruleId == RuleIds.rule(1) && it.targetWorkoutId == 1L }
+
+        assertTrue(s.writable)
+    }
+
+    @Test
+    fun `a suggestion is not writable with a pace-less step, an amount-less step or an unknown method (AC 63)`() {
+        val noPace = LeafStep("drill", 60, null, null, null, StepIntensity.ACTIVE)
+        val noAmount = LeafStep(StepLabels.EASY, null, null, null, D_BANDS.e, StepIntensity.ACTIVE)
+        val plan =
+            plan(
+                listOf(
+                    workout(1, 0, listOf(easyMi(6.0), noPace)).copy(description = "raw text 1"),
+                    workout(2, 1, listOf(easyMi(6.0), noAmount)),
+                    workout(3, 2, listOf(easyMi(6.0))),
+                    workout(4, 6, listOf(longMi(8.0))),
+                ),
+            )
+        val known = RulesEngine.analyse(input(plan).copy(volumeCeiling = mi(20.0))).filter { it.targetWorkoutId != null }
+
+        assertEquals(mapOf<Long?, Boolean>(1L to false, 2L to false, 3L to true), known.associate { it.targetWorkoutId to it.writable })
+        assertEquals("raw text 1", known.first { it.targetWorkoutId == 1L }.before?.text)
+
+        val unknown = RulesEngine.analyse(input(plan).copy(volumeCeiling = mi(20.0), methodKnown = false))
+        assertTrue(unknown.isNotEmpty() && unknown.none { it.writable })
+    }
+
+    @Test
+    fun `a targeted suggestion diffs title and text line by line, an advisory has no diff but both values (AC 64)`() {
+        val strides =
+            RepeatBlock(
+                6,
+                listOf(
+                    LeafStep(StepLabels.STRIDES, 20, null, null, D_BANDS.r, StepIntensity.ACTIVE),
+                    LeafStep(StepLabels.WALK_BACK, 60, null, null, D_BANDS.rest, StepIntensity.REST),
+                ),
+            )
+        val plan =
+            plan(
+                listOf(workout(1, 0, listOf(easyMi(6.0), strides)), workout(2, 2, listOf(easyMi(6.0))), workout(3, 6, listOf(longMi(8.0)))),
+            )
+        val result = RulesEngine.analyse(input(plan).copy(volumeCeiling = mi(15.0), anchorVdot = VDOT))
+        val s = result.first { it.targetWorkoutId == 1L }
+        val diff = s.diff()
+        val before = checkNotNull(s.before)
+        val after = checkNotNull(s.after)
+
+        assertTrue(DiffLine("6x", Change.SAME) in diff)
+        assertTrue(DiffLine(WorkoutEncoder.encodeLeaf(easyMi(6.0)), Change.REMOVED) in diff)
+        assertTrue(DiffLine(WorkoutEncoder.encodeLeaf(afterLeaves(s).first()), Change.ADDED) in diff)
+        assertEquals("${before.name}\n${before.text}".lines(), diff.filter { it.change != Change.ADDED }.map { it.text })
+        assertEquals("${after.name}\n${after.text}".lines(), diff.filter { it.change != Change.REMOVED }.map { it.text })
+
+        val advisory = result.first { it.ruleId == RuleIds.THRESHOLD }
+        assertNull(advisory.targetWorkoutId)
+        assertTrue(advisory.diff().isEmpty())
+        assertNotNull(advisory.currentValue)
+        assertNotNull(advisory.proposedValue)
+    }
+
+    @Test
+    fun `a rejected fingerprint hides its suggestion, and fingerprints ignore today (AC 65)`() {
+        val first = RulesEngine.analyse(mixedInput(withWellness = false))
+        val shifted = RulesEngine.analyse(mixedInput(withWellness = false).copy(today = START.minusDays(2)))
+
+        assertEquals(first.map { it.fingerprint }, shifted.map { it.fingerprint })
+        first.forEach { assertTrue(it.fingerprint.startsWith("${it.ruleId}|${it.targetWorkoutId ?: "-"}|")) }
+
+        val rejected = first[1].fingerprint
+        val after = RulesEngine.analyse(mixedInput(withWellness = false).copy(rejectedFingerprints = setOf(rejected)))
+        assertEquals(first - first[1], after)
+    }
+
+    @Test
+    fun `a rejected rule 1 suggestion comes back with a new fingerprint when the ceiling changes (AC 66)`() {
+        val rejected =
+            RulesEngine
+                .analyse(mixedInput())
+                .filter { it.ruleId == RuleIds.rule(1) }
+                .map { it.fingerprint }
+                .toSet()
+        val same = RulesEngine.analyse(mixedInput().copy(rejectedFingerprints = rejected))
+        val lowered = RulesEngine.analyse(mixedInput().copy(rejectedFingerprints = rejected, volumeCeiling = mi(24.0)))
+
+        assertTrue(rejected.isNotEmpty())
+        assertTrue(same.none { it.ruleId == RuleIds.rule(1) })
+        val back = lowered.filter { it.ruleId == RuleIds.rule(1) }
+        assertTrue(back.isNotEmpty() && back.none { it.fingerprint in rejected })
+    }
+
+    @Test
+    fun `one rule action over 3 workouts gives 3 single-target suggestions sharing a group id (AC 67)`() {
+        val plan =
+            plan(
+                listOf(
+                    workout(1, 0, listOf(easyMi(5.0))),
+                    workout(2, 2, listOf(easyMi(5.0))),
+                    workout(3, 4, listOf(easyMi(5.0))),
+                    workout(4, 6, listOf(longMi(6.0))),
+                ),
+            )
+        val rule1 = RulesEngine.analyse(input(plan).copy(volumeCeiling = mi(15.0))).filter { it.ruleId == RuleIds.rule(1) }
+
+        assertEquals(listOf(1L, 2L, 3L), rule1.map { it.targetWorkoutId })
+        assertEquals(1, rule1.map { it.groupId }.toSet().size)
+        assertNotNull(rule1.first().groupId)
+        assertEquals(3, rule1.map { it.fingerprint }.toSet().size)
+    }
+}
