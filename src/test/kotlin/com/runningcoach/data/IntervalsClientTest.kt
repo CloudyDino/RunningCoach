@@ -254,6 +254,26 @@ class IntervalsClientTest {
         }
 
     @Test
+    fun `a profile missing its id names the field at the root of the athlete endpoint`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$ATHLETE", body = """{"name":"SECRET-BODY-VALUE-123","icu_api_key":"$TEST_API_KEY"}""")
+
+            val error = assertFailsWith<IntervalsApiException> { client.getAthlete(ATHLETE) }
+
+            assertEquals("GET /athlete/$ATHLETE returned an unreadable body at $.id", error.message)
+        }
+
+    @Test
+    fun `a body that is not the expected JSON shape names the failure type when no path is reported`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$ATHLETE", body = """[{"id":"$ATHLETE","name":"SECRET-BODY-VALUE-123"}]""")
+
+            val error = assertFailsWith<IntervalsApiException> { client.getAthlete(ATHLETE) }
+
+            assertEquals("GET /athlete/$ATHLETE returned an unreadable body: IllegalArgumentException", error.message)
+        }
+
+    @Test
     fun `an unreadable body message holds neither the body nor the key nor any JSON value`() =
         runTest {
             val bodySentinel = "SECRET-BODY-VALUE-123"

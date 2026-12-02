@@ -238,6 +238,15 @@ class PlanRequestValidatorTest {
     }
 
     @Test
+    fun `Daniels checks only the race distance, so an anchor that cannot pace 30K still passes for a 10K (AC 11)`() {
+        val slow = PlanFixtures.FIVE_K_ANCHOR.copy(timeSec = 20000.0)
+
+        val validation = PlanRequestValidator.validate(PlanFixtures.request(daniels, anchor = slow, raceDistanceM = TEN_K_M))
+
+        assertIs<PlanValidation.Ok>(validation)
+    }
+
+    @Test
     fun `a ceiling above the largest buildable one is rejected on volumeCeiling`() {
         val errors = errors(PlanFixtures.request(daniels, ceiling = PlanGenerator.LARGEST_CEILING * 2))
 
