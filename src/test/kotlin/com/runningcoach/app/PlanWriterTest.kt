@@ -525,7 +525,7 @@ class PlanWriterTest {
         }
 
     @Test
-    fun `AC 94 a successful create persists the plan record before the first verification GET`() =
+    fun `AC 94 AC 147 a successful create persists the plan record and its build ceiling before the first verification GET`() =
         runTest {
             val intervals = Intervals()
 
@@ -542,6 +542,7 @@ class PlanWriterTest {
                     raceDistanceMeters = spec.raceDistanceM,
                     requestedStartDate = spec.startDate.toString(),
                     runsPerWeek = spec.runsPerWeek,
+                    peakCeiling = spec.volumeCeiling,
                 )
             assertEquals(expected, store.load().plans["$FOLDER_ID"])
             assertEquals(expected, assertNotNull(intervals.plansAtFirstVerification)["$FOLDER_ID"])

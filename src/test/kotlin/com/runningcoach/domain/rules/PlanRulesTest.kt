@@ -3,10 +3,15 @@ package com.runningcoach.domain.rules
 import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.AnalysisInput
 import com.runningcoach.domain.DistanceUnit
+import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.PaceBand
+import com.runningcoach.domain.PlanGenerator
+import com.runningcoach.domain.PlanWorkout
+import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.RepeatBlock
+import com.runningcoach.domain.RuleFixtures
 import com.runningcoach.domain.RuleFixtures.DANIELS
 import com.runningcoach.domain.RuleFixtures.D_BANDS
 import com.runningcoach.domain.RuleFixtures.SINGLES
@@ -34,11 +39,14 @@ import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.StepNode
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.Vdot
+import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutDoc
+import com.runningcoach.domain.Zone
 import com.runningcoach.domain.ZonePoint
 import com.runningcoach.domain.formatPace
 import com.runningcoach.domain.hasLabel
 import com.runningcoach.domain.midSecPerMi
+import com.runningcoach.testing.PlanFixtures
 import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.function.ThrowingSupplier
@@ -164,6 +172,135 @@ class PlanRulesTest {
 
         assertTrue(analyse(input(plan).copy(volumeCeiling = plan.weekVolume(0)), RuleIds.rule(1)).isEmpty())
         assertTrue(analyse(input(plan), RuleIds.rule(1)).isEmpty())
+    }
+
+    /** Week [w] (from [START]) of two easy runs of [easy] miles and a long run of [long] miles; ids 10 × w + 1..3. */
+    private fun rampWeek(
+        w: Int,
+        easy: Double,
+        long: Double,
+    ) = listOf(
+        workout(10L * w + 1, 7 * w + 1, listOf(easyMi(easy))),
+        workout(10L * w + 2, 7 * w + 3, listOf(easyMi(easy))),
+        workout(10L * w + 3, 7 * w + 6, listOf(longMi(long))),
+    )
+
+    /** A 3-run athlete at [current] miles a week, with a 1 mi per-session step and a 6 mi longest recent run. */
+    private fun rampInput(
+        plan: AnalysedPlan,
+        current: Double = 15.0,
+    ) = input(plan).copy(
+        runsPerWeek = 3,
+        perSessionStep = mi(1.0),
+        currentVolume = mi(current),
+        recentLongestRun = mi(6.0),
+    )
+
+    /** Week [week]'s volume once [cuts] are applied. */
+    private fun cutVolume(
+        plan: AnalysedPlan,
+        week: Int,
+        cuts: List<Suggestion>,
+    ): Double =
+        plan.weekVolume(week) -
+            cuts.sumOf { s -> plan.workouts.single { it.workout.id == s.targetWorkoutId }.volume - distance(s) }
+
+    @Test
+    fun `a rise the progression rule allows, at or under the ceiling, is no rule 1 violation (AC 76)`() {
+        // 15 mi, then 18 mi: one mile per weekly run over 3 runs.
+        val plan = plan(rampWeek(0, 5.0, 5.0) + rampWeek(1, 6.0, 6.0))
+
+        assertTrue(analyse(rampInput(plan), RuleIds.rule(1)).isEmpty())
+        assertTrue(analyse(rampInput(plan).copy(volumeCeiling = mi(18.0)), RuleIds.rule(1)).isEmpty())
+    }
+
+    @Test
+    fun `a rise past the progression rule is cut to the previous week plus the allowed rise, or the ceiling below it (AC 77)`() {
+        // 15 mi, then 24 mi: the week before taken a rounding mile up, 16 + 3 = 19 mi is the most allowed.
+        val plan = plan(rampWeek(0, 5.0, 5.0) + rampWeek(1, 8.0, 8.0))
+
+        // Its 8 mi runs are also past the 7 mi per-run limit; those advisories are left out here.
+        val cuts = analyse(rampInput(plan).copy(volumeCeiling = mi(30.0)), RuleIds.rule(1)).filter { it.targetWorkoutId != null }
+
+        assertEquals(listOf(11L, 12L), cuts.map { it.targetWorkoutId })
+        assertEquals(mi(19.0), cutVolume(plan, 1, cuts), 1e-6)
+        assertTrue("progression rule allows after 15.0 mi" in cuts.first().reason, cuts.first().reason)
+
+        val toCeiling = analyse(rampInput(plan).copy(volumeCeiling = mi(17.0)), RuleIds.rule(1)).filter { it.targetWorkoutId != null }
+        assertEquals(mi(17.0), cutVolume(plan, 1, toCeiling), 1e-6)
+        assertTrue("17.0 mi ceiling" in toCeiling.first().reason, toCeiling.first().reason)
+    }
+
+    @Test
+    fun `a week within the allowed rise but over the ceiling is a rule 1 violation (AC 78)`() {
+        val plan = plan(rampWeek(0, 5.0, 5.0) + rampWeek(1, 6.0, 6.0))
+
+        val cuts = analyse(rampInput(plan).copy(volumeCeiling = mi(17.0)), RuleIds.rule(1))
+
+        assertEquals(mi(17.0), cutVolume(plan, 1, cuts), 1e-6)
+    }
+
+    @Test
+    fun `the rise into full week 1 is measured from the lead-in as if it had every weekly run, and races never count`() {
+        // A Thursday start: the lead-in has two 4 mi runs, 8 mi, which over 3 weekly runs is 12 mi; week 1 is 15 mi.
+        val leadIn = listOf(workout(1, 4, listOf(easyMi(4.0))), workout(2, 6, listOf(longMi(4.0))))
+        val plan = plan(leadIn + rampWeek(1, 5.0, 5.0)).copy(requestedStartDate = START.plusDays(3))
+        val race = LeafStep(StepLabels.RACE, null, mi(26.2), DistanceUnit.MI, D_BANDS.m, StepIntensity.INTERVAL)
+        val raceWeek = plan(rampWeek(0, 5.0, 5.0) + rampWeek(1, 3.0, 3.0).dropLast(1) + workout(13, 13, listOf(race), "Marathon"))
+
+        assertEquals(1, plan.leadInWeeks)
+        assertTrue(analyse(rampInput(plan, current = 12.0), RuleIds.rule(1)).isEmpty())
+        assertTrue(analyse(rampInput(plan.copy(requestedStartDate = null), current = 12.0), RuleIds.rule(1)).isNotEmpty())
+        assertTrue(analyse(rampInput(raceWeek), RuleIds.rule(1)).isEmpty())
+    }
+
+    @Test
+    fun `a single run past the per-run limit gets one advisory naming it, its length and the limit, and is never cut (AC 79)`() {
+        // 15 mi with a 9 mi long run, against a 6 mi longest recent run: at most 7 mi.
+        val plan = plan(rampWeek(0, 3.0, 9.0))
+
+        val rule1 = analyse(rampInput(plan), RuleIds.rule(1))
+
+        val advisory = rule1.single()
+        assertNull(advisory.targetWorkoutId)
+        assertFalse(advisory.writable)
+        assertTrue("Run 3" in advisory.reason && "9.0 mi" in advisory.reason && "7.0 mi" in advisory.reason, advisory.reason)
+    }
+
+    @Test
+    fun `the generator's own ramps, with a lead-in or a regain, give no rule 1 suggestion (AC 76)`() {
+        for (method in listOf(DANIELS, SINGLES)) {
+            val current = PlanFixtures.athleteVolume(method) / 2
+            val longest = PlanFixtures.athleteLongestRun(method) / 2
+            val monday = PlanFixtures.rampSpec(current, longest, runs = 5, ceiling = PlanFixtures.GENEROUS_CEILING, weeks = 16, method)
+            val specs =
+                listOf(
+                    monday,
+                    monday.copy(startDate = monday.startDate.plusDays(3)),
+                    monday.copy(establishedVolume = 2 * current),
+                    monday.copy(volumeCeiling = PlanGenerator.safeRampPeak(monday) - ProgressionRule.volumeStep(method.volumeUnit)),
+                )
+            for (spec in specs) {
+                val generated = PlanGenerator.generate(spec)
+                val workouts =
+                    generated.workouts.mapIndexed { i, w ->
+                        PlanWorkout(i + 1L, RuleFixtures.FOLDER_ID, w.day, w.name, w.description, WorkoutDoc(w.steps))
+                    }
+                val folder = FolderSnapshot(RuleFixtures.FOLDER_ID, spec.name, spec.folderStart)
+                val plan = WorkoutClassifier.classify(folder, workouts, method, spec.raceDate, requestedStartDate = spec.startDate)
+                val analysis =
+                    input(plan, today = spec.folderStart).copy(
+                        runsPerWeek = spec.runsPerWeek,
+                        volumeCeiling = spec.volumeCeiling,
+                        establishedVolume = spec.establishedVolume,
+                        recentLongestRun = spec.recentLongestRun,
+                        perSessionStep = ProgressionRule.perSessionStep(method.volumeUnit, plan.paces[Zone.E]?.fastSecPerMi),
+                        currentVolume = spec.currentVolume,
+                    )
+
+                assertEquals(emptyList(), analyse(analysis, RuleIds.rule(1)).map { it.reason }, "${method.id} $spec")
+            }
+        }
     }
 
     @Test

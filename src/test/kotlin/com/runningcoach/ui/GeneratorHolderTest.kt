@@ -1,10 +1,12 @@
 package com.runningcoach.ui
 
+import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.CreateResult
 import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.VerificationRunner
+import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.LOOKBACK_WEEKS
@@ -12,6 +14,7 @@ import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanGenerator
 import com.runningcoach.domain.PlanRequestValidator
+import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.formatDecimal
@@ -872,6 +875,53 @@ class GeneratorHolderTest {
             session.close()
         }
 
+    @Test
+    fun `AC 70 clearing the ceiling removes the override, so the analysis holds the applied plan to its stored peak`() =
+        runTest {
+            ownerActivities(appliedPlanId = APPLIED_ID)
+            val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/folders",
+                body = """[{"id":$APPLIED_ID,"name":"Spring block","start_date_local":"${monday}T00:00:00"}]""",
+            )
+            // A 22 km week from today: an 8 km easy run and a 14 km long run.
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/workouts",
+                body =
+                    listOf(1 to "Easy" to 8000, 2 to "Long" to 14000).joinToString(",", "[", "]") { (idName, metres) ->
+                        val (id, name) = idName
+                        """{"id":$id,"folder_id":$APPLIED_ID,"day":${id * 2 + 2},"name":"$name",""" +
+                            """"workout_doc":{"steps":[{"text":"$name","distance":$metres}]}}"""
+                    },
+            )
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER", body = """{"id":"$OWNER"}""")
+            store.update {
+                val record = PlanRecord(APPLIED_ID, OWNER, OWNER, MethodId.DANIELS.name, peakCeiling = RECORD_PEAK_M)
+                it.copy(plans = mapOf("$APPLIED_ID" to record))
+            }
+            val (session, holder) = holder()
+            holder.load().join()
+            holder.setCeiling("10000").join()
+            assertEquals(10000.0, store.load().athletes[OWNER]?.volumeCeilingMeters)
+
+            holder.setCeiling("").join()
+
+            assertNull(
+                store
+                    .load()
+                    .athletes
+                    .getValue(OWNER)
+                    .volumeCeilingMeters,
+            )
+            val rule1 = AnalysisService(session).analyse(null, null).suggestions.filter { it.ruleId == RuleIds.rule(1) }
+            assertEquals(listOf(1L), rule1.map { it.targetWorkoutId })
+            assertTrue("over the 12.4 mi ceiling" in rule1.single().reason, rule1.single().reason)
+            session.close()
+        }
+
     private companion object {
         const val OWNER = "i900001"
         const val COACHED = "i900002"
@@ -879,6 +929,7 @@ class GeneratorHolderTest {
         const val FOLDER_ID = 4200L
         const val WORKOUT_ID_BASE = 9000L
         const val COMPLETED_WEEKS = 4
+        const val RECORD_PEAK_M = 20000.0
         const val EASY_SEC_PER_MILE = 540.0
     }
 }

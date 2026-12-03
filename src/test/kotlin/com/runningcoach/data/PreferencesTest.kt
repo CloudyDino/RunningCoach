@@ -22,6 +22,7 @@ import kotlin.io.path.readText
 import kotlin.io.path.writeText
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PreferencesTest {
@@ -58,6 +59,7 @@ class PreferencesTest {
                             raceDistanceMeters = 21_097.5,
                             requestedStartDate = "2026-01-05",
                             runsPerWeek = 5,
+                            peakCeiling = 64_373.76,
                         ),
                 ),
         )
@@ -107,6 +109,8 @@ class PreferencesTest {
         assertEquals(PlanOrigin.EXTERNAL, plans.getValue("702").origin)
         assertFalse(plans.getValue("700").external)
         assertTrue(plans.getValue("701").external)
+        // Records from before the peak ceiling was stored load without one (SPEC AC 147).
+        assertNull(plans.getValue("700").peakCeiling)
     }
 
     @Test

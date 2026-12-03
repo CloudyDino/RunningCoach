@@ -71,25 +71,11 @@ class AnalyticsTest {
     }
 
     @Test
-    fun `default ceiling is the largest completed week in the lookback, ignoring the current partial week (AC 4)`() {
-        val today = monday.plusWeeks(1).plusDays(2)
-        val partialWeek = activity(monday.plusWeeks(1), 50000.0, 20000)
-        val outsideLookback = activity(monday.minusWeeks(LOOKBACK_WEEKS.toLong()), 90000.0, 30000)
-        val history = runs.take(3) + partialWeek + outsideLookback
-
-        assertEquals(16000.0, Analytics.defaultVolumeCeiling(history, today, VolumeUnit.DISTANCE_M))
-        assertEquals(4800.0, Analytics.defaultVolumeCeiling(history, today, VolumeUnit.TIME_SEC))
-        assertEquals(0.0, Analytics.defaultVolumeCeiling(listOf(partialWeek), today, VolumeUnit.DISTANCE_M))
-        assertEquals(0.0, Analytics.defaultVolumeCeiling(emptyList(), today, VolumeUnit.TIME_SEC))
-    }
-
-    @Test
-    fun `a week counts toward the default ceiling only once its Sunday is before today (AC 4)`() {
-        val sunday = monday.plusDays(6)
-        val history = runs.take(3) + activity(monday.minusWeeks(1), 4000.0, 1200)
-
-        assertEquals(4000.0, Analytics.defaultVolumeCeiling(history, sunday, VolumeUnit.DISTANCE_M))
-        assertEquals(16000.0, Analytics.defaultVolumeCeiling(history, sunday.plusDays(1), VolumeUnit.DISTANCE_M))
+    fun `the effective ceiling is the override, else the plan record's peak, else the external plan's highest week (AC 147)`() {
+        assertEquals(1.0, Analytics.effectiveCeiling(1.0, 2.0, 3.0))
+        assertEquals(2.0, Analytics.effectiveCeiling(null, 2.0, 3.0))
+        assertEquals(3.0, Analytics.effectiveCeiling(null, null, 3.0))
+        assertNull(Analytics.effectiveCeiling(null, null, null))
     }
 
     // A Wednesday whose 4 completed weeks start at `monday`; the last of them, monday + 3 weeks, has no run.

@@ -82,7 +82,8 @@ object PlanOrigin {
 /**
  * A plan folder's record: one the app created, or an external folder whose method the user chose; [method] is `DANIELS`
  * or `SINGLES`. [origin] ([PlanOrigin]) is always written, so the plan writer and the method choice each pass theirs;
- * a stored record from before it existed is read as [StoredPlanRecordSerializer] decides.
+ * a stored record from before it existed is read as [StoredPlanRecordSerializer] decides. [peakCeiling] is the ceiling a
+ * generated plan was built under, in its method's unit; null for external plans and records written before it existed.
  */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
@@ -95,6 +96,7 @@ data class PlanRecord(
     val raceDistanceMeters: Double? = null,
     val requestedStartDate: String? = null,
     val runsPerWeek: Int? = null,
+    val peakCeiling: Double? = null,
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
     val origin: String = PlanOrigin.GENERATED,
 ) {

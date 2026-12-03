@@ -75,6 +75,7 @@ class SuggestionsHolderTest {
     private val folderStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
     private val prefsFile by lazy { dir.resolve("preferences.json") }
     private var workoutsJson = "[]"
+    private var activitiesJson = "[]"
     private var failPlanRead = false
 
     init {
@@ -92,7 +93,7 @@ class SuggestionsHolderTest {
             body = """[{"id":$FOLDER_ID,"name":"Spring block","start_date_local":"${folderStart}T00:00:00"}]""",
         )
         server.on(HttpMethod.Get, "/athlete/$ATHLETE/workouts") { respondJson(workoutsJson) }
-        server.onJson(HttpMethod.Get, "/athlete/$ATHLETE/activities", body = "[]")
+        server.on(HttpMethod.Get, "/athlete/$ATHLETE/activities") { respondJson(activitiesJson) }
         server.onJson(HttpMethod.Get, "/athlete/$ATHLETE/events", body = "[]")
         server.onJson(HttpMethod.Get, "/athlete/$ATHLETE", body = """{"id":"$ATHLETE"}""")
         // An injury score this morning makes the engine ask for an injury report.
@@ -222,12 +223,15 @@ class SuggestionsHolderTest {
 
     /**
      * A holder that analysed one week with an easy run and a long run paced at [pacedBy]'s E band, over the ceiling, with a Daniels record asking for an earlier start, and [races] stored as the athlete's
-     * results. [quality] adds a run of one step with that label and pace.
+     * results. [quality] adds a run of one step with that label and pace. The ceiling is the stored [override], and
+     * the record carries [peakCeiling].
      */
     private suspend fun TestScope.overCeilingHolder(
         races: List<ManualRaceRecord> = emptyList(),
         pacedBy: ManualRaceRecord = recentRace,
         quality: Pair<String, PaceBand>? = null,
+        override: Double? = CEILING_M,
+        peakCeiling: Double? = null,
     ): SuggestionsHolder {
         val pace = paceJson(DanielsMethod().bands(vdotOf(pacedBy)).e)
 
@@ -252,6 +256,7 @@ class SuggestionsHolderTest {
                 athleteId = ATHLETE,
                 method = MethodId.DANIELS.name,
                 requestedStartDate = folderStart.minusWeeks(1).toString(),
+                peakCeiling = peakCeiling,
             )
         PreferencesStore(prefsFile).update {
             it.copy(
@@ -260,7 +265,7 @@ class SuggestionsHolderTest {
                     mapOf(
                         ATHLETE to
                             AthleteSettings(
-                                volumeCeilingMeters = CEILING_M,
+                                volumeCeilingMeters = override,
                                 manualRaceResults = races,
                             ),
                     ),
@@ -269,6 +274,42 @@ class SuggestionsHolderTest {
         val holder = holder()
         holder.analyse().join()
         return holder
+    }
+
+    @Test
+    fun `AC 147 with no stored override the applied plan's stored peak ceiling holds rule 1`() =
+        runTest {
+            val withOverride = analysedOverCeilingRule1(CEILING_M, peakCeiling = null)
+            val withPeak = analysedOverCeilingRule1(null, peakCeiling = CEILING_M)
+
+            assertEquals(listOf(EASY_ID), withPeak.mapNotNull { it.targetWorkoutId })
+            assertEquals(withOverride.map { it.reason }, withPeak.map { it.reason })
+        }
+
+    @Test
+    fun `AC 80 AC 147 with neither override nor stored peak rule 1 holds the applied plan to its own highest week, not the athlete's`() =
+        runTest {
+            // 4 completed weeks of 22 km, below the plan's 24 km week, with a 16 km longest run.
+            val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+            activitiesJson =
+                (1L..4L)
+                    .flatMap { w ->
+                        listOf(16000 to 0L, 6000 to 2L).map { (metres, day) ->
+                            """{"id":"h$w$day","start_date_local":"${monday.minusWeeks(w).plusDays(day)}T07:00:00","type":"Run",""" +
+                                """"distance":$metres,"moving_time":${metres / 3}}"""
+                        }
+                    }.joinToString(",", "[", "]")
+
+            assertEquals(emptyList(), analysedOverCeilingRule1(null, peakCeiling = null).map { it.reason })
+        }
+
+    /** Rule 1's suggestions for the over-ceiling week with the stored [override] and the record's [peakCeiling]. */
+    private suspend fun TestScope.analysedOverCeilingRule1(
+        override: Double?,
+        peakCeiling: Double?,
+    ): List<Suggestion> {
+        val holder = overCeilingHolder(override = override, peakCeiling = peakCeiling)
+        return assertNotNull(holder.state.value.context, "${holder.state.value}").suggestions.filter { it.ruleId == RuleIds.rule(1) }
     }
 
     @Test

@@ -64,12 +64,13 @@ class PlanWriter(
     /**
      * Writes [plan] for [athleteId] (by default the athlete selected now) under that athlete's write lock: the folder
      * at the plan's Monday folder start, then its workouts in ascending day order, then in [CreateMode.CREATE_AND_APPLY]
-     * the apply PUT from that Monday; then persists the folder's [PlanRecord] with the plan's own start date and verifies
-     * the folder read back. Nothing is sent when the workouts' days do not match their dates from that Monday, and
-     * nothing is written when the folder name is taken, when the plan has a date before today, or when applying would
-     * replace a plan that was not confirmed: [replaceConfirmed] covers only the applied plan [confirmedPlanId], by
-     * default the one the last [CreateResult.NeedsReplaceConfirmation] for [athleteId] named, and any other applied plan
-     * is prompted for again. The first failed write stops the sequence. Nothing is ever removed from intervals.icu.
+     * the apply PUT from that Monday; then persists the folder's [PlanRecord] with the plan's own start date and the
+     * ceiling it was built under (SPEC AC 147), and verifies the folder read back. Nothing is sent when the workouts'
+     * days do not match their dates from that Monday, and nothing is written when the folder name is taken, when the
+     * plan has a date before today, or when applying would replace a plan that was not confirmed: [replaceConfirmed]
+     * covers only the applied plan [confirmedPlanId], by default the one the last
+     * [CreateResult.NeedsReplaceConfirmation] for [athleteId] named, and any other applied plan is prompted for again.
+     * The first failed write stops the sequence. Nothing is ever removed from intervals.icu.
      */
     suspend fun create(
         plan: GeneratedPlan,
@@ -182,6 +183,7 @@ class PlanWriter(
                 raceDistanceMeters = spec.raceDistanceM,
                 requestedStartDate = spec.startDate.toString(),
                 runsPerWeek = spec.runsPerWeek,
+                peakCeiling = spec.volumeCeiling,
                 origin = PlanOrigin.GENERATED,
             )
         withContext(session.services.ioDispatcher) {

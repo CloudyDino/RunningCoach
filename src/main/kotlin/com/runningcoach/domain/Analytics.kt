@@ -58,18 +58,14 @@ object Analytics {
     }
 
     /**
-     * The default weekly volume ceiling in [unit]: the largest of the [LOOKBACK_WEEKS] completed weeks before
-     * [today]'s week, so the current partial week never counts; 0.0 when none has a run (AC 4).
+     * The ceiling rule 1 holds a plan to (AC 147): the athlete's stored [override] for the unit, else the applied plan's
+     * [recordPeak], else an applied external plan's [externalMaxWeek]; null with none of them.
      */
-    fun defaultVolumeCeiling(
-        activities: List<RunActivity>,
-        today: LocalDate,
-        unit: VolumeUnit,
-    ): Double {
-        val currentWeek = mondayOnOrBefore(today)
-        return weeklyVolumes(activities, currentWeek.minusWeeks(LOOKBACK_WEEKS.toLong()), currentWeek.minusWeeks(1))
-            .maxOfOrNull { it.volume(unit) } ?: 0.0
-    }
+    fun effectiveCeiling(
+        override: Double?,
+        recordPeak: Double?,
+        externalMaxWeek: Double?,
+    ): Double? = override ?: recordPeak ?: externalMaxWeek
 
     /**
      * Current weekly volume in [unit]: the mean of the [CURRENT_VOLUME_WEEKS] completed weeks before [today]'s week. A

@@ -32,11 +32,14 @@ Formula, ch. 9).
 Source: [LayoffRule.kt](/src/main/kotlin/com/runningcoach/domain/rules/LayoffRule.kt)
 Test: [LayoffRuleTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/LayoffRuleTest.kt)
 
-### §6 rule 1: Weekly volume ceiling
+### §6 rule 1: Weekly volume ceiling and progression
 
-A week planned above the athlete's weekly ceiling sheds the excess from its easy runs, in proportion to their size.
-No easy run drops below the method's shortest run; long runs, sessions and races are left alone. When the floors stop
-the cut short, an advisory names what is left over (Daniels ch. 4; Copeland ch. 4).
+Each week is held to the effective ceiling (the athlete's stored ceiling, else the applied plan's stored peak, else
+an applied external plan's highest week; never the athlete's past maximum) and to the week before it plus the rise
+the progression rule below allows, races left out. A week above that limit sheds the excess from its easy runs, in
+proportion to their size. No easy run drops below the method's shortest run; long runs, sessions and races are left
+alone. When the floors stop the cut short, an advisory names what is left over (Daniels ch. 4; Copeland ch. 4;
+Daniels ch. 13). A run longer than the per-run step allows gets an advisory only.
 
 Source: [VolumeRules.kt](/src/main/kotlin/com/runningcoach/domain/rules/VolumeRules.kt)
 Test: [PlanRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/PlanRulesTest.kt)
