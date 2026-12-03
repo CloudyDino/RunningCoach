@@ -176,6 +176,8 @@ class PlanGeneratorPropertiesTest {
         val week1 = minOf(current, spec.volumeCeiling, spec.runsPerWeek * ProgressionRule.perRunLimit(baseline, 0.0, step))
         assertEquals(week1, volumes[0], rounding, "AC 44 week 1")
 
+        val peak = spec.buildWeeks - 1
+        val levels = ProgressionRule.levels(current, spec.establishedVolume, spec.runsPerWeek, step, spec.buildWeeks)
         var earlierLongest = 0.0
         for (week in 0..raceWeek) {
             val runs =
@@ -187,10 +189,13 @@ class PlanGeneratorPropertiesTest {
                 }
             val limit = ProgressionRule.perRunLimit(baseline, earlierLongest, step)
             runs.forEach { assertTrue(it <= limit + 1e-6, "AC 56 week $week run $it above $limit") }
+            if (week < peak) {
+                val target = minOf(spec.volumeCeiling, levels[week], spec.runsPerWeek * limit, volumes[peak])
+                assertEquals(target, volumes[week], rounding, "AC 144 week ${week + 1}")
+            }
             earlierLongest = maxOf(earlierLongest, runs.maxOrNull() ?: 0.0)
         }
 
-        val peak = spec.buildWeeks - 1
         val safeRampPeak = PlanGenerator.safeRampPeak(spec)
         (0 until raceWeek).forEach { assertTrue(volumes[it] <= volumes[peak] + 1e-6, "AC 53 week $it ${volumes[it]} above the peak") }
         (peak + 1 until raceWeek).forEach { assertTrue(volumes[it] < volumes[it - 1], "AC 53 week $it not below week ${it - 1}") }
