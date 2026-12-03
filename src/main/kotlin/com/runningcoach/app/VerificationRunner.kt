@@ -18,7 +18,7 @@ class VerificationRunner(
 ) {
     /**
      * Verifies the owner's folder [folderId] against what was written; [athleteId]'s calendar is read only when the folder is the applied plan. A folder no longer listed fails `workout-count` and
-     * skips every other check. A folder with no stored plan record is verified as external.
+     * skips every other check. A folder is verified as external unless its stored plan record's origin is generated.
      */
     suspend fun run(
         folderId: Long,
@@ -49,7 +49,7 @@ class VerificationRunner(
                 futureEvents = futureEvents,
                 today = today,
                 scope = scope,
-                external = prefs.plans[folderId.toString()] == null,
+                external = prefs.plans[folderId.toString()]?.external ?: true,
             ),
         )
     }

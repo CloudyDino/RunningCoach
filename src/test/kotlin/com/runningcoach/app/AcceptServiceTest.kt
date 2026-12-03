@@ -3,6 +3,7 @@ package com.runningcoach.app
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.IntervalsJson
 import com.runningcoach.data.PaceTargetDto
+import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.data.StepDto
@@ -566,6 +567,29 @@ class AcceptServiceTest {
 
             assertEquals(listOf(CheckNames.TITLE, CheckNames.PACE_TARGET), result.failingChecks)
             assertTrue(result.report.checks.none { it.status == CheckStatus.INFO }, "${result.report}")
+        }
+
+    @Test
+    fun `AC 3 the same folder with a chosen method's external record still reports its title and pace differences as INFO`() =
+        runTest {
+            val record =
+                PlanRecord(
+                    folderId = FOLDER_ID,
+                    ownerId = OWNER,
+                    athleteId = COACHED,
+                    method = MethodId.DANIELS.name,
+                    origin = PlanOrigin.EXTERNAL,
+                )
+            PreferencesStore(dir.resolve("preferences.json")).update { it.copy(plans = mapOf(FOLDER_ID.toString() to record)) }
+
+            val result = assertIs<AcceptResult.Success>(acceptRenamedOnExternalDoc(record))
+
+            val info =
+                result.report.checks
+                    .filter { it.status == CheckStatus.INFO }
+                    .map { it.name }
+            assertEquals(listOf(CheckNames.TITLE, CheckNames.PACE_TARGET), info)
+            assertTrue(result.report.checks.none { it.status == CheckStatus.FAIL }, "${result.report}")
         }
 
     private companion object {

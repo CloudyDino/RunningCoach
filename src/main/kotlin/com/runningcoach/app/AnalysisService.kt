@@ -1,6 +1,7 @@
 package com.runningcoach.app
 
 import com.runningcoach.data.AthleteSettings
+import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.domain.AnalysisInput
 import com.runningcoach.domain.Analytics
@@ -176,13 +177,20 @@ class AnalysisService(
         )
     }
 
-    /** Stores [method] as folder [folderId]'s record, so later analyses and verifications use it. */
+    /** Stores [method] as folder [folderId]'s record, so later analyses and verifications use it; the folder stays external. */
     private suspend fun storeMethod(
         folderId: Long,
         athleteId: String,
         method: MethodId,
     ): PlanRecord {
-        val record = PlanRecord(folderId = folderId, ownerId = session.ownerId, athleteId = athleteId, method = method.name)
+        val record =
+            PlanRecord(
+                folderId = folderId,
+                ownerId = session.ownerId,
+                athleteId = athleteId,
+                method = method.name,
+                origin = PlanOrigin.EXTERNAL,
+            )
         withContext(session.services.ioDispatcher) {
             session.services.prefs.update { it.copy(plans = it.plans + (folderId.toString() to record)) }
         }

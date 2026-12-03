@@ -14,10 +14,12 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.concurrent.thread
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.readText
+import kotlin.io.path.writeText
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -82,6 +84,47 @@ class PreferencesTest {
 
         assertEquals(listOf("i900002", "i900003", "i900004"), updated.coachedAthleteIds)
         assertEquals(updated, PreferencesStore(file).load())
+    }
+
+    @Test
+    fun `a stored plan record without an origin is generated only when it has the plan writer's requested start date`() {
+        Files.createDirectories(file.parent)
+        file.writeText(
+            """
+            {"plans": {
+              "700": {"folderId": 700, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS",
+                      "raceDate": "2026-05-03", "raceDistanceMeters": 21097.5, "requestedStartDate": "2026-01-05", "runsPerWeek": 5},
+              "701": {"folderId": 701, "ownerId": "i900001", "athleteId": "i900002", "method": "SINGLES"},
+              "702": {"folderId": 702, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "requestedStartDate": null}
+            }}
+            """.trimIndent(),
+        )
+
+        val plans = PreferencesStore(file).load().plans
+
+        assertEquals(PlanOrigin.GENERATED, plans.getValue("700").origin)
+        assertEquals(PlanOrigin.EXTERNAL, plans.getValue("701").origin)
+        assertEquals(PlanOrigin.EXTERNAL, plans.getValue("702").origin)
+        assertFalse(plans.getValue("700").external)
+        assertTrue(plans.getValue("701").external)
+    }
+
+    @Test
+    fun `a stored origin is always written and read back as stored, whatever the record's other fields`() {
+        val generated = PlanRecord(folderId = 710, ownerId = "i900001", athleteId = "i900002", method = "DANIELS")
+        val external =
+            PlanRecord(
+                folderId = 711,
+                ownerId = "i900001",
+                athleteId = "i900002",
+                method = "DANIELS",
+                requestedStartDate = "2026-01-05",
+                origin = PlanOrigin.EXTERNAL,
+            )
+        PreferencesStore(file).save(AppPreferences(plans = mapOf("710" to generated, "711" to external)))
+
+        assertEquals(2, Regex("\"origin\"").findAll(file.readText()).count(), file.readText())
+        assertEquals(mapOf("710" to generated, "711" to external), PreferencesStore(file).load().plans)
     }
 
     // AC 19, preferences half. Step 1.2 has no code path that copies athlete data into preferences (the connect

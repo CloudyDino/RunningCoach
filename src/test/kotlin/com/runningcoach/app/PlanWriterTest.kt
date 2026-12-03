@@ -1,6 +1,7 @@
 package com.runningcoach.app
 
 import com.runningcoach.data.IntervalsClient
+import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.CheckNames
@@ -32,6 +33,7 @@ import java.time.Clock
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneOffset
+import kotlin.io.path.readText
 import kotlin.random.Random
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -505,6 +507,20 @@ class PlanWriterTest {
                 )
             assertEquals(expected, store.load().plans["$FOLDER_ID"])
             assertEquals(expected, assertNotNull(intervals.plansAtFirstVerification)["$FOLDER_ID"])
+        }
+
+    @Test
+    fun `AC 3 a created plan's record is stored as generated, so its read-back is held to the app's rules`() =
+        runTest {
+            Intervals()
+
+            val result = assertIs<CreateResult.Success>(writer().create(plan, CreateMode.CREATE_ONLY, replaceConfirmed = false))
+
+            assertEquals(PlanOrigin.GENERATED, assertNotNull(store.load().plans["$FOLDER_ID"]).origin)
+            assertTrue(dir.resolve("preferences.json").readText().contains("\"origin\": \"GENERATED\""))
+            // The fake stores no step text, so the rule checks differ; a generated plan reports them as FAIL, never INFO.
+            assertTrue(result.report.checks.none { it.status == CheckStatus.INFO }, "${result.report}")
+            assertTrue(result.report.checks.any { it.status == CheckStatus.FAIL }, "${result.report}")
         }
 
     @Test

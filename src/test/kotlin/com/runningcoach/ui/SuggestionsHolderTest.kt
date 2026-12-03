@@ -13,11 +13,14 @@ import com.runningcoach.data.InjuryReportRecord
 import com.runningcoach.data.IntervalsJson
 import com.runningcoach.data.ManualRaceRecord
 import com.runningcoach.data.PaceTargetDto
+import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.data.StepDto
 import com.runningcoach.data.WorkoutDocDto
 import com.runningcoach.domain.AnchorSelector
+import com.runningcoach.domain.CheckNames
+import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodId
@@ -366,6 +369,55 @@ class SuggestionsHolderTest {
             assertTrue("PUT" to "/athlete/$ATHLETE/workouts/$WORKOUT_ID" in writes, "$writes")
             assertTrue("PUT" to "/athlete/$ATHLETE/training-plan" in writes, "$writes")
             assertTrue(server.requests.none { OTHER_ATHLETE in it.path && it.method != "GET" }, "${server.requests}")
+        }
+
+    @Test
+    fun `AC 3 choosing an external folder's method keeps it external, so an accept reports rule differences as INFO`() =
+        runTest {
+            val day = folderStart.until(today).days
+            // As an outside builder writes it: its step label names no zone, so the read-back title and pace differ.
+            val docJson =
+                IntervalsJson.encodeToString(
+                    WorkoutDocDto.serializer(),
+                    WorkoutDocDto(
+                        steps = listOf(StepDto(text = "Goal Pace", duration = 3000.0, pace = PaceTargetDto(540.0, 600.0, "secs/mi"))),
+                    ),
+                )
+
+            fun served(
+                name: String,
+                description: String,
+            ) = """[{"id":$WORKOUT_ID,"folder_id":$FOLDER_ID,"day":$day,"name":"$name",""" +
+                """"description":${JsonPrimitive(description)},"workout_doc":$docJson}]"""
+            workoutsJson = served("Easy 5.0 mi", "- Easy 50m")
+            server.on(HttpMethod.Put, "/athlete/$ATHLETE/workouts/$WORKOUT_ID") {
+                val body = Json.parseToJsonElement(server.requests.last().body).jsonObject
+                workoutsJson = served(body["name"]!!.jsonPrimitive.content, body["description"]!!.jsonPrimitive.content)
+                respondJson("""{"id":$WORKOUT_ID}""")
+            }
+            server.on(HttpMethod.Put, "/athlete/$ATHLETE/training-plan") { respondJson(server.requests.last().body) }
+            val holder = holder()
+            holder.analyse().join()
+            assertNull(checkNotNull(holder.state.value.context).accept)
+
+            holder.chooseMethod(MethodId.DANIELS).join()
+            assertNotNull(checkNotNull(holder.state.value.context).accept)
+            val stored = assertNotNull(PreferencesStore(prefsFile).load().plans[FOLDER_ID.toString()])
+            assertEquals(PlanOrigin.EXTERNAL, stored.origin)
+
+            holder.accept(edit(today)).join()
+
+            // This fake serves no plan start date or calendar event, so only the structural checks may fail.
+            val report =
+                when (val result = holder.state.value.result) {
+                    is AcceptResult.Success -> result.report
+                    is AcceptResult.VerificationFailed -> result.report
+                    else -> error("${holder.state.value}")
+                }
+            val byName = report.checks.associate { it.name to it.status }
+            assertEquals(CheckStatus.INFO, byName[CheckNames.TITLE], "$report")
+            assertEquals(CheckStatus.INFO, byName[CheckNames.PACE_TARGET], "$report")
+            assertEquals(setOf(CheckNames.START_ALIGNMENT, CheckNames.CALENDAR), report.failing.map { it.name }.toSet(), "$report")
         }
 
     @Test

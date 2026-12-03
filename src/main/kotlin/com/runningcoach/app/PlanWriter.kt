@@ -2,6 +2,7 @@ package com.runningcoach.app
 
 import com.runningcoach.data.FolderCreateDto
 import com.runningcoach.data.IntervalsApiException
+import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.TrainingPlanDto
 import com.runningcoach.data.WorkoutCreateDto
@@ -175,6 +176,7 @@ class PlanWriter(
                 raceDistanceMeters = spec.raceDistanceM,
                 requestedStartDate = spec.startDate.toString(),
                 runsPerWeek = spec.runsPerWeek,
+                origin = PlanOrigin.GENERATED,
             )
         withContext(session.services.ioDispatcher) {
             session.services.prefs.update { it.copy(plans = it.plans + (folderId.toString() to record)) }

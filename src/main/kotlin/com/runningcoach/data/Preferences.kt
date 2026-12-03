@@ -1,7 +1,17 @@
+@file:UseSerializers(StoredPlanRecordSerializer::class)
+
 package com.runningcoach.data
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.UseSerializers
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonTransformingSerializer
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
@@ -19,7 +29,7 @@ data class AppPreferences(
     val coachedAthleteIds: List<String> = emptyList(),
     /** Keyed by athlete id. */
     val athletes: Map<String, AthleteSettings> = emptyMap(),
-    /** Keyed by plan folder id. */
+    /** Keyed by plan folder id; each read with [StoredPlanRecordSerializer] (this file's `UseSerializers`). */
     val plans: Map<String, PlanRecord> = emptyMap(),
     /** Athlete display names from `GET /athlete/{id}`, keyed by athlete id; a cache, refreshed on every connect. */
     val athleteNames: Map<String, String> = emptyMap(),
@@ -60,7 +70,21 @@ data class InjuryReportRecord(
     val resolvedOn: String? = null,
 )
 
-/** A plan folder created by the app; [method] is `DANIELS` or `SINGLES`. */
+/** Who built a plan folder: the values of [PlanRecord.origin]. */
+object PlanOrigin {
+    /** Built and written by RunningCoach's generator, so it is held to the app's rules. */
+    const val GENERATED = "GENERATED"
+
+    /** Built elsewhere (another tool or by hand); the app only recorded its method, so rule differences are informational. */
+    const val EXTERNAL = "EXTERNAL"
+}
+
+/**
+ * A plan folder's record: one the app created, or an external folder whose method the user chose; [method] is `DANIELS`
+ * or `SINGLES`. [origin] ([PlanOrigin]) is always written, so the plan writer and the method choice each pass theirs;
+ * a stored record from before it existed is read as [StoredPlanRecordSerializer] decides.
+ */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class PlanRecord(
     val folderId: Long,
@@ -71,7 +95,26 @@ data class PlanRecord(
     val raceDistanceMeters: Double? = null,
     val requestedStartDate: String? = null,
     val runsPerWeek: Int? = null,
-)
+    @EncodeDefault(EncodeDefault.Mode.ALWAYS)
+    val origin: String = PlanOrigin.GENERATED,
+) {
+    /** Whether the folder is verified as an external plan (rule differences INFO); any origin but [PlanOrigin.GENERATED] is. */
+    val external: Boolean get() = origin != PlanOrigin.GENERATED
+}
+
+/**
+ * Reads a stored [PlanRecord] with no `origin` field (written before it existed) as [PlanOrigin.GENERATED] only when it
+ * has the `requestedStartDate` the plan writer has stored on every record it wrote; a record without one was stored by
+ * choosing an external folder's method, so it is [PlanOrigin.EXTERNAL].
+ */
+internal object StoredPlanRecordSerializer : JsonTransformingSerializer<PlanRecord>(PlanRecord.serializer()) {
+    override fun transformDeserialize(element: JsonElement): JsonElement {
+        if (element !is JsonObject || "origin" in element) return element
+        val start = element["requestedStartDate"]
+        val origin = if (start == null || start is JsonNull) PlanOrigin.EXTERNAL else PlanOrigin.GENERATED
+        return JsonObject(element + ("origin" to JsonPrimitive(origin)))
+    }
+}
 
 /** Reads and writes [AppPreferences] as one JSON file; use a single store per file so its updates are serialised. */
 class PreferencesStore(
