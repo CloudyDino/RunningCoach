@@ -44,6 +44,7 @@ import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatMinSec
 import com.runningcoach.domain.label
 import com.runningcoach.domain.methodFor
+import com.runningcoach.domain.parseRaceTime
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
 import com.runningcoach.ui.components.ButtonKind
@@ -154,7 +155,7 @@ internal fun FormCard(
                     "Goal time",
                     state.goalTime,
                     holder::setGoalTime,
-                    placeholder = "h:mm:ss",
+                    placeholder = RACE_TIME_PLACEHOLDER,
                     help = "Optional; a layoff moves it, never the paces",
                     error = errors[GeneratorHolder.FIELD_GOAL_TIME],
                 )
@@ -314,7 +315,7 @@ private fun VolumeFields(
     state.calendarNote?.let { Muted(it) }
 }
 
-/** A hand-entered race result: date, standard distance and finish time (`h:mm:ss` or `mm:ss`). */
+/** A hand-entered race result: date, standard distance and finish time (`h:mm:ss` or `m:ss`). */
 @Composable
 private fun ManualRaceForm(holder: GeneratorHolder) {
     var open by remember { mutableStateOf(false) }
@@ -326,11 +327,11 @@ private fun ManualRaceForm(holder: GeneratorHolder) {
         return
     }
     val parsedDate = parseIsoDateOrNull(date)
-    val parsedTime = parseFinishTime(time)
+    val parsedTime = parseRaceTime(time)?.toDouble()
     Panel(Modifier.fillMaxWidth(), spacing = Spacing.ml) {
         FieldRow({
             Field("Date", date, { date = it }, placeholder = "YYYY-MM-DD")
-        }, { Field("Finish time", time, { time = it }, placeholder = "h:mm:ss") })
+        }, { Field("Finish time", time, { time = it }, placeholder = RACE_TIME_PLACEHOLDER) })
         Labelled("Distance") {
             Dropdown(AnchorSelector.STANDARD_DISTANCES_M, distanceM, ::distanceLabel, { distanceM = it }, fillWidth = true)
         }
@@ -398,10 +399,5 @@ internal fun dayLabel(day: DayOfWeek): String =
 
 private fun dayName(day: DayOfWeek): String = day.name.lowercase().replaceFirstChar { it.uppercase() }
 
-/** Seconds in `h:mm:ss` or `mm:ss`, or null when [text] is neither or is not positive. */
-internal fun parseFinishTime(text: String): Double? {
-    val parts = text.trim().split(":").map { it.toIntOrNull() ?: return null }
-    if (parts.size !in 2..3 || parts.any { it < 0 } || parts.drop(1).any { it >= SECONDS_PER_MINUTE }) return null
-    val seconds = parts.fold(0L) { total, part -> total * SECONDS_PER_MINUTE + part }
-    return seconds.takeIf { it > 0 }?.toDouble()
-}
+/** The placeholder of every race and goal time field (`parseRaceTime`). */
+internal const val RACE_TIME_PLACEHOLDER = "h:mm:ss"

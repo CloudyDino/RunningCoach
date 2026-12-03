@@ -128,9 +128,13 @@ object DtoMapping {
     fun progressionBasis(r: ProgressionBasisRecord): ProgressionBasis =
         ProgressionBasis(r.currentVolume, r.establishedVolume, r.recentInjury, r.recentLongestRun, r.currentVolumeEdited)
 
-    fun goalBeforeLayoff(r: GoalBeforeLayoffRecord): GoalBeforeLayoff = GoalBeforeLayoff(LocalDate.parse(r.layoffStart), r.goalTimeSec)
+    fun goalBeforeLayoff(r: GoalBeforeLayoffRecord): GoalBeforeLayoff {
+        val start = LocalDate.parse(r.layoffStart)
+        return GoalBeforeLayoff(start, r.goalTimeSec, r.layoffLast?.let(LocalDate::parse) ?: start)
+    }
 
-    fun goalBeforeLayoffRecord(g: GoalBeforeLayoff): GoalBeforeLayoffRecord = GoalBeforeLayoffRecord(g.layoffStart.toString(), g.goalSec)
+    fun goalBeforeLayoffRecord(g: GoalBeforeLayoff): GoalBeforeLayoffRecord =
+        GoalBeforeLayoffRecord(g.layoffStart.toString(), g.goalSec, g.layoffLast.toString())
 
     fun progressionBasisRecord(spec: PlanSpec): ProgressionBasisRecord =
         ProgressionBasisRecord(

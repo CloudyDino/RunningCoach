@@ -100,12 +100,15 @@ object RulesEngine {
             } else {
                 null
             }
+        val action = draft.action ?: target?.let { SuggestionAction.WorkoutEdit }
         // An edit is only as sound as the zones it was built from, which only a fully labelled plan states. A goal
         // update or a threshold write touches no workout, so it needs neither.
         val writable =
-            (edited != null && input.methodKnown && input.fullyLabelled) ||
-                draft.goalUpdate != null ||
-                draft.threshold?.settingsId != null
+            when (action) {
+                null, SuggestionAction.SetGoal -> false
+                SuggestionAction.WorkoutEdit -> edited != null && input.methodKnown && input.fullyLabelled
+                is SuggestionAction.StoreGoal, is SuggestionAction.WriteThreshold -> true
+            }
         return Suggestion(
             ruleId = draft.ruleId,
             reason = draft.reason,
@@ -119,7 +122,7 @@ object RulesEngine {
             currentValue = draft.currentValue,
             proposedValue = draft.proposedValue,
             fingerprint = fingerprint(draft.ruleId, target?.workout?.id, after?.text.orEmpty(), draft.comparedValues),
-            goalUpdate = draft.goalUpdate,
+            action = action,
             threshold = draft.threshold,
         )
     }

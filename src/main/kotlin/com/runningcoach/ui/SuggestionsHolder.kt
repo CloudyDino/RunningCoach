@@ -10,12 +10,14 @@ import com.runningcoach.app.PreferencesException
 import com.runningcoach.app.ThresholdResult
 import com.runningcoach.app.ThresholdWriter
 import com.runningcoach.app.prefsIo
+import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.InjuryReportRecord
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.Suggestion
+import com.runningcoach.domain.SuggestionAction
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -87,7 +89,12 @@ class SuggestionsHolder(
     fun reject(s: Suggestion): Job {
         val athleteId = session.selectedAthleteId.value
         return scope.launch {
-            if (!updateSettings(athleteId) { it.copy(rejectedFingerprints = it.rejectedFingerprints + s.fingerprint) }) return@launch
+            if (!updatePrefs(
+                    athleteUpdate(athleteId) { it.copy(rejectedFingerprints = it.rejectedFingerprints + s.fingerprint) },
+                )
+            ) {
+                return@launch
+            }
             if (athleteId != session.selectedAthleteId.value) return@launch
             mutableState.update { st ->
                 st.copy(context = st.context?.let { c -> c.copy(suggestions = c.suggestions.filter { it.fingerprint != s.fingerprint }) })
@@ -96,19 +103,29 @@ class SuggestionsHolder(
     }
 
     /**
-     * Writes [s] and shows the result, then analyses again after anything that may have written or a Stale refusal.
-     * Does nothing while the athlete has a write in flight; a thrown failure drops the listed edits. A goal card's
-     * update is stored in the plan's record instead, with no request to intervals.icu and no pace band touched (SPEC AC 85),
-     * and a threshold card only asks for confirmation ([requestThresholdAccept]).
+     * Does what accepting [s] does ([Suggestion.action]) and shows the result. A goal card's update is stored in the
+     * plan's record, with no request to intervals.icu and no pace band touched (SPEC AC 85); a threshold card only asks
+     * for confirmation ([confirmThreshold]); anything else is written through [AcceptService], then analysed again after
+     * anything that may have written or a Stale refusal. Does nothing while the athlete has a write in flight; a thrown
+     * failure drops the listed edits.
      */
-    fun accept(s: Suggestion): Job {
-        s.goalUpdate?.let { update ->
-            return updateRecord { it.copy(goalTimeSec = update.goalSec, goalBeforeLayoff = DtoMapping.goalBeforeLayoffRecord(update.from)) }
+    fun accept(s: Suggestion): Job =
+        when (val action = s.action) {
+            is SuggestionAction.StoreGoal ->
+                updateRecord {
+                    it.copy(
+                        goalTimeSec = action.update.goalSec,
+                        goalBeforeLayoff = DtoMapping.goalBeforeLayoffRecord(action.update.from),
+                    )
+                }
+            is SuggestionAction.WriteThreshold -> {
+                mutableState.update { it.copy(confirming = s) }
+                completedJob()
+            }
+            SuggestionAction.SetGoal, SuggestionAction.WorkoutEdit, null -> acceptEdit(s)
         }
-        if (s.threshold?.settingsId != null) {
-            requestThresholdAccept(s)
-            return completedJob()
-        }
+
+    private fun acceptEdit(s: Suggestion): Job {
         if (state.value.writing) return completedJob()
         val athleteId = session.selectedAthleteId.value
         val ctx = state.value.context?.accept
@@ -153,11 +170,6 @@ class SuggestionsHolder(
             s.copy(injuryReports = s.injuryReports.map { if (it.resolvedOn == null) it.copy(resolvedOn = on.toString()) else it })
         }
 
-    /** Asks the user to confirm [s]'s threshold write; nothing is sent until [confirmThreshold] (SPEC AC 88). */
-    fun requestThresholdAccept(s: Suggestion) {
-        if (s.threshold?.settingsId != null) mutableState.update { it.copy(confirming = s) }
-    }
-
     /** Dismisses the threshold confirmation without sending anything. */
     fun cancelThreshold() = mutableState.update { it.copy(confirming = null) }
 
@@ -168,20 +180,22 @@ class SuggestionsHolder(
     fun confirmThreshold(): Job {
         val s = state.value.confirming
         mutableState.update { it.copy(confirming = null) }
-        val basis = s?.threshold ?: return completedJob()
-        val settingsId = basis.settingsId ?: return completedJob()
+        val write = s?.action as? SuggestionAction.WriteThreshold ?: return completedJob()
         if (state.value.writing) return completedJob()
         val athleteId = session.selectedAthleteId.value
         mutableState.update { it.copy(error = null, result = null, thresholdResult = null) }
         return scope.launch {
-            val result = threshold.write(athleteId, settingsId, basis.tPaceSecPerMi)
+            val result = threshold.write(athleteId, write.settingsId, write.tPaceSecPerMi)
             if (athleteId != session.selectedAthleteId.value) return@launch
             mutableState.update { it.copy(thresholdResult = result) }
             if (result != ThresholdResult.Busy) analyse().join()
         }
     }
 
-    /** Stores [seconds] as the analysed plan's goal, replacing any goal a layoff card moved, then analyses again (SPEC AC 86). */
+    /**
+     * Stores [seconds] as the analysed plan's goal, replacing any goal a layoff card moved, then analyses again (SPEC
+     * AC 83, 86); the plan view offers it whenever the plan has a record.
+     */
     fun setGoal(seconds: Int): Job = updateRecord { it.copy(goalTimeSec = seconds, goalBeforeLayoff = null) }
 
     /**
@@ -189,22 +203,11 @@ class SuggestionsHolder(
      * only the app's own records keep a goal.
      */
     private fun updateRecord(transform: (PlanRecord) -> PlanRecord): Job {
-        val athleteId = session.selectedAthleteId.value
         val key =
             state.value.context
                 ?.folderId
                 ?.toString() ?: return completedJob()
-        return scope.launch {
-            try {
-                session.services.prefsIo("use") { store ->
-                    store.update { p -> p.plans[key]?.let { p.copy(plans = p.plans + (key to transform(it))) } ?: p }
-                }
-            } catch (e: PreferencesException) {
-                mutableState.update { it.copy(error = e.message) }
-                return@launch
-            }
-            if (athleteId == session.selectedAthleteId.value) analyse().join()
-        }
+        return updatePrefsThenAnalyse { p -> p.plans[key]?.let { p.copy(plans = p.plans + (key to transform(it))) } ?: p }
     }
 
     private fun analyseWith(methodOverride: MethodId?): Job =
@@ -215,27 +218,33 @@ class SuggestionsHolder(
             mutableState.update { it.copy(context = context, selectedFolderId = context.folderId) }
         }
 
-    private fun updateThenAnalyse(transform: (AthleteSettings) -> AthleteSettings): Job {
+    private fun updateThenAnalyse(transform: (AthleteSettings) -> AthleteSettings): Job =
+        updatePrefsThenAnalyse(athleteUpdate(session.selectedAthleteId.value, transform))
+
+    /** Stores [transform] of the preferences, then analyses again unless another athlete was selected meanwhile. */
+    private fun updatePrefsThenAnalyse(transform: (AppPreferences) -> AppPreferences): Job {
         val athleteId = session.selectedAthleteId.value
         return scope.launch {
-            if (updateSettings(athleteId, transform) && athleteId == session.selectedAthleteId.value) analyse().join()
+            if (updatePrefs(transform) && athleteId == session.selectedAthleteId.value) analyse().join()
         }
     }
 
-    /** Stores [transform] of [athleteId]'s settings; false after reporting why the preferences file could not be written. */
-    private suspend fun updateSettings(
-        athleteId: String,
-        transform: (AthleteSettings) -> AthleteSettings,
-    ): Boolean =
+    /** Stores [transform] of the preferences; false after reporting why the preferences file could not be written. */
+    private suspend fun updatePrefs(transform: (AppPreferences) -> AppPreferences): Boolean =
         try {
-            session.services.prefsIo("use") { store ->
-                store.update { p -> p.copy(athletes = p.athletes + (athleteId to transform(p.athletes[athleteId] ?: AthleteSettings()))) }
-            }
+            session.services.prefsIo("use") { it.update(transform) }
             true
         } catch (e: PreferencesException) {
             mutableState.update { it.copy(error = e.message) }
             false
         }
+
+    /** The preferences with [transform] applied to [athleteId]'s settings. */
+    private fun athleteUpdate(
+        athleteId: String,
+        transform: (AthleteSettings) -> AthleteSettings,
+    ): (AppPreferences) -> AppPreferences =
+        { p -> p.copy(athletes = p.athletes + (athleteId to transform(p.athletes[athleteId] ?: AthleteSettings()))) }
 
     /** Runs [block], turning a preferences-file failure into a [LoadException] the load reports. */
     private suspend fun <T> prefsOrLoadException(block: suspend () -> T): T =

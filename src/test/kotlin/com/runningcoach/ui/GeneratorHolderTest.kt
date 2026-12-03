@@ -321,6 +321,42 @@ class GeneratorHolderTest {
         }
 
     @Test
+    fun `a goal time longer than a day is a field error, and the previewed plan carries an accepted goal`() =
+        runTest {
+            ownerActivities()
+            val (session, holder) = holder()
+            holder.load().join()
+            holder.fillValidForm()
+            holder.setCeiling("${PlanFixtures.GENEROUS_CEILING}").join()
+
+            holder.setGoalTime("24:00:01")
+            holder.preview().join()
+            assertEquals("Enter a goal time of at most 24:00:00.", holder.state.value.fieldErrors[GeneratorHolder.FIELD_GOAL_TIME])
+            assertNull(holder.state.value.preview)
+
+            holder.setGoalTime("24:00:00")
+            holder.preview().join()
+            assertNull(holder.state.value.fieldErrors[GeneratorHolder.FIELD_GOAL_TIME])
+            assertEquals(
+                24 * 3600,
+                holder.state.value.preview
+                    ?.spec
+                    ?.goalTimeSec,
+            )
+
+            holder.setGoalTime("")
+            holder.preview().join()
+            assertNotNull(holder.state.value.preview)
+            assertNull(
+                holder.state.value.preview
+                    ?.spec
+                    ?.goalTimeSec,
+            )
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+            session.close()
+        }
+
+    @Test
     fun `AC 91 confirming the replace prompt applies the new plan and sends no DELETE`() =
         runTest {
             ownerActivities(appliedPlanId = APPLIED_ID)

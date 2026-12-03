@@ -25,6 +25,7 @@ import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.CheckNames
 import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.DanielsMethod
+import com.runningcoach.domain.GoalUpdate
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodId
@@ -33,6 +34,7 @@ import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.Suggestion
+import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.Vdot
 import com.runningcoach.domain.WorkoutSnapshot
 import com.runningcoach.domain.ZonePoint
@@ -70,6 +72,9 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+
+/** What accepting [this] stores as the plan's goal, if it is a goal card with a goal to move. */
+private val Suggestion.goalUpdate: GoalUpdate? get() = (action as? SuggestionAction.StoreGoal)?.update
 
 class SuggestionsHolderTest {
     @TempDir
@@ -484,7 +489,10 @@ class SuggestionsHolderTest {
 
             val record = assertNotNull(storedRecord())
             assertEquals(MOVED_GOAL_SEC, record.goalTimeSec)
-            assertEquals(GoalBeforeLayoffRecord(today.minusDays(3L + LAYOFF_DAYS).toString(), GOAL_SEC), record.goalBeforeLayoff)
+            assertEquals(
+                GoalBeforeLayoffRecord(today.minusDays(3L + LAYOFF_DAYS).toString(), GOAL_SEC, today.minusDays(4).toString()),
+                record.goalBeforeLayoff,
+            )
             // The accept itself sends nothing: only the analysis after it reads, exactly as any analysis does.
             assertEquals(analysisReads, server.requests.drop(sent).map { it.path })
             assertTrue(server.writes().isEmpty(), "${server.writes()}")
@@ -503,6 +511,9 @@ class SuggestionsHolderTest {
             val card = holder.goalCard()
             assertNull(card.goalUpdate)
             assertFalse(card.writable)
+            assertTrue("No goal is set." in card.reason, card.reason)
+            assertEquals(SuggestionAction.SetGoal, card.action)
+            assertEquals(CardButton.SET_GOAL, cardButton(card))
 
             holder.accept(card).join()
             assertIs<AcceptResult.NotWritable>(holder.state.value.result, "${holder.state.value}")
@@ -511,6 +522,35 @@ class SuggestionsHolderTest {
 
             assertEquals(GOAL_SEC, storedRecord()?.goalTimeSec)
             assertEquals(MOVED_GOAL_SEC, holder.goalCard().goalUpdate?.goalSec)
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+        }
+
+    @Test
+    fun `the plan view's goal can be changed at any time, with no layoff, replacing a goal a layoff moved (§0d AC 83)`() =
+        runTest {
+            val moved = GoalBeforeLayoffRecord(today.minusDays(20).toString(), GOAL_SEC, today.minusDays(10).toString())
+            PreferencesStore(prefsFile).update {
+                val record =
+                    PlanRecord(FOLDER_ID, ATHLETE, ATHLETE, MethodId.DANIELS.name, goalTimeSec = MOVED_GOAL_SEC, goalBeforeLayoff = moved)
+                it.copy(plans = mapOf(FOLDER_ID.toString() to record))
+            }
+            val holder = holder()
+            holder.analyse().join()
+            val context = checkNotNull(holder.state.value.context)
+            assertEquals(MOVED_GOAL_SEC, context.record?.goalTimeSec)
+            assertTrue(context.suggestions.none { it.ruleId == RuleIds.rule(0) }, "${context.suggestions}")
+
+            holder.setGoal(GOAL_SEC - 60).join()
+
+            val record = assertNotNull(storedRecord())
+            assertEquals(GOAL_SEC - 60, record.goalTimeSec)
+            assertNull(record.goalBeforeLayoff)
+            assertEquals(
+                GOAL_SEC - 60,
+                holder.state.value.context
+                    ?.record
+                    ?.goalTimeSec,
+            )
             assertTrue(server.writes().isEmpty(), "${server.writes()}")
         }
 
@@ -564,7 +604,7 @@ class SuggestionsHolderTest {
             val holder = holder()
             holder.analyse().join()
             val card = assertNotNull(holder.thresholdCard())
-            assertEquals(SETTINGS_ID, card.threshold?.settingsId)
+            assertEquals(SETTINGS_ID, (card.action as? SuggestionAction.WriteThreshold)?.settingsId)
             assertEquals("Parkrun", card.threshold?.anchorName)
             val sent = server.requests.size
 

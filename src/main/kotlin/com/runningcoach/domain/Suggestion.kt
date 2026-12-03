@@ -35,13 +35,21 @@ data class CompletedWorkout(
 )
 
 /**
- * The plan's goal, [goalSec], from before the layoff that began [layoffStart] moved it; rule 0 moves the goal from this
- * one for that layoff, so accepting its card again never moves the goal twice.
+ * The plan's goal, [goalSec], from before the layoff of [layoffStart] through [layoffLast] moved it. Rule 0 moves the
+ * goal from this one for any layoff overlapping those days, so neither accepting its card again nor a layoff whose
+ * first or last day shifts (a run arriving late, a span added) ever moves the goal twice for the same days.
  */
 data class GoalBeforeLayoff(
     val layoffStart: LocalDate,
     val goalSec: Int,
-)
+    val layoffLast: LocalDate = layoffStart,
+) {
+    /** Whether the layoff this goal was moved for shares a day with [first] through [last]. */
+    fun overlaps(
+        first: LocalDate,
+        last: LocalDate,
+    ): Boolean = layoffStart <= last && layoffLast >= first
+}
 
 /** What accepting a rule 0 goal card stores in the plan's record: the goal [goalSec], moved from [from]. */
 data class GoalUpdate(
@@ -52,8 +60,8 @@ data class GoalUpdate(
 /**
  * What the threshold card rests on: the anchor [anchorName] on [anchorDate] over [distanceM] in [timeSec], both
  * normalised, its [vdot] and that VDOT's T pace [tPaceSecPerMi]; the analysed plan's own T pace [planTPaceSecPerMi]
- * and the athlete's Run threshold setting [settingSecPerMi], each null when there is none. [settingsId] is the Run
- * sport-settings record to write, set only when the card may be accepted.
+ * and the athlete's Run threshold setting [settingSecPerMi], each null when there is none. Display only: what accepting
+ * the card writes is its [SuggestionAction.WriteThreshold].
  */
 data class ThresholdBasis(
     val anchorName: String,
@@ -64,8 +72,36 @@ data class ThresholdBasis(
     val tPaceSecPerMi: Double,
     val planTPaceSecPerMi: Double?,
     val settingSecPerMi: Double?,
-    val settingsId: Long?,
 )
+
+/**
+ * What accepting a suggestion does; a suggestion without one is advisory. Only a [WorkoutEdit] depends on the edit
+ * encoding and the plan's labels to be writable (`RulesEngine`); [SetGoal] is never accepted, it asks for a goal instead.
+ */
+sealed interface SuggestionAction {
+    /** Writes the suggestion's after text to its target workout in intervals.icu (`AcceptService`). */
+    data object WorkoutEdit : SuggestionAction
+
+    /** Stores [update] in the analysed plan's record only; no request to intervals.icu (SPEC AC 85). */
+    data class StoreGoal(
+        val update: GoalUpdate,
+    ) : SuggestionAction
+
+    /** Offers to set the analysed plan's goal, which its record can keep; no Accept (SPEC AC 86). */
+    data object SetGoal : SuggestionAction
+
+    /**
+     * After the user confirms, writes the threshold pace [tPaceSecPerMi] to the athlete's Run sport-settings record
+     * [settingsId]. It rests on [anchor], the default anchor at the analysis, and on the setting [settingSecPerMi] then
+     * read (null when unset); the write is refused when either no longer holds (SPEC AC 88, 89, 91).
+     */
+    data class WriteThreshold(
+        val settingsId: Long,
+        val tPaceSecPerMi: Double,
+        val anchor: AnchorCandidate,
+        val settingSecPerMi: Double?,
+    ) : SuggestionAction
+}
 
 /**
  * Everything one analysis reads. [plan] is null when no plan folder is analysed; [methodKnown] is false when the plan's
@@ -108,6 +144,8 @@ data class AnalysisInput(
     val anchorName: String? = null,
     /** The id of the athlete's first sport-settings record covering `Run`, the one the threshold card writes. */
     val thresholdSettingsId: Long? = null,
+    /** Whether the analysed plan has a record in the app, the only place a goal can be kept. */
+    val goalStorable: Boolean = false,
 )
 
 /** A workout as a suggestion shows it: its title, its steps (null when unparsed) and its workout text. */
@@ -157,11 +195,10 @@ fun diffLines(
 }
 
 /**
- * One coaching suggestion. A targeted suggestion names [targetWorkoutId] and shows [before]/[after]; an advisory one
- * has no target and states [currentValue]/[proposedValue]. Only a [writable] suggestion can be accepted. Suggestions
- * sharing a [groupId] come from one rule action spanning several workouts. A [goalUpdate] is accepted by storing it in
- * the plan's record only, never by writing to intervals.icu. A [threshold] card with a settings id is accepted by
- * writing the athlete's threshold pace after the user confirms it.
+ * One coaching suggestion. A targeted suggestion names [targetWorkoutId] and shows [before]/[after]; an untargeted one
+ * states [currentValue]/[proposedValue]. [action] is what accepting it does, null when there is nothing to accept, and
+ * only a [writable] suggestion can be accepted (a workout edit that cannot be written is advisory). Suggestions sharing a [groupId] come from one rule action spanning several
+ * workouts. [threshold] is what a threshold card rests on, shown on the card.
  */
 data class Suggestion(
     val ruleId: String,
@@ -176,7 +213,7 @@ data class Suggestion(
     val currentValue: String?,
     val proposedValue: String?,
     val fingerprint: String,
-    val goalUpdate: GoalUpdate? = null,
+    val action: SuggestionAction? = null,
     val threshold: ThresholdBasis? = null,
 ) {
     /** Line diff of title plus workout text, before against after; empty without both (AC 64). */

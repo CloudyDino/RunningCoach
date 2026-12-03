@@ -5,7 +5,6 @@ import com.runningcoach.domain.AnalysisInput
 import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.ClassifiedWorkout
-import com.runningcoach.domain.LOOKBACK_WEEKS
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.RepeatBlock
@@ -13,6 +12,7 @@ import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.SECONDS_PER_MINUTE
 import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.StepNode
+import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.ThresholdBasis
 import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.Vdot
@@ -217,8 +217,9 @@ internal object QualityRules {
     /**
      * One card when the athlete's threshold pace setting is missing or more than a second per mile off the anchor
      * VDOT's T pace (AC 61); skipped without an anchor. It shows its [ThresholdBasis] (SPEC AC 87) and can be accepted
-     * only when its anchor is a race or marked hard effort from an activity within the [LOOKBACK_WEEKS] window and a
-     * Run sport-settings record exists to write to (SPEC AC 91); a hand-entered result never changes the setting.
+     * only when its anchor is a race or marked hard effort and a Run sport-settings record exists to write to (SPEC AC
+     * 91); a hand-entered result never changes the setting. The anchor is within the lookback window by construction
+     * (`AnchorSelector.candidates`). Its pace figures carry no unit: the screen shows them in the user's display unit.
      */
     fun threshold(input: AnalysisInput): List<RuleDraft> {
         val vdot = input.anchorVdot ?: return emptyList()
@@ -227,14 +228,13 @@ internal object QualityRules {
         if (setting != null && abs(t - setting) <= THRESHOLD_TOLERANCE_SEC_PER_MI) return emptyList()
         val current = setting?.let { formatPace(it) + "/mi" } ?: "not set"
         val proposed = formatPace(t) + "/mi"
+        val anchor = input.anchor
         val basis =
-            input.anchor?.let { anchor ->
-                val normalised = AnchorSelector.normalise(anchor)
-                val writable =
-                    anchor.source in WRITABLE_ANCHOR_SOURCES && anchor.date >= input.today.minusWeeks(LOOKBACK_WEEKS.toLong())
+            anchor?.let {
+                val normalised = AnchorSelector.normalise(it)
                 ThresholdBasis(
-                    anchorName = input.anchorName ?: anchor.source.label,
-                    anchorDate = anchor.date,
+                    anchorName = input.anchorName ?: it.source.label,
+                    anchorDate = it.date,
                     distanceM = normalised.distanceM,
                     timeSec = normalised.timeSec.roundToInt(),
                     vdot = vdot,
@@ -245,13 +245,19 @@ internal object QualityRules {
                             ?.get(Zone.T)
                             ?.midSecPerMi,
                     settingSecPerMi = setting,
-                    settingsId = input.thresholdSettingsId?.takeIf { writable },
                 )
+            }
+        val settingsId = input.thresholdSettingsId
+        val write =
+            if (anchor != null && anchor.source in WRITABLE_ANCHOR_SOURCES && settingsId != null) {
+                SuggestionAction.WriteThreshold(settingsId, t, anchor, setting)
+            } else {
+                null
             }
         return listOf(
             RuleDraft(
                 ruleId = RuleIds.THRESHOLD,
-                reason = "The Run threshold pace setting ($current) does not match the T pace of the anchor VDOT ($proposed).",
+                reason = "The Run threshold pace setting does not match the T pace of the anchor VDOT.",
                 citation = THRESHOLD_CITATION,
                 target = null,
                 afterSteps = null,
@@ -259,6 +265,7 @@ internal object QualityRules {
                 proposedValue = proposed,
                 groupKey = null,
                 comparedValues = listOf(current, proposed),
+                action = write,
                 threshold = basis,
             ),
         )

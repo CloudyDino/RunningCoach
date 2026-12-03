@@ -35,7 +35,6 @@ import androidx.compose.ui.unit.dp
 import com.runningcoach.app.AcceptResult
 import com.runningcoach.app.ThresholdResult
 import com.runningcoach.app.aiPrompt
-import com.runningcoach.app.suggestionTitle
 import com.runningcoach.app.valueChange
 import com.runningcoach.domain.Change
 import com.runningcoach.domain.DiffLine
@@ -43,11 +42,11 @@ import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.MISSING
 import com.runningcoach.domain.MethodId
-import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.ThresholdBasis
 import com.runningcoach.domain.formatOneDecimal
 import com.runningcoach.domain.formatRaceTime
+import com.runningcoach.domain.parseGoalTime
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
 import com.runningcoach.ui.components.ButtonKind
@@ -64,15 +63,6 @@ import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.cardTitle
 import com.runningcoach.ui.theme.ext
-
-private val GOAL_FIELD_WIDTH = 160.dp
-
-/** What the threshold confirmation must say about what changes and what does not (SPEC AC 88). */
-private const val THRESHOLD_CONFIRM_TEXT =
-    "Workouts carry explicit pace ranges and will not change. Zone colouring of past runs will change."
-
-private const val NO_RECORD_GOAL_TEXT =
-    "Goals are kept only for plans built in RunningCoach or whose method you chose here, and this plan is neither."
 
 private const val EXTERNAL_PLAN_TEXT =
     "This plan wasn't built by RunningCoach, or intervals.icu could not read some of its workouts (a paced step has no " +
@@ -114,6 +104,7 @@ fun SuggestionsScreen(holder: SuggestionsHolder) {
             if (context.folderId != null && !context.methodKnown) MethodChooser(holder)
             if (!context.fullyLabelled) Notice(EXTERNAL_PLAN_TEXT, tone = Tone.ATTENTION)
         }
+        context?.record?.let { GoalPanel(it.goalTimeSec, holder) }
         InjuryPanel(context?.activeInjury, holder)
         state.result?.let { AcceptResultView(it) }
         state.thresholdResult?.let { ThresholdResultView(it) }
@@ -125,16 +116,7 @@ fun SuggestionsScreen(holder: SuggestionsHolder) {
                 }
             }
             context.suggestions.forEach { suggestion ->
-                // Rule 0's own card (no target workout) offers setting a goal instead of Accept while none is set (AC 86).
-                val goalCard = suggestion.ruleId == RuleIds.rule(0) && suggestion.targetWorkoutId == null
-                val noGoal = goalCard && context.record?.goalTimeSec == null
-                SuggestionCard(
-                    suggestion,
-                    canAccept = suggestion.writable && !state.writing,
-                    holder,
-                    noGoal = noGoal,
-                    canSetGoal = context.record != null,
-                )
+                SuggestionCard(suggestion, canAccept = suggestion.writable && !state.writing, holder)
             }
         }
     }
@@ -203,45 +185,92 @@ private fun InjuryPanel(
     }
 }
 
-/** One suggestion; a goal card with [noGoal] offers "Set goal" when [canSetGoal] and no Accept. */
+/** The analysed plan's goal, which it can be given or changed at any time (SPEC AC 83); shown when its record keeps one. */
+@Composable
+private fun GoalPanel(
+    goalSec: Int?,
+    holder: SuggestionsHolder,
+) {
+    var editing by remember { mutableStateOf(false) }
+    if (editing) {
+        Panel(Modifier.fillMaxWidth()) {
+            Text(if (goalSec == null) "Set goal" else "Edit goal", style = MaterialTheme.typography.titleSmall)
+            GoalEditor(goalSec, holder) { editing = false }
+        }
+        return
+    }
+    val text =
+        goalSec?.let { "Race goal ${formatRaceTime(it.toLong())}. A layoff moves the goal, never the pace bands." }
+            ?: "No race goal is set for this plan."
+    Notice(text) { AppButton(if (goalSec == null) "Set goal" else "Edit goal", { editing = true }) }
+}
+
+/** An `h:mm:ss` or `m:ss` field storing the plan's goal, starting from [goalSec]; [onDone] closes it. */
+@Composable
+private fun GoalEditor(
+    goalSec: Int?,
+    holder: SuggestionsHolder,
+    onDone: () -> Unit,
+) {
+    var time by remember { mutableStateOf(goalSec?.let { formatRaceTime(it.toLong()) }.orEmpty()) }
+    val seconds = parseGoalTime(time)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+        Field("Goal time", time, { time = it }, Modifier.weight(1f), placeholder = RACE_TIME_PLACEHOLDER, error = goalTimeError(time))
+        AppButton(
+            "Save",
+            {
+                seconds?.let(holder::setGoal)
+                onDone()
+            },
+            kind = ButtonKind.PRIMARY,
+            enabled = seconds != null,
+        )
+        AppButton("Cancel", onDone, kind = ButtonKind.GHOST)
+    }
+}
+
+/** One suggestion, with the button its action asks for ([cardButton]). */
 @Composable
 private fun SuggestionCard(
     suggestion: Suggestion,
     canAccept: Boolean,
     holder: SuggestionsHolder,
-    noGoal: Boolean,
-    canSetGoal: Boolean,
 ) {
     val clipboard = LocalClipboardManager.current
+    var settingGoal by remember(suggestion.fingerprint) { mutableStateOf(false) }
     Panel(Modifier.fillMaxWidth()) {
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(Spacing.ml),
             verticalArrangement = Arrangement.spacedBy(Spacing.s),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(suggestionTitle(suggestion), style = MaterialTheme.typography.cardTitle)
+            Text(cardTitle(suggestion, LocalUnits.current), style = MaterialTheme.typography.cardTitle)
             Tag(if (suggestion.writable) "Actionable" else "Advisory", if (suggestion.writable) Tone.PRIMARY else Tone.NEUTRAL)
             val target = suggestion.targetDate?.let { " · $it" }.orEmpty()
             Text("${suggestion.ruleId}$target", style = DataStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(suggestion.reason, Modifier.widthIn(max = 760.dp), style = MaterialTheme.typography.bodyMedium)
-        suggestion.threshold?.let { ThresholdBasisView(it) }
-        if (suggestion.before != null && suggestion.after != null) {
+        val threshold = suggestion.threshold
+        if (threshold != null) {
+            // The title already shows the setting and the anchor's T pace, in the display unit.
+            ThresholdBasisView(threshold)
+        } else if (suggestion.before != null && suggestion.after != null) {
             DiffView(suggestion)
         } else if (suggestion.currentValue != null || suggestion.proposedValue != null) {
             Text(valueChange(suggestion), style = DataStyles.table)
         }
         Muted(suggestion.citation)
         if (!suggestion.writable) Notice("Advisory only: RunningCoach will not write this change.")
-        if (noGoal && !canSetGoal) Muted(NO_RECORD_GOAL_TEXT)
+        if (settingGoal) GoalEditor(null, holder) { settingGoal = false }
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(Spacing.m),
             verticalArrangement = Arrangement.spacedBy(Spacing.m),
             itemVerticalAlignment = Alignment.Bottom,
         ) {
-            when {
-                !noGoal -> AppButton("Accept", { holder.accept(suggestion) }, kind = ButtonKind.PRIMARY, enabled = canAccept)
-                canSetGoal -> SetGoal(holder)
+            when (cardButton(suggestion)) {
+                CardButton.ACCEPT -> AppButton("Accept", { holder.accept(suggestion) }, kind = ButtonKind.PRIMARY, enabled = canAccept)
+                CardButton.SET_GOAL -> if (!settingGoal) AppButton("Set goal", { settingGoal = true }, kind = ButtonKind.PRIMARY)
+                CardButton.NONE -> Unit
             }
             AppButton("Reject", { holder.reject(suggestion) })
             AppButton(
@@ -254,22 +283,20 @@ private fun SuggestionCard(
     }
 }
 
-/** What a threshold card rests on: its anchor, that anchor's T pace, the plan's own T pace and the current setting (SPEC AC 87). */
+/**
+ * What a threshold card rests on: its anchor and the plan's own T pace (SPEC AC 87); the current setting and the
+ * anchor's T pace are in the card's title, all in the display unit.
+ */
 @Composable
 private fun ThresholdBasisView(basis: ThresholdBasis) {
     val units = LocalUnits.current
-    val pace = { secPerMi: Double? -> secPerMi?.let(units::pace) ?: MISSING }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
         Text(
             "Anchor: ${basis.anchorName}, ${basis.anchorDate.format(Dates.dayMonthYear)}, ${distanceLabel(basis.distanceM)} in " +
                 "${formatRaceTime(basis.timeSec.toLong())} (VDOT ${formatOneDecimal(basis.vdot)})",
             style = DataStyles.table,
         )
-        Text(
-            "T pace ${pace(basis.tPaceSecPerMi)} · plan's T pace ${pace(basis.planTPaceSecPerMi)} · " +
-                "current setting ${pace(basis.settingSecPerMi)}",
-            style = DataStyles.table,
-        )
+        Text("Plan's T pace ${basis.planTPaceSecPerMi?.let(units::pace) ?: MISSING}", style = DataStyles.table)
     }
 }
 
@@ -279,20 +306,12 @@ private fun ThresholdConfirm(
     basis: ThresholdBasis,
     holder: SuggestionsHolder,
 ) {
-    val units = LocalUnits.current
-    val from = basis.settingSecPerMi?.let(units::pace) ?: "not set"
     AlertDialog(
         onDismissRequest = holder::cancelThreshold,
         shape = MaterialTheme.shapes.large,
         containerColor = MaterialTheme.colorScheme.surface,
         title = { Text("Change the Run threshold pace?", style = MaterialTheme.typography.titleMedium) },
-        text = {
-            Text(
-                "intervals.icu's Run threshold pace, shared by Run, TrailRun and VirtualRun, changes from $from to " +
-                    "${units.pace(basis.tPaceSecPerMi)}. $THRESHOLD_CONFIRM_TEXT",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        },
+        text = { Text(thresholdConfirmText(basis, LocalUnits.current), style = MaterialTheme.typography.bodyMedium) },
         confirmButton = { AppButton("Change threshold", { holder.confirmThreshold() }, kind = ButtonKind.PRIMARY) },
         dismissButton = { AppButton("Cancel", holder::cancelThreshold, kind = ButtonKind.GHOST) },
     )
@@ -305,39 +324,6 @@ private fun ThresholdResultView(result: ThresholdResult) {
             Notice("Run threshold pace written to intervals.icu and read back.", tone = Tone.SUCCESS, icon = AppIcons.Check)
         is ThresholdResult.Failure -> Notice(result.message, tone = Tone.DANGER)
         ThresholdResult.Busy -> Notice("Another write for this athlete is still running.", tone = Tone.ATTENTION)
-    }
-}
-
-/** "Set goal", which opens an inline `h:mm:ss` or `m:ss` field storing the plan's goal. */
-@Composable
-private fun SetGoal(holder: SuggestionsHolder) {
-    var open by remember { mutableStateOf(false) }
-    var time by remember { mutableStateOf("") }
-    if (!open) {
-        AppButton("Set goal", { open = true }, kind = ButtonKind.PRIMARY)
-        return
-    }
-    val seconds = parseFinishTime(time)
-    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
-        Field(
-            "Goal time",
-            time,
-            { time = it },
-            Modifier.width(GOAL_FIELD_WIDTH),
-            placeholder = "h:mm:ss",
-            error = if (time.isNotBlank() && seconds == null) "Enter h:mm:ss or m:ss" else null,
-        )
-        AppButton(
-            "Save",
-            {
-                seconds?.let { holder.setGoal(it.toInt()) }
-                time = ""
-                open = false
-            },
-            kind = ButtonKind.PRIMARY,
-            enabled = seconds != null,
-        )
-        AppButton("Cancel", { open = false }, kind = ButtonKind.GHOST)
     }
 }
 

@@ -3,13 +3,13 @@ package com.runningcoach.domain.rules
 import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.ClassifiedWorkout
 import com.runningcoach.domain.DistanceUnit
-import com.runningcoach.domain.GoalUpdate
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.StepNode
+import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.ThresholdBasis
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutClassifier
@@ -21,8 +21,8 @@ import kotlin.math.roundToInt
 /**
  * One rule's proposal before the engine turns it into a suggestion. [target] and [afterSteps] describe a workout
  * edit; an advisory has neither and states [currentValue]/[proposedValue]. Drafts of one rule sharing a [groupKey]
- * come from one action; [comparedValues] are the inputs the rule compared, part of the fingerprint. A [goalUpdate]
- * makes the draft acceptable as a local goal change, and a [threshold] with a settings id as a threshold write.
+ * come from one action; [comparedValues] are the inputs the rule compared, part of the fingerprint. An untargeted draft
+ * states its [action], if any (a targeted one is a `WorkoutEdit`); [threshold] is the threshold card's basis.
  */
 internal data class RuleDraft(
     val ruleId: String,
@@ -34,7 +34,7 @@ internal data class RuleDraft(
     val proposedValue: String?,
     val groupKey: String?,
     val comparedValues: List<String>,
-    val goalUpdate: GoalUpdate? = null,
+    val action: SuggestionAction? = null,
     val threshold: ThresholdBasis? = null,
 )
 

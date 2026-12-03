@@ -1,0 +1,41 @@
+package com.runningcoach.domain
+
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+class FormatTest {
+    @Test
+    fun `race times parse as m_ss or h_mm_ss into whole seconds (§0d AC 83)`() {
+        assertEquals(3120, parseRaceTime("52:00"))
+        assertEquals(3750, parseRaceTime("1:02:30"))
+        assertEquals(3750, parseRaceTime(" 1:02:30 "))
+        assertEquals(59, parseRaceTime("0:59"))
+        assertEquals(36_000, parseRaceTime("10:00:00"))
+    }
+
+    @ParameterizedTest(name = "\"{0}\"")
+    @ValueSource(strings = ["", "52", "52 min", "0:00", "0:00:00", "52:60", "1:60:00", "-1:00", "1:-1", "1:2:3:4", "1.5:00", "a:bc"])
+    fun `text that is no positive m_ss or h_mm_ss time does not parse (§0d AC 83)`(text: String) {
+        assertNull(parseRaceTime(text))
+        assertNull(parseGoalTime(text))
+    }
+
+    @Test
+    fun `a time too large for an Int does not parse, and a goal is at most a day`() {
+        assertNull(parseRaceTime("600000:00:00"))
+        assertEquals(MAX_GOAL_TIME_SEC, parseGoalTime("24:00:00"))
+        assertNull(parseGoalTime("24:00:01"))
+        assertNull(parseGoalTime("6000:00:00"))
+        assertEquals(24 * 3600 + 1, parseRaceTime("24:00:01"))
+    }
+
+    @Test
+    fun `parsing undoes formatRaceTime`() {
+        for (seconds in listOf(59, 3120, 3599, 3600, 5260, MAX_GOAL_TIME_SEC)) {
+            assertEquals(seconds, parseRaceTime(formatRaceTime(seconds.toLong())), formatRaceTime(seconds.toLong()))
+        }
+    }
+}

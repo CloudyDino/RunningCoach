@@ -13,7 +13,8 @@ import kotlin.math.floor
  * What the user asked for; [startDate] null means the default start, [volumeCeiling] is in the method's unit.
  * [currentVolume], [establishedVolume] and [recentLongestRun] are in the method's unit too (SPEC AC 40, 43, 56);
  * [currentVolumeEdited] marks a current volume the user typed rather than the computed one; [recentInjury]
- * (`Analytics.recentInjury`) rules out regaining [establishedVolume] (AC 150).
+ * (`Analytics.recentInjury`) rules out regaining [establishedVolume] (AC 150). [goalTimeSec] is the optional race goal,
+ * which only the plan's record keeps (SPEC AC 83).
  */
 data class PlanRequest(
     val name: String,
@@ -32,6 +33,7 @@ data class PlanRequest(
     val establishedVolume: Double? = null,
     val recentLongestRun: Double? = null,
     val recentInjury: Boolean = false,
+    val goalTimeSec: Int? = null,
 )
 
 /** A rejected input; [field] is one of the `FIELD_` names on [PlanRequestValidator]. */
@@ -57,7 +59,7 @@ sealed interface PlanValidation {
 
 /**
  * A validated request: [startDate] is the athlete's first day, [weeks] counts from [folderStart] through race week,
- * [anchorVdot] sets every band. The volume inputs are [PlanRequest]'s.
+ * [anchorVdot] sets every band. The volume inputs and the goal are [PlanRequest]'s.
  */
 data class PlanSpec(
     val name: String,
@@ -76,6 +78,7 @@ data class PlanSpec(
     val establishedVolume: Double? = null,
     val recentLongestRun: Double? = null,
     val recentInjury: Boolean = false,
+    val goalTimeSec: Int? = null,
 ) {
     /** The Monday on or before [startDate]: intervals.icu dates every plan workout from it (SPEC AC 129). */
     val folderStart: LocalDate get() = mondayOnOrBefore(startDate)
@@ -316,6 +319,7 @@ object PlanRequestValidator {
                 establishedVolume = req.establishedVolume,
                 recentLongestRun = req.recentLongestRun,
                 recentInjury = req.recentInjury,
+                goalTimeSec = req.goalTimeSec,
             ),
         )
     }

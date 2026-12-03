@@ -54,7 +54,8 @@ fun AthleteSettings.forAccept(): AthleteSettings = copy(rejectedFingerprints = e
 /**
  * One analysis of [folderId] (null when none) among the owner's [folders]. [accept] is null with no folder or an unknown
  * method; without [fullyLabelled] (`WorkoutClassifier.isFullyLabelled`) every suggestion is advisory. [record] is the
- * folder's stored record, null for a folder the app has none for, which therefore has nowhere to keep a goal.
+ * folder's stored record, whose goal the plan view shows and edits; null for a folder the app has none for, which
+ * therefore has nowhere to keep a goal.
  */
 data class AnalysisContext(
     val folders: List<FolderSnapshot>,
@@ -166,6 +167,7 @@ class AnalysisService(
                     anchor = anchor,
                     anchorName = anchor?.activityId?.let { id -> runs.firstOrNull { it.id == id }?.name },
                     thresholdSettingsId = DtoMapping.runSportSettings(athlete)?.id,
+                    goalStorable = record != null,
                 ),
             )
         val accept =

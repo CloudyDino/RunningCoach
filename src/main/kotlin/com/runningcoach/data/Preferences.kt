@@ -109,11 +109,15 @@ data class PlanRecord(
     val external: Boolean get() = origin != PlanOrigin.GENERATED
 }
 
-/** The goal in seconds from before the layoff starting [layoffStart] (`YYYY-MM-DD`) moved it (`GoalBeforeLayoff`). */
+/**
+ * The goal in seconds from before the layoff of [layoffStart] through [layoffLast] (`YYYY-MM-DD`) moved it
+ * (`GoalBeforeLayoff`); a record without [layoffLast] stands for its first day only.
+ */
 @Serializable
 data class GoalBeforeLayoffRecord(
     val layoffStart: String,
     val goalTimeSec: Int,
+    val layoffLast: String? = null,
 )
 
 /**

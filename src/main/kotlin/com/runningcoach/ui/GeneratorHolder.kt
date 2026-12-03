@@ -18,6 +18,7 @@ import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.LOOKBACK_WEEKS
 import com.runningcoach.domain.MARATHON_M
+import com.runningcoach.domain.MAX_GOAL_TIME_SEC
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanGenerator
 import com.runningcoach.domain.PlanRequest
@@ -30,8 +31,11 @@ import com.runningcoach.domain.SafeBuildWarning
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatOneDecimal
+import com.runningcoach.domain.formatRaceTime
 import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.mondayOnOrBefore
+import com.runningcoach.domain.parseGoalTime
+import com.runningcoach.domain.parseRaceTime
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -90,6 +94,15 @@ data class VolumeInput(
         fun filled(value: Double?): VolumeInput = VolumeInput(value?.let(::formatDecimal).orEmpty(), filled = true)
     }
 }
+
+/** Why [text] is no goal time (`parseGoalTime`), or null when it is one or is blank, which means no goal (SPEC AC 83). */
+internal fun goalTimeError(text: String): String? =
+    when {
+        text.isBlank() -> null
+        parseRaceTime(text) == null -> "Enter the goal time as h:mm:ss or m:ss."
+        parseGoalTime(text) == null -> "Enter a goal time of at most ${formatRaceTime(MAX_GOAL_TIME_SEC.toLong())}."
+        else -> null
+    }
 
 /**
  * The generator form for the selected athlete. Dates are `YYYY-MM-DD` text; [goalTime] is an optional `h:mm:ss` or
@@ -481,9 +494,7 @@ class GeneratorHolder(
         if (form.startDate.isNotBlank() && startDate == null) {
             errors[PlanRequestValidator.FIELD_START_DATE] = "Enter the start date as YYYY-MM-DD."
         }
-        if (form.goalTime.isNotBlank() && parseFinishTime(form.goalTime) == null) {
-            errors[FIELD_GOAL_TIME] = "Enter the goal time as h:mm:ss or m:ss, or leave it blank."
-        }
+        goalTimeError(form.goalTime)?.let { errors[FIELD_GOAL_TIME] = it }
 
         fun number(
             input: VolumeInput,
@@ -531,6 +542,7 @@ class GeneratorHolder(
                 establishedVolume = basis.establishedVolume,
                 recentLongestRun = basis.recentLongestRun,
                 recentInjury = basis.recentInjury,
+                goalTimeSec = parseGoalTime(form.goalTime),
             )
         return request to errors
     }
@@ -562,8 +574,8 @@ class GeneratorHolder(
     }
 
     /**
-     * Writes [plan] with the form's goal time for the athlete selected now, whatever is selected by the time the write
-     * runs; [confirmedPlanId] is the applied plan the user agreed to replace. The outcome is shown only under that athlete (kept for later while
+     * Writes [plan] for the athlete selected now, whatever is selected by the time the write runs; [confirmedPlanId] is
+     * the applied plan the user agreed to replace. The outcome is shown only under that athlete (kept for later while
      * another is selected); a replace prompt is dropped when the form or the athlete changed meanwhile.
      */
     private fun write(
@@ -573,14 +585,12 @@ class GeneratorHolder(
     ): Job {
         val athleteId = session.selectedAthleteId.value
         val version = inputVersion
-        // Validated by the preview: editing the goal drops it, and a replace prompt only holds while the inputs stand.
-        val goal = parseFinishTime(state.value.goalTime)?.toInt()
         shownWrite = null
         mutableState.update { it.copy(error = null, result = null) }
         return scope.launch {
             val failure =
                 try {
-                    val result = writer.create(plan, mode, confirmedPlanId != null, confirmedPlanId, athleteId, goal)
+                    val result = writer.create(plan, mode, confirmedPlanId != null, confirmedPlanId, athleteId)
                     if (result is CreateResult.NeedsReplaceConfirmation) {
                         // A prompt wrote nothing; it is only valid for the exact inputs and athlete still on screen.
                         if (version == inputVersion && athleteId == session.selectedAthleteId.value) {

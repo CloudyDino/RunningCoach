@@ -610,30 +610,46 @@ class RulesEngineTest {
                 tPaceSecPerMi = t,
                 planTPaceSecPerMi = D_BANDS.t?.midSecPerMi,
                 settingSecPerMi = t + SETTING_OFFSET_SEC,
-                settingsId = SETTINGS_ID,
             ),
             card.threshold,
         )
+        assertEquals(SuggestionAction.WriteThreshold(SETTINGS_ID, t, anchor, t + SETTING_OFFSET_SEC), card.action)
         assertTrue(card.writable)
+    }
+
+    private val Suggestion.writeSettingsId: Long? get() = (action as? SuggestionAction.WriteThreshold)?.settingsId
+
+    /** The default anchor on [START] when the only effort is a race [daysAgo] days before, as the analysis selects it. */
+    private fun selectedRace(daysAgo: Long): AnchorCandidate? {
+        val activity =
+            RunActivity("a1", START.minusDays(daysAgo).atTime(9, 0), "Run", RACE_GPS_M, RACE_SEC.toInt(), RACE_SEC.toInt(), true, null)
+        return AnchorSelector.defaultAnchor(AnchorSelector.candidates(listOf(activity), emptySet(), emptyList(), START), START)
     }
 
     @Test
     fun `the threshold card can be accepted only for a race or marked hard effort within the lookback (§0d AC 91)`() {
         val window = LOOKBACK_WEEKS * 7L
 
-        assertEquals(SETTINGS_ID, thresholdCard(race(window)).threshold?.settingsId)
-        assertEquals(SETTINGS_ID, thresholdCard(race(10, AnchorSource.HARD_EFFORT)).threshold?.settingsId)
-        for (card in listOf(thresholdCard(race(window + 1)), thresholdCard(race(10, AnchorSource.MANUAL)))) {
-            assertNotNull(card.threshold)
-            assertNull(card.threshold?.settingsId)
-            assertFalse(card.writable)
-        }
-        assertEquals("Entered by hand", thresholdCard(race(10, AnchorSource.MANUAL)).threshold?.anchorName)
+        assertEquals(SETTINGS_ID, thresholdCard(selectedRace(window)).writeSettingsId)
+        assertEquals(SETTINGS_ID, thresholdCard(race(10, AnchorSource.HARD_EFFORT)).writeSettingsId)
+        // The lookback window is the anchor selection's: a race a day past it is never the card's anchor, so the card
+        // offers nothing to write.
+        assertNull(selectedRace(window + 1))
+        val old = thresholdCard(selectedRace(window + 1))
+        assertNull(old.action)
+        assertFalse(old.writable)
+        val manual = thresholdCard(race(10, AnchorSource.MANUAL))
+        assertNotNull(manual.threshold)
+        assertNull(manual.action)
+        assertFalse(manual.writable)
+        assertEquals("Entered by hand", manual.threshold?.anchorName)
     }
 
     @Test
     fun `without a Run sport-settings record or a known anchor the threshold card stays advisory`() {
-        assertFalse(thresholdCard(race(10), settingsId = null).writable)
+        val noRecord = thresholdCard(race(10), settingsId = null)
+        assertNull(noRecord.action)
+        assertFalse(noRecord.writable)
         val bare = thresholdCard(null)
         assertNull(bare.threshold)
         assertFalse(bare.writable)

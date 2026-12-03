@@ -25,6 +25,23 @@ fun formatRaceTime(totalSec: Long): String =
         "${totalSec / SECONDS_PER_HOUR}:${formatMinSec(totalSec % SECONDS_PER_HOUR).padStart(MM_SS_LENGTH, '0')}"
     }
 
+/** The longest goal time a plan takes: a day. */
+const val MAX_GOAL_TIME_SEC = 24 * SECONDS_PER_HOUR
+
+/**
+ * Whole seconds in a race or goal time typed as `h:mm:ss` or `m:ss` (the inverse of [formatRaceTime]), or null when
+ * [text] is neither, has minutes or seconds of 60 or more, is not positive or does not fit an Int.
+ */
+fun parseRaceTime(text: String): Int? {
+    val parts = text.trim().split(":").map { it.toIntOrNull() ?: return null }
+    if (parts.size !in 2..3 || parts.any { it < 0 } || parts.drop(1).any { it >= SECONDS_PER_MINUTE }) return null
+    val seconds = parts.fold(0L) { total, part -> total * SECONDS_PER_MINUTE + part }
+    return seconds.takeIf { it in 1..Int.MAX_VALUE }?.toInt()
+}
+
+/** A race goal typed as for [parseRaceTime], or null when it is not one or is longer than [MAX_GOAL_TIME_SEC]. */
+fun parseGoalTime(text: String): Int? = parseRaceTime(text)?.takeIf { it <= MAX_GOAL_TIME_SEC }
+
 /** [totalSec] in whole minutes, rounded half-up. */
 fun wholeMinutes(totalSec: Double): Int = (totalSec / SECONDS_PER_MINUTE).roundToInt()
 
