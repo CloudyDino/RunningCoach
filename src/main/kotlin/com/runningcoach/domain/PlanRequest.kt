@@ -54,7 +54,7 @@ sealed interface PlanValidation {
 
 /**
  * A validated request: [startDate] is a Monday, [weeks] includes race week, [anchorVdot] sets every band. The
- * volume inputs are [PlanRequest]'s; with no [currentVolume] the plan builds from the ceiling, as before the ramp.
+ * volume inputs are [PlanRequest]'s.
  */
 data class PlanSpec(
     val name: String,
@@ -68,7 +68,7 @@ data class PlanSpec(
     val longRunDay: DayOfWeek,
     val volumeCeiling: Double,
     val anchorVdot: Double,
-    val currentVolume: Double? = null,
+    val currentVolume: Double,
     val currentVolumeEdited: Boolean = false,
     val establishedVolume: Double? = null,
     val recentLongestRun: Double? = null,
@@ -89,6 +89,7 @@ object PlanRequestValidator {
     const val NO_ANCHOR_MESSAGE =
         "Mark an activity as a hard effort or enter a recent race result, so the plan has a fitness anchor."
     const val NO_CEILING_MESSAGE = "Enter a weekly volume ceiling, so the plan knows how much volume it may build to."
+    const val NO_CURRENT_VOLUME_MESSAGE = "Enter your current weekly volume, so the plan has a starting volume."
 
     // SPEC "Generator input limits and constraints".
     private val RUNS_PER_WEEK = 3..7
@@ -108,12 +109,13 @@ object PlanRequestValidator {
     ): Int = ChronoUnit.WEEKS.between(start, raceDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))).toInt() + 1
 
     /**
-     * A missing anchor or ceiling blocks. Otherwise every invalid field is reported at once; whether the ceiling
+     * A missing anchor, ceiling or current volume blocks. Otherwise every invalid field is reported at once; whether the ceiling
      * fits the plan is checked only once every other field is valid, because the plan must be built to know.
      */
     fun validate(req: PlanRequest): PlanValidation {
         val anchor = req.anchor ?: return PlanValidation.Blocked(NO_ANCHOR_MESSAGE)
         val ceiling = req.volumeCeiling?.takeIf { it > 0.0 } ?: return PlanValidation.Blocked(NO_CEILING_MESSAGE)
+        val currentVolume = req.currentVolume ?: return PlanValidation.Blocked(NO_CURRENT_VOLUME_MESSAGE)
         val start = req.startDate ?: defaultStartDate(req.today)
         val availableDays = DayOfWeek.entries.size - req.unavailableDays.size
         val startIsMonday = start.dayOfWeek == DayOfWeek.MONDAY
@@ -196,7 +198,7 @@ object PlanRequestValidator {
                 longRunDay = req.longRunDay,
                 volumeCeiling = ceiling,
                 anchorVdot = anchorVdot,
-                currentVolume = req.currentVolume,
+                currentVolume = currentVolume,
                 currentVolumeEdited = req.currentVolumeEdited,
                 establishedVolume = req.establishedVolume,
                 recentLongestRun = req.recentLongestRun,

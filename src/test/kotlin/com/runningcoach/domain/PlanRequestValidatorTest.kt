@@ -129,14 +129,10 @@ class PlanRequestValidatorTest {
     }
 
     @Test
-    fun `with no current weekly volume the plan builds from the ceiling, as before the ramp`() {
-        val request = PlanFixtures.request(daniels, currentVolume = null)
-        val atCeiling = request.copy(currentVolume = request.volumeCeiling)
+    fun `no current weekly volume blocks and asks for one`() {
+        val result = PlanRequestValidator.validate(PlanFixtures.request(daniels, currentVolume = null))
 
-        val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec
-        val expected = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(atCeiling)).spec
-
-        assertEquals(PlanGenerator.generate(expected).weeks.map { it.volume }, PlanGenerator.generate(spec).weeks.map { it.volume })
+        assertEquals(PlanValidation.Blocked(PlanRequestValidator.NO_CURRENT_VOLUME_MESSAGE), result)
     }
 
     @Test
