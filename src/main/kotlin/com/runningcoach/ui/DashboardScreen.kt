@@ -42,7 +42,6 @@ import com.runningcoach.ui.components.AppIcons
 import com.runningcoach.ui.components.BarChart
 import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.Cap
-import com.runningcoach.ui.components.CellKind
 import com.runningcoach.ui.components.DataTable
 import com.runningcoach.ui.components.ErrorText
 import com.runningcoach.ui.components.Hairline
@@ -65,6 +64,7 @@ import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.ext
 import com.runningcoach.ui.theme.figure
 import com.runningcoach.ui.theme.headlineUnit
+import com.runningcoach.ui.theme.tileUnit
 import kotlinx.coroutines.delay
 import java.time.Instant
 
@@ -255,10 +255,7 @@ private fun SuggestionsPreview(
 ) {
     val list = state.context?.suggestions.orEmpty()
     Panel(Modifier.fillMaxWidth().fillMaxHeight()) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
-            Text("Suggestions", style = MaterialTheme.typography.titleMedium)
-            if (list.isNotEmpty()) Tag("${list.size}")
-            Spacer(Modifier.weight(1f))
+        PanelHeader("Suggestions", badge = list.takeIf { it.isNotEmpty() }?.let { { Tag("${it.size}") } }) {
             AppButton("Review all", { onNavigate(AppTab.SUGGESTIONS) }, kind = ButtonKind.GHOST)
         }
         when {
@@ -317,10 +314,9 @@ private fun WellnessTile(
                 append(tile.field.value(tile.last))
                 tile.field.unit?.let { unit ->
                     withStyle(
-                        SpanStyle(
-                            fontSize = MaterialTheme.typography.bodyMedium.fontSize,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        ),
+                        MaterialTheme.typography.tileUnit
+                            .toSpanStyle()
+                            .copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
                     ) {
                         append(" $unit")
                     }
@@ -370,23 +366,10 @@ private fun RecentRuns(recent: List<RunActivity>) {
             Muted("No runs in the last 12 weeks.")
             return@Panel
         }
-        // Below the Medium width the time column is dropped; heart rate stays.
-        val withTime = LocalWindowWidth.current >= Breakpoints.Medium
-        val columns =
-            listOfNotNull(
-                TableColumn("Date", CellKind.LABEL, 0.9f),
-                TableColumn("Run", CellKind.TEXT, 2.4f),
-                TableColumn("Distance", CellKind.NUMERIC, 1.1f),
-                TableColumn("Time", CellKind.NUMERIC, 1.1f).takeIf { withTime },
-                TableColumn("Pace", CellKind.NUMERIC, 0.9f),
-                TableColumn("Avg HR", CellKind.NUMERIC, 1f),
-            )
+        val columns = recentRunColumns(LocalWindowWidth.current)
         DataTable(
-            columns,
-            runs.map { run ->
-                val c = runCells(run, units)
-                listOfNotNull(c.date, c.name, c.distance, c.time.takeIf { withTime }, c.pace, c.heartRate)
-            },
+            columns.map { TableColumn(it.title, it.kind, it.weight) },
+            runs.map { run -> runCells(run, units).let { cells -> columns.map { it.cell(cells) } } },
         )
     }
 }

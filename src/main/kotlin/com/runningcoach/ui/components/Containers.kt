@@ -77,15 +77,22 @@ fun Inset(
     }
 }
 
-/** A card title with an optional muted period on the right and optional trailing content. */
+/**
+ * A card title with an optional [badge] right after it (a count tag), an optional muted period on the right and optional
+ * trailing content.
+ */
 @Composable
 fun PanelHeader(
     title: String,
     period: String? = null,
+    badge: (@Composable () -> Unit)? = null,
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.l)) {
-        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false))
+            badge?.invoke()
+        }
         period?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         trailing?.invoke(this)
     }

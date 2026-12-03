@@ -280,6 +280,9 @@ val Typography.figure: TextStyle get() = titleLarge.copy(fontSize = 20.sp)
 /** The unit beside the headline figure. */
 val Typography.headlineUnit: TextStyle get() = headlineSmall.copy(fontSize = 26.sp)
 
+/** The unit beside a wellness tile's figure. */
+val Typography.tileUnit: TextStyle get() = bodyMedium
+
 /** The brand name at [size] sp. */
 fun Typography.brand(size: Int): TextStyle = titleSmall.copy(fontSize = size.sp, fontWeight = FontWeight.Bold)
 

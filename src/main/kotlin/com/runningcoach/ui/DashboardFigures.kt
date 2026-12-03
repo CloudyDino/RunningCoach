@@ -15,6 +15,7 @@ import com.runningcoach.domain.methodImpliedBy
 import com.runningcoach.domain.midSecPerMi
 import com.runningcoach.domain.wholeMinutes
 import com.runningcoach.ui.components.BarKind
+import com.runningcoach.ui.components.CellKind
 import com.runningcoach.ui.components.ChartBar
 import com.runningcoach.ui.theme.Spacing
 import java.time.Duration
@@ -43,7 +44,7 @@ data class WellnessField(
     val lowerIsBetter: Boolean,
     val value: (Double) -> String,
     val unit: String? = null,
-    val formatChange: ((Double) -> String)? = null,
+    val formatChange: (Double) -> String = { listOfNotNull(value(it), unit).joinToString(" ") },
 ) {
     /** [v] with its unit, for example `62 ms`. */
     fun format(v: Double): String = listOfNotNull(value(v), unit).joinToString(" ")
@@ -87,7 +88,7 @@ data class WellnessSummary(
 
     /** The change with its sign, for example `+4 ms` or `−12m`. */
     val changeText: String?
-        get() = change?.let { "${if (it >= 0) "+" else "−"}${(this.field.formatChange ?: this.field::format)(abs(it))}" }
+        get() = change?.let { "${if (it >= 0) "+" else "−"}${this.field.formatChange(abs(it))}" }
 }
 
 /** A tile for each of [WELLNESS_FIELDS] that has values in [series]. */
@@ -322,6 +323,25 @@ private fun singlesSubTRows(
     val replaced = own?.let { o -> reps.indices.minByOrNull { abs(reps[it].first.midSecPerMi - o.midSecPerMi) } }
     return reps.mapIndexed { i, (band, r) -> PaceRow(Zone.SUB_T, "Sub-T $r", if (i == replaced) own else band) }
 }
+
+/** A column of the Recent runs table: its [title], [kind] and [weight], and the [cell] it shows of a run. */
+enum class RecentRunColumn(
+    val title: String,
+    val kind: CellKind,
+    val weight: Float,
+    val cell: (RunCells) -> String,
+) {
+    DATE("Date", CellKind.LABEL, 0.9f, RunCells::date),
+    RUN("Run", CellKind.TEXT, 2.4f, RunCells::name),
+    DISTANCE("Distance", CellKind.NUMERIC, 1.1f, RunCells::distance),
+    TIME("Time", CellKind.NUMERIC, 1.1f, RunCells::time),
+    PACE("Pace", CellKind.NUMERIC, 0.9f, RunCells::pace),
+    AVG_HR("Avg HR", CellKind.NUMERIC, 1f, RunCells::heartRate),
+}
+
+/** The Recent runs columns at [width]: below the Medium width the time is dropped and heart rate stays (DB-8). */
+fun recentRunColumns(width: Dp): List<RecentRunColumn> =
+    RecentRunColumn.entries.filter { it != RecentRunColumn.TIME || width >= Breakpoints.Medium }
 
 /** The narrowest a wellness tile gets; any narrower and the tiles wrap (DESIGN §Window sizes, SPEC AC 108). */
 val TileMinWidth = 220.dp

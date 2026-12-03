@@ -8,6 +8,7 @@ import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.RepeatBlock
+import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.SinglesMethod
 import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.StepIntensity
@@ -363,6 +364,29 @@ class DashboardFiguresTest {
         assertTrue((720.dp - Spacing.section * (perRow - 1)) / perRow >= TileMinWidth)
         assertEquals(2, tilesPerRow(615.dp))
         assertEquals(1, tilesPerRow(200.dp))
+    }
+
+    @Test
+    fun `tiles wrap exactly where one more would fall under 220 dp with the gaps between them (SPEC AC 108)`() {
+        // Three tiles and two gaps need 3 × 220 + 2 × 18 = 696 dp; two tiles and a gap need 458 dp.
+        assertEquals(18.dp, Spacing.section)
+        assertEquals(3, tilesPerRow(696.dp))
+        assertEquals(2, tilesPerRow(695.dp))
+        assertEquals(2, tilesPerRow(458.dp))
+        assertEquals(1, tilesPerRow(457.dp))
+    }
+
+    @Test
+    fun `below the Medium width the recent runs table drops Time and keeps Avg HR, cells following the columns (DB-8)`() {
+        val run = RunActivity("a1", today.atTime(7, 0), "Run", 8046.72, 2400, 2460, false, null, averageHeartrate = 150.0)
+        val cells = runCells(run, Units.MILES)
+
+        val narrow = recentRunColumns(Breakpoints.Medium - 1.dp)
+        assertEquals(listOf("Date", "Run", "Distance", "Pace", "Avg HR"), narrow.map { it.title })
+        assertEquals(listOf(cells.date, cells.name, cells.distance, cells.pace, "150 bpm"), narrow.map { it.cell(cells) })
+        val wide = recentRunColumns(Breakpoints.Medium)
+        assertEquals(listOf("Date", "Run", "Distance", "Time", "Pace", "Avg HR"), wide.map { it.title })
+        assertEquals(cells.time, wide.single { it.title == "Time" }.cell(cells))
     }
 
     @Test
