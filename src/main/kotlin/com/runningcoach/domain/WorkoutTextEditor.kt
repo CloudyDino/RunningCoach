@@ -36,9 +36,10 @@ object WorkoutTextEditor {
 
     /**
      * [description] with each line intervals.icu parsed into one of [steps] written as [WorkoutEncoder.encodeLeaf] writes
-     * that step, in the line's unit and with its amount text; every other line, and a step the encoder cannot write,
-     * stays as it is. Null when the description's step lines do not line up with [steps]. For display: two texts
-     * normalised alike differ only where their steps do, and [edit] still lines the result up with [steps].
+     * that step, in the line's unit with its amount as [WorkoutEncoder.shownAmount] shows it; every other line, and a
+     * step the encoder cannot write, stays as it is. Null when the description's step lines do not line up with [steps].
+     * For display: two texts normalised alike differ only where their steps do, whatever amount text each line had, and
+     * [edit] still lines the result up with [steps].
      */
     fun normalised(
         description: String,
@@ -74,7 +75,7 @@ object WorkoutTextEditor {
         }
     }
 
-    /** [step] as the encoder writes it in [line]'s unit and amount text; null when it cannot be written so. */
+    /** [step] as the encoder writes it in [line]'s unit, its amount as shown; null when it cannot be written so. */
     private fun encodedInPlace(
         step: LeafStep,
         line: String,
@@ -82,7 +83,7 @@ object WorkoutTextEditor {
         val amount = amountOf(line) ?: return null
         val inLineUnit = inUnit(step, amount.unit) ?: return null
         if (!WorkoutClassifier.isFullyEncodable(WorkoutDoc(listOf(inLineUnit)))) return null
-        return WorkoutEncoder.encodeLeaf(inLineUnit, amount.token)
+        return WorkoutEncoder.encodeLeaf(inLineUnit, WorkoutEncoder.shownAmount(inLineUnit))
     }
 
     /** A step node of the original doc with the description line indices it was parsed from. */

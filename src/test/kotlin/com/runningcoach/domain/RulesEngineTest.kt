@@ -354,8 +354,10 @@ class RulesEngineTest {
         val before = checkNotNull(s.before)
         val after = checkNotNull(s.after)
 
-        // The diff shows lines without the encoder's default intensity token (SPEC AC 119).
-        fun shown(text: String) = text.lines().map { it.replace(" intensity=active", "") }
+        // The diff shows lines without the encoder's default intensity token (SPEC AC 119), and a whole distance with
+        // one decimal, as the panes show every amount alike (COORD-3).
+        fun shown(text: String) =
+            text.lines().map { it.replace(" intensity=active", "").replace(Regex("""(?<= )(\d+)(mi|km)(?= )"""), "$1.0$2") }
         val lines = diff.map { it.text to it.change }
         assertTrue("6x" to Change.SAME in lines)
         assertTrue(shown(WorkoutEncoder.encodeLeaf(easyMi(6.0))).single() to Change.REMOVED in lines)

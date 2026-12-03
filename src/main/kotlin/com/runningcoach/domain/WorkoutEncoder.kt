@@ -54,6 +54,17 @@ object WorkoutEncoder {
         }
     }
 
+    /**
+     * [step]'s amount as a suggestion's panes show it, alike in both: [amount], a distance with at least one decimal
+     * (`4.0mi`, `3.6mi`, `2.33mi`) as titles state it. Display only; text is written with [amount].
+     */
+    fun shownAmount(step: LeafStep): String {
+        val written = amount(step)
+        if (step.statedAmount !is StepAmount.Distance || '.' in written) return written
+        val unit = written.takeLastWhile { it.isLetter() }
+        return "${written.removeSuffix(unit)}.0$unit"
+    }
+
     private fun timeAmount(seconds: Int): String =
         if (seconds >= MIN_MINUTES_AMOUNT_SEC && seconds % SECONDS_PER_MINUTE == 0) "${seconds / SECONDS_PER_MINUTE}m" else "${seconds}s"
 }

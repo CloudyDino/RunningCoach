@@ -191,9 +191,10 @@ object RulesEngine {
         val texts =
             if (previewText != null) {
                 val shownBefore = WorkoutTextEditor.normalised(before.text, steps) ?: return null
-                shownBefore to (WorkoutTextEditor.edit(shownBefore, steps, afterSteps) ?: return null)
+                val edited = WorkoutTextEditor.edit(shownBefore, steps, afterSteps) ?: return null
+                shownBefore to (WorkoutTextEditor.normalised(edited, afterSteps) ?: return null)
             } else {
-                stepsText(steps) to stepsText(afterSteps)
+                stepsText(steps, WorkoutEncoder::shownAmount) to stepsText(afterSteps, WorkoutEncoder::shownAmount)
             }
         return before.copy(shown = "${before.name}\n${texts.first}") to after.copy(shown = "${after.name}\n${texts.second}")
     }
@@ -214,18 +215,27 @@ object RulesEngine {
         return WorkoutSnapshot(workout.name, steps, text)
     }
 
-    /** [steps] as workout text, laid out as [WorkoutEncoder.encode] does, marking each step it cannot write. */
-    private fun stepsText(steps: List<StepNode>): String =
+    /**
+     * [steps] as workout text, laid out as [WorkoutEncoder.encode] does with each step's [amount], marking each step it
+     * cannot write.
+     */
+    private fun stepsText(
+        steps: List<StepNode>,
+        amount: (LeafStep) -> String = WorkoutEncoder::amount,
+    ): String =
         steps.joinToString("\n\n") { node ->
             when (node) {
-                is LeafStep -> leafText(node)
-                is RepeatBlock -> (listOf("${node.reps}x") + node.steps.map(::leafText)).joinToString("\n")
+                is LeafStep -> leafText(node, amount)
+                is RepeatBlock -> (listOf("${node.reps}x") + node.steps.map { leafText(it, amount) }).joinToString("\n")
             }
         }
 
-    private fun leafText(leaf: LeafStep): String =
+    private fun leafText(
+        leaf: LeafStep,
+        amount: (LeafStep) -> String,
+    ): String =
         if (WorkoutClassifier.isFullyEncodable(WorkoutDoc(listOf(leaf)))) {
-            WorkoutEncoder.encodeLeaf(leaf)
+            WorkoutEncoder.encodeLeaf(leaf, amount(leaf))
         } else {
             "- ${leaf.label.orEmpty()} $INCOMPLETE_STEP"
         }

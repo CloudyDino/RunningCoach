@@ -246,4 +246,45 @@ class SuggestionDiffTest {
         assertEquals(0, seconds % 60, "$seconds")
         assertTrue(seconds < 53 * 60)
     }
+
+    @Test
+    fun `COORD-3 a shown amount is the encoder's with a whole distance given one decimal, display only`() {
+        assertEquals("4.0mi", WorkoutEncoder.shownAmount(easyMi(4.0)))
+        assertEquals("3.6mi", WorkoutEncoder.shownAmount(easyMi(3.6)))
+        assertEquals("2.33mi", WorkoutEncoder.shownAmount(easyMi(2.33)))
+        assertEquals("8.0km", WorkoutEncoder.shownAmount(easyMi(1.0).copy(distanceM = 8000.0, distanceUnit = DistanceUnit.KM)))
+        assertEquals("45m", WorkoutEncoder.shownAmount(easyMin(45)))
+        assertEquals("90s", WorkoutEncoder.shownAmount(easyMin(1).copy(durationSec = 90)))
+        assertEquals("4mi", WorkoutEncoder.amount(easyMi(4.0)))
+    }
+
+    @Test
+    fun `COORD-3 both panes show every amount in one format, whatever amount text the description has`() {
+        val line = WorkoutEncoder.encodeLeaf(easyMi(4.0))
+        val runs =
+            listOf(
+                workout(1, 1, listOf(easyMi(4.0))).copy(description = line),
+                workout(2, 2, listOf(easyMi(4.0))).copy(description = line.replace(" 4mi ", " 4.0mi ")),
+                // No description: both panes are the steps as the encoder writes them.
+                workout(3, 3, listOf(easyMi(4.0))).copy(description = null),
+                workout(4, 6, listOf(longMi(8.0))),
+            )
+        // 20 mi against a 17 mi ceiling: each easy run is trimmed to a whole 3 mi.
+        val cuts =
+            RulesEngine
+                .analyse(input(plan(runs)).copy(volumeCeiling = mi(17.0)))
+                .filter { it.ruleId == RuleIds.rule(1) && it.targetWorkoutId != null }
+
+        assertEquals(listOf(1L, 2L, 3L), cuts.map { it.targetWorkoutId })
+        val nowSteps = cuts.map { checkNotNull(it.before).shown.lines().drop(1) }
+        val proposedSteps = cuts.map { checkNotNull(it.after).shown.lines().drop(1) }
+        assertTrue(nowSteps.all { it == listOf(line.replace(" 4mi ", " 4.0mi ")) }, "$nowSteps")
+        assertTrue(proposedSteps.all { it == listOf(line.replace(" 4mi ", " 3.0mi ")) }, "$proposedSteps")
+        // The step lines differ in the amount's one digit only, in every card.
+        val stepSpans = cuts.map { cut -> highlighted(cut.diff().filter { it.text.startsWith("- ") }) }
+        assertEquals(List(3) { listOf("4", "3") }, stepSpans)
+        // Display only: the workout as read and the text Accept writes keep the encoder's amounts.
+        assertEquals(line, checkNotNull(cuts[0].before).text)
+        assertTrue(" 3mi " in checkNotNull(cuts[0].after).text, cuts[0].after?.text)
+    }
 }
