@@ -56,12 +56,12 @@ internal object DanielsPlanBuilder : MethodPlanBuilder {
 
     override fun sessions(
         plan: PlanContext,
-        weekIndex: Int,
+        fullWeekIndex: Int,
         count: Int,
         target: Double,
     ): List<List<StepNode>>? {
-        val session = SESSIONS[phases(plan.spec.weeks - 1)[weekIndex]]
-        if (count == 0 || session == null) return emptyList()
+        val session = SESSIONS[phases(plan.spec.fullWeeks - 1)[fullWeekIndex]]
+        if (session == null) return emptyList()
         val steps = quality(session, plan, target) ?: return null
         return List(count) { steps }
     }

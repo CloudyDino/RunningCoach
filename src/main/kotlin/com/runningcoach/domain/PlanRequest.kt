@@ -53,8 +53,8 @@ sealed interface PlanValidation {
 }
 
 /**
- * A validated request: [startDate] is a Monday, [weeks] includes race week, [anchorVdot] sets every band. The
- * volume inputs are [PlanRequest]'s.
+ * A validated request: [startDate] is the athlete's first day, [weeks] counts from [folderStart] through race week,
+ * [anchorVdot] sets every band. The volume inputs are [PlanRequest]'s.
  */
 data class PlanSpec(
     val name: String,
@@ -73,8 +73,17 @@ data class PlanSpec(
     val establishedVolume: Double? = null,
     val recentLongestRun: Double? = null,
 ) {
+    /** The Monday on or before [startDate]: intervals.icu dates every plan workout from it (SPEC AC 129). */
+    val folderStart: LocalDate get() = startDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+
+    /** 1 when [startDate] is not a Monday, so week 0 is a partial lead-in before full week 1, else 0 (SPEC AC 144). */
+    val leadInWeeks: Int get() = if (startDate == folderStart) 0 else 1
+
+    /** Full weeks F, race week included. */
+    val fullWeeks: Int get() = weeks - leadInWeeks
+
     /** Build weeks B = F − 3, ending at the peak week before the taper weeks and race week (SPEC AC 53, 144). */
-    val buildWeeks: Int get() = (weeks - 1 - TAPER_SHARES.size).coerceAtLeast(0)
+    val buildWeeks: Int get() = (fullWeeks - 1 - TAPER_SHARES.size).coerceAtLeast(0)
 }
 
 object PlanRequestValidator {
@@ -90,6 +99,7 @@ object PlanRequestValidator {
         "Mark an activity as a hard effort or enter a recent race result, so the plan has a fitness anchor."
     const val NO_CEILING_MESSAGE = "Enter a weekly volume ceiling, so the plan knows how much volume it may build to."
     const val NO_CURRENT_VOLUME_MESSAGE = "Enter your current weekly volume, so the plan has a starting volume."
+    const val NO_FITTING_CEILING_MESSAGE = "No weekly volume ceiling fits this plan."
 
     // SPEC "Generator input limits and constraints".
     private val RUNS_PER_WEEK = 3..7
@@ -102,15 +112,18 @@ object PlanRequestValidator {
     /** The first Monday strictly after [today], so a Monday's default is the next week. */
     fun defaultStartDate(today: LocalDate): LocalDate = today.with(TemporalAdjusters.next(DayOfWeek.MONDAY))
 
-    /** Weeks from the Monday [start] through the race week, inclusive. */
+    /** Weeks from the Monday on or before [start] through the race week, inclusive. */
     fun planWeeks(
         start: LocalDate,
         raceDate: LocalDate,
-    ): Int = ChronoUnit.WEEKS.between(start, raceDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))).toInt() + 1
+    ): Int = ChronoUnit.WEEKS.between(mondayOf(start), mondayOf(raceDate)).toInt() + 1
+
+    private fun mondayOf(date: LocalDate) = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
 
     /**
-     * A missing anchor, ceiling or current volume blocks. Otherwise every invalid field is reported at once; whether the ceiling
-     * fits the plan is checked only once every other field is valid, because the plan must be built to know.
+     * A missing anchor, ceiling or current volume blocks, and so does a plan no ceiling fits. Otherwise every invalid
+     * field is reported at once; whether the ceiling fits the plan is checked only once every other field is valid,
+     * because the plan must be built to know.
      */
     fun validate(req: PlanRequest): PlanValidation {
         val anchor = req.anchor ?: return PlanValidation.Blocked(NO_ANCHOR_MESSAGE)
@@ -203,32 +216,31 @@ object PlanRequestValidator {
                 establishedVolume = req.establishedVolume,
                 recentLongestRun = req.recentLongestRun,
             )
-        if (PlanGenerator.fits(spec)) return PlanValidation.Ok(spec)
+        if (PlanGenerator.fitsAt(spec, ceiling)) return PlanValidation.Ok(spec)
         // Too low a ceiling leaves runs under the method minimum or no room to taper (a marathon on a low ceiling).
-        val minimum =
-            PlanGenerator.minimumCeiling(spec).let {
-                if (it >
-                    ceiling
-                ) {
-                    it
-                } else {
-                    PlanGenerator.smallestFittingCeiling(spec, ceiling)
-                }
-            }
+        val minimum = minimumCeiling(spec) ?: return PlanValidation.Blocked(NO_FITTING_CEILING_MESSAGE)
         val error =
-            if (minimum.isInfinite()) {
-                ValidationError(
-                    FIELD_RUNS_PER_WEEK,
-                    "No weekly volume ceiling fits ${req.runsPerWeek} runs a week for this race and race day; add a run a week.",
-                )
-            } else {
-                ValidationError(
-                    FIELD_VOLUME_CEILING,
-                    "The weekly volume ceiling must be at least ${volumeText(minimum, req.method.volumeUnit)} for " +
-                        "${req.runsPerWeek} runs a week and this race.",
-                )
-            }
+            ValidationError(
+                FIELD_VOLUME_CEILING,
+                "The weekly volume ceiling must be at least ${volumeText(minimum, req.method.volumeUnit)} for " +
+                    "${req.runsPerWeek} runs a week and this race.",
+            )
         return PlanValidation.Invalid(listOf(error))
+    }
+
+    /**
+     * The smallest ceiling on the [ProgressionRule.volumeStep] grid, from one step up to the safe-ramp peak, at which
+     * [spec]'s plan fits; the peak itself when no grid value below it fits (SPEC AC 12). Null, without scanning, when
+     * the plan does not fit even at the safe-ramp peak (AC 13).
+     */
+    internal fun minimumCeiling(spec: PlanSpec): Double? {
+        val peak = PlanGenerator.safeRampPeak(spec)
+        if (!PlanGenerator.fitsAt(spec, peak)) return null
+        val step = ProgressionRule.volumeStep(spec.method.volumeUnit)
+        return generateSequence(1) { it + 1 }
+            .map { it * step }
+            .takeWhile { it < peak }
+            .firstOrNull { PlanGenerator.fitsAt(spec, it) } ?: peak
     }
 
     /** [volume] rounded up to the unit the user enters it in, so entering the text clears the check. */

@@ -173,18 +173,46 @@ class PlanRequestValidatorTest {
     }
 
     @Test
-    fun `a ceiling just under the minimum is rejected and the minimum itself accepted`() {
+    fun `a ceiling one grid step under the minimum is rejected and the minimum itself accepted (AC 12)`() {
         for (method in listOf(daniels, SinglesMethod())) {
             val request = PlanFixtures.request(method)
             val minimum = PlanFixtures.minimumCeiling(request)
+            val step = ProgressionRule.volumeStep(method.volumeUnit)
 
+            assertEquals(0.0, minimum % step, 1e-6, "${method.id} minimum $minimum on the grid")
             assertEquals(
                 listOf(PlanRequestValidator.FIELD_VOLUME_CEILING),
-                errors(request.copy(volumeCeiling = minimum * 0.99)).map { it.field },
+                errors(request.copy(volumeCeiling = minimum - step)).map { it.field },
                 "${method.id}",
             )
             assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request.copy(volumeCeiling = minimum)), "${method.id}")
         }
+    }
+
+    @Test
+    fun `the minimum is the smallest fitting grid value even when a larger one fails between two that fit (AC 12)`() {
+        val singles = SinglesMethod()
+        val minute = ProgressionRule.volumeStep(singles.volumeUnit)
+        val request =
+            PlanFixtures.request(singles, runsPerWeek = 3, ceiling = 129 * minute, currentVolume = 200 * minute)
+        val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request.copy(volumeCeiling = 117 * minute))).spec
+        // The case this guards: 116 min fails, 117 min fits, 129 min fails and the safe-ramp peak fits again.
+        assertTrue(!PlanGenerator.fitsAt(spec, 116 * minute) && PlanGenerator.fitsAt(spec, PlanGenerator.safeRampPeak(spec)))
+
+        val error = errors(request).single()
+
+        assertEquals(PlanRequestValidator.FIELD_VOLUME_CEILING, error.field)
+        assertTrue("at least 117 min" in error.message, error.message)
+    }
+
+    @Test
+    fun `a plan that does not fit at the safe-ramp peak is blocked without throwing (AC 13)`() {
+        // 10 mi a week over 5 runs leaves too little to hold the method's runs and sessions at any ceiling.
+        val request = PlanFixtures.request(daniels, currentVolume = 10 * METERS_PER_MILE)
+
+        val result = PlanRequestValidator.validate(request)
+
+        assertEquals(PlanValidation.Blocked(PlanRequestValidator.NO_FITTING_CEILING_MESSAGE), result)
     }
 
     @ParameterizedTest(name = "{0} m")

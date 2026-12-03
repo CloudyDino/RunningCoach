@@ -173,6 +173,11 @@ and chapter) or is marked as the app's own choice.
 - **Per-run step**: no run is longer than the larger of the athlete's longest run of the last 4 completed weeks and
   the longest run in earlier plan weeks, plus one per-session step: 1 mi for Daniels, the Singles time step below
   for Singles. app default (no book source)
+- **Partial first week**: a plan that starts after a Monday is still dated from the Monday on or before its start, as
+  intervals.icu requires, and opens with a lead-in week: easy runs on the scheduled run days from the start date on, a
+  long run only when its day is one of them, no quality session, and full week 1's volume shared by those days. The
+  lead-in is not a build week: its runs do not raise the per-run step, its long run is not held to the long-run share,
+  and the peak and taper count full weeks from the Monday after it. app default (no book source)
 - **Singles time conversion**: the Singles per-session step is the time to run 1 mi at the fast edge of the easy band,
   rounded to the nearest whole minute and at least one minute; with no easy band a 10:00/mi pace stands in.
   app default (no book source)

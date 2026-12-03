@@ -40,13 +40,12 @@ internal object SinglesPlanBuilder : MethodPlanBuilder {
     /** The week's sessions in rotation, sharing [SUB_T_SHARE] of [target] as rep time; null when a rep does not fit. */
     override fun sessions(
         plan: PlanContext,
-        weekIndex: Int,
+        fullWeekIndex: Int,
         count: Int,
         target: Double,
     ): List<List<StepNode>>? {
-        if (count == 0) return emptyList()
         val repBudgetSec = minOf(plan.spec.method.thresholdMaxSecPerSession, (SUB_T_SHARE * target / count).toInt())
-        val rotationStart = weekIndex * plan.schedule.qualityDays.size
+        val rotationStart = fullWeekIndex * plan.schedule.qualityDays.size
         val sessions = List(count) { j -> subT(ROTATION[(rotationStart + j) % ROTATION.size], repBudgetSec, plan.bands) }
         return if (sessions.any { it == null }) null else sessions.filterNotNull()
     }

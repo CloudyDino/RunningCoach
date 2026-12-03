@@ -6,7 +6,10 @@ import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
 import java.time.DayOfWeek
+import java.time.LocalDate
 import java.time.temporal.ChronoUnit
+import java.time.temporal.TemporalAdjusters
+import kotlin.math.round
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -41,7 +44,7 @@ class PlanGeneratorPropertiesTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("grid")
-    fun `every generated plan keeps the plan-shape properties`(case: Case) {
+    fun `every generated plan keeps the plan-shape properties on every start weekday`(case: Case) {
         val request =
             PlanFixtures.request(
                 case.method,
@@ -55,7 +58,34 @@ class PlanGeneratorPropertiesTest {
                 recentLongestRun = PlanFixtures.athleteLongestRun(case.method),
             )
         val current = checkNotNull(request.currentVolume)
-        val plan = PlanFixtures.planAt(request, minOf(case.ceiling * current, PlanFixtures.GENEROUS_CEILING))
+        val base = PlanFixtures.planAt(request, minOf(case.ceiling * current, PlanFixtures.GENEROUS_CEILING)).spec
+        // A start after the base's Monday has the race date and full weeks of the plan started the next Monday.
+        val nextMonday = PlanGenerator.generate(base.copy(startDate = base.startDate.plusWeeks(1), weeks = base.weeks - 1))
+
+        PlanFixtures.forEachStartWeekday(base) { spec ->
+            try {
+                val plan = PlanGenerator.generate(spec)
+                assertPlanShape(case, plan, current)
+                if (spec.startDate != base.startDate) {
+                    assertEquals(taperAndRaceWeeks(nextMonday), taperAndRaceWeeks(plan), "AC 135 taper and race weeks")
+                }
+            } catch (e: AssertionError) {
+                throw AssertionError("start ${spec.startDate.dayOfWeek}: ${e.message}", e)
+            }
+        }
+    }
+
+    /** Every [WorkoutKind], date and volume in [plan]'s taper weeks and race week. */
+    private fun taperAndRaceWeeks(plan: GeneratedPlan): List<Triple<WorkoutKind, LocalDate, Double>> {
+        val weeks = plan.weeks.filter { it.phase == PlanPhaseName.TAPER }.map { it.index }
+        return plan.workouts.filter { it.weekIndex in weeks }.map { Triple(it.kind, it.date, it.volume) }
+    }
+
+    private fun assertPlanShape(
+        case: Case,
+        plan: GeneratedPlan,
+        current: Double,
+    ) {
         val spec = plan.spec
         val method = spec.method
         val unit = method.volumeUnit
@@ -63,28 +93,34 @@ class PlanGeneratorPropertiesTest {
         val raceWeek = spec.weeks - 1
         val nonRace = plan.workouts.filter { it.kind != WorkoutKind.RACE }
         val weekVolume = { week: Int -> PlanFixtures.weekStepVolume(plan, week, unit) }
+        val folder = spec.folderStart
+        val lead = leadInWeeks(spec)
 
-        assertEquals(DayOfWeek.MONDAY, spec.startDate.dayOfWeek, "AC 55 start")
-        plan.workouts.forEach { assertEquals(ChronoUnit.DAYS.between(spec.startDate, it.date).toInt(), it.day, "day offset of $it") }
+        assertEquals(DayOfWeek.MONDAY, folder.dayOfWeek, "AC 129 folder start")
+        assertTrue(!folder.isAfter(spec.startDate) && folder.plusWeeks(1).isAfter(spec.startDate), "AC 129 $folder for ${spec.startDate}")
+        plan.workouts.forEach { assertTrue(!it.date.isBefore(spec.startDate), "AC 131 before the start: $it") }
+        plan.workouts.forEach { assertEquals(ChronoUnit.DAYS.between(folder, it.date).toInt(), it.day, "AC 131 day offset of $it") }
         assertEquals(plan.workouts.sortedBy { it.day }, plan.workouts, "workouts in day order")
         plan.workouts.forEach { assertEquals(PlanFixtures.stepVolume(it, unit), it.volume, 1e-6, "reported volume of $it") }
 
         val race = plan.workouts.single { it.kind == WorkoutKind.RACE }
-        assertEquals(request.raceDate, race.date, "AC 56 race date")
+        assertEquals(spec.raceDate, race.date, "AC 56 race date")
         assertEquals(raceWeek, race.weekIndex, "race in the week after the last training week")
 
         nonRace.forEach { assertTrue(it.date.dayOfWeek !in case.unavailableDays, "AC 57 ${it.date.dayOfWeek} unavailable: $it") }
 
+        // Full week 1's run days are the schedule's; the lead-in runs on those from the start date on (AC 132).
+        val runDays = plan.workouts.filter { it.weekIndex == lead }.map { it.date.dayOfWeek }
+        assertEquals(case.runsPerWeek, runDays.size, "AC 58 runs in full week 1")
+        val started = { week: Int, day: DayOfWeek ->
+            !folder.plusWeeks(week.toLong()).with(TemporalAdjusters.nextOrSame(day)).isBefore(spec.startDate)
+        }
         for (week in 0 until raceWeek) {
             val workouts = plan.workouts.filter { it.weekIndex == week }
-            assertEquals(case.runsPerWeek, workouts.size, "AC 58 runs in week $week")
-            val longDate =
-                spec.startDate.plusWeeks(week.toLong()).with(
-                    java.time.temporal.TemporalAdjusters
-                        .nextOrSame(case.longRunDay),
-                )
-            val longExpected = ChronoUnit.DAYS.between(longDate, spec.raceDate) >= LONG_RUN_TAPER_DAYS
-            assertEquals(if (longExpected) 1 else 0, workouts.count { it.kind == WorkoutKind.LONG }, "long runs in week $week")
+            assertEquals(runDays.filter { started(week, it) }, workouts.map { it.date.dayOfWeek }, "AC 58, 132 run days in week $week")
+            val longDate = folder.plusWeeks(week.toLong()).with(TemporalAdjusters.nextOrSame(case.longRunDay))
+            val longExpected = ChronoUnit.DAYS.between(longDate, spec.raceDate) >= LONG_RUN_TAPER_DAYS && started(week, case.longRunDay)
+            assertEquals(if (longExpected) 1 else 0, workouts.count { it.kind == WorkoutKind.LONG }, "AC 134 long runs in week $week")
         }
         plan.workouts.filter { it.kind == WorkoutKind.LONG }.forEach { assertEquals(case.longRunDay, it.date.dayOfWeek, "AC 59 $it") }
 
@@ -113,7 +149,8 @@ class PlanGeneratorPropertiesTest {
         val shareExceeded = { week: Int ->
             runs(week).any { PlanFixtures.stepVolume(it, unit) > method.longRunMaxShare * weekVolume(week) + 1e-6 }
         }
-        val exceptions = (0..raceWeek).filter(shareExceeded)
+        // A partial lead-in week takes no long-run share check (AC 134).
+        val exceptions = (lead..raceWeek).filter(shareExceeded)
         assertTrue(exceptions.size <= method.longRunExceptionAllowance, "AC 61 longest-run share exceeded in $exceptions")
         assertTrue(exceptions.zipWithNext().none { (a, b) -> b == a + 1 }, "AC 61 consecutive exceptions $exceptions")
         // Only the taper week and race week may take an exception; every other week keeps the share outright.
@@ -158,7 +195,13 @@ class PlanGeneratorPropertiesTest {
         }
     }
 
-    /** AC 44, 51, 53-56 and 81: week 1, the per-run guard, the peak 3 weeks before race week and the taper shares. */
+    /** 1 when [spec] starts after its folder Monday, so week 0 is a partial lead-in week, else 0. */
+    private fun leadInWeeks(spec: PlanSpec): Int = if (spec.startDate.dayOfWeek == DayOfWeek.MONDAY) 0 else 1
+
+    /**
+     * AC 44-46, 51, 53-56, 81 and 133: week 1 and the lead-in, the rise from week to week, the per-run guard, the
+     * peak 3 weeks before race week and the taper shares.
+     */
     private fun assertRamp(
         plan: GeneratedPlan,
         current: Double,
@@ -171,11 +214,31 @@ class PlanGeneratorPropertiesTest {
         val volumes = (0..raceWeek).map(weekVolume)
         val step = ProgressionRule.perSessionStep(unit, plan.bands.e.fastSecPerMi)
         val baseline = ProgressionRule.baselineRun(spec.recentLongestRun, current, spec.runsPerWeek, spec.currentVolumeEdited, rounding)
+        val lead = leadInWeeks(spec)
+        val firstWeekGuard = round(current / rounding) * rounding + step
 
         val week1 = minOf(current, spec.volumeCeiling, spec.runsPerWeek * ProgressionRule.perRunLimit(baseline, 0.0, step))
-        assertEquals(week1, volumes[0], rounding, "AC 44 week 1")
+        assertEquals(week1, volumes[lead], rounding, "AC 44 week 1")
+        assertTrue(volumes[lead] <= firstWeekGuard + 1e-6, "AC 45 week 1 ${volumes[lead]}")
+        // AC 46 compares full week 1 with the lead-in's unprorated volume, or with current volume when it has no runs.
+        // Race week is the race plus its AC 55 share, so the rises run through the last training week.
+        val training = volumes.dropLast(1)
+        val rises =
+            if (lead == 0) {
+                training
+            } else {
+                val leadInRuns = plan.workouts.count { it.weekIndex == 0 }
+                val share = leadInRuns.toDouble() / spec.runsPerWeek
+                assertEquals(week1 * share, volumes[0], rounding, "AC 133 lead-in of $leadInRuns runs")
+                assertTrue(volumes[0] <= firstWeekGuard * share + 1e-6, "AC 45 lead-in ${volumes[0]}")
+                listOf(if (leadInRuns == 0) current else volumes[0] / share) + training.drop(1)
+            }
+        rises.zipWithNext().forEachIndexed { i, (previous, volume) ->
+            val allowed = ProgressionRule.maxRise(previous, spec.establishedVolume, spec.runsPerWeek, step)
+            assertTrue(volume - previous <= allowed + rounding, "AC 46 rise into week ${i + 1}: $previous to $volume")
+        }
 
-        val peak = spec.buildWeeks - 1
+        val peak = lead + spec.buildWeeks - 1
         val levels = ProgressionRule.levels(current, spec.establishedVolume, spec.runsPerWeek, step, spec.buildWeeks)
         var earlierLongest = 0.0
         for (week in 0..raceWeek) {
@@ -188,12 +251,13 @@ class PlanGeneratorPropertiesTest {
                 }
             val limit = ProgressionRule.perRunLimit(baseline, earlierLongest, step)
             runs.forEach { assertTrue(it <= limit + 1e-6, "AC 56 week $week run $it above $limit") }
-            if (week <= peak) {
-                val rule = minOf(spec.volumeCeiling, levels[week], spec.runsPerWeek * limit)
+            if (week in lead..peak) {
+                val rule = minOf(spec.volumeCeiling, levels[week - lead], spec.runsPerWeek * limit)
                 val target = if (week < peak) minOf(rule, volumes[peak]) else rule
-                assertEquals(target, volumes[week], rounding, "AC 144 week ${week + 1}")
+                assertEquals(target, volumes[week], rounding, "AC 144 week ${week - lead + 1}")
             }
-            earlierLongest = maxOf(earlierLongest, runs.maxOrNull() ?: 0.0)
+            // The lead-in is no build week (AC 144): its runs leave the cap of later weeks alone, a stricter AC 56.
+            if (week >= lead) earlierLongest = maxOf(earlierLongest, runs.maxOrNull() ?: 0.0)
         }
 
         val safeRampPeak = PlanGenerator.safeRampPeak(spec)
@@ -213,6 +277,8 @@ class PlanGeneratorPropertiesTest {
         assertTrue(raceWeekEasy <= raceWeekShare * volumes[peak] + rounding, "AC 55 race week $raceWeekEasy")
 
         assertEquals((0..raceWeek).toList(), plan.weeks.map { it.index }, "one planned week per week")
+        assertEquals(List(lead) { null } + (1..raceWeek + 1 - lead).toList(), plan.weeks.map { it.fullWeek }, "AC 144 full weeks")
+        assertTrue(plan.weeks.take(lead).all { it.phase == null }, "the lead-in has no phase")
         assertTrue(plan.weeks.none { it.downWeek }, "AC 81 down weeks")
     }
 
@@ -311,13 +377,11 @@ class PlanGeneratorPropertiesTest {
         val request = PlanFixtures.request(DanielsMethod())
         val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec
 
-        assertThrows<IllegalArgumentException> { PlanGenerator.generate(spec.copy(startDate = spec.startDate.plusDays(1))) }
+        val belowMinimum = PlanFixtures.minimumCeiling(request) - ProgressionRule.volumeStep(spec.method.volumeUnit)
+
+        assertThrows<IllegalArgumentException> { PlanGenerator.generate(spec.copy(startDate = spec.startDate.plusWeeks(1))) }
         assertThrows<IllegalArgumentException> { PlanGenerator.generate(spec.copy(weeks = spec.weeks + 1)) }
-        assertThrows<IllegalArgumentException> {
-            PlanGenerator.generate(
-                spec.copy(volumeCeiling = PlanGenerator.minimumCeiling(spec) * 0.9),
-            )
-        }
+        assertThrows<IllegalArgumentException> { PlanGenerator.generate(spec.copy(volumeCeiling = belowMinimum)) }
     }
 
     @ParameterizedTest(name = "{0} race")

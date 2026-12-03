@@ -109,7 +109,23 @@ object PlanFixtures {
                 .copy(currentVolumeEdited = edited, establishedVolume = established),
         )
 
-    fun minimumCeiling(request: PlanRequest): Double = PlanGenerator.minimumCeiling(okSpec(request.copy(volumeCeiling = GENEROUS_CEILING)))
+    /** [request]'s minimum ceiling on the validator's grid; the request must have one. */
+    fun minimumCeiling(request: PlanRequest): Double =
+        checkNotNull(PlanRequestValidator.minimumCeiling(okSpec(request.copy(volumeCeiling = GENEROUS_CEILING)))) {
+            "No ceiling fits $request"
+        }
+
+    /**
+     * [block] on [base], a Monday-start spec, and on [base] started each later weekday of its first week, Tuesday to
+     * Sunday, so the plan opens with a partial lead-in week. The copies bypass the validator.
+     */
+    fun forEachStartWeekday(
+        base: PlanSpec,
+        block: (PlanSpec) -> Unit,
+    ) {
+        require(base.startDate.dayOfWeek == DayOfWeek.MONDAY) { "Base start ${base.startDate} is not a Monday" }
+        DayOfWeek.entries.forEach { block(base.copy(startDate = base.startDate.with(TemporalAdjusters.nextOrSame(it)))) }
+    }
 
     /** The plan for [request] with its ceiling set to [ceilingFactor] × the plan's minimum ceiling. */
     fun plan(
