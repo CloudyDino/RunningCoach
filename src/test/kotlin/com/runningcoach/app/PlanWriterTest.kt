@@ -4,6 +4,7 @@ import com.runningcoach.data.IntervalsClient
 import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
+import com.runningcoach.data.ProgressionBasisRecord
 import com.runningcoach.domain.CheckNames
 import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.DanielsMethod
@@ -525,7 +526,7 @@ class PlanWriterTest {
         }
 
     @Test
-    fun `AC 94 AC 147 a successful create persists the plan record and its build ceiling before the first verification GET`() =
+    fun `AC 94 AC 147 a successful create persists the plan record, its build ceiling and basis before the first verification GET`() =
         runTest {
             val intervals = Intervals()
 
@@ -543,6 +544,14 @@ class PlanWriterTest {
                     requestedStartDate = spec.startDate.toString(),
                     runsPerWeek = spec.runsPerWeek,
                     peakCeiling = spec.volumeCeiling,
+                    basis =
+                        ProgressionBasisRecord(
+                            currentVolume = spec.currentVolume,
+                            establishedVolume = spec.establishedVolume,
+                            recentInjury = spec.recentInjury,
+                            recentLongestRun = spec.recentLongestRun,
+                            currentVolumeEdited = spec.currentVolumeEdited,
+                        ),
                 )
             assertEquals(expected, store.load().plans["$FOLDER_ID"])
             assertEquals(expected, assertNotNull(intervals.plansAtFirstVerification)["$FOLDER_ID"])

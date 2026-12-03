@@ -6,6 +6,7 @@ import org.junit.jupiter.params.provider.EnumSource
 import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -71,10 +72,26 @@ class AnalyticsTest {
     }
 
     @Test
-    fun `the effective ceiling is the override, else the plan record's peak, else the external plan's highest week (AC 147)`() {
-        assertEquals(1.0, Analytics.effectiveCeiling(1.0, 2.0, 3.0))
-        assertEquals(2.0, Analytics.effectiveCeiling(null, 2.0, 3.0))
-        assertEquals(3.0, Analytics.effectiveCeiling(null, null, 3.0))
+    fun `the effective ceiling is the override, else the applied plan's stored peak, else its highest week (AC 147)`() {
+        // Weeks of 5 and 8 mi.
+        val plan =
+            RuleFixtures.plan(
+                listOf(
+                    RuleFixtures.workout(1, 0, listOf(RuleFixtures.easyMi(5.0))),
+                    RuleFixtures.workout(2, 7, listOf(RuleFixtures.easyMi(8.0))),
+                ),
+            )
+
+        assertEquals(1.0, Analytics.effectiveCeiling(1.0, plan, 2.0))
+        assertEquals(1.0, Analytics.effectiveCeiling(1.0, null, 2.0))
+        assertEquals(2.0, Analytics.effectiveCeiling(null, plan, 2.0))
+        // An external plan, or a record written before peaks were stored: the plan's own highest week.
+        assertEquals(RuleFixtures.mi(8.0), assertNotNull(Analytics.effectiveCeiling(null, plan, null)), 1e-6)
+    }
+
+    @Test
+    fun `a plan that is not applied sets no effective ceiling, whatever its record stores (AC 147)`() {
+        assertNull(Analytics.effectiveCeiling(null, null, 2.0))
         assertNull(Analytics.effectiveCeiling(null, null, null))
     }
 
@@ -166,6 +183,23 @@ class AnalyticsTest {
                 monday,
             ),
         )
+    }
+
+    @Test
+    fun `the volume basis is current, established and longest recent volume, and a recent injury turns regain off (AC 150)`() {
+        // 30 km weeks 30 to 28 weeks back, beyond a 26-week read, then the three 10 km weeks and a sick week.
+        val older = (28L..30L).map { activity(monday.minusWeeks(it - 4), 30000.0, 9000) }
+        val history = older + threeRunWeeks
+        val sick = listOf(span(SpanKind.SICK, lastWeek, lastWeek.plusDays(2)))
+        val calf = listOf(InjuryReport(monday, "calf", monday.plusDays(10)))
+
+        val healthy = Analytics.volumeBasis(history, volumeToday, VolumeUnit.DISTANCE_M, emptyList(), sick)
+        val injured = Analytics.volumeBasis(history, volumeToday, VolumeUnit.DISTANCE_M, calf, sick)
+
+        assertEquals(ProgressionBasis(10000.0, 30000.0, recentInjury = false, recentLongestRun = 10000.0), healthy)
+        assertEquals(30000.0, healthy.regainVolume)
+        assertTrue(injured.recentInjury)
+        assertNull(injured.regainVolume)
     }
 
     @Test

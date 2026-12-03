@@ -8,7 +8,9 @@ import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.PlanGenerator
+import com.runningcoach.domain.PlanSpec
 import com.runningcoach.domain.PlanWorkout
+import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.RepeatBlock
 import com.runningcoach.domain.RuleFixtures
@@ -185,15 +187,19 @@ class PlanRulesTest {
         workout(10L * w + 3, 7 * w + 6, listOf(longMi(long))),
     )
 
-    /** A 3-run athlete at [current] miles a week, with a 1 mi per-session step and a 6 mi longest recent run. */
+    /** A 3-run athlete at [current] miles a week (Daniels' per-session step is 1 mi) with a 6 mi longest recent run. */
     private fun rampInput(
         plan: AnalysedPlan,
         current: Double = 15.0,
+        established: Double? = null,
     ) = input(plan).copy(
         runsPerWeek = 3,
-        perSessionStep = mi(1.0),
-        currentVolume = mi(current),
-        recentLongestRun = mi(6.0),
+        athleteBasis =
+            ProgressionBasis(
+                currentVolume = mi(current),
+                establishedVolume = established?.let(::mi),
+                recentLongestRun = mi(6.0),
+            ),
     )
 
     /** Week [week]'s volume once [cuts] are applied. */
@@ -216,14 +222,15 @@ class PlanRulesTest {
 
     @Test
     fun `a rise past the progression rule is cut to the previous week plus the allowed rise, or the ceiling below it (AC 77)`() {
-        // 15 mi, then 24 mi: the week before taken a rounding mile up, 16 + 3 = 19 mi is the most allowed.
+        // 15 mi, then 24 mi: 15 + 3 runs x 1 mi = 18 mi is the most allowed; the rounding tolerance only decides whether a
+        // week is over, never where it is cut to.
         val plan = plan(rampWeek(0, 5.0, 5.0) + rampWeek(1, 8.0, 8.0))
 
         // Its 8 mi runs are also past the 7 mi per-run limit; those advisories are left out here.
         val cuts = analyse(rampInput(plan).copy(volumeCeiling = mi(30.0)), RuleIds.rule(1)).filter { it.targetWorkoutId != null }
 
         assertEquals(listOf(11L, 12L), cuts.map { it.targetWorkoutId })
-        assertEquals(mi(19.0), cutVolume(plan, 1, cuts), 1e-6)
+        assertEquals(mi(15.0 + 3 * 1.0), cutVolume(plan, 1, cuts), 1e-6)
         assertTrue("progression rule allows after 15.0 mi" in cuts.first().reason, cuts.first().reason)
 
         val toCeiling = analyse(rampInput(plan).copy(volumeCeiling = mi(17.0)), RuleIds.rule(1)).filter { it.targetWorkoutId != null }
@@ -250,8 +257,113 @@ class PlanRulesTest {
 
         assertEquals(1, plan.leadInWeeks)
         assertTrue(analyse(rampInput(plan, current = 12.0), RuleIds.rule(1)).isEmpty())
-        assertTrue(analyse(rampInput(plan.copy(requestedStartDate = null), current = 12.0), RuleIds.rule(1)).isNotEmpty())
+        // From 10 mi, the lead-in's 12 mi rate is a rise, so week 1 must hold it: cut to 12 mi.
+        val afterLeadIn = analyse(rampInput(plan, current = 10.0), RuleIds.rule(1)).filter { it.targetWorkoutId != null }
+        assertEquals(mi(12.0), cutVolume(plan, 1, afterLeadIn), 1e-6)
+        assertTrue("allows after 12.0 mi" in afterLeadIn.first().reason, afterLeadIn.first().reason)
+        // Read as a full week, the same 8 mi is under the 10 mi level, so week 1 may rise one step from it: 13 mi.
+        val fullWeek = plan.copy(requestedStartDate = null)
+        val afterFullWeek = analyse(rampInput(fullWeek, current = 10.0), RuleIds.rule(1)).filter { it.targetWorkoutId != null }
+        assertEquals(mi(13.0), cutVolume(fullWeek, 1, afterFullWeek), 1e-6)
+        assertTrue("allows after 10.0 mi" in afterFullWeek.first().reason, afterFullWeek.first().reason)
         assertTrue(analyse(rampInput(raceWeek), RuleIds.rule(1)).isEmpty())
+    }
+
+    /** Weeks of [runs] equal easy runs each, totalling [miles] a week; ids are 10 × week + run. */
+    private fun evenWeeks(
+        runs: Int,
+        vararg miles: Double,
+    ): AnalysedPlan =
+        plan(miles.flatMapIndexed { w, total -> (1..runs).map { r -> workout(10L * w + r, 7 * w + r - 1, listOf(easyMi(total / runs))) } })
+
+    /** The week indexes [suggestions] cut, with each one's volume after its cuts. */
+    private fun cutWeeks(
+        plan: AnalysedPlan,
+        suggestions: List<Suggestion>,
+    ): Map<Int, Double> =
+        suggestions
+            .filter { it.targetWorkoutId != null }
+            .groupBy { s -> plan.workouts.single { it.workout.id == s.targetWorkoutId }.weekIndex }
+            .mapValues { (week, cuts) -> cutVolume(plan, week, cuts) }
+
+    @Test
+    fun `an external plan rising a step every week is cut back to the held level, holds included (AC 77)`() {
+        // 5 runs from 20 mi: one 5 mi step is allowed at once, then 25 mi is held 4 weeks.
+        val plan = evenWeeks(5, 20.0, 25.0, 30.0, 35.0)
+        val athlete = input(plan).copy(runsPerWeek = 5, athleteBasis = ProgressionBasis(currentVolume = mi(20.0)))
+
+        val cuts = cutWeeks(plan, analyse(athlete, RuleIds.rule(1)))
+
+        assertEquals(setOf(2, 3), cuts.keys)
+        cuts.values.forEach { assertEquals(mi(25.0), it, 1e-6) }
+        // A plan built from 20 mi holds it for 4 weeks, so a stored basis cuts every later week back to it.
+        val built = cutWeeks(plan, analyse(athlete.copy(planBasis = ProgressionBasis(currentVolume = mi(20.0))), RuleIds.rule(1)))
+        assertEquals(setOf(1, 2, 3), built.keys)
+        built.values.forEach { assertEquals(mi(20.0), it, 1e-6) }
+    }
+
+    @Test
+    fun `a week one mile under a regain tier may rise only to that tier, not past the next (AC 77)`() {
+        // Established 40 mi: tiers at 13.3, 20, 30 and 40 mi. From 29 mi the next tier is 30 mi, not 40 mi.
+        val plan = plan(rampWeek(0, 9.5, 10.0) + rampWeek(1, 13.0, 14.0))
+
+        val cuts = analyse(rampInput(plan, current = 29.0, established = 40.0), RuleIds.rule(1)).filter { it.targetWorkoutId != null }
+
+        assertEquals(mi(30.0), cutVolume(plan, 1, cuts), 1e-6)
+        assertTrue("allows after 29.0 mi" in cuts.first().reason, cuts.first().reason)
+    }
+
+    @Test
+    fun `a Daniels week passes up to the rounding tolerance over its allowed rise, and is cut just past it`() {
+        val tolerance = ProgressionRule.roundingTolerance(DANIELS.volumeUnit)
+        // 15 mi, then 18 mi plus the tolerance: the easy runs share it.
+        val atTolerance = plan(rampWeek(0, 5.0, 5.0) + rampWeek(1, 6.0 + tolerance / mi(2.0), 6.0))
+        val past = plan(rampWeek(0, 5.0, 5.0) + rampWeek(1, 6.0 + (tolerance + mi(0.02)) / mi(2.0), 6.0))
+
+        assertTrue(analyse(rampInput(atTolerance), RuleIds.rule(1)).none { it.targetWorkoutId != null })
+        val cuts = analyse(rampInput(past), RuleIds.rule(1)).filter { it.targetWorkoutId != null }
+        assertEquals(mi(18.0), cutVolume(past, 1, cuts), 1e-6)
+    }
+
+    @Test
+    fun `a Singles week past its allowed rise by more than the rounding tolerance, or by a step, is cut to the rise`() {
+        // 3 runs of 40 min, then 3 equal easy runs: from 120 min, 3 runs may add one per-session step each.
+        fun singlesWeeks(week1Minutes: Int) =
+            plan(
+                (1..3).map { workout(it.toLong(), it * 2 - 2, listOf(easyMin(40))) } +
+                    (1..3).map { workout(10L + it, 7 + it * 2 - 2, listOf(easyMin(week1Minutes / 3))) },
+                SINGLES,
+            )
+        val step = ProgressionRule.perSessionStep(SINGLES.volumeUnit, singlesWeeks(120).paces[Zone.E]?.fastSecPerMi)
+        val stepMinutes = (step / 60).toInt()
+        val tolerance = ProgressionRule.roundingTolerance(SINGLES.volumeUnit)
+        // The step is a whole number of minutes larger than the tolerance, so a step past the rise is never inside it.
+        assertTrue(step > tolerance, "$step")
+
+        fun cutTo(week1Minutes: Int): Double? {
+            val plan = singlesWeeks(week1Minutes)
+            val athlete = input(plan).copy(runsPerWeek = 3, athleteBasis = ProgressionBasis(currentVolume = 120.0 * 60))
+            val cuts = analyse(athlete, RuleIds.rule(1)).filter { it.targetWorkoutId != null }
+            return cuts.takeIf { it.isNotEmpty() }?.let { c ->
+                plan.weekVolume(1) - c.sumOf { s -> 60.0 * (week1Minutes / 3) - checkNotNull(afterLeaves(s).single().durationSec) }
+            }
+        }
+        val allowed = 120 + 3 * stepMinutes
+
+        assertNull(cutTo(allowed))
+        assertEquals(allowed * 60.0, assertNotNull(cutTo(allowed + 3)), 1.0)
+        assertEquals(allowed * 60.0, assertNotNull(cutTo(allowed + 3 * stepMinutes)), 1.0)
+    }
+
+    @Test
+    fun `with no current volume, a run past the longest earlier plan run plus one step still gets an advisory`() {
+        // Long runs of 10, 11 and 18 mi for an athlete with no recent runs: the first week sets the baseline.
+        val plan = plan(rampWeek(0, 4.0, 10.0) + rampWeek(1, 3.5, 11.0) + rampWeek(2, 1.0, 18.0))
+
+        val advisories = analyse(input(plan).copy(runsPerWeek = 3), RuleIds.rule(1)).filter { "longer than" in it.reason }
+
+        val advisory = advisories.single()
+        assertTrue("Run 23" in advisory.reason && "18.0 mi" in advisory.reason && "12.0 mi" in advisory.reason, advisory.reason)
     }
 
     @Test
@@ -267,40 +379,74 @@ class PlanRulesTest {
         assertTrue("Run 3" in advisory.reason && "9.0 mi" in advisory.reason && "7.0 mi" in advisory.reason, advisory.reason)
     }
 
-    @Test
-    fun `the generator's own ramps, with a lead-in or a regain, give no rule 1 suggestion (AC 76)`() {
-        for (method in listOf(DANIELS, SINGLES)) {
-            val current = PlanFixtures.athleteVolume(method) / 2
-            val longest = PlanFixtures.athleteLongestRun(method) / 2
-            val monday = PlanFixtures.rampSpec(current, longest, runs = 5, ceiling = PlanFixtures.GENEROUS_CEILING, weeks = 16, method)
-            val specs =
-                listOf(
-                    monday,
-                    monday.copy(startDate = monday.startDate.plusDays(3)),
-                    monday.copy(establishedVolume = 2 * current),
-                    monday.copy(volumeCeiling = PlanGenerator.safeRampPeak(monday) - ProgressionRule.volumeStep(method.volumeUnit)),
-                )
-            for (spec in specs) {
-                val generated = PlanGenerator.generate(spec)
-                val workouts =
-                    generated.workouts.mapIndexed { i, w ->
-                        PlanWorkout(i + 1L, RuleFixtures.FOLDER_ID, w.day, w.name, w.description, WorkoutDoc(w.steps))
-                    }
-                val folder = FolderSnapshot(RuleFixtures.FOLDER_ID, spec.name, spec.folderStart)
-                val plan = WorkoutClassifier.classify(folder, workouts, method, spec.raceDate, requestedStartDate = spec.startDate)
-                val analysis =
-                    input(plan, today = spec.folderStart).copy(
-                        runsPerWeek = spec.runsPerWeek,
-                        volumeCeiling = spec.volumeCeiling,
-                        establishedVolume = spec.establishedVolume,
-                        recentLongestRun = spec.recentLongestRun,
-                        perSessionStep = ProgressionRule.perSessionStep(method.volumeUnit, plan.paces[Zone.E]?.fastSecPerMi),
-                        currentVolume = spec.currentVolume,
-                    )
+    /** [spec]'s generated plan as rule 1 reads it back from its folder, analysed on its first day. */
+    private fun analysedGenerated(spec: PlanSpec): AnalysisInput {
+        val generated = PlanGenerator.generate(spec)
+        val workouts =
+            generated.workouts.mapIndexed {
+                i,
+                w,
+                ->
+                PlanWorkout(i + 1L, RuleFixtures.FOLDER_ID, w.day, w.name, w.description, WorkoutDoc(w.steps))
+            }
+        val folder = FolderSnapshot(RuleFixtures.FOLDER_ID, spec.name, spec.folderStart)
+        val plan = WorkoutClassifier.classify(folder, workouts, spec.method, spec.raceDate, requestedStartDate = spec.startDate)
+        return input(plan, today = spec.folderStart).copy(runsPerWeek = spec.runsPerWeek, volumeCeiling = spec.volumeCeiling)
+    }
 
-                assertEquals(emptyList(), analyse(analysis, RuleIds.rule(1)).map { it.reason }, "${method.id} $spec")
+    @Test
+    fun `the generator's own plans give no rule 1 suggestion from any start weekday, runs a week or length (AC 76)`() {
+        for (method in listOf(DANIELS, SINGLES)) {
+            // The marathon-capable athlete, whom every grid case fits.
+            val current = PlanFixtures.athleteVolume(method)
+            val longest = PlanFixtures.athleteLongestRun(method)
+            for (runs in 3..7) {
+                for (weeks in listOf(8, 20)) {
+                    val base = PlanFixtures.rampSpec(current, longest, runs, ceiling = PlanFixtures.GENEROUS_CEILING, weeks, method)
+                    val variants =
+                        listOf(
+                            base,
+                            base.copy(establishedVolume = 2 * current),
+                            base.copy(volumeCeiling = PlanGenerator.safeRampPeak(base) - ProgressionRule.volumeStep(method.volumeUnit)),
+                            // AC 67: a typed current volume and no recent run.
+                            base.copy(currentVolumeEdited = true, recentLongestRun = null),
+                        )
+                    for (variant in variants) {
+                        PlanFixtures.forEachStartWeekday(variant) { spec ->
+                            val analysis = analysedGenerated(spec).copy(planBasis = spec.basis)
+
+                            assertEquals(
+                                emptyList(),
+                                analyse(analysis, RuleIds.rule(1)).map { it.reason },
+                                "${method.id} $runs $weeks $spec",
+                            )
+                        }
+                    }
+                }
             }
         }
+    }
+
+    @Test
+    fun `a generated plan is judged by the basis it was built from, not by the athlete's history read since`() {
+        // Built from a typed 30 mi a week, regaining an established 60 mi; the athlete's history now shows 20 mi and
+        // no established volume, as when a 60 mi block has aged out of the read.
+        val built =
+            PlanFixtures.rampSpec(
+                mi(30.0),
+                mi(10.0),
+                runs = 5,
+                ceiling = PlanFixtures.GENEROUS_CEILING,
+                weeks = 16,
+                DANIELS,
+                edited = true,
+                established = mi(60.0),
+            )
+        val history = ProgressionBasis(currentVolume = mi(20.0), recentLongestRun = mi(5.0))
+        val analysis = analysedGenerated(built).copy(athleteBasis = history)
+
+        assertEquals(emptyList(), analyse(analysis.copy(planBasis = built.basis), RuleIds.rule(1)).map { it.reason })
+        assertTrue(analyse(analysis, RuleIds.rule(1)).isNotEmpty())
     }
 
     @Test

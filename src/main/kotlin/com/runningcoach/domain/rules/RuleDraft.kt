@@ -9,12 +9,9 @@ import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.StepNode
-import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.Zone
-import com.runningcoach.domain.formatMinutes
-import com.runningcoach.domain.formatOneDecimal
 import com.runningcoach.domain.midSecPerMi
 import com.runningcoach.domain.volume
 import kotlin.math.roundToInt
@@ -109,13 +106,3 @@ private fun easyLeaves(
     plan: AnalysedPlan,
     steps: List<StepNode>,
 ): List<LeafStep> = steps.filterIsInstance<LeafStep>().filter { WorkoutClassifier.leafZone(it) == Zone.E }
-
-/** [volume] in [method]'s unit for a reason line: `4.2 mi` or `35 min`. */
-internal fun formatVolume(
-    method: TrainingMethod,
-    volume: Double,
-): String =
-    when (method.volumeUnit) {
-        VolumeUnit.DISTANCE_M -> "${formatOneDecimal(volume / METERS_PER_MILE)} mi"
-        VolumeUnit.TIME_SEC -> formatMinutes(volume)
-    }

@@ -70,6 +70,7 @@ class DomainDocTest {
                 "Build step",
                 "Build hold",
                 "Per-run step",
+                "Rounding tolerance",
                 "Partial first week",
                 "Singles time conversion",
                 "Taper windows",

@@ -16,12 +16,14 @@ import com.runningcoach.data.PaceTargetDto
 import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
+import com.runningcoach.data.ProgressionBasisRecord
 import com.runningcoach.data.StepDto
 import com.runningcoach.data.WorkoutDocDto
 import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.CheckNames
 import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.DanielsMethod
+import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PaceBand
@@ -46,7 +48,9 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Test
@@ -76,6 +80,8 @@ class SuggestionsHolderTest {
     private val prefsFile by lazy { dir.resolve("preferences.json") }
     private var workoutsJson = "[]"
     private var activitiesJson = "[]"
+    private var eventsJson = "[]"
+    private var appliedPlanId: Long? = FOLDER_ID
     private var failPlanRead = false
 
     init {
@@ -84,7 +90,7 @@ class SuggestionsHolderTest {
                 respondJson("{}", HttpStatusCode.BadRequest)
             } else {
                 // Applied from its folder Monday, as intervals.icu reports a plan the app applied; Accept re-applies from it.
-                respondJson("""{"training_plan_id":$FOLDER_ID,"training_plan_start_date":"$folderStart","timezone":"UTC"}""")
+                respondJson("""{"training_plan_id":$appliedPlanId,"training_plan_start_date":"$folderStart","timezone":"UTC"}""")
             }
         }
         server.onJson(
@@ -93,8 +99,21 @@ class SuggestionsHolderTest {
             body = """[{"id":$FOLDER_ID,"name":"Spring block","start_date_local":"${folderStart}T00:00:00"}]""",
         )
         server.on(HttpMethod.Get, "/athlete/$ATHLETE/workouts") { respondJson(workoutsJson) }
-        server.on(HttpMethod.Get, "/athlete/$ATHLETE/activities") { respondJson(activitiesJson) }
-        server.onJson(HttpMethod.Get, "/athlete/$ATHLETE/events", body = "[]")
+        server.on(HttpMethod.Get, "/athlete/$ATHLETE/activities") { request ->
+            // Each read gets the activities of the dates it asks for, as intervals.icu answers.
+            val range = LocalDate.parse(request.url.parameters["oldest"])..LocalDate.parse(request.url.parameters["newest"])
+            val inRange =
+                Json.parseToJsonElement(activitiesJson).jsonArray.filter {
+                    LocalDate.parse(
+                        it.jsonObject
+                            .getValue("start_date_local")
+                            .jsonPrimitive.content
+                            .take(10),
+                    ) in range
+                }
+            respondJson(JsonArray(inRange).toString())
+        }
+        server.on(HttpMethod.Get, "/athlete/$ATHLETE/events") { respondJson(eventsJson) }
         server.onJson(HttpMethod.Get, "/athlete/$ATHLETE", body = """{"id":"$ATHLETE"}""")
         // An injury score this morning makes the engine ask for an injury report.
         server.onJson(HttpMethod.Get, "/athlete/$ATHLETE/wellness", body = """[{"id":"$today","injury":$INJURY_SCORE}]""")
@@ -287,7 +306,7 @@ class SuggestionsHolderTest {
         }
 
     @Test
-    fun `AC 80 AC 147 with neither override nor stored peak rule 1 holds the applied plan to its own highest week, not the athlete's`() =
+    fun `AC 80 rule 1 never holds the applied plan to the athlete's highest past week`() =
         runTest {
             // 4 completed weeks of 22 km, below the plan's 24 km week, with a 16 km longest run.
             val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
@@ -301,6 +320,111 @@ class SuggestionsHolderTest {
                     }.joinToString(",", "[", "]")
 
             assertEquals(emptyList(), analysedOverCeilingRule1(null, peakCeiling = null).map { it.reason })
+        }
+
+    @Test
+    fun `AC 147 a plan that is not applied is held to no ceiling, whatever peak its record stores`() =
+        runTest {
+            val applied = analysedOverCeilingRule1(null, peakCeiling = CEILING_M)
+            appliedPlanId = null
+            val holder = overCeilingHolder(override = null, peakCeiling = CEILING_M)
+
+            holder.selectFolder(FOLDER_ID).join()
+
+            assertEquals(listOf(EASY_ID), applied.mapNotNull { it.targetWorkoutId })
+            val context = assertNotNull(holder.state.value.context, "${holder.state.value}")
+            assertEquals(FOLDER_ID, context.folderId)
+            assertEquals(emptyList(), context.suggestions.filter { it.ruleId == RuleIds.rule(1) }.map { it.reason })
+        }
+
+    /**
+     * The athlete's history: two 10 km runs in each of the 4 completed weeks before today's but the [emptyWeek]th, and
+     * three 20 km runs in each of [olderWeeks] weeks back.
+     */
+    private fun history(
+        emptyWeek: Long? = null,
+        olderWeeks: LongRange = LongRange.EMPTY,
+    ) {
+        val recent =
+            (1L..4L).filter { it != emptyWeek }.flatMap { w ->
+                listOf(0L, 2L).map { folderStart.minusWeeks(w).plusDays(it) to 10000 }
+            }
+        val older = olderWeeks.flatMap { w -> listOf(0L, 2L, 4L).map { folderStart.minusWeeks(w).plusDays(it) to 20000 } }
+        activitiesJson =
+            (recent + older).joinToString(",", "[", "]") { (day, metres) ->
+                """{"id":"h$day","start_date_local":"${day}T07:00:00","type":"Run","distance":$metres,"moving_time":${metres / 3}}"""
+            }
+    }
+
+    /**
+     * Rule 1's cuts of the applied plan under [record]: each of [weeks] is two easy runs of that many metres, on the
+     * Friday and Sunday of its week.
+     */
+    private suspend fun TestScope.rule1Cuts(
+        record: PlanRecord,
+        vararg weeks: Int,
+    ): List<Suggestion> {
+        workoutsJson =
+            weeks
+                .toList()
+                .flatMapIndexed { w, metres -> listOf(4, 6).map { day -> Triple(10 * w + day, 7 * w + day, metres) } }
+                .joinToString(",", "[", "]") { (id, day, metres) ->
+                    """{"id":$id,"folder_id":$FOLDER_ID,"day":$day,"name":"Easy","workout_doc":{"steps":[{"text":"Easy","distance":$metres}]}}"""
+                }
+        PreferencesStore(prefsFile).update { it.copy(plans = mapOf(FOLDER_ID.toString() to record)) }
+        val holder = holder()
+        holder.analyse().join()
+        val context = assertNotNull(holder.state.value.context, "${holder.state.value}")
+        return context.suggestions.filter { it.ruleId == RuleIds.rule(1) && it.targetWorkoutId != null }
+    }
+
+    private val externalRecord =
+        PlanRecord(FOLDER_ID, ATHLETE, ATHLETE, MethodId.DANIELS.name, origin = PlanOrigin.EXTERNAL)
+
+    @Test
+    fun `AC 150 after a recent injury rule 1 allows no regain-tier rise from an established volume over a year's history`() =
+        runTest {
+            // Established 60 km, 28 to 30 weeks back, beyond the 26-week lookback; current 20 km, its first regain tier.
+            history(olderWeeks = 28L..30L)
+
+            // 20 km, then 30 km: the next regain tier, after the 20 km level was held.
+            assertEquals(emptyList(), rule1Cuts(externalRecord, 10000, 15000).map { it.reason })
+
+            eventsJson =
+                """[{"id":7,"category":"INJURED","start_date_local":"${folderStart.minusWeeks(8)}T00:00:00",""" +
+                """"end_date_local":"${folderStart.minusWeeks(8).plusDays(6)}T00:00:00","name":"Calf"}]"""
+            val injured = rule1Cuts(externalRecord, 10000, 15000)
+
+            // Only the build rise is left: 20 km plus 1 mi for each of the plan's 2 weekly runs.
+            val week1 = 30000.0 - injured.sumOf { 15000.0 - checkNotNull((checkNotNull(it.after?.steps).single() as LeafStep).distanceM) }
+            assertEquals(20000.0 + 2 * METERS_PER_MILE, week1, 1.0)
+            assertTrue("allows after 12.4 mi" in injured.first().reason, injured.first().reason)
+        }
+
+    @Test
+    fun `AC 40 rule 1 measures the first week's rise from a current volume that leaves out a holiday week`() =
+        runTest {
+            history(emptyWeek = 2)
+            val holiday =
+                """[{"id":8,"category":"HOLIDAY","start_date_local":"${folderStart.minusWeeks(2)}T00:00:00",""" +
+                    """"end_date_local":"${folderStart.minusWeeks(2).plusDays(6)}T00:00:00","name":"Beach"}]"""
+
+            // 23 km: within 20 km plus 2 runs' steps, past 15 km plus them.
+            assertTrue(rule1Cuts(externalRecord, 11500).isNotEmpty())
+            eventsJson = holiday
+            assertEquals(emptyList(), rule1Cuts(externalRecord, 11500).map { it.reason })
+        }
+
+    @Test
+    fun `AC 147 a generated plan is held to the basis its record stores, not to the history read since`() =
+        runTest {
+            // History says 20 km; the plan was built from a typed 30 km and starts there.
+            history()
+            val legacy = PlanRecord(FOLDER_ID, ATHLETE, ATHLETE, MethodId.DANIELS.name, requestedStartDate = folderStart.toString())
+            val built = legacy.copy(basis = ProgressionBasisRecord(30000.0, recentLongestRun = 15000.0, currentVolumeEdited = true))
+
+            assertTrue(rule1Cuts(legacy, 15000).isNotEmpty())
+            assertEquals(emptyList(), rule1Cuts(built, 15000).map { it.reason })
         }
 
     /** Rule 1's suggestions for the over-ceiling week with the stored [override] and the record's [peakCeiling]. */

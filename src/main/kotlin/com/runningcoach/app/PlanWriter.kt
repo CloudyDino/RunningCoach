@@ -184,6 +184,7 @@ class PlanWriter(
                 requestedStartDate = spec.startDate.toString(),
                 runsPerWeek = spec.runsPerWeek,
                 peakCeiling = spec.volumeCeiling,
+                basis = DtoMapping.progressionBasisRecord(spec),
                 origin = PlanOrigin.GENERATED,
             )
         withContext(session.services.ioDispatcher) {

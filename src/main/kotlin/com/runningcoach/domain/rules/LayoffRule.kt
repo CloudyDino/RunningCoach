@@ -9,6 +9,7 @@ import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.Zone
+import com.runningcoach.domain.formatVolume
 import com.runningcoach.domain.mondayOnOrBefore
 import java.time.LocalDate
 import kotlin.math.floor

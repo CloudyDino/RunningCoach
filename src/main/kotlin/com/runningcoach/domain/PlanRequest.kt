@@ -1,6 +1,5 @@
 package com.runningcoach.domain
 
-import com.runningcoach.domain.rules.formatVolume
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.TextStyle
@@ -98,6 +97,10 @@ data class PlanSpec(
 
     /** The week index of the peak, full week B. */
     val peakWeekIndex: Int get() = weekIndex(buildWeeks)
+
+    /** The athlete volumes the plan's progression is built from; its record stores them for rule 1 (SPEC AC 147). */
+    val basis: ProgressionBasis
+        get() = ProgressionBasis(currentVolume, establishedVolume, recentInjury, recentLongestRun, currentVolumeEdited)
 }
 
 object PlanRequestValidator {
@@ -174,13 +177,13 @@ object PlanRequestValidator {
      * The non-blocking notice for a [plan] whose ceiling is above what the progression rule reaches in its build weeks
      * (SPEC AC 60), naming a recent injury as the reason regain is off (AC 150) and, when the per-run guard shortened
      * a week-1 run, that run and the athlete's longest recent run (AC 61). Null for a ceiling at or below the safe-ramp
-     * peak, or one that only rounds above it (AC 62).
+     * peak, or within [ProgressionRule.roundingTolerance] of it (AC 62).
      */
     fun safeBuildWarning(plan: GeneratedPlan): String? {
         val spec = plan.spec
         val peak = PlanGenerator.safeRampPeak(spec)
         val method = spec.method
-        if (spec.volumeCeiling <= peak || formatVolume(method, spec.volumeCeiling) == formatVolume(method, peak)) return null
+        if (spec.volumeCeiling <= peak + ProgressionRule.roundingTolerance(method.volumeUnit)) return null
         val injury = if (spec.recentInjury) " A recent injury rules out a faster regain of your past volume." else ""
         val perRun =
             plan.longestWeek1Run

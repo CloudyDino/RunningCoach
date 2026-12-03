@@ -3,6 +3,24 @@ package com.runningcoach.domain
 import kotlin.math.roundToInt
 
 /**
+ * The athlete volumes a plan's progression is built from, in the method's unit (SPEC AC 40, 43, 56, 65, 150):
+ * [currentVolume] (null without recent runs), [establishedVolume], [recentInjury] (an injury in the last
+ * `Analytics.RECENT_INJURY_WEEKS` weeks, which turns regain off), [recentLongestRun] and [currentVolumeEdited] (a
+ * current volume the user typed, which floors the per-run baseline). `Analytics.volumeBasis` computes it from history;
+ * a generated plan's record stores the one it was built from.
+ */
+data class ProgressionBasis(
+    val currentVolume: Double? = null,
+    val establishedVolume: Double? = null,
+    val recentInjury: Boolean = false,
+    val recentLongestRun: Double? = null,
+    val currentVolumeEdited: Boolean = false,
+) {
+    /** The prior volume the ramp may regain toward: [establishedVolume], but none after a recent injury (AC 150). */
+    val regainVolume: Double? get() = establishedVolume.takeUnless { recentInjury }
+}
+
+/**
  * The shared weekly-volume progression rule (AC 47-50, 144): regain through tiers of established prior volume, then
  * build by one per-session step per weekly run after each hold. Volumes are in the method unit (metres or seconds).
  */
@@ -24,6 +42,30 @@ object ProgressionRule {
 
     /** Relative slack so a level a rounding error short of a tier counts as having reached it. */
     private const val TIER_TOLERANCE = 1e-9
+
+    /**
+     * Whole rounding units ([roundingUnit]) a generated week may land under its target: each run is floored to whole
+     * units, so a week falls short by under one unit, and the second unit is float headroom.
+     */
+    const val ROUNDING_LOSS_UNITS = 2
+
+    private const val TENTHS_PER_MILE = 10
+
+    /** Whole amount every generated run is sized in: a tenth of a mile for distance, a minute for time. */
+    fun roundingUnit(unit: VolumeUnit): Double =
+        when (unit) {
+            VolumeUnit.DISTANCE_M -> METERS_PER_MILE / TENTHS_PER_MILE
+            VolumeUnit.TIME_SEC -> SECONDS_PER_MINUTE.toDouble()
+        }
+
+    /**
+     * The rounding tolerance, 0.2 mi or 2 min: how far the generator's rounding may move a week from the volume the
+     * progression rule gives it ([ROUNDING_LOSS_UNITS] × [roundingUnit]). The generator builds each week within it,
+     * rule 1 lets a week pass its allowed volume by no more, and the safe-build warning treats a ceiling within it of
+     * the safe-ramp peak as that peak. It is a fifth of a 1 mi step and under the smallest one-step rise of a time plan's
+     * week (3 runs of at least a minute each), so a real one-step rise is never inside it.
+     */
+    fun roundingTolerance(unit: VolumeUnit): Double = ROUNDING_LOSS_UNITS * roundingUnit(unit)
 
     /** The unit's rounding step: one mile for distance, one minute for time. */
     fun volumeStep(unit: VolumeUnit): Double =
@@ -65,9 +107,9 @@ object ProgressionRule {
         var level = current
         var weeksAtLevel = 0
         repeat(buildWeeks) {
-            val hold = if (regaining(level, established)) REGAIN_HOLD_WEEKS else BUILD_HOLD_WEEKS
-            if (weeksAtLevel >= hold) {
-                level = nextLevel(level, established, runsPerWeek, perSessionStep)
+            val allowed = allowedAfter(level, weeksAtLevel, established, runsPerWeek, perSessionStep)
+            if (allowed != level) {
+                level = allowed
                 weeksAtLevel = 0
             }
             result += level
@@ -75,6 +117,24 @@ object ProgressionRule {
         }
         return result
     }
+
+    /** Weeks [level] is held before it may rise: [REGAIN_HOLD_WEEKS] below [established], else [BUILD_HOLD_WEEKS]. */
+    fun holdWeeks(
+        level: Double,
+        established: Double?,
+    ): Int = if (regaining(level, established)) REGAIN_HOLD_WEEKS else BUILD_HOLD_WEEKS
+
+    /**
+     * The most the next week may reach after [weeksAtLevel] weeks at [level]: [level] itself until its [holdWeeks]
+     * are done, then the next level (AC 47-49). [levels] and rule 1 both step through it.
+     */
+    fun allowedAfter(
+        level: Double,
+        weeksAtLevel: Int,
+        established: Double?,
+        runsPerWeek: Int,
+        perSessionStep: Double,
+    ): Double = if (weeksAtLevel >= holdWeeks(level, established)) nextLevel(level, established, runsPerWeek, perSessionStep) else level
 
     /** The largest allowed one-week rise from [previous]: to the next regain tier below [established], else one build rise. */
     fun maxRise(

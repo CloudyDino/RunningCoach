@@ -3,11 +3,13 @@ package com.runningcoach.app
 import com.runningcoach.data.AthleteDto
 import com.runningcoach.data.IntervalsClient
 import com.runningcoach.data.TrainingPlanDto
+import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.WellnessRecord
+import com.runningcoach.domain.mondayOnOrBefore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -116,6 +118,17 @@ class AthleteSession(
         val details = if (detailIds.isEmpty()) emptyMap() else client.getActivityDetails(athleteId, detailIds).associateBy { it.id }
         return activities.map { DtoMapping.activity(it, details[it.id]) }
     }
+
+    /**
+     * The selected athlete's activities before [from] in the [Analytics.ESTABLISHED_LOOKBACK_WEEKS] weeks before
+     * [today]'s week: what a caller that read from [from] needs added for the progression basis (`Analytics.volumeBasis`).
+     */
+    suspend fun activitiesBefore(
+        from: LocalDate,
+        today: LocalDate,
+    ): List<RunActivity> =
+        activities(mondayOnOrBefore(today).minusWeeks(Analytics.ESTABLISHED_LOOKBACK_WEEKS), from.minusDays(1))
+            .filter { it.startDateLocal.toLocalDate() < from }
 
     /** The selected athlete's wellness records from [oldest] to [newest]. */
     suspend fun wellness(

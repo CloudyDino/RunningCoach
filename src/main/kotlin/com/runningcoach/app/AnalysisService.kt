@@ -14,7 +14,6 @@ import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.LOOKBACK_WEEKS
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanWorkout
-import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.RUN_TYPES
 import com.runningcoach.domain.RulesEngine
 import com.runningcoach.domain.Suggestion
@@ -22,7 +21,6 @@ import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutKind
-import com.runningcoach.domain.Zone
 import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.mondayOnOrBefore
 import kotlinx.coroutines.withContext
@@ -123,14 +121,8 @@ class AnalysisService(
                 VolumeUnit.DISTANCE_M -> settings.volumeCeilingMeters
                 VolumeUnit.TIME_SEC -> settings.volumeCeilingSeconds
             }
-        // The applied plan is held to the ceiling it was built under; a plan with none stored, to its own highest week.
         val applied = folder != null && folder.id == planDto.trainingPlanId
-        val ceiling =
-            Analytics.effectiveCeiling(
-                override = storedCeiling,
-                recordPeak = record?.peakCeiling?.takeIf { applied },
-                externalMaxWeek = plan?.takeIf { applied }?.let { p -> (0 until p.weekCount).maxOfOrNull(p::weekVolume) },
-            )
+        val ceiling = Analytics.effectiveCeiling(storedCeiling, plan?.takeIf { applied }, record?.peakCeiling)
         val workoutIdByEvent = events.mapNotNull { e -> e.planWorkoutId?.let { e.id to it } }.toMap()
         val completed =
             activities.mapNotNull { a ->
@@ -139,8 +131,11 @@ class AnalysisService(
 
         val injuryReports = settings.injuryReports.map(DtoMapping::injuryReport)
         // Spans of the whole read, so those before the analysis window still cover the weeks current volume counts.
-        val readSpans = EventSpans.spans(read)
-        val recentInjury = Analytics.recentInjury(injuryReports, readSpans, today)
+        // Established volume looks back further than the lookback.
+        val history = (listed + session.activitiesBefore(from, today)).filter { it.type in RUN_TYPES }
+        val athleteBasis = Analytics.volumeBasis(history, today, unit, injuryReports, EventSpans.spans(read))
+        // A generated plan is judged by the basis it was built from, not by history read since.
+        val planBasis = record?.takeUnless { it.external }?.basis?.let(DtoMapping::progressionBasis)
         val suggestions =
             RulesEngine.analyse(
                 AnalysisInput(
@@ -160,10 +155,8 @@ class AnalysisService(
                     rejectedFingerprints = settings.rejectedFingerprints,
                     fullyLabelled = fullyLabelled,
                     calendarSpans = EventSpans.spans(events),
-                    establishedVolume = Analytics.establishedVolume(runs, today, unit).takeUnless { recentInjury },
-                    recentLongestRun = Analytics.recentLongestRun(runs, today, unit),
-                    perSessionStep = ProgressionRule.perSessionStep(unit, plan?.paces?.get(Zone.E)?.fastSecPerMi),
-                    currentVolume = Analytics.currentVolume(runs, today, unit, readSpans, injuryReports),
+                    athleteBasis = athleteBasis,
+                    planBasis = planBasis,
                 ),
             )
         val accept =

@@ -18,8 +18,11 @@ data class WellnessSeries(
 
 /** Dashboard figures computed from activities and wellness records. */
 object Analytics {
-    private const val CURRENT_VOLUME_WEEKS = 4L
-    private const val ESTABLISHED_LOOKBACK_WEEKS = 52L
+    /** Completed weeks current volume and the recent longest run are taken from (AC 40, 56). */
+    const val CURRENT_VOLUME_WEEKS = 4L
+
+    /** Completed weeks established volume is looked for in (AC 43); a caller reads this much history for it. */
+    const val ESTABLISHED_LOOKBACK_WEEKS = 52L
     private const val ESTABLISHED_RUN_WEEKS = 3
 
     /** Weeks back from today an injury rules out regain (AC 150): app default (no book source). */
@@ -58,14 +61,36 @@ object Analytics {
     }
 
     /**
-     * The ceiling rule 1 holds a plan to (AC 147): the athlete's stored [override] for the unit, else the applied plan's
-     * [recordPeak], else an applied external plan's [externalMaxWeek]; null with none of them.
+     * The ceiling rule 1 and the dashboard ceiling line hold the athlete to (AC 147): the athlete's stored [override]
+     * for the unit, else, with an [appliedPlan], the [appliedPlanPeak] its record stores, else that plan's highest
+     * week (an external plan, or a record written before peaks were stored); null with neither an override nor an
+     * applied plan. A plan that is not applied never sets the ceiling, so pass null for it.
      */
     fun effectiveCeiling(
         override: Double?,
-        recordPeak: Double?,
-        externalMaxWeek: Double?,
-    ): Double? = override ?: recordPeak ?: externalMaxWeek
+        appliedPlan: AnalysedPlan?,
+        appliedPlanPeak: Double?,
+    ): Double? = override ?: appliedPlan?.let { plan -> appliedPlanPeak ?: (0 until plan.weekCount).maxOfOrNull(plan::weekVolume) }
+
+    /**
+     * The athlete's progression basis in [unit] as of [today], from [activities] covering at least the
+     * [ESTABLISHED_LOOKBACK_WEEKS] weeks before it, the in-app injury [reports] and the calendar [spans]: current
+     * volume, established volume, the longest recent run and whether an injury is recent (AC 40, 43, 56, 150). The
+     * plan builder and the analysis both take it from here.
+     */
+    fun volumeBasis(
+        activities: List<RunActivity>,
+        today: LocalDate,
+        unit: VolumeUnit,
+        reports: List<InjuryReport>,
+        spans: List<CalendarSpan>,
+    ): ProgressionBasis =
+        ProgressionBasis(
+            currentVolume = currentVolume(activities, today, unit, spans, reports),
+            establishedVolume = establishedVolume(activities, today, unit),
+            recentInjury = recentInjury(reports, spans, today),
+            recentLongestRun = recentLongestRun(activities, today, unit),
+        )
 
     /**
      * Current weekly volume in [unit]: the mean of the [CURRENT_VOLUME_WEEKS] completed weeks before [today]'s week. A

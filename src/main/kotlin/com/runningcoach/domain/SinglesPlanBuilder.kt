@@ -34,7 +34,7 @@ internal object SinglesPlanBuilder : MethodPlanBuilder {
             RepOption(repSec = 600, walkSec = 120) { it.subT10 },
         )
 
-    override val roundingUnit = MINUTE
+    override val roundingUnit: Double = ProgressionRule.roundingUnit(VolumeUnit.TIME_SEC)
     override val easyNote = EASY_NOTE
 
     /** The week's sessions in rotation, sharing [SUB_T_SHARE] of [target] as rep time; null when a rep does not fit. */

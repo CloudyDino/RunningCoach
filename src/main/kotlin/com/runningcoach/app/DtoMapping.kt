@@ -7,6 +7,7 @@ import com.runningcoach.data.EventDto
 import com.runningcoach.data.FolderDto
 import com.runningcoach.data.InjuryReportRecord
 import com.runningcoach.data.ManualRaceRecord
+import com.runningcoach.data.ProgressionBasisRecord
 import com.runningcoach.data.StepDto
 import com.runningcoach.data.WellnessDto
 import com.runningcoach.data.WorkoutDocDto
@@ -21,7 +22,9 @@ import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.ManualRaceResult
 import com.runningcoach.domain.PaceBand
+import com.runningcoach.domain.PlanSpec
 import com.runningcoach.domain.PlanWorkout
+import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.RepeatBlock
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.StepIntensity
@@ -117,6 +120,18 @@ object DtoMapping {
     fun manualRace(r: ManualRaceRecord): ManualRaceResult = ManualRaceResult(LocalDate.parse(r.date), r.distanceMeters, r.timeSeconds)
 
     /** An injury report as stored in the preferences; it is active while `resolvedOn` is unset. */
+    fun progressionBasis(r: ProgressionBasisRecord): ProgressionBasis =
+        ProgressionBasis(r.currentVolume, r.establishedVolume, r.recentInjury, r.recentLongestRun, r.currentVolumeEdited)
+
+    fun progressionBasisRecord(spec: PlanSpec): ProgressionBasisRecord =
+        ProgressionBasisRecord(
+            spec.currentVolume,
+            spec.establishedVolume,
+            spec.recentInjury,
+            spec.recentLongestRun,
+            spec.currentVolumeEdited,
+        )
+
     fun injuryReport(r: InjuryReportRecord): InjuryReport =
         InjuryReport(LocalDate.parse(r.startDate), r.note, r.resolvedOn?.let(LocalDate::parse))
 

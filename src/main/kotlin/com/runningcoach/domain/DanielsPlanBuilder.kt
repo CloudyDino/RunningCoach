@@ -22,7 +22,7 @@ internal object DanielsPlanBuilder : MethodPlanBuilder {
     private const val STRIDE_SEC = 20
     private const val WALK_BACK_SEC = 60
     private const val WARM_UP_M = METERS_PER_MILE
-    private const val TENTH_MILE = METERS_PER_MILE / 10
+    private val TENTH_MILE: Double = ProgressionRule.roundingUnit(VolumeUnit.DISTANCE_M)
 
     // Weeks from the peak week to race week inclusive: the taper weeks, then race week (SPEC AC 53: peak 3 weeks out).
     private val WEEKS_AFTER_PEAK = TAPER_SHARES.size + 1
@@ -51,7 +51,7 @@ internal object DanielsPlanBuilder : MethodPlanBuilder {
             Phase.T to Session(Zone.T, StepLabels.T, listOf(Rep(METERS_PER_MILE, DistanceUnit.MI), km(1000.0)), jogSec = 60) { it.t },
         )
 
-    override val roundingUnit = TENTH_MILE
+    override val roundingUnit: Double = TENTH_MILE
     override val easyNote: String? = null
 
     override fun sessions(

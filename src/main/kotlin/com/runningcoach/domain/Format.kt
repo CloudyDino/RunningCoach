@@ -20,6 +20,16 @@ fun wholeMinutes(totalSec: Double): Int = (totalSec / SECONDS_PER_MINUTE).roundT
 /** [totalSec] as whole minutes, for example `45 min`. */
 fun formatMinutes(totalSec: Double): String = "${wholeMinutes(totalSec)} min"
 
+/** [volume] in [method]'s unit for a reason line: `4.2 mi` or `35 min`. */
+internal fun formatVolume(
+    method: TrainingMethod,
+    volume: Double,
+): String =
+    when (method.volumeUnit) {
+        VolumeUnit.DISTANCE_M -> "${formatOneDecimal(volume / METERS_PER_MILE)} mi"
+        VolumeUnit.TIME_SEC -> formatMinutes(volume)
+    }
+
 /** `m:ss` for a pace in seconds per mile, rounded half-up to whole seconds. */
 fun formatPace(secPerMi: Double): String = formatMinSec(secPerMi.roundToLong())
 

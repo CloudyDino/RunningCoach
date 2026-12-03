@@ -33,8 +33,7 @@ data class CompletedWorkout(
 /**
  * Everything one analysis reads. [plan] is null when no plan folder is analysed; [methodKnown] is false when the plan's
  * method was neither recorded nor chosen; [volumeCeiling] is the effective ceiling (`Analytics.effectiveCeiling`) in
- * the plan method's unit, as are [establishedVolume] (null after a recent injury, so rule 1 allows no regain),
- * [recentLongestRun], [perSessionStep] and [currentVolume]; [activities] cover [activitiesFrom] through [today];
+ * the plan method's unit, as are [athleteBasis] and [planBasis]; [activities] cover [activitiesFrom] through [today];
  * [thresholdPaceSetting] is the athlete's Run threshold pace in sec/mi.
  */
 data class AnalysisInput(
@@ -56,11 +55,13 @@ data class AnalysisInput(
     val fullyLabelled: Boolean = true,
     /** SICK, INJURED and HOLIDAY spans overlapping the analysis window. */
     val calendarSpans: List<CalendarSpan> = emptyList(),
-    val establishedVolume: Double? = null,
-    val recentLongestRun: Double? = null,
-    /** One run's share of a build rise (`ProgressionRule.perSessionStep`); null skips rule 1's rise and per-run checks. */
-    val perSessionStep: Double? = null,
-    val currentVolume: Double? = null,
+    /** The athlete's progression basis as of [today] (`Analytics.volumeBasis`). */
+    val athleteBasis: ProgressionBasis = ProgressionBasis(),
+    /**
+     * The basis a generated [plan] was built from, as its record stores it; null for an external plan or a record
+     * written before bases were stored, which rule 1 judges by [athleteBasis] instead.
+     */
+    val planBasis: ProgressionBasis? = null,
 )
 
 /** A workout as a suggestion shows it: its title, its steps (null when unparsed) and its workout text. */

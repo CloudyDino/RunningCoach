@@ -34,12 +34,30 @@ Test: [LayoffRuleTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/LayoffR
 
 ### §6 rule 1: Weekly volume ceiling and progression
 
-Each week is held to the effective ceiling (the athlete's stored ceiling, else the applied plan's stored peak, else
-an applied external plan's highest week; never the athlete's past maximum) and to the week before it plus the rise
-the progression rule below allows, races left out. A week above that limit sheds the excess from its easy runs, in
-proportion to their size. No easy run drops below the method's shortest run; long runs, sessions and races are left
-alone. When the floors stop the cut short, an advisory names what is left over (Daniels ch. 4; Copeland ch. 4;
-Daniels ch. 13). A run longer than the per-run step allows gets an advisory only.
+Each week from today is held to the effective ceiling and to the volume the progression rule below allows it, races
+left out. The effective ceiling is the athlete's stored ceiling, else, for the applied plan, the peak its record
+stores, else that plan's highest week (an external plan, or a record from before peaks were stored); never the
+athlete's past maximum, and a plan that is not applied sets none. The allowed volume depends on the plan:
+
+- A plan the app generated stores the progression basis it was built from: current volume, established volume,
+  whether a recent injury turned regain off, the longest recent run and whether the user typed the current volume.
+  Rule 1 rebuilds the generator's levels from that basis, holds included, from full week 1, so the app's own
+  step-ups are never flagged, and later changes in the athlete's history (an established block ageing out of the
+  read, an edited current volume) cannot flag them either.
+- An external plan, or a generated one whose record predates stored bases, is judged by the basis computed at
+  analysis time, walked from the first week ending today or later. The athlete starts at current volume, held long
+  enough to rise once; a week may rise past its level only after the level's hold, and by at most one level, so a plan
+  rising a step every week is flagged from its second rise. A week over its allowance counts as cut to it, a rise
+  starts a new level, and a lower week counts toward the hold. Without a current volume the first week sets the level.
+  A partial lead-in counts as if it had every weekly run. Its suggestions are advisory when the plan is not fully
+  labelled, as for every rule.
+
+A week passes its allowed volume by at most the rounding tolerance below; it is never let past the ceiling. A week
+over its limit sheds the excess, down to the limit itself, from its easy runs, in proportion to their size. No easy
+run drops below the method's shortest run; long runs, sessions and races are left alone. When the floors stop the cut
+short, an advisory names what is left over (Daniels ch. 4; Copeland ch. 4; Daniels ch. 13). A run longer than the
+per-run step allows, from the same basis, gets an advisory only; without a current volume only earlier plan weeks
+bound it.
 
 Source: [VolumeRules.kt](/src/main/kotlin/com/runningcoach/domain/rules/VolumeRules.kt)
 Test: [PlanRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/PlanRulesTest.kt)
@@ -179,6 +197,11 @@ and chapter) or is marked as the app's own choice.
 - **Per-run step**: no run is longer than the larger of the athlete's longest run of the last 4 completed weeks and
   the longest run in earlier plan weeks, plus one per-session step: 1 mi for Daniels, the Singles time step below
   for Singles. app default (no book source)
+- **Rounding tolerance**: the generator sizes runs in tenths of a mile (Daniels) or whole minutes (Singles) and
+  floors them, so a week may land up to 2 of those units, 0.2 mi or 2 min, from the volume its level gives it. Rule 1
+  lets a week pass its allowed volume by that much, and the safe-build warning treats a ceiling within it of the
+  safe-ramp peak as that peak. It is a fifth of a 1 mi step and under any time plan's one-step rise, so a real step
+  is never inside it. app default (no book source)
 - **Partial first week**: a plan that starts after a Monday is still dated from the Monday on or before its start, as
   intervals.icu requires, and opens with a lead-in week: easy runs on the scheduled run days from the start date on, a
   long run only when its day is one of them, no quality session, and full week 1's volume shared by those days. The

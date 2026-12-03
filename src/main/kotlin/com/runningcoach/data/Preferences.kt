@@ -83,7 +83,8 @@ object PlanOrigin {
  * A plan folder's record: one the app created, or an external folder whose method the user chose; [method] is `DANIELS`
  * or `SINGLES`. [origin] ([PlanOrigin]) is always written, so the plan writer and the method choice each pass theirs;
  * a stored record from before it existed is read as [StoredPlanRecordSerializer] decides. [peakCeiling] is the ceiling a
- * generated plan was built under, in its method's unit; null for external plans and records written before it existed.
+ * generated plan was built under, in its method's unit, and [basis] the progression basis it was built from; each is
+ * null for external plans and records written before it existed.
  */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
@@ -97,12 +98,27 @@ data class PlanRecord(
     val requestedStartDate: String? = null,
     val runsPerWeek: Int? = null,
     val peakCeiling: Double? = null,
+    val basis: ProgressionBasisRecord? = null,
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
     val origin: String = PlanOrigin.GENERATED,
 ) {
     /** Whether the folder is verified as an external plan (rule differences INFO); any origin but [PlanOrigin.GENERATED] is. */
     val external: Boolean get() = origin != PlanOrigin.GENERATED
 }
+
+/**
+ * The athlete volumes a generated plan was built from, in its method's unit, so rule 1 judges the plan by them rather
+ * than by history read later (`ProgressionBasis`): [recentInjury] turned regain off; [currentVolumeEdited] marks a
+ * current volume the user typed.
+ */
+@Serializable
+data class ProgressionBasisRecord(
+    val currentVolume: Double,
+    val establishedVolume: Double? = null,
+    val recentInjury: Boolean = false,
+    val recentLongestRun: Double? = null,
+    val currentVolumeEdited: Boolean = false,
+)
 
 /**
  * Reads a stored [PlanRecord] with no `origin` field (written before it existed) as [PlanOrigin.GENERATED] only when it

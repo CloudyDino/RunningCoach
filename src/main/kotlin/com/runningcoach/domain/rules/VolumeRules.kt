@@ -4,12 +4,15 @@ import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.AnalysisInput
 import com.runningcoach.domain.ClassifiedWorkout
 import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutKind
+import com.runningcoach.domain.Zone
 import com.runningcoach.domain.formatDecimal
+import com.runningcoach.domain.formatVolume
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
@@ -36,47 +39,135 @@ internal object VolumeRules {
         "Daniels' Running Formula ch. 13 (peak about three weeks before the race, then cut volume each week and keep the intensity)"
 
     /**
-     * Rule 1: each week ending today or later is held to the effective ceiling (AC 78, 80) and to the week before it
-     * plus the progression rule's largest rise (AC 76). Over that limit, the easy runs from today share the cut in
-     * proportion to their size, none below the method's shortest easy run; long runs, sessions and races are untouched.
-     * One draft per changed run, plus one advisory naming what the floor leaves over (AC 46, 77). Then one advisory per
-     * run from today longer than the per-run limit, which is never cut automatically (AC 79).
+     * Rule 1: each week ending today or later is held to the effective ceiling (AC 78, 80) and to the volume the
+     * progression rule allows it (AC 76), races left out, with [ProgressionRule.roundingTolerance] of slack on the
+     * latter. Over that limit, the easy runs from today share the cut in proportion to their size, none below the
+     * method's shortest easy run; long runs, sessions and races are untouched. One draft per changed run, plus one
+     * advisory naming what the floor leaves over (AC 46, 77). Then one advisory per run from today longer than the
+     * per-run limit, which is never cut automatically (AC 79).
      */
     fun rule1(input: AnalysisInput): List<RuleDraft> {
         val plan = input.plan ?: return emptyList()
         val start = plan.folder.startDate ?: return emptyList()
-        return (0 until plan.weekCount).flatMap { weekCuts(input, plan, start.plusDays(DAYS_PER_WEEK * it.toLong()), it) } +
-            perRunAdvisories(input, plan)
+        val step = ProgressionRule.perSessionStep(plan.method.volumeUnit, plan.paces[Zone.E]?.fastSecPerMi)
+        val planBasis = input.planBasis
+        val rises =
+            if (planBasis?.currentVolume != null) plannedRises(input, plan, planBasis, step) else walkedRises(input, plan, start, step)
+        return (0 until plan.weekCount).flatMap { weekCuts(input, plan, weekStart(start, it), it, rises[it]) } +
+            perRunAdvisories(input, plan, planBasis ?: input.athleteBasis, step)
     }
 
-    /** Rule 1's cuts for week [i], starting [weekStart]: none for a past week or one within its limit. */
+    /** The most a week may hold by the progression rule, its races included, and the level it rises from. */
+    private class Rise(
+        val limit: Double,
+        val from: Double,
+    )
+
+    /**
+     * Each week's [Rise] for a plan generated from [basis]: the levels the generator built it under (`ProgressionRule.
+     * levels`, holds included), full week 1 at the basis's current volume, so neither its planned step-ups nor later
+     * changes in the athlete's history flag it. The lead-in is held to full week 1's level for the runs it has.
+     */
+    private fun plannedRises(
+        input: AnalysisInput,
+        plan: AnalysedPlan,
+        basis: ProgressionBasis,
+        step: Double,
+    ): List<Rise?> {
+        val current = checkNotNull(basis.currentVolume)
+        val fullWeeks = (plan.weekCount - plan.leadInWeeks).coerceAtLeast(1)
+        val levels = ProgressionRule.levels(current, basis.regainVolume, input.runsPerWeek, step, fullWeeks)
+        return (0 until plan.weekCount).map { i ->
+            val share = fullWeekShare(input, plan, i) ?: return@map null
+            val w = (i - plan.leadInWeeks).coerceAtLeast(0)
+            riseOf(plan, i, levels[w] * share, if (w == 0) current else levels[w - 1])
+        }
+    }
+
+    /**
+     * Each week's [Rise] for an external plan, or a generated one with no stored basis, walked from the first week
+     * ending today or later. The athlete starts at their current volume, held long enough to rise once, as a generated
+     * week 1 may; without one, that first week sets the level unchecked. A week may rise past its level only once the
+     * level is held (`ProgressionRule.allowedAfter`); a week above its allowance counts as cut to it, a rise starts a
+     * new level and a week at or below the level counts toward its hold. A lead-in counts as if it had every weekly run.
+     */
+    private fun walkedRises(
+        input: AnalysisInput,
+        plan: AnalysedPlan,
+        start: LocalDate,
+        step: Double,
+    ): List<Rise?> {
+        val basis = input.athleteBasis
+        val established = basis.regainVolume
+        val tolerance = ProgressionRule.roundingTolerance(plan.method.volumeUnit)
+        var level = basis.currentVolume
+        var held = level?.let { ProgressionRule.holdWeeks(it, established) } ?: 0
+        return (0 until plan.weekCount).map { i ->
+            val share = fullWeekShare(input, plan, i)
+            if (weekStart(start, i).plusDays(DAYS_PER_WEEK - 1L) < input.today || share == null) return@map null
+            val volume = plan.week(i).filter { it.kind != WorkoutKind.RACE }.sumOf { it.volume } / share
+            val from = level
+            if (from == null) {
+                level = volume
+                held = 1
+                return@map null
+            }
+            val allowed = ProgressionRule.allowedAfter(from, held, established, input.runsPerWeek, step)
+            val kept = minOf(volume, allowed)
+            if (kept > from + tolerance) {
+                level = kept
+                held = 1
+            } else {
+                held++
+            }
+            riseOf(plan, i, allowed * share, from)
+        }
+    }
+
+    /** Week [i]'s [Rise] for the [allowed] volume of its runs after [from]: its races added. */
+    private fun riseOf(
+        plan: AnalysedPlan,
+        i: Int,
+        allowed: Double,
+        from: Double,
+    ): Rise = Rise(allowed + plan.week(i).filter { it.kind == WorkoutKind.RACE }.sumOf { it.volume }, from)
+
+    /**
+     * The share of a full week week [i] holds, races left out: 1, or for a partial lead-in its runs over the weekly
+     * runs (SPEC AC 46); null for a lead-in with no runs, which has nothing to judge.
+     */
+    private fun fullWeekShare(
+        input: AnalysisInput,
+        plan: AnalysedPlan,
+        i: Int,
+    ): Double? {
+        if (i >= plan.leadInWeeks) return 1.0
+        val runs = plan.week(i).count { it.kind != WorkoutKind.RACE }
+        return if (runs == 0) null else runs.toDouble() / input.runsPerWeek
+    }
+
+    /** Rule 1's cuts for week [i], starting [weekStart], held to the ceiling and [rise]: none for a past week or one within them. */
     private fun weekCuts(
         input: AnalysisInput,
         plan: AnalysedPlan,
         weekStart: LocalDate,
         i: Int,
+        rise: Rise?,
     ): List<RuleDraft> {
         if (weekStart.plusDays(DAYS_PER_WEEK - 1L) < input.today) return emptyList()
         val method = plan.method
         val volume = plan.weekVolume(i)
-        val races = plan.week(i).filter { it.kind == WorkoutKind.RACE }.sumOf { it.volume }
-        val previous = input.perSessionStep?.let { previousVolume(input, plan, i) }
-        // The rise leaves races out on both sides; the generator rounds each week to whole units under its level, so the
-        // week before is taken one rounding step up.
-        val riseLimit =
-            previous?.let {
-                val base = it + ProgressionRule.volumeStep(method.volumeUnit)
-                base + ProgressionRule.maxRise(base, input.establishedVolume, input.runsPerWeek, checkNotNull(input.perSessionStep)) + races
-            }
         val ceiling = input.volumeCeiling
-        val limit = listOfNotNull(ceiling, riseLimit).minOrNull() ?: return emptyList()
-        if (volume <= limit + VOLUME_EPSILON) return emptyList()
+        val overCeiling = ceiling != null && volume > ceiling + VOLUME_EPSILON
+        val overRise = rise != null && volume > rise.limit + ProgressionRule.roundingTolerance(method.volumeUnit) + VOLUME_EPSILON
+        if (!overCeiling && !overRise) return emptyList()
+        val limit = listOfNotNull(ceiling, rise?.limit).min()
         val bound =
             if (limit == ceiling) {
                 Bound("the ${formatVolume(method, limit)} ceiling", ceilingCitation(method))
             } else {
                 Bound(
-                    "the ${formatVolume(method, limit)} the progression rule allows after ${formatVolume(method, checkNotNull(previous))}",
+                    "the ${formatVolume(method, limit)} the progression rule allows after ${formatVolume(method, checkNotNull(rise).from)}",
                     PROGRESSION_CITATION,
                 )
             }
@@ -122,50 +213,35 @@ internal object VolumeRules {
     )
 
     /**
-     * The volume, races left out, that the rise into week [i] is measured from: the week before; for full week 1 after
-     * a partial lead-in, the lead-in's volume as if it had every weekly run (SPEC AC 46); for week 0, or after a lead-in
-     * with no runs, current volume. Null when that is unknown.
-     */
-    private fun previousVolume(
-        input: AnalysisInput,
-        plan: AnalysedPlan,
-        i: Int,
-    ): Double? {
-        if (i == 0) return input.currentVolume
-        val runs = plan.week(i - 1).filter { it.kind != WorkoutKind.RACE }
-        val volume = runs.sumOf { it.volume }
-        return when {
-            i - 1 >= plan.leadInWeeks -> volume
-            runs.isEmpty() -> input.currentVolume
-            else -> volume * input.runsPerWeek / runs.size
-        }
-    }
-
-    /**
-     * One advisory for each run from today, race excluded, longer than [ProgressionRule.perRunLimit] of the athlete's
-     * recent-run baseline and every earlier plan week's longest run (AC 56, 79). None without a per-session step or a
-     * current volume to base the limit on.
+     * One advisory for each run from today, race excluded, longer than [ProgressionRule.perRunLimit] of [basis]'s
+     * recent-run baseline (floored as the generator floors it for a typed current volume) and every earlier plan week's
+     * longest run (AC 56, 79). Without a current volume there is no baseline, so a week is checked only against earlier
+     * plan weeks, and the first week with runs not at all.
      */
     private fun perRunAdvisories(
         input: AnalysisInput,
         plan: AnalysedPlan,
+        basis: ProgressionBasis,
+        step: Double,
     ): List<RuleDraft> {
-        val step = input.perSessionStep ?: return emptyList()
-        val current = input.currentVolume ?: return emptyList()
         val method = plan.method
         val baseline =
-            ProgressionRule.baselineRun(
-                input.recentLongestRun,
-                current,
-                input.runsPerWeek,
-                floor = false,
-                roundingStep = ProgressionRule.volumeStep(method.volumeUnit),
-            )
-        var earlierLongest = 0.0
+            basis.currentVolume?.let {
+                ProgressionRule.baselineRun(
+                    basis.recentLongestRun,
+                    it,
+                    input.runsPerWeek,
+                    floor = basis.currentVolumeEdited,
+                    roundingStep = ProgressionRule.volumeStep(method.volumeUnit),
+                )
+            }
+        var earlierLongest: Double? = null
         return (0 until plan.weekCount).flatMap { i ->
             val runs = plan.week(i).filter { it.kind != WorkoutKind.RACE }
-            val limit = ProgressionRule.perRunLimit(baseline, earlierLongest, step)
-            earlierLongest = maxOf(earlierLongest, runs.maxOfOrNull { it.volume } ?: 0.0)
+            val before = earlierLongest
+            runs.maxOfOrNull { it.volume }?.let { longest -> earlierLongest = maxOf(before ?: 0.0, longest) }
+            if (baseline == null && before == null) return@flatMap emptyList()
+            val limit = ProgressionRule.perRunLimit(baseline ?: 0.0, before ?: 0.0, step)
             runs.filter { it.date >= input.today && it.volume > limit + VOLUME_EPSILON }.map { run ->
                 RuleDraft(
                     ruleId = RuleIds.rule(1),

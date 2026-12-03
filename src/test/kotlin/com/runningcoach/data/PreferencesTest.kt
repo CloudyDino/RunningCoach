@@ -60,6 +60,14 @@ class PreferencesTest {
                             requestedStartDate = "2026-01-05",
                             runsPerWeek = 5,
                             peakCeiling = 64_373.76,
+                            basis =
+                                ProgressionBasisRecord(
+                                    48_280.32,
+                                    64_373.76,
+                                    recentInjury = true,
+                                    16_093.44,
+                                    currentVolumeEdited = true,
+                                ),
                         ),
                 ),
         )
@@ -109,8 +117,9 @@ class PreferencesTest {
         assertEquals(PlanOrigin.EXTERNAL, plans.getValue("702").origin)
         assertFalse(plans.getValue("700").external)
         assertTrue(plans.getValue("701").external)
-        // Records from before the peak ceiling was stored load without one (SPEC AC 147).
+        // Records from before the peak ceiling and basis were stored load without them (SPEC AC 147).
         assertNull(plans.getValue("700").peakCeiling)
+        assertNull(plans.getValue("700").basis)
     }
 
     @Test

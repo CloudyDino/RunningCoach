@@ -183,7 +183,7 @@ internal data class Roles(
  * volume curve, week skeleton, the taper before the race and race week are shared ([PlanContext]).
  */
 internal interface MethodPlanBuilder {
-    /** Whole amount every run is sized in, in the method's volume unit (a tenth of a mile, a minute). */
+    /** Whole amount every run is sized in, in the method's volume unit: `ProgressionRule.roundingUnit`. */
     val roundingUnit: Double
 
     /** Text line above every easy and long run, or null. */
@@ -233,9 +233,6 @@ private const val MIN_NON_QUALITY_RUNS = 2
 // float error.
 private const val FLOOR_SLACK = 1e-6
 
-// Whole units a week's floored runs may fall short of its target by.
-private const val ROUNDING_LOSS_UNITS = 2
-
 // Float tolerance on volume comparisons in [PlanContext.fits].
 private const val VOLUME_EPSILON = 1e-6
 
@@ -248,25 +245,19 @@ internal class PlanContext(
     val schedule: Schedule,
     private val builder: MethodPlanBuilder,
 ) {
+    private val volumeUnit = spec.method.volumeUnit
     val unit = builder.roundingUnit
 
-    // A week's floored runs fall short of its target by under one unit; two leave float headroom.
-    val roundingLoss = ROUNDING_LOSS_UNITS * unit
-    private val volumeUnit = spec.method.volumeUnit
+    /** How far a week's floored runs may fall short of its target, the tolerance rule 1 allows too. */
+    val roundingLoss = ProgressionRule.roundingTolerance(volumeUnit)
     private val shakeoutUnits = ceil(spec.method.easyRunMinimum / unit - FLOOR_SLACK).toInt()
 
     /** One run's share of a build rise and of the per-run guard's headroom (SPEC AC 48, 56). */
     val perSessionStep = ProgressionRule.perSessionStep(volumeUnit, bands.e.fastSecPerMi)
 
-    /** The progression rule's unguarded levels for full weeks 1..B; a recent injury rules out regain (SPEC AC 144, 150). */
+    /** The progression rule's unguarded levels for full weeks 1..B, from the spec's basis (SPEC AC 144, 150). */
     val levels: List<Double> =
-        ProgressionRule.levels(
-            spec.currentVolume,
-            spec.establishedVolume.takeUnless { spec.recentInjury },
-            spec.runsPerWeek,
-            perSessionStep,
-            spec.buildWeeks,
-        )
+        ProgressionRule.levels(spec.currentVolume, spec.basis.regainVolume, spec.runsPerWeek, perSessionStep, spec.buildWeeks)
 
     private val baselineRun =
         ProgressionRule.baselineRun(
@@ -324,7 +315,7 @@ internal class PlanContext(
         bound: Double,
         runLimit: Double?,
     ): Week {
-        val candidates = (0..ROUNDING_LOSS_UNITS).map { week(index, bound + it * unit, runLimit = runLimit) }
+        val candidates = (0..ProgressionRule.ROUNDING_LOSS_UNITS).map { week(index, bound + it * unit, runLimit = runLimit) }
         return candidates.filter { it.volume <= bound }.maxByOrNull { it.volume } ?: candidates.first()
     }
 
