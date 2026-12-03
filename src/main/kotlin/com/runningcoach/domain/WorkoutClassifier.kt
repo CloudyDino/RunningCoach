@@ -59,12 +59,7 @@ data class AnalysedPlan(
      * 1 when [requestedStartDate] falls after the folder start within week 0, so week 0 is a partial lead-in before
      * full week 1, else 0: the plan generator's `PlanSpec.leadInWeeks` read back from the folder (SPEC AC 134).
      */
-    val leadInWeeks: Int =
-        run {
-            val start = folder.startDate ?: return@run 0
-            val requested = requestedStartDate ?: return@run 0
-            if (ChronoUnit.DAYS.between(start, requested) in 1L until DAYS_PER_WEEK) 1 else 0
-        }
+    val leadInWeeks: Int = folder.startDate?.let { leadInWeeks(it, requestedStartDate) } ?: 0
 
     // Built once so per-week lookups across the plan stay linear in workouts, not weeks × workouts.
     private val byWeek: Map<Int, List<ClassifiedWorkout>> = workouts.groupBy { it.weekIndex }
@@ -76,6 +71,15 @@ data class AnalysedPlan(
 }
 
 private val DAYS_PER_WEEK = DayOfWeek.entries.size
+
+/**
+ * 1 when a plan applied from [folderStart] was asked to start on [requestedStart], a later day in that first week, so
+ * the week is a partial lead-in before full week 1, else 0: `PlanSpec.leadInWeeks` read back (SPEC AC 134, 144).
+ */
+fun leadInWeeks(
+    folderStart: LocalDate,
+    requestedStart: LocalDate?,
+): Int = if (requestedStart != null && ChronoUnit.DAYS.between(folderStart, requestedStart) in 1L until DAYS_PER_WEEK) 1 else 0
 
 /**
  * Reads kinds and zones back from workout step labels, never from paces: the one zone source for verifier and rules

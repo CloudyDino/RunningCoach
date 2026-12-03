@@ -171,12 +171,14 @@ private fun Shell(
     initialTab: AppTab,
 ) {
     val sessionScope = remember { connect.sessionScope(session) }
+    val analysis = remember { AnalysisService(session) }
     val suggestions =
         remember {
             val accept = AcceptService(session, VerificationRunner(session))
-            SuggestionsHolder(session, AnalysisService(session), accept, sessionScope).also { it.analyse() }
+            SuggestionsHolder(session, analysis, accept, sessionScope).also { it.analyse() }
         }
-    val dashboard = remember { DashboardHolder(session, sessionScope, suggestions.pendingWritable) }
+    val dashboard = remember { DashboardHolder(session, sessionScope, analysis) }
+    val summaries = remember { AthleteSummariesHolder(session, sessionScope, suggestions.pendingWritable) }
     val calendar = remember { CalendarHolder(session, sessionScope) }
     val generator =
         remember {
@@ -194,7 +196,7 @@ private fun Shell(
             ?.suggestions
             ?.size ?: 0
     Row(Modifier.fillMaxSize()) {
-        Sidebar(session, connect, dashboard, tab, { tab = it }, rail, suggestionCount)
+        Sidebar(session, connect, summaries, tab, { tab = it }, rail, suggestionCount)
         VerticalDivider(color = MaterialTheme.colorScheme.outline)
         Box(Modifier.weight(1f).fillMaxHeight()) {
             when (tab) {
@@ -212,7 +214,7 @@ private fun Shell(
 private fun Sidebar(
     session: AthleteSession,
     connect: ConnectHolder,
-    dashboard: DashboardHolder,
+    summaries: AthleteSummariesHolder,
     tab: AppTab,
     onTab: (AppTab) -> Unit,
     rail: Boolean,
@@ -230,7 +232,7 @@ private fun Sidebar(
         verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
         Box(Modifier.padding(start = if (rail) 0.dp else Spacing.ml, top = Spacing.xs, bottom = Spacing.xl)) { Brand(showName = !rail) }
-        AthleteSwitcher(session, connect, dashboard, onManage = { onTab(AppTab.SETTINGS) }, rail = rail)
+        AthleteSwitcher(session, connect, summaries, onManage = { onTab(AppTab.SETTINGS) }, rail = rail)
         Spacer(Modifier.height(Spacing.ml))
         AppTab.entries.filter { it != AppTab.SETTINGS }.forEach { entry ->
             NavItem(entry, tab == entry, rail, if (entry == AppTab.SUGGESTIONS) suggestionCount else 0) { onTab(entry) }
@@ -362,18 +364,18 @@ private fun NavItem(
 fun AthleteSwitcher(
     session: AthleteSession,
     connect: ConnectHolder,
-    dashboard: DashboardHolder,
+    athleteSummaries: AthleteSummariesHolder,
     onManage: () -> Unit,
     rail: Boolean,
 ) {
     val ids by session.athletes.collectAsState()
     val selected by session.selectedAthleteId.collectAsState()
     val names = connect.state.collectAsState().value
-    val summaries by dashboard.athleteSummaries.collectAsState()
+    val summaries by athleteSummaries.summaries.collectAsState()
     var expanded by remember { mutableStateOf(false) }
     val open = {
         expanded = true
-        dashboard.loadSummaries()
+        athleteSummaries.load()
     }
     val colors = MaterialTheme.colorScheme
     val index = ids.indexOf(selected).coerceAtLeast(0)
@@ -414,7 +416,7 @@ fun AthleteSwitcher(
                     { session.select(id) },
                     selected = id == selected,
                     subtitle = switcherLine(id == session.ownerId, summary),
-                    subtitleColor = if (summary?.attention == true) ext.attention else Color.Unspecified,
+                    subtitleColor = if (summary?.missedRuns == true) ext.attention else Color.Unspecified,
                     leading = { Avatar(names.nameOf(id), athleteColor(i), size = 24.dp, flag = summary?.flagged == true) },
                 )
             }

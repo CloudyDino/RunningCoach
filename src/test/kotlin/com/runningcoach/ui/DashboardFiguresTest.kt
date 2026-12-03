@@ -184,6 +184,41 @@ class DashboardFiguresTest {
         assertFalse(othersFlagged(summaries, selected = "a"))
     }
 
+    @Test
+    fun `a coached athlete's switcher line is this week's subtitle alone, the owner's You before it (SPEC AC 101)`() {
+        assertEquals("Missed 1 of 2 · 0 done", switcherLine(false, AthleteSummary("Missed 1 of 2 · 0 done", true)))
+        assertEquals("You", switcherLine(true, null))
+    }
+
+    @Test
+    fun `an athlete's summary colours a missed run and flags it or a pending writable suggestion (SPEC AC 101, 102)`() {
+        val missed = WeekProgress(1, 4, 1, 1, 0.0)
+
+        assertEquals(AthleteSummary("Missed 1 of 4 · 1 done", flagged = true, missedRuns = true), athleteSummary(missed, 0))
+        assertEquals(AthleteSummary("No plan applied", flagged = true, missedRuns = false), athleteSummary(null, 2))
+        assertEquals(
+            AthleteSummary("On track · 4 of 4", flagged = false, missedRuns = false),
+            athleteSummary(WeekProgress(4, 4, 4, 0, 0.0), 0),
+        )
+    }
+
+    @Test
+    fun `a plan asked to start mid-week has a lead-in week, then full weeks numbered from 1 out of the full weeks`() {
+        val monday = LocalDate.of(2026, 11, 30)
+        val thursday = monday.plusDays(3)
+        // Lead-in week then 11 full weeks: the last workout falls in week index 11.
+        val lastDay = 11 * 7 + 6
+
+        assertEquals("lead-in week", planWeek(monday, lastDay, monday.plusDays(1), thursday))
+        assertEquals("lead-in week", planWeek(monday, lastDay, monday.plusDays(6), thursday))
+        assertEquals("week 1 of 11", planWeek(monday, lastDay, monday.plusDays(7), thursday))
+        assertEquals("week 11 of 11", planWeek(monday, lastDay, monday.plusDays(lastDay.toLong()), thursday))
+        assertNull(planWeek(monday, lastDay, monday.plusDays(lastDay + 1L), thursday))
+        // Asked to start on the Monday itself, or with no record: no lead-in.
+        assertEquals("week 1 of 12", planWeek(monday, lastDay, monday.plusDays(1), monday))
+        assertEquals("week 2 of 12", planWeek(monday, lastDay, monday.plusDays(7), null))
+    }
+
     private fun mi(
         miles: Double,
         label: String,

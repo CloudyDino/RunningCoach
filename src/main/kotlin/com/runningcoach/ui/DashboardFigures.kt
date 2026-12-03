@@ -10,6 +10,7 @@ import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.WellnessSeries
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.Zone
+import com.runningcoach.domain.leadInWeeks
 import com.runningcoach.domain.methodImpliedBy
 import com.runningcoach.domain.midSecPerMi
 import com.runningcoach.domain.wholeMinutes
@@ -135,11 +136,14 @@ fun weekProgress(
         activeSpan = activeSpan,
     )
 
+/** Whether this week has a missed run; with no plan applied (null) it has none. */
+val WeekProgress?.hasMissedRuns: Boolean get() = (this?.missed ?: 0) > 0
+
 /** The athlete switcher's line for an athlete with this week's progress, or with none (null) applied plan (SPEC AC 101). */
 fun WeekProgress?.switcherSubtitle(): String =
     when {
         this == null -> "No plan applied"
-        missed > 0 -> "Missed $missed of $planned · $done done"
+        hasMissedRuns -> "Missed $missed of $planned · $done done"
         planned == 0 -> "No runs planned this week"
         done == planned -> "On track · $done of $planned"
         else -> "$done of $planned runs this week"
@@ -149,7 +153,16 @@ fun WeekProgress?.switcherSubtitle(): String =
 fun attentionFlag(
     progress: WeekProgress?,
     pendingWritable: Int,
-): Boolean = (progress?.missed ?: 0) > 0 || pendingWritable > 0
+): Boolean = progress.hasMissedRuns || pendingWritable > 0
+
+/**
+ * The switcher's summary of an athlete with this week's [progress] (null with no plan applied) and [pendingWritable]
+ * writable suggestions: the one place a summary and its flags are worked out (SPEC AC 101, 102).
+ */
+fun athleteSummary(
+    progress: WeekProgress?,
+    pendingWritable: Int,
+): AthleteSummary = AthleteSummary(progress.switcherSubtitle(), attentionFlag(progress, pendingWritable), progress.hasMissedRuns)
 
 /** Whether the switcher's trigger shows the flag: some athlete other than [selected] is flagged (SPEC AC 102). */
 fun othersFlagged(
@@ -319,16 +332,25 @@ fun tilesPerRow(
     gap: Dp = Spacing.section,
 ): Int = ((width + gap) / (TileMinWidth + gap)).toInt().coerceAtLeast(1)
 
-/** "week n of N" for a plan applied from [start] whose last workout is [lastDay] days after it, as of [today]; null outside it. */
+/**
+ * "week n of N" for a plan applied from [start] whose last workout is [lastDay] days after it, as of [today]; null
+ * outside it. Weeks are numbered as the plan builder numbers them: when the plan was asked to start on
+ * [requestedStart], a later day of its first week, that week is the "lead-in week" and full week 1 is the next, with N
+ * the full weeks (`PlanSpec.fullWeekOf`).
+ */
 fun planWeek(
     start: LocalDate,
     lastDay: Int,
     today: LocalDate,
+    requestedStart: LocalDate? = null,
 ): String? {
     if (today < start) return null
-    val week = ChronoUnit.WEEKS.between(start, today) + 1
+    val index = ChronoUnit.WEEKS.between(start, today)
     val weeks = ChronoUnit.WEEKS.between(start, start.plusDays(lastDay.toLong())) + 1
-    return if (week > weeks) null else "week $week of $weeks"
+    if (index >= weeks) return null
+    val leadIn = leadInWeeks(start, requestedStart)
+    val fullWeek = index + 1 - leadIn
+    return if (fullWeek < 1) "lead-in week" else "week $fullWeek of ${weeks - leadIn}"
 }
 
 /** How long ago [loadedAt] was as of [now]: "Updated just now", "… 5 min ago" or "… 2 h ago" (DB-5). */

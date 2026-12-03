@@ -14,11 +14,11 @@ import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.testClient
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Clock
 import java.time.Instant
@@ -146,8 +146,8 @@ class DashboardHolderTest {
             assertNull(state.error)
             val plan = assertNotNull(state.plan)
             assertEquals("Synthetic plan", plan.planName)
-            assertEquals(2, plan.plannedThisWeek)
-            assertEquals(1, plan.doneThisWeek)
+            assertEquals(2, weekProgress(plan.thisWeek, today, 0).planned)
+            assertEquals(1, weekProgress(plan.thisWeek, today, 0).done)
             assertEquals(listOf(LocalDate.of(2027, 3, 4), LocalDate.of(2027, 3, 9)), plan.upcoming.map { it.date })
             assertEquals(LocalDate.of(2027, 3, 8) to 8000.0, plan.plannedWeeks.first())
             assertEquals(PLANNED_WEEKS_AHEAD, plan.plannedWeeks.size)
@@ -204,7 +204,7 @@ class DashboardHolderTest {
             assertFalse(state.planUnavailable)
             val plan = assertNotNull(state.plan)
             assertNull(plan.planId)
-            assertEquals(1, plan.plannedThisWeek)
+            assertEquals(1, weekProgress(plan.thisWeek, today, 0).planned)
             assertEquals(listOf(601L), plan.upcoming.map { it.event?.id })
             // Yesterday's one-day SICK event no longer covers today.
             assertNull(plan.activeSpan)
@@ -267,56 +267,6 @@ class DashboardHolderTest {
         }
 
     @Test
-    fun `the switcher summarises each athlete's week and flags missed runs and pending writable suggestions (SPEC AC 101, 102)`() =
-        runTest {
-            // The owner, selected, missed Monday's workout and has Thursday's to go.
-            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":7}""")
-            server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
-            server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
-            server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", body = "[]")
-            server.onJson(
-                HttpMethod.Get,
-                "/athlete/$OWNER/events",
-                body =
-                    """
-                    [{"id":801,"category":"WORKOUT","start_date_local":"2027-03-01T00:00:00","name":"Easy"},
-                     {"id":802,"category":"WORKOUT","start_date_local":"2027-03-04T00:00:00","name":"Easy"}]
-                    """.trimIndent(),
-            )
-            server.onJson(HttpMethod.Get, "/athlete/$COACHED/training-plan", body = "{}")
-            // Another athlete ran Tuesday's one workout; a fourth athlete's plan cannot be read.
-            server.onJson(HttpMethod.Get, "/athlete/$OTHER/training-plan", body = """{"training_plan_id":9}""")
-            server.onJson(
-                HttpMethod.Get,
-                "/athlete/$OTHER/activities",
-                body = """[{"id":"o1","start_date_local":"2027-03-02T07:00:00","type":"Run","distance":5000,"paired_event_id":901}]""",
-            )
-            server.onJson(
-                HttpMethod.Get,
-                "/athlete/$OTHER/events",
-                body = """[{"id":901,"category":"WORKOUT","start_date_local":"2027-03-02T00:00:00","name":"Easy"}]""",
-            )
-            server.onJson(HttpMethod.Get, "/athlete/$FAILING/training-plan", HttpStatusCode.Forbidden, "{}")
-            val session = session(COACHED, OTHER, FAILING)
-            val holder = DashboardHolder(session, backgroundScope, MutableStateFlow(mapOf(COACHED to 1)))
-
-            holder.refresh().join()
-            holder.loadSummaries().join()
-            val summaries = holder.athleteSummaries.first { it.size == 3 }
-
-            assertEquals(AthleteSummary("Missed 1 of 2 · 0 done", flagged = true, attention = true), summaries[OWNER])
-            assertEquals(AthleteSummary("No plan applied", flagged = true), summaries[COACHED])
-            assertEquals(AthleteSummary("On track · 1 of 1", flagged = false), summaries[OTHER])
-            assertNull(summaries[FAILING])
-            assertTrue(othersFlagged(summaries, OTHER))
-            val week = server.requests.last { it.path == "/athlete/$OTHER/events" }.query
-            assertEquals("2027-03-01", week["oldest"])
-            assertEquals("2027-03-07", week["newest"])
-            assertTrue(server.writes().isEmpty())
-            session.close()
-        }
-
-    @Test
     fun `the chart's ceiling is the override, else the plan's stored peak, else its highest week, none in time (SPEC AC 105)`() =
         runTest {
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":7}""")
@@ -360,6 +310,86 @@ class DashboardHolderTest {
                 holder.state.value
                     .volumeChart(Units.MILES)
                     .ceiling,
+            )
+            session.close()
+        }
+
+    @Test
+    fun `an unreadable preferences file reads as none, so the dashboard and its plan-based ceiling still load`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":7}""")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/folders",
+                body = """[{"id":7,"name":"Synthetic plan","type":"PLAN","start_date_local":"2027-03-01T00:00:00"}]""",
+            )
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", body = "[${workoutJson(71, 0, 8000)},${workoutJson(72, 2, 10000)}]")
+            Files.writeString(dir.resolve("preferences.json"), "not json")
+            val logged = mutableListOf<String>()
+            val session =
+                AthleteSession(
+                    testClient(server),
+                    OWNER,
+                    listOf(OWNER),
+                    AppServices({ server.engine }, InMemorySecretStore(), PreferencesStore(dir.resolve("preferences.json")), clock, {}, {
+                        logged += it
+                    }),
+                )
+            val holder = DashboardHolder(session, backgroundScope)
+
+            holder.refresh().join()
+
+            val state = holder.state.value
+            assertNull(state.error)
+            assertNotNull(state.plan)
+            assertNotNull(state.loadedAt)
+            // With no stored record or override, the ceiling is the plan's highest week.
+            assertEquals(18000.0, state.ceilingM!!, 1e-6)
+            assertTrue(logged.any { "preferences" in it }, "$logged")
+            session.close()
+        }
+
+    @Test
+    fun `a plan asked to start mid-week numbers its weeks as the builder does, its first the lead-in week`() =
+        runTest {
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/training-plan",
+                body = """{"training_plan_id":7,"training_plan_start_date":"2027-03-01","training_plan":{"id":7,"name":"Synthetic"}}""",
+            )
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", body = "[${workoutJson(71, 3, 8000)},${workoutJson(72, 20, 10000)}]")
+            val prefs = PreferencesStore(dir.resolve("preferences.json"))
+            val session = session()
+            val holder = DashboardHolder(session, backgroundScope)
+
+            holder.refresh().join()
+            assertEquals(
+                "week 1 of 3",
+                holder.state.value.plan
+                    ?.planWeek,
+            )
+
+            // Asked to start on Thursday 4 March: this week is the lead-in, and the plan has two full weeks.
+            val record =
+                PlanRecord(
+                    folderId = 7,
+                    ownerId = OWNER,
+                    athleteId = OWNER,
+                    method = MethodId.DANIELS.name,
+                    requestedStartDate = "2027-03-04",
+                )
+            prefs.save(AppPreferences(plans = mapOf("7" to record)))
+            holder.refresh().join()
+            assertEquals(
+                "lead-in week",
+                holder.state.value.plan
+                    ?.planWeek,
             )
             session.close()
         }

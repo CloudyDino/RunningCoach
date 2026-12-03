@@ -51,6 +51,7 @@ import com.runningcoach.ui.components.withCurrentDate
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -836,6 +837,39 @@ class SuggestionsHolderTest {
 
             assertTrue(context.fullyLabelled)
             assertTrue(context.suggestions.any { it.targetWorkoutId != null && it.writable }, "${context.suggestions}")
+        }
+
+    @Test
+    fun `the athlete's pending writable count follows analysis and rejects, and survives switching athletes (SPEC AC 102)`() =
+        runTest {
+            val holder = overCeilingHolder()
+            val suggestions = assertNotNull(holder.state.value.context, "${holder.state.value}").suggestions
+            val writable = suggestions.filter { it.writable }
+            // Advisory cards, such as the injury question, are not counted.
+            assertTrue(writable.isNotEmpty() && writable.size < suggestions.size, "$suggestions")
+            assertEquals(mapOf(ATHLETE to writable.size), holder.pendingWritable.value)
+
+            holder.reject(writable.first()).join()
+            assertEquals(mapOf(ATHLETE to writable.size - 1), holder.pendingWritable.value)
+            holder.reject(suggestions.first { !it.writable }).join()
+            assertEquals(mapOf(ATHLETE to writable.size - 1), holder.pendingWritable.value)
+        }
+
+    @Test
+    fun `an athlete's pending writable count is kept, under their id, when another athlete is selected and analysed`() =
+        runTest {
+            raceAnchorAndRunSettings(OTHER_ATHLETE)
+            // Stores the plan, ceiling and workouts the first athlete is analysed with.
+            overCeilingHolder()
+            val holder = holder(athletes = listOf(ATHLETE, OTHER_ATHLETE))
+            holder.analyse().join()
+            val count = assertNotNull(holder.pendingWritable.value[ATHLETE])
+
+            // Selecting the other athlete analyses them.
+            lastSession.select(OTHER_ATHLETE)
+            val counts = holder.pendingWritable.first { OTHER_ATHLETE in it }
+
+            assertEquals(count, counts[ATHLETE])
         }
 
     @Test

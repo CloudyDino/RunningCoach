@@ -1,5 +1,6 @@
 package com.runningcoach.app
 
+import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
@@ -115,6 +116,9 @@ internal fun currentAnchor(
 /** The method this record names, null for a name the app does not know. */
 val PlanRecord.methodId: MethodId? get() = MethodId.entries.firstOrNull { it.name == method }
 
+/** The method a plan with this record is read under: the one it names, else Daniels, also with no record. */
+val PlanRecord?.trainingMethod: TrainingMethod get() = this?.methodId?.let(::methodFor) ?: DanielsMethod()
+
 /** Assembles the rules engine's input for the selected athlete from intervals.icu, with GET requests only (AC 95). */
 class AnalysisService(
     private val session: AthleteSession,
@@ -136,7 +140,7 @@ class AnalysisService(
         val settings = prefs.athletes[athleteId] ?: AthleteSettings()
         val record = folder?.let { f -> prefs.plans[f.id.toString()] ?: methodOverride?.let { storeMethod(f.id, athleteId, it) } }
         val methodId = record?.methodId
-        val method = methodId?.let(::methodFor) ?: DanielsMethod()
+        val method = record.trainingMethod
 
         val window = session.windowActivities(athleteId, today, settings.hardEffortActivityIds)
         val from = window.from
@@ -238,18 +242,22 @@ class AnalysisService(
     }
 
     /**
-     * [athleteId]'s effective ceiling (SPEC AC 147) for their applied plan in metres, for the weekly distance chart (SPEC
-     * AC 105), from the chain rule 1 uses. Null with no ceiling, or when the applied plan's method counts weeks in time,
-     * which a distance chart cannot show.
+     * [athleteId]'s effective ceiling (SPEC AC 147) for their applied plan, folder [folderId] with [workouts], in metres,
+     * from [prefs] and the chain rule 1 uses, for the weekly distance chart (SPEC AC 105). The caller passes what it has
+     * read already; only the folder's snapshot is read here. Null with no ceiling, or when the applied plan's method
+     * counts weeks in time, which a distance chart cannot show.
      */
-    suspend fun effectiveCeiling(athleteId: String): Double? {
-        val folderId = session.trainingPlan(athleteId).trainingPlanId
-        val prefs = session.services.prefsIo("read") { it.load() }
+    suspend fun effectiveCeiling(
+        athleteId: String,
+        folderId: Long?,
+        workouts: List<PlanWorkout>,
+        prefs: AppPreferences,
+    ): Double? {
         val record = folderId?.let { prefs.plans[it.toString()] }
-        val method = record?.methodId?.let(::methodFor) ?: DanielsMethod()
+        val method = record.trainingMethod
         if (method.volumeUnit != VolumeUnit.DISTANCE_M) return null
         val folder = folderId?.let { id -> session.ownerFolders().firstOrNull { it.id == id } }
-        val plan = folder?.let { classify(it, session.folderWorkouts(it.id), method, record) }
+        val plan = folder?.let { classify(it, workouts, method, record) }
         return effectiveCeiling(prefs.athletes[athleteId] ?: AthleteSettings(), method.volumeUnit, plan, record)
     }
 

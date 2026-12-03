@@ -3,13 +3,17 @@ package com.runningcoach.ui
 import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.DASHBOARD_WEEKS
+import com.runningcoach.app.PreferencesException
+import com.runningcoach.app.prefsIo
+import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.IntervalsApiException
+import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.TrainingPlanDto
 import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.PaceBand
-import com.runningcoach.domain.RUN_TYPES
+import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.WeekVolume
 import com.runningcoach.domain.WellnessSeries
@@ -19,11 +23,8 @@ import com.runningcoach.domain.mondayOnOrBefore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import java.time.Instant
 import java.time.LocalDate
@@ -51,8 +52,6 @@ data class PlanContext(
     val activeSpan: CalendarSpan? = null,
     val planWeek: String? = null,
 ) {
-    val plannedThisWeek: Int get() = thisWeek.count { it.state.planned }
-    val doneThisWeek: Int get() = thisWeek.count { it.state == EntryState.COMPLETED }
     val plannedDistanceThisWeekM: Double get() = thisWeek.sumOf { it.plannedDistanceM ?: 0.0 }
 }
 
@@ -75,44 +74,20 @@ data class DashboardState(
 )
 
 /**
- * What the athlete switcher shows for one athlete: the "this week" [subtitle], whether the athlete is [flagged] for
- * attention, and whether the subtitle reports missed runs, the [attention] it is coloured for (SPEC AC 101, 102).
- */
-data class AthleteSummary(
-    val subtitle: String,
-    val flagged: Boolean,
-    val attention: Boolean = false,
-)
-
-/**
- * Loads the dashboard for the selected athlete, and again whenever another athlete is selected. [pendingWritable] is
- * the writable suggestions each athlete's last analysis left, which flag that athlete in the switcher.
+ * Loads the dashboard for the selected athlete, and again whenever another athlete is selected; [analysis] supplies the
+ * chart's effective ceiling.
  */
 class DashboardHolder(
     private val session: AthleteSession,
     private val scope: CoroutineScope,
-    pendingWritable: StateFlow<Map<String, Int>> = MutableStateFlow(emptyMap()),
+    private val analysis: AnalysisService = AnalysisService(session),
 ) {
     private val mutableState = MutableStateFlow(DashboardState())
     val state: StateFlow<DashboardState> = mutableState.asStateFlow()
     private val loads = LoadRunner(scope) { loading, error -> mutableState.update { it.copy(loading = loading, error = error) } }
-    private val summaryLoads = LoadRunner(scope) { _, _ -> }
-    private val analysis = AnalysisService(session)
-
-    // Each athlete's week progress as last read, null for one with no plan applied; an athlete never read is absent.
-    private val progress = MutableStateFlow<Map<String, WeekProgress?>>(emptyMap())
-
-    /** The switcher's summary of each athlete whose week has been read (SPEC AC 101, 102). */
-    val athleteSummaries: StateFlow<Map<String, AthleteSummary>> =
-        combine(progress, pendingWritable) { weeks, pending ->
-            weeks.mapValues { (id, week) ->
-                AthleteSummary(week.switcherSubtitle(), attentionFlag(week, pending[id] ?: 0), (week?.missed ?: 0) > 0)
-            }
-        }.stateIn(scope, SharingStarted.Eagerly, emptyMap())
 
     init {
         refresh()
-        loadSummaries()
         session.onAthleteChange(scope) {
             // Never show the previous athlete's data under the new selection, even if the reload fails.
             mutableState.value = DashboardState()
@@ -141,68 +116,52 @@ class DashboardHolder(
                     wellness = Analytics.wellnessSeries(wellness),
                 )
             }
-            val plan =
+            val prefs = preferences()
+            val planId = trainingPlan.trainingPlanId
+            val read =
                 try {
-                    planContext(trainingPlan, today, activities)
+                    val workouts = planId?.let { session.folderWorkouts(it) }.orEmpty()
+                    workouts to planContext(trainingPlan, planId?.let { prefs.plans[it.toString()] }, workouts, today, activities)
                 } catch (e: IntervalsApiException) {
                     session.services.logger("Dashboard plan context unavailable: ${e.message}")
                     null
                 }
-            mutableState.update { it.copy(plan = plan, planUnavailable = plan == null) }
-            if (plan != null) progress.update { it + (athleteId to mutableState.value.weekProgress.takeIf { plan.planId != null }) }
+            mutableState.update { it.copy(plan = read?.second, planUnavailable = read == null) }
             val ceiling =
-                try {
-                    analysis.effectiveCeiling(athleteId)
-                } catch (e: IntervalsApiException) {
-                    session.services.logger("Dashboard ceiling unavailable: ${e.message}")
-                    null
+                read?.let { (workouts, _) ->
+                    try {
+                        analysis.effectiveCeiling(athleteId, planId, workouts, prefs)
+                    } catch (e: IntervalsApiException) {
+                        session.services.logger("Dashboard ceiling unavailable: ${e.message}")
+                        null
+                    }
                 }
             mutableState.update { it.copy(ceilingM = ceiling, loadedAt = session.services.clock.instant()) }
+        }
+
+    /** The preferences file; an unreadable one is logged and read as empty, with no stored ceiling or plan record. */
+    private suspend fun preferences(): AppPreferences =
+        try {
+            session.services.prefsIo("read") { it.load() }
+        } catch (e: PreferencesException) {
+            session.services.logger("Dashboard preferences unreadable: ${e.message}")
+            AppPreferences()
         }
 
     /** The session clock's now, which "Updated … ago" is measured to. */
     fun now(): Instant = session.services.clock.instant()
 
-    /**
-     * Reads this week's progress for every athlete but the selected one, whose own load gives theirs, dropping any such
-     * read in progress; an athlete whose read fails keeps no summary.
-     */
-    fun loadSummaries(): Job =
-        summaryLoads.launch {
-            val selected = session.selectedAthleteId.value
-            session.athleteIds.filter { it != selected }.forEach { id ->
-                try {
-                    val week = weekOf(id)
-                    progress.update { it + (id to week) }
-                } catch (e: IntervalsApiException) {
-                    session.services.logger("Week summary unavailable for $id: ${e.message}")
-                    progress.update { it - id }
-                }
-            }
-        }
-
-    /** [athleteId]'s progress through this week's planned workouts, null with no plan applied. */
-    private suspend fun weekOf(athleteId: String): WeekProgress? {
-        val plan = session.trainingPlan(athleteId)
-        if (plan.trainingPlanId == null) return null
-        val today = session.today(plan)
-        val monday = mondayOnOrBefore(today)
-        val runs = session.activities(monday, today, athleteId = athleteId)
-        val events = session.events(monday, monday.plusWeeks(1).minusDays(1), athleteId)
-        // Counting needs only the events' outcomes, not the workouts behind them.
-        val week = MonthGrid.entries(events, runs, emptyMap(), today).filter { it.date.inWeekOf(monday) }
-        return weekProgress(week, today, runs.count { it.type in RUN_TYPES })
-    }
-
+    /** The plan context around [today] for [trainingPlan], whose folder holds [workouts] and whose stored [record] it has. */
     private suspend fun planContext(
         trainingPlan: TrainingPlanDto,
+        record: PlanRecord?,
+        workouts: List<PlanWorkout>,
         today: LocalDate,
         activities: List<RunActivity>,
     ): PlanContext {
         val planId = trainingPlan.trainingPlanId
         val monday = mondayOnOrBefore(today)
         val last = monday.plusWeeks(PLANNED_WEEKS_AHEAD + 1L).minusDays(1)
-        val workouts = planId?.let { session.folderWorkouts(it) }.orEmpty()
         val events = session.eventsOverlapping(monday, last)
         val thisWeeksRuns = activities.filter { it.startDateLocal.toLocalDate() >= monday }
         val entries = MonthGrid.entries(events, thisWeeksRuns, workouts.associateBy { it.id }, today)
@@ -221,7 +180,9 @@ class DashboardHolder(
             activeSpan = EventSpans.covering(EventSpans.spans(events), today).firstOrNull { it.kind.illness },
             planWeek =
                 trainingPlan.trainingPlanStartDate?.let { start ->
-                    workouts.maxOfOrNull { it.day }?.let { planWeek(LocalDate.parse(start), it, today) }
+                    workouts.maxOfOrNull { it.day }?.let {
+                        planWeek(LocalDate.parse(start), it, today, record?.requestedStartDate?.let(LocalDate::parse))
+                    }
                 },
         )
     }
