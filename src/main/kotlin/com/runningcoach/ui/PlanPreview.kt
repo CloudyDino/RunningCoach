@@ -98,6 +98,12 @@ internal fun PlanPreview(plan: GeneratedPlan) {
     }
     Hairline()
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.ml)) {
+        emptyLeadInLabel(plan)?.let { label ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                Cap("Week 1 · ${plan.spec.startDate.format(Dates.dayMonth)}")
+                Muted(label)
+            }
+        }
         plan.workouts.groupBy { it.weekIndex }.forEach { (week, workouts) ->
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
@@ -118,6 +124,17 @@ internal fun PlanPreview(plan: GeneratedPlan) {
             }
         }
     }
+}
+
+/**
+ * The lead-in week's row text when the plan has a lead-in that keeps no run, so the preview says the days before the
+ * first full week are rest instead of skipping the week; null otherwise.
+ */
+internal fun emptyLeadInLabel(plan: GeneratedPlan): String? {
+    val spec = plan.spec
+    if (spec.leadInWeeks == 0 || plan.workouts.any { it.weekIndex == 0 }) return null
+    val firstMonday = spec.folderStart.plusWeeks(spec.weekIndex(1).toLong())
+    return "Lead-in: rest, plan starts Monday ${firstMonday.format(Dates.dayMonth)}"
 }
 
 /** A plan phase's bar colour: base, build and peak borrow the E, T and I zone colours; taper is the violet data colour. */

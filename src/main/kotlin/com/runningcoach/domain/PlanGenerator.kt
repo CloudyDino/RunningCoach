@@ -248,6 +248,8 @@ private const val MIN_NON_QUALITY_RUNS = 2
 // float error.
 private const val FLOOR_SLACK = 1e-6
 
+private const val HALF = 0.5
+
 // Float tolerance on volume comparisons in [PlanContext.fits].
 private const val VOLUME_EPSILON = 1e-6
 
@@ -339,16 +341,31 @@ internal class PlanContext(
      * Week 0 when the plan starts after its folder Monday, else null: easy runs on the schedule's run days from the
      * start date on, a long run only when its day is one of them, no quality session, and full week 1's starting
      * volume prorated by its runs (SPEC AC 132-134), as rule 1 prorates it. A lead-in whose runs cannot all keep the
-     * method minimum keeps fewer, and its volume is prorated again by the runs it keeps, until they all do; it may keep
-     * none. A lead-in is no build week (AC 144), so its runs leave the full weeks' per-run cap alone and every full week
-     * is the same whatever the start weekday (AC 135).
+     * method minimum keeps fewer, and its volume is prorated again by the runs it keeps, until they all do. Each pass
+     * floors its volume a hair under the exact value, so a lead-in whose runs' share of full week 1 is exactly the
+     * minimum (5 mi over 5 runs) would lose a unit a pass and keep nothing: one that keeps nothing is prorated again in
+     * whole units, float error aside, and so keeps at least one run whenever one run's share of full week 1 reaches the
+     * minimum. Below that it keeps none: rule 1 holds a lead-in to that share per run it keeps. A lead-in is no build
+     * week (AC 144), so its runs leave the full weeks' per-run cap alone and every full week is the same whatever the
+     * start weekday (AC 135).
      */
     private fun leadIn(): Week? {
         if (spec.leadInWeeks == 0) return null
         val roles = Roles(spec.longRunDay.takeIf { started(0, it) }, quality = emptyList(), runCap = limitUnits(perRunLimit(emptyList())))
+        val prorated = { runs: Int -> target(1, emptyList()) * runs / spec.runsPerWeek }
+        return leadInKeeping(roles, prorated).takeIf { it.workouts.isNotEmpty() }
+            // Half a unit over the whole units, so the week's floor keeps every one of them.
+            ?: leadInKeeping(roles) { runs -> (floor(prorated(runs) / unit + FLOOR_SLACK) + HALF) * unit }
+    }
+
+    /** The lead-in built for [volume] of the runs it keeps, from every started run day down until all it keeps fit. */
+    private fun leadInKeeping(
+        roles: Roles,
+        volume: (Int) -> Double,
+    ): Week {
         var runs = schedule.runDays.count { started(0, it) }
         while (true) {
-            val week = week(0, target(1, emptyList()) * runs / spec.runsPerWeek, roles)
+            val week = week(0, volume(runs), roles)
             if (week.workouts.size >= runs) return week
             runs = week.workouts.size
         }

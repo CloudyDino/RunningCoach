@@ -11,6 +11,7 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
+import kotlin.math.floor
 import kotlin.math.round
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -367,13 +368,92 @@ class PlanGeneratorPropertiesTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("methods")
-    fun `a lead-in whose long run cannot keep the method minimum keeps no run, and the plan still generates`(method: TrainingMethod) {
-        // 5 mi over 5 runs from a Saturday: the lead-in has only Sunday's long run, a fifth of 5 mi, under a mile.
+    fun `a Saturday-start lead-in keeps its one long run when a run's share of week 1 reaches the minimum (RR-1)`(method: TrainingMethod) {
+        // 5 mi over 5 runs from a Saturday: the lead-in has only Sunday's long run. Its share of 5 mi is a mile, the
+        // Daniels minimum, so it keeps it; Singles' 50 min share 10 min a run, under its 20 min minimum, so keeps none.
         val request = PlanFixtures.requestAtMiles(method, 5, weeks = 12, runsPerWeek = 5, raceDistanceM = FIVE_K_M, DayOfWeek.SATURDAY)
         val plan = PlanGenerator.generate(assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec)
+        val leadIn = plan.workouts.filter { it.weekIndex == 0 }
 
         assertEquals(1, plan.spec.leadInWeeks)
-        assertEquals(emptyList(), plan.workouts.filter { it.weekIndex == 0 })
+        when (method.id) {
+            MethodId.DANIELS -> {
+                val run = leadIn.single()
+                assertEquals(WorkoutKind.LONG to DayOfWeek.SUNDAY, run.kind to run.date.dayOfWeek)
+                assertEquals(METERS_PER_MILE, PlanFixtures.stepVolume(run, method.volumeUnit), 1e-6)
+            }
+            MethodId.SINGLES -> assertEquals(emptyList(), leadIn)
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("methods")
+    fun `a lead-in keeps as many runs as its share holds at the minimum, from every start weekday (RR-1)`(method: TrainingMethod) {
+        // Lead-in runs by start weekday, Tuesday to Sunday. The run days are Sunday's long run and, over 5 runs, Monday,
+        // Tuesday, Wednesday and Friday; over 3 runs, Tuesday and Thursday. A run's share of 8 mi over 3 runs
+        // passes either minimum, so the lead-in keeps every started day. 5 mi over 5 runs gives Daniels a mile a run: a
+        // Tuesday start keeps 3 of its 4 days, as four runs would start the long run at 30% of 4 mi and leave the
+        // easy runs under a mile; Singles' 10 min share is under 20 min, so it keeps none.
+        val expected =
+            mapOf(
+                (5 to 5) to if (method.id == MethodId.DANIELS) listOf(3, 3, 2, 2, 1, 1) else List(6) { 0 },
+                (8 to 3) to listOf(3, 2, 2, 1, 1, 1),
+            )
+        for ((case, counts) in expected) {
+            val (miles, runs) = case
+            for ((day, count) in DayOfWeek.entries.drop(1).zip(counts)) {
+                val request = PlanFixtures.requestAtMiles(method, miles, weeks = 12, runsPerWeek = runs, raceDistanceM = FIVE_K_M, day)
+                val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec
+                val plan = PlanGenerator.generate(spec)
+                val leadIn = plan.workouts.filter { it.weekIndex == 0 }
+                val label = "$miles mi over $runs runs from $day: $leadIn"
+                val unit = method.volumeUnit
+
+                assertEquals(count, leadIn.size, label)
+                leadIn.forEach { assertTrue(PlanFixtures.stepVolume(it, unit) >= method.easyRunMinimum - 1e-6, label) }
+                val volume = PlanFixtures.weekStepVolume(plan, 0, unit)
+                assertTrue(volume <= spec.currentVolume * count / runs + 1e-6, "AC 133 $label")
+                // One run sits on the long-run day when it has started, as the lead-in's long run.
+                if (count == 1) assertEquals(WorkoutKind.LONG to DayOfWeek.SUNDAY, leadIn.single().kind to leadIn.single().date.dayOfWeek)
+            }
+        }
+    }
+
+    @Test
+    fun `a lead-in of one run when the long-run day has not started takes the earliest started run day (RR-1)`() {
+        // Long run on Wednesday, start Friday: Saturday is the only run day left, and a mile fits on it as an easy run.
+        val request =
+            PlanFixtures
+                .requestAtMiles(DanielsMethod(), 5, weeks = 12, runsPerWeek = 5, raceDistanceM = FIVE_K_M, DayOfWeek.FRIDAY)
+                .copy(longRunDay = DayOfWeek.WEDNESDAY)
+        val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec
+        val plan = PlanGenerator.generate(spec)
+        val leadIn = plan.workouts.filter { it.weekIndex == 0 }
+
+        assertEquals(listOf(DayOfWeek.SATURDAY), schedule(spec).runDays.filter { it >= DayOfWeek.FRIDAY })
+        assertEquals(listOf(WorkoutKind.EASY to DayOfWeek.SATURDAY), leadIn.map { it.kind to it.date.dayOfWeek })
+        assertEquals(METERS_PER_MILE, PlanFixtures.stepVolume(leadIn.single(), spec.method.volumeUnit), 1e-6)
+    }
+
+    @Test
+    fun `a low-volume lead-in is empty only when a run's share of week 1 is under the method minimum (RR-1)`() {
+        for (method in methods()) {
+            val unit = ProgressionRule.roundingUnit(method.volumeUnit)
+            for (miles in 5..9) {
+                for (runs in 3..5) {
+                    for (day in DayOfWeek.entries.drop(1)) {
+                        val request = PlanFixtures.requestAtMiles(method, miles, 12, runs, FIVE_K_M, day)
+                        val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec
+                        val plan = PlanGenerator.generate(spec)
+                        // A run's share of full week 1 (the current volume here) in whole units, float error aside.
+                        val share = floor(spec.currentVolume / runs / unit + 1e-6) * unit
+                        val empty = plan.workouts.none { it.weekIndex == 0 }
+
+                        assertEquals(share < method.easyRunMinimum - 1e-6, empty, "${method.id} $miles mi over $runs runs from $day")
+                    }
+                }
+            }
+        }
     }
 
     @ParameterizedTest(name = "{0} min")

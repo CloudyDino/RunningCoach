@@ -269,15 +269,21 @@ and chapter) or is marked as the app's own choice.
   intervals.icu requires, and opens with a lead-in week: easy runs on the scheduled run days from the start date on, a
   long run only when its day is one of them, no quality session, and full week 1's volume prorated by the runs it
   keeps over the weekly runs, as rule 1 prorates it. Runs that cannot keep the method minimum drop as in a low-volume
-  week, and the lead-in is prorated again by the runs left, its long run included, possibly to none. The lead-in is
-  not a build week: its runs do not raise the per-run step, its long run is not held to the long-run share,
+  week, and the lead-in is prorated again by the runs left, its long run included (see Low-volume weeks). The
+  lead-in is not a build week: its runs do not raise the per-run step, its long run is not held to the long-run share,
   and the peak and taper count full weeks from the Monday after it. app default (no book source)
 - **Low-volume weeks**: a week whose volume cannot give every run the method minimum (1 mi for Daniels, 20 min for
   Singles) keeps the most quality sessions that fit, then the most easy runs that each keep the minimum, those spread
   furthest from the long run and sessions; the kept runs share the week's volume. A full week keeps its long run and
-  one easy run: a session drops before that last easy run would, and with no session left the week is easy-only. A
-  run too short to carry strides beside the minimum goes without them. A current volume too small for a long run and
-  an easy run at the minimum gets no plan. app default (no book source)
+  one easy run: a session drops before that last easy run would, and with no session left the week is easy-only. A run
+  too short to carry strides beside the minimum goes without them. A current volume too small for a long run and an
+  easy run at the minimum gets no plan. A partial lead-in week keeps as many runs as its prorated volume holds at the
+  method minimum each, so at least one whenever one run's share of full week 1 (full week 1 over the weekly runs, in
+  whole 0.1 mi or minute units) reaches the minimum: Daniels 5 mi over 5 runs keeps 1 mi runs from any start weekday.
+  One run sits on the long-run day, as the lead-in's long run, when that day is on or after the start, else on the
+  earliest run day left. Below that share the lead-in is rest: rule 1 holds a lead-in to that share per run it keeps,
+  and a minimum run would pass it (Singles 80 min over 5 runs: 16 min a run, under 20 min). The plan preview then
+  shows the week as "Lead-in: rest, plan starts Monday" and its date. app default (no book source)
 - **Low-volume long-run share**: a week of too few runs to keep the 35% share (two) splits its volume evenly, and
   its long run is not held to the share when another of its runs is as long (rule 2, and the generator's own check).
   app default (no book source)

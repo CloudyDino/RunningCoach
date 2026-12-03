@@ -460,6 +460,23 @@ class PlanRulesTest {
     }
 
     @Test
+    fun `a lead-in kept at a run's share of week 1, the minimum or more, gives no rule 1, 2 or 5 suggestion (RR-1)`() {
+        // A run's share of week 1 is exactly the minimum in the first three (1 mi, 20 min, 20 min), above it in the rest.
+        val cases = listOf(DANIELS to (5 to 5), SINGLES to (6 to 3), SINGLES to (8 to 4), DANIELS to (8 to 3), SINGLES to (8 to 3))
+        for ((method, case) in cases) {
+            val (miles, runs) = case
+            for (day in DayOfWeek.entries.drop(1)) {
+                val request = PlanFixtures.requestAtMiles(method, miles, weeks = 16, runsPerWeek = runs, raceDistanceM = FIVE_K_M, day)
+                val label = "${method.id} $miles mi runs=$runs from $day"
+                val spec = (PlanRequestValidator.validate(request) as? PlanValidation.Ok)?.spec ?: error("$label does not validate")
+
+                assertTrue(PlanGenerator.generate(spec).workouts.any { it.weekIndex == 0 }, "$label keeps a lead-in run")
+                assertNoVolumeSuggestions(request, label)
+            }
+        }
+    }
+
+    @Test
     fun `a 25 mi a week marathoner's plan, at the default or a typed 30 mi ceiling, gives no rule 1, 2 or 5 suggestion (COR-3)`() {
         for (method in listOf(DANIELS, SINGLES)) {
             for (day in listOf(DayOfWeek.MONDAY, DayOfWeek.THURSDAY)) {
