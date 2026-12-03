@@ -20,7 +20,7 @@ class SinglesGeneratorTest {
 
     @ParameterizedTest(name = "runs={0} weeks={1} race={2} ceiling×{3}")
     @MethodSource("grid")
-    fun `race-week running outside the race is at most 0_6 of the peak and below the week before (AC 55)`(
+    fun `race-week running outside the race is at most 70 percent of the week before (AC 70)`(
         runs: Int,
         weeks: Int,
         raceDistanceM: Double,
@@ -31,9 +31,7 @@ class SinglesGeneratorTest {
 
         val easy = plan.weekVolumeExcludingRace(raceWeek)
         val before = plan.weekVolume(raceWeek - 1)
-        val peak = plan.weekVolume(raceWeek - 3)
-        assertTrue(easy < before, "race week $easy s vs previous $before s")
-        assertTrue(easy <= 0.6 * peak + SECONDS_PER_MINUTE, "race week $easy s vs peak $peak s")
+        assertTrue(easy <= 0.70 * before, "race week $easy s vs previous $before s")
     }
 
     @ParameterizedTest(name = "runs={0} weeks={1} race={2} ceiling×{3}")

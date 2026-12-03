@@ -319,8 +319,8 @@ internal class PlanContext(
         val raceStep = LeafStep(StepLabels.RACE, null, spec.raceDistanceM, DistanceUnit.KM, raceBand(), StepIntensity.INTERVAL)
         val race = draft(spec.raceDate, WorkoutKind.RACE, listOf(raceStep), null)
         val budget = builder.raceWeekBudget(this, weeks[spec.buildWeeks - 1].volume, last.volume, race.volume)
-        // No run longer than the last week's longest, so race week reaches its share (AC 55) without lengthening one.
-        val runCap = floorUnits((last.workouts.maxOfOrNull { it.volume } ?: 0.0) + FLOOR_SLACK * unit, unit)
+        // Never longer than the last week's shortest easy run, so the taper never lengthens a run.
+        val runCap = last.easyUnits.minOrNull() ?: 0
         val raceWeekDays = schedule.raceWeekEasyDays
         val runs = raceWeekDays.zip(distribute(floorUnits(budget, unit).coerceAtLeast(0), raceWeekDays.size).map { minOf(it, runCap) })
         val kept = if (longRunShareExceeded(last.workouts)) withinShare(runs, race.volume) else runs
