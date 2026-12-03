@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import com.runningcoach.ui.theme.IconSize
 import com.runningcoach.ui.theme.Motion
 import com.runningcoach.ui.theme.Spacing
 
@@ -71,7 +72,7 @@ fun AppButton(
             CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
             Spacer(Modifier.width(Spacing.m))
         } else if (icon != null) {
-            Icon(icon, null, Modifier.size(16.dp))
+            Icon(icon, null, Modifier.size(IconSize.inline))
             Spacer(Modifier.width(Spacing.m))
         }
         Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
@@ -81,8 +82,21 @@ fun AppButton(
     val height = Modifier.heightIn(min = 36.dp).then(modifier)
     val colors = MaterialTheme.colorScheme
     when (kind) {
-        ButtonKind.PRIMARY ->
-            Button(onClick, height, enabled = enabled && !busy, shape = shape, contentPadding = padding, content = content)
+        ButtonKind.PRIMARY, ButtonKind.DANGER_FILLED ->
+            Button(
+                onClick,
+                height,
+                enabled = enabled && !busy,
+                shape = shape,
+                contentPadding = padding,
+                colors =
+                    if (kind == ButtonKind.DANGER_FILLED) {
+                        ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError)
+                    } else {
+                        ButtonDefaults.buttonColors()
+                    },
+                content = content,
+            )
         ButtonKind.SECONDARY ->
             OutlinedButton(
                 onClick,
@@ -113,16 +127,6 @@ fun AppButton(
                 contentPadding = padding,
                 border = BorderStroke(1.dp, colors.error.copy(alpha = 0.5f)),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.error),
-                content = content,
-            )
-        ButtonKind.DANGER_FILLED ->
-            Button(
-                onClick,
-                height,
-                enabled = enabled && !busy,
-                shape = shape,
-                contentPadding = padding,
-                colors = ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError),
                 content = content,
             )
     }

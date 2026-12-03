@@ -43,6 +43,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import com.runningcoach.ui.theme.IconSize
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.control
 import com.runningcoach.ui.theme.ext
@@ -203,7 +204,7 @@ class AppMenuScope internal constructor(
                     .clip(MaterialTheme.shapes.small)
                     .background(if (selected) colors.primaryContainer else Color.Transparent),
             leadingIcon = leading,
-            trailingIcon = if (selected) ({ Icon(AppIcons.Check, null, Modifier.size(16.dp), tint = colors.primary) }) else null,
+            trailingIcon = if (selected) ({ Icon(AppIcons.Check, null, Modifier.size(IconSize.inline), tint = colors.primary) }) else null,
         )
     }
 }

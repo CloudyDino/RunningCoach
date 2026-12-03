@@ -64,6 +64,7 @@ import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.SelectButton
 import com.runningcoach.ui.components.WithTooltip
 import com.runningcoach.ui.components.athleteColor
+import com.runningcoach.ui.components.topGlow
 import com.runningcoach.ui.theme.ExtendedColors
 import com.runningcoach.ui.theme.Motion
 import com.runningcoach.ui.theme.RunningCoachTheme

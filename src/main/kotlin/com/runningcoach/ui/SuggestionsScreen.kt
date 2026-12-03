@@ -64,6 +64,7 @@ import com.runningcoach.ui.components.Tone
 import com.runningcoach.ui.components.withCurrentDate
 import com.runningcoach.ui.theme.DataStyle
 import com.runningcoach.ui.theme.DataStyles
+import com.runningcoach.ui.theme.IconSize
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.cardTitle
 import com.runningcoach.ui.theme.ext
@@ -359,7 +360,7 @@ private fun DiffView(suggestion: Suggestion) {
             Icon(
                 AppIcons.ArrowRight,
                 null,
-                Modifier.padding(Spacing.xs).size(16.dp).rotate(90f),
+                Modifier.padding(Spacing.xs).size(IconSize.inline).rotate(90f),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             pane("Proposed", proposed, Modifier.fillMaxWidth())
@@ -368,7 +369,7 @@ private fun DiffView(suggestion: Suggestion) {
         Row(Modifier.height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
             pane("Now", now, Modifier.weight(1f).fillMaxHeight())
             Box(Modifier.width(28.dp), contentAlignment = Alignment.Center) {
-                Icon(AppIcons.ArrowRight, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(AppIcons.ArrowRight, null, Modifier.size(IconSize.inline), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             pane("Proposed", proposed, Modifier.weight(1f).fillMaxHeight())
         }

@@ -49,6 +49,7 @@ import com.runningcoach.ui.components.PanelHeader
 import com.runningcoach.ui.components.Tag
 import com.runningcoach.ui.components.Tone
 import com.runningcoach.ui.components.WorkoutChip
+import com.runningcoach.ui.theme.IconSize
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.ext
 import java.time.DayOfWeek
@@ -135,9 +136,6 @@ internal fun PlanPreview(
 
 /** The width of the weekday column of the week peek. */
 private val PeekDayWidth = 52.dp
-
-/** How large a Checks row's pass or fail mark is. */
-private val CheckMarkSize = 16.dp
 
 /**
  * Week [week] of [plan], day by day from its start through its race: each workout's chip and, for one of several steps,
@@ -244,7 +242,7 @@ private fun ChecksCard(checks: List<CheckRow>) {
                 Icon(
                     if (check.passed) AppIcons.Check else AppIcons.Close,
                     if (check.passed) "Passes" else "Fails",
-                    Modifier.size(CheckMarkSize),
+                    Modifier.size(IconSize.inline),
                     tint = if (check.passed) ext.success else MaterialTheme.colorScheme.error,
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {

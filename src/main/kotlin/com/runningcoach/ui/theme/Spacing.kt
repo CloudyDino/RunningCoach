@@ -28,3 +28,9 @@ object Spacing {
     /** Below a page's last section. */
     val pageEnd = 40.dp
 }
+
+/** The app's icon sizes. */
+object IconSize {
+    /** An icon set in a line of text or a button: check marks, chevrons, arrows, button icons. */
+    val inline = 16.dp
+}
