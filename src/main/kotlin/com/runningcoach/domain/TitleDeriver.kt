@@ -108,6 +108,11 @@ object TitleDeriver {
         }
     }
 
+    /** Whole minutes as `65 min`; otherwise the duration, `4:30 min` under an hour and `1:05:30` from one up. */
     private fun minutesText(seconds: Int): String =
-        if (seconds % SECONDS_PER_MINUTE == 0) "${seconds / SECONDS_PER_MINUTE} min" else "${formatMinSec(seconds.toLong())} min"
+        when {
+            seconds % SECONDS_PER_MINUTE == 0 -> "${seconds / SECONDS_PER_MINUTE} min"
+            seconds < SECONDS_PER_HOUR -> "${formatDuration(seconds.toLong())} min"
+            else -> formatDuration(seconds.toLong())
+        }
 }

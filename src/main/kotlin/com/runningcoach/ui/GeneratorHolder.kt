@@ -30,7 +30,7 @@ import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.SafeBuildWarning
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.formatDecimal
-import com.runningcoach.domain.formatMinSec
+import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.formatOneDecimal
 import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.mondayOnOrBefore
@@ -100,7 +100,7 @@ internal fun goalTimeError(text: String): String? =
     when {
         text.isBlank() -> null
         parseRaceTime(text) == null -> "Enter the goal time as h:mm:ss or m:ss."
-        parseGoalTime(text) == null -> "Enter a goal time of at most ${formatMinSec(MAX_GOAL_TIME_SEC.toLong())}."
+        parseGoalTime(text) == null -> "Enter a goal time of at most ${formatDuration(MAX_GOAL_TIME_SEC.toLong())}."
         else -> null
     }
 

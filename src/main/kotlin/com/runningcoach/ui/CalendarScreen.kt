@@ -33,7 +33,7 @@ import com.runningcoach.domain.FolderCalendar
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.MISSING
 import com.runningcoach.domain.Zone
-import com.runningcoach.domain.formatMinSec
+import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.paceSecPerMi
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
@@ -403,7 +403,7 @@ internal fun plannedAgainstDone(
     return listOfNotNull(
         listOf("Distance", entry.plannedDistanceM?.let(units::distanceWithUnit) ?: MISSING, run?.distance ?: MISSING)
             .takeIf { entry.plannedDistanceM != null || activity?.distanceM != null },
-        listOf("Time", entry.plannedTimeSec?.let { formatMinSec(it.roundToLong()) } ?: MISSING, run?.time ?: MISSING)
+        listOf("Time", entry.plannedTimeSec?.let { formatDuration(it.roundToLong()) } ?: MISSING, run?.time ?: MISSING)
             .takeIf { entry.plannedTimeSec != null || activity?.movingTimeSec != null },
         activity?.paceSecPerMi?.let { listOf("Pace", "", units.pace(it)) },
         run?.takeIf { it.heartRate != MISSING }?.let { listOf("Avg HR", "", it.heartRate) },

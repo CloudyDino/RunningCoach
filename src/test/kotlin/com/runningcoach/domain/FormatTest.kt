@@ -36,19 +36,19 @@ class FormatTest {
     }
 
     @Test
-    fun `parsing undoes formatMinSec`() {
+    fun `parsing undoes formatDuration`() {
         for (seconds in listOf(59, 3120, 3599, 3600, 5260, MAX_GOAL_TIME_SEC)) {
-            assertEquals(seconds, parseRaceTime(formatMinSec(seconds.toLong())), formatMinSec(seconds.toLong()))
+            assertEquals(seconds, parseRaceTime(formatDuration(seconds.toLong())), formatDuration(seconds.toLong()))
         }
     }
 
     @Test
     fun `§0f AC 99 durations from an hour show as h_mm_ss and shorter ones as m_ss`() {
-        assertEquals("1:27:40", formatMinSec(5260))
-        assertEquals("59:59", formatMinSec(3599))
-        assertEquals("1:00:00", formatMinSec(3600))
-        assertEquals("0:59", formatMinSec(59))
-        assertEquals("10:05:09", formatMinSec(36_309))
+        assertEquals("1:27:40", formatDuration(5260))
+        assertEquals("59:59", formatDuration(3599))
+        assertEquals("1:00:00", formatDuration(3600))
+        assertEquals("0:59", formatDuration(59))
+        assertEquals("10:05:09", formatDuration(36_309))
     }
 
     @Test

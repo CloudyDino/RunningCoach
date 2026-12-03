@@ -19,18 +19,18 @@ private const val MM_SS_LENGTH = 5
 const val MISSING = "–"
 
 /** A whole number of seconds as a duration: `h:mm:ss` from an hour up (`1:27:40`), else `m:ss` (`59:59`). */
-fun formatMinSec(totalSec: Long): String =
+fun formatDuration(totalSec: Long): String =
     if (totalSec < SECONDS_PER_HOUR) {
         "${totalSec / SECONDS_PER_MINUTE}:${(totalSec % SECONDS_PER_MINUTE).toString().padStart(2, '0')}"
     } else {
-        "${totalSec / SECONDS_PER_HOUR}:${formatMinSec(totalSec % SECONDS_PER_HOUR).padStart(MM_SS_LENGTH, '0')}"
+        "${totalSec / SECONDS_PER_HOUR}:${formatDuration(totalSec % SECONDS_PER_HOUR).padStart(MM_SS_LENGTH, '0')}"
     }
 
 /** The longest goal time a plan takes: a day. */
 const val MAX_GOAL_TIME_SEC = 24 * SECONDS_PER_HOUR
 
 /**
- * Whole seconds in a race or goal time typed as `h:mm:ss` or `m:ss` (the inverse of [formatMinSec]), or null when
+ * Whole seconds in a race or goal time typed as `h:mm:ss` or `m:ss` (the inverse of [formatDuration]), or null when
  * [text] is neither, has minutes or seconds of 60 or more, is not positive or does not fit an Int.
  */
 fun parseRaceTime(text: String): Int? {
@@ -60,7 +60,7 @@ internal fun formatVolume(
     }
 
 /** `m:ss` for a pace in seconds per mile, rounded half-up to whole seconds. */
-fun formatPace(secPerMi: Double): String = formatMinSec(secPerMi.roundToLong())
+fun formatPace(secPerMi: Double): String = formatDuration(secPerMi.roundToLong())
 
 /**
  * intervals.icu pace-target text `<fast>/mi-<slow>/mi`. The smaller sec/mi value is written first whichever

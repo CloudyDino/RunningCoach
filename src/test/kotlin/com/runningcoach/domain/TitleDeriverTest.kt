@@ -49,6 +49,20 @@ class TitleDeriverTest {
         assertEquals("Easy 3.0 mi + 10 min Threshold", TitleDeriver.derive(doc, null, TitleStyle.DISTANCE))
     }
 
+    @Test
+    fun `a rep of whole minutes reads in minutes, a part minute as m_ss min, and from an hour as h_mm_ss alone`() {
+        fun title(seconds: Int) =
+            TitleDeriver.derive(
+                WorkoutDoc(listOf(RepeatBlock(2, listOf(work(StepLabels.T, 5000.0, seconds), walkBack())))),
+                null,
+                TitleStyle.MINUTES,
+            )
+
+        assertEquals("2 x 65 min @ Threshold", title(3900))
+        assertEquals("2 x 4:30 min @ Threshold", title(270))
+        assertEquals("2 x 1:05:30 @ Threshold", title(3930))
+    }
+
     companion object {
         private const val STRIDE_M = 110.0
         private const val WALK_BACK_M = 60.0

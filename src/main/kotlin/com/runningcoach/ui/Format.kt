@@ -7,7 +7,7 @@ import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MISSING
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.VolumeUnit
-import com.runningcoach.domain.formatMinSec
+import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.formatMinutes
 import com.runningcoach.domain.formatOneDecimal
 import com.runningcoach.domain.paceSecPerMi
@@ -37,7 +37,7 @@ enum class Units(
     fun distanceWithUnit(distanceM: Double): String = "${distance(distanceM)} $distanceLabel"
 
     /** A sec/mi pace as `m:ss` in this unit, without the label. */
-    fun paceValue(secPerMi: Double): String = formatMinSec((secPerMi * metres / METERS_PER_MILE).roundToLong())
+    fun paceValue(secPerMi: Double): String = formatDuration((secPerMi * metres / METERS_PER_MILE).roundToLong())
 
     /** A sec/mi pace as `m:ss /mi` or `m:ss /km`. */
     fun pace(secPerMi: Double): String = "${paceValue(secPerMi)} /$distanceLabel"
@@ -102,7 +102,7 @@ fun runCells(
         date = run.startDateLocal.format(Dates.dayMonth),
         name = run.name ?: run.type ?: "Run",
         distance = run.distanceM?.let(units::distanceWithUnit) ?: MISSING,
-        time = run.movingTimeSec?.let { formatMinSec(it.toLong()) } ?: MISSING,
+        time = run.movingTimeSec?.let { formatDuration(it.toLong()) } ?: MISSING,
         pace = run.paceSecPerMi?.let(units::paceValue) ?: MISSING,
         heartRate = run.averageHeartrate?.let { "${it.roundToLong()} bpm" } ?: MISSING,
     )

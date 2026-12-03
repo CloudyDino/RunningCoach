@@ -41,7 +41,7 @@ import com.runningcoach.domain.SECONDS_PER_MINUTE
 import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.formatDecimal
-import com.runningcoach.domain.formatMinSec
+import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.label
 import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.parseRaceTime
@@ -169,7 +169,7 @@ internal fun FormCard(
         if (state.candidates.isEmpty()) Muted(PlanRequestValidator.NO_ANCHOR_MESSAGE)
         state.candidates.forEach { c ->
             OptionCard(
-                "${distanceLabel(c.distanceM)} · ${formatMinSec(c.timeSec.roundToLong())}",
+                "${distanceLabel(c.distanceM)} · ${formatDuration(c.timeSec.roundToLong())}",
                 c == state.selectedAnchor,
                 { holder.selectAnchor(c) },
                 detail = "${c.source.label} · ${c.date.format(Dates.dayMonthYear)}",

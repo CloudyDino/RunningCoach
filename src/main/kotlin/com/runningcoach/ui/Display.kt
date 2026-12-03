@@ -2,8 +2,8 @@ package com.runningcoach.ui
 
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.PreferencesException
+import com.runningcoach.app.prefsBlocking
 import com.runningcoach.app.prefsIo
-import com.runningcoach.app.prefsNow
 import com.runningcoach.data.DisplayPrefs
 import com.runningcoach.ui.theme.ThemeMode
 import kotlinx.coroutines.CoroutineScope
@@ -28,7 +28,10 @@ class DisplayHolder(
     private val services: AppServices,
     private val scope: CoroutineScope,
 ) {
-    private val mutableState = MutableStateFlow(logged { services.prefsNow("read") { it.load() } }?.display?.toState() ?: DisplayState())
+    private val mutableState =
+        MutableStateFlow(
+            logged { services.prefsBlocking("read") { it.load() } }?.display?.toState() ?: DisplayState(),
+        )
     val state: StateFlow<DisplayState> = mutableState.asStateFlow()
 
     fun setUnits(units: Units): Job = save(state.value.copy(units = units))

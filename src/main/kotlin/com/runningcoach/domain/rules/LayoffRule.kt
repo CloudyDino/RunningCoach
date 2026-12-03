@@ -12,7 +12,7 @@ import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.Zone
-import com.runningcoach.domain.formatMinSec
+import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.formatVolume
 import com.runningcoach.domain.mondayOnOrBefore
 import java.time.LocalDate
@@ -201,7 +201,7 @@ internal object LayoffRule {
                 )
         val weeks = layoff.missedDays / DAYS_PER_WEEK
         val weeksMissed = "$weeks full ${if (weeks == 1) "week" else "weeks"} missed"
-        val current = "Goal ${formatMinSec(goal.toLong())}"
+        val current = "Goal ${formatDuration(goal.toLong())}"
         val detail = "$weeksMissed (${layoff.missedDays} days, ${layoff.first} to ${layoff.last})"
         if (layoff.missedDays > NEW_RACE_AFTER_DAYS) {
             return goalCard(layoff, "$current, $detail. ${goalAdvice(layoff)}", current, proposedGoal(layoff), goal)
@@ -210,7 +210,7 @@ internal object LayoffRule {
         // In Long, so no stored goal, however large, overflows the multiplication.
         val adjusted = ((before.toLong() * (PERCENT + weeks) + PERCENT / 2) / PERCENT).toInt()
         if (adjusted == goal) return goalCard(layoff, "$current stays, $detail.", current, KEEP_GOAL, goal)
-        val proposed = formatMinSec(adjusted.toLong())
+        val proposed = formatDuration(adjusted.toLong())
         return goalCard(
             layoff,
             "$current → $proposed, $detail. Pace bands stay as they are.",
