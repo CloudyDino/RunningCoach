@@ -58,6 +58,7 @@ import com.runningcoach.ui.components.Notice
 import com.runningcoach.ui.components.Panel
 import com.runningcoach.ui.components.Tag
 import com.runningcoach.ui.components.Tone
+import com.runningcoach.ui.components.withCurrentDate
 import com.runningcoach.ui.theme.DataStyle
 import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.Spacing
@@ -142,9 +143,8 @@ private fun InjuryPanel(
     holder: SuggestionsHolder,
 ) {
     var open by remember { mutableStateOf(false) }
-    var date by remember { mutableStateOf<LocalDate?>(null) }
+    val date = remember { mutableStateOf<LocalDate?>(null) }
     var note by remember { mutableStateOf("") }
-    val day = date
     if (!open) {
         if (active == null) {
             Notice(
@@ -165,8 +165,8 @@ private fun InjuryPanel(
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.l)) {
             DateField(
                 if (active == null) "Start date" else "Resolved on",
-                date,
-                { date = it },
+                date.value,
+                { date.value = it },
                 holder::injuryDateSelectable,
                 Modifier.weight(1f),
             )
@@ -176,15 +176,15 @@ private fun InjuryPanel(
             AppButton(
                 if (active == null) "Report" else "Resolve",
                 {
-                    if (day != null) {
+                    withCurrentDate(date) { day ->
                         if (active == null) holder.reportInjury(day, note.trim()) else holder.resolveInjury(day)
                     }
-                    date = null
+                    date.value = null
                     note = ""
                     open = false
                 },
                 kind = ButtonKind.PRIMARY,
-                enabled = day != null,
+                enabled = date.value != null,
             )
             AppButton("Cancel", { open = false }, kind = ButtonKind.GHOST)
         }

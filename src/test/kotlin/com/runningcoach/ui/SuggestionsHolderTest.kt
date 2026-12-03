@@ -1,5 +1,6 @@
 package com.runningcoach.ui
 
+import androidx.compose.runtime.mutableStateOf
 import com.runningcoach.app.AcceptResult
 import com.runningcoach.app.AcceptService
 import com.runningcoach.app.AnalysisContext
@@ -45,6 +46,8 @@ import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
+import com.runningcoach.ui.components.DateInputState
+import com.runningcoach.ui.components.withCurrentDate
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
@@ -194,6 +197,38 @@ class SuggestionsHolderTest {
             assertTrue(holder.injuryDateSelectable(today))
             assertFalse(holder.injuryDateSelectable(began.minusDays(1)))
             assertFalse(holder.injuryDateSelectable(today.plusDays(1)))
+        }
+
+    @Test
+    fun `injury Report callback uses the latest committed date`() =
+        runTest {
+            val holder = holder()
+            holder.analyse().join()
+            val selectedDate = mutableStateOf<LocalDate?>(today.minusDays(3))
+            val onReport = { withCurrentDate(selectedDate) { holder.reportInjury(it, "sore calf") } }
+            val input = DateInputState(selectedDate.value)
+            val committed =
+                assertNotNull(
+                    input.type(
+                        today.minusDays(1).toString(),
+                        holder::injuryDateSelectable,
+                    ),
+                )
+            selectedDate.value = committed
+
+            val reportJob = assertNotNull(onReport())
+            reportJob.join()
+
+            val storedSettings = PreferencesStore(prefsFile).load().athletes.getValue(ATHLETE)
+            val report = storedSettings.injuryReports.single()
+            val activeInjury =
+                holder
+                    .state
+                    .value
+                    .context
+                    ?.activeInjury
+            assertEquals(committed.toString(), report.startDate)
+            assertEquals(committed, activeInjury?.startDate)
         }
 
     @Test

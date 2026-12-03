@@ -14,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SelectableDates
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,6 +68,12 @@ internal fun commitDateInput(
         else -> DateCommit.Change(date)
     }
 }
+
+/** Runs [action] with the date held by [state] when the callback is invoked, not when it was composed. */
+internal fun <T> withCurrentDate(
+    state: State<LocalDate?>,
+    action: (LocalDate) -> T,
+): T? = state.value?.let(action)
 
 /**
  * A [DateField]'s text and error over the state's date [value]. Every keystroke goes through [commitDateInput], so a

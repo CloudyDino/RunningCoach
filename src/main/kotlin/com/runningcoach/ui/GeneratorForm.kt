@@ -60,6 +60,7 @@ import com.runningcoach.ui.components.OptionCard
 import com.runningcoach.ui.components.Panel
 import com.runningcoach.ui.components.Split
 import com.runningcoach.ui.components.TableColumn
+import com.runningcoach.ui.components.withCurrentDate
 import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.ext
@@ -307,18 +308,17 @@ private fun VolumeFields(
 @Composable
 private fun ManualRaceForm(holder: GeneratorHolder) {
     var open by remember { mutableStateOf(false) }
-    var date by remember { mutableStateOf<LocalDate?>(null) }
+    val date = remember { mutableStateOf<LocalDate?>(null) }
     var distanceM by remember { mutableStateOf(FIVE_K_M) }
     var time by remember { mutableStateOf("") }
     if (!open) {
         AppButton("Add a race result", { open = true }, kind = ButtonKind.GHOST, icon = AppIcons.Plus)
         return
     }
-    val day = date
     val parsedTime = parseRaceTime(time)?.toDouble()
     Panel(Modifier.fillMaxWidth(), spacing = Spacing.ml) {
         FieldRow({
-            DateField("Date", date, { date = it }, holder::manualRaceSelectable)
+            DateField("Date", date.value, { date.value = it }, holder::manualRaceSelectable)
         }, { Field("Finish time", time, { time = it }, placeholder = RACE_TIME_PLACEHOLDER) })
         Labelled("Distance") {
             Dropdown(AnchorSelector.STANDARD_DISTANCES_M, distanceM, ::distanceLabel, { distanceM = it }, fillWidth = true)
@@ -327,13 +327,15 @@ private fun ManualRaceForm(holder: GeneratorHolder) {
             AppButton(
                 "Add",
                 {
-                    if (day != null && parsedTime != null) holder.addManualRace(day, distanceM, parsedTime)
-                    date = null
+                    if (parsedTime != null) {
+                        withCurrentDate(date) { holder.addManualRace(it, distanceM, parsedTime) }
+                    }
+                    date.value = null
                     time = ""
                     open = false
                 },
                 kind = ButtonKind.PRIMARY,
-                enabled = day != null && parsedTime != null,
+                enabled = date.value != null && parsedTime != null,
             )
             AppButton("Cancel", { open = false }, kind = ButtonKind.GHOST)
         }

@@ -592,8 +592,9 @@ class GeneratorHolder(
     private fun write(
         mode: CreateMode,
         confirmedPlanId: Long?,
-        plan: GeneratedPlan = checkNotNull(state.value.preview) { "Preview a plan before creating it" },
+        plan: GeneratedPlan? = state.value.preview,
     ): Job {
+        val currentPlan = plan ?: return completedJob()
         val athleteId = session.selectedAthleteId.value
         val version = inputVersion
         shownWrite = null
@@ -601,11 +602,11 @@ class GeneratorHolder(
         return scope.launch {
             val failure =
                 try {
-                    val result = writer.create(plan, mode, confirmedPlanId != null, confirmedPlanId, athleteId)
+                    val result = writer.create(currentPlan, mode, confirmedPlanId != null, confirmedPlanId, athleteId)
                     if (result is CreateResult.NeedsReplaceConfirmation) {
                         // A prompt wrote nothing; it is only valid for the exact inputs and athlete still on screen.
                         if (version == inputVersion && athleteId == session.selectedAthleteId.value) {
-                            pendingReplace = PendingReplace(plan, athleteId, result.info.currentPlanId, version)
+                            pendingReplace = PendingReplace(currentPlan, athleteId, result.info.currentPlanId, version)
                             mutableState.update { it.copy(replacePrompt = result.info) }
                         }
                     } else if (result !is CreateResult.Busy || athleteId == session.selectedAthleteId.value) {

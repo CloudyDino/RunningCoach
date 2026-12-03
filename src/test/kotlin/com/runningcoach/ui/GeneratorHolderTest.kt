@@ -1,5 +1,6 @@
 package com.runningcoach.ui
 
+import androidx.compose.runtime.mutableStateOf
 import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
@@ -27,6 +28,7 @@ import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
 import com.runningcoach.ui.components.DateInputState
 import com.runningcoach.ui.components.UNAVAILABLE_DATE_MESSAGE
+import com.runningcoach.ui.components.withCurrentDate
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
@@ -135,6 +137,57 @@ class GeneratorHolderTest {
             assertNull(state.error)
             assertEquals(AnchorSource.RACE, state.selectedAnchor?.source)
             assertNotNull(state.preview, "${state.validation} ${state.fieldErrors}")
+            assertTrue(server.writes().isEmpty())
+            session.close()
+        }
+
+    @Test
+    fun `manual race Add callback uses the latest committed date`() =
+        runTest {
+            ownerActivities()
+            val (session, holder) = holder()
+            holder.load().join()
+            val selectedDate = mutableStateOf<LocalDate?>(today.minusDays(2))
+            val onAdd = { withCurrentDate(selectedDate) { holder.addManualRace(it, TEN_K_M, 1800.0) } }
+            val input = DateInputState(selectedDate.value)
+            val committed =
+                assertNotNull(
+                    input.type(
+                        today.minusDays(1).toString(),
+                        holder::manualRaceSelectable,
+                    ),
+                )
+            selectedDate.value = committed
+
+            val add = assertNotNull(onAdd())
+            add.join()
+
+            val recorded =
+                store
+                    .load()
+                    .athletes
+                    .getValue(OWNER)
+                    .manualRaceResults
+                    .single()
+            assertEquals(committed.toString(), recorded.date)
+            session.close()
+        }
+
+    @Test
+    fun `create actions do nothing when a date edit has cleared the preview`() =
+        runTest {
+            ownerActivities()
+            val (session, holder) = holder()
+            holder.load().join()
+            holder.fillValidForm()
+            holder.preview().join()
+            assertNotNull(holder.state.value.preview)
+
+            holder.setRaceDate(checkNotNull(holder.state.value.raceDate).plusDays(1))
+            assertNull(holder.state.value.preview)
+            holder.createOnly().join()
+            holder.createAndApply().join()
+
             assertTrue(server.writes().isEmpty())
             session.close()
         }
