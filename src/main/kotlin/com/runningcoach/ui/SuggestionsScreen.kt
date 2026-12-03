@@ -134,7 +134,7 @@ fun SuggestionsScreen(holder: SuggestionsHolder) {
 /** Shown while the folder's method is unknown: its suggestions cannot be accepted until one is chosen (AC 63). */
 @Composable
 private fun MethodChooser(holder: SuggestionsHolder) {
-    Notice("This plan's training method is unknown; choose it to enable Accept.", tone = Tone.ATTENTION) {
+    Notice("This plan's training method is unknown; choose it to enable the suggestion's \"Accept\" option.", tone = Tone.ATTENTION) {
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
             MethodId.entries.forEach { method ->
                 AppButton(method.displayName, { holder.chooseMethod(method) })
