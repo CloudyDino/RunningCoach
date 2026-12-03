@@ -1,5 +1,6 @@
 package com.runningcoach.domain.rules
 
+import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.CompletedWorkout
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.LeafStep
@@ -23,6 +24,7 @@ import com.runningcoach.domain.RuleFixtures.tRep
 import com.runningcoach.domain.RuleFixtures.workout
 import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.RulesEngine
+import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.Suggestion
@@ -350,5 +352,30 @@ class InjuryRulesTest {
         assertTrue(active.isNotEmpty() && active.all { it.ruleId == RuleIds.rule(8) })
         assertTrue(resolved.ofRule(RuleIds.rule(1)).isNotEmpty())
         assertTrue(resolved.ofRule(RuleIds.rule(8)).isEmpty())
+    }
+
+    @Test
+    fun `an INJURED span whose last day falls inside the rule 8 window behaves as a report resolved that day (AC 33)`() {
+        val base = input(overCeiling).copy(volumeCeiling = mi(20.0))
+        val first = START.minusDays(3)
+        val last = START.minusDays(1)
+        val span = CalendarSpan(70, SpanKind.INJURED, first, last, "Calf strain", null)
+
+        val fromSpan = RulesEngine.analyse(base.copy(calendarSpans = listOf(span)))
+
+        assertEquals(RulesEngine.analyse(base.copy(injuryReports = listOf(InjuryReport(first, "calf", last)))), fromSpan)
+        assertTrue(fromSpan.ofRule(RuleIds.rule(1)).isNotEmpty())
+        assertTrue(fromSpan.ofRule(RuleIds.rule(8)).isEmpty())
+    }
+
+    @Test
+    fun `a SICK span whose last day falls before the rule 8 window gives no rule 8 suggestion (AC 34)`() {
+        val base = input(overCeiling).copy(volumeCeiling = mi(20.0))
+        val span = CalendarSpan(70, SpanKind.SICK, START.minusDays(20), START.minusDays(15), "Flu", null)
+
+        val result = RulesEngine.analyse(base.copy(calendarSpans = listOf(span)))
+
+        assertTrue(result.ofRule(RuleIds.rule(8)).isEmpty())
+        assertEquals(RulesEngine.analyse(base), result)
     }
 }

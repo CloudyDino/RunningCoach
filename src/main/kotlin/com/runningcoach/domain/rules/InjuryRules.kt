@@ -75,6 +75,9 @@ internal object InjuryRules {
     // The marker step takes at most this share of the step it is split from.
     private const val MAX_MARKER_SHARE = 0.5
 
+    // Ends a rule 8 reason driven by a calendar span rather than an in-app report.
+    private const val CALENDAR_SOURCE = " (from your intervals.icu calendar)"
+
     private const val SYMPTOMS_CITATION =
         "Copeland, The Norwegian Singles Method ch. 7 (train around a niggle, never through it); " +
             "Hudson & Fitzgerald, Run Faster from the 5K to the Marathon (hill sprints are the first thing to drop)"
@@ -142,7 +145,11 @@ internal object InjuryRules {
             listOfNotNull(cutAdvisory) +
                 RuleDraft(
                     ruleId = RuleIds.rule(8),
-                    reason = "Injury reported from ${report.startDate}: ${actions.joinToString("; ")}. Do not train through symptoms.",
+                    reason =
+                        sourced(
+                            report,
+                            "Injury reported from ${report.startDate}: ${actions.joinToString("; ")}. Do not train through symptoms.",
+                        ),
                     citation = SYMPTOMS_CITATION,
                     target = workout,
                     afterSteps = steps,
@@ -170,8 +177,11 @@ internal object InjuryRules {
         return RuleDraft(
             ruleId = RuleIds.rule(8),
             reason =
-                "Injury reported from ${report.startDate}: the long run on ${long.date} should be ${formatVolume(method, cut)} " +
-                    "shorter, but $why: shorten it by hand, repeats included. Do not train through symptoms.",
+                sourced(
+                    report,
+                    "Injury reported from ${report.startDate}: the long run on ${long.date} should be ${formatVolume(method, cut)} " +
+                        "shorter, but $why: shorten it by hand, repeats included. Do not train through symptoms.",
+                ),
             citation = SYMPTOMS_CITATION,
             target = null,
             afterSteps = null,
@@ -203,6 +213,12 @@ internal object InjuryRules {
                 ),
         )
     }
+
+    /** [reason], naming the calendar as its source when [report] is a calendar span (AC 32). */
+    private fun sourced(
+        report: InjuryReport,
+        reason: String,
+    ): String = if (report.fromCalendar) "$reason$CALENDAR_SOURCE" else reason
 
     /**
      * One advisory when the latest wellness injury score is from the last three days and at least

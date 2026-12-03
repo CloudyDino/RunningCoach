@@ -4,8 +4,11 @@ import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.DASHBOARD_WEEKS
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.domain.Analytics
+import com.runningcoach.domain.CalendarSpan
+import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.RunActivity
+import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.WeekVolume
 import com.runningcoach.domain.WellnessSeries
 import com.runningcoach.domain.WorkoutClassifier
@@ -28,8 +31,9 @@ const val UPCOMING_DAYS = 7
 /**
  * The selected athlete's calendar around today and the plan applied to them: [planId] is null when no plan is applied;
  * [thisWeek] holds this week's chips, [upcoming] the planned workouts from today over [UPCOMING_DAYS] days,
- * [plannedWeeks] the planned distance of each week after this one, and [paces] the plan's pace bands by zone (sec/mi).
- * Only planned workouts count as planned runs; notes and other calendar events never do.
+ * [plannedWeeks] the planned distance of each week after this one, [paces] the plan's pace bands by zone (sec/mi), and
+ * [activeSpan] the INJURED or SICK span covering today, INJURED first. Only planned workouts count as planned runs;
+ * notes and other calendar events never do.
  */
 data class PlanContext(
     val planId: Long?,
@@ -38,6 +42,7 @@ data class PlanContext(
     val upcoming: List<DayEntry>,
     val plannedWeeks: List<Pair<LocalDate, Double>>,
     val paces: Map<Zone, PaceBand>,
+    val activeSpan: CalendarSpan? = null,
 ) {
     val plannedThisWeek: Int get() = thisWeek.count { it.state.planned }
     val doneThisWeek: Int get() = thisWeek.count { it.state == EntryState.COMPLETED }
@@ -116,7 +121,8 @@ class DashboardHolder(
         val monday = mondayOnOrBefore(today)
         val last = monday.plusWeeks(PLANNED_WEEKS_AHEAD + 1L).minusDays(1)
         val workouts = planId?.let { session.folderWorkouts(it) }.orEmpty()
-        val events = session.events(monday, last)
+        // Read further back so a span that started before this week still covers it.
+        val events = EventSpans.overlapping(session.events(monday.minusDays(EventSpans.READ_LOOKBACK_DAYS), last), monday, last)
         val thisWeeksRuns = activities.filter { it.startDateLocal.toLocalDate() >= monday }
         val entries = MonthGrid.entries(events, thisWeeksRuns, workouts.associateBy { it.id }, today)
         val until = today.plusDays(UPCOMING_DAYS.toLong())
@@ -131,6 +137,11 @@ class DashboardHolder(
                     start to entries.filter { it.date.inWeekOf(start) }.sumOf { it.plannedDistanceM ?: 0.0 }
                 },
             paces = WorkoutClassifier.labelledPaces(workouts),
+            activeSpan =
+                EventSpans
+                    .illness(events)
+                    .filter { today in it.first..it.last }
+                    .maxWithOrNull(compareBy({ it.kind == SpanKind.INJURED }, { it.first })),
         )
     }
 

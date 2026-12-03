@@ -197,6 +197,63 @@ class RulesEngineTest {
         assertTrue(result.all { it.ruleId == RuleIds.rule(8) }, result.keys().toString())
     }
 
+    private fun span(
+        kind: SpanKind,
+        first: LocalDate,
+        last: LocalDate,
+    ) = CalendarSpan(70, kind, first, last, "Calf strain", null)
+
+    private fun List<Suggestion>.withoutCalendarSource() = map { it.copy(reason = it.reason.removeSuffix(CALENDAR_SOURCE)) }
+
+    @Test
+    fun `an INJURED or SICK span covering today overrides like an open report from its first day, naming the calendar (AC 32)`() {
+        for (kind in listOf(SpanKind.INJURED, SpanKind.SICK)) {
+            val first = START.minusDays(2)
+            val fromSpan = RulesEngine.analyse(mixedInput().copy(calendarSpans = listOf(span(kind, first, START.plusDays(3)))))
+            val fromReport = RulesEngine.analyse(mixedInput().copy(injuryReports = listOf(InjuryReport(first, "sore calf", null))))
+
+            assertTrue(fromSpan.isNotEmpty() && fromSpan.all { it.ruleId == RuleIds.rule(8) }, fromSpan.keys().toString())
+            assertTrue(fromSpan.all { it.reason.endsWith(CALENDAR_SOURCE) })
+            assertEquals(fromReport, fromSpan.withoutCalendarSource())
+        }
+    }
+
+    @Test
+    fun `an INJURED span that started 120 days ago and covers today gives the same override (AC 149)`() {
+        val first = START.minusDays(120)
+        val fromSpan = RulesEngine.analyse(mixedInput().copy(calendarSpans = listOf(span(SpanKind.INJURED, first, START.plusDays(10)))))
+        val fromReport = RulesEngine.analyse(mixedInput().copy(injuryReports = listOf(InjuryReport(first, "sore calf", null))))
+
+        assertEquals(listOf(RuleIds.rule(8) to 5L), fromSpan.keys())
+        assertEquals(fromReport, fromSpan.withoutCalendarSource())
+    }
+
+    @Test
+    fun `an in-app report starting within an INJURED span gives exactly one rule 8 suggestion, from the report (AC 35)`() {
+        // Only the long run changes under rule 8 here, so one report gives one suggestion.
+        val easyWeek = plan(listOf(workout(1, 0, listOf(easyMi(5.0))), workout(5, 6, listOf(longMi(8.0)))))
+        val injured = span(SpanKind.INJURED, START.minusDays(3), START.plusDays(3))
+        val report = InjuryReport(START.minusDays(1), "sore calf", null)
+
+        val result = RulesEngine.analyse(input(easyWeek).copy(injuryReports = listOf(report), calendarSpans = listOf(injured)))
+
+        val only = result.single()
+        assertEquals(RuleIds.rule(8), only.ruleId)
+        assertFalse(only.reason.endsWith(CALENDAR_SOURCE))
+        assertTrue("${report.startDate}" in only.reason)
+        // Once the athlete resolves that report, the span it matched drives nothing either.
+        val resolved = listOf(report.copy(resolvedOn = START))
+        val afterResolve = RulesEngine.analyse(input(easyWeek).copy(injuryReports = resolved, calendarSpans = listOf(injured)))
+        assertTrue(afterResolve.none { it.ruleId == RuleIds.rule(8) })
+    }
+
+    @Test
+    fun `a HOLIDAY span covering today gives no rule 8 (AC 38)`() {
+        val holiday = listOf(span(SpanKind.HOLIDAY, START.minusDays(2), START.plusDays(3)))
+
+        assertEquals(RulesEngine.analyse(mixedInput()), RulesEngine.analyse(mixedInput().copy(calendarSpans = holiday)))
+    }
+
     @Test
     fun `a suggestion on a fully encodable workout of a known method is writable (AC 62)`() {
         val s = RulesEngine.analyse(mixedInput()).first { it.ruleId == RuleIds.rule(1) && it.targetWorkoutId == 1L }
@@ -502,5 +559,6 @@ class RulesEngineTest {
 
     private companion object {
         const val INCOMPLETE_STEP = "(step without amount or pace)"
+        const val CALENDAR_SOURCE = " (from your intervals.icu calendar)"
     }
 }

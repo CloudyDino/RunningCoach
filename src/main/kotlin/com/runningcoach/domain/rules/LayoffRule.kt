@@ -15,9 +15,9 @@ import java.time.LocalDate
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
-/** `R/AGENTS.md` §6 rule 0: after six or more days without running, rebuild with easy running before anything else. */
+/** `R/AGENTS.md` §6 rule 0: after six or more days missed, rebuild with easy running before anything else. */
 internal object LayoffRule {
-    /** The shortest run-free gap that triggers the rule. */
+    /** The fewest missed days that trigger the rule, and the shortest run-free gap that counts as a layoff. */
     const val MIN_GAP_DAYS = 6
 
     // Complete weeks before the gap whose mean sets the return volume.
@@ -43,7 +43,7 @@ internal object LayoffRule {
         "Daniels' Running Formula ch. 9 (after time off, return at half then three quarters of prior volume; " +
             "a week off costs little fitness, so move the goal rather than the paces)"
 
-    /** A run-free stretch from [start] through [end], [days] long. */
+    /** A layoff of [days] missed days, the first on [start] and the last on [end]. */
     private data class Gap(
         val start: LocalDate,
         val end: LocalDate,
@@ -51,13 +51,13 @@ internal object LayoffRule {
     )
 
     /**
-     * Rule 0 for the latest gap of at least [MIN_GAP_DAYS] run-free days whose return window (the gap's length again,
-     * from the day after it) reaches today (AC 38, 42). Every planned run in the window from today becomes one easy
+     * Rule 0 for a layoff of at least [MIN_GAP_DAYS] [missedDays] whose return window (the layoff's length again, from
+     * the day after its last) reaches today (AC 38, 42). Every planned run in the window from today becomes one easy
      * step capped at the pre-break mean week × 50% (first half, rounded up) or 75% per run (AC 39, 40), plus one goal
      * advisory (AC 41). Without a complete pre-break week only one advisory is given (AC 43).
      */
     fun rule0(input: AnalysisInput): List<RuleDraft> {
-        val gap = latestGap(input) ?: return emptyList()
+        val gap = layoff(input) ?: return emptyList()
         val windowStart = gap.end.plusDays(1)
         val windowEnd = gap.end.plusDays(gap.days.toLong())
         if (windowEnd < input.today) return emptyList()
@@ -80,7 +80,7 @@ internal object LayoffRule {
                     RuleDraft(
                         ruleId = RuleIds.rule(0),
                         reason =
-                            "Back from ${gap.days} days without running: easy running only through $windowEnd, this run at most " +
+                            "Back from ${gap.days} missed days: easy running only through $windowEnd, this run at most " +
                                 "${formatVolume(method, cap)} (${percent(share)}% of the pre-break ${formatVolume(method, mean)} week " +
                                 "over ${input.runsPerWeek} runs). Pace bands stay as they are.",
                         citation = CITATION,
@@ -94,6 +94,31 @@ internal object LayoffRule {
                 }
         return runs + goalDraft(gap)
     }
+
+    /** The [missedDays], when there are at least [MIN_GAP_DAYS] of them. */
+    private fun layoff(input: AnalysisInput): Gap? {
+        val missed = missedDays(input)
+        return if (missed.size < MIN_GAP_DAYS) null else Gap(missed.min(), missed.max(), missed.size)
+    }
+
+    /**
+     * The latest run gap's days and every day before today in the window that a SICK or INJURED span covers, run or
+     * not, each once (AC 36); holidays add none (AC 38).
+     */
+    internal fun missedDays(input: AnalysisInput): Set<LocalDate> {
+        val gapDays = latestGap(input)?.let { daysFrom(it.start, it.end) }.orEmpty()
+        val spanDays =
+            input.calendarSpans
+                .filter { it.kind.illness }
+                .flatMap { daysFrom(maxOf(it.first, input.activitiesFrom), minOf(it.last, input.today.minusDays(1))) }
+        return (gapDays + spanDays).toSet()
+    }
+
+    /** [first] through [last], none when [last] is before [first]. */
+    private fun daysFrom(
+        first: LocalDate,
+        last: LocalDate,
+    ): List<LocalDate> = generateSequence(first) { it.plusDays(1) }.takeWhile { it <= last }.toList()
 
     /** The most recent run-free stretch of at least [MIN_GAP_DAYS] days before today with a run before it, within the window. */
     private fun latestGap(input: AnalysisInput): Gap? {
@@ -155,7 +180,7 @@ internal object LayoffRule {
     private fun goalDraft(gap: Gap): RuleDraft =
         RuleDraft(
             ruleId = RuleIds.rule(0),
-            reason = "${gap.days} days without running (${gap.start} to ${gap.end}). ${goalAdvice(gap)}",
+            reason = "${gap.days} days missed (${gap.start} to ${gap.end}). ${goalAdvice(gap)}",
             citation = CITATION,
             target = null,
             afterSteps = null,
@@ -169,12 +194,12 @@ internal object LayoffRule {
         RuleDraft(
             ruleId = RuleIds.rule(0),
             reason =
-                "${gap.days} days without running (${gap.start} to ${gap.end}), but no complete week of running before them " +
+                "${gap.days} days missed (${gap.start} to ${gap.end}), but no complete week of running before them " +
                     "to size the return from: run easy only for the next ${gap.days} days and build gradually. ${goalAdvice(gap)}",
             citation = CITATION,
             target = null,
             afterSteps = null,
-            currentValue = "${gap.days} run-free days, no pre-break week on record",
+            currentValue = "${gap.days} missed days, no pre-break week on record",
             proposedValue = "easy running only for ${gap.days} days; ${proposedGoal(gap)}",
             groupKey = null,
             comparedValues = listOf(gap.start.toString(), gap.days.toString()),

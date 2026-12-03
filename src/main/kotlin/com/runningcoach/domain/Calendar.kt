@@ -30,7 +30,14 @@ data class CalendarEvent(
     }
 }
 
-enum class SpanKind { SICK, INJURED, HOLIDAY }
+/** A multi-day calendar category; an [illness] span stops training, a holiday only takes the athlete away. */
+enum class SpanKind(
+    val illness: Boolean,
+) {
+    SICK(true),
+    INJURED(true),
+    HOLIDAY(false),
+}
 
 /** A SICK, INJURED or HOLIDAY event's covered days, [first] through [last] inclusive; [note] is its description. */
 data class CalendarSpan(
@@ -50,8 +57,6 @@ object EventSpans {
     /** `YYYY-MM-DD` prefix of an `end_date_local` timestamp. */
     private const val DATE_LENGTH = 10
 
-    private val ILLNESS_KINDS = setOf(SpanKind.SICK, SpanKind.INJURED)
-
     /**
      * The last day covered by an event starting [start] whose exclusive end is [endDateLocal] (AC 21); a missing end,
      * or one on or before [start], covers [start] alone (AC 22, 23). A timed end after midnight still covers its own day.
@@ -67,7 +72,7 @@ object EventSpans {
     }
 
     /** One span per SICK or INJURED event. */
-    fun illness(events: List<CalendarEvent>): List<CalendarSpan> = spans(events).filter { it.kind in ILLNESS_KINDS }
+    fun illness(events: List<CalendarEvent>): List<CalendarSpan> = spans(events).filter { it.kind.illness }
 
     /** One away period per HOLIDAY event (AC 37). */
     fun holidays(events: List<CalendarEvent>): List<CalendarSpan> = spans(events).filter { it.kind == SpanKind.HOLIDAY }

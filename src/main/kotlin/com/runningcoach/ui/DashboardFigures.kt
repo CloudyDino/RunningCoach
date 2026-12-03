@@ -1,5 +1,6 @@
 package com.runningcoach.ui
 
+import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.WellnessSeries
 import com.runningcoach.domain.wholeMinutes
 import com.runningcoach.ui.components.BarKind
@@ -76,13 +77,17 @@ fun wellnessSummaries(series: List<WellnessSeries>): List<WellnessSummary> =
         WellnessSummary(field, lastDate, last, before.takeIf { it.isNotEmpty() }?.map { it.second }?.average(), points.takeLast(SPARK_DAYS))
     }
 
-/** This week against the plan: [runs] run so far, [planned] workouts, [done] and [missed] of them, and [toGoM] still planned from today. */
+/**
+ * This week against the plan: [runs] run so far, [planned] workouts, [done] and [missed] of them, [toGoM] still planned
+ * from today, and the injury or illness [activeSpan] covering today.
+ */
 data class WeekProgress(
     val runs: Int,
     val planned: Int,
     val done: Int,
     val missed: Int,
     val toGoM: Double,
+    val activeSpan: CalendarSpan? = null,
 )
 
 /** This week's progress; planned counts are zero without a plan context. */
@@ -100,15 +105,19 @@ val DashboardState.weekProgress: WeekProgress
                     .filter {
                         it.state == EntryState.PLANNED && (today == null || it.date >= today)
                     }.sumOf { it.plannedDistanceM ?: 0.0 },
+            activeSpan = plan?.activeSpan,
         )
     }
 
-/** The headline sentence under this week's distance, in [units]. */
+/** The headline sentence under this week's distance, in [units], led by any injury or illness covering today (AC 39). */
 fun WeekProgress.sentence(units: Units): String {
-    if (planned == 0) return if (runs == 0) "No runs yet this week." else "$runs ${if (runs == 1) "run" else "runs"} so far this week."
+    val since = activeSpan?.let { "${it.kind.displayName} since ${it.first.format(Dates.weekdayDayMonth)}. " }.orEmpty()
+    if (planned == 0) {
+        return since + if (runs == 0) "No runs yet this week." else "$runs ${if (runs == 1) "run" else "runs"} so far this week."
+    }
     val toGo = if (toGoM > 0) ", ${units.distanceWithUnit(toGoM)} to go." else "."
     val missedText = if (missed > 0) " $missed missed." else ""
-    return "$done of $planned planned runs done$toGo$missedText"
+    return "$since$done of $planned planned runs done$toGo$missedText"
 }
 
 /** The mean distance of the completed weeks before this one, or null with none. */

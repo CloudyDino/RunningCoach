@@ -3,6 +3,7 @@ package com.runningcoach.ui
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.data.PreferencesStore
+import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.Zone
 import com.runningcoach.testing.FakeIntervalsServer
@@ -148,7 +149,7 @@ class DashboardHolderTest {
             assertEquals(PLANNED_WEEKS_AHEAD, plan.plannedWeeks.size)
             assertEquals(PaceBand(530.0, 580.0), plan.paces[Zone.E])
             val events = server.requests.last { it.path == "/athlete/$OWNER/events" }.query
-            assertEquals("2027-03-01", events["oldest"])
+            assertEquals(LocalDate.of(2027, 3, 1).minusDays(EventSpans.READ_LOOKBACK_DAYS).toString(), events["oldest"])
             assertEquals("2027-04-04", events["newest"])
             assertTrue(server.writes().isEmpty())
             session.close()
@@ -201,6 +202,36 @@ class DashboardHolderTest {
             assertEquals(1, plan.plannedThisWeek)
             assertEquals(listOf(601L), plan.upcoming.map { it.event?.id })
             assertTrue(server.requests.none { it.path.endsWith("/workouts") })
+            session.close()
+        }
+
+    @Test
+    fun `an INJURED span covering today, begun before this week, leads the week line over a SICK one (AC 39)`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = "{}")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/events",
+                body =
+                    """
+                    [{"id":701,"category":"INJURED","start_date_local":"2027-02-22T00:00:00",
+                      "end_date_local":"2027-03-06T00:00:00","name":"Calf strain"},
+                     {"id":702,"category":"SICK","start_date_local":"2027-03-02T00:00:00",
+                      "end_date_local":"2027-03-05T00:00:00","name":"Cold"},
+                     {"id":703,"category":"INJURED","start_date_local":"2027-02-01T00:00:00",
+                      "end_date_local":"2027-02-10T00:00:00","name":"Old knee"}]
+                    """.trimIndent(),
+            )
+            val session = session()
+            val holder = DashboardHolder(session, backgroundScope)
+
+            holder.refresh().join()
+
+            val state = holder.state.value
+            assertEquals(701L, state.plan?.activeSpan?.eventId)
+            assertEquals("Injured since Mon 22 Feb. No runs yet this week.", state.weekProgress.sentence(Units.MILES))
             session.close()
         }
 

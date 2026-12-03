@@ -31,7 +31,7 @@ object RulesEngine {
 
     private fun drafts(input: AnalysisInput): List<RuleDraft> {
         // An active report overrides every other rule (AC 31); the latest one sets the window.
-        val report = input.injuryReports.filter { it.active }.maxByOrNull { it.startDate }
+        val report = (input.injuryReports + calendarReports(input)).filter { it.active }.maxByOrNull { it.startDate }
         if (report != null) return InjuryRules.rule8(input, report)
         return listOf(
             InjuryRules::confirm,
@@ -48,6 +48,19 @@ object RulesEngine {
             it(input)
         }
     }
+
+    /**
+     * Each SICK or INJURED span covering today as an active report (AC 32); one that has ended behaves as a resolved
+     * report, which drives nothing (AC 33, 34). A span that an in-app report starts within gives way to that report
+     * (AC 35), and holidays never count (AC 38).
+     */
+    private fun calendarReports(input: AnalysisInput): List<InjuryReport> =
+        input.calendarSpans
+            .filter { span ->
+                span.kind.illness &&
+                    input.today in span.first..span.last &&
+                    input.injuryReports.none { it.startDate in span.first..span.last }
+            }.map { InjuryReport(it.first, it.name, resolvedOn = null, fromCalendar = true) }
 
     private fun suggestion(
         draft: RuleDraft,

@@ -1,6 +1,7 @@
 package com.runningcoach.domain.rules
 
 import com.runningcoach.domain.AnalysedPlan
+import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.RuleFixtures.D_BANDS
 import com.runningcoach.domain.RuleFixtures.SINGLES
@@ -14,6 +15,7 @@ import com.runningcoach.domain.RuleFixtures.workout
 import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.RulesEngine
 import com.runningcoach.domain.RunActivity
+import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.Suggestion
@@ -65,9 +67,11 @@ class LayoffRuleTest {
         today: LocalDate,
         plan: AnalysedPlan = daniels,
         activitiesFrom: LocalDate = preFrom,
+        spans: List<CalendarSpan> = emptyList(),
     ) = RulesEngine
-        .analyse(input(plan, today).copy(activities = activities, activitiesFrom = activitiesFrom, runsPerWeek = 4))
-        .filter { it.ruleId == RuleIds.rule(0) }
+        .analyse(
+            input(plan, today).copy(activities = activities, activitiesFrom = activitiesFrom, runsPerWeek = 4, calendarSpans = spans),
+        ).filter { it.ruleId == RuleIds.rule(0) }
 
     private fun List<Suggestion>.targeted() = filter { it.targetWorkoutId != null }
 
@@ -202,5 +206,66 @@ class LayoffRuleTest {
 
         assertEquals(analyse(activities(10, 3), today), analyse(withEmptyRuns, today))
         assertTrue(analyse(withEmptyRuns, today).isNotEmpty())
+    }
+
+    private fun span(
+        kind: SpanKind,
+        first: LocalDate,
+        last: LocalDate,
+    ) = CalendarSpan(70, kind, first, last, "Flu", null)
+
+    /** Rule 0's missed days on 1 Dec 2026 with a run on each of [runDays] since 1 Nov and [spans] on the calendar. */
+    private fun missedDays(
+        runDays: List<LocalDate>,
+        spans: List<CalendarSpan>,
+    ): Int {
+        val today = LocalDate.of(2026, 12, 1)
+        val input = input(null, today).copy(activities = runDays.map { run(it) }, activitiesFrom = nov(1), calendarSpans = spans)
+        return LayoffRule.missedDays(input).size
+    }
+
+    private fun nov(day: Int) = LocalDate.of(2026, 11, day)
+
+    @Test
+    fun `missed days are the union of the latest run gap and past SICK days, run or not, each once (AC 36)`() {
+        val sick = listOf(span(SpanKind.SICK, nov(24), nov(27)))
+        val noRunsFrom20th = (1..19).map(::nov)
+        val everyDay = (1..30).map(::nov)
+
+        assertEquals(11, missedDays(noRunsFrom20th, sick))
+        assertEquals(4, missedDays(everyDay, sick))
+        assertEquals(4, missedDays(everyDay, listOf(span(SpanKind.INJURED, nov(24), nov(27)))))
+        // Overlapping spans count their shared days once; today and later are not yet missed.
+        assertEquals(7, missedDays(everyDay, sick + span(SpanKind.INJURED, nov(26), LocalDate.of(2026, 12, 5))))
+    }
+
+    @Test
+    fun `a HOLIDAY span adds no missed days (AC 38)`() {
+        val holiday = listOf(span(SpanKind.HOLIDAY, nov(24), nov(27)))
+
+        assertEquals(0, missedDays((1..30).map(::nov), holiday))
+        assertEquals(11, missedDays((1..19).map(::nov), holiday))
+        val today = LocalDate.of(2027, 3, 17)
+        val awayAndRunning = analyse(activities(10, 3), today, spans = listOf(span(SpanKind.HOLIDAY, lastRun.minusDays(20), lastRun)))
+        assertEquals(analyse(activities(10, 3), today), awayAndRunning)
+    }
+
+    @Test
+    fun `eight SICK days with runs recorded on them start a return window after the span (AC 36)`() {
+        // Runs every Monday, Wednesday, Friday and Sunday through 03-17, never six days apart; SICK 03-08 to 03-15.
+        val runs =
+            generateSequence(preFrom) { it.plusDays(1) }
+                .takeWhile { it < LocalDate.of(2027, 3, 17) }
+                .filter { it.dayOfWeek in runDays }
+                .map { run(it) }
+                .toList()
+        val sick = listOf(span(SpanKind.SICK, LocalDate.of(2027, 3, 8), LocalDate.of(2027, 3, 15)))
+
+        val result = analyse(runs, LocalDate.of(2027, 3, 17), spans = sick)
+
+        assertTrue(analyse(runs, LocalDate.of(2027, 3, 17)).isEmpty())
+        // The window runs 03-16 to 03-23; from today, 03-17, that is workouts 16 to 22.
+        assertEquals((16L..22L).toList(), result.targeted().map { it.targetWorkoutId })
+        assertTrue(result.targeted().all { "Back from 8 missed days" in it.reason })
     }
 }

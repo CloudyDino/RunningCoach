@@ -2,6 +2,7 @@ package com.runningcoach.ui
 
 import androidx.compose.ui.graphics.Color
 import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.Zone
 import com.runningcoach.ui.theme.ExtendedColors
 
@@ -41,6 +42,15 @@ val MethodId.displayName: String
         when (this) {
             MethodId.DANIELS -> "Daniels"
             MethodId.SINGLES -> "Norwegian Singles"
+        }
+
+/** The span category's name as every screen shows it. */
+val SpanKind.displayName: String
+    get() =
+        when (this) {
+            SpanKind.SICK -> "Sick"
+            SpanKind.INJURED -> "Injured"
+            SpanKind.HOLIDAY -> "Holiday"
         }
 
 /** The colour of [zone] on chips, legends and pace lists. */

@@ -15,11 +15,15 @@ object RuleIds {
 /** Wellness `injury` at or above this, on intervals.icu's 1–4 scale, counts as a niggle worth reporting. */
 const val INJURY_NIGGLE_THRESHOLD = 2.0
 
-/** An injury the athlete reported in the app; it stays active until [resolvedOn] is set (AC 68). */
+/**
+ * An injury the athlete reported in the app, or a SICK or INJURED span of their calendar when [fromCalendar]; it stays
+ * active until [resolvedOn] is set (AC 68).
+ */
 data class InjuryReport(
     val startDate: LocalDate,
     val note: String,
     val resolvedOn: LocalDate?,
+    val fromCalendar: Boolean = false,
 ) {
     val active: Boolean get() = resolvedOn == null
 }
