@@ -1,18 +1,20 @@
 # Design notes
 
 Colour carries data and state only. Every role keeps one hue in both themes: dark mode keeps the original bright
-accents, and light mode uses the matching Catppuccin Latte colour. The values live in
-[Theme.kt](/src/main/kotlin/com/runningcoach/ui/theme/Theme.kt); screens read them through the theme, never as literals.
+accents, and light mode uses the matching Catppuccin Latte colour. The colour values live only in
+[Theme.kt](/src/main/kotlin/com/runningcoach/ui/theme/Theme.kt), the `ExtendedColors` roles below among them; screens
+read them through the theme (`ext.<role>`), never as literals, and this file names roles, not values.
 
 ## Colour roles
 
-| Role | Dark | Light | Purpose |
-|---|---|---|---|
-| `hairline` | #3A3A52 | #DDDDE8 | 1 dp borders and dividers instead of shadows (the Material `outline` slot) |
-| `spanInjured` | #FF8A9A | #E64553 | An INJURED calendar span: a tinted bar across every day it covers |
-| `spanSick` | #60A5FA | #1E66F5 | A SICK calendar span: a tinted bar across every day it covers |
-| `spanHoliday` | #2DD4BF | #179299 | A HOLIDAY calendar span: a tinted bar across every day it covers |
+| Role | Purpose |
+|---|---|
+| `hairline` | 1 dp borders and dividers instead of shadows; the Material `outline` slot takes the same colour |
+| `spanInjured` | An INJURED calendar span: a tinted bar across every day it covers |
+| `spanSick` | A SICK calendar span: a tinted bar across every day it covers |
+| `spanHoliday` | A HOLIDAY calendar span: a tinted bar across every day it covers |
 
-A span bar is the role's colour at 24% behind its label ("Injured · Calf strain"). The label shows on the span's first
-day and at the start of each week row it continues into. Planned workouts on a day an INJURED or SICK span covers keep
-their chips at 40% opacity; a holiday alone leaves them as they are.
+A span bar is the role's colour tinted at `SPAN_TINT_ALPHA` (components/Data.kt) behind its label ("Injured · Calf
+strain"). The label shows on the span's first day and at the start of each week row it continues into. Planned
+workouts on a day an INJURED or SICK span covers keep their chips, drawn at `DE_EMPHASISED_ALPHA` (CalendarScreen.kt);
+a holiday alone leaves them as they are.

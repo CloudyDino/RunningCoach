@@ -446,7 +446,7 @@ class CalendarHolderTest {
         }
 
     @Test
-    fun `selecting a span opens its first and last covered day and its note (AC 30)`() =
+    fun `selecting a span opens its first and last covered day and its note (§0b AC 30)`() =
         runTest {
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":8}""")
             ownerFolders()
@@ -465,25 +465,29 @@ class CalendarHolderTest {
             val holder = CalendarHolder(session, backgroundScope)
             holder.refresh().join()
             val spans = holder.state.value.spans()
-
-            holder.selectSpan(spans.first())
-            holder.refresh().join()
-
-            val state = holder.state.value
-            val open = assertNotNull(state.selectedSpan)
-            assertEquals(LocalDate.of(2027, 2, 24), open.span.first)
-            assertEquals(LocalDate.of(2027, 3, 3), open.span.last)
-            assertEquals("Physio on Friday", open.span.note)
-            assertEquals("Wed 24 Feb – Wed 3 Mar", open.dates)
             // The grid shows the span's visible days, 1 to 3 March, and dims the workout on one of them.
             assertEquals(3, spans.size)
-            val workout = state.entries().single()
+            val workout =
+                holder.state.value
+                    .entries()
+                    .single()
             assertTrue(workout.deEmphasised)
 
             holder.select(workout)
-            assertNull(holder.state.value.selectedSpan)
+            holder.select(CalendarSelection.Span(spans.first()))
+            holder.refresh().join()
+
+            val state = holder.state.value
+            // Opening the span closed the workout's detail; the refresh re-pointed the span's.
+            assertNull(state.selected)
+            val open = assertIs<CalendarSelection.Span>(state.selection).entry
+            assertEquals(LocalDate.of(2027, 2, 24), open.span.first)
+            assertEquals(LocalDate.of(2027, 3, 3), open.span.last)
+            assertEquals("Physio on Friday", open.note)
+            assertEquals("Wed 24 Feb – Wed 3 Mar", open.dates)
+
             holder.clearSelection()
-            assertNull(holder.state.value.selected)
+            assertNull(holder.state.value.selection)
             session.close()
         }
 

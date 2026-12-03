@@ -58,11 +58,28 @@ data class DayEntry(
         if (event != null) other.event?.id == event.id else activity != null && other.event == null && other.activity?.id == activity.id
 }
 
-/** A SICK, INJURED or HOLIDAY span on one day it covers, labelled by its category and name, never as a note (AC 25). */
+/**
+ * A SICK, INJURED or HOLIDAY span on [date], one of the days it covers, labelled by its category and name, never as a
+ * note (AC 25). Its piece of the bar [starts] and [ends] the bar on the span's first and last day, and [showsLabel] on
+ * the first day and at the start of each week row it continues into.
+ */
 data class SpanEntry(
     val span: CalendarSpan,
+    val date: LocalDate,
 ) {
     val label: String get() = listOf(span.kind.displayName, span.name).filter { it.isNotBlank() }.joinToString(" · ")
+
+    val starts: Boolean get() = date == span.first
+
+    val ends: Boolean get() = date == span.last
+
+    val showsLabel: Boolean get() = starts || date.dayOfWeek == DayOfWeek.MONDAY
+
+    /** The detail's title: the event name, else its category. */
+    val title: String get() = span.name.ifBlank { span.kind.displayName }
+
+    /** The event's description as the detail shows it, null when blank. */
+    val note: String? get() = span.note?.trim()?.takeIf { it.isNotEmpty() }
 
     /** The span's covered days as the detail shows them: one day, or its first through its last (AC 30). */
     val dates: String
@@ -143,7 +160,7 @@ object MonthGrid {
                         val covering = EventSpans.covering(spans, date)
                         val ill = covering.any { it.kind.illness }
                         val entries = byDate[date].orEmpty().map { if (ill && it.state.planned) it.copy(deEmphasised = true) else it }
-                        CalendarDay(date, YearMonth.from(date) == month, date == today, entries, covering.map(::SpanEntry))
+                        CalendarDay(date, YearMonth.from(date) == month, date == today, entries, covering.map { SpanEntry(it, date) })
                     }
                 val scheduled = days.flatMap { it.entries }.filter { it.state.planned }
                 CalendarWeek(

@@ -29,6 +29,8 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 data class ExtendedColors(
     val faint: Color,
     val sidebar: Color,
+    /** 1 dp borders and dividers instead of shadows; also the Material `outline` slot. */
+    val hairline: Color,
     val data1: Color,
     val data2: Color,
     val data3: Color,
@@ -59,6 +61,7 @@ internal val DarkExtended =
     ExtendedColors(
         faint = Color(0xFF8A8AA6),
         sidebar = Color(0xFF14142A),
+        hairline = Color(0xFF3A3A52),
         data1 = Color(0xFF22D3EE),
         data2 = Color(0xFFA598FF),
         data3 = Color(0xFFFF4D7D),
@@ -87,6 +90,7 @@ internal val LightExtended =
     ExtendedColors(
         faint = Color(0xFF6B6B8A),
         sidebar = Color(0xFFF8F8FC),
+        hairline = Color(0xFFDDDDE8),
         data1 = Color(0xFF209FB5),
         data2 = Color(0xFF8839EF),
         data3 = Color(0xFFEA76CB),
@@ -130,7 +134,7 @@ private val DarkScheme: ColorScheme =
         surfaceContainer = Color(0xFF1A1A2E),
         surfaceContainerHigh = Color(0xFF1F1F36),
         surfaceContainerHighest = Color(0xFF252540),
-        outline = Color(0xFF3A3A52),
+        outline = DarkExtended.hairline,
         outlineVariant = Color(0xFF2C2C44),
         error = Color(0xFFFF6B7F),
         onError = Color(0xFF0F0F1A),
@@ -155,7 +159,7 @@ private val LightScheme: ColorScheme =
         surfaceContainer = Color(0xFFFFFFFF),
         surfaceContainerHigh = Color(0xFFF3F3F9),
         surfaceContainerHighest = Color(0xFFEDEDF5),
-        outline = Color(0xFFDDDDE8),
+        outline = LightExtended.hairline,
         outlineVariant = Color(0xFFE8E8F0),
         error = Color(0xFFD20F39),
         onError = Color(0xFFFFFFFF),

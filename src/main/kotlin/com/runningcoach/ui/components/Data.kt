@@ -30,6 +30,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -190,6 +191,24 @@ private val ChipShape = RoundedCornerShape(ChipCorner)
 private val ChipPaddingH = 7.dp
 private val ChipPaddingV = 4.dp
 private val ChipDot = 7.dp
+private val SelectedBorder = 2.dp
+
+/**
+ * A chip's frame: clipped to [shape] over [fill], a [SelectedBorder] in [selectedColor] when [selected], clickable when
+ * [onClick] is given, and the chip padding.
+ */
+private fun Modifier.chipFrame(
+    shape: Shape,
+    fill: Modifier,
+    selected: Boolean,
+    selectedColor: Color,
+    onClick: (() -> Unit)?,
+): Modifier =
+    clip(shape)
+        .then(fill)
+        .then(if (selected) Modifier.border(SelectedBorder, selectedColor, shape) else Modifier)
+        .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+        .padding(horizontal = ChipPaddingH, vertical = ChipPaddingV)
 
 /**
  * A workout chip in [color]: [look] sets how it is drawn; [meta] is the line under the title, or beside it when
@@ -210,25 +229,21 @@ fun WorkoutChip(
     val colors = MaterialTheme.colorScheme
     val missed = look == ChipLook.MISSED
     val dashed = colors.outline
+    val fill =
+        when (look) {
+            ChipLook.MISSED ->
+                Modifier.drawBehind {
+                    drawRoundRect(
+                        dashed,
+                        cornerRadius = CornerRadius(ChipCorner.toPx()),
+                        style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f))),
+                    )
+                }
+            ChipLook.DONE -> Modifier.background(color.copy(alpha = 0.16f))
+            ChipLook.PLANNED -> Modifier.border(1.dp, color.copy(alpha = 0.6f), ChipShape)
+        }
     Row(
-        modifier
-            .clip(ChipShape)
-            .then(
-                when (look) {
-                    ChipLook.MISSED ->
-                        Modifier.drawBehind {
-                            drawRoundRect(
-                                dashed,
-                                cornerRadius = CornerRadius(7.dp.toPx()),
-                                style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f))),
-                            )
-                        }
-                    ChipLook.DONE -> Modifier.background(color.copy(alpha = 0.16f))
-                    ChipLook.PLANNED -> Modifier.border(1.dp, color.copy(alpha = 0.6f), ChipShape)
-                },
-            ).then(if (selected) Modifier.border(2.dp, colors.primary, ChipShape) else Modifier)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = ChipPaddingH, vertical = ChipPaddingV),
+        modifier.chipFrame(ChipShape, fill, selected, colors.primary, onClick),
         horizontalArrangement = Arrangement.spacedBy(Spacing.s),
         verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
     ) {
@@ -287,12 +302,13 @@ fun SpanBar(
     val shape = RoundedCornerShape(topStart = start, bottomStart = start, topEnd = end, bottomEnd = end)
     Text(
         label.orEmpty(),
-        modifier
-            .clip(shape)
-            .background(color.copy(alpha = SPAN_TINT_ALPHA))
-            .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = ChipPaddingH, vertical = ChipPaddingV),
+        modifier.chipFrame(
+            shape,
+            Modifier.background(color.copy(alpha = SPAN_TINT_ALPHA)),
+            selected,
+            MaterialTheme.colorScheme.primary,
+            onClick,
+        ),
         style = MaterialTheme.typography.chipTitle,
         color = MaterialTheme.colorScheme.onSurface,
         maxLines = 1,

@@ -255,7 +255,7 @@ class MonthGridTest {
     ) = generateSequence(first) { it.plusDays(1) }.takeWhile { it <= last }.toList()
 
     @Test
-    fun `a span shows on every covered day inside a week row, across rows and across a month boundary (AC 24)`() {
+    fun `a span shows on every covered day inside a week row, across rows and across a month boundary (§0b AC 24)`() {
         val inRow = spanEvent(30, "SICK", LocalDate.of(2026, 12, 2), LocalDate.of(2026, 12, 4))
         val acrossRows = spanEvent(31, "INJURED", LocalDate.of(2026, 12, 12), LocalDate.of(2026, 12, 15))
         val acrossMonths = spanEvent(32, "HOLIDAY", LocalDate.of(2026, 11, 26), LocalDate.of(2027, 1, 2))
@@ -270,7 +270,7 @@ class MonthGridTest {
     }
 
     @Test
-    fun `span entries are labelled by category with the event name, never as a calendar note (AC 25)`() {
+    fun `span entries are labelled by category with the event name, never as a calendar note (§0b AC 25)`() {
         val day = LocalDate.of(2026, 12, 3)
         val events =
             listOf(
@@ -283,14 +283,34 @@ class MonthGridTest {
 
         // One entry each, INJURED then SICK then HOLIDAY.
         assertEquals(listOf("Injured · Calf strain", "Sick · Flu", "Holiday · Lisbon"), onDay.spans.map { it.label })
-        assertTrue(weeks.flatMap { it.days }.all { d -> d.spans.none { "Calendar note" in it.label } })
         // No span event is a note chip.
         assertTrue(weeks.flatMap { w -> w.days.flatMap { it.entries } }.isEmpty())
-        assertEquals("Injured", SpanEntry(CalendarSpan(42, SpanKind.INJURED, day, day, "", null)).label)
+        val unnamed = SpanEntry(CalendarSpan(42, SpanKind.INJURED, day, day, "", " "), day)
+        assertEquals("Injured", unnamed.label)
+        assertEquals("Injured", unnamed.title)
+        assertNull(unnamed.note)
+        // A one-day span's detail shows its one date.
+        assertEquals("Thu 3 Dec", unnamed.dates)
     }
 
     @Test
-    fun `a span that started 120 days before the grid and still runs shows on every visible day (AC 26)`() {
+    fun `a span bar is named on its first day and at the start of each week row it continues into`() {
+        // Thursday 10 Dec to Tuesday 22 Dec: three week rows.
+        val injury = spanEvent(45, "INJURED", LocalDate.of(2026, 12, 10), LocalDate.of(2026, 12, 22), "Calf strain")
+        val pieces = MonthGrid.build(december, listOf(injury), emptyList(), emptyMap(), today).flatMap { w -> w.days.flatMap { it.spans } }
+
+        assertEquals(
+            listOf(LocalDate.of(2026, 12, 10), LocalDate.of(2026, 12, 14), LocalDate.of(2026, 12, 21)),
+            pieces.filter { it.showsLabel }.map { it.date },
+        )
+        assertEquals(listOf(LocalDate.of(2026, 12, 10)), pieces.filter { it.starts }.map { it.date })
+        assertEquals(listOf(LocalDate.of(2026, 12, 22)), pieces.filter { it.ends }.map { it.date })
+        assertEquals("Calf strain", pieces.first().title)
+        assertEquals("note 45", pieces.first().note)
+    }
+
+    @Test
+    fun `a span that started 120 days before the grid and still runs shows on every visible day (§0b AC 26)`() {
         val (first, last) = MonthGrid.span(december)
         val long = spanEvent(50, "INJURED", first.minusDays(120), last.plusDays(10))
         val weeks = MonthGrid.build(december, listOf(long), emptyList(), emptyMap(), today)
@@ -299,7 +319,7 @@ class MonthGridTest {
     }
 
     @Test
-    fun `notes and other categories give one chip on their start date and races give race chips (AC 27)`() {
+    fun `notes and other categories give one chip on their start date and races give race chips (§0b AC 27)`() {
         val start = LocalDate.of(2026, 12, 7)
         val events =
             listOf(
@@ -320,11 +340,14 @@ class MonthGridTest {
     }
 
     @Test
-    fun `a planned workout on a sick or injured day is de-emphasised, on a holiday-only day it is not (AC 28, 29)`() {
+    fun `a planned workout on a sick or injured day is de-emphasised, on a holiday-only day it is not (§0b AC 28, 29)`() {
         val injuredDay = LocalDate.of(2026, 12, 10)
         val sickDay = LocalDate.of(2026, 12, 11)
         val holidayDay = LocalDate.of(2026, 12, 12)
         val plainDay = LocalDate.of(2026, 12, 13)
+        // Before today: a missed workout on a sick day, and a note, a race and an unplanned run on an injured day.
+        val pastSickDay = LocalDate.of(2026, 12, 7)
+        val pastInjuredDay = LocalDate.of(2026, 12, 8)
         val events =
             listOf(
                 event(70, injuredDay, easy.id),
@@ -334,24 +357,38 @@ class MonthGridTest {
                 spanEvent(74, "INJURED", injuredDay, injuredDay),
                 spanEvent(75, "SICK", sickDay, sickDay),
                 spanEvent(76, "HOLIDAY", holidayDay, holidayDay),
+                event(77, pastSickDay, easy.id),
+                spanEvent(78, "SICK", pastSickDay, pastSickDay),
+                spanEvent(79, "INJURED", pastInjuredDay, pastInjuredDay),
+                CalendarEvent(80, "NOTE", pastInjuredDay, "Physio", null, null),
+                CalendarEvent(81, "RACE_A", pastInjuredDay, "Half", null, null),
             )
-        val entries =
+        val all =
             MonthGrid
-                .build(december, events, emptyList(), mapOf(easy.id to easy), today)
+                .build(december, events, listOf(run("u1", pastInjuredDay, null)), mapOf(easy.id to easy), today)
                 .flatMap { w -> w.days.flatMap { it.entries } }
-                .associateBy { it.event?.id }
+        val entries = all.associateBy { it.event?.id }
 
         assertEquals(EntryState.PLANNED, entries.getValue(70).state)
         assertTrue(entries.getValue(70).deEmphasised)
         assertTrue(entries.getValue(71).deEmphasised)
         assertEquals(false, entries.getValue(72).deEmphasised)
         assertEquals(false, entries.getValue(73).deEmphasised)
+        assertEquals(EntryState.MISSED, entries.getValue(77).state)
+        assertTrue(entries.getValue(77).deEmphasised)
+        // Only workouts are dimmed: a note, a race marker and a run with no planned workout stay as they are.
+        val onInjuredDay = all.filter { it.date == pastInjuredDay }
+        assertEquals(setOf(EntryState.NOTE, EntryState.UNPLANNED), onInjuredDay.map { it.state }.toSet())
+        assertEquals(3, onInjuredDay.size)
+        assertTrue(onInjuredDay.none { it.deEmphasised })
     }
 
     @Test
-    fun `SICK, INJURED and HOLIDAY have distinct theme roles that DESIGN md documents (AC 31)`() {
+    fun `SICK, INJURED and HOLIDAY have distinct theme roles that DESIGN md documents (§0b AC 31)`() {
         val design = RepoFiles.read("docs/DESIGN.md")
-        listOf("spanSick", "spanInjured", "spanHoliday").forEach { assertTrue("`$it`" in design, "DESIGN.md names $it") }
+        listOf("spanSick", "spanInjured", "spanHoliday", "hairline").forEach { assertTrue("`$it`" in design, "DESIGN.md names $it") }
+        // Theme.kt holds the values; the doc names roles only, so it cannot drift from them.
+        assertNull(Regex("#[0-9A-Fa-f]{6}|\\d+ ?%").find(design)?.value)
         for (colors in listOf(DarkExtended, LightExtended)) {
             val roles = SpanKind.entries.map { colors.span(it) }
             assertEquals(roles.size, roles.toSet().size)
