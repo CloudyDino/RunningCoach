@@ -14,14 +14,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ImageComposeScene
-import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEvent
-import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -115,7 +111,18 @@ class ScreenshotsTest {
         render("dark-1440-connect", 1440, 960, "DARK", AppTab.DASHBOARD, connected = false)
         render("light-1440-connect", 1440, 960, "LIGHT", AppTab.DASHBOARD, connected = false)
         // The athlete switcher open, each athlete with this week's line and flag (SPEC AC 101, 102).
-        render("dark-1440-switcher", 1440, 960, "DARK", AppTab.DASHBOARD, steps = listOf { it.click(SWITCHER) })
+        var menuOpen = false
+        render(
+            "dark-1440-switcher",
+            1440,
+            960,
+            "DARK",
+            AppTab.DASHBOARD,
+            steps = listOf { it.click(it.bounds(NAMES.getValue(OWNER)).center) },
+            // A coached athlete's name shows only in the open menu.
+            inspect = { menuOpen = it.has("Manage athletes…") && it.has(NAMES.getValue(COACHED_A)) },
+        )
+        assertTrue(menuOpen)
         val launch = render("dark-1440-launch", 1440, 960, "DARK", AppTab.DASHBOARD, settle = false)
         // The scene's system theme is light, so a dark ground on the first frame is the saved theme's (SPEC AC 103).
         assertEquals(DarkScheme.background.toArgb(), Bitmap.makeFromImage(launch).getColor(1, 1))
@@ -155,8 +162,8 @@ class ScreenshotsTest {
 
     /**
      * The calendar header puts ‹, › and Today right after the title and the plan picker at the far right (SPEC AC 111).
-     * Docked, the drawer opens on today's workout; overlaid, a chip opens it with its profile and steps and Esc closes
-     * it (SPEC AC 109, 112).
+     * Docked, the drawer opens on today's workout; overlaid, a chip opens it with its profile and steps (SPEC AC 109).
+     * CalendarDrawerKeyTest checks that Esc closes the overlaid drawer (SPEC AC 112).
      */
     @Test
     fun `render the calendar drawer and check the header order`() {
@@ -178,33 +185,12 @@ class ScreenshotsTest {
             inspect = { open = it.has("Close") },
         )
         assertTrue(open)
-        var closed = false
-        render(
-            "dark-960-calendar-escape",
-            960,
-            900,
-            "DARK",
-            AppTab.CALENDAR,
-            // The pointer leaves the chip first, so no tooltip is up when the scene closes.
-            steps =
-                listOf(
-                    { it.click(it.bounds(TEMPO).center) },
-                    { it.sendPointerEvent(PointerEventType.Move, Offset.Zero) },
-                    { it.sendKeyEvent(escape()) },
-                ),
-            inspect = { closed = !it.has("Close") },
-        )
-        assertTrue(closed)
     }
 
     private fun ImageComposeScene.click(point: Offset) {
         sendPointerEvent(PointerEventType.Press, point)
         sendPointerEvent(PointerEventType.Release, point)
     }
-
-    // Compose offers a test no public way to build a key event; this factory is the one the desktop window uses.
-    @OptIn(InternalComposeUiApi::class)
-    private fun escape() = KeyEvent(Key.Escape, KeyEventType.KeyDown)
 
     private fun ImageComposeScene.nodes(): List<SemanticsNode> = semanticsOwners.flatMap { descendants(it.unmergedRootSemanticsNode) }
 
@@ -597,9 +583,6 @@ class ScreenshotsTest {
 
         /** Frames a component scene runs: enough for a 400 ms tooltip delay and the menu's entry animation. */
         const val COMPONENT_FRAMES = 60L
-
-        /** The athlete switcher in the wide sidebar, at density 1. */
-        val SWITCHER = Offset(118f, 80f)
 
         /** A chip on the December grid that opens the drawer. */
         const val TEMPO = "2 × 15 min T"

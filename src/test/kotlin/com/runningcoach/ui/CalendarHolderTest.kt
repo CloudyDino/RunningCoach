@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Clock
 import java.time.Instant
@@ -500,7 +501,7 @@ class CalendarHolderTest {
     }
 
     @Test
-    fun `clearing the selection, as Esc on the overlaid drawer does, closes an open workout (SPEC AC 112)`() =
+    fun `Close hides the docked drawer, its default included, until a chip is chosen or the month or plan changes (CA-12)`() =
         runTest {
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":8}""")
             ownerFolders()
@@ -508,24 +509,76 @@ class CalendarHolderTest {
             server.onJson(
                 HttpMethod.Get,
                 "/athlete/$OWNER/events",
-                body = """[{"id":501,"category":"WORKOUT","start_date_local":"2027-03-01T00:00:00","plan_workout_id":81}]""",
+                body =
+                    """
+                    [{"id":501,"category":"WORKOUT","start_date_local":"2027-03-04T00:00:00","plan_workout_id":81},
+                     {"id":502,"category":"WORKOUT","start_date_local":"2027-03-06T00:00:00","plan_workout_id":81}]
+                    """.trimIndent(),
             )
             val session = session()
             val holder = CalendarHolder(session, backgroundScope)
             holder.refresh().join()
+
+            fun shownId() = (holder.state.value.shownSelection(docked = true) as? CalendarSelection.Entry)?.entry?.event?.id
+            assertEquals(501L, shownId())
+
+            // Closing the default closes the drawer.
+            holder.clearSelection()
+            assertNull(shownId())
+            holder.refresh().join()
+            assertNull(shownId())
+
+            // Closing a chosen workout does not bring the default back.
             holder.select(
                 holder.state.value
                     .entries()
-                    .single(),
+                    .first { it.event?.id == 502L },
             )
-            assertNotNull(holder.state.value.selection)
-
+            assertEquals(502L, shownId())
             holder.clearSelection()
+            assertNull(shownId())
 
-            assertNull(holder.state.value.selection)
-            // With nothing open it does nothing.
+            // A month change shows the default again, as does a plan change.
+            holder.stepMonth(1).join()
+            holder.stepMonth(-1).join()
+            assertEquals(501L, shownId())
             holder.clearSelection()
-            assertNull(holder.state.value.selection)
+            holder.selectFolder(9).join()
+            assertEquals(501L, shownId())
+            // Overlaid, nothing shows until a chip is chosen.
+            assertNull(holder.state.value.shownSelection(docked = false))
+            session.close()
+        }
+
+    @Test
+    fun `an unreadable preferences file leaves the plan picker without methods but still shows the calendar`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":8}""")
+            ownerFolders()
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/events",
+                body = """[{"id":501,"category":"WORKOUT","start_date_local":"2027-03-04T00:00:00","plan_workout_id":81}]""",
+            )
+            Files.writeString(dir.resolve("preferences.json"), "not json")
+            val logged = mutableListOf<String>()
+            val services =
+                AppServices({ server.engine }, InMemorySecretStore(), PreferencesStore(dir.resolve("preferences.json")), clock, {}, {
+                    logged += it
+                })
+            val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
+            val holder = CalendarHolder(session, backgroundScope)
+
+            holder.refresh().join()
+
+            val state = holder.state.value
+            assertNull(state.error)
+            assertEquals(3, state.folders.size)
+            assertEquals(emptyMap(), state.methods)
+            assertEquals(YearMonth.of(2027, 3), state.month)
+            assertEquals(listOf(501L), state.entries().map { it.event?.id })
+            assertTrue(logged.any { "preferences" in it }, "$logged")
             session.close()
         }
 

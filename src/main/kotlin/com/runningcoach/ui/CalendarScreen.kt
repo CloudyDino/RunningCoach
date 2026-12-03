@@ -49,6 +49,7 @@ import com.runningcoach.domain.FolderCalendar
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.MISSING
 import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.paceSecPerMi
@@ -110,12 +111,7 @@ fun CalendarScreen(holder: CalendarHolder) {
     val width = LocalWindowWidth.current
     // From the Wide width the detail docks beside the grid; below it, it overlays the grid.
     val docked = width >= Breakpoints.Wide
-    val selection =
-        state.selection
-            ?: state.today
-                ?.takeIf { docked }
-                ?.let { defaultEntry(state.weeks, it) }
-                ?.let(CalendarSelection::Entry)
+    val selection = state.shownSelection(docked)
     val detail: (@Composable () -> Unit)? =
         when (selection) {
             is CalendarSelection.Entry -> {
@@ -175,29 +171,45 @@ fun CalendarScreen(holder: CalendarHolder) {
             }
             if (state.weeks.isEmpty() && !state.loading) Muted("Nothing on the calendar for this month.")
         }
-        if (!docked && detail != null) {
-            val focus = remember { FocusRequester() }
-            Box(
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = DrawerTop, end = pagePadding())
-                    .width(DrawerWidth)
-                    .focusRequester(focus)
-                    .focusable()
-                    .onPreviewKeyEvent { event ->
-                        val escape = event.key == Key.Escape && event.type == KeyEventType.KeyDown
-                        if (escape) holder.clearSelection()
-                        escape
-                    },
-            ) {
-                Surface(shape = MaterialTheme.shapes.large, shadowElevation = 16.dp, color = MaterialTheme.colorScheme.surface) {
-                    detail()
-                }
-            }
-            // Focus moves to the sheet as it opens, so Esc reaches it.
-            LaunchedEffect(selection) { focus.requestFocus() }
+        if (!docked && selection != null && detail != null) {
+            OverlayDrawer(
+                selection,
+                holder::clearSelection,
+                Modifier.align(Alignment.TopEnd).padding(top = DrawerTop, end = pagePadding()).width(DrawerWidth),
+                detail,
+            )
         }
     }
+}
+
+/** Whether a key event of [key] and [type] closes the overlaid drawer: Esc as it goes down (SPEC AC 112). */
+internal fun dismissesDrawer(
+    key: Key,
+    type: KeyEventType,
+): Boolean = key == Key.Escape && type == KeyEventType.KeyDown
+
+/** The drawer over the grid: it takes focus as [selection] opens, so Esc reaches it and calls [onDismiss] (SPEC AC 112). */
+@Composable
+private fun OverlayDrawer(
+    selection: CalendarSelection,
+    onDismiss: () -> Unit,
+    modifier: Modifier,
+    content: @Composable () -> Unit,
+) {
+    val focus = remember { FocusRequester() }
+    Box(
+        modifier
+            .focusRequester(focus)
+            .focusable()
+            .onPreviewKeyEvent { event ->
+                dismissesDrawer(event.key, event.type).also { if (it) onDismiss() }
+            },
+    ) {
+        Surface(shape = MaterialTheme.shapes.large, shadowElevation = 16.dp, color = MaterialTheme.colorScheme.surface) {
+            content()
+        }
+    }
+    LaunchedEffect(selection) { focus.requestFocus() }
 }
 
 @Composable
@@ -387,8 +399,14 @@ private fun WeekStrip(week: CalendarWeek) {
 }
 
 /**
+ * Whether the drawer shows a workout's text from the start: only for a workout with no structured [doc] (SPEC AC 109).
+ * A doc with no steps shows no steps either, and keeps its text behind the toggle.
+ */
+internal fun showsTextAtFirst(doc: WorkoutDoc?): Boolean = doc == null
+
+/**
  * A workout's date, zone and state, its profile and steps, its text behind a toggle (shown from the start when it has
- * no steps), planned against done, and for a run its intervals.icu page (SPEC AC 109, 110).
+ * no structured doc), planned against done, and for a run its intervals.icu page (SPEC AC 109, 110).
  */
 @Composable
 private fun WorkoutDetail(
@@ -398,7 +416,7 @@ private fun WorkoutDetail(
     val units = LocalUnits.current
     val uriHandler = LocalUriHandler.current
     val doc = entry.workout?.doc
-    var showText by remember(entry) { mutableStateOf(doc == null) }
+    var showText by remember(entry) { mutableStateOf(showsTextAtFirst(doc)) }
     Panel(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
@@ -438,8 +456,8 @@ private fun WorkoutDetail(
             )
         }
         if (entry.state == EntryState.MISSED) Muted("Not completed by the end of its day.")
-        entry.activity?.let { run ->
-            AppButton("Open in intervals.icu", { uriHandler.openUri(CalendarHolder.activityUrl(run.id)) }, kind = ButtonKind.GHOST)
+        CalendarHolder.activityUrl(entry)?.let { url ->
+            AppButton("Open in intervals.icu", { uriHandler.openUri(url) }, kind = ButtonKind.GHOST)
         }
     }
 }

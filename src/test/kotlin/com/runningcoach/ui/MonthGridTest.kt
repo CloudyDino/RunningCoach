@@ -24,6 +24,7 @@ import org.junit.jupiter.params.provider.CsvSource
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -481,6 +482,56 @@ class MonthGridTest {
         val withToday = MonthGrid.build(YearMonth.of(2026, 12), later + event(3, today, tempo.id), emptyList(), workouts, today)
         assertEquals(3L, defaultEntry(withToday, today)?.event?.id)
         assertNull(defaultEntry(MonthGrid.build(YearMonth.of(2027, 2), later, emptyList(), workouts, today), today))
+    }
+
+    @Test
+    fun `the docked drawer's default skips workouts before today, missed or done, and today's unplanned run (CA-12)`() {
+        val workouts = mapOf(easy.id to easy, tempo.id to tempo)
+        val earlier = listOf(event(4, today.minusDays(3), easy.id), event(5, today.minusDays(1), easy.id))
+        val later = listOf(event(1, today.plusDays(2), easy.id), event(2, today.plusDays(5), tempo.id))
+        // Yesterday's workout was run; the one three days ago was missed.
+        val runs = listOf(run("done", today.minusDays(1), 5L))
+
+        val december = MonthGrid.build(YearMonth.of(2026, 12), earlier + later, runs, workouts, today)
+        assertEquals(EntryState.MISSED, december.flatMap { w -> w.days.flatMap { it.entries } }.single { it.event?.id == 4L }.state)
+        assertEquals(1L, defaultEntry(december, today)?.event?.id)
+        val withToday = MonthGrid.build(YearMonth.of(2026, 12), earlier + later + event(3, today, tempo.id), runs, workouts, today)
+        assertEquals(3L, defaultEntry(withToday, today)?.event?.id)
+
+        // A run today with no planned workout is not a workout to open; the next planned one, two days on, is.
+        val unplannedToday = MonthGrid.build(YearMonth.of(2026, 12), earlier + later, runs + run("extra", today, null), workouts, today)
+        assertEquals(EntryState.UNPLANNED, unplannedToday.flatMap { w -> w.days.flatMap { it.entries } }.single { it.date == today }.state)
+        assertEquals(1L, defaultEntry(unplannedToday, today)?.event?.id)
+    }
+
+    @Test
+    fun `a workout's text shows from the start only without a structured doc, an empty doc keeps it behind the toggle (SPEC AC 109)`() {
+        assertTrue(showsTextAtFirst(null))
+        assertFalse(showsTextAtFirst(tempo.doc))
+        val empty = WorkoutDoc(emptyList())
+        assertTrue(stepRows(empty, Units.MILES).isEmpty())
+        assertFalse(showsTextAtFirst(empty))
+    }
+
+    @Test
+    fun `the intervals-icu link is for an entry with a run, by the run's activity id, never the event id (SPEC AC 110)`() {
+        val workouts = mapOf(easy.id to easy)
+        val events = listOf(event(501, today.minusDays(2), easy.id), event(502, today.minusDays(1), easy.id), event(503, today, easy.id))
+        val runs = listOf(run("i123", today.minusDays(2), 501L), run("i456", today.minusDays(4), null))
+        val entries =
+            MonthGrid
+                .build(YearMonth.of(2026, 12), events, runs, workouts, today)
+                .flatMap { w -> w.days.flatMap { it.entries } }
+
+        val completed = entries.single { it.event?.id == 501L }
+        assertEquals(EntryState.COMPLETED, completed.state)
+        assertEquals("https://intervals.icu/activities/i123", CalendarHolder.activityUrl(completed))
+        val unplanned = entries.single { it.state == EntryState.UNPLANNED }
+        assertEquals("https://intervals.icu/activities/i456", CalendarHolder.activityUrl(unplanned))
+        assertEquals(EntryState.MISSED, entries.single { it.event?.id == 502L }.state)
+        assertNull(CalendarHolder.activityUrl(entries.single { it.event?.id == 502L }))
+        assertEquals(EntryState.PLANNED, entries.single { it.event?.id == 503L }.state)
+        assertNull(CalendarHolder.activityUrl(entries.single { it.event?.id == 503L }))
     }
 
     @Test

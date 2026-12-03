@@ -1,6 +1,7 @@
 package com.runningcoach.ui
 
 import com.runningcoach.app.AthleteSession
+import com.runningcoach.app.PreferencesException
 import com.runningcoach.app.methodId
 import com.runningcoach.app.prefsIo
 import com.runningcoach.domain.CalendarEvent
@@ -26,7 +27,8 @@ import java.time.YearMonth
  * The owner's plan folders and the selected one on the calendar. [appliedPlanId] is the selected athlete's applied
  * plan; [calendar] is Misaligned for a folder that does not start on a Monday (AC 80). [month] is the month the grid
  * shows and [weeks] its rows, built from the athlete's events and runs around the grid, with the selected folder's
- * workouts supplying zones and volumes. [selection] is the chip or span whose detail is open (AC 30). [methods] is the
+ * workouts supplying zones and volumes. [selection] is the chip or span whose detail is open (AC 30); [dismissed] is set
+ * when the user closed the detail, until they choose a chip or span or change the month or plan. [methods] is the
  * training method each folder's stored record names, which the plan picker shows (CA-6).
  */
 data class CalendarState(
@@ -41,9 +43,21 @@ data class CalendarState(
     val month: YearMonth? = null,
     val weeks: List<CalendarWeek> = emptyList(),
     val selection: CalendarSelection? = null,
+    val dismissed: Boolean = false,
 ) {
     /** The chip whose detail is open, if the selection is a chip. */
     val selected: DayEntry? get() = (selection as? CalendarSelection.Entry)?.entry
+
+    /**
+     * What the detail shows: the chosen [selection], else, [docked] and not [dismissed], today's or the next workout
+     * ([defaultEntry], CA-12); null shows none.
+     */
+    fun shownSelection(docked: Boolean): CalendarSelection? =
+        selection
+            ?: today
+                ?.takeIf { docked && !dismissed }
+                ?.let { defaultEntry(weeks, it) }
+                ?.let(CalendarSelection::Entry)
 }
 
 /** What the calendar's detail shows: a chip's workout or run, or a span's dates and note. */
@@ -109,9 +123,15 @@ class CalendarHolder(
             val plan = session.trainingPlan()
             val folders = session.ownerFolders()
             val records =
-                session.services
-                    .prefsIo("read") { it.load() }
-                    .plans.values
+                try {
+                    session.services
+                        .prefsIo("read") { it.load() }
+                        .plans.values
+                } catch (e: PreferencesException) {
+                    // The records only label the plan picker; the calendar shows without them.
+                    session.services.logger("Calendar plan records unreadable: ${e.message}")
+                    emptyList()
+                }
             val appliedPlanId = plan.trainingPlanId
             val selected = state.value.selectedFolderId?.takeIf { id -> folders.any { it.id == id } } ?: appliedPlanId
             val today = session.today(plan)
@@ -131,7 +151,7 @@ class CalendarHolder(
 
     /** Shows [month] on the grid, reading its events and runs. */
     fun showMonth(month: YearMonth): Job {
-        mutableState.update { it.copy(month = month) }
+        mutableState.update { it.copy(month = month, dismissed = false) }
         return monthLoads.launch { loadMonth() }
     }
 
@@ -149,18 +169,21 @@ class CalendarHolder(
 
     /** Shows folder [id] on the calendar. */
     fun selectFolder(id: Long): Job {
-        mutableState.update { it.copy(selectedFolderId = id) }
+        mutableState.update { it.copy(selectedFolderId = id, dismissed = false) }
         return folderLoads.launch { loadCalendar(id) }
     }
 
     /** Opens [selection]'s detail. */
-    fun select(selection: CalendarSelection) = mutableState.update { it.copy(selection = selection) }
+    fun select(selection: CalendarSelection) = mutableState.update { it.copy(selection = selection, dismissed = false) }
 
     /** Opens [entry]'s detail. */
     fun select(entry: DayEntry) = select(CalendarSelection.Entry(entry))
 
-    /** Closes the detail; Esc on the overlaid detail calls it too (SPEC AC 112). */
-    fun clearSelection() = mutableState.update { it.copy(selection = null) }
+    /**
+     * Closes the detail, the docked default included, until a chip or span is chosen or the month or plan changes; Esc
+     * on the overlaid detail calls it too (SPEC AC 112).
+     */
+    fun clearSelection() = mutableState.update { it.copy(selection = null, dismissed = true) }
 
     /** Today in the athlete's timezone, read once and kept, so every load can build the grid. */
     private suspend fun today(): LocalDate =
@@ -226,5 +249,8 @@ class CalendarHolder(
     companion object {
         /** The intervals.icu page of activity [id], which the drawer opens for a completed run (SPEC AC 110). */
         fun activityUrl(id: String): String = "https://intervals.icu/activities/$id"
+
+        /** The intervals.icu page of [entry]'s run, by the activity's id, null for an entry with no run (SPEC AC 110). */
+        fun activityUrl(entry: DayEntry): String? = entry.activity?.let { activityUrl(it.id) }
     }
 }
