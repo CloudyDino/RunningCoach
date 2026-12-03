@@ -16,13 +16,10 @@ private const val MM_SS_LENGTH = 5
 /** Shown wherever a figure or value is missing. */
 const val MISSING = "–"
 
-/** `m:ss` for a whole number of seconds. */
-fun formatMinSec(totalSec: Long): String = "${totalSec / SECONDS_PER_MINUTE}:${(totalSec % SECONDS_PER_MINUTE).toString().padStart(2, '0')}"
-
-/** A race or goal time: `h:mm:ss` from an hour up (`1:27:40`), else `m:ss`. */
-fun formatRaceTime(totalSec: Long): String =
+/** A whole number of seconds as a duration: `h:mm:ss` from an hour up (`1:27:40`), else `m:ss` (`59:59`). */
+fun formatMinSec(totalSec: Long): String =
     if (totalSec < SECONDS_PER_HOUR) {
-        formatMinSec(totalSec)
+        "${totalSec / SECONDS_PER_MINUTE}:${(totalSec % SECONDS_PER_MINUTE).toString().padStart(2, '0')}"
     } else {
         "${totalSec / SECONDS_PER_HOUR}:${formatMinSec(totalSec % SECONDS_PER_HOUR).padStart(MM_SS_LENGTH, '0')}"
     }
@@ -31,7 +28,7 @@ fun formatRaceTime(totalSec: Long): String =
 const val MAX_GOAL_TIME_SEC = 24 * SECONDS_PER_HOUR
 
 /**
- * Whole seconds in a race or goal time typed as `h:mm:ss` or `m:ss` (the inverse of [formatRaceTime]), or null when
+ * Whole seconds in a race or goal time typed as `h:mm:ss` or `m:ss` (the inverse of [formatMinSec]), or null when
  * [text] is neither, has minutes or seconds of 60 or more, is not positive or does not fit an Int.
  */
 fun parseRaceTime(text: String): Int? {

@@ -1,5 +1,6 @@
 package com.runningcoach.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,6 +20,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -37,6 +41,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.control
@@ -129,6 +134,77 @@ fun Input(
             }
         },
     )
+}
+
+/** The lift of an [AppMenu] above the page. */
+private val MenuShadow = 8.dp
+
+/**
+ * One [AppMenu] row: [label] in [color], an optional muted [subtitle] under it and [leading] content before it;
+ * [value] is what the menu's selection is matched against.
+ */
+class MenuItem(
+    val label: String,
+    val onClick: () -> Unit,
+    val value: Any? = label,
+    val subtitle: String? = null,
+    val leading: (@Composable () -> Unit)? = null,
+    val color: Color = Color.Unspecified,
+)
+
+/**
+ * The app's one drop-down menu (SPEC AC 100): the card surface with a hairline border and the menu shape, [header] in
+ * capitals above the items, the item whose value is [selected] tinted and ticked, and a divider before each index in
+ * [dividerBefore]. Choosing an item dismisses the menu, then runs the item.
+ */
+@Composable
+fun AppMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    items: List<MenuItem>,
+    selected: Any?,
+    dividerBefore: Set<Int> = emptySet(),
+    modifier: Modifier = Modifier,
+    offset: DpOffset = DpOffset.Zero,
+    header: String? = null,
+) {
+    val colors = MaterialTheme.colorScheme
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        modifier = modifier,
+        offset = offset,
+        shape = MaterialTheme.shapes.medium,
+        containerColor = colors.surface,
+        tonalElevation = 0.dp,
+        shadowElevation = MenuShadow,
+        border = BorderStroke(1.dp, ext.hairline),
+    ) {
+        header?.let { Cap(it, Modifier.padding(horizontal = Spacing.xxl, vertical = Spacing.s)) }
+        items.forEachIndexed { i, item ->
+            if (i in dividerBefore) HorizontalDivider(Modifier.padding(vertical = Spacing.xs), color = ext.hairline)
+            val on = item.value == selected
+            DropdownMenuItem(
+                text = {
+                    Column {
+                        Text(item.label, style = MaterialTheme.typography.bodyMedium, color = item.color)
+                        item.subtitle?.let { Muted(it) }
+                    }
+                },
+                onClick = {
+                    onDismiss()
+                    item.onClick()
+                },
+                modifier =
+                    Modifier
+                        .padding(horizontal = Spacing.s)
+                        .clip(MaterialTheme.shapes.small)
+                        .background(if (on) colors.primaryContainer else Color.Transparent),
+                leadingIcon = item.leading,
+                trailingIcon = if (on) ({ Icon(AppIcons.Check, null, Modifier.size(16.dp), tint = colors.primary) }) else null,
+            )
+        }
+    }
 }
 
 /** The gap between a [Segmented] track's border and its options. */

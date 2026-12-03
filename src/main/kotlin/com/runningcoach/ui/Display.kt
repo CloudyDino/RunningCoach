@@ -3,8 +3,8 @@ package com.runningcoach.ui
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.PreferencesException
 import com.runningcoach.app.prefsIo
+import com.runningcoach.app.prefsNow
 import com.runningcoach.data.DisplayPrefs
-import com.runningcoach.data.PreferencesStore
 import com.runningcoach.ui.theme.ThemeMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -19,19 +19,17 @@ data class DisplayState(
     val theme: ThemeMode = ThemeMode.SYSTEM,
 )
 
-/** Reads and saves [DisplayState] in the preferences file; an unreadable file keeps the defaults. */
+/**
+ * Reads and saves [DisplayState] in the preferences file; an unreadable file keeps the defaults. The saved choices are
+ * read on construction, so the first frame, the launch screen included, has the saved theme (SPEC AC 103); the file is
+ * small local JSON.
+ */
 class DisplayHolder(
     private val services: AppServices,
     private val scope: CoroutineScope,
 ) {
-    private val mutableState = MutableStateFlow(DisplayState())
+    private val mutableState = MutableStateFlow(logged { services.prefsNow("read") { it.load() } }?.display?.toState() ?: DisplayState())
     val state: StateFlow<DisplayState> = mutableState.asStateFlow()
-
-    fun load(): Job =
-        scope.launch {
-            val prefs = prefs("read") { it.load() } ?: return@launch
-            mutableState.value = prefs.display.toState()
-        }
 
     fun setUnits(units: Units): Job = save(state.value.copy(units = units))
 
@@ -39,16 +37,15 @@ class DisplayHolder(
 
     private fun save(next: DisplayState): Job {
         mutableState.value = next
-        return scope.launch { prefs("save") { p -> p.update { it.copy(display = DisplayPrefs(next.units.name, next.theme.name)) } } }
+        return scope.launch {
+            logged { services.prefsIo("save") { p -> p.update { it.copy(display = DisplayPrefs(next.units.name, next.theme.name)) } } }
+        }
     }
 
     /** Display choices are not worth interrupting anyone for: a preferences failure is logged and the defaults stay. */
-    private suspend fun <T : Any> prefs(
-        verb: String,
-        block: (PreferencesStore) -> T,
-    ): T? =
+    private inline fun <T : Any> logged(io: () -> T): T? =
         try {
-            services.prefsIo(verb, block)
+            io()
         } catch (e: PreferencesException) {
             services.logger(e.message.orEmpty())
             null

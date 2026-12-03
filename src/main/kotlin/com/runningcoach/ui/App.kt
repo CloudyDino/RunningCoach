@@ -22,8 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -56,8 +55,12 @@ import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.VerificationRunner
 import com.runningcoach.data.AppInfo
+import com.runningcoach.data.ConnectionStatus
 import com.runningcoach.ui.components.AppIcons
+import com.runningcoach.ui.components.AppMenu
 import com.runningcoach.ui.components.Avatar
+import com.runningcoach.ui.components.ExpandChevron
+import com.runningcoach.ui.components.MenuItem
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.SelectButton
 import com.runningcoach.ui.components.WithTooltip
@@ -106,7 +109,7 @@ fun App(
 ) {
     val scope = rememberCoroutineScope()
     val connect = remember { ConnectHolder(services, scope).also { it.restore() } }
-    val display = remember { DisplayHolder(services, scope).also { it.load() } }
+    val display = remember { DisplayHolder(services, scope) }
     val connectState by connect.state.collectAsState()
     val displayState by display.state.collectAsState()
     RunningCoachTheme(displayState.theme) {
@@ -214,6 +217,7 @@ private fun Sidebar(
     suggestionCount: Int,
 ) {
     val width: Dp = if (rail) RailWidth else SidebarWidth
+    val status by session.client.status.collectAsState()
     Column(
         Modifier
             .width(width)
@@ -231,13 +235,47 @@ private fun Sidebar(
         }
         Spacer(Modifier.weight(1f))
         NavItem(AppTab.SETTINGS, tab == AppTab.SETTINGS, rail, 0) { onTab(AppTab.SETTINGS) }
-        Row(
-            Modifier.fillMaxWidth().padding(top = Spacing.s).padding(horizontal = if (rail) 0.dp else Spacing.ml, vertical = Spacing.ml),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = if (rail) Arrangement.Center else Arrangement.spacedBy(Spacing.ml),
-        ) {
-            WithTooltip("Connected to intervals.icu") { Box(Modifier.size(7.dp).clip(CircleShape).background(ext.success)) }
-            if (!rail) Muted("Connected to intervals.icu")
+        ConnectionFooter(status, rail)
+    }
+}
+
+/** The sidebar footer's text for [status] (SPEC AC 125). */
+internal fun connectionText(status: ConnectionStatus): String =
+    when (status) {
+        ConnectionStatus.UNKNOWN -> "Connecting to intervals.icu…"
+        ConnectionStatus.CONNECTED -> "Connected to intervals.icu"
+        ConnectionStatus.RECONNECTING -> "Reconnecting…"
+        ConnectionStatus.OFFLINE -> "Offline"
+    }
+
+/**
+ * Below a hairline, a dot in [status]'s colour and [connectionText]; in the [rail], the dot alone, with the text as its
+ * tooltip (SPEC AC 125, 126).
+ */
+@Composable
+internal fun ConnectionFooter(
+    status: ConnectionStatus,
+    rail: Boolean,
+) {
+    val text = connectionText(status)
+    val color =
+        when (status) {
+            ConnectionStatus.CONNECTED -> ext.success
+            ConnectionStatus.RECONNECTING -> ext.attention
+            ConnectionStatus.UNKNOWN, ConnectionStatus.OFFLINE -> ext.faint
+        }
+    val dot: @Composable () -> Unit = { Box(Modifier.size(7.dp).clip(CircleShape).background(color)) }
+    HorizontalDivider(Modifier.padding(top = Spacing.s), color = MaterialTheme.colorScheme.outline)
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = if (rail) 0.dp else Spacing.ml, vertical = Spacing.ml),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = if (rail) Arrangement.Center else Arrangement.spacedBy(Spacing.ml),
+    ) {
+        if (rail) {
+            WithTooltip(text, dot)
+        } else {
+            dot()
+            Muted(text)
         }
     }
 }
@@ -336,7 +374,7 @@ fun AthleteSwitcher(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Avatar(names.nameOf(selected), athleteColor(index))
-                Icon(AppIcons.ChevronDown, "Switch athlete", Modifier.size(12.dp), tint = colors.onSurfaceVariant)
+                ExpandChevron(expanded, 12.dp, "Switch athlete")
             }
         } else {
             SelectButton(
@@ -350,49 +388,25 @@ fun AthleteSwitcher(
                 contentPadding = PaddingValues(horizontal = Spacing.ml, vertical = Spacing.ml),
             )
         }
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            offset = DpOffset(0.dp, 6.dp),
-            shape = MaterialTheme.shapes.medium,
-        ) {
-            Text(
-                "ATHLETES",
-                Modifier.padding(horizontal = Spacing.xxl, vertical = Spacing.s),
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.onSurfaceVariant,
-            )
-            ids.forEachIndexed { i, id ->
-                DropdownMenuItem(
-                    leadingIcon = { Avatar(names.nameOf(id), athleteColor(i), size = 24.dp) },
-                    text = {
-                        Column {
-                            Text(names.nameOf(id), style = MaterialTheme.typography.bodyMedium)
-                            Muted(if (id == session.ownerId) "You" else "Coached")
-                        }
-                    },
-                    trailingIcon =
-                        if (id ==
-                            selected
-                        ) {
-                            ({ Icon(AppIcons.Check, null, Modifier.size(16.dp), tint = colors.primary) })
-                        } else {
-                            null
-                        },
-                    onClick = {
-                        expanded = false
-                        session.select(id)
-                    },
+        val athletes =
+            ids.mapIndexed { i, id ->
+                MenuItem(
+                    names.nameOf(id),
+                    { session.select(id) },
+                    value = id,
+                    subtitle = if (id == session.ownerId) "You" else "Coached",
+                    leading = { Avatar(names.nameOf(id), athleteColor(i), size = 24.dp) },
                 )
             }
-            DropdownMenuItem(
-                text = { Text("Manage athletes…", style = MaterialTheme.typography.bodyMedium, color = colors.primary) },
-                onClick = {
-                    expanded = false
-                    onManage()
-                },
-            )
-        }
+        AppMenu(
+            expanded,
+            { expanded = false },
+            athletes + MenuItem("Manage athletes…", onManage, color = colors.primary),
+            selected,
+            dividerBefore = setOf(athletes.size),
+            offset = DpOffset(0.dp, Spacing.s),
+            header = "Athletes",
+        )
     }
 }
 

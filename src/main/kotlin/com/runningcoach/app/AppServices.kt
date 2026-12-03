@@ -16,7 +16,7 @@ import java.time.Clock
  * Everything the app reaches outside itself. Only `Main.kt` builds the production instance, so tests supply a
  * `MockEngine` factory, an in-memory secret store, a temp-dir [prefs] and a fixed [clock]. Use one instance per app,
  * so [prefs] stays the single store whose updates are serialised. Blocking secret-store and preferences I/O runs on
- * [ioDispatcher], never on the UI thread.
+ * [ioDispatcher], never on the UI thread, except the display choices `DisplayHolder` reads before the first frame.
  */
 class AppServices(
     val engineFactory: () -> HttpClientEngine,
@@ -45,9 +45,15 @@ class PreferencesException(
 suspend fun <T> AppServices.prefsIo(
     verb: String,
     block: (PreferencesStore) -> T,
+): T = withContext(ioDispatcher) { prefsNow(verb, block) }
+
+/** [prefsIo] on the calling thread, for the one read that must finish before the first frame. */
+fun <T> AppServices.prefsNow(
+    verb: String,
+    block: (PreferencesStore) -> T,
 ): T =
     try {
-        withContext(ioDispatcher) { block(prefs) }
+        block(prefs)
     } catch (e: IOException) {
         throw PreferencesException("Could not $verb the preferences file: ${e.message}", e)
     } catch (e: SerializationException) {

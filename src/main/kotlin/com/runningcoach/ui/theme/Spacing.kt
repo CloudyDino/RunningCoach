@@ -13,6 +13,9 @@ object Spacing {
     val xl = 14.dp
     val xxl = 16.dp
 
+    /** Above and below the content of an inset box, with [xl] at its sides. */
+    val inset = 11.dp
+
     /** Between cards and page sections. */
     val section = 18.dp
     val wide = 22.dp

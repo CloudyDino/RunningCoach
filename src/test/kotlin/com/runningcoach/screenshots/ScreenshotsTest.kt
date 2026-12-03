@@ -1,16 +1,30 @@
 package com.runningcoach.screenshots
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.runningcoach.app.AppServices
 import com.runningcoach.data.API_KEY_ACCOUNT
 import com.runningcoach.data.ActivityDto
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AthleteDto
+import com.runningcoach.data.ConnectionStatus
 import com.runningcoach.data.DisplayPrefs
 import com.runningcoach.data.EventDto
 import com.runningcoach.data.FolderDto
@@ -30,11 +44,18 @@ import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.TEST_API_KEY
 import com.runningcoach.ui.App
 import com.runningcoach.ui.AppTab
+import com.runningcoach.ui.ConnectionFooter
 import com.runningcoach.ui.PlanPreview
+import com.runningcoach.ui.components.AppMenu
+import com.runningcoach.ui.components.Inset
+import com.runningcoach.ui.components.MenuItem
+import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Panel
+import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.ThemeMode
+import com.runningcoach.ui.theme.ext
 import io.ktor.http.HttpMethod
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.delay
@@ -43,6 +64,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
 import org.junit.jupiter.api.Test
@@ -56,6 +78,7 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.random.Random
+import kotlin.test.assertEquals
 
 /**
  * Renders every screen offscreen to PNGs with synthetic athletes on [FakeIntervalsServer]; it never calls intervals.icu.
@@ -80,7 +103,90 @@ class ScreenshotsTest {
         }
         render("dark-1440-connect", 1440, 960, "DARK", AppTab.DASHBOARD, connected = false)
         render("light-1440-connect", 1440, 960, "LIGHT", AppTab.DASHBOARD, connected = false)
-        render("dark-1440-launch", 1440, 960, "DARK", AppTab.DASHBOARD, settle = false)
+        val launch = render("dark-1440-launch", 1440, 960, "DARK", AppTab.DASHBOARD, settle = false)
+        // The scene's system theme is light, so a dark ground on the first frame is the saved theme's (SPEC AC 103).
+        assertEquals(DARK_GROUND, Bitmap.makeFromImage(launch).getColor(1, 1))
+    }
+
+    /** The shared menu with its header, tint and divider (AC 100), Inset rows (AC 124) and the footer per status (AC 125). */
+    @Test
+    fun `render the shared components in both themes`() {
+        for (theme in ThemeMode.entries.filter { it != ThemeMode.SYSTEM }) {
+            renderComponent("${theme.name.lowercase()}-components", 720, 640, theme) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.pane)) {
+                    Column(Modifier.width(236.dp).background(ext.sidebar).padding(Spacing.ml)) {
+                        ConnectionStatus.entries.forEach { ConnectionFooter(it, rail = false) }
+                    }
+                    Column(Modifier.width(64.dp).background(ext.sidebar), horizontalAlignment = Alignment.CenterHorizontally) {
+                        ConnectionStatus.entries.forEach { ConnectionFooter(it, rail = true) }
+                    }
+                    Column(Modifier.width(360.dp), verticalArrangement = Arrangement.spacedBy(Spacing.l)) {
+                        Inset { Text("4 mi @ E 8:50-9:40 /mi · 6 × 20 s strides, walk back", style = DataStyles.text) }
+                        Inset(chevron = true, onClick = {}) {
+                            Text("Ease Thursday's tempo to 2 × 12 min", style = MaterialTheme.typography.bodyMedium)
+                            Muted("Quality volume 22% over plan · actionable")
+                        }
+                        Box {
+                            Muted("Athlete switcher menu")
+                            AppMenu(
+                                expanded = true,
+                                onDismiss = {},
+                                items =
+                                    NAMES.values.map { MenuItem(it, {}, subtitle = "Coached") } +
+                                        MenuItem("Manage athletes…", {}, color = MaterialTheme.colorScheme.primary),
+                                selected = NAMES.getValue(OWNER),
+                                dividerBefore = setOf(NAMES.size),
+                                header = "Athletes",
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** The rail footer's dot with the pointer resting on it shows the status as a tooltip (SPEC AC 126). */
+    @Test
+    fun `render the rail status tooltip`() {
+        renderComponent("dark-rail-status-tooltip", 320, 120, ThemeMode.DARK, hover = Offset(44f, 32f)) {
+            Column(Modifier.width(64.dp).background(ext.sidebar), horizontalAlignment = Alignment.CenterHorizontally) {
+                ConnectionFooter(ConnectionStatus.RECONNECTING, rail = true)
+            }
+        }
+    }
+
+    /** Renders [content] on [theme]'s ground once it has settled, after the pointer rests on [hover] when given. */
+    private fun renderComponent(
+        name: String,
+        width: Int,
+        height: Int,
+        theme: ThemeMode,
+        hover: Offset? = null,
+        content: @Composable () -> Unit,
+    ) = runBlocking {
+        val scene =
+            ImageComposeScene(width, height, Density(1f), coroutineContext) {
+                RunningCoachTheme(theme) {
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                        Box(Modifier.padding(Spacing.l)) { content() }
+                    }
+                }
+            }
+        try {
+            scene.render()
+            hover?.let { scene.sendPointerEvent(PointerEventType.Move, it) }
+            var frame = 0L
+            var image = scene.render()
+            while (frame < COMPONENT_FRAMES) {
+                delay(FRAME_MS)
+                frame++
+                image = scene.render(frame * FRAME_MS * 1_000_000)
+            }
+            val png = image.encodeToData(EncodedImageFormat.PNG) ?: error("encode failed")
+            Files.write(out.resolve("$name.png"), png.bytes)
+        } finally {
+            scene.close()
+        }
     }
 
     /**
@@ -117,7 +223,7 @@ class ScreenshotsTest {
         tab: AppTab,
         connected: Boolean = true,
         settle: Boolean = true,
-    ) {
+    ): Image {
         val dir = Files.createTempDirectory(temp, name)
         val prefs = PreferencesStore(dir.resolve("preferences.json"))
         prefs.save(
@@ -134,7 +240,7 @@ class ScreenshotsTest {
         )
         val secrets = InMemorySecretStore().apply { if (connected) entries[API_KEY_ACCOUNT] = TEST_API_KEY }
         val server = syntheticServer()
-        runBlocking {
+        return runBlocking {
             // Holder coroutines, preference I/O and rendering share this one thread, as they share the UI thread in the app.
             val services =
                 AppServices(
@@ -163,6 +269,7 @@ class ScreenshotsTest {
                 check(!settle || quiet >= SETTLED_FRAMES) { "$name did not settle in $MAX_FRAMES frames" }
                 val png = image.encodeToData(EncodedImageFormat.PNG) ?: error("encode failed")
                 Files.write(out.resolve("$name.png"), png.bytes)
+                image
             } finally {
                 scene.close()
             }
@@ -386,5 +493,11 @@ class ScreenshotsTest {
         /** Frames in a row with nothing loading or drawing before a screen counts as settled. */
         const val SETTLED_FRAMES = 6
         const val MAX_FRAMES = 600L
+
+        /** Frames a component scene runs: enough for a 400 ms tooltip delay and the menu's entry animation. */
+        const val COMPONENT_FRAMES = 60L
+
+        /** The dark theme's ground, `background` in Theme.kt. */
+        const val DARK_GROUND = 0xFF0F0F1A.toInt()
     }
 }

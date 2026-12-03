@@ -42,8 +42,8 @@ import com.runningcoach.domain.MISSING
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.ThresholdBasis
+import com.runningcoach.domain.formatMinSec
 import com.runningcoach.domain.formatOneDecimal
-import com.runningcoach.domain.formatRaceTime
 import com.runningcoach.domain.parseGoalTime
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
@@ -206,7 +206,7 @@ private fun GoalPanel(
         return
     }
     val text =
-        goalSec?.let { "Race goal ${formatRaceTime(it.toLong())}. A layoff moves the goal, never the pace bands." }
+        goalSec?.let { "Race goal ${formatMinSec(it.toLong())}. A layoff moves the goal, never the pace bands." }
             ?: "No race goal is set for this plan."
     Notice(text) { AppButton(if (goalSec == null) "Set goal" else "Edit goal", { editing = true }) }
 }
@@ -218,7 +218,7 @@ private fun GoalEditor(
     holder: SuggestionsHolder,
     onDone: () -> Unit,
 ) {
-    var time by remember { mutableStateOf(goalSec?.let { formatRaceTime(it.toLong()) }.orEmpty()) }
+    var time by remember { mutableStateOf(goalSec?.let { formatMinSec(it.toLong()) }.orEmpty()) }
     val seconds = parseGoalTime(time)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
         Field("Goal time", time, { time = it }, Modifier.weight(1f), placeholder = RACE_TIME_PLACEHOLDER, error = goalTimeError(time))
@@ -299,7 +299,7 @@ private fun ThresholdBasisView(basis: ThresholdBasis) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
         Text(
             "Anchor: ${basis.anchorName}, ${basis.anchorDate.format(Dates.dayMonthYear)}, ${distanceLabel(basis.distanceM)} in " +
-                "${formatRaceTime(basis.timeSec.toLong())} (VDOT ${formatOneDecimal(basis.vdot)})",
+                "${formatMinSec(basis.timeSec.toLong())} (VDOT ${formatOneDecimal(basis.vdot)})",
             style = DataStyles.table,
         )
         Text("Plan's T pace ${basis.planTPaceSecPerMi?.let(units::pace) ?: MISSING}", style = DataStyles.table)

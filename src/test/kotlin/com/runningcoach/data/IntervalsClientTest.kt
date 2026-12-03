@@ -156,6 +156,56 @@ class IntervalsClientTest {
             assertEquals(listOf(2000L, 4000L, 6000L, 8000L), delays)
         }
 
+    /** A client whose retry waits record its [IntervalsClient.status] while they wait. */
+    private fun statusClient(whileWaiting: MutableList<ConnectionStatus>): IntervalsClient {
+        lateinit var watched: IntervalsClient
+        watched =
+            IntervalsClient(
+                server.engine,
+                ApiCredentials(TEST_API_KEY),
+                IntervalsClient.BASE_URL,
+                { whileWaiting += watched.status.value },
+                {},
+            )
+        return watched
+    }
+
+    @Test
+    fun `§0f AC 125 any response, an error status included, leaves the status CONNECTED and a 503 retry waits RECONNECTING`() =
+        runTest {
+            val waiting = mutableListOf<ConnectionStatus>()
+            val watched = statusClient(waiting)
+            server.onJson(HttpMethod.Get, "/athlete/$ATHLETE", body = athleteJson)
+            server.onJson(HttpMethod.Get, "/athlete/$ATHLETE/folders", HttpStatusCode.ServiceUnavailable, "{}")
+            server.onJson(HttpMethod.Get, "/athlete/$ATHLETE/folders", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$ATHLETE/events", HttpStatusCode.NotFound, "{}")
+            assertEquals(ConnectionStatus.UNKNOWN, watched.status.value)
+
+            watched.getAthlete(ATHLETE)
+            assertEquals(ConnectionStatus.CONNECTED, watched.status.value)
+            watched.getFolders(ATHLETE)
+            assertEquals(listOf(ConnectionStatus.RECONNECTING), waiting)
+            assertEquals(ConnectionStatus.CONNECTED, watched.status.value)
+            assertFailsWith<IntervalsApiException> { watched.getEvents(ATHLETE, LocalDate.of(2026, 1, 5), LocalDate.of(2026, 1, 11)) }
+            assertEquals(ConnectionStatus.CONNECTED, watched.status.value)
+        }
+
+    @Test
+    fun `§0f AC 125 network failures wait RECONNECTING, end OFFLINE once no retry is left, and the next response reconnects`() =
+        runTest {
+            val waiting = mutableListOf<ConnectionStatus>()
+            val watched = statusClient(waiting)
+            server.on(HttpMethod.Get, "/athlete/$ATHLETE/folders") { throw IOException("connection reset") }
+            server.onJson(HttpMethod.Get, "/athlete/$ATHLETE", body = athleteJson)
+
+            assertFailsWith<IntervalsApiException> { watched.getFolders(ATHLETE) }
+            assertEquals(List(IntervalsClient.MAX_ATTEMPTS - 1) { ConnectionStatus.RECONNECTING }, waiting)
+            assertEquals(ConnectionStatus.OFFLINE, watched.status.value)
+
+            watched.getAthlete(ATHLETE)
+            assertEquals(ConnectionStatus.CONNECTED, watched.status.value)
+        }
+
     @Test
     fun `the api key never appears in credentials, exception messages or log lines`() =
         runTest {

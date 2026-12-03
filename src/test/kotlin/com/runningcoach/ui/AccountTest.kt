@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -288,10 +289,25 @@ class AccountTest {
 
             display.setUnits(Units.KILOMETRES).join()
             display.setTheme(com.runningcoach.ui.theme.ThemeMode.DARK).join()
-            val reloaded = DisplayHolder(services, this).also { it.load().join() }
+            val reloaded = DisplayHolder(services, this)
 
             assertEquals(DisplayState(Units.KILOMETRES, com.runningcoach.ui.theme.ThemeMode.DARK), reloaded.state.value)
         }
+
+    @Test
+    fun `§0f AC 103 a new display holder has the saved theme before any coroutine runs, and an unreadable file the defaults`() {
+        val logged = mutableListOf<String>()
+        val services = AppServices({ server.engine }, secrets, prefs, Clock.systemUTC(), {}, { logged += it })
+        // A scope that never runs anything: whatever the holder holds was read on construction.
+        val idle = CoroutineScope(StandardTestDispatcher())
+        prefs.save(AppPreferences(display = DisplayPrefs(theme = "DARK")))
+
+        assertEquals(com.runningcoach.ui.theme.ThemeMode.DARK, DisplayHolder(services, idle).state.value.theme)
+
+        Files.writeString(dir.resolve("preferences.json"), "{not json")
+        assertEquals(DisplayState(), DisplayHolder(services, idle).state.value)
+        assertTrue(logged.single().startsWith("Could not read the preferences file"), "$logged")
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test

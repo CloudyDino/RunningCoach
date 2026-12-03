@@ -14,6 +14,9 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.content.TextContent
 import io.ktor.http.encodeURLPathPart
 import io.ktor.http.isSuccess
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.MissingFieldException
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonObject
@@ -51,6 +54,21 @@ class IntervalsApiException(
     cause: Throwable? = null,
 ) : Exception(message, cause)
 
+/** How the client's last request went, for the sidebar's connection line. */
+enum class ConnectionStatus {
+    /** No request has finished yet. */
+    UNKNOWN,
+
+    /** The last request got a response, whatever its HTTP status. */
+    CONNECTED,
+
+    /** A request failed and waits to be retried. */
+    RECONNECTING,
+
+    /** The last request failed on the network with no retry left. */
+    OFFLINE,
+}
+
 /**
  * The only HTTP client for intervals.icu. The engine is always supplied by the caller so tests can only ever
  * reach a `MockEngine`; [delayMillis] performs the retry backoff so tests can record it instead of sleeping.
@@ -65,6 +83,11 @@ class IntervalsClient(
     private val http = HttpClient(engine)
     private val authorization =
         "Basic " + Base64.getEncoder().encodeToString("API_KEY:${credentials.apiKey}".toByteArray())
+
+    private val mutableStatus = MutableStateFlow(ConnectionStatus.UNKNOWN)
+
+    /** The outcome of the last request to finish, or a pending retry; concurrent requests overwrite it in turn. */
+    val status: StateFlow<ConnectionStatus> = mutableStatus.asStateFlow()
 
     /** Fetches an athlete profile; the server's `icu_api_key` is removed before the profile is decoded. */
     suspend fun getAthlete(athleteId: String): AthleteDto =
@@ -245,7 +268,8 @@ class IntervalsClient(
      * Sends a request up to [MAX_ATTEMPTS] times, retrying 429/5xx statuses and transport failures with a linear
      * backoff, and returns [parse] applied to the first successful response body. When [findExisting] is given it
      * runs after every backoff, including one after the last attempt, and a non-null result is returned instead of
-     * re-sending.
+     * re-sending. Every response sets [status] to CONNECTED, each retry wait to RECONNECTING, and a network failure with
+     * no retry left to OFFLINE.
      */
     private suspend fun <R : Any> withRetry(
         method: HttpMethod,
@@ -264,7 +288,11 @@ class IntervalsClient(
                 }
             if (!failure.retryable) throw failure.toException(method, path, "failed")
             val exhausted = attempt == MAX_ATTEMPTS
-            if (exhausted && findExisting == null) throw failure.toException(method, path, "failed after $MAX_ATTEMPTS attempts")
+            if (exhausted && findExisting == null) {
+                if (failure.cause != null) mutableStatus.value = ConnectionStatus.OFFLINE
+                throw failure.toException(method, path, "failed after $MAX_ATTEMPTS attempts")
+            }
+            mutableStatus.value = ConnectionStatus.RECONNECTING
             delayMillis(RETRY_BACKOFF_MILLIS * attempt)
             findExisting?.invoke(failure)?.let { return it }
             if (exhausted) throw failure.toException(method, path, "failed after $MAX_ATTEMPTS attempts")
@@ -331,6 +359,7 @@ class IntervalsClient(
                         }
                     }
                 val status = response.status.value
+                mutableStatus.value = ConnectionStatus.CONNECTED
                 if (response.status.isSuccess()) Outcome.Success(status, response.bodyAsText()) else Outcome.Failure(status, null)
             } catch (e: IOException) {
                 Outcome.Failure(null, e)

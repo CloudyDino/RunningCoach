@@ -1,5 +1,7 @@
 package com.runningcoach.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.TooltipArea
@@ -26,8 +28,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -43,9 +43,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.runningcoach.ui.theme.Spacing
@@ -222,8 +224,22 @@ fun SelectButton(
             )
             subtitle?.let { Muted(it) }
         }
-        Icon(AppIcons.ChevronDown, null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
+        ExpandChevron(expanded, 16.dp)
     }
+}
+
+/** How long a drop-down chevron takes to turn. */
+private const val CHEVRON_TURN_MS = 150
+
+/** A drop-down's chevron, [size] square, turned to point up while [expanded]. */
+@Composable
+fun ExpandChevron(
+    expanded: Boolean,
+    size: Dp,
+    contentDescription: String? = null,
+) {
+    val turn by animateFloatAsState(if (expanded) 180f else 0f, tween(CHEVRON_TURN_MS))
+    Icon(AppIcons.ChevronDown, contentDescription, Modifier.size(size).rotate(turn), tint = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** A [SelectButton] that opens a menu of [options]; [fillWidth] makes it as wide as its container. */
@@ -248,24 +264,11 @@ fun <T> Dropdown(
             enabled = enabled,
             fillWidth = fillWidth,
         )
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, shape = MaterialTheme.shapes.medium) {
-            options.forEach { option ->
-                DropdownMenuItem(
-                    text = { Text(labelOf(option), style = MaterialTheme.typography.bodyMedium) },
-                    trailingIcon =
-                        if (option ==
-                            selected
-                        ) {
-                            ({ Icon(AppIcons.Check, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary) })
-                        } else {
-                            null
-                        },
-                    onClick = {
-                        expanded = false
-                        onSelect(option)
-                    },
-                )
-            }
-        }
+        AppMenu(
+            expanded,
+            { expanded = false },
+            options.map { option -> MenuItem(labelOf(option), { onSelect(option) }, value = option) },
+            selected,
+        )
     }
 }
