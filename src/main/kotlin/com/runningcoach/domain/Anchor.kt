@@ -5,6 +5,15 @@ import kotlin.math.abs
 
 enum class AnchorSource { RACE, HARD_EFFORT, MANUAL }
 
+/** How an anchor's source is shown, and names an anchor that has no activity name of its own. */
+val AnchorSource.label: String
+    get() =
+        when (this) {
+            AnchorSource.RACE -> "Race"
+            AnchorSource.HARD_EFFORT -> "Hard effort"
+            AnchorSource.MANUAL -> "Entered by hand"
+        }
+
 /** A race-quality effort that can set the athlete's VDOT; [activityId] is null for a manual result. */
 data class AnchorCandidate(
     val source: AnchorSource,

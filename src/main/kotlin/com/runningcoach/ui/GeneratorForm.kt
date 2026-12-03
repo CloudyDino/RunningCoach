@@ -30,7 +30,6 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.AnchorSelector
-import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.FIFTEEN_K_M
 import com.runningcoach.domain.FIVE_K_M
 import com.runningcoach.domain.HALF_MARATHON_M
@@ -43,6 +42,7 @@ import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatMinSec
+import com.runningcoach.domain.label
 import com.runningcoach.domain.methodFor
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
@@ -169,7 +169,7 @@ internal fun FormCard(
                 "${distanceLabel(c.distanceM)} · ${formatMinSec(c.timeSec.roundToLong())}",
                 c == state.selectedAnchor,
                 { holder.selectAnchor(c) },
-                detail = "${sourceLabel(c.source)} · ${c.date.format(Dates.dayMonthYear)}",
+                detail = "${c.source.label} · ${c.date.format(Dates.dayMonthYear)}",
             )
         }
         ManualRaceForm(holder)
@@ -387,13 +387,6 @@ private fun HardEfforts(
         onRowClick = { holder.toggleHardEffort(runs[it].id) },
     )
 }
-
-private fun sourceLabel(source: AnchorSource): String =
-    when (source) {
-        AnchorSource.RACE -> "Race"
-        AnchorSource.HARD_EFFORT -> "Hard effort"
-        AnchorSource.MANUAL -> "Entered by hand"
-    }
 
 internal fun distanceLabel(distanceM: Double): String = RACE_DISTANCE_LABELS[distanceM] ?: "${formatDecimal(distanceM)} m"
 

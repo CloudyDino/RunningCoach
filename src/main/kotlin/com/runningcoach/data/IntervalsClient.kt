@@ -132,6 +132,9 @@ class IntervalsClient(
     /** Fetches the plan currently applied to an athlete. */
     suspend fun getTrainingPlan(athleteId: String): TrainingPlanDto = get("/athlete/${segment(athleteId)}/training-plan")
 
+    /** Fetches every sport-settings record of [athleteId]. */
+    suspend fun getSportSettings(athleteId: String): List<SportSettingsDto> = get("/athlete/${segment(athleteId)}/sport-settings")
+
     /** Fetches the workout library folders and plans owned by [ownerId]. */
     suspend fun getFolders(ownerId: String): List<FolderDto> = get("/athlete/${segment(ownerId)}/folders")
 
@@ -185,10 +188,26 @@ class IntervalsClient(
         startDate: LocalDate,
     ): TrainingPlanDto = put("/athlete/${segment(athleteId)}/training-plan", ApplyPlanDto(folderId, startDate.toString()))
 
+    /**
+     * Sets the threshold pace, in m/s, of [athleteId]'s sport-settings record [settingsId] and nothing else; the HR
+     * zones are not recalculated.
+     */
+    suspend fun updateSportSettings(
+        athleteId: String,
+        settingsId: Long,
+        thresholdPaceMps: Double,
+    ): SportSettingsDto =
+        put(
+            "/athlete/${segment(athleteId)}/sport-settings/$settingsId",
+            SportSettingsUpdateDto(thresholdPaceMps),
+            mapOf(RECALC_HR_ZONES to "false"),
+        )
+
     private suspend inline fun <reified T : Any> put(
         path: String,
         body: Any,
-    ): T = withRetry(HttpMethod.Put, path, emptyMap(), body, { IntervalsJson.decodeFromString<T>(it) })
+        query: Map<String, String> = emptyMap(),
+    ): T = withRetry(HttpMethod.Put, path, query, body, { IntervalsJson.decodeFromString<T>(it) })
 
     /**
      * POSTs [body] up to [MAX_ATTEMPTS] times. The server may have created the object even though the POST failed,
@@ -354,6 +373,7 @@ class IntervalsClient(
         private const val ACTIVITY_DETAIL_CHUNK = 40
         private const val RETRY_BACKOFF_MILLIS = 2000L
         private const val API_KEY_FIELD = "icu_api_key"
+        private const val RECALC_HR_ZONES = "recalcHrZones"
         private val RETRYABLE_STATUSES = setOf(429, 500, 502, 503, 504)
         private const val JSON_INPUT_MARKER = "JSON input:"
 

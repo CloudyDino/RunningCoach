@@ -569,8 +569,84 @@ class RulesEngineTest {
         assertTrue(renamed != name && "Threshold" in renamed, renamed)
     }
 
+    /** The threshold card from [anchor] (VDOT [VDOT] without one), 20 s/mi off the setting, with Run record [settingsId]. */
+    private fun thresholdCard(
+        anchor: AnchorCandidate?,
+        settingsId: Long? = SETTINGS_ID,
+        plan: AnalysedPlan? = null,
+    ): Suggestion {
+        val vdot = anchor?.let(AnchorSelector::anchorVdot) ?: VDOT
+        val input =
+            input(plan).copy(
+                anchorVdot = vdot,
+                thresholdPaceSetting = Vdot.paceSecPerMi(vdot, ZonePoint.T) + SETTING_OFFSET_SEC,
+                anchor = anchor,
+                anchorName = anchor?.activityId?.let { "Parkrun" },
+                thresholdSettingsId = settingsId,
+            )
+        return RulesEngine.analyse(input).single { it.ruleId == RuleIds.THRESHOLD }
+    }
+
+    private fun race(
+        daysAgo: Long,
+        source: AnchorSource = AnchorSource.RACE,
+    ) = AnchorCandidate(source, START.minusDays(daysAgo), RACE_GPS_M, RACE_SEC, if (source == AnchorSource.MANUAL) null else "a1")
+
+    @Test
+    fun `the threshold card shows its normalised anchor, VDOT, T pace, the plan's T pace and the setting (§0d AC 87)`() {
+        val anchor = race(10)
+        val vdot = AnchorSelector.anchorVdot(anchor)
+        val t = Vdot.paceSecPerMi(vdot, ZonePoint.T)
+
+        val card = thresholdCard(anchor, plan = plan(listOf(workout(1, 1, session(4, tRep())))))
+
+        assertEquals(
+            ThresholdBasis(
+                anchorName = "Parkrun",
+                anchorDate = START.minusDays(10),
+                distanceM = FIVE_K_M,
+                timeSec = (RACE_SEC * FIVE_K_M / RACE_GPS_M).roundToInt(),
+                vdot = vdot,
+                tPaceSecPerMi = t,
+                planTPaceSecPerMi = D_BANDS.t?.midSecPerMi,
+                settingSecPerMi = t + SETTING_OFFSET_SEC,
+                settingsId = SETTINGS_ID,
+            ),
+            card.threshold,
+        )
+        assertTrue(card.writable)
+    }
+
+    @Test
+    fun `the threshold card can be accepted only for a race or marked hard effort within the lookback (§0d AC 91)`() {
+        val window = LOOKBACK_WEEKS * 7L
+
+        assertEquals(SETTINGS_ID, thresholdCard(race(window)).threshold?.settingsId)
+        assertEquals(SETTINGS_ID, thresholdCard(race(10, AnchorSource.HARD_EFFORT)).threshold?.settingsId)
+        for (card in listOf(thresholdCard(race(window + 1)), thresholdCard(race(10, AnchorSource.MANUAL)))) {
+            assertNotNull(card.threshold)
+            assertNull(card.threshold?.settingsId)
+            assertFalse(card.writable)
+        }
+        assertEquals("Entered by hand", thresholdCard(race(10, AnchorSource.MANUAL)).threshold?.anchorName)
+    }
+
+    @Test
+    fun `without a Run sport-settings record or a known anchor the threshold card stays advisory`() {
+        assertFalse(thresholdCard(race(10), settingsId = null).writable)
+        val bare = thresholdCard(null)
+        assertNull(bare.threshold)
+        assertFalse(bare.writable)
+    }
+
     private companion object {
         const val INCOMPLETE_STEP = "(step without amount or pace)"
         const val CALENDAR_SOURCE = " (from your intervals.icu calendar)"
+        const val SETTINGS_ID = 42L
+        const val SETTING_OFFSET_SEC = 20.0
+
+        // A 5K run over 5.06 km by GPS in 28:07.
+        const val RACE_GPS_M = 5060.0
+        const val RACE_SEC = 1687.0
     }
 }

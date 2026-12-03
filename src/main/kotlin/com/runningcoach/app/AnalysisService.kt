@@ -108,7 +108,8 @@ class AnalysisService(
         val candidates =
             AnchorSelector.candidates(runs, settings.hardEffortActivityIds, settings.manualRaceResults.map(DtoMapping::manualRace), today)
         // Current fitness, only for advice about the athlete (the threshold pace setting); the plan is read by its labels.
-        val currentVdot = AnchorSelector.defaultAnchor(candidates)?.let(AnchorSelector::anchorVdot)
+        val anchor = AnchorSelector.defaultAnchor(candidates)
+        val currentVdot = anchor?.let(AnchorSelector::anchorVdot)
         val workouts = folder?.let { session.folderWorkouts(it.id) }.orEmpty()
         val fullyLabelled = WorkoutClassifier.isFullyLabelled(workouts)
         val storedRaceDate = record?.raceDate?.let(LocalDate::parse)
@@ -162,6 +163,9 @@ class AnalysisService(
                     planBasis = planBasis,
                     goalTimeSec = record?.goalTimeSec,
                     goalBeforeLayoff = record?.goalBeforeLayoff?.let(DtoMapping::goalBeforeLayoff),
+                    anchor = anchor,
+                    anchorName = anchor?.activityId?.let { id -> runs.firstOrNull { it.id == id }?.name },
+                    thresholdSettingsId = DtoMapping.runSportSettings(athlete)?.id,
                 ),
             )
         val accept =

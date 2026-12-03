@@ -7,6 +7,8 @@ import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.DtoMapping
 import com.runningcoach.app.PreferencesException
+import com.runningcoach.app.ThresholdResult
+import com.runningcoach.app.ThresholdWriter
 import com.runningcoach.app.prefsIo
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.InjuryReportRecord
@@ -26,7 +28,10 @@ import kotlinx.serialization.SerializationException
 import java.io.IOException
 import java.time.LocalDate
 
-/** The selected athlete's last analysis, last Accept outcome, and whether a write for them is in flight (AC 101). */
+/**
+ * The selected athlete's last analysis, last Accept outcome, and whether a write for them is in flight (AC 101);
+ * [confirming] is the threshold card awaiting the user's confirmation and [thresholdResult] the last threshold write.
+ */
 data class SuggestionsState(
     val loading: Boolean = false,
     val error: String? = null,
@@ -34,18 +39,21 @@ data class SuggestionsState(
     val selectedFolderId: Long? = null,
     val result: AcceptResult? = null,
     val writing: Boolean = false,
+    val confirming: Suggestion? = null,
+    val thresholdResult: ThresholdResult? = null,
 )
 
 /**
  * Analyses a plan folder for the selected athlete, and again whenever another athlete is selected. Analysis, reject,
  * injury reports and goals only read from intervals.icu (AC 95, 106); only [accept] writes, through [AcceptService],
- * except for a goal card, which it stores locally.
+ * except for a goal card, which it stores locally, and [confirmThreshold], through [ThresholdWriter].
  */
 class SuggestionsHolder(
     private val session: AthleteSession,
     private val analysis: AnalysisService,
     private val accept: AcceptService,
     private val scope: CoroutineScope,
+    private val threshold: ThresholdWriter = ThresholdWriter(session),
 ) {
     private val mutableState = MutableStateFlow(SuggestionsState())
     val state: StateFlow<SuggestionsState> = mutableState.asStateFlow()
@@ -90,16 +98,21 @@ class SuggestionsHolder(
     /**
      * Writes [s] and shows the result, then analyses again after anything that may have written or a Stale refusal.
      * Does nothing while the athlete has a write in flight; a thrown failure drops the listed edits. A goal card's
-     * update is stored in the plan's record instead, with no request to intervals.icu and no pace band touched (SPEC AC 85).
+     * update is stored in the plan's record instead, with no request to intervals.icu and no pace band touched (SPEC AC 85),
+     * and a threshold card only asks for confirmation ([requestThresholdAccept]).
      */
     fun accept(s: Suggestion): Job {
         s.goalUpdate?.let { update ->
             return updateRecord { it.copy(goalTimeSec = update.goalSec, goalBeforeLayoff = DtoMapping.goalBeforeLayoffRecord(update.from)) }
         }
+        if (s.threshold?.settingsId != null) {
+            requestThresholdAccept(s)
+            return completedJob()
+        }
         if (state.value.writing) return completedJob()
         val athleteId = session.selectedAthleteId.value
         val ctx = state.value.context?.accept
-        mutableState.update { it.copy(error = null, result = null) }
+        mutableState.update { it.copy(error = null, result = null, thresholdResult = null) }
         return scope.launch {
             val failure =
                 try {
@@ -139,6 +152,34 @@ class SuggestionsHolder(
         updateThenAnalyse { s ->
             s.copy(injuryReports = s.injuryReports.map { if (it.resolvedOn == null) it.copy(resolvedOn = on.toString()) else it })
         }
+
+    /** Asks the user to confirm [s]'s threshold write; nothing is sent until [confirmThreshold] (SPEC AC 88). */
+    fun requestThresholdAccept(s: Suggestion) {
+        if (s.threshold?.settingsId != null) mutableState.update { it.copy(confirming = s) }
+    }
+
+    /** Dismisses the threshold confirmation without sending anything. */
+    fun cancelThreshold() = mutableState.update { it.copy(confirming = null) }
+
+    /**
+     * Writes the confirmed threshold card's T pace to the selected athlete's Run sport settings and shows the result,
+     * then analyses again unless the athlete was Busy with another write.
+     */
+    fun confirmThreshold(): Job {
+        val s = state.value.confirming
+        mutableState.update { it.copy(confirming = null) }
+        val basis = s?.threshold ?: return completedJob()
+        val settingsId = basis.settingsId ?: return completedJob()
+        if (state.value.writing) return completedJob()
+        val athleteId = session.selectedAthleteId.value
+        mutableState.update { it.copy(error = null, result = null, thresholdResult = null) }
+        return scope.launch {
+            val result = threshold.write(athleteId, settingsId, basis.tPaceSecPerMi)
+            if (athleteId != session.selectedAthleteId.value) return@launch
+            mutableState.update { it.copy(thresholdResult = result) }
+            if (result != ThresholdResult.Busy) analyse().join()
+        }
+    }
 
     /** Stores [seconds] as the analysed plan's goal, replacing any goal a layoff card moved, then analyses again (SPEC AC 86). */
     fun setGoal(seconds: Int): Job = updateRecord { it.copy(goalTimeSec = seconds, goalBeforeLayoff = null) }

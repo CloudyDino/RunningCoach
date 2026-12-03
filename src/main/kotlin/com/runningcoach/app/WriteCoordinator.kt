@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-/** One object a write created or changed in intervals.icu; [type] is `folder`, `workout` or `training-plan`. */
+/** One object a write created or changed in intervals.icu; [type] is `folder`, `workout`, `training-plan` or `sport-settings`. */
 data class WrittenObject(
     val type: String,
     val id: String,
@@ -15,6 +15,7 @@ data class WrittenObject(
         const val FOLDER = "folder"
         const val WORKOUT = "workout"
         const val TRAINING_PLAN = "training-plan"
+        const val SPORT_SETTINGS = "sport-settings"
     }
 }
 

@@ -7,6 +7,7 @@ import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.DtoMapping
+import com.runningcoach.app.ThresholdResult
 import com.runningcoach.app.VerificationRunner
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.GoalBeforeLayoffRecord
@@ -84,6 +85,7 @@ class SuggestionsHolderTest {
     private var eventsJson = "[]"
     private var appliedPlanId: Long? = FOLDER_ID
     private var failPlanRead = false
+    private var athleteJson = """{"id":"$ATHLETE"}"""
 
     init {
         server.on(HttpMethod.Get, "/athlete/$ATHLETE/training-plan") {
@@ -115,7 +117,7 @@ class SuggestionsHolderTest {
             respondJson(JsonArray(inRange).toString())
         }
         server.on(HttpMethod.Get, "/athlete/$ATHLETE/events") { respondJson(eventsJson) }
-        server.onJson(HttpMethod.Get, "/athlete/$ATHLETE", body = """{"id":"$ATHLETE"}""")
+        server.on(HttpMethod.Get, "/athlete/$ATHLETE") { respondJson(athleteJson) }
         // An injury score this morning makes the engine ask for an injury report.
         server.onJson(HttpMethod.Get, "/athlete/$ATHLETE/wellness", body = """[{"id":"$today","injury":$INJURY_SCORE}]""")
     }
@@ -527,6 +529,63 @@ class SuggestionsHolderTest {
             assertNull(holder.goalCard().goalUpdate)
         }
 
+    /**
+     * A 5K race 10 days ago as the current anchor, with its intervals, and a Run sport-settings record [SETTINGS_ID]
+     * whose threshold pace (m/s) each PUT to it sets, as intervals.icu stores it.
+     */
+    private fun raceAnchorAndRunSettings() {
+        var runPace = OLD_THRESHOLD_MPS
+        val records = { """[{"id":$SETTINGS_ID,"types":["Run","TrailRun","VirtualRun"],"threshold_pace":$runPace}]""" }
+        activitiesJson =
+            """[{"id":"r1","start_date_local":"${today.minusDays(RACE_DAYS_AGO)}T09:00:00","type":"Run","distance":$RACE_M,""" +
+            """"moving_time":${RACE_SEC.toInt()},"elapsed_time":${RACE_SEC.toInt()},"race":true,"name":"Parkrun"}]"""
+        server.onJson(HttpMethod.Get, "/athlete/$ATHLETE/activities/.+", body = """[{"id":"r1","icu_intervals":[]}]""")
+        athleteJson = """{"id":"$ATHLETE","sportSettings":${records()}}"""
+        server.on(HttpMethod.Get, "/athlete/$ATHLETE/sport-settings") { respondJson(records()) }
+        server.on(HttpMethod.Put, "/athlete/$ATHLETE/sport-settings/$SETTINGS_ID") {
+            runPace =
+                Json
+                    .parseToJsonElement(server.requests.last().body)
+                    .jsonObject["threshold_pace"]!!
+                    .jsonPrimitive.content
+                    .toDouble()
+            athleteJson = """{"id":"$ATHLETE","sportSettings":${records()}}"""
+            respondJson("""{"id":$SETTINGS_ID,"threshold_pace":$runPace}""")
+        }
+    }
+
+    private fun SuggestionsHolder.thresholdCard(): Suggestion? =
+        checkNotNull(state.value.context).suggestions.singleOrNull { it.ruleId == RuleIds.THRESHOLD }
+
+    @Test
+    fun `§0d AC 88 Accept on the threshold card only asks for confirmation, and nothing is sent until it is confirmed`() =
+        runTest {
+            raceAnchorAndRunSettings()
+            val holder = holder()
+            holder.analyse().join()
+            val card = assertNotNull(holder.thresholdCard())
+            assertEquals(SETTINGS_ID, card.threshold?.settingsId)
+            assertEquals("Parkrun", card.threshold?.anchorName)
+            val sent = server.requests.size
+
+            holder.accept(card).join()
+            assertEquals(card, holder.state.value.confirming)
+            holder.cancelThreshold()
+            assertNull(holder.state.value.confirming)
+            holder.accept(card).join()
+
+            assertEquals(sent, server.requests.size)
+
+            holder.confirmThreshold().join()
+
+            assertNull(holder.state.value.confirming)
+            assertIs<ThresholdResult.Success>(holder.state.value.thresholdResult, "${holder.state.value}")
+            val put = server.writes().single()
+            assertEquals("/athlete/$ATHLETE/sport-settings/$SETTINGS_ID", put.path)
+            // Analysed again against the written setting, which now matches the anchor's T pace.
+            assertNull(holder.thresholdCard(), "${holder.state.value.context?.suggestions}")
+        }
+
     @Test
     fun `AC 40 rule 1 measures the first week's rise from a current volume that leaves out a holiday week`() =
         runTest {
@@ -853,6 +912,10 @@ class SuggestionsHolderTest {
         const val WALK_BACK_SEC = 90
         const val METERS_PER_KM = 1000.0
         const val LAYOFF_DAYS = 10L
+        const val SETTINGS_ID = 77L
+
+        // 10:44/mi, far off the T pace of a 20:00 5K.
+        const val OLD_THRESHOLD_MPS = 2.5
 
         // A 52:00 goal, and 52:31 after one full week missed.
         const val GOAL_SEC = 3120

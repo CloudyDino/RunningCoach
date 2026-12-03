@@ -23,12 +23,20 @@ data class AthleteDto(
     val sportSettings: List<SportSettingsDto> = emptyList(),
 )
 
-/** Per-sport settings of an athlete. */
+/** Per-sport settings of an athlete: one record, by numeric [id], shared by every activity type in [types]. */
 @Serializable
 data class SportSettingsDto(
+    val id: Long? = null,
     val types: List<String> = emptyList(),
     /** Threshold pace in metres per second. */
     @SerialName("threshold_pace") val thresholdPace: Double? = null,
+)
+
+/** Body of `PUT /athlete/{id}/sport-settings/{settingsId}`: only the fields sent are changed. */
+@Serializable
+data class SportSettingsUpdateDto(
+    /** Metres per second, whatever pace unit the athlete displays. */
+    @SerialName("threshold_pace") val thresholdPace: Double,
 )
 
 /** Activity summary from `GET /athlete/{id}/activities`. */

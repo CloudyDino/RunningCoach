@@ -2,7 +2,10 @@ package com.runningcoach.domain.rules
 
 import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.AnalysisInput
+import com.runningcoach.domain.AnchorSelector
+import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.ClassifiedWorkout
+import com.runningcoach.domain.LOOKBACK_WEEKS
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.RepeatBlock
@@ -10,6 +13,7 @@ import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.SECONDS_PER_MINUTE
 import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.StepNode
+import com.runningcoach.domain.ThresholdBasis
 import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.Vdot
 import com.runningcoach.domain.WorkoutClassifier
@@ -20,8 +24,11 @@ import com.runningcoach.domain.ZonePoint
 import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatPace
 import com.runningcoach.domain.hasLabel
+import com.runningcoach.domain.label
+import com.runningcoach.domain.midSecPerMi
 import java.time.temporal.ChronoUnit
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** `R/AGENTS.md` §6 rules 3 (per-session caps), 4 (no I work before the taper), 6 (quality days) and the threshold check. */
 internal object QualityRules {
@@ -41,6 +48,9 @@ internal object QualityRules {
 
     // A threshold setting within this many sec/mi of the anchor's T pace is close enough to leave alone.
     private const val THRESHOLD_TOLERANCE_SEC_PER_MI = 1.0
+
+    // Anchors recorded as activities, the only ones that may change the athlete's threshold setting.
+    private val WRITABLE_ANCHOR_SOURCES = setOf(AnchorSource.RACE, AnchorSource.HARD_EFFORT)
 
     private const val PERCENT = 100
 
@@ -205,8 +215,10 @@ internal object QualityRules {
     }
 
     /**
-     * One advisory when the athlete's threshold pace setting is missing or more than a second per mile off the anchor
-     * VDOT's T pace (AC 61); skipped without an anchor.
+     * One card when the athlete's threshold pace setting is missing or more than a second per mile off the anchor
+     * VDOT's T pace (AC 61); skipped without an anchor. It shows its [ThresholdBasis] (SPEC AC 87) and can be accepted
+     * only when its anchor is a race or marked hard effort from an activity within the [LOOKBACK_WEEKS] window and a
+     * Run sport-settings record exists to write to (SPEC AC 91); a hand-entered result never changes the setting.
      */
     fun threshold(input: AnalysisInput): List<RuleDraft> {
         val vdot = input.anchorVdot ?: return emptyList()
@@ -215,6 +227,27 @@ internal object QualityRules {
         if (setting != null && abs(t - setting) <= THRESHOLD_TOLERANCE_SEC_PER_MI) return emptyList()
         val current = setting?.let { formatPace(it) + "/mi" } ?: "not set"
         val proposed = formatPace(t) + "/mi"
+        val basis =
+            input.anchor?.let { anchor ->
+                val normalised = AnchorSelector.normalise(anchor)
+                val writable =
+                    anchor.source in WRITABLE_ANCHOR_SOURCES && anchor.date >= input.today.minusWeeks(LOOKBACK_WEEKS.toLong())
+                ThresholdBasis(
+                    anchorName = input.anchorName ?: anchor.source.label,
+                    anchorDate = anchor.date,
+                    distanceM = normalised.distanceM,
+                    timeSec = normalised.timeSec.roundToInt(),
+                    vdot = vdot,
+                    tPaceSecPerMi = t,
+                    planTPaceSecPerMi =
+                        input.plan
+                            ?.paces
+                            ?.get(Zone.T)
+                            ?.midSecPerMi,
+                    settingSecPerMi = setting,
+                    settingsId = input.thresholdSettingsId?.takeIf { writable },
+                )
+            }
         return listOf(
             RuleDraft(
                 ruleId = RuleIds.THRESHOLD,
@@ -226,6 +259,7 @@ internal object QualityRules {
                 proposedValue = proposed,
                 groupKey = null,
                 comparedValues = listOf(current, proposed),
+                threshold = basis,
             ),
         )
     }

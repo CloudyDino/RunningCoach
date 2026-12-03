@@ -10,6 +10,7 @@ import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.StepNode
+import com.runningcoach.domain.ThresholdBasis
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.Zone
@@ -21,7 +22,7 @@ import kotlin.math.roundToInt
  * One rule's proposal before the engine turns it into a suggestion. [target] and [afterSteps] describe a workout
  * edit; an advisory has neither and states [currentValue]/[proposedValue]. Drafts of one rule sharing a [groupKey]
  * come from one action; [comparedValues] are the inputs the rule compared, part of the fingerprint. A [goalUpdate]
- * makes the draft acceptable as a local goal change.
+ * makes the draft acceptable as a local goal change, and a [threshold] with a settings id as a threshold write.
  */
 internal data class RuleDraft(
     val ruleId: String,
@@ -34,6 +35,7 @@ internal data class RuleDraft(
     val groupKey: String?,
     val comparedValues: List<String>,
     val goalUpdate: GoalUpdate? = null,
+    val threshold: ThresholdBasis? = null,
 )
 
 // Below this share of their size left, easy steps are cut away entirely.

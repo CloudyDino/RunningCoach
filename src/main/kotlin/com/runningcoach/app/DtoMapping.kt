@@ -9,6 +9,7 @@ import com.runningcoach.data.GoalBeforeLayoffRecord
 import com.runningcoach.data.InjuryReportRecord
 import com.runningcoach.data.ManualRaceRecord
 import com.runningcoach.data.ProgressionBasisRecord
+import com.runningcoach.data.SportSettingsDto
 import com.runningcoach.data.StepDto
 import com.runningcoach.data.WellnessDto
 import com.runningcoach.data.WorkoutDocDto
@@ -110,10 +111,12 @@ object DtoMapping {
     /** The server-parsed steps of a workout; the doc's own `distance` total is not mapped, volume comes from the steps. */
     fun doc(dto: WorkoutDocDto?): WorkoutDoc? = dto?.let { WorkoutDoc(it.steps.map(::node)) }
 
-    /** The athlete's running threshold pace in sec/mi, from the first sport setting that covers `Run`. */
+    /** The athlete's first sport-settings record that covers `Run`: the one whose threshold pace is theirs for running. */
+    fun runSportSettings(athlete: AthleteDto): SportSettingsDto? = athlete.sportSettings.firstOrNull { RUN_SPORT_TYPE in it.types }
+
+    /** The athlete's running threshold pace in sec/mi, from [runSportSettings]. */
     fun thresholdPaceSecPerMi(athlete: AthleteDto): Double? =
-        athlete.sportSettings
-            .firstOrNull { RUN_SPORT_TYPE in it.types }
+        runSportSettings(athlete)
             ?.thresholdPace
             ?.takeIf { it > 0 }
             ?.let { METERS_PER_MILE / it }

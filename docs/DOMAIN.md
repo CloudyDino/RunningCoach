@@ -191,6 +191,35 @@ inflate the VDOT.
 Source: [Anchor.kt](/src/main/kotlin/com/runningcoach/domain/Anchor.kt)
 Test: [AnchorTest.kt](/src/test/kotlin/com/runningcoach/domain/AnchorTest.kt)
 
+## Threshold setting
+
+The threshold card compares the athlete's Run threshold pace in intervals.icu with the T pace of the current fitness
+anchor's VDOT (Daniels ch. 5). It shows what it rests on: the anchor's name, date, normalised distance and time and
+VDOT, that VDOT's T pace, the analysed plan's own labelled T pace and the current setting.
+
+Decision: the anchor is the newest race or marked hard effort of the last 26 weeks, timed by elapsed time, the same
+default the plan builder offers. A large gap against a setting that matches the live plan usually means the plan was
+built from an older, faster race while a newer race-flagged run, run below race effort (a progressive 10K, say), is now
+the newest anchor; it is not a selection bug. The newest effort stays the anchor because it is the more conservative
+estimate of current fitness, which is the reasoning behind keeping elapsed time; instead the card names the effort, so
+the athlete can see which run it is and decline.
+
+Decision: Accept writes the setting only after a confirmation that says workouts keep their explicit pace ranges and
+only the zone colouring of past runs changes. It is offered only when the anchor is a race or marked hard effort
+recorded as an activity in the last 26 weeks (a hand-entered result never changes the setting) and the athlete has a
+sport-settings record covering `Run`. The write is `PUT /api/v1/athlete/{athleteId}/sport-settings/{id}` with
+`recalcHrZones=false` and the body `{"threshold_pace": <m/s>}`, where `{id}` is the numeric id of that first `Run`
+record (one record is shared by Run, TrailRun and VirtualRun) and only the fields sent change. It runs under the
+athlete's write lock with the usual retry, then `GET /api/v1/athlete/{athleteId}/sport-settings` must read back the
+sent value within 0.001 m/s. `threshold_pace` is always metres per second, whatever `pace_units` the athlete displays.
+Sources: the intervals.icu OpenAPI at https://intervals.icu/api/v1/docs (`updateSportSettings`, `listSportSettings`,
+`SportSettings.threshold_pace`); forum.intervals.icu "API access to Intervals.icu" (t/609, the partial-body PUT by id
+or type), "[Not a bug] Run threshold_pace units" (t/123710, m/s) and t/130706 (a `{"threshold_pace": …}` PUT sets it).
+See [QualityRules.kt](/src/main/kotlin/com/runningcoach/domain/rules/QualityRules.kt),
+[ThresholdWriter.kt](/src/main/kotlin/com/runningcoach/app/ThresholdWriter.kt),
+[RulesEngineTest.kt](/src/test/kotlin/com/runningcoach/domain/RulesEngineTest.kt) and
+[ThresholdWriterTest.kt](/src/test/kotlin/com/runningcoach/app/ThresholdWriterTest.kt).
+
 ## Progression and volume
 
 How far a plan may build each week, and the history figures it builds from. Every item names its book source (book

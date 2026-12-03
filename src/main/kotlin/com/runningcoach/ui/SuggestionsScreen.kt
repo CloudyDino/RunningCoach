@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -32,6 +33,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.runningcoach.app.AcceptResult
+import com.runningcoach.app.ThresholdResult
 import com.runningcoach.app.aiPrompt
 import com.runningcoach.app.suggestionTitle
 import com.runningcoach.app.valueChange
@@ -39,9 +41,13 @@ import com.runningcoach.domain.Change
 import com.runningcoach.domain.DiffLine
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.InjuryReport
+import com.runningcoach.domain.MISSING
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.Suggestion
+import com.runningcoach.domain.ThresholdBasis
+import com.runningcoach.domain.formatOneDecimal
+import com.runningcoach.domain.formatRaceTime
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
 import com.runningcoach.ui.components.ButtonKind
@@ -60,6 +66,10 @@ import com.runningcoach.ui.theme.cardTitle
 import com.runningcoach.ui.theme.ext
 
 private val GOAL_FIELD_WIDTH = 160.dp
+
+/** What the threshold confirmation must say about what changes and what does not (SPEC AC 88). */
+private const val THRESHOLD_CONFIRM_TEXT =
+    "Workouts carry explicit pace ranges and will not change. Zone colouring of past runs will change."
 
 private const val NO_RECORD_GOAL_TEXT =
     "Goals are kept only for plans built in RunningCoach or whose method you chose here, and this plan is neither."
@@ -106,6 +116,7 @@ fun SuggestionsScreen(holder: SuggestionsHolder) {
         }
         InjuryPanel(context?.activeInjury, holder)
         state.result?.let { AcceptResultView(it) }
+        state.thresholdResult?.let { ThresholdResultView(it) }
         if (context != null && !state.loading) {
             if (context.suggestions.isEmpty()) {
                 Panel(Modifier.fillMaxWidth()) {
@@ -127,6 +138,7 @@ fun SuggestionsScreen(holder: SuggestionsHolder) {
             }
         }
     }
+    state.confirming?.threshold?.let { ThresholdConfirm(it, holder) }
 }
 
 /** Shown while the folder's method is unknown: its suggestions cannot be accepted until one is chosen (AC 63). */
@@ -213,6 +225,7 @@ private fun SuggestionCard(
             Text("${suggestion.ruleId}$target", style = DataStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(suggestion.reason, Modifier.widthIn(max = 760.dp), style = MaterialTheme.typography.bodyMedium)
+        suggestion.threshold?.let { ThresholdBasisView(it) }
         if (suggestion.before != null && suggestion.after != null) {
             DiffView(suggestion)
         } else if (suggestion.currentValue != null || suggestion.proposedValue != null) {
@@ -238,6 +251,60 @@ private fun SuggestionCard(
                 icon = AppIcons.Copy,
             )
         }
+    }
+}
+
+/** What a threshold card rests on: its anchor, that anchor's T pace, the plan's own T pace and the current setting (SPEC AC 87). */
+@Composable
+private fun ThresholdBasisView(basis: ThresholdBasis) {
+    val units = LocalUnits.current
+    val pace = { secPerMi: Double? -> secPerMi?.let(units::pace) ?: MISSING }
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+        Text(
+            "Anchor: ${basis.anchorName}, ${basis.anchorDate.format(Dates.dayMonthYear)}, ${distanceLabel(basis.distanceM)} in " +
+                "${formatRaceTime(basis.timeSec.toLong())} (VDOT ${formatOneDecimal(basis.vdot)})",
+            style = DataStyles.table,
+        )
+        Text(
+            "T pace ${pace(basis.tPaceSecPerMi)} · plan's T pace ${pace(basis.planTPaceSecPerMi)} · " +
+                "current setting ${pace(basis.settingSecPerMi)}",
+            style = DataStyles.table,
+        )
+    }
+}
+
+/** Asks before writing the threshold card's T pace to intervals.icu (SPEC AC 88); nothing is sent until confirmed. */
+@Composable
+private fun ThresholdConfirm(
+    basis: ThresholdBasis,
+    holder: SuggestionsHolder,
+) {
+    val units = LocalUnits.current
+    val from = basis.settingSecPerMi?.let(units::pace) ?: "not set"
+    AlertDialog(
+        onDismissRequest = holder::cancelThreshold,
+        shape = MaterialTheme.shapes.large,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text("Change the Run threshold pace?", style = MaterialTheme.typography.titleMedium) },
+        text = {
+            Text(
+                "intervals.icu's Run threshold pace, shared by Run, TrailRun and VirtualRun, changes from $from to " +
+                    "${units.pace(basis.tPaceSecPerMi)}. $THRESHOLD_CONFIRM_TEXT",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        },
+        confirmButton = { AppButton("Change threshold", { holder.confirmThreshold() }, kind = ButtonKind.PRIMARY) },
+        dismissButton = { AppButton("Cancel", holder::cancelThreshold, kind = ButtonKind.GHOST) },
+    )
+}
+
+@Composable
+private fun ThresholdResultView(result: ThresholdResult) {
+    when (result) {
+        is ThresholdResult.Success ->
+            Notice("Run threshold pace written to intervals.icu and read back.", tone = Tone.SUCCESS, icon = AppIcons.Check)
+        is ThresholdResult.Failure -> Notice(result.message, tone = Tone.DANGER)
+        ThresholdResult.Busy -> Notice("Another write for this athlete is still running.", tone = Tone.ATTENTION)
     }
 }
 

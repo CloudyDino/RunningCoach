@@ -52,7 +52,10 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Proves that only the two write paths can change intervals.icu, never by removing anything, and always under the owner. */
+/**
+ * Proves that only the three write paths (plan creation, Accept and the confirmed threshold write) can change
+ * intervals.icu, never by removing anything, and that library writes are always under the owner.
+ */
 class WriteSafetyTest {
     @TempDir
     lateinit var dir: Path
@@ -62,7 +65,8 @@ class WriteSafetyTest {
     private val plan = PlanFixtures.plan(PlanFixtures.request(DanielsMethod()), 1.2)
 
     // Assembled from fragments so a scan that reaches this file never matches its own patterns.
-    private val writeCalls = listOf("create" + "Folder", "create" + "Workout", "update" + "Workout", "apply" + "TrainingPlan")
+    private val writeCalls =
+        listOf("create" + "Folder", "create" + "Workout", "update" + "Workout", "apply" + "TrainingPlan", "update" + "SportSettings")
     private val writeCall = Regex("""\.(""" + writeCalls.joinToString("|") + """)\(""")
     private val writeMethod = Regex("""HttpMethod\.(""" + "Po" + "st|Pu" + "t|Del" + "ete" + """)\b""")
     private val removal = Regex("DEL" + "ETE|HttpMethod\\.Del" + "ete")
@@ -87,10 +91,10 @@ class WriteSafetyTest {
     ): Set<String> = files.filterValues { pattern.containsMatchIn(it) }.keys
 
     @Test
-    fun `AC 105 write calls appear only in PlanWriter and AcceptService and write methods only in IntervalsClient`() {
+    fun `AC 105 write calls appear only in PlanWriter, AcceptService and ThresholdWriter and write methods only in IntervalsClient`() {
         val all = sources()
 
-        assertEquals(setOf("app/PlanWriter.kt", "app/AcceptService.kt"), matching(all, writeCall))
+        assertEquals(setOf("app/PlanWriter.kt", "app/AcceptService.kt", "app/ThresholdWriter.kt"), matching(all, writeCall))
         assertEquals(setOf("data/IntervalsClient.kt"), matching(all, writeMethod))
     }
 
