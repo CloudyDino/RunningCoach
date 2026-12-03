@@ -37,6 +37,7 @@ import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.time.Clock
 import java.time.DayOfWeek
+import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
@@ -56,6 +57,9 @@ class GeneratorHolderTest {
     private val today = PlanFixtures.TODAY
     private val clock = Clock.fixed(today.atStartOfDay(ZoneOffset.UTC).toInstant(), ZoneOffset.UTC)
     private val store by lazy { PreferencesStore(dir.resolve("preferences.json")) }
+
+    /** A distance-plan volume as the form shows it in miles. */
+    private val miles: (Double) -> String = { Units.MILES.volume(VolumeUnit.DISTANCE_M, it) }
 
     /** A holder whose coroutines, generation and preference I/O all run on the test scheduler. */
     private fun TestScope.holder(compute: CoroutineDispatcher? = null): Pair<AthleteSession, GeneratorHolder> {
@@ -150,9 +154,25 @@ class GeneratorHolderTest {
             assertEquals(peak, state.defaultCeiling)
             assertEquals(peak, plan.weeks.maxOf { it.volume }, METERS_PER_MILE)
             assertTrue(state.fieldErrors.isEmpty(), "${state.fieldErrors}")
-            assertNull(store.load().athletes[OWNER]?.volumeCeilingMeters)
+            assertDefaultNotSaved(holder)
             session.close()
         }
+
+    /**
+     * Once any pending ceiling save has run, no override is stored and a reload shows the ceiling field blank again:
+     * a filled-in default is neither saved nor drafted (AC 68, 69).
+     */
+    private suspend fun TestScope.assertDefaultNotSaved(holder: GeneratorHolder) {
+        testScheduler.advanceTimeBy(GeneratorHolder.CEILING_SAVE_DELAY_MS + 1)
+        testScheduler.runCurrent()
+        assertNull(store.load().athletes[OWNER]?.volumeCeilingMeters)
+        holder.load().join()
+        assertTrue(
+            holder.state.value.ceilingInput
+                .isBlank(),
+            holder.state.value.ceilingInput,
+        )
+    }
 
     @Test
     fun `AC 82 AC 75 a ceiling set for athlete A is stored and drafted for A only and athlete B still shows its default`() =
@@ -585,13 +605,15 @@ class GeneratorHolderTest {
         }
 
     @Test
-    fun `AC 82 clearing the ceiling supersedes the pending save and survives a method switch`() =
+    fun `AC 82 AC 71 clearing the ceiling supersedes the pending save, removes a stored one and survives a method switch`() =
         runTest {
             ownerActivities()
             val (session, holder) = holder()
             holder.load().join()
+            holder.setCeiling("30000").join()
+            assertEquals(30000.0, store.load().athletes[OWNER]?.volumeCeilingMeters)
 
-            val typed = holder.setCeiling("30000")
+            val typed = holder.setCeiling("32000")
             val cleared = holder.setCeiling("")
             holder.setMethod(MethodId.SINGLES)
             holder.setMethod(MethodId.DANIELS)
@@ -600,34 +622,57 @@ class GeneratorHolderTest {
 
             assertEquals("", holder.state.value.ceilingInput)
             assertNull(store.load().athletes[OWNER]?.volumeCeilingMeters)
+            // Whitespace is blank too, so it removes a stored override (AC 70).
+            holder.setCeiling("30000").join()
+            holder.setCeiling("   ").join()
+            assertNull(store.load().athletes[OWNER]?.volumeCeilingMeters)
             session.close()
         }
 
     /**
      * [athleteId]'s history: [weeklyRuns] runs of [runMiles] mi on consecutive days of each of the 4 completed weeks
-     * before today's, a 5 km race this Monday as the anchor, which no completed week counts, and the [events] JSON.
+     * before today's but the [emptyWeek]th, one run of [olderWeeks]' miles that many weeks back, a 5 km race this
+     * Monday as the anchor, which no completed week counts, and the [events] JSON, or a failing events read for null.
+     * Activities are answered for the dates each read asks for.
      */
     private fun steadyAthlete(
         athleteId: String,
         weeklyRuns: Int,
         runMiles: Double,
-        events: String = "[]",
+        events: String? = "[]",
+        emptyWeek: Int? = null,
+        olderWeeks: Map<Long, Double> = emptyMap(),
     ) {
         val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+
+        fun run(
+            id: String,
+            day: LocalDate,
+            miles: Double,
+        ) = day to
+            """{"id":"$id","start_date_local":"${day}T07:00:00","type":"Run","distance":${miles * METERS_PER_MILE},""" +
+            """"moving_time":${(miles * EASY_SEC_PER_MILE).toInt()}}"""
         val runs =
             (1..COMPLETED_WEEKS)
+                .filter { it != emptyWeek }
                 .flatMap { week -> (0 until weeklyRuns).map { monday.minusWeeks(week.toLong()).plusDays(it.toLong()) } }
-                .mapIndexed { i, day ->
-                    """{"id":"r$i","start_date_local":"${day}T07:00:00","type":"Run","distance":${runMiles * METERS_PER_MILE},""" +
-                        """"moving_time":${(runMiles * EASY_SEC_PER_MILE).toInt()}}"""
-                }
+                .mapIndexed { i, day -> run("r$i", day, runMiles) } +
+                olderWeeks.map { (weeks, miles) -> run("o$weeks", monday.minusWeeks(weeks), miles) }
         val race =
-            """{"id":"race","start_date_local":"${monday}T09:00:00","type":"Run","distance":5000,"moving_time":1500,""" +
+            monday to
+                """{"id":"race","start_date_local":"${monday}T09:00:00","type":"Run","distance":5000,"moving_time":1500,""" +
                 """"elapsed_time":1500,"race":true}"""
         server.onJson(HttpMethod.Get, "/athlete/$athleteId/training-plan", body = """{"timezone":"UTC"}""")
-        server.onJson(HttpMethod.Get, "/athlete/$athleteId/activities", body = (runs + race).joinToString(",", "[", "]"))
+        server.on(HttpMethod.Get, "/athlete/$athleteId/activities") { request ->
+            val range = LocalDate.parse(request.url.parameters["oldest"])..LocalDate.parse(request.url.parameters["newest"])
+            respondJson((runs + race).filter { it.first in range }.joinToString(",", "[", "]") { it.second })
+        }
         server.onJson(HttpMethod.Get, "/athlete/$athleteId/activities/.+", body = """[{"id":"race","icu_intervals":[]}]""")
-        server.onJson(HttpMethod.Get, "/athlete/$athleteId/events", body = events)
+        if (events == null) {
+            server.onJson(HttpMethod.Get, "/athlete/$athleteId/events", status = HttpStatusCode.BadRequest, body = "{}")
+        } else {
+            server.onJson(HttpMethod.Get, "/athlete/$athleteId/events", body = events)
+        }
     }
 
     /** Loads the owner, fills a valid 3-run form with the ceiling [ceilingMiles] (blank for the default) and previews. */
@@ -651,14 +696,20 @@ class GeneratorHolderTest {
             val plan = assertNotNull(state.preview, "${state.validation} ${state.fieldErrors}")
             assertTrue(plan.weekVolume(plan.spec.weekIndex(1)) <= 18 * METERS_PER_MILE + 1e-6, "${plan.weeks}")
             val warning = assertNotNull(state.warning)
-            assertTrue(
-                warning.startsWith(
-                    "Reaching 50.0 mi from 20.0 mi in ${plan.spec.buildWeeks} weeks exceeds the safe build rate; the plan will peak at ",
-                ),
-                warning,
+            // The plan peaks at its safe-ramp peak, the default the help text names, in its peak week.
+            val peak = PlanGenerator.safeRampPeak(plan.spec)
+            assertEquals(peak, warning.peak)
+            assertEquals(peak, assertNotNull(state.defaultCeiling))
+            assertEquals(peak, plan.weeks.maxOf { it.volume }, 1e-6)
+            // A 12-week plan from a Monday: 12 full weeks less the 2 taper weeks and race week build.
+            assertEquals(
+                "Reaching 50.0 mi from 20.0 mi in 9 weeks exceeds the safe build rate; the plan will peak at ${miles(peak)}. " +
+                    "Your longest week-1 run is 6.0 mi; your longest recent run is 5.0 mi.",
+                warning.message(miles),
             )
-            assertTrue("Your longest week-1 run is 6.0 mi; your longest recent run is 5.0 mi." in warning, warning)
-            assertFalse("injury" in warning, warning)
+            // In kilometres, the warning reads as the fields beside it do.
+            val km = warning.message { Units.KILOMETRES.volume(VolumeUnit.DISTANCE_M, it) }
+            assertTrue(km.startsWith("Reaching 80.5 km from 32.2 km in 9 weeks"), km)
             session.close()
         }
 
@@ -700,7 +751,11 @@ class GeneratorHolderTest {
             steadyAthlete(OWNER, weeklyRuns = 4, runMiles = 5.0)
             val (session, holder) = holder()
             holder.load().join()
-            assertEquals("20", holder.state.value.currentVolumeText(METERS_PER_MILE))
+            assertEquals(
+                "20",
+                holder.state.value.currentVolume
+                    .display(METERS_PER_MILE),
+            )
 
             holder.setCurrentVolumeIn("15", METERS_PER_MILE)
             holder.setMethod(MethodId.DANIELS)
@@ -710,8 +765,8 @@ class GeneratorHolderTest {
             assertEquals(15 * METERS_PER_MILE, spec.currentVolume, 1e-6)
             assertTrue(spec.currentVolumeEdited)
             holder.setMethod(MethodId.SINGLES)
-            assertFalse(holder.state.value.currentVolumeEdited)
-            assertEquals("${COMPLETED_WEEKS * 4 * 5 * EASY_SEC_PER_MILE.toInt() / COMPLETED_WEEKS}", holder.state.value.currentVolumeInput)
+            assertFalse(holder.state.value.currentVolume.edited)
+            assertEquals("${COMPLETED_WEEKS * 4 * 5 * EASY_SEC_PER_MILE.toInt() / COMPLETED_WEEKS}", holder.state.value.currentVolume.text)
             session.close()
         }
 
@@ -721,7 +776,7 @@ class GeneratorHolderTest {
             steadyAthlete(OWNER, weeklyRuns = 0, runMiles = 5.0)
             val (session, holder) = holder()
             holder.load().join()
-            assertEquals("", holder.state.value.currentVolumeInput)
+            assertEquals("", holder.state.value.currentVolume.text)
 
             holder.fillValidForm()
             holder.preview().join()
@@ -764,6 +819,8 @@ class GeneratorHolderTest {
 
             val filled = holder.state.value.ceilingInput
             assertTrue(filled.isNotBlank())
+            assertDefaultNotSaved(holder)
+            holder.onCeilingBlur().join()
             holder.preview().join()
             val plan = assertNotNull(holder.state.value.preview, "${holder.state.value.validation} ${holder.state.value.fieldErrors}")
             assertEquals(formatDecimal(PlanGenerator.safeRampPeak(plan.spec)), filled)
@@ -771,30 +828,6 @@ class GeneratorHolderTest {
             holder.setCeiling("30000").join()
             holder.onCeilingBlur().join()
             assertEquals("30000", holder.state.value.ceilingInput)
-            session.close()
-        }
-
-    @Test
-    fun `AC 70 AC 71 clearing the ceiling removes the stored override, also within the save delay of a typed value`() =
-        runTest {
-            ownerActivities()
-            val (session, holder) = holder()
-            holder.load().join()
-            holder.setCeiling("30000").join()
-            assertEquals(30000.0, store.load().athletes[OWNER]?.volumeCeilingMeters)
-
-            val typed = holder.setCeiling("32000")
-            val cleared = holder.setCeiling("")
-            typed.join()
-            cleared.join()
-
-            assertNull(
-                store
-                    .load()
-                    .athletes
-                    .getValue(OWNER)
-                    .volumeCeilingMeters,
-            )
             session.close()
         }
 
@@ -871,7 +904,8 @@ class GeneratorHolderTest {
 
             val plan = assertNotNull(state.preview, "${state.validation} ${state.fieldErrors}")
             assertTrue(plan.spec.recentInjury)
-            assertTrue("recent injury" in state.warning.orEmpty(), state.warning)
+            val warning = assertNotNull(state.warning).message(miles)
+            assertTrue("recent injury" in warning, warning)
             session.close()
         }
 
@@ -919,6 +953,122 @@ class GeneratorHolderTest {
             val rule1 = AnalysisService(session).analyse(null, null).suggestions.filter { it.ruleId == RuleIds.rule(1) }
             assertEquals(listOf(1L), rule1.map { it.targetWorkoutId })
             assertTrue("over the 12.4 mi ceiling" in rule1.single().reason, rule1.single().reason)
+            session.close()
+        }
+
+    @Test
+    fun `AC 40 a completed week with no runs leaves the prefilled current volume when a holiday covers it`() =
+        runTest {
+            val holiday =
+                """[{"id":8,"category":"HOLIDAY","start_date_local":"2027-02-15T00:00:00","end_date_local":"2027-02-21T00:00:00",""" +
+                    """"name":"Beach"}]"""
+            steadyAthlete(OWNER, weeklyRuns = 4, runMiles = 5.0, events = holiday, emptyWeek = 2)
+            steadyAthlete(COACHED, weeklyRuns = 4, runMiles = 5.0, emptyWeek = 2)
+            val (session, holder) = holder()
+
+            holder.load().join()
+
+            assertEquals(
+                "20",
+                holder.state.value.currentVolume
+                    .display(METERS_PER_MILE),
+            )
+            // Uncovered, the empty week counts: 3 weeks of 20 mi over 4.
+            session.select(COACHED)
+            testScheduler.runCurrent()
+            val coached = holder.state.first { it.recentRuns.isNotEmpty() && !it.loading }
+            assertEquals("15", coached.currentVolume.display(METERS_PER_MILE))
+            session.close()
+        }
+
+    @Test
+    fun `AC 59 AC 68 a filled-in default follows the inputs, so a later preview builds with the new default`() =
+        runTest {
+            steadyAthlete(OWNER, weeklyRuns = 4, runMiles = 5.0)
+            val (session, holder) = holder()
+            val first = holder.previewThreeRuns("")
+            val default = assertNotNull(first.defaultCeiling)
+            assertEquals(formatDecimal(default), first.ceilingInput)
+
+            holder.setCurrentVolumeIn("30", METERS_PER_MILE)
+
+            // The old default no longer stands for these inputs, so the field is blank again until the next preview.
+            assertEquals("", holder.state.value.ceilingInput)
+            holder.preview().join()
+            val plan = assertNotNull(holder.state.value.preview, "${holder.state.value.validation} ${holder.state.value.fieldErrors}")
+            val peak = PlanGenerator.safeRampPeak(plan.spec)
+            assertTrue(peak > default, "$peak $default")
+            assertEquals(peak, plan.spec.volumeCeiling)
+            assertEquals(formatDecimal(peak), holder.state.value.ceilingInput)
+            assertTrue(plan.weekVolume(plan.spec.weekIndex(1)) >= 29 * METERS_PER_MILE, "${plan.weeks}")
+            assertNull(holder.state.value.warning)
+
+            val start = PlanRequestValidator.defaultStartDate(today)
+            holder.setRaceDate(start.plusWeeks(15).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY)).toString())
+            holder.preview().join()
+            val longer = assertNotNull(holder.state.value.preview).spec
+            assertEquals(PlanGenerator.safeRampPeak(longer), longer.volumeCeiling)
+            assertTrue(longer.volumeCeiling > peak)
+            session.close()
+        }
+
+    @Test
+    fun `a calendar that cannot be read leaves current volume without spans, with a note, and the builder still works`() =
+        runTest {
+            steadyAthlete(OWNER, weeklyRuns = 4, runMiles = 5.0, events = null)
+            val (session, holder) = holder()
+
+            val state = holder.previewThreeRuns("")
+
+            assertNull(state.error)
+            assertEquals(GeneratorHolder.CALENDAR_UNREAD_NOTE, state.calendarNote)
+            assertEquals("20", state.currentVolume.display(METERS_PER_MILE))
+            assertNotNull(state.preview, "${state.validation} ${state.fieldErrors}")
+            session.close()
+        }
+
+    @Test
+    fun `AC 43 established volume counts a block older than the 26-week lookback`() =
+        runTest {
+            // 40 mi weeks 30 to 32 weeks back, beyond the anchors' lookback.
+            steadyAthlete(OWNER, weeklyRuns = 4, runMiles = 5.0, olderWeeks = (30L..32L).associateWith { 40.0 })
+            val (session, holder) = holder()
+
+            val state = holder.previewThreeRuns("")
+
+            val spec = assertNotNull(state.preview, "${state.validation} ${state.fieldErrors}").spec
+            assertEquals(40 * METERS_PER_MILE, assertNotNull(spec.establishedVolume), 1e-6)
+            session.close()
+        }
+
+    @Test
+    fun `AC 65 clearing the current volume goes back to the computed one, which a refresh keeps computing`() =
+        runTest {
+            steadyAthlete(OWNER, weeklyRuns = 4, runMiles = 5.0)
+            val (session, holder) = holder()
+            holder.load().join()
+            holder.setCurrentVolumeIn("30", METERS_PER_MILE)
+            assertTrue(holder.state.value.currentVolume.edited)
+
+            holder.setCurrentVolumeIn("", METERS_PER_MILE)
+
+            assertEquals(
+                "20",
+                holder.state.value.currentVolume
+                    .display(METERS_PER_MILE),
+            )
+            assertFalse(holder.state.value.currentVolume.edited)
+            holder.load().join()
+            assertEquals(
+                "20",
+                holder.state.value.currentVolume
+                    .display(METERS_PER_MILE),
+            )
+            val state = holder.previewThreeRuns("")
+            assertNull(state.fieldErrors[GeneratorHolder.FIELD_CURRENT_VOLUME])
+            val spec = assertNotNull(state.preview, "${state.validation} ${state.fieldErrors}").spec
+            assertEquals(20 * METERS_PER_MILE, spec.currentVolume, 1e-6)
+            assertFalse(spec.currentVolumeEdited)
             session.close()
         }
 

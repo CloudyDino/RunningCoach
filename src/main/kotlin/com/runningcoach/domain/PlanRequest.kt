@@ -103,6 +103,35 @@ data class PlanSpec(
         get() = ProgressionBasis(currentVolume, establishedVolume, recentInjury, recentLongestRun, currentVolumeEdited)
 }
 
+/**
+ * The plan builder's non-blocking notice for a [ceiling] above the safe-ramp [peak] (SPEC AC 60): reaching it from
+ * [currentVolume] in [buildWeeks] weeks exceeds the safe build rate. [recentInjury] names a recent injury as why regain
+ * is off (AC 150); [longestWeek1Run], set when the per-run guard shortened a week-1 run, comes with the athlete's
+ * [recentLongestRun] (AC 61). Volumes are in the method's unit; [message] shows them in the user's.
+ */
+data class SafeBuildWarning(
+    val ceiling: Double,
+    val currentVolume: Double,
+    val buildWeeks: Int,
+    val peak: Double,
+    val recentInjury: Boolean,
+    val longestWeek1Run: Double?,
+    val recentLongestRun: Double?,
+) {
+    /** The notice, each volume shown by [volume]. */
+    fun message(volume: (Double) -> String): String {
+        val injury = if (recentInjury) " A recent injury rules out a faster regain of your past volume." else ""
+        val perRun =
+            longestWeek1Run
+                ?.let { longest ->
+                    val recent = recentLongestRun?.let { "your longest recent run is ${volume(it)}" }
+                    " Your longest week-1 run is ${volume(longest)}; ${recent ?: "you have no recent run"}."
+                }.orEmpty()
+        return "Reaching ${volume(ceiling)} from ${volume(currentVolume)} in $buildWeeks weeks exceeds the safe build rate; " +
+            "the plan will peak at ${volume(peak)}." + injury + perRun
+    }
+}
+
 object PlanRequestValidator {
     const val FIELD_RUNS_PER_WEEK = "runsPerWeek"
     const val FIELD_RACE_DATE = "raceDate"
@@ -141,13 +170,13 @@ object PlanRequestValidator {
      * field is valid, because the plan must be built to know.
      */
     fun validate(req: PlanRequest): PlanValidation {
-        val ceiling = req.volumeCeiling?.takeIf { it > 0.0 }
-        val spec =
-            when (val checked = check(req, ceiling ?: PlanGenerator.LARGEST_CEILING)) {
+        val unbounded =
+            when (val checked = check(req)) {
                 is PlanValidation.Ok -> checked.spec
                 else -> return checked
             }
-        if (ceiling == null) return PlanValidation.Blocked(NO_CEILING_MESSAGE)
+        val ceiling = req.volumeCeiling?.takeIf { it > 0.0 } ?: return PlanValidation.Blocked(NO_CEILING_MESSAGE)
+        val spec = unbounded.copy(volumeCeiling = ceiling)
         if (PlanGenerator.fitsAt(spec, ceiling)) return PlanValidation.Ok(spec)
         // Too low a ceiling leaves runs under the method minimum or no room to taper (a marathon on a low ceiling).
         val minimum = minimumCeiling(spec) ?: return PlanValidation.Blocked(NO_FITTING_CEILING_MESSAGE)
@@ -167,43 +196,41 @@ object PlanRequestValidator {
     }
 
     /**
-     * The ceiling a blank ceiling field stands for: the safe-ramp peak of [req]'s plan (SPEC AC 59). Null while [req]
-     * lacks an anchor or a current volume or has an invalid field, so its plan cannot be built.
+     * The ceiling a blank ceiling field stands for: the safe-ramp peak of [req]'s plan, whatever [req]'s own ceiling
+     * (SPEC AC 59). Null while [req] lacks an anchor or a current volume or has an invalid field, so its plan cannot
+     * be built.
      */
     fun defaultCeiling(req: PlanRequest): Double? =
-        (check(req, PlanGenerator.LARGEST_CEILING) as? PlanValidation.Ok)?.spec?.let(PlanGenerator::safeRampPeak)
+        (check(req.copy(volumeCeiling = null)) as? PlanValidation.Ok)?.spec?.let(PlanGenerator::safeRampPeak)
 
     /**
-     * The non-blocking notice for a [plan] whose ceiling is above what the progression rule reaches in its build weeks
-     * (SPEC AC 60), naming a recent injury as the reason regain is off (AC 150) and, when the per-run guard shortened
-     * a week-1 run, that run and the athlete's longest recent run (AC 61). Null for a ceiling at or below the safe-ramp
-     * peak, or within [ProgressionRule.roundingTolerance] of it (AC 62).
+     * The notice for a [plan] whose ceiling is above [peak], its spec's safe-ramp peak (`defaultCeiling`) (SPEC
+     * AC 60, 61, 150). Null for a ceiling at or below the peak, or within [ProgressionRule.roundingTolerance] of it,
+     * where the plan peaks at the ceiling as far as the generator's rounding can tell (AC 62).
      */
-    fun safeBuildWarning(plan: GeneratedPlan): String? {
+    fun safeBuildWarning(
+        plan: GeneratedPlan,
+        peak: Double,
+    ): SafeBuildWarning? {
         val spec = plan.spec
-        val peak = PlanGenerator.safeRampPeak(spec)
-        val method = spec.method
-        if (spec.volumeCeiling <= peak + ProgressionRule.roundingTolerance(method.volumeUnit)) return null
-        val injury = if (spec.recentInjury) " A recent injury rules out a faster regain of your past volume." else ""
-        val perRun =
-            plan.longestWeek1Run
-                ?.let { longest ->
-                    val recent = spec.recentLongestRun?.let { "your longest recent run is ${formatVolume(method, it)}" }
-                    " Your longest week-1 run is ${formatVolume(method, longest)}; ${recent ?: "you have no recent run"}."
-                }.orEmpty()
-        return "Reaching ${formatVolume(method, spec.volumeCeiling)} from ${formatVolume(method, spec.currentVolume)} in " +
-            "${spec.buildWeeks} weeks exceeds the safe build rate; the plan will peak at ${formatVolume(method, peak)}." +
-            injury + perRun
+        if (spec.volumeCeiling <= peak + ProgressionRule.roundingTolerance(spec.method.volumeUnit)) return null
+        return SafeBuildWarning(
+            ceiling = spec.volumeCeiling,
+            currentVolume = spec.currentVolume,
+            buildWeeks = spec.buildWeeks,
+            peak = peak,
+            recentInjury = spec.recentInjury,
+            longestWeek1Run = plan.longestWeek1Run,
+            recentLongestRun = spec.recentLongestRun,
+        )
     }
 
     /**
-     * [req] as a spec at [ceiling], or why it has none: a missing anchor or current volume, or every invalid field.
-     * Whether the plan fits [ceiling] is left to the caller.
+     * [req] as a spec with no ceiling yet ([PlanGenerator.LARGEST_CEILING]), or why it has none: a missing anchor or
+     * current volume, or every invalid field, a too-large ceiling among them. Whether the plan fits the ceiling is left
+     * to the caller.
      */
-    private fun check(
-        req: PlanRequest,
-        ceiling: Double,
-    ): PlanValidation {
+    private fun check(req: PlanRequest): PlanValidation {
         val anchor = req.anchor ?: return PlanValidation.Blocked(NO_ANCHOR_MESSAGE)
         val currentVolume = req.currentVolume ?: return PlanValidation.Blocked(NO_CURRENT_VOLUME_MESSAGE)
         val start = req.startDate ?: defaultStartDate(req.today)
@@ -258,7 +285,7 @@ object PlanRequestValidator {
                         ),
                     )
                 }
-                if (ceiling > PlanGenerator.LARGEST_CEILING) {
+                if ((req.volumeCeiling ?: 0.0) > PlanGenerator.LARGEST_CEILING) {
                     add(ValidationError(FIELD_VOLUME_CEILING, "The weekly volume ceiling is too large to build a plan for."))
                 }
                 if (req.longRunDay in req.unavailableDays) {
@@ -282,7 +309,7 @@ object PlanRequestValidator {
                 runsPerWeek = req.runsPerWeek,
                 unavailableDays = req.unavailableDays,
                 longRunDay = req.longRunDay,
-                volumeCeiling = ceiling,
+                volumeCeiling = PlanGenerator.LARGEST_CEILING,
                 anchorVdot = anchorVdot,
                 currentVolume = currentVolume,
                 currentVolumeEdited = req.currentVolumeEdited,

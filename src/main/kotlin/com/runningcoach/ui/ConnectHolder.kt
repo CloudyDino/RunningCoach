@@ -102,9 +102,9 @@ class ConnectHolder(
             }
         if (inputError != null) {
             mutableState.update { if (it.saving) it else it.copy(error = inputError, starting = false) }
-            return done()
+            return completedJob()
         }
-        if (!claim({ it.saving }) { it.copy(saving = true, error = null, starting = false) }) return done()
+        if (!claim({ it.saving }) { it.copy(saving = true, error = null, starting = false) }) return completedJob()
         return scope.launch {
             try {
                 val error = connect(key, ownId)
@@ -154,7 +154,7 @@ class ConnectHolder(
      * writes once that session is logging out or its owner is no longer the saved one.
      */
     fun refreshNames(): Job {
-        val session = state.value.session ?: return done()
+        val session = state.value.session ?: return completedJob()
         return sessionScope(session).launch {
             val names =
                 session.athleteIds
@@ -181,7 +181,7 @@ class ConnectHolder(
      */
     fun addCoached(): Job {
         val current = state.value
-        val session = current.session ?: return done()
+        val session = current.session ?: return completedJob()
         val id = current.addAthleteInput.trim()
         val inputError =
             when {
@@ -191,9 +191,9 @@ class ConnectHolder(
             }
         if (inputError != null) {
             mutableState.update { if (it.athleteBusy) it else it.copy(athleteError = inputError) }
-            return done()
+            return completedJob()
         }
-        if (!claimAthleteEdit()) return done()
+        if (!claimAthleteEdit()) return completedJob()
         return sessionScope(session).launch {
             try {
                 val name =
@@ -244,15 +244,15 @@ class ConnectHolder(
      * owner is never removed, nor an athlete whose plan write is still running.
      */
     fun removeCoached(id: String): Job {
-        val session = state.value.session ?: return done()
-        if (id == session.ownerId || id !in session.athleteIds) return done()
+        val session = state.value.session ?: return completedJob()
+        if (id == session.ownerId || id !in session.athleteIds) return completedJob()
         if (id in session.writes.inFlight.value) {
             mutableState.update {
                 it.copy(athleteError = "A plan write for ${it.nameOf(id)} is still running; remove them once it finishes.")
             }
-            return done()
+            return completedJob()
         }
-        if (!claimAthleteEdit()) return done()
+        if (!claimAthleteEdit()) return completedJob()
         return sessionScope(session).launch {
             try {
                 val coached = session.athleteIds.drop(1) - id
@@ -273,12 +273,12 @@ class ConnectHolder(
      */
     fun logout(clearLocalData: Boolean): Job {
         val current = state.value
-        val session = current.session ?: return done()
-        if (current.loggingOut) return done()
+        val session = current.session ?: return completedJob()
+        if (current.loggingOut) return completedJob()
         // Closing the write gate refuses any later write, so none can start while the logout runs.
         if (!session.writes.close()) {
             mutableState.update { it.copy(error = WRITE_RUNNING_MESSAGE) }
-            return done()
+            return completedJob()
         }
         // Marked before the first suspension, so late name refreshes and athlete edits see the session ending.
         mutableState.update { it.copy(loggingOut = true, error = null) }
@@ -446,8 +446,6 @@ class ConnectHolder(
     private fun fail(message: String?) = mutableState.update { it.copy(error = message) }
 
     private fun isValidId(id: String): Boolean = id.isNotEmpty() && id.any { it != '.' }
-
-    private fun done(): Job = Job().apply { complete() }
 
     private companion object {
         /** Statuses meaning the key may not read that athlete, or the athlete does not exist (AC 72). */

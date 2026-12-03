@@ -61,7 +61,8 @@ internal fun PreviewCard(
             return@Panel
         }
         // The plan is built either way; the notice says how far below the ceiling it peaks (SPEC AC 60).
-        state.warning?.let { Notice(it, tone = Tone.ATTENTION) }
+        val units = LocalUnits.current
+        state.warning?.let { warning -> Notice(warning.message { units.volume(plan.spec.method.volumeUnit, it) }, tone = Tone.ATTENTION) }
         PlanPreview(plan)
     }
 }

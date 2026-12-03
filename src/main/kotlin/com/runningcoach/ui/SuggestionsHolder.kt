@@ -89,7 +89,7 @@ class SuggestionsHolder(
      * Does nothing while the athlete has a write in flight; a thrown failure drops the listed edits.
      */
     fun accept(s: Suggestion): Job {
-        if (state.value.writing) return Job().apply { complete() }
+        if (state.value.writing) return completedJob()
         val athleteId = session.selectedAthleteId.value
         val ctx = state.value.context?.accept
         mutableState.update { it.copy(error = null, result = null) }

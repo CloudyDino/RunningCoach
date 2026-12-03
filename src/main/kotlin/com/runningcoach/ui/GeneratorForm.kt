@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.FIFTEEN_K_M
@@ -42,7 +43,6 @@ import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatMinSec
-import com.runningcoach.domain.formatMinutes
 import com.runningcoach.domain.methodFor
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
@@ -261,7 +261,8 @@ private fun DayToggle(
 
 /**
  * The current weekly volume the plan starts from and the weekly ceiling beside it, in the display unit (distance
- * plans) or minutes (time plans); the holder converts and keeps the typed text.
+ * plans) or minutes (time plans); the holder converts and keeps the typed text. A calendar that could not be read is
+ * noted under them.
  */
 @Composable
 private fun VolumeFields(
@@ -269,17 +270,18 @@ private fun VolumeFields(
     holder: GeneratorHolder,
 ) {
     val units = LocalUnits.current
-    val distance = methodFor(state.method).volumeUnit == VolumeUnit.DISTANCE_M
+    val unit = methodFor(state.method).volumeUnit
+    val distance = unit == VolumeUnit.DISTANCE_M
     val perUnit = if (distance) units.metres else SECONDS_PER_MINUTE.toDouble()
     val suffix = if (distance) units.distanceLabel else "min"
     FieldRow(
         {
             Field(
                 "Current weekly volume",
-                state.currentVolumeText(perUnit),
+                state.currentVolume.display(perUnit),
                 { holder.setCurrentVolumeIn(it, perUnit) },
                 suffix = suffix,
-                help = "Prefilled with your mean of the last 4 completed weeks",
+                help = "Prefilled with your mean of the last ${Analytics.CURRENT_VOLUME_WEEKS} completed weeks",
                 error = state.fieldErrors[GeneratorHolder.FIELD_CURRENT_VOLUME],
             )
         },
@@ -289,12 +291,13 @@ private fun VolumeFields(
                 state.ceilingText(perUnit),
                 { holder.setCeilingIn(it, perUnit) },
                 suffix = suffix,
-                help = state.ceilingHelp { if (distance) units.distanceWithUnit(it) else formatMinutes(it) },
+                help = state.ceilingHelp { units.volume(unit, it) },
                 error = state.fieldErrors[PlanRequestValidator.FIELD_VOLUME_CEILING],
                 onBlur = { holder.onCeilingBlur() },
             )
         },
     )
+    state.calendarNote?.let { Muted(it) }
 }
 
 /** A hand-entered race result: date, standard distance and finish time (`h:mm:ss` or `mm:ss`). */

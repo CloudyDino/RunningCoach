@@ -53,3 +53,6 @@ internal fun AthleteSession.onAthleteChange(
     scope: CoroutineScope,
     action: () -> Unit,
 ): Job = scope.launch { selectedAthleteId.drop(1).collect { action() } }
+
+/** A job that has already completed: what an action that has nothing to do returns. */
+internal fun completedJob(): Job = Job().apply { complete() }

@@ -4,7 +4,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MISSING
 import com.runningcoach.domain.RunActivity
+import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.formatMinSec
+import com.runningcoach.domain.formatMinutes
 import com.runningcoach.domain.formatOneDecimal
 import com.runningcoach.domain.paceSecPerMi
 import java.time.format.DateTimeFormatter
@@ -51,6 +53,16 @@ enum class Units(
 }
 
 val LocalUnits = staticCompositionLocalOf { Units.MILES }
+
+/** A plan volume in [unit] (metres or seconds) as shown: a distance in these units with its label, a time in minutes. */
+fun Units.volume(
+    unit: VolumeUnit,
+    volume: Double,
+): String =
+    when (unit) {
+        VolumeUnit.DISTANCE_M -> distanceWithUnit(volume)
+        VolumeUnit.TIME_SEC -> formatMinutes(volume)
+    }
 
 /** The date patterns every screen shows dates in. */
 object Dates {

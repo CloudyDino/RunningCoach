@@ -185,22 +185,36 @@ class PlanRequestValidatorTest {
         assertTrue(PlanGenerator.safeRampPeak(injured) < PlanGenerator.safeRampPeak(healthy))
     }
 
-    @Test
-    fun `the safe-build warning names a recent injury as the reason (AC 150)`() {
-        val injured = assertNotNull(PlanRequestValidator.safeBuildWarning(PlanGenerator.generate(regainSpec(recentInjury = true))))
-        val healthy = assertNotNull(PlanRequestValidator.safeBuildWarning(PlanGenerator.generate(regainSpec(recentInjury = false))))
+    /** [spec]'s safe-build warning, against its safe-ramp peak as the plan builder passes it. */
+    private fun warning(spec: PlanSpec): SafeBuildWarning? =
+        PlanRequestValidator.safeBuildWarning(PlanGenerator.generate(spec), PlanGenerator.safeRampPeak(spec))
 
-        assertTrue("recent injury" in injured, injured)
-        assertFalse("injury" in healthy, healthy)
+    private val miles: (Double) -> String = { "${formatOneDecimal(it / METERS_PER_MILE)} mi" }
+
+    @Test
+    fun `the safe-build warning names a recent injury as the reason and the injured, lower peak (AC 150)`() {
+        val injuredSpec = regainSpec(recentInjury = true)
+        val injured = assertNotNull(warning(injuredSpec))
+        val healthy = assertNotNull(warning(regainSpec(recentInjury = false)))
+
+        assertTrue("recent injury" in injured.message(miles), injured.message(miles))
+        assertFalse("injury" in healthy.message(miles), healthy.message(miles))
+        assertEquals(PlanGenerator.safeRampPeak(injuredSpec), injured.peak)
+        assertTrue(injured.peak < healthy.peak)
+        assertTrue("the plan will peak at ${miles(PlanGenerator.safeRampPeak(injuredSpec))}." in injured.message(miles))
     }
 
     @Test
-    fun `no safe-build warning at the safe-ramp peak, nor at a ceiling that only rounds above it (AC 62)`() {
+    fun `no safe-build warning at the safe-ramp peak, nor within the rounding tolerance above it (AC 62)`() {
         val spec = regainSpec(recentInjury = false)
         val peak = PlanGenerator.safeRampPeak(spec)
+        val tolerance = ProgressionRule.roundingTolerance(VolumeUnit.DISTANCE_M)
 
-        assertNull(PlanRequestValidator.safeBuildWarning(PlanGenerator.generate(spec.copy(volumeCeiling = peak))))
-        assertNull(PlanRequestValidator.safeBuildWarning(PlanGenerator.generate(spec.copy(volumeCeiling = peak + 1.0))))
+        assertNull(warning(spec.copy(volumeCeiling = peak)))
+        assertNull(warning(spec.copy(volumeCeiling = peak + 1.0)))
+        assertNull(warning(spec.copy(volumeCeiling = peak + tolerance)))
+        // One per-session step above the peak is a real gap, never inside the tolerance.
+        assertNotNull(warning(spec.copy(volumeCeiling = peak + ProgressionRule.perSessionStep(VolumeUnit.DISTANCE_M, null))))
     }
 
     @Test
