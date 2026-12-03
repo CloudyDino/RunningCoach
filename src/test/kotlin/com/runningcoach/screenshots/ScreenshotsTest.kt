@@ -106,6 +106,8 @@ class ScreenshotsTest {
         }
         render("dark-1440-connect", 1440, 960, "DARK", AppTab.DASHBOARD, connected = false)
         render("light-1440-connect", 1440, 960, "LIGHT", AppTab.DASHBOARD, connected = false)
+        // The athlete switcher open, each athlete with this week's line and flag (SPEC AC 101, 102).
+        render("dark-1440-switcher", 1440, 960, "DARK", AppTab.DASHBOARD, clicks = listOf(SWITCHER))
         val launch = render("dark-1440-launch", 1440, 960, "DARK", AppTab.DASHBOARD, settle = false)
         // The scene's system theme is light, so a dark ground on the first frame is the saved theme's (SPEC AC 103).
         assertEquals(DarkScheme.background.toArgb(), Bitmap.makeFromImage(launch).getColor(1, 1))
@@ -235,6 +237,7 @@ class ScreenshotsTest {
         tab: AppTab,
         connected: Boolean = true,
         settle: Boolean = true,
+        clicks: List<Offset> = emptyList(),
     ): Image {
         val dir = Files.createTempDirectory(temp, name)
         val prefs = PreferencesStore(dir.resolve("preferences.json"))
@@ -267,18 +270,29 @@ class ScreenshotsTest {
             val scene = ImageComposeScene(width, height, Density(1f), coroutineContext) { App(services, tab) }
             try {
                 var image: Image = scene.render()
-                var quiet = 0
                 var frame = 0L
-                var seen = server.requests.size
-                while (settle && quiet < SETTLED_FRAMES && frame < MAX_FRAMES) {
-                    delay(FRAME_MS)
-                    frame++
-                    image = scene.render(frame * FRAME_MS * 1_000_000)
-                    val idle = server.inFlight == 0 && server.requests.size == seen && !scene.hasInvalidations()
-                    quiet = if (idle) quiet + 1 else 0
-                    seen = server.requests.size
+
+                suspend fun settle() {
+                    var quiet = 0
+                    var seen = server.requests.size
+                    val until = frame + MAX_FRAMES
+                    while (settle && quiet < SETTLED_FRAMES && frame < until) {
+                        delay(FRAME_MS)
+                        frame++
+                        image = scene.render(frame * FRAME_MS * 1_000_000)
+                        val idle = server.inFlight == 0 && server.requests.size == seen && !scene.hasInvalidations()
+                        quiet = if (idle) quiet + 1 else 0
+                        seen = server.requests.size
+                    }
+                    check(!settle || quiet >= SETTLED_FRAMES) { "$name did not settle in $MAX_FRAMES frames" }
                 }
-                check(!settle || quiet >= SETTLED_FRAMES) { "$name did not settle in $MAX_FRAMES frames" }
+                settle()
+                // Each click is a press and release at one point, then the screen settles again.
+                for (point in clicks) {
+                    scene.sendPointerEvent(PointerEventType.Press, point)
+                    scene.sendPointerEvent(PointerEventType.Release, point)
+                    settle()
+                }
                 val png = image.encodeToData(EncodedImageFormat.PNG) ?: error("encode failed")
                 Files.write(out.resolve("$name.png"), png.bytes)
                 image
@@ -508,6 +522,9 @@ class ScreenshotsTest {
 
         /** Frames a component scene runs: enough for a 400 ms tooltip delay and the menu's entry animation. */
         const val COMPONENT_FRAMES = 60L
+
+        /** The athlete switcher in the wide sidebar, at density 1. */
+        val SWITCHER = Offset(118f, 80f)
 
         /** Past the 64 dp rail and the scene's padding, at density 1. */
         const val RAIL_RIGHT_PX = 96

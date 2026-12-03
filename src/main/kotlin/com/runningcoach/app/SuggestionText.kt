@@ -11,9 +11,12 @@ fun suggestionTitle(s: Suggestion): String {
         before != null && after != null && before != after -> "Change \"$before\" to \"$after\""
         s.currentValue != null && s.proposedValue != null -> "${s.currentValue} → ${s.proposedValue}"
         after != null -> "Edit \"$after\""
-        else -> s.reason.substringBefore(". ").removeSuffix(".")
+        else -> shortReason(s)
     }
 }
+
+/** [s]'s reason cut to its first sentence, without the full stop. */
+fun shortReason(s: Suggestion): String = s.reason.substringBefore(". ").removeSuffix(".")
 
 /** [s]'s value change as `current → proposed`; a missing side reads as a dash. */
 fun valueChange(s: Suggestion): String = "${s.currentValue ?: MISSING} → ${s.proposedValue ?: MISSING}"

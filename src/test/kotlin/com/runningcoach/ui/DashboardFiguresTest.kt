@@ -1,15 +1,30 @@
 package com.runningcoach.ui
 
+import androidx.compose.ui.unit.dp
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CalendarSpan
+import com.runningcoach.domain.DistanceUnit
+import com.runningcoach.domain.LeafStep
+import com.runningcoach.domain.METERS_PER_MILE
+import com.runningcoach.domain.PaceBand
+import com.runningcoach.domain.RepeatBlock
+import com.runningcoach.domain.SinglesMethod
 import com.runningcoach.domain.SpanKind
+import com.runningcoach.domain.StepIntensity
+import com.runningcoach.domain.Vdot
 import com.runningcoach.domain.WeekVolume
 import com.runningcoach.domain.WellnessSeries
+import com.runningcoach.domain.WorkoutDoc
+import com.runningcoach.domain.Zone
 import com.runningcoach.ui.components.BarKind
+import com.runningcoach.ui.theme.Spacing
 import org.junit.jupiter.api.Test
+import java.time.Instant
 import java.time.LocalDate
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class DashboardFiguresTest {
     private val today = LocalDate.of(2027, 3, 3)
@@ -142,5 +157,133 @@ class DashboardFiguresTest {
         assertEquals(monday.minusWeeks(1), chart.first)
         assertEquals(monday.plusWeeks(1).plusDays(6), chart.last)
         assertEquals(25.0 * 1609.344, state.previousWeeksAverageM!!, 1e-6)
+    }
+
+    @Test
+    fun `the switcher line reads this week's progress in one of its forms (SPEC AC 101)`() {
+        assertEquals("3 of 5 runs this week", WeekProgress(3, 5, 3, 0, 0.0).switcherSubtitle())
+        assertEquals("Missed 2 of 4 · 1 done", WeekProgress(1, 4, 1, 2, 0.0).switcherSubtitle())
+        assertEquals("On track · 4 of 4", WeekProgress(4, 4, 4, 0, 0.0).switcherSubtitle())
+        assertEquals("No plan applied", (null as WeekProgress?).switcherSubtitle())
+        assertEquals("No runs planned this week", WeekProgress(0, 0, 0, 0, 0.0).switcherSubtitle())
+        assertEquals("You · On track · 4 of 4", switcherLine(true, AthleteSummary("On track · 4 of 4", false)))
+        assertEquals("Coached", switcherLine(false, null))
+    }
+
+    @Test
+    fun `an athlete is flagged for a missed run or a pending writable suggestion, the trigger for another's flag (SPEC AC 102)`() {
+        val onTrack = WeekProgress(4, 4, 4, 0, 0.0)
+
+        assertTrue(attentionFlag(WeekProgress(1, 4, 1, 1, 0.0), pendingWritable = 0))
+        assertTrue(attentionFlag(onTrack, pendingWritable = 2))
+        assertTrue(attentionFlag(null, pendingWritable = 1))
+        assertFalse(attentionFlag(onTrack, pendingWritable = 0))
+        assertFalse(attentionFlag(null, pendingWritable = 0))
+        val summaries = mapOf("a" to AthleteSummary("x", flagged = true), "b" to AthleteSummary("y", flagged = false))
+        assertTrue(othersFlagged(summaries, selected = "b"))
+        assertFalse(othersFlagged(summaries, selected = "a"))
+    }
+
+    private fun mi(
+        miles: Double,
+        label: String,
+        pace: PaceBand? = EASY,
+    ) = LeafStep(label, null, miles * METERS_PER_MILE, DistanceUnit.MI, pace, StepIntensity.ACTIVE)
+
+    private val tempo =
+        WorkoutDoc(
+            listOf(
+                mi(2.0, "warm up"),
+                RepeatBlock(
+                    2,
+                    listOf(
+                        LeafStep("T", 900, null, null, PaceBand(425.0, 435.0), StepIntensity.INTERVAL),
+                        LeafStep("jog", 180, null, null, null, StepIntensity.REST),
+                    ),
+                ),
+                mi(1.5, "cool down"),
+            ),
+        )
+
+    @Test
+    fun `today's card sums the steps up on one line and states the main set's pace in its zone (SPEC AC 104)`() {
+        val rows = stepRows(tempo, Units.MILES)
+
+        assertEquals("2 mi warm up · 2 × 15 min T, 3 min jog · 1.5 mi cool down", oneLine(rows))
+        val main = mainSet(rows, Zone.T)
+        assertEquals(Zone.T, main?.zone)
+        assertEquals("7:05–7:15 /mi", main?.pace)
+        assertEquals("8:50–9:40 /mi", mainSet(rows, Zone.E)?.pace)
+        assertNull(oneLine(stepRows(null, Units.MILES)))
+    }
+
+    @Test
+    fun `the hint after today's workout says Tomorrow when the next one is tomorrow (SPEC AC 104)`() {
+        val tomorrow = entry(today.plusDays(1), EntryState.PLANNED).copy(title = "2 × 15 min T")
+
+        assertEquals("Tomorrow: 2 × 15 min T", upNext(today, tomorrow))
+        assertEquals("Next: Sat 6 · Long run", upNext(today, tomorrow.copy(date = today.plusDays(3), title = "Long run")))
+    }
+
+    @Test
+    fun `the chart carries the effective ceiling in the display unit, and none without one (SPEC AC 105)`() {
+        val state = DashboardState(today = today, weeks = listOf(WeekVolume(monday, 8046.72, 0, 1)))
+
+        assertNull(state.volumeChart(Units.MILES).ceiling)
+        assertEquals(40.0, state.copy(ceilingM = 40 * METERS_PER_MILE).volumeChart(Units.MILES).ceiling!!, 1e-9)
+        assertEquals(64.37376, state.copy(ceilingM = 40 * METERS_PER_MILE).volumeChart(Units.KILOMETRES).ceiling!!, 1e-9)
+    }
+
+    @Test
+    fun `a Daniels plan's paces card shows the VDOT of its T band and all of E, M, T, I and R (SPEC AC 106)`() {
+        val zones = Vdot.zones(46.1)
+        val card = paceCard(mapOf(Zone.E to EASY, Zone.T to zones.t, Zone.I to zones.i))
+
+        assertEquals(46.1, card.vdot!!, 1e-6)
+        assertEquals(listOf(Zone.E, Zone.M, Zone.T, Zone.I, Zone.R), card.rows.map { it.zone })
+        // The plan's own bands stay; the missing M and R come from the VDOT.
+        assertEquals(EASY, card.rows[0].band)
+        assertEquals(zones.m.fastSecPerMi, card.rows[1].band.fastSecPerMi, 1e-6)
+        assertEquals(zones.r.slowSecPerMi, card.rows[4].band.slowSecPerMi, 1e-6)
+    }
+
+    @Test
+    fun `a Singles plan's paces card shows its easy band's VDOT and the sub-T bands, or No anchor without one (SPEC AC 106)`() {
+        val bands = SinglesMethod().bands(50.0)
+        val card = paceCard(mapOf(Zone.E to bands.e, Zone.SUB_T to bands.subT6!!))
+
+        assertEquals(50.0, card.vdot!!, 1e-6)
+        assertEquals(listOf("Easy (E)", "Sub-T 3 min", "Sub-T 6 min", "Sub-T 10 min"), card.rows.map { it.label })
+        assertEquals(bands.subT10!!.fastSecPerMi, card.rows[3].band.fastSecPerMi, 1e-6)
+        val unanchored = paceCard(mapOf(Zone.SUB_T to bands.subT6))
+        assertNull(unanchored.vdot)
+        assertEquals(listOf(Zone.SUB_T), unanchored.rows.map { it.zone })
+    }
+
+    @Test
+    fun `at 720 dp the wellness tiles fit three to a row, none narrower than 220 dp, and wrap below that (SPEC AC 108)`() {
+        val perRow = tilesPerRow(720.dp)
+
+        assertEquals(3, perRow)
+        assertTrue((720.dp - Spacing.section * (perRow - 1)) / perRow >= TileMinWidth)
+        assertEquals(2, tilesPerRow(615.dp))
+        assertEquals(1, tilesPerRow(200.dp))
+    }
+
+    @Test
+    fun `the header names the plan's week, and the stamp how long ago the dashboard loaded (DB-5)`() {
+        val start = LocalDate.of(2026, 11, 30)
+
+        assertEquals("week 2 of 16", planWeek(start, 16 * 7 - 1, LocalDate.of(2026, 12, 9)))
+        assertNull(planWeek(start, 6, LocalDate.of(2026, 12, 9)))
+        assertNull(planWeek(start, 6, start.minusDays(1)))
+        val loaded = Instant.parse("2026-12-09T12:00:00Z")
+        assertEquals("Updated just now", updatedText(loaded, loaded.plusSeconds(59)))
+        assertEquals("Updated 5 min ago", updatedText(loaded, loaded.plusSeconds(300)))
+        assertEquals("Updated 2 h ago", updatedText(loaded, loaded.plusSeconds(7300)))
+    }
+
+    private companion object {
+        val EASY = PaceBand(530.0, 580.0)
     }
 }

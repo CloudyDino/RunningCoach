@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -141,22 +142,34 @@ fun Input(
 class AppMenuScope internal constructor(
     private val dismiss: () -> Unit,
 ) {
-    /** A choice: [label] with an optional muted [subtitle] under it and [leading] content before it; [selected] tints and ticks it. */
+    /**
+     * A choice: [label] with an optional [subtitle] under it, muted unless [subtitleColor] says otherwise, and [leading]
+     * content before it; [selected] tints and ticks it.
+     */
     @Composable
     fun MenuRow(
         label: String,
         onClick: () -> Unit,
         selected: Boolean = false,
         subtitle: String? = null,
+        subtitleColor: Color = Color.Unspecified,
         leading: (@Composable () -> Unit)? = null,
-    ) = MenuItemRow(label, Color.Unspecified, onClick, selected, subtitle, leading)
+    ) = MenuItemRow(label, Color.Unspecified, onClick, selected, subtitle, subtitleColor, leading)
 
     /** An action the menu leads to, such as "Manage athletes…", in the primary colour. */
     @Composable
     fun MenuAction(
         label: String,
         onClick: () -> Unit,
-    ) = MenuItemRow(label, MaterialTheme.colorScheme.primary, onClick, selected = false, subtitle = null, leading = null)
+    ) = MenuItemRow(
+        label,
+        MaterialTheme.colorScheme.primary,
+        onClick,
+        selected = false,
+        subtitle = null,
+        subtitleColor = Color.Unspecified,
+        leading = null,
+    )
 
     /** A hairline between groups of rows. */
     @Composable
@@ -169,6 +182,7 @@ class AppMenuScope internal constructor(
         onClick: () -> Unit,
         selected: Boolean,
         subtitle: String?,
+        subtitleColor: Color,
         leading: (@Composable () -> Unit)?,
     ) {
         val colors = MaterialTheme.colorScheme
@@ -176,7 +190,7 @@ class AppMenuScope internal constructor(
             text = {
                 Column {
                     Text(label, style = MaterialTheme.typography.bodyMedium, color = color)
-                    subtitle?.let { Muted(it) }
+                    subtitle?.let { Muted(it, color = subtitleColor.takeOrElse { MaterialTheme.colorScheme.onSurfaceVariant }) }
                 }
             },
             onClick = {

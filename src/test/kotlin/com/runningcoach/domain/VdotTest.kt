@@ -123,6 +123,13 @@ class VdotTest {
     }
 
     @Test
+    fun `fromPace recovers the VDOT a zone pace came from`() {
+        for (vdot in listOf(30.0, 46.1, 70.0)) {
+            for (point in ZonePoint.entries) assertEquals(vdot, Vdot.fromPace(Vdot.paceSecPerMi(vdot, point), point), 1e-6)
+        }
+    }
+
+    @Test
     fun `formatPace rounds half up to whole seconds`() {
         assertEquals("7:30", formatPace(449.5))
         assertEquals("7:29", formatPace(449.49))

@@ -52,6 +52,14 @@ class SuggestionCardTextTest {
     }
 
     @Test
+    fun `a preview row's line is the reason's first sentence and whether the card can be accepted (SPEC AC 107)`() {
+        val advisory = card(null).copy(reason = "Quality volume 22% over plan. Shorten the reps.")
+
+        assertEquals("Quality volume 22% over plan · advisory", suggestionMeta(advisory))
+        assertEquals("Synthetic reason · actionable", suggestionMeta(card(SuggestionAction.WorkoutEdit).copy(writable = true)))
+    }
+
+    @Test
     fun `the threshold confirmation names the change and says workouts keep their paces and past zone colouring changes (§0d AC 88)`() {
         val text = thresholdConfirmText(write, Units.MILES)
 

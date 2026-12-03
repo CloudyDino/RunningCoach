@@ -1,21 +1,28 @@
 package com.runningcoach.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -27,7 +34,9 @@ import androidx.compose.ui.unit.dp
 import com.runningcoach.app.suggestionTitle
 import com.runningcoach.domain.MISSING
 import com.runningcoach.domain.RunActivity
+import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.Zone
+import com.runningcoach.domain.formatOneDecimal
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
 import com.runningcoach.ui.components.BarChart
@@ -38,12 +47,13 @@ import com.runningcoach.ui.components.DataTable
 import com.runningcoach.ui.components.ErrorText
 import com.runningcoach.ui.components.Hairline
 import com.runningcoach.ui.components.IconAction
+import com.runningcoach.ui.components.Inset
 import com.runningcoach.ui.components.LegendItem
+import com.runningcoach.ui.components.LegendMark
 import com.runningcoach.ui.components.MiniFigure
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Panel
 import com.runningcoach.ui.components.PanelHeader
-import com.runningcoach.ui.components.Panes
 import com.runningcoach.ui.components.Sparkline
 import com.runningcoach.ui.components.Split
 import com.runningcoach.ui.components.TableColumn
@@ -55,9 +65,11 @@ import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.ext
 import com.runningcoach.ui.theme.figure
 import com.runningcoach.ui.theme.headlineUnit
+import kotlinx.coroutines.delay
+import java.time.Instant
 
-/** Zones the paces card lists, in order, when the plan has a band for them. */
-private val PACE_ZONES = listOf(Zone.E, Zone.M, Zone.SUB_T, Zone.T, Zone.I, Zone.R)
+/** How often the "Updated … ago" stamp is read again. */
+private const val STAMP_TICK_MS = 60_000L
 
 /** One headline figure and sentence, the weekly chart, today's workout, wellness, recent runs, paces and the week ahead. */
 @Composable
@@ -74,17 +86,23 @@ fun DashboardScreen(
     val selected = session?.selectedAthleteId?.collectAsState()?.value
     // Below the Expanded width the two-column card rows stack.
     val stack = LocalWindowWidth.current < Breakpoints.Expanded
-    val context = listOfNotNull(selected?.let(names::nameOf), state.plan?.planName).joinToString(" · ")
+    val plan = state.plan
+    val planText = plan?.planName?.let { name -> listOfNotNull(name, plan.planWeek).joinToString(", ") }
+    val context = listOfNotNull(selected?.let(names::nameOf), planText).joinToString(" · ")
     Page(
         "Dashboard",
         context = context,
         loading = state.loading,
-        actions = { IconAction(AppIcons.Refresh, "Refresh", { holder.refresh() }, enabled = !state.loading) },
+        actions = {
+            // The stamp shows from the Medium width, as the context line does.
+            if (LocalWindowWidth.current >= Breakpoints.Medium) state.loadedAt?.let { UpdatedStamp(it, holder::now) }
+            IconAction(AppIcons.Refresh, "Refresh", { holder.refresh() }, enabled = !state.loading)
+        },
     ) {
         state.error?.let { ErrorText(it) }
         Split(stack, 4f, 7f, { Headline(state) }, { VolumeCard(state) })
         Split(stack, 7f, 5f, { TodayCard(state) }, { SuggestionsPreview(suggestionsState, onNavigate) })
-        WellnessTiles(wellnessSummaries(state.wellness), stack)
+        WellnessTiles(wellnessSummaries(state.wellness))
         Split(stack, 7f, 5f, { RecentRuns(state.recent) }, {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.section)) {
                 PacesCard(state.plan)
@@ -94,10 +112,26 @@ fun DashboardScreen(
         Hairline()
         Muted(
             "Distances, times, heart rate, HRV, resting heart rate and sleep are intervals.icu's own figures. Weekly totals " +
-                "count runs of type Run, Trail Run and Virtual Run. Paces come from the applied plan's labelled steps; " +
-                "baselines are $BASELINE_DAYS-day means.",
+                "count runs of type Run, Trail Run and Virtual Run. Paces come from the applied plan's labelled steps, and the " +
+                "VDOT and any band it does not label from those paces; baselines are $BASELINE_DAYS-day means.",
         )
     }
+}
+
+/** "Updated … ago" for [loadedAt], read again each minute from [now]. */
+@Composable
+private fun UpdatedStamp(
+    loadedAt: Instant,
+    now: () -> Instant,
+) {
+    var text by remember { mutableStateOf(updatedText(loadedAt, now())) }
+    LaunchedEffect(loadedAt) {
+        while (true) {
+            text = updatedText(loadedAt, now())
+            delay(STAMP_TICK_MS)
+        }
+    }
+    Muted(text)
 }
 
 @Composable
@@ -105,7 +139,10 @@ private fun Headline(state: DashboardState) {
     val units = LocalUnits.current
     val thisWeek = state.weeks.lastOrNull()
     val previous = state.weeks.dropLast(1)
-    Column(Modifier.fillMaxWidth().padding(vertical = Spacing.s), verticalArrangement = Arrangement.spacedBy(Spacing.l)) {
+    Column(
+        Modifier.fillMaxSize().padding(vertical = Spacing.s),
+        verticalArrangement = Arrangement.spacedBy(Spacing.l, Alignment.CenterVertically),
+    ) {
         val monday = thisWeek?.weekStart
         Cap(
             if (monday != null) {
@@ -138,7 +175,8 @@ private fun Headline(state: DashboardState) {
 
 @Composable
 private fun VolumeCard(state: DashboardState) {
-    val chart = state.volumeChart(LocalUnits.current)
+    val units = LocalUnits.current
+    val chart = state.volumeChart(units)
     Panel(Modifier.fillMaxWidth().fillMaxHeight()) {
         PanelHeader(
             "Running distance by week",
@@ -152,12 +190,18 @@ private fun VolumeCard(state: DashboardState) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.xxl)) {
             LegendItem("Completed", ext.barPast)
             LegendItem("This week", ext.barNow)
-            if (chart.weeksAhead > 0) LegendItem("Planned", MaterialTheme.colorScheme.onSurfaceVariant, dashed = true)
+            if (chart.weeksAhead > 0) LegendItem("Planned", MaterialTheme.colorScheme.onSurfaceVariant, LegendMark.DASHED_BOX)
+            if (chart.ceiling != null) LegendItem("Ceiling", MaterialTheme.colorScheme.onSurfaceVariant, LegendMark.DASHED_LINE)
         }
         if (chart.bars.isEmpty()) {
             Muted("No runs in the last 12 weeks.")
         } else {
-            BarChart(chart.bars, ::wholeNumber)
+            BarChart(
+                chart.bars,
+                ::wholeNumber,
+                ceiling = chart.ceiling,
+                ceilingLabel = chart.ceiling?.let { "ceiling ${wholeNumber(it)} ${units.distanceLabel}" },
+            )
         }
     }
 }
@@ -172,21 +216,26 @@ private fun TodayCard(state: DashboardState) {
         when (state.todayView) {
             TodayView.WORKOUTS ->
                 state.todaysWorkouts.forEach { entry ->
+                    val rows = stepRows(entry.workout?.doc, units)
                     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(Spacing.l)) {
                         Text(entry.title, Modifier.weight(1f), style = MaterialTheme.typography.figure)
-                        Column(horizontalAlignment = Alignment.End) {
-                            entry.plannedDistanceM?.let { Text(units.distanceWithUnit(it), style = DataStyles.figure) }
+                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                            val volume =
+                                entry.plannedDistanceM?.let(units::distanceWithUnit)
+                                    ?: entry.plannedTimeSec?.let { units.volume(VolumeUnit.TIME_SEC, it) }
+                            volume?.let { Text(it, style = DataStyles.figure) }
+                            mainSet(rows, entry.zone)?.let { step ->
+                                val zone = step.zone ?: Zone.E
+                                Text(
+                                    "${zone.shortCode ?: zone.displayName} pace ${step.pace}",
+                                    style = DataStyles.table,
+                                    color = ext.zone(zone),
+                                )
+                            }
                             if (entry.state == EntryState.COMPLETED) Tag("Done", Tone.SUCCESS)
                         }
                     }
-                    entry.workout?.description?.takeIf { it.isNotBlank() }?.let { text ->
-                        Text(
-                            text.trim(),
-                            Modifier.fillMaxWidth().padding(top = Spacing.xxs),
-                            style = DataStyles.reading,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
+                    oneLine(rows)?.let { line -> Inset { Text(line, style = DataStyles.text) } }
                 }
             TodayView.UNAVAILABLE ->
                 Muted("The plan's details could not be read from intervals.icu. Refresh to try again.", small = false)
@@ -195,7 +244,7 @@ private fun TodayCard(state: DashboardState) {
             TodayView.NO_PLAN -> Muted("No plan is applied. Generate one on the Plan page, or apply one in intervals.icu.", small = false)
             TodayView.REST -> Text("Rest day", style = MaterialTheme.typography.titleLarge)
         }
-        next?.let { Muted("Next: ${it.date.format(Dates.weekdayDay)} · ${it.title}") }
+        if (today != null) next?.let { Muted(upNext(today, it)) }
     }
 }
 
@@ -206,8 +255,10 @@ private fun SuggestionsPreview(
 ) {
     val list = state.context?.suggestions.orEmpty()
     Panel(Modifier.fillMaxWidth().fillMaxHeight()) {
-        PanelHeader("Suggestions") {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+            Text("Suggestions", style = MaterialTheme.typography.titleMedium)
             if (list.isNotEmpty()) Tag("${list.size}")
+            Spacer(Modifier.weight(1f))
             AppButton("Review all", { onNavigate(AppTab.SUGGESTIONS) }, kind = ButtonKind.GHOST)
         }
         when {
@@ -215,39 +266,41 @@ private fun SuggestionsPreview(
             list.isEmpty() -> Muted("Nothing to change right now.", small = false)
             else ->
                 list.take(2).forEach { s ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable { onNavigate(AppTab.SUGGESTIONS) }
-                            .padding(vertical = Spacing.xs),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                suggestionTitle(s),
-                                style = MaterialTheme.typography.titleSmall,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Muted(if (s.writable) "${s.ruleId} · actionable" else "${s.ruleId} · advisory", small = true)
-                        }
-                        Icon(AppIcons.ChevronRight, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Inset(onClick = { onNavigate(AppTab.SUGGESTIONS) }) {
+                        Text(
+                            suggestionTitle(s),
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            suggestionMeta(s),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
         }
     }
 }
 
+/** The wellness tiles in equal columns, as many to a row as fit at [TileMinWidth] or wider (SPEC AC 108). */
 @Composable
-private fun WellnessTiles(
-    tiles: List<WellnessSummary>,
-    stack: Boolean,
-) {
+private fun WellnessTiles(tiles: List<WellnessSummary>) {
     if (tiles.isEmpty()) return
     val colors = listOf(ext.data1, ext.data2, ext.data3)
-    // Tiles stack only below the Compact width; between Compact and Expanded they stay side by side.
-    Panes(stack && LocalWindowWidth.current < Breakpoints.Compact, tiles.map { 1f }) { i, m ->
-        WellnessTile(tiles[i], colors[i % colors.size], m)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val perRow = tilesPerRow(maxWidth).coerceAtMost(tiles.size)
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.section)) {
+            tiles.indices.chunked(perRow).forEach { row ->
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Spacing.section)) {
+                    row.forEach { i -> WellnessTile(tiles[i], colors[i % colors.size], Modifier.weight(1f).fillMaxHeight()) }
+                    repeat(perRow - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
     }
 }
 
@@ -259,7 +312,22 @@ private fun WellnessTile(
 ) {
     Panel(modifier) {
         PanelHeader(tile.field.title, "Last $SPARK_DAYS days")
-        Text(tile.field.format(tile.last), style = MaterialTheme.typography.headlineMedium)
+        Text(
+            buildAnnotatedString {
+                append(tile.field.value(tile.last))
+                tile.field.unit?.let { unit ->
+                    withStyle(
+                        SpanStyle(
+                            fontSize = MaterialTheme.typography.bodyMedium.fontSize,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
+                    ) {
+                        append(" $unit")
+                    }
+                }
+            },
+            style = MaterialTheme.typography.headlineMedium,
+        )
         val change = tile.changeText
         if (tile.baseline != null && change != null) {
             Text(
@@ -302,40 +370,43 @@ private fun RecentRuns(recent: List<RunActivity>) {
             Muted("No runs in the last 12 weeks.")
             return@Panel
         }
-        // Below the Medium width the heart-rate column is dropped.
-        val withHeartRate = LocalWindowWidth.current >= Breakpoints.Medium
+        // Below the Medium width the time column is dropped; heart rate stays.
+        val withTime = LocalWindowWidth.current >= Breakpoints.Medium
         val columns =
             listOfNotNull(
                 TableColumn("Date", CellKind.LABEL, 0.9f),
                 TableColumn("Run", CellKind.TEXT, 2.4f),
                 TableColumn("Distance", CellKind.NUMERIC, 1.1f),
-                TableColumn("Time", CellKind.NUMERIC, 1.1f),
+                TableColumn("Time", CellKind.NUMERIC, 1.1f).takeIf { withTime },
                 TableColumn("Pace", CellKind.NUMERIC, 0.9f),
-                TableColumn("Avg HR", CellKind.NUMERIC, 1f).takeIf { withHeartRate },
+                TableColumn("Avg HR", CellKind.NUMERIC, 1f),
             )
         DataTable(
             columns,
             runs.map { run ->
                 val c = runCells(run, units)
-                listOf(c.date, c.name, c.distance, c.time, c.pace, c.heartRate).take(columns.size)
+                listOfNotNull(c.date, c.name, c.distance, c.time.takeIf { withTime }, c.pace, c.heartRate)
             },
         )
     }
 }
 
+/** The VDOT the plan's paces imply and its pace bands, or "No anchor" when they imply no VDOT (SPEC AC 106). */
 @Composable
 private fun PacesCard(plan: PlanContext?) {
     val paces = plan?.paces.orEmpty()
     if (paces.isEmpty()) return
     val units = LocalUnits.current
+    val card = paceCard(paces)
     Panel(Modifier.fillMaxWidth()) {
-        PanelHeader("Current paces", plan?.planName)
-        PACE_ZONES.filter { it in paces }.forEach { zone ->
-            val band = paces.getValue(zone)
+        PanelHeader("Current paces") {
+            Text(card.vdot?.let { "VDOT ${formatOneDecimal(it)}" } ?: "No anchor", style = DataStyles.table)
+        }
+        card.rows.forEach { row ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
-                ZoneDot(ext.zone(zone))
-                Text(zone.nameWithCode, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                Text(units.paceRange(band.fastSecPerMi, band.slowSecPerMi), style = DataStyles.table)
+                ZoneDot(ext.zone(row.zone))
+                Text(row.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Text(units.paceRange(row.band.fastSecPerMi, row.band.slowSecPerMi), style = DataStyles.table)
             }
         }
     }

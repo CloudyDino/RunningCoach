@@ -64,6 +64,10 @@ class SuggestionsHolder(
     private val mutableState = MutableStateFlow(SuggestionsState())
     val state: StateFlow<SuggestionsState> = mutableState.asStateFlow()
     private val loads = LoadRunner(scope) { loading, error -> mutableState.update { it.copy(loading = loading, error = error) } }
+    private val writable = MutableStateFlow<Map<String, Int>>(emptyMap())
+
+    /** Each analysed athlete's writable suggestions in their last analysis, kept across athlete switches (SPEC AC 102). */
+    val pendingWritable: StateFlow<Map<String, Int>> = writable.asStateFlow()
 
     init {
         scope.launch {
@@ -98,6 +102,7 @@ class SuggestionsHolder(
             mutableState.update { st ->
                 st.copy(context = st.context?.let { c -> c.copy(suggestions = c.suggestions.filter { it.fingerprint != s.fingerprint }) })
             }
+            state.value.context?.let { countWritable(athleteId, it) }
         }
     }
 
@@ -230,9 +235,16 @@ class SuggestionsHolder(
         loads.launch {
             // Until this analysis succeeds, the previous one's cards belong to another folder or to the plan before a write.
             mutableState.update { it.withoutActions() }
+            val athleteId = session.selectedAthleteId.value
             val context = prefsOrLoadException { analysis.analyse(state.value.selectedFolderId, methodOverride) }
             mutableState.update { it.copy(context = context, selectedFolderId = context.folderId) }
+            countWritable(athleteId, context)
         }
+
+    private fun countWritable(
+        athleteId: String,
+        context: AnalysisContext,
+    ) = writable.update { it + (athleteId to context.suggestions.count { s -> s.writable }) }
 
     private fun updateThenAnalyse(transform: (AthleteSettings) -> AthleteSettings): Job =
         updatePrefsThenAnalyse(athleteUpdate(session.selectedAthleteId.value, transform))

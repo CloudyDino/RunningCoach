@@ -171,17 +171,17 @@ private fun Shell(
     initialTab: AppTab,
 ) {
     val sessionScope = remember { connect.sessionScope(session) }
-    val dashboard = remember { DashboardHolder(session, sessionScope) }
+    val suggestions =
+        remember {
+            val accept = AcceptService(session, VerificationRunner(session))
+            SuggestionsHolder(session, AnalysisService(session), accept, sessionScope).also { it.analyse() }
+        }
+    val dashboard = remember { DashboardHolder(session, sessionScope, suggestions.pendingWritable) }
     val calendar = remember { CalendarHolder(session, sessionScope) }
     val generator =
         remember {
             val writer = PlanWriter(session, VerificationRunner(session))
             GeneratorHolder(session, writer, sessionScope, Dispatchers.Default).also { it.load() }
-        }
-    val suggestions =
-        remember {
-            val accept = AcceptService(session, VerificationRunner(session))
-            SuggestionsHolder(session, AnalysisService(session), accept, sessionScope).also { it.analyse() }
         }
     LaunchedEffect(session) { connect.refreshNames() }
     var tab by remember { mutableStateOf(initialTab) }
@@ -194,7 +194,7 @@ private fun Shell(
             ?.suggestions
             ?.size ?: 0
     Row(Modifier.fillMaxSize()) {
-        Sidebar(session, connect, tab, { tab = it }, rail, suggestionCount)
+        Sidebar(session, connect, dashboard, tab, { tab = it }, rail, suggestionCount)
         VerticalDivider(color = MaterialTheme.colorScheme.outline)
         Box(Modifier.weight(1f).fillMaxHeight()) {
             when (tab) {
@@ -212,6 +212,7 @@ private fun Shell(
 private fun Sidebar(
     session: AthleteSession,
     connect: ConnectHolder,
+    dashboard: DashboardHolder,
     tab: AppTab,
     onTab: (AppTab) -> Unit,
     rail: Boolean,
@@ -229,7 +230,7 @@ private fun Sidebar(
         verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
         Box(Modifier.padding(start = if (rail) 0.dp else Spacing.ml, top = Spacing.xs, bottom = Spacing.xl)) { Brand(showName = !rail) }
-        AthleteSwitcher(session, connect, onManage = { onTab(AppTab.SETTINGS) }, rail = rail)
+        AthleteSwitcher(session, connect, dashboard, onManage = { onTab(AppTab.SETTINGS) }, rail = rail)
         Spacer(Modifier.height(Spacing.ml))
         AppTab.entries.filter { it != AppTab.SETTINGS }.forEach { entry ->
             NavItem(entry, tab == entry, rail, if (entry == AppTab.SUGGESTIONS) suggestionCount else 0) { onTab(entry) }
@@ -353,20 +354,30 @@ private fun NavItem(
     if (rail) WithTooltip(entry.title, item) else item()
 }
 
-/** The selected athlete by name with a chevron; opens a menu of every athlete and a link to manage them (AC 76). */
+/**
+ * The selected athlete by name with a chevron; opens a menu of every athlete, each with this week's line and attention
+ * flag, and a link to manage them (AC 76, SPEC AC 101, 102). Opening it reads the other athletes' weeks again.
+ */
 @Composable
 fun AthleteSwitcher(
     session: AthleteSession,
     connect: ConnectHolder,
+    dashboard: DashboardHolder,
     onManage: () -> Unit,
     rail: Boolean,
 ) {
     val ids by session.athletes.collectAsState()
     val selected by session.selectedAthleteId.collectAsState()
     val names = connect.state.collectAsState().value
+    val summaries by dashboard.athleteSummaries.collectAsState()
     var expanded by remember { mutableStateOf(false) }
+    val open = {
+        expanded = true
+        dashboard.loadSummaries()
+    }
     val colors = MaterialTheme.colorScheme
     val index = ids.indexOf(selected).coerceAtLeast(0)
+    val flagged = othersFlagged(summaries, selected)
     Box {
         if (rail) {
             // The rail has room only for the avatar over a chevron.
@@ -376,20 +387,20 @@ fun AthleteSwitcher(
                     .clip(MaterialTheme.shapes.medium)
                     .background(colors.surface)
                     .border(1.dp, if (expanded) colors.primary else colors.outline, MaterialTheme.shapes.medium)
-                    .clickable { expanded = true }
+                    .clickable { open() }
                     .padding(horizontal = Spacing.xs, vertical = Spacing.s),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Avatar(names.nameOf(selected), athleteColor(index))
+                Avatar(names.nameOf(selected), athleteColor(index), flag = flagged)
                 ExpandChevron(expanded, 12.dp, "Switch athlete")
             }
         } else {
             SelectButton(
                 names.nameOf(selected),
-                { expanded = true },
+                { open() },
                 expanded = expanded,
                 fillWidth = true,
-                leading = { Avatar(names.nameOf(selected), athleteColor(index)) },
+                leading = { Avatar(names.nameOf(selected), athleteColor(index), flag = flagged) },
                 subtitle = athleteSubtitle(selected == session.ownerId, ids.size),
                 shape = MaterialTheme.shapes.medium,
                 contentPadding = PaddingValues(horizontal = Spacing.ml, vertical = Spacing.ml),
@@ -397,12 +408,14 @@ fun AthleteSwitcher(
         }
         AppMenu(expanded, { expanded = false }, offset = DpOffset(0.dp, Spacing.s), header = "Athletes") {
             ids.forEachIndexed { i, id ->
+                val summary = summaries[id]
                 MenuRow(
                     names.nameOf(id),
                     { session.select(id) },
                     selected = id == selected,
-                    subtitle = if (id == session.ownerId) "You" else "Coached",
-                    leading = { Avatar(names.nameOf(id), athleteColor(i), size = 24.dp) },
+                    subtitle = switcherLine(id == session.ownerId, summary),
+                    subtitleColor = if (summary?.attention == true) ext.attention else Color.Unspecified,
+                    leading = { Avatar(names.nameOf(id), athleteColor(i), size = 24.dp, flag = summary?.flagged == true) },
                 )
             }
             MenuDivider()
@@ -410,6 +423,17 @@ fun AthleteSwitcher(
         }
     }
 }
+
+/** An athlete's line in the switcher menu: "You" for the owner, then this week's [summary] when it has been read. */
+internal fun switcherLine(
+    isOwner: Boolean,
+    summary: AthleteSummary?,
+): String =
+    when {
+        summary == null -> if (isOwner) "You" else "Coached"
+        isOwner -> "You · ${summary.subtitle}"
+        else -> summary.subtitle
+    }
 
 private fun athleteSubtitle(
     isOwner: Boolean,

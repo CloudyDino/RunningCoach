@@ -438,26 +438,32 @@ fun DataTable(
     }
 }
 
-/** A legend swatch and label. */
+/** How a legend item marks its series: a filled swatch, a dashed box (planned bars) or a dashed line (a limit). */
+enum class LegendMark { SWATCH, DASHED_BOX, DASHED_LINE }
+
+/** A legend [mark] in [color] and its label. */
 @Composable
 fun LegendItem(
     label: String,
     color: Color,
-    dashed: Boolean = false,
+    mark: LegendMark = LegendMark.SWATCH,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-        if (dashed) {
-            Box(
-                Modifier.size(11.dp).drawBehind {
-                    drawRoundRect(
-                        color,
-                        cornerRadius = CornerRadius(2.dp.toPx()),
-                        style = Stroke(1.3.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 3f))),
-                    )
-                },
-            )
-        } else {
-            Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(color))
+        val dash = PathEffect.dashPathEffect(floatArrayOf(4f, 3f))
+        when (mark) {
+            LegendMark.SWATCH -> Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(color))
+            LegendMark.DASHED_BOX ->
+                Box(
+                    Modifier.size(11.dp).drawBehind {
+                        drawRoundRect(color, cornerRadius = CornerRadius(2.dp.toPx()), style = Stroke(1.3.dp.toPx(), pathEffect = dash))
+                    },
+                )
+            LegendMark.DASHED_LINE ->
+                Box(
+                    Modifier.size(width = 14.dp, height = 11.dp).drawBehind {
+                        drawLine(color, Offset(0f, center.y), Offset(size.width, center.y), 1.3.dp.toPx(), pathEffect = dash)
+                    },
+                )
         }
         Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

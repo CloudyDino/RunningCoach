@@ -1,5 +1,6 @@
 package com.runningcoach.ui
 
+import com.runningcoach.app.shortReason
 import com.runningcoach.app.suggestionTitle
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
@@ -25,6 +26,9 @@ internal fun cardTitle(
     units: Units,
 ): String =
     s.threshold?.let { "Run threshold pace ${pace(it.settingSecPerMi, units)} → ${units.pace(it.tPaceSecPerMi)}" } ?: suggestionTitle(s)
+
+/** The muted line under [s]'s title in the dashboard preview: its short reason and whether it can be accepted (SPEC AC 107). */
+internal fun suggestionMeta(s: Suggestion): String = "${shortReason(s)} · ${if (s.writable) "actionable" else "advisory"}"
 
 /** The confirmation of threshold [write]: the change in [units], then what it does to workouts and past runs. */
 internal fun thresholdConfirmText(

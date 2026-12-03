@@ -8,10 +8,16 @@ import com.runningcoach.domain.EventState
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RUN_TYPES
+import com.runningcoach.domain.RepeatBlock
 import com.runningcoach.domain.RunActivity
+import com.runningcoach.domain.SECONDS_PER_MINUTE
+import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutClassifier
+import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.Zone
+import com.runningcoach.domain.formatDecimal
+import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.leaves
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.volumeOf
@@ -240,3 +246,59 @@ object MonthGrid {
         stated: (LeafStep) -> Number?,
     ): Double? = if (leaves.none { stated(it) != null }) null else volumeOf(workout.doc?.steps.orEmpty(), unit).takeIf { it > 0 }
 }
+
+/**
+ * One line of a workout's step list: the [zone] of its work, what it is ([label], for example `2 mi warm up` or
+ * `2 × 15 min T, 3 min jog`) and its work's [pace] target; [zone] is null only for an empty repeat block.
+ */
+data class StepRow(
+    val zone: Zone?,
+    val label: String,
+    val pace: String?,
+)
+
+/**
+ * [doc]'s top-level steps with amounts and paces in [units]: a repeat block is one row, `N ×` its steps, zoned and
+ * paced by its first step that is not a recovery (SPEC AC 104, 109).
+ */
+fun stepRows(
+    doc: WorkoutDoc?,
+    units: Units,
+): List<StepRow> =
+    doc?.steps.orEmpty().map { node ->
+        when (node) {
+            is LeafStep -> StepRow(WorkoutClassifier.leafZone(node), stepText(node, units), paceText(node, units))
+            is RepeatBlock -> {
+                val work = node.steps.firstOrNull { it.intensity != StepIntensity.REST } ?: node.steps.firstOrNull()
+                StepRow(
+                    work?.let(WorkoutClassifier::leafZone),
+                    "${node.reps} × ${node.steps.joinToString(", ") { stepText(it, units) }}",
+                    work?.let { paceText(it, units) },
+                )
+            }
+        }
+    }
+
+/** [step]'s amount then its label (`2 mi warm up`, `20 s strides`); its intensity when it has neither. */
+private fun stepText(
+    step: LeafStep,
+    units: Units,
+): String {
+    val distance = step.distanceM
+    val seconds = step.durationSec
+    val amount =
+        when {
+            distance != null -> "${formatDecimal(units.of(distance))} ${units.distanceLabel}"
+            seconds == null -> null
+            seconds < SECONDS_PER_MINUTE -> "$seconds s"
+            seconds % SECONDS_PER_MINUTE == 0 -> "${seconds / SECONDS_PER_MINUTE} min"
+            else -> formatDuration(seconds.toLong())
+        }
+    val label = step.label?.trim()?.takeIf { it.isNotEmpty() }
+    return listOfNotNull(amount, label).joinToString(" ").ifEmpty { step.intensity.wire }
+}
+
+private fun paceText(
+    step: LeafStep,
+    units: Units,
+): String? = step.pace?.let { units.paceRange(it.fastSecPerMi, it.slowSecPerMi) }

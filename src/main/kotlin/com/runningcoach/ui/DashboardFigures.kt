@@ -1,10 +1,21 @@
 package com.runningcoach.ui
 
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.runningcoach.domain.CalendarSpan
+import com.runningcoach.domain.PaceBand
+import com.runningcoach.domain.SinglesMethod
+import com.runningcoach.domain.Vdot
 import com.runningcoach.domain.WellnessSeries
+import com.runningcoach.domain.Zone
+import com.runningcoach.domain.ZonePoint
+import com.runningcoach.domain.midSecPerMi
 import com.runningcoach.domain.wholeMinutes
 import com.runningcoach.ui.components.BarKind
 import com.runningcoach.ui.components.ChartBar
+import com.runningcoach.ui.theme.Spacing
+import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import kotlin.math.abs
@@ -19,25 +30,32 @@ const val SPARK_DAYS = 14
 /** Runs the dashboard lists under Recent runs. */
 const val RECENT_RUNS = 10
 
-/** A wellness field the dashboard shows: its key in the series, title, whether lower is better, and how values and changes read. */
+/**
+ * A wellness field the dashboard shows: its key in the series, title, whether lower is better, how a value reads
+ * ([value] then any [unit], which a tile sets smaller) and how a change reads.
+ */
 data class WellnessField(
     val key: String,
     val title: String,
     val lowerIsBetter: Boolean,
-    val format: (Double) -> String,
-    val formatChange: (Double) -> String = format,
-)
+    val value: (Double) -> String,
+    val unit: String? = null,
+    val formatChange: ((Double) -> String)? = null,
+) {
+    /** [v] with its unit, for example `62 ms`. */
+    fun format(v: Double): String = listOfNotNull(value(v), unit).joinToString(" ")
+}
 
 /** The wellness fields the dashboard shows, in order. */
 val WELLNESS_FIELDS =
     listOf(
-        WellnessField("hrv", "HRV", lowerIsBetter = false, format = { "${it.roundToLong()} ms" }),
-        WellnessField("restingHR", "Resting heart rate", lowerIsBetter = true, format = { "${it.roundToLong()} bpm" }),
+        WellnessField("hrv", "HRV", lowerIsBetter = false, value = { "${it.roundToLong()}" }, unit = "ms"),
+        WellnessField("restingHR", "Resting heart rate", lowerIsBetter = true, value = { "${it.roundToLong()}" }, unit = "bpm"),
         WellnessField(
             "sleepSecs",
             "Sleep",
             lowerIsBetter = false,
-            format = ::formatSleep,
+            value = ::formatSleep,
             formatChange = { "${wholeMinutes(it)}m" },
         ),
     )
@@ -65,7 +83,8 @@ data class WellnessSummary(
     val improving: Boolean? get() = change?.let { if (this.field.lowerIsBetter) it <= 0 else it >= 0 }
 
     /** The change with its sign, for example `+4 ms` or `−12m`. */
-    val changeText: String? get() = change?.let { "${if (it >= 0) "+" else "−"}${this.field.formatChange(abs(it))}" }
+    val changeText: String?
+        get() = change?.let { "${if (it >= 0) "+" else "−"}${(this.field.formatChange ?: this.field::format)(abs(it))}" }
 }
 
 /** A tile for each of [WELLNESS_FIELDS] that has values in [series]. */
@@ -92,22 +111,49 @@ data class WeekProgress(
 
 /** This week's progress; planned counts are zero without a plan context. */
 val DashboardState.weekProgress: WeekProgress
-    get() {
-        val week = plan?.thisWeek.orEmpty()
-        val today = today
-        return WeekProgress(
-            runs = weeks.lastOrNull()?.runCount ?: 0,
-            planned = week.count { it.state.planned },
-            done = week.count { it.state == EntryState.COMPLETED },
-            missed = week.count { it.state == EntryState.MISSED },
-            toGoM =
-                week
-                    .filter {
-                        it.state == EntryState.PLANNED && (today == null || it.date >= today)
-                    }.sumOf { it.plannedDistanceM ?: 0.0 },
-            activeSpan = plan?.activeSpan,
-        )
+    get() = weekProgress(plan?.thisWeek.orEmpty(), today, weeks.lastOrNull()?.runCount ?: 0, plan?.activeSpan)
+
+/** Progress through [week], one week's chips, as of [today], with [runs] run so far and the [activeSpan] covering today. */
+fun weekProgress(
+    week: List<DayEntry>,
+    today: LocalDate?,
+    runs: Int,
+    activeSpan: CalendarSpan? = null,
+): WeekProgress =
+    WeekProgress(
+        runs = runs,
+        planned = week.count { it.state.planned },
+        done = week.count { it.state == EntryState.COMPLETED },
+        missed = week.count { it.state == EntryState.MISSED },
+        toGoM =
+            week
+                .filter {
+                    it.state == EntryState.PLANNED && (today == null || it.date >= today)
+                }.sumOf { it.plannedDistanceM ?: 0.0 },
+        activeSpan = activeSpan,
+    )
+
+/** The athlete switcher's line for an athlete with this week's progress, or with none (null) applied plan (SPEC AC 101). */
+fun WeekProgress?.switcherSubtitle(): String =
+    when {
+        this == null -> "No plan applied"
+        missed > 0 -> "Missed $missed of $planned · $done done"
+        planned == 0 -> "No runs planned this week"
+        done == planned -> "On track · $done of $planned"
+        else -> "$done of $planned runs this week"
     }
+
+/** Whether an athlete needs attention: a missed run this week or a pending writable suggestion (SPEC AC 102). */
+fun attentionFlag(
+    progress: WeekProgress?,
+    pendingWritable: Int,
+): Boolean = (progress?.missed ?: 0) > 0 || pendingWritable > 0
+
+/** Whether the switcher's trigger shows the flag: some athlete other than [selected] is flagged (SPEC AC 102). */
+fun othersFlagged(
+    summaries: Map<String, AthleteSummary>,
+    selected: String,
+): Boolean = summaries.any { (id, summary) -> id != selected && summary.flagged }
 
 /** The headline sentence under this week's distance, in [units], led by any injury or illness covering today (AC 39). */
 fun WeekProgress.sentence(units: Units): String {
@@ -161,12 +207,16 @@ val DashboardState.todayView: TodayView
         }
     }
 
-/** The weekly distance chart: completed weeks, this week with its planned target, then planned weeks ahead. */
+/**
+ * The weekly distance chart: completed weeks, this week with its planned target, then planned weeks ahead, and the
+ * effective [ceiling] its dashed line marks, null for none (SPEC AC 105).
+ */
 data class VolumeChart(
     val bars: List<ChartBar>,
     val first: LocalDate?,
     val last: LocalDate?,
     val weeksAhead: Int,
+    val ceiling: Double? = null,
 )
 
 /** [DashboardState]'s weekly distance chart in [units]; bars are labelled with whole units. */
@@ -185,8 +235,102 @@ fun DashboardState.volumeChart(units: Units): VolumeChart {
         } + ahead.map { (_, m) -> ChartBar(wholeNumber(units.of(m)), units.of(m), BarKind.PLANNED) }
     val first = weeks.firstOrNull()?.weekStart
     val last = (ahead.lastOrNull()?.first ?: weeks.lastOrNull()?.weekStart)?.plusDays(6)
-    return VolumeChart(bars, first, last, ahead.size)
+    return VolumeChart(bars, first, last, ahead.size, ceilingM?.let(units::of))
 }
 
 /** [v] rounded to a whole number, as a chart axis or bar label. */
 fun wholeNumber(v: Double): String = "${v.roundToLong()}"
+
+/** [rows] as the Today card's one-line step summary, null without steps (SPEC AC 104). */
+fun oneLine(rows: List<StepRow>): String? = rows.takeIf { it.isNotEmpty() }?.joinToString(" · ") { it.label }
+
+/** The step whose pace the Today card states: the first paced one in [zone], the workout's main zone (SPEC AC 104). */
+fun mainSet(
+    rows: List<StepRow>,
+    zone: Zone?,
+): StepRow? = rows.firstOrNull { it.zone == zone && it.pace != null }
+
+/** The Today card's hint about [next], the next planned workout after [today]: "Tomorrow: …" when it is tomorrow (SPEC AC 104). */
+fun upNext(
+    today: LocalDate,
+    next: DayEntry,
+): String = if (next.date == today.plusDays(1)) "Tomorrow: ${next.title}" else "Next: ${next.date.format(Dates.weekdayDay)} · ${next.title}"
+
+/** One row of the Current paces card. */
+data class PaceRow(
+    val zone: Zone,
+    val label: String,
+    val band: PaceBand,
+)
+
+/** The Current paces card: the VDOT the plan's paces imply, null when they imply none, and its rows (SPEC AC 106). */
+data class PaceCard(
+    val vdot: Double?,
+    val rows: List<PaceRow>,
+)
+
+/** The Daniels zones the paces card lists, in order. */
+private val DANIELS_PACE_ZONES = listOf(Zone.E, Zone.M, Zone.T, Zone.I, Zone.R)
+
+/**
+ * The Current paces card for a plan whose steps label [paces] (sec/mi by zone). A plan with sub-T work and no T is a
+ * Singles plan: its VDOT is its easy band's, as Singles easy is Daniels' easy, and its rows are E and the 3, 6 and 10
+ * minute sub-T bands. Any other plan's VDOT is its T band's middle, else its I band's, and its rows are E, M, T, I and
+ * R. A row is the plan's own band where it labels one, else the VDOT's.
+ */
+fun paceCard(paces: Map<Zone, PaceBand>): PaceCard {
+    if (Zone.SUB_T in paces && Zone.T !in paces) {
+        val vdot = paces[Zone.E]?.let { Vdot.fromPace(it.fastSecPerMi, ZonePoint.E_FAST) }
+        val bands = vdot?.let(SinglesMethod()::bands)
+        val subT =
+            if (bands == null) {
+                listOfNotNull(paces[Zone.SUB_T]?.let { PaceRow(Zone.SUB_T, Zone.SUB_T.displayName, it) })
+            } else {
+                listOf(bands.subT3 to "3 min", bands.subT6 to "6 min", bands.subT10 to "10 min").mapNotNull { (band, reps) ->
+                    band?.let { PaceRow(Zone.SUB_T, "Sub-T $reps", it) }
+                }
+            }
+        val easy = (paces[Zone.E] ?: bands?.e)?.let { PaceRow(Zone.E, Zone.E.nameWithCode, it) }
+        return PaceCard(vdot, listOfNotNull(easy) + subT)
+    }
+    val vdot =
+        paces[Zone.T]?.let { Vdot.fromPace(it.midSecPerMi, ZonePoint.T) }
+            ?: paces[Zone.I]?.let { Vdot.fromPace(it.midSecPerMi, ZonePoint.I) }
+    val zones = vdot?.let(Vdot::zones)
+    val derived = zones?.let { mapOf(Zone.E to it.e, Zone.M to it.m, Zone.T to it.t, Zone.I to it.i, Zone.R to it.r) }.orEmpty()
+    return PaceCard(vdot, DANIELS_PACE_ZONES.mapNotNull { z -> (paces[z] ?: derived[z])?.let { PaceRow(z, z.nameWithCode, it) } })
+}
+
+/** The narrowest a wellness tile gets; any narrower and the tiles wrap (DESIGN §Window sizes, SPEC AC 108). */
+val TileMinWidth = 220.dp
+
+/** How many wellness tiles fit side by side in [width] with [gap] between them, none narrower than [TileMinWidth]; at least one. */
+fun tilesPerRow(
+    width: Dp,
+    gap: Dp = Spacing.section,
+): Int = ((width + gap) / (TileMinWidth + gap)).toInt().coerceAtLeast(1)
+
+/** "week n of N" for a plan applied from [start] whose last workout is [lastDay] days after it, as of [today]; null outside it. */
+fun planWeek(
+    start: LocalDate,
+    lastDay: Int,
+    today: LocalDate,
+): String? {
+    if (today < start) return null
+    val week = ChronoUnit.WEEKS.between(start, today) + 1
+    val weeks = ChronoUnit.WEEKS.between(start, start.plusDays(lastDay.toLong())) + 1
+    return if (week > weeks) null else "week $week of $weeks"
+}
+
+/** How long ago [loadedAt] was as of [now]: "Updated just now", "… 5 min ago" or "… 2 h ago" (DB-5). */
+fun updatedText(
+    loadedAt: Instant,
+    now: Instant,
+): String {
+    val elapsed = Duration.between(loadedAt, now)
+    return when {
+        elapsed.toMinutes() < 1 -> "Updated just now"
+        elapsed.toHours() < 1 -> "Updated ${elapsed.toMinutes()} min ago"
+        else -> "Updated ${elapsed.toHours()} h ago"
+    }
+}

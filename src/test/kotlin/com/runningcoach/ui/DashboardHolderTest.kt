@@ -2,7 +2,11 @@ package com.runningcoach.ui
 
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
+import com.runningcoach.data.AppPreferences
+import com.runningcoach.data.AthleteSettings
+import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
+import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.Zone
 import com.runningcoach.testing.FakeIntervalsServer
@@ -10,6 +14,7 @@ import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.testClient
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
@@ -261,8 +266,115 @@ class DashboardHolderTest {
             session.close()
         }
 
+    @Test
+    fun `the switcher summarises each athlete's week and flags missed runs and pending writable suggestions (SPEC AC 101, 102)`() =
+        runTest {
+            // The owner, selected, missed Monday's workout and has Thursday's to go.
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":7}""")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", body = "[]")
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/events",
+                body =
+                    """
+                    [{"id":801,"category":"WORKOUT","start_date_local":"2027-03-01T00:00:00","name":"Easy"},
+                     {"id":802,"category":"WORKOUT","start_date_local":"2027-03-04T00:00:00","name":"Easy"}]
+                    """.trimIndent(),
+            )
+            server.onJson(HttpMethod.Get, "/athlete/$COACHED/training-plan", body = "{}")
+            // Another athlete ran Tuesday's one workout; a fourth athlete's plan cannot be read.
+            server.onJson(HttpMethod.Get, "/athlete/$OTHER/training-plan", body = """{"training_plan_id":9}""")
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OTHER/activities",
+                body = """[{"id":"o1","start_date_local":"2027-03-02T07:00:00","type":"Run","distance":5000,"paired_event_id":901}]""",
+            )
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OTHER/events",
+                body = """[{"id":901,"category":"WORKOUT","start_date_local":"2027-03-02T00:00:00","name":"Easy"}]""",
+            )
+            server.onJson(HttpMethod.Get, "/athlete/$FAILING/training-plan", HttpStatusCode.Forbidden, "{}")
+            val session = session(COACHED, OTHER, FAILING)
+            val holder = DashboardHolder(session, backgroundScope, MutableStateFlow(mapOf(COACHED to 1)))
+
+            holder.refresh().join()
+            holder.loadSummaries().join()
+            val summaries = holder.athleteSummaries.first { it.size == 3 }
+
+            assertEquals(AthleteSummary("Missed 1 of 2 · 0 done", flagged = true, attention = true), summaries[OWNER])
+            assertEquals(AthleteSummary("No plan applied", flagged = true), summaries[COACHED])
+            assertEquals(AthleteSummary("On track · 1 of 1", flagged = false), summaries[OTHER])
+            assertNull(summaries[FAILING])
+            assertTrue(othersFlagged(summaries, OTHER))
+            val week = server.requests.last { it.path == "/athlete/$OTHER/events" }.query
+            assertEquals("2027-03-01", week["oldest"])
+            assertEquals("2027-03-07", week["newest"])
+            assertTrue(server.writes().isEmpty())
+            session.close()
+        }
+
+    @Test
+    fun `the chart's ceiling is the override, else the plan's stored peak, else its highest week, none in time (SPEC AC 105)`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":7}""")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/folders",
+                body = """[{"id":7,"name":"Synthetic plan","type":"PLAN","start_date_local":"2027-03-01T00:00:00"}]""",
+            )
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/workouts",
+                body = "[${workoutJson(71, 0, 8000)},${workoutJson(72, 2, 10000)},${workoutJson(73, 7, 5000)}]",
+            )
+            val prefs = PreferencesStore(dir.resolve("preferences.json"))
+            val session = session()
+            val holder = DashboardHolder(session, backgroundScope)
+            val record = PlanRecord(folderId = 7, ownerId = OWNER, athleteId = OWNER, method = MethodId.DANIELS.name, peakCeiling = 30000.0)
+
+            holder.refresh().join()
+            // No record: the plan's highest week.
+            assertEquals(18000.0, holder.state.value.ceilingM!!, 1e-6)
+
+            prefs.save(AppPreferences(plans = mapOf("7" to record)))
+            holder.refresh().join()
+            assertEquals(30000.0, holder.state.value.ceilingM!!, 1e-6)
+
+            prefs.save(
+                AppPreferences(athletes = mapOf(OWNER to AthleteSettings(volumeCeilingMeters = 40000.0)), plans = mapOf("7" to record)),
+            )
+            holder.refresh().join()
+            assertEquals(40000.0, holder.state.value.ceilingM!!, 1e-6)
+
+            // A time-based plan's ceiling is in seconds, which the distance chart cannot draw.
+            prefs.save(AppPreferences(plans = mapOf("7" to record.copy(method = MethodId.SINGLES.name))))
+            holder.refresh().join()
+            assertNull(holder.state.value.ceilingM)
+            assertNull(
+                holder.state.value
+                    .volumeChart(Units.MILES)
+                    .ceiling,
+            )
+            session.close()
+        }
+
+    private fun workoutJson(
+        id: Long,
+        day: Int,
+        metres: Int,
+    ) = """{"id":$id,"folder_id":7,"day":$day,"name":"Easy","workout_doc":{"steps":""" +
+        """[{"text":"easy","distance":$metres,"pace":{"start":530,"end":580,"units":"secs/mi"}}]}}"""
+
     private companion object {
         const val OWNER = "i900001"
         const val COACHED = "i900002"
+        const val OTHER = "i900003"
+        const val FAILING = "i900004"
     }
 }

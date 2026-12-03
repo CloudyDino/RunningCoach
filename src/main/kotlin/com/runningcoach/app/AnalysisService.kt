@@ -3,6 +3,7 @@ package com.runningcoach.app
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
+import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.AnalysisInput
 import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.AnchorCandidate
@@ -131,7 +132,7 @@ class AnalysisService(
         val prefs = withContext(session.services.ioDispatcher) { session.services.prefs.load() }
         val settings = prefs.athletes[athleteId] ?: AthleteSettings()
         val record = folder?.let { f -> prefs.plans[f.id.toString()] ?: methodOverride?.let { storeMethod(f.id, athleteId, it) } }
-        val methodId = record?.let { r -> MethodId.entries.firstOrNull { it.name == r.method } }
+        val methodId = methodId(record)
         val method = methodId?.let(::methodFor) ?: DanielsMethod()
 
         val window = session.windowActivities(athleteId, today, settings.hardEffortActivityIds)
@@ -154,20 +155,13 @@ class AnalysisService(
         val workouts = folder?.let { session.folderWorkouts(it.id) }.orEmpty()
         val fullyLabelled = WorkoutClassifier.isFullyLabelled(workouts)
         val storedRaceDate = record?.raceDate?.let(LocalDate::parse)
-        // The stored start marks a partial lead-in week, which rule 2 and the Accept's long-run check skip (SPEC AC 134).
-        val requestedStartDate = record?.requestedStartDate?.let(LocalDate::parse)
-        val plan = folder?.let { WorkoutClassifier.classify(it, workouts, method, storedRaceDate, requestedStartDate = requestedStartDate) }
+        val plan = folder?.let { classify(it, workouts, method, record) }
         val raceDate = storedRaceDate ?: plan?.workouts?.filter { it.kind == WorkoutKind.RACE }?.minOfOrNull { it.date }
         // An empty folder has no runs to share a week's volume between; one keeps the per-run division defined.
         val runsPerWeek = record?.runsPerWeek ?: plan?.let { p -> (0 until p.weekCount).maxOfOrNull { p.week(it).size } } ?: 1
         val unit = method.volumeUnit
-        val storedCeiling =
-            when (unit) {
-                VolumeUnit.DISTANCE_M -> settings.volumeCeilingMeters
-                VolumeUnit.TIME_SEC -> settings.volumeCeilingSeconds
-            }
         val applied = folder != null && folder.id == planDto.trainingPlanId
-        val ceiling = Analytics.effectiveCeiling(storedCeiling, plan?.takeIf { applied }, record?.peakCeiling)
+        val ceiling = effectiveCeiling(settings, unit, plan?.takeIf { applied }, record)
         val workoutIdByEvent = events.mapNotNull { e -> e.planWorkoutId?.let { e.id to it } }.toMap()
         val completed =
             activities.mapNotNull { a ->
@@ -239,6 +233,58 @@ class AnalysisService(
             today = today,
         )
     }
+
+    /**
+     * [athleteId]'s effective ceiling (SPEC AC 147) for their applied plan in metres, for the weekly distance chart (SPEC
+     * AC 105), from the chain rule 1 uses. Null with no ceiling, or when the applied plan's method counts weeks in time,
+     * which a distance chart cannot show.
+     */
+    suspend fun effectiveCeiling(athleteId: String): Double? {
+        val folderId = session.trainingPlan(athleteId).trainingPlanId
+        val prefs = session.services.prefsIo("read") { it.load() }
+        val record = folderId?.let { prefs.plans[it.toString()] }
+        val method = methodId(record)?.let(::methodFor) ?: DanielsMethod()
+        if (method.volumeUnit != VolumeUnit.DISTANCE_M) return null
+        val folder = folderId?.let { id -> session.ownerFolders().firstOrNull { it.id == id } }
+        val plan = folder?.let { classify(it, session.folderWorkouts(it.id), method, record) }
+        return effectiveCeiling(prefs.athletes[athleteId] ?: AthleteSettings(), method.volumeUnit, plan, record)
+    }
+
+    /** The effective ceiling in [unit] (SPEC AC 147): [settings]' override for that unit, else per [appliedPlan] and its [record]. */
+    private fun effectiveCeiling(
+        settings: AthleteSettings,
+        unit: VolumeUnit,
+        appliedPlan: AnalysedPlan?,
+        record: PlanRecord?,
+    ): Double? {
+        val override =
+            when (unit) {
+                VolumeUnit.DISTANCE_M -> settings.volumeCeilingMeters
+                VolumeUnit.TIME_SEC -> settings.volumeCeilingSeconds
+            }
+        return Analytics.effectiveCeiling(override, appliedPlan, record?.peakCeiling)
+    }
+
+    /** The method [record] names, null without a record or for a name the app does not know. */
+    private fun methodId(record: PlanRecord?): MethodId? = record?.let { r -> MethodId.entries.firstOrNull { it.name == r.method } }
+
+    /**
+     * [folder]'s [workouts] classified under [method] with [record]'s race date and stored start, which marks a partial
+     * lead-in week that rule 2 and the Accept's long-run check skip (SPEC AC 134).
+     */
+    private fun classify(
+        folder: FolderSnapshot,
+        workouts: List<PlanWorkout>,
+        method: TrainingMethod,
+        record: PlanRecord?,
+    ): AnalysedPlan =
+        WorkoutClassifier.classify(
+            folder,
+            workouts,
+            method,
+            record?.raceDate?.let(LocalDate::parse),
+            requestedStartDate = record?.requestedStartDate?.let(LocalDate::parse),
+        )
 
     /** Stores [method] as folder [folderId]'s record, so later analyses and verifications use it; the folder stays external. */
     private suspend fun storeMethod(

@@ -92,6 +92,12 @@ object Vdot {
         point: ZonePoint,
     ): Double = METERS_PER_MILE / velocityForVo2(point.fraction * vdot) * SECONDS_PER_MINUTE
 
+    /** The VDOT whose [point] pace is [secPerMi]; the inverse of [paceSecPerMi]. */
+    fun fromPace(
+        secPerMi: Double,
+        point: ZonePoint,
+    ): Double = vo2At(METERS_PER_MILE / secPerMi * SECONDS_PER_MINUTE) / point.fraction
+
     /** Average pace of the race over [distanceM] that [vdot] predicts. */
     fun racePaceSecPerMi(
         vdot: Double,
