@@ -76,7 +76,7 @@ private fun WriteBar(
     holder: GeneratorHolder,
     athleteName: String?,
 ) {
-    val canWrite = state.preview != null && !state.writing
+    val canWrite = state.canWrite
     Column {
         Hairline()
         FlowRow(

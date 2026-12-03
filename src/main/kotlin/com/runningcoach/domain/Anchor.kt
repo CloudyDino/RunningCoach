@@ -44,12 +44,33 @@ object AnchorSelector {
         // A race-flagged ride or swim says nothing about running fitness.
         val fromActivities =
             activities
-                .filter { it.type in RUN_TYPES && (it.race || it.id in hardEffortIds) }
+                .filter { it.type in RUN_TYPES && isEffort(it, hardEffortIds) }
                 .mapNotNull(::stripRecoveries)
         val fromManual = manual.map { AnchorCandidate(AnchorSource.MANUAL, it.date, it.distanceM, it.timeSec, null) }
         return (fromActivities + fromManual)
             .filter { !it.date.isBefore(oldest) && !it.date.isAfter(today) }
             .sortedByDescending { it.date }
+    }
+
+    /** Whether [run] can be an anchor: a race, or a run the athlete marked hard ([hardEffortIds]). */
+    fun isEffort(
+        run: RunActivity,
+        hardEffortIds: Set<String>,
+    ): Boolean = run.race || run.id in hardEffortIds
+
+    /**
+     * Whether [run] looks hard enough to offer as an anchor (SPEC AC 113): an [isEffort], or run faster than the easy
+     * band of [anchor]'s VDOT. Without an anchor there is no easy band to compare with.
+     */
+    fun looksHard(
+        run: RunActivity,
+        hardEffortIds: Set<String>,
+        anchor: AnchorCandidate?,
+    ): Boolean {
+        if (isEffort(run, hardEffortIds)) return true
+        val pace = run.paceSecPerMi ?: return false
+        val easyFastest = anchor?.let { Vdot.zones(anchorVdot(it)).e.fastSecPerMi } ?: return false
+        return pace < easyFastest
     }
 
     /** Weeks back from today in which [defaultAnchor] looks first. */

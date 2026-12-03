@@ -243,7 +243,7 @@ class WriteSafetyTest {
             generator.setRaceDate(start.plusWeeks(RACE_WEEKS).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY)))
             generator.setRaceDistance(TEN_K_M)
             generator.setCeiling("${PlanFixtures.GENEROUS_CEILING}").join()
-            generator.preview().join()
+            generator.previewNow().join()
             assertNotNull(generator.state.value.preview, "${generator.state.value}")
             generator.createAndApply().join()
             assertNotNull(generator.state.value.replacePrompt, "${generator.state.value}")

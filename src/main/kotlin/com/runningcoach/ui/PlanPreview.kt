@@ -21,8 +21,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.runningcoach.domain.GeneratedPlan
+import com.runningcoach.domain.PlanPhaseName
 import com.runningcoach.domain.PlanValidation
-import com.runningcoach.domain.PlannedWeek
 import com.runningcoach.domain.PlannedWorkout
 import com.runningcoach.domain.SECONDS_PER_MINUTE
 import com.runningcoach.domain.VolumeUnit
@@ -82,11 +82,6 @@ internal fun PreviewCard(
     if (state.checks.isNotEmpty()) ChecksCard(state.checks)
 }
 
-/** The colour role of a preview week bar: a down week's is the hairline (SPEC AC 82), every other week's its phase's. */
-enum class BarRole { PHASE, HAIRLINE }
-
-fun barRole(week: PlannedWeek): BarRole = if (week.downWeek) BarRole.HAIRLINE else BarRole.PHASE
-
 /**
  * The plan's figures, its weekly volume against the ceiling with [selectedWeek]'s bar outlined, and a peek at that
  * week's workouts; clicking a bar selects its week through [onSelectWeek]. Every week's workouts show on request.
@@ -112,15 +107,13 @@ internal fun PlanPreview(
         MiniFigure("VDOT", formatOneDecimal(plan.spec.anchorVdot))
     }
     val phases = phasesFor(plan)
-    val downWeeks = plan.weeks.any { barRole(it) == BarRole.HAIRLINE }
+    val colors = ext
     BarChart(
-        weeks.mapIndexed { i, v ->
-            val color =
-                when (plan.weeks.getOrNull(i)?.let(::barRole)) {
-                    BarRole.HAIRLINE -> ext.hairline
-                    BarRole.PHASE, null -> phaseColor(phases[i])
-                }
-            ChartBar("${shown(v).roundToLong()}", shown(v), BarKind.PAST, color = color)
+        weeks.mapIndexed {
+            i,
+            v,
+            ->
+            ChartBar("${shown(v).roundToLong()}", shown(v), BarKind.PAST, color = weekBarColor(plan.weeks[i], colors))
         },
         { "${it.roundToLong()}" },
         height = 180.dp,
@@ -130,8 +123,8 @@ internal fun PlanPreview(
         onBarClick = onSelectWeek,
     )
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.l)) {
-        PlanPhase.entries.filter { it in phases }.forEach { LegendItem(phaseLabel(it), phaseColor(it)) }
-        if (downWeeks) LegendItem("Down week", ext.hairline)
+        PlanPhaseName.entries.filter { it in phases }.forEach { LegendItem(phaseLabel(it), phaseColor(it, colors)) }
+        if (plan.weeks.any { it.downWeek }) LegendItem("Down week", colors.hairline)
     }
     Hairline()
     WeekPeek(plan, selectedWeek, ::volume, volumeUnit)
@@ -273,21 +266,3 @@ internal fun emptyLeadInLabel(plan: GeneratedPlan): String? {
     val firstMonday = spec.folderStart.plusWeeks(spec.weekIndex(1).toLong())
     return "Lead-in: rest, plan starts Monday ${firstMonday.format(Dates.dayMonth)}"
 }
-
-/** A plan phase's bar colour: base, build and peak borrow the E, T and I zone colours; taper is the violet data colour. */
-@Composable
-private fun phaseColor(phase: PlanPhase): Color =
-    when (phase) {
-        PlanPhase.BASE -> ext.zoneE
-        PlanPhase.BUILD -> ext.zoneT
-        PlanPhase.PEAK -> ext.zoneI
-        PlanPhase.TAPER -> ext.data2
-    }
-
-private fun phaseLabel(phase: PlanPhase): String =
-    when (phase) {
-        PlanPhase.BASE -> "Base"
-        PlanPhase.BUILD -> "Build"
-        PlanPhase.PEAK -> "Peak"
-        PlanPhase.TAPER -> "Taper"
-    }

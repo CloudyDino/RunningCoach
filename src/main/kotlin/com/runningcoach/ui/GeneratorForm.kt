@@ -370,7 +370,8 @@ private fun HardEfforts(
 ) {
     val units = LocalUnits.current
     var expanded by remember { mutableStateOf(false) }
-    val (runs, hidden) = state.hardEffortRows(expanded)
+    val rows = state.hardEffortRows
+    val runs = if (expanded) state.recentRuns else rows.shown
     if (state.recentRuns.isEmpty()) {
         Muted("No recent runs.")
         return
@@ -399,9 +400,9 @@ private fun HardEfforts(
         onRowClick = { holder.toggleHardEffort(runs[it].id) },
     )
     // Collapsing hides runs only when some are neither recent nor hard-looking.
-    if (hidden > 0 || (expanded && state.hardEffortRows(expanded = false).second > 0)) {
+    if (rows.hidden > 0) {
         AppButton(
-            if (expanded) "Show recent and hard-looking runs" else "Show all ${runs.size + hidden} runs",
+            if (expanded) "Show recent and hard-looking runs" else "Show all ${state.recentRuns.size} runs",
             { expanded = !expanded },
             kind = ButtonKind.GHOST,
         )

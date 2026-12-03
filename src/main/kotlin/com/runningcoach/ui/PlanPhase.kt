@@ -1,48 +1,36 @@
 package com.runningcoach.ui
 
+import androidx.compose.ui.graphics.Color
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.PlanPhaseName
-import com.runningcoach.domain.WorkoutKind
+import com.runningcoach.domain.PlannedWeek
+import com.runningcoach.ui.theme.ExtendedColors
 
-/** A plan week's training phase, as the plan preview colours it. */
-enum class PlanPhase { BASE, BUILD, PEAK, TAPER }
+/** Each of [plan]'s weeks' phase as the preview's bars show it (SPEC AC 116): the generator's own, a lead-in's Base. */
+fun phasesFor(plan: GeneratedPlan): List<PlanPhaseName> = plan.weeks.map { it.phase ?: PlanPhaseName.BASE }
 
-/**
- * Each of [plan]'s weeks' phase as the preview's bars show it (SPEC AC 116): the generator's own phase of each week, a
- * lead-in taking BASE; [planPhases]' heuristic only for a plan without weeks, which the app did not generate.
- */
-fun phasesFor(plan: GeneratedPlan): List<PlanPhase> {
-    if (plan.weeks.isEmpty()) return planPhases(plan)
-    return plan.weeks.map { week ->
-        when (week.phase) {
-            null, PlanPhaseName.BASE -> PlanPhase.BASE
-            PlanPhaseName.BUILD -> PlanPhase.BUILD
-            PlanPhaseName.PEAK -> PlanPhase.PEAK
-            PlanPhaseName.TAPER -> PlanPhase.TAPER
-        }
+/** A plan phase's bar colour from [colors]: base, build and peak borrow the E, T and I zone colours; taper is the violet data colour. */
+internal fun phaseColor(
+    phase: PlanPhaseName,
+    colors: ExtendedColors,
+): Color =
+    when (phase) {
+        PlanPhaseName.BASE -> colors.zoneE
+        PlanPhaseName.BUILD -> colors.zoneT
+        PlanPhaseName.PEAK -> colors.zoneI
+        PlanPhaseName.TAPER -> colors.data2
     }
-}
 
-/**
- * Each of [plan]'s weeks' phase, guessed from its workouts: BASE until the first week with a quality
- * session, PEAK for the highest-volume week (the last one when tied), TAPER for every week after it through race
- * week, BUILD otherwise.
- */
-fun planPhases(plan: GeneratedPlan): List<PlanPhase> {
-    val weeks = 0 until plan.spec.weeks
-    if (weeks.isEmpty()) return emptyList()
-    val volumes = weeks.map(plan::weekVolumeExcludingRace)
-    val peak = volumes.indices.last { volumes[it] == volumes.max() }
-    val firstQuality =
-        plan.workouts
-            .filter { it.kind == WorkoutKind.QUALITY }
-            .minOfOrNull { it.weekIndex } ?: peak
-    return weeks.map { i ->
-        when {
-            i > peak -> PlanPhase.TAPER
-            i == peak -> PlanPhase.PEAK
-            i < firstQuality -> PlanPhase.BASE
-            else -> PlanPhase.BUILD
-        }
+/** [week]'s bar colour from [colors]: a down week's is the hairline (SPEC AC 82), every other week's its phase's. */
+internal fun weekBarColor(
+    week: PlannedWeek,
+    colors: ExtendedColors,
+): Color = if (week.downWeek) colors.hairline else phaseColor(week.phase ?: PlanPhaseName.BASE, colors)
+
+internal fun phaseLabel(phase: PlanPhaseName): String =
+    when (phase) {
+        PlanPhaseName.BASE -> "Base"
+        PlanPhaseName.BUILD -> "Build"
+        PlanPhaseName.PEAK -> "Peak"
+        PlanPhaseName.TAPER -> "Taper"
     }
-}
