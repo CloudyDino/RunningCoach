@@ -6,9 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -17,6 +15,7 @@ import androidx.compose.ui.Modifier
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
 import com.runningcoach.ui.components.ButtonKind
+import com.runningcoach.ui.components.ConfirmDialog
 import com.runningcoach.ui.components.ErrorText
 import com.runningcoach.ui.components.Hairline
 import com.runningcoach.ui.components.IconAction
@@ -55,20 +54,14 @@ fun GeneratorScreen(
         })
     }
     state.replacePrompt?.let { info ->
-        AlertDialog(
-            onDismissRequest = holder::declineReplace,
-            shape = MaterialTheme.shapes.large,
-            containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text("Replace the applied plan?", style = MaterialTheme.typography.titleMedium) },
-            text = {
-                Text(
-                    "\"${info.currentPlanName}\" is applied, with ${info.futureWorkoutEventCount} of its workouts on the calendar " +
-                        "from today. Applying the new plan replaces it.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            },
-            confirmButton = { AppButton("Replace", { holder.confirmReplace() }, kind = ButtonKind.DANGER) },
-            dismissButton = { AppButton("Cancel", holder::declineReplace, kind = ButtonKind.GHOST) },
+        ConfirmDialog(
+            "Replace the applied plan?",
+            "\"${info.currentPlanName}\" is applied, with ${info.futureWorkoutEventCount} of its workouts on the calendar " +
+                "from today. Applying the new plan replaces it.",
+            "Replace",
+            { holder.confirmReplace() },
+            holder::declineReplace,
+            confirmKind = ButtonKind.DANGER,
         )
     }
 }

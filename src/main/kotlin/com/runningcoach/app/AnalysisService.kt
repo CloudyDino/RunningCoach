@@ -5,6 +5,7 @@ import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.domain.AnalysisInput
 import com.runningcoach.domain.Analytics
+import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.CompletedWorkout
 import com.runningcoach.domain.DanielsMethod
@@ -16,6 +17,7 @@ import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RUN_TYPES
 import com.runningcoach.domain.RulesEngine
+import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.VolumeUnit
@@ -68,6 +70,46 @@ data class AnalysisContext(
     val record: PlanRecord? = null,
 )
 
+/**
+ * The activities of the [LOOKBACK_WEEKS] window ending [today], from the Monday of its oldest week so that week is
+ * complete: [listed] as listed, and [activities] with the recorded intervals of every race and marked hard effort, whose
+ * recoveries an anchor leaves out.
+ */
+internal class WindowActivities(
+    val from: LocalDate,
+    val listed: List<RunActivity>,
+    val activities: List<RunActivity>,
+) {
+    val runs: List<RunActivity> get() = activities.filter { it.type in RUN_TYPES }
+}
+
+/** [athleteId]'s [WindowActivities] ending [today], with the intervals of races and of [hardEffortIds]. */
+internal suspend fun AthleteSession.windowActivities(
+    athleteId: String,
+    today: LocalDate,
+    hardEffortIds: Set<String>,
+): WindowActivities {
+    val from = mondayOnOrBefore(today).minusWeeks(LOOKBACK_WEEKS.toLong())
+    val listed = activities(from, today, athleteId = athleteId)
+    val detailIds = listed.filter { it.race || it.id in hardEffortIds }.map { it.id }.toSet()
+    val activities = if (detailIds.isEmpty()) listed else activities(from, today, detailIds, athleteId)
+    return WindowActivities(from, listed, activities)
+}
+
+/**
+ * The default fitness anchor as of [today] among [runs] and [settings]' marked hard efforts and hand-entered results:
+ * the one selection the analysis and the threshold write both make.
+ */
+internal fun currentAnchor(
+    runs: List<RunActivity>,
+    settings: AthleteSettings,
+    today: LocalDate,
+): AnchorCandidate? =
+    AnchorSelector.defaultAnchor(
+        AnchorSelector.candidates(runs, settings.hardEffortActivityIds, settings.manualRaceResults.map(DtoMapping::manualRace), today),
+        today,
+    )
+
 /** Assembles the rules engine's input for the selected athlete from intervals.icu, with GET requests only (AC 95). */
 class AnalysisService(
     private val session: AthleteSession,
@@ -91,12 +133,11 @@ class AnalysisService(
         val methodId = record?.let { r -> MethodId.entries.firstOrNull { it.name == r.method } }
         val method = methodId?.let(::methodFor) ?: DanielsMethod()
 
-        // From the Monday of the oldest lookback week, so that week is complete.
-        val from = mondayOnOrBefore(today).minusWeeks(LOOKBACK_WEEKS.toLong())
-        val listed = session.activities(from, today)
-        val detailIds = listed.filter { it.race || it.id in settings.hardEffortActivityIds }.map { it.id }.toSet()
-        val activities = if (detailIds.isEmpty()) listed else session.activities(from, today, detailIds)
-        val runs = activities.filter { it.type in RUN_TYPES }
+        val window = session.windowActivities(athleteId, today, settings.hardEffortActivityIds)
+        val from = window.from
+        val listed = window.listed
+        val activities = window.activities
+        val runs = window.runs
         val wellness = session.wellness(today.minusWeeks(LOOKBACK_WEEKS.toLong()), today)
         val eventsFrom = today.minusDays(ANALYSIS_EVENTS_BACK_DAYS)
         val eventsTo = today.plusDays(ANALYSIS_EVENTS_AHEAD_DAYS)
@@ -106,10 +147,8 @@ class AnalysisService(
         val calendarSpans = EventSpans.spans(EventSpans.overlapping(read, from, eventsTo))
         val athlete = session.athlete()
 
-        val candidates =
-            AnchorSelector.candidates(runs, settings.hardEffortActivityIds, settings.manualRaceResults.map(DtoMapping::manualRace), today)
         // Current fitness, only for advice about the athlete (the threshold pace setting); the plan is read by its labels.
-        val anchor = AnchorSelector.defaultAnchor(candidates, today)
+        val anchor = currentAnchor(runs, settings, today)
         val currentVdot = anchor?.let(AnchorSelector::anchorVdot)
         val workouts = folder?.let { session.folderWorkouts(it.id) }.orEmpty()
         val fullyLabelled = WorkoutClassifier.isFullyLabelled(workouts)

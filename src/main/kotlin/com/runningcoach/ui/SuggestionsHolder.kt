@@ -7,7 +7,6 @@ import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.DtoMapping
 import com.runningcoach.app.PreferencesException
-import com.runningcoach.app.ThresholdResult
 import com.runningcoach.app.ThresholdWriter
 import com.runningcoach.app.prefsIo
 import com.runningcoach.data.AppPreferences
@@ -30,9 +29,15 @@ import kotlinx.serialization.SerializationException
 import java.io.IOException
 import java.time.LocalDate
 
+/** A threshold card's [write] awaiting the user's confirmation, for [athleteId], the athlete it was analysed for. */
+data class PendingThreshold(
+    val athleteId: String,
+    val write: SuggestionAction.WriteThreshold,
+)
+
 /**
- * The selected athlete's last analysis, last Accept outcome, and whether a write for them is in flight (AC 101);
- * [confirming] is the threshold card awaiting the user's confirmation and [thresholdResult] the last threshold write.
+ * The selected athlete's last analysis, last Accept or threshold write outcome, and whether a write for them is in
+ * flight (AC 101); [confirming] is the threshold write awaiting the user's confirmation.
  */
 data class SuggestionsState(
     val loading: Boolean = false,
@@ -41,8 +46,7 @@ data class SuggestionsState(
     val selectedFolderId: Long? = null,
     val result: AcceptResult? = null,
     val writing: Boolean = false,
-    val confirming: Suggestion? = null,
-    val thresholdResult: ThresholdResult? = null,
+    val confirming: PendingThreshold? = null,
 )
 
 /**
@@ -119,7 +123,7 @@ class SuggestionsHolder(
                     )
                 }
             is SuggestionAction.WriteThreshold -> {
-                mutableState.update { it.copy(confirming = s) }
+                mutableState.update { it.copy(confirming = PendingThreshold(session.selectedAthleteId.value, action)) }
                 completedJob()
             }
             SuggestionAction.SetGoal, SuggestionAction.WorkoutEdit, null -> acceptEdit(s)
@@ -129,11 +133,25 @@ class SuggestionsHolder(
         if (state.value.writing) return completedJob()
         val athleteId = session.selectedAthleteId.value
         val ctx = state.value.context?.accept
-        mutableState.update { it.copy(error = null, result = null, thresholdResult = null) }
+        return launchWrite(athleteId, CHECK_INTERVALS_MESSAGE) {
+            if (ctx == null) AcceptResult.NotWritable(METHOD_UNKNOWN_REASON) else accept.accept(s, ctx, athleteId)
+        }
+    }
+
+    /**
+     * Runs [write] for [athleteId] and shows its result, then analyses again after anything that may have written or a
+     * Stale refusal; a thrown failure drops the listed edits, with [check] saying what to look at in intervals.icu.
+     */
+    private fun launchWrite(
+        athleteId: String,
+        check: String,
+        write: suspend () -> AcceptResult,
+    ): Job {
+        mutableState.update { it.copy(error = null, result = null) }
         return scope.launch {
             val failure =
                 try {
-                    val result = if (ctx == null) AcceptResult.NotWritable(METHOD_UNKNOWN_REASON) else accept.accept(s, ctx, athleteId)
+                    val result = write()
                     if (athleteId != session.selectedAthleteId.value) return@launch
                     mutableState.update { it.copy(result = result) }
                     // After anything that may have written, or a stale refusal, the listed edits are out of date.
@@ -154,7 +172,7 @@ class SuggestionsHolder(
                 }
             if (athleteId != session.selectedAthleteId.value) return@launch
             // What was written is unknown.
-            mutableState.update { it.withoutActions().copy(error = "Accepting stopped: ${failure.message}. $CHECK_INTERVALS_MESSAGE") }
+            mutableState.update { it.withoutActions().copy(error = "Accepting stopped: ${failure.message}. $check") }
         }
     }
 
@@ -174,22 +192,15 @@ class SuggestionsHolder(
     fun cancelThreshold() = mutableState.update { it.copy(confirming = null) }
 
     /**
-     * Writes the confirmed threshold card's T pace to the selected athlete's Run sport settings and shows the result,
-     * then analyses again unless the athlete was Busy with another write.
+     * Writes the confirmed threshold card's T pace to the Run sport settings of the athlete it was analysed for, still
+     * selected, through [ThresholdWriter], which refuses a card that is out of date; shows the result, Busy included
+     * (SPEC AC 88-92).
      */
     fun confirmThreshold(): Job {
-        val s = state.value.confirming
+        val pending = state.value.confirming ?: return completedJob()
         mutableState.update { it.copy(confirming = null) }
-        val write = s?.action as? SuggestionAction.WriteThreshold ?: return completedJob()
-        if (state.value.writing) return completedJob()
-        val athleteId = session.selectedAthleteId.value
-        mutableState.update { it.copy(error = null, result = null, thresholdResult = null) }
-        return scope.launch {
-            val result = threshold.write(athleteId, write.settingsId, write.tPaceSecPerMi)
-            if (athleteId != session.selectedAthleteId.value) return@launch
-            mutableState.update { it.copy(thresholdResult = result) }
-            if (result != ThresholdResult.Busy) analyse().join()
-        }
+        if (pending.athleteId != session.selectedAthleteId.value) return completedJob()
+        return launchWrite(pending.athleteId, CHECK_THRESHOLD_MESSAGE) { threshold.write(pending.athleteId, pending.write) }
     }
 
     /**
@@ -256,13 +267,16 @@ class SuggestionsHolder(
             throw LoadException("Could not read the preferences file: ${e.message}", e)
         }
 
-    /** This state without the listed edits and accept context, which may rest on inputs that no longer hold. */
-    private fun SuggestionsState.withoutActions() = copy(context = context?.copy(suggestions = emptyList(), accept = null))
+    /** This state without the listed edits, accept context and pending confirmation, which may rest on inputs that no longer hold. */
+    private fun SuggestionsState.withoutActions() =
+        copy(context = context?.copy(suggestions = emptyList(), accept = null), confirming = null)
 
     companion object {
         /** [AcceptResult.NotWritable.reason] while the analysed plan's method is unknown (AC 63). */
         const val METHOD_UNKNOWN_REASON = "choose the plan's training method before accepting"
 
         private const val CHECK_INTERVALS_MESSAGE = "Check intervals.icu for the workout and the applied plan."
+
+        private const val CHECK_THRESHOLD_MESSAGE = "Check the Run threshold pace in intervals.icu."
     }
 }

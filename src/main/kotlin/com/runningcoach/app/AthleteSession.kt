@@ -107,13 +107,16 @@ class AthleteSession(
     /** The selected athlete's profile. */
     suspend fun athlete(): AthleteDto = client.getAthlete(selected.value)
 
-    /** The selected athlete's activities from [oldest] to [newest]; those in [withIntervalsFor] carry their recorded intervals. */
+    /**
+     * [athleteId]'s activities from [oldest] to [newest], by default the selected athlete's; those in [withIntervalsFor]
+     * carry their recorded intervals.
+     */
     suspend fun activities(
         oldest: LocalDate,
         newest: LocalDate,
         withIntervalsFor: Set<String> = emptySet(),
+        athleteId: String = selected.value,
     ): List<RunActivity> {
-        val athleteId = selected.value
         val activities = client.getActivities(athleteId, oldest, newest)
         val detailIds = activities.map { it.id }.filter { it in withIntervalsFor }
         val details = if (detailIds.isEmpty()) emptyMap() else client.getActivityDetails(athleteId, detailIds).associateBy { it.id }

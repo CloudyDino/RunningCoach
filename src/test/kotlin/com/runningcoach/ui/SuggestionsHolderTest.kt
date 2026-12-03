@@ -7,7 +7,6 @@ import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.DtoMapping
-import com.runningcoach.app.ThresholdResult
 import com.runningcoach.app.VerificationRunner
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.GoalBeforeLayoffRecord
@@ -48,6 +47,8 @@ import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -570,32 +571,49 @@ class SuggestionsHolderTest {
         }
 
     /**
-     * A 5K race 10 days ago as the current anchor, with its intervals, and a Run sport-settings record [SETTINGS_ID]
-     * whose threshold pace (m/s) each PUT to it sets, as intervals.icu stores it.
+     * For [athlete], a 5K race 10 days ago as the current anchor, with its intervals, and a Ride record listed before
+     * the Run sport-settings record [SETTINGS_ID], as intervals.icu often lists them; each PUT to the Run record sets
+     * its threshold pace (m/s), as intervals.icu stores it. Any athlete but [ATHLETE] gets its own reads, with no plan
+     * applied.
      */
-    private fun raceAnchorAndRunSettings() {
+    private fun raceAnchorAndRunSettings(athlete: String = ATHLETE) {
         var runPace = OLD_THRESHOLD_MPS
-        val records = { """[{"id":$SETTINGS_ID,"types":["Run","TrailRun","VirtualRun"],"threshold_pace":$runPace}]""" }
-        activitiesJson =
+        val records = {
+            """[{"id":$RIDE_SETTINGS_ID,"types":["Ride","VirtualRide"],"threshold_pace":$RIDE_THRESHOLD_MPS},""" +
+                """{"id":$SETTINGS_ID,"types":["Run","TrailRun","VirtualRun"],"threshold_pace":$runPace}]"""
+        }
+        val profile = { """{"id":"$athlete","sportSettings":${records()}}""" }
+        val race =
             """[{"id":"r1","start_date_local":"${today.minusDays(RACE_DAYS_AGO)}T09:00:00","type":"Run","distance":$RACE_M,""" +
-            """"moving_time":${RACE_SEC.toInt()},"elapsed_time":${RACE_SEC.toInt()},"race":true,"name":"Parkrun"}]"""
-        server.onJson(HttpMethod.Get, "/athlete/$ATHLETE/activities/.+", body = """[{"id":"r1","icu_intervals":[]}]""")
-        athleteJson = """{"id":"$ATHLETE","sportSettings":${records()}}"""
-        server.on(HttpMethod.Get, "/athlete/$ATHLETE/sport-settings") { respondJson(records()) }
-        server.on(HttpMethod.Put, "/athlete/$ATHLETE/sport-settings/$SETTINGS_ID") {
+                """"moving_time":${RACE_SEC.toInt()},"elapsed_time":${RACE_SEC.toInt()},"race":true,"name":"Parkrun"}]"""
+        if (athlete == ATHLETE) {
+            activitiesJson = race
+            athleteJson = profile()
+        } else {
+            server.onJson(HttpMethod.Get, "/athlete/$athlete/training-plan", body = """{"timezone":"UTC"}""")
+            server.onJson(HttpMethod.Get, "/athlete/$athlete/activities", body = race)
+            server.onJson(HttpMethod.Get, "/athlete/$athlete/events", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$athlete/wellness", body = "[]")
+            server.on(HttpMethod.Get, "/athlete/$athlete") { respondJson(profile()) }
+        }
+        server.onJson(HttpMethod.Get, "/athlete/$athlete/activities/.+", body = """[{"id":"r1","icu_intervals":[]}]""")
+        server.on(HttpMethod.Get, "/athlete/$athlete/sport-settings") { respondJson(records()) }
+        server.on(HttpMethod.Put, "/athlete/$athlete/sport-settings/$SETTINGS_ID") {
             runPace =
                 Json
                     .parseToJsonElement(server.requests.last().body)
                     .jsonObject["threshold_pace"]!!
                     .jsonPrimitive.content
                     .toDouble()
-            athleteJson = """{"id":"$ATHLETE","sportSettings":${records()}}"""
+            if (athlete == ATHLETE) athleteJson = profile()
             respondJson("""{"id":$SETTINGS_ID,"threshold_pace":$runPace}""")
         }
     }
 
     private fun SuggestionsHolder.thresholdCard(): Suggestion? =
         checkNotNull(state.value.context).suggestions.singleOrNull { it.ruleId == RuleIds.THRESHOLD }
+
+    private fun Suggestion.thresholdWrite(): SuggestionAction.WriteThreshold = assertIs<SuggestionAction.WriteThreshold>(action, "$this")
 
     @Test
     fun `§0d AC 88 Accept on the threshold card only asks for confirmation, and nothing is sent until it is confirmed`() =
@@ -604,12 +622,13 @@ class SuggestionsHolderTest {
             val holder = holder()
             holder.analyse().join()
             val card = assertNotNull(holder.thresholdCard())
-            assertEquals(SETTINGS_ID, (card.action as? SuggestionAction.WriteThreshold)?.settingsId)
+            // The first Run record, not the Ride record listed before it (SPEC AC 89).
+            assertEquals(SETTINGS_ID, card.thresholdWrite().settingsId)
             assertEquals("Parkrun", card.threshold?.anchorName)
             val sent = server.requests.size
 
             holder.accept(card).join()
-            assertEquals(card, holder.state.value.confirming)
+            assertEquals(PendingThreshold(ATHLETE, card.thresholdWrite()), holder.state.value.confirming)
             holder.cancelThreshold()
             assertNull(holder.state.value.confirming)
             holder.accept(card).join()
@@ -619,11 +638,95 @@ class SuggestionsHolderTest {
             holder.confirmThreshold().join()
 
             assertNull(holder.state.value.confirming)
-            assertIs<ThresholdResult.Success>(holder.state.value.thresholdResult, "${holder.state.value}")
+            assertIs<AcceptResult.Success>(holder.state.value.result, "${holder.state.value}")
             val put = server.writes().single()
             assertEquals("/athlete/$ATHLETE/sport-settings/$SETTINGS_ID", put.path)
             // Analysed again against the written setting, which now matches the anchor's T pace.
             assertNull(holder.thresholdCard(), "${holder.state.value.context?.suggestions}")
+        }
+
+    @Test
+    fun `§0d AC 89 with a coached athlete selected the threshold is written to that athlete's Run record, never the owner's`() =
+        runTest {
+            raceAnchorAndRunSettings(OTHER_ATHLETE)
+            val holder = holder(athletes = listOf(ATHLETE, OTHER_ATHLETE))
+            lastSession.select(OTHER_ATHLETE)
+            holder.analyse().join()
+            val card = assertNotNull(holder.thresholdCard(), "${holder.state.value}")
+            assertEquals(SETTINGS_ID, card.thresholdWrite().settingsId)
+
+            holder.accept(card).join()
+            assertEquals(
+                OTHER_ATHLETE,
+                holder.state.value.confirming
+                    ?.athleteId,
+            )
+            holder.confirmThreshold().join()
+
+            assertIs<AcceptResult.Success>(holder.state.value.result, "${holder.state.value}")
+            assertEquals(
+                listOf("PUT" to "/athlete/$OTHER_ATHLETE/sport-settings/$SETTINGS_ID"),
+                server.writes().map { it.method to it.path },
+            )
+            assertTrue(server.requests.none { it.path.startsWith("/athlete/$ATHLETE/sport-settings") }, "${server.requests}")
+        }
+
+    @Test
+    fun `a threshold confirmation is dropped, sending nothing, once another athlete is selected`() =
+        runTest {
+            raceAnchorAndRunSettings()
+            raceAnchorAndRunSettings(OTHER_ATHLETE)
+            val holder = holder(athletes = listOf(ATHLETE, OTHER_ATHLETE))
+            holder.analyse().join()
+            holder.accept(assertNotNull(holder.thresholdCard())).join()
+
+            lastSession.select(OTHER_ATHLETE)
+            holder.confirmThreshold().join()
+
+            assertNull(holder.state.value.confirming)
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+        }
+
+    @Test
+    fun `a threshold card made out of date by a faster hand-entered result is refused under the lock, then analysed again`() =
+        runTest {
+            raceAnchorAndRunSettings()
+            val holder = holder()
+            holder.analyse().join()
+            val card = assertNotNull(holder.thresholdCard())
+            holder.accept(card).join()
+
+            // Entered in the plan builder while the dialog was open: now the default anchor, which never writes.
+            PreferencesStore(prefsFile).update {
+                val faster = ManualRaceRecord(today.minusDays(2).toString(), RACE_M, RACE_SEC - 60)
+                it.copy(athletes = mapOf(ATHLETE to AthleteSettings(manualRaceResults = listOf(faster))))
+            }
+            holder.confirmThreshold().join()
+
+            assertEquals(AcceptResult.Stale, holder.state.value.result, "${holder.state.value}")
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+            val again = assertNotNull(holder.thresholdCard())
+            assertEquals("Entered by hand", again.threshold?.anchorName)
+            assertNull(again.action)
+        }
+
+    @Test
+    fun `a threshold write confirmed while another write for the athlete runs reports Busy and sends nothing`() =
+        runTest {
+            raceAnchorAndRunSettings()
+            val holder = holder()
+            holder.analyse().join()
+            holder.accept(assertNotNull(holder.thresholdCard())).join()
+            val release = CompletableDeferred<Unit>()
+            val other = backgroundScope.launch { lastSession.writes.runExclusive(ATHLETE) { release.await() } }
+            testScheduler.runCurrent()
+
+            holder.confirmThreshold().join()
+
+            assertEquals(AcceptResult.Busy, holder.state.value.result, "${holder.state.value}")
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+            release.complete(Unit)
+            other.join()
         }
 
     @Test
@@ -953,6 +1056,10 @@ class SuggestionsHolderTest {
         const val METERS_PER_KM = 1000.0
         const val LAYOFF_DAYS = 10L
         const val SETTINGS_ID = 77L
+        const val RIDE_SETTINGS_ID = 76L
+
+        // A Ride threshold far from any running pace, which the threshold card must never read or write.
+        const val RIDE_THRESHOLD_MPS = 9.5
 
         // 10:44/mi, far off the T pace of a 20:00 5K.
         const val OLD_THRESHOLD_MPS = 2.5

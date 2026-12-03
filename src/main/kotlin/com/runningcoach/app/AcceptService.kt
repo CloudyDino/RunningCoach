@@ -70,11 +70,7 @@ class AcceptService(
         val after = suggestion.after
         val workoutId = suggestion.targetWorkoutId
         if (after == null || workoutId == null) return AcceptResult.NotWritable("the suggestion has no workout edit")
-        val outcome = session.writes.runExclusive(athleteId) { acceptExclusive(suggestion, after, workoutId, ctx, athleteId) }
-        return when (outcome) {
-            is Exclusive.Ran -> outcome.value
-            Exclusive.Busy -> AcceptResult.Busy
-        }
+        return session.writes.runOrBusy(athleteId, AcceptResult.Busy) { acceptExclusive(suggestion, after, workoutId, ctx, athleteId) }
     }
 
     private suspend fun acceptExclusive(
@@ -122,7 +118,7 @@ class AcceptService(
         try {
             session.client.updateWorkout(ownerId, workoutId, WorkoutUpdateDto(name = after.name, description = after.text))
         } catch (e: IntervalsApiException) {
-            return failure(workoutCall, emptyList(), workout, e)
+            return writeFailure(workoutCall, emptyList(), workout, e)
         }
         val written = mutableListOf(workout)
         // Once the workout is written, every later failure is reported with it rather than thrown past it.
@@ -154,7 +150,7 @@ class AcceptService(
             try {
                 session.client.applyTrainingPlan(athleteId, ctx.folderId, appliedStart)
             } catch (e: IntervalsApiException) {
-                return failure(applyCall, written.toList(), WrittenObject(WrittenObject.TRAINING_PLAN, athleteId), e)
+                return writeFailure(applyCall, written.toList(), WrittenObject(WrittenObject.TRAINING_PLAN, athleteId), e)
             }
             written += WrittenObject(WrittenObject.TRAINING_PLAN, athleteId)
         }
@@ -171,23 +167,6 @@ class AcceptService(
         val list = written.toList()
         return if (report.passed) AcceptResult.Success(list, report) else AcceptResult.VerificationFailed(list, report)
     }
-
-    /**
-     * [call] failed with [e] after [written]: [target] counts as written when the call answered 2xx, and as uncertain
-     * when it may have reached the server before failing.
-     */
-    private fun failure(
-        call: String,
-        written: List<WrittenObject>,
-        target: WrittenObject,
-        e: IntervalsApiException,
-    ): AcceptResult.Failure =
-        when {
-            e.answeredSuccess -> AcceptResult.Failure(call, written + target, "$call failed (${e.message}).")
-            e.mayHaveLanded ->
-                AcceptResult.Failure(call, written, "$call failed (${e.message}); it may still have been applied.", listOf(target))
-            else -> AcceptResult.Failure(call, written, "$call failed (${e.message}).")
-        }
 
     companion object {
         /** [AcceptResult.NotWritable.reason] for a workout dated before today, or undated (AC 104). */

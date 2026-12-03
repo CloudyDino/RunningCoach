@@ -3,7 +3,6 @@ package com.runningcoach.ui
 import com.runningcoach.app.suggestionTitle
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
-import com.runningcoach.domain.ThresholdBasis
 
 /** What the threshold confirmation must say about what changes and what does not (SPEC AC 88). */
 internal const val THRESHOLD_CONFIRM_TEXT =
@@ -24,17 +23,19 @@ internal fun cardButton(s: Suggestion): CardButton =
 internal fun cardTitle(
     s: Suggestion,
     units: Units,
-): String = s.threshold?.let { "Run threshold pace ${setting(it, units)} → ${units.pace(it.tPaceSecPerMi)}" } ?: suggestionTitle(s)
+): String =
+    s.threshold?.let { "Run threshold pace ${pace(it.settingSecPerMi, units)} → ${units.pace(it.tPaceSecPerMi)}" } ?: suggestionTitle(s)
 
-/** The confirmation of a threshold write from [basis]: the change in [units], then what it does to workouts and runs. */
+/** The confirmation of threshold [write]: the change in [units], then what it does to workouts and past runs. */
 internal fun thresholdConfirmText(
-    basis: ThresholdBasis,
+    write: SuggestionAction.WriteThreshold,
     units: Units,
 ): String =
-    "intervals.icu's Run threshold pace, shared by Run, TrailRun and VirtualRun, changes from ${setting(basis, units)} to " +
-        "${units.pace(basis.tPaceSecPerMi)}. $THRESHOLD_CONFIRM_TEXT"
+    "intervals.icu's Run threshold pace, shared by Run, TrailRun and VirtualRun, changes from ${pace(write.settingSecPerMi, units)} " +
+        "to ${units.pace(write.tPaceSecPerMi)}. $THRESHOLD_CONFIRM_TEXT"
 
-private fun setting(
-    basis: ThresholdBasis,
+/** [secPerMi] in [units], or "not set". */
+private fun pace(
+    secPerMi: Double?,
     units: Units,
-): String = basis.settingSecPerMi?.let(units::pace) ?: "not set"
+): String = secPerMi?.let(units::pace) ?: "not set"

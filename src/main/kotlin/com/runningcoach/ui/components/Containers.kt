@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -124,6 +125,30 @@ fun Tag(
         style = MaterialTheme.typography.caption,
         color = c,
         maxLines = 1,
+    )
+}
+
+/**
+ * A modal confirmation on the surface colour with the large shape: [title], [text], a [confirmKind] [confirmLabel] button
+ * and Cancel; dismissing it, by Cancel or outside it, calls [onDismiss].
+ */
+@Composable
+fun ConfirmDialog(
+    title: String,
+    text: String,
+    confirmLabel: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    confirmKind: ButtonKind = ButtonKind.PRIMARY,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.large,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text(title, style = MaterialTheme.typography.titleMedium) },
+        text = { Text(text, style = MaterialTheme.typography.bodyMedium) },
+        confirmButton = { AppButton(confirmLabel, onConfirm, kind = confirmKind) },
+        dismissButton = { AppButton("Cancel", onDismiss, kind = ButtonKind.GHOST) },
     )
 }
 

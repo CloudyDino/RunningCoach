@@ -112,14 +112,16 @@ object DtoMapping {
     fun doc(dto: WorkoutDocDto?): WorkoutDoc? = dto?.let { WorkoutDoc(it.steps.map(::node)) }
 
     /** The athlete's first sport-settings record that covers `Run`: the one whose threshold pace is theirs for running. */
-    fun runSportSettings(athlete: AthleteDto): SportSettingsDto? = athlete.sportSettings.firstOrNull { RUN_SPORT_TYPE in it.types }
+    fun runSportSettings(athlete: AthleteDto): SportSettingsDto? = runSportSettings(athlete.sportSettings)
+
+    /** The first of [records] that covers `Run`, as `GET /sport-settings` or the athlete's profile lists them. */
+    fun runSportSettings(records: List<SportSettingsDto>): SportSettingsDto? = records.firstOrNull { RUN_SPORT_TYPE in it.types }
 
     /** The athlete's running threshold pace in sec/mi, from [runSportSettings]. */
-    fun thresholdPaceSecPerMi(athlete: AthleteDto): Double? =
-        runSportSettings(athlete)
-            ?.thresholdPace
-            ?.takeIf { it > 0 }
-            ?.let { METERS_PER_MILE / it }
+    fun thresholdPaceSecPerMi(athlete: AthleteDto): Double? = runSportSettings(athlete)?.let(::thresholdPaceSecPerMi)
+
+    /** [record]'s threshold pace in sec/mi; null when it has none. */
+    fun thresholdPaceSecPerMi(record: SportSettingsDto): Double? = record.thresholdPace?.takeIf { it > 0 }?.let { METERS_PER_MILE / it }
 
     /** A race result the user entered, as stored in the preferences. */
     fun manualRace(r: ManualRaceRecord): ManualRaceResult = ManualRaceResult(LocalDate.parse(r.date), r.distanceMeters, r.timeSeconds)

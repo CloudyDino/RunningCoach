@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,7 +32,6 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.runningcoach.app.AcceptResult
-import com.runningcoach.app.ThresholdResult
 import com.runningcoach.app.aiPrompt
 import com.runningcoach.app.valueChange
 import com.runningcoach.domain.Change
@@ -50,6 +48,7 @@ import com.runningcoach.domain.parseGoalTime
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
 import com.runningcoach.ui.components.ButtonKind
+import com.runningcoach.ui.components.ConfirmDialog
 import com.runningcoach.ui.components.Dropdown
 import com.runningcoach.ui.components.ErrorText
 import com.runningcoach.ui.components.Field
@@ -107,7 +106,6 @@ fun SuggestionsScreen(holder: SuggestionsHolder) {
         context?.record?.let { GoalPanel(it.goalTimeSec, holder) }
         InjuryPanel(context?.activeInjury, holder)
         state.result?.let { AcceptResultView(it) }
-        state.thresholdResult?.let { ThresholdResultView(it) }
         if (context != null && !state.loading) {
             if (context.suggestions.isEmpty()) {
                 Panel(Modifier.fillMaxWidth()) {
@@ -120,7 +118,7 @@ fun SuggestionsScreen(holder: SuggestionsHolder) {
             }
         }
     }
-    state.confirming?.threshold?.let { ThresholdConfirm(it, holder) }
+    state.confirming?.let { ThresholdConfirm(it, holder) }
 }
 
 /** Shown while the folder's method is unknown: its suggestions cannot be accepted until one is chosen (AC 63). */
@@ -303,28 +301,16 @@ private fun ThresholdBasisView(basis: ThresholdBasis) {
 /** Asks before writing the threshold card's T pace to intervals.icu (SPEC AC 88); nothing is sent until confirmed. */
 @Composable
 private fun ThresholdConfirm(
-    basis: ThresholdBasis,
+    pending: PendingThreshold,
     holder: SuggestionsHolder,
 ) {
-    AlertDialog(
-        onDismissRequest = holder::cancelThreshold,
-        shape = MaterialTheme.shapes.large,
-        containerColor = MaterialTheme.colorScheme.surface,
-        title = { Text("Change the Run threshold pace?", style = MaterialTheme.typography.titleMedium) },
-        text = { Text(thresholdConfirmText(basis, LocalUnits.current), style = MaterialTheme.typography.bodyMedium) },
-        confirmButton = { AppButton("Change threshold", { holder.confirmThreshold() }, kind = ButtonKind.PRIMARY) },
-        dismissButton = { AppButton("Cancel", holder::cancelThreshold, kind = ButtonKind.GHOST) },
+    ConfirmDialog(
+        "Change the Run threshold pace?",
+        thresholdConfirmText(pending.write, LocalUnits.current),
+        "Change threshold",
+        { holder.confirmThreshold() },
+        holder::cancelThreshold,
     )
-}
-
-@Composable
-private fun ThresholdResultView(result: ThresholdResult) {
-    when (result) {
-        is ThresholdResult.Success ->
-            Notice("Run threshold pace written to intervals.icu and read back.", tone = Tone.SUCCESS, icon = AppIcons.Check)
-        is ThresholdResult.Failure -> Notice(result.message, tone = Tone.DANGER)
-        ThresholdResult.Busy -> Notice("Another write for this athlete is still running.", tone = Tone.ATTENTION)
-    }
 }
 
 /** Now and Proposed side by side (stacked when narrow); removed lines red, added lines green. */
@@ -397,7 +383,7 @@ private fun AcceptResultView(result: AcceptResult) {
     when (result) {
         is AcceptResult.Success ->
             Panel(Modifier.fillMaxWidth()) {
-                Notice("Accepted and written to intervals.icu.", tone = Tone.SUCCESS, icon = AppIcons.Check)
+                Notice("Accepted, written to intervals.icu and read back.", tone = Tone.SUCCESS, icon = AppIcons.Check)
                 result.written.forEach { Muted("${it.type} ${it.id}") }
                 VerificationReportView(result.report)
             }
@@ -423,7 +409,8 @@ private fun AcceptResultView(result: AcceptResult) {
         AcceptResult.Busy -> Notice("Another write for this athlete is still running.", tone = Tone.ATTENTION)
         AcceptResult.Stale ->
             Notice(
-                "Not written: the plan or its settings changed since the analysis; it is being analysed again.",
+                "Not written: this suggestion is out of date (the plan, its settings, the fitness anchor or the threshold " +
+                    "setting changed since the analysis); it is being analysed again.",
                 tone = Tone.ATTENTION,
             )
     }

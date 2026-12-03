@@ -66,6 +66,17 @@ class WriteCoordinator {
         }
     }
 
+    /** [runExclusive]'s value of [block], or [busy] when it did not run. */
+    suspend fun <T> runOrBusy(
+        athleteId: String,
+        busy: T,
+        block: suspend () -> T,
+    ): T =
+        when (val outcome = runExclusive(athleteId, block)) {
+            is Exclusive.Ran -> outcome.value
+            Exclusive.Busy -> busy
+        }
+
     /** Refuses every later write and returns true; returns false, staying open, while any write is in flight. */
     fun close(): Boolean =
         synchronized(lock) {
@@ -87,6 +98,23 @@ internal val IntervalsApiException.answeredSuccess: Boolean get() = status != nu
 /** Whether the write may have landed: it answered 2xx, failed in transport, or answered a server error. */
 internal val IntervalsApiException.mayHaveLanded: Boolean
     get() = answeredSuccess || status == null || status >= FIRST_SERVER_ERROR
+
+/**
+ * [call] failed with [e] after [written]: [target] counts as written when the call answered 2xx, and as uncertain
+ * when it may have reached the server before failing.
+ */
+internal fun writeFailure(
+    call: String,
+    written: List<WrittenObject>,
+    target: WrittenObject,
+    e: IntervalsApiException,
+): AcceptResult.Failure =
+    when {
+        e.answeredSuccess -> AcceptResult.Failure(call, written + target, "$call failed (${e.message}).")
+        e.mayHaveLanded ->
+            AcceptResult.Failure(call, written, "$call failed (${e.message}); it may still have been applied.", listOf(target))
+        else -> AcceptResult.Failure(call, written, "$call failed (${e.message}).")
+    }
 
 private val SUCCESS_STATUSES = 200..299
 private const val FIRST_SERVER_ERROR = 500

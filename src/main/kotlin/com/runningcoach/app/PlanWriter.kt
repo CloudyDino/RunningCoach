@@ -81,11 +81,7 @@ class PlanWriter(
         athleteId: String = session.selectedAthleteId.value,
     ): CreateResult {
         val confirmed = if (replaceConfirmed) confirmedPlanId ?: promptedPlanIds[athleteId] else null
-        val outcome = session.writes.runExclusive(athleteId) { createExclusive(plan, mode, confirmed, athleteId) }
-        return when (outcome) {
-            is Exclusive.Ran -> outcome.value
-            Exclusive.Busy -> CreateResult.Busy
-        }
+        return session.writes.runOrBusy(athleteId, CreateResult.Busy) { createExclusive(plan, mode, confirmed, athleteId) }
     }
 
     /** Runs [createUnderNameLock] holding the owner's folder-name lock until its folder POST ends (or it returns). */

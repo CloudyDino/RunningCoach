@@ -219,8 +219,13 @@ recorded as an activity in the last 26 weeks (a hand-entered result never change
 sport-settings record covering `Run`. The write is `PUT /api/v1/athlete/{athleteId}/sport-settings/{id}` with
 `recalcHrZones=false` and the body `{"threshold_pace": <m/s>}`, where `{id}` is the numeric id of that first `Run`
 record (one record is shared by Run, TrailRun and VirtualRun) and only the fields sent change. It runs under the
-athlete's write lock with the usual retry, then `GET /api/v1/athlete/{athleteId}/sport-settings` must read back the
-sent value within 0.001 m/s. `threshold_pace` is always metres per second, whatever `pace_units` the athlete displays.
+athlete's write lock with the usual retry. Before the PUT, still under the lock, the write checks that the card is not
+out of date: the athlete it was analysed for is still selected, the first `Run` record is still that id with the
+threshold pace the card was built from (a change made in intervals.icu since is never overwritten), and the default
+anchor as of today is still the card's (not unmarked, displaced by another effort or a hand-entered result, or past
+the lookback). Otherwise nothing is sent and the card is analysed again. After the PUT,
+`GET /api/v1/athlete/{athleteId}/sport-settings` must read back the sent value within 0.001 m/s; a value that differs is
+reported as written but failing verification, like any other write. `threshold_pace` is always metres per second, whatever `pace_units` the athlete displays.
 Sources: the intervals.icu OpenAPI at https://intervals.icu/api/v1/docs (`updateSportSettings`, `listSportSettings`,
 `SportSettings.threshold_pace`); forum.intervals.icu "API access to Intervals.icu" (t/609, the partial-body PUT by id
 or type), "[Not a bug] Run threshold_pace units" (t/123710, m/s) and t/130706 (a `{"threshold_pace": …}` PUT sets it).

@@ -1,7 +1,9 @@
 package com.runningcoach.app
 
+import com.runningcoach.data.AthleteDto
 import com.runningcoach.data.EventDto
 import com.runningcoach.data.PaceTargetDto
+import com.runningcoach.data.SportSettingsDto
 import com.runningcoach.data.StepDto
 import com.runningcoach.data.WorkoutDocDto
 import com.runningcoach.domain.DistanceUnit
@@ -123,5 +125,23 @@ class DtoMappingTest {
         for (end in listOf(null, "2026-11-24T00:00:00", "2026-11-20T00:00:00")) {
             assertEquals(listOf(LocalDate.of(2026, 11, 24)), coveredDays(end), "end $end")
         }
+    }
+
+    @Test
+    fun `the Run sport settings are the first record covering Run, whatever comes before it, and its pace is in sec per mi`() {
+        val records =
+            listOf(
+                SportSettingsDto(1, listOf("Ride", "VirtualRide"), 9.5),
+                SportSettingsDto(2, listOf("TrailRun", "Run"), 2.5),
+                SportSettingsDto(3, listOf("Run"), 3.0),
+            )
+        val athlete = AthleteDto("i900041", sportSettings = records)
+
+        assertEquals(2L, DtoMapping.runSportSettings(records)?.id)
+        assertEquals(2L, DtoMapping.runSportSettings(athlete)?.id)
+        assertEquals(METERS_PER_MILE / 2.5, assertNotNull(DtoMapping.thresholdPaceSecPerMi(athlete)), 1e-9)
+        assertNull(DtoMapping.runSportSettings(records.take(1)))
+        assertNull(DtoMapping.thresholdPaceSecPerMi(AthleteDto("i900041", sportSettings = records.take(1))))
+        assertNull(DtoMapping.thresholdPaceSecPerMi(SportSettingsDto(2, listOf("Run"), 0.0)))
     }
 }
