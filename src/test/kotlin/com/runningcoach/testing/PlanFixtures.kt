@@ -90,7 +90,10 @@ object PlanFixtures {
         )
     }
 
-    /** The validated spec of a [weeks]-week [method] plan for an athlete at [current] with a [longest] recent run. */
+    /**
+     * The validated spec of a [weeks]-week [method] plan for an athlete at [current] with a [longest] recent run,
+     * an [established] prior volume and, when [edited], a hand-typed current volume.
+     */
     fun rampSpec(
         current: Double,
         longest: Double?,
@@ -98,8 +101,13 @@ object PlanFixtures {
         ceiling: Double,
         weeks: Int,
         method: TrainingMethod = DanielsMethod(),
+        edited: Boolean = false,
+        established: Double? = null,
     ): PlanSpec =
-        okSpec(request(method, weeks = weeks, runsPerWeek = runs, ceiling = ceiling, currentVolume = current, recentLongestRun = longest))
+        okSpec(
+            request(method, weeks = weeks, runsPerWeek = runs, ceiling = ceiling, currentVolume = current, recentLongestRun = longest)
+                .copy(currentVolumeEdited = edited, establishedVolume = established),
+        )
 
     fun minimumCeiling(request: PlanRequest): Double = PlanGenerator.minimumCeiling(okSpec(request.copy(volumeCeiling = GENEROUS_CEILING)))
 

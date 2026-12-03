@@ -6,6 +6,8 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DanielsGeneratorTest {
@@ -119,9 +121,69 @@ class DanielsGeneratorTest {
     fun `a 9 mi athlete with a 3 mi longest run gets no week-1 run over 4 mi (AC 57)`() {
         val plan = PlanGenerator.generate(PlanFixtures.rampSpec(miles(9), miles(3), runs = 3, ceiling = miles(30), weeks = 12))
 
-        plan.workouts.filter { it.weekIndex == 0 }.forEach {
+        val week1 = plan.workouts.filter { it.weekIndex == 0 }
+        assertEquals(3, week1.size)
+        week1.forEach {
             assertTrue(PlanFixtures.stepVolume(it, VolumeUnit.DISTANCE_M) <= miles(4) + 1e-6, "week-1 run $it")
         }
+    }
+
+    @Test
+    fun `a short recent longest run caps week-1 runs and the plan reports the guarded longest run (AC 56)`() {
+        val plan = PlanGenerator.generate(PlanFixtures.rampSpec(miles(30), miles(2), runs = 3, ceiling = miles(60), weeks = 12))
+
+        val runs = plan.workouts.filter { it.weekIndex == 0 }.map { PlanFixtures.stepVolume(it, VolumeUnit.DISTANCE_M) }
+        // 2 mi baseline + the 1 mi per-session step.
+        runs.forEach { assertTrue(it <= miles(3) + 1e-6, "week-1 run ${it / METERS_PER_MILE} mi") }
+        assertEquals(runs.max(), assertNotNull(plan.longestWeek1Run), 1e-6)
+    }
+
+    @ParameterizedTest(name = "edited={0} longest={1} m")
+    @MethodSource("flooredBaselines")
+    fun `an edited current volume or no recent run floors the per-run baseline at current over runs (AC 56)`(
+        edited: Boolean,
+        longest: Double?,
+    ) {
+        val plan =
+            PlanGenerator.generate(PlanFixtures.rampSpec(miles(30), longest, runs = 3, ceiling = miles(60), weeks = 12, edited = edited))
+
+        // Baseline 30 / 3 = 10 mi, so week 1 holds its full 30 mi and no run is shortened by the guard.
+        assertEquals(miles(30), PlanFixtures.weekStepVolume(plan, 0, VolumeUnit.DISTANCE_M), HALF_MILE)
+        plan.workouts.filter { it.weekIndex == 0 }.forEach {
+            assertTrue(PlanFixtures.stepVolume(it, VolumeUnit.DISTANCE_M) <= miles(11) + 1e-6, "week-1 run $it")
+        }
+        assertNull(plan.longestWeek1Run)
+    }
+
+    @Test
+    fun `a ceiling below current volume starts week 1 at the ceiling and no week passes it (AC 44, 52)`() {
+        val plan = PlanGenerator.generate(PlanFixtures.rampSpec(miles(40), miles(12), runs = 5, ceiling = miles(30), weeks = 12))
+
+        assertEquals(miles(30), PlanFixtures.weekStepVolume(plan, 0, VolumeUnit.DISTANCE_M), HALF_MILE)
+        (0 until 12).forEach { assertTrue(PlanFixtures.weekStepVolume(plan, it, VolumeUnit.DISTANCE_M) <= miles(30) + 1e-6, "week $it") }
+    }
+
+    @Test
+    fun `below established volume each regain tier is held 2 weeks, then the build holds 4 weeks (AC 144)`() {
+        val spec =
+            PlanFixtures.rampSpec(
+                miles(20),
+                miles(10),
+                runs = 5,
+                ceiling = PlanFixtures.GENEROUS_CEILING,
+                weeks = 16,
+                established = miles(40),
+            )
+        val plan = PlanGenerator.generate(spec)
+        // Tiers 1/2 → 3/4 → 1 of 40 mi, then rises of 5 runs × 1 mi from the first week at 40 mi; week B = 13 peaks.
+        val levels = List(2) { 20 } + List(2) { 30 } + List(4) { 40 } + List(4) { 45 } + 50
+
+        levels.forEachIndexed { week, level ->
+            assertEquals(miles(level), PlanFixtures.weekStepVolume(plan, week, VolumeUnit.DISTANCE_M), HALF_MILE, "full week ${week + 1}")
+        }
+        val phases = List(2) { PlanPhaseName.BASE } + List(10) { PlanPhaseName.BUILD } + PlanPhaseName.PEAK
+        assertEquals(phases + List(3) { PlanPhaseName.TAPER }, plan.weeks.map { it.phase })
+        assertEquals((1..16).toList(), plan.weeks.map { it.fullWeek })
     }
 
     @Test
@@ -185,5 +247,10 @@ class DanielsGeneratorTest {
 
         @JvmStatic
         fun shortGrid(): List<Arguments> = cases(listOf(6, 7, 8))
+
+        // A 2 mi recent longest run is ignored for an edited current volume; with no recent run the floor applies.
+        @JvmStatic
+        fun flooredBaselines(): List<Arguments> =
+            listOf(Arguments.of(true, 2 * METERS_PER_MILE), Arguments.of(false, null), Arguments.of(true, null))
     }
 }
