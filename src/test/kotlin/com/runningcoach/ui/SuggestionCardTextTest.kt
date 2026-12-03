@@ -4,6 +4,7 @@ import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.GoalBeforeLayoff
 import com.runningcoach.domain.GoalUpdate
+import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.ThresholdBasis
@@ -37,7 +38,7 @@ class SuggestionCardTextTest {
     )
 
     // A setting of 9:22/mi against a T pace of 9:49/mi (589 s/mi), in km 5:49 and 6:06.
-    private val basis = ThresholdBasis("Parkrun", day, 5000.0, 1200, 49.8, 589.0, 590.0, 562.0)
+    private val basis = ThresholdBasis("Parkrun", day, 5000.0, 1200, 49.8, 589.0, PaceBand(585.0, 595.0), 562.0)
     private val write = SuggestionAction.WriteThreshold(7, 589.0, AnchorCandidate(AnchorSource.RACE, day, 5000.0, 1200.0, "r1"), 562.0)
 
     @Test
@@ -77,5 +78,24 @@ class SuggestionCardTextTest {
         for (text in listOf(title, confirm)) assertFalse("/mi" in text, text)
         // Without a basis the card is titled as any other.
         assertEquals("9:22/mi → 9:49/mi", cardTitle(card(null), Units.KILOMETRES))
+    }
+
+    @Test
+    fun `a threshold card's basis shows the anchor distance in the display unit and the plan's T band only when there is one`() {
+        // An off-standard effort of 11,366.52 m: 7.06 mi, 11.37 km.
+        val effort = basis.copy(anchorName = "Tempo effort", distanceM = 11366.52, timeSec = 4132, vdot = 32.2)
+
+        assertEquals(
+            listOf("Anchor: Tempo effort, 4 Mar 2027, 7.1 mi in 1:08:52 (VDOT 32.2)", "Plan's T pace 9:45–9:55 /mi"),
+            thresholdBasisLines(effort, Units.MILES),
+        )
+        val km = thresholdBasisLines(effort, Units.KILOMETRES)
+        assertTrue(km.first().contains(", 11.4 km in "), "$km")
+        assertTrue(km.none { "/mi" in it }, "$km")
+        assertEquals(
+            listOf("Anchor: Tempo effort, 4 Mar 2027, 7.1 mi in 1:08:52 (VDOT 32.2)"),
+            thresholdBasisLines(effort.copy(planTPace = null), Units.MILES),
+        )
+        assertTrue(thresholdBasisLines(basis, Units.KILOMETRES).first().contains(", 5K in "))
     }
 }

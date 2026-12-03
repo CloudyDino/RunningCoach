@@ -40,12 +40,10 @@ import com.runningcoach.domain.Change
 import com.runningcoach.domain.DiffLine
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.InjuryReport
-import com.runningcoach.domain.MISSING
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.ThresholdBasis
 import com.runningcoach.domain.formatDuration
-import com.runningcoach.domain.formatOneDecimal
 import com.runningcoach.domain.parseGoalTime
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
@@ -297,20 +295,11 @@ private fun SuggestionCard(
     }
 }
 
-/**
- * What a threshold card rests on: its anchor and the plan's own T pace (SPEC AC 87); the current setting and the
- * anchor's T pace are in the card's title, all in the display unit.
- */
+/** What a threshold card rests on ([thresholdBasisLines]), in the display unit. */
 @Composable
 private fun ThresholdBasisView(basis: ThresholdBasis) {
-    val units = LocalUnits.current
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
-        Text(
-            "Anchor: ${basis.anchorName}, ${basis.anchorDate.format(Dates.dayMonthYear)}, ${distanceLabel(basis.distanceM)} in " +
-                "${formatDuration(basis.timeSec.toLong())} (VDOT ${formatOneDecimal(basis.vdot)})",
-            style = DataStyles.table,
-        )
-        Text("Plan's T pace ${basis.planTPaceSecPerMi?.let(units::pace) ?: MISSING}", style = DataStyles.table)
+        thresholdBasisLines(basis, LocalUnits.current).forEach { Text(it, style = DataStyles.table) }
     }
 }
 

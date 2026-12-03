@@ -26,7 +26,6 @@ import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatPace
 import com.runningcoach.domain.hasLabel
 import com.runningcoach.domain.label
-import com.runningcoach.domain.midSecPerMi
 import java.time.temporal.ChronoUnit
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -240,11 +239,7 @@ internal object QualityRules {
                     timeSec = normalised.timeSec.roundToInt(),
                     vdot = vdot,
                     tPaceSecPerMi = t,
-                    planTPaceSecPerMi =
-                        input.plan
-                            ?.paces
-                            ?.get(Zone.T)
-                            ?.midSecPerMi,
+                    planTPace = input.plan?.paces?.get(Zone.T),
                     settingSecPerMi = setting,
                 )
             }

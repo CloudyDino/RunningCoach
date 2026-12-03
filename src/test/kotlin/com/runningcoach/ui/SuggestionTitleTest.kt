@@ -172,7 +172,7 @@ class SuggestionTitleTest {
         assertEquals("§6 rule 3 · Thu 10 Dec", suggestionMeta(thursday, onCard = true))
         assertEquals("§6 rule 3 · Thu 10 Dec · advisory", suggestionMeta(thursday.copy(writable = false), onCard = true))
         assertEquals(
-            "threshold · advisory",
+            "Threshold setting · advisory",
             suggestionMeta(suggestion().copy(ruleId = RuleIds.THRESHOLD, targetDate = null, writable = false), onCard = true),
         )
     }

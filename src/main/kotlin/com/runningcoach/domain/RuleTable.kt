@@ -31,7 +31,8 @@ const val WORKOUT_ADVISORY_NOTICE = "Advisory only: RunningCoach will not write 
  * Every rule a suggestion can come from, in display order (AC 29), with what each one means to the screens: its
  * category tag (SPEC AC 120), the [change] its targeted suggestions propose unless the rule names another on the draft,
  * the plan-preview check it answers for when it judges a plan's own shape ([checkName], SPEC AC 115), the methods it
- * holds for, and the notice on its advisory cards. A new rule, or a method a rule holds for, is one entry here.
+ * holds for, the notice on its advisory cards and the [label] a card's meta line names it by. A new rule, or a method
+ * a rule holds for, is one entry here.
  */
 enum class Rule(
     val id: String,
@@ -40,6 +41,7 @@ enum class Rule(
     val checkName: String? = null,
     val methods: Set<MethodId> = MethodId.entries.toSet(),
     val advisoryNotice: String = WORKOUT_ADVISORY_NOTICE,
+    val label: String = id,
 ) {
     INJURY_CONFIRM(RuleIds.INJURY_CONFIRM, "Injury", null),
     R8(RuleIds.rule(8), "Injury", ProposedChange.SHORTEN),
@@ -62,6 +64,7 @@ enum class Rule(
         "Threshold",
         null,
         advisoryNotice = "Advisory only: change the fitness anchor on the Plan page to apply it.",
+        label = "Threshold setting",
     ),
     ;
 

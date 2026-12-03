@@ -6,8 +6,11 @@ import com.runningcoach.domain.ProposedChange
 import com.runningcoach.domain.Rule
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
+import com.runningcoach.domain.ThresholdBasis
 import com.runningcoach.domain.WORKOUT_ADVISORY_NOTICE
 import com.runningcoach.domain.WorkoutKind
+import com.runningcoach.domain.formatDuration
+import com.runningcoach.domain.formatOneDecimal
 import java.time.format.TextStyle
 
 /** What the threshold confirmation must say about what changes and what does not (SPEC AC 88). */
@@ -66,6 +69,9 @@ private fun kindName(kind: WorkoutKind?): String =
         null -> "workout"
     }
 
+/** How the card's meta line names [s]'s rule, from its rule's entry in the rule table. */
+private fun ruleLabel(s: Suggestion): String = Rule.of(s.ruleId)?.label ?: s.ruleId
+
 /** [s]'s category tag, from its rule's entry in the rule table (SPEC AC 120). */
 internal fun categoryTag(s: Suggestion): String = Rule.of(s.ruleId)?.category ?: s.ruleId
 
@@ -80,7 +86,7 @@ internal fun suggestionMeta(
 ): String {
     val acceptance = if (s.writable) ACTIONABLE else ADVISORY
     return if (onCard) {
-        listOfNotNull(s.ruleId, s.targetDate?.format(Dates.weekdayDayMonth), acceptance.takeUnless { s.writable }).joinToString(" · ")
+        listOfNotNull(ruleLabel(s), s.targetDate?.format(Dates.weekdayDayMonth), acceptance.takeUnless { s.writable }).joinToString(" · ")
     } else {
         "${shortReason(s)} · $acceptance"
     }
@@ -91,6 +97,20 @@ private const val ADVISORY = "advisory"
 
 /** The notice on advisory card [s], saying where its change can be made instead (SU-6), from its rule's entry in the rule table. */
 internal fun advisoryNotice(s: Suggestion): String = Rule.of(s.ruleId)?.advisoryNotice ?: WORKOUT_ADVISORY_NOTICE
+
+/**
+ * The lines under a threshold card's title (SPEC AC 87), in [units]: its anchor, and the analysed plan's own T band
+ * when the plan has one. The current setting and the anchor's T pace are in the title.
+ */
+internal fun thresholdBasisLines(
+    basis: ThresholdBasis,
+    units: Units,
+): List<String> =
+    listOfNotNull(
+        "Anchor: ${basis.anchorName}, ${basis.anchorDate.format(Dates.dayMonthYear)}, ${distanceLabel(basis.distanceM, units)} in " +
+            "${formatDuration(basis.timeSec.toLong())} (VDOT ${formatOneDecimal(basis.vdot)})",
+        basis.planTPace?.let { "Plan's T pace ${units.paceRange(it.fastSecPerMi, it.slowSecPerMi)}" },
+    )
 
 /** The confirmation of threshold [write]: the change in [units], then what it does to workouts and past runs. */
 internal fun thresholdConfirmText(

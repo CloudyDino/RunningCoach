@@ -208,7 +208,8 @@ Test: [AnchorTest.kt](/src/test/kotlin/com/runningcoach/domain/AnchorTest.kt)
 
 The threshold card compares the athlete's Run threshold pace in intervals.icu with the T pace of the current fitness
 anchor's VDOT (Daniels ch. 5). It shows what it rests on: the anchor's name, date, normalised distance and time and
-VDOT, that VDOT's T pace, the analysed plan's own labelled T pace and the current setting.
+VDOT, that VDOT's T pace, the analysed plan's own labelled T band (left out with no plan analysed or no T-labelled
+step) and the current setting.
 
 Decision: the anchor is the default fitness anchor (see "Pace: Anchor normalisation"): the best race, marked hard
 effort or hand-entered result by VDOT of the last 12 weeks, else of the last 26, timed by elapsed time, the same default

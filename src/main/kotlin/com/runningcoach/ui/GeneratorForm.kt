@@ -40,7 +40,6 @@ import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.SECONDS_PER_MINUTE
 import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.VolumeUnit
-import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.formatOneDecimal
 import com.runningcoach.domain.label
@@ -103,6 +102,7 @@ internal fun FormCard(
     holder: GeneratorHolder,
 ) {
     val errors = state.fieldErrors
+    val units = LocalUnits.current
     Panel(Modifier.fillMaxWidth(), spacing = Spacing.xl) {
         Labelled("Goal") {
             Segmented(PlanGoal.entries, PlanGoal.RACE, PlanGoal::label, {}, enabled = { it == PlanGoal.RACE })
@@ -122,7 +122,7 @@ internal fun FormCard(
                     Dropdown(
                         AnchorSelector.STANDARD_DISTANCES_M,
                         state.raceDistanceM,
-                        ::distanceLabel,
+                        { distanceLabel(it, units) },
                         holder::setRaceDistance,
                         fillWidth = true,
                     )
@@ -186,7 +186,7 @@ internal fun FormCard(
         if (state.candidates.isEmpty()) Muted(PlanRequestValidator.NO_ANCHOR_MESSAGE)
         state.candidates.forEach { c ->
             OptionCard(
-                "${distanceLabel(c.distanceM)} · ${formatDuration(c.timeSec.roundToLong())}",
+                "${distanceLabel(c.distanceM, units)} · ${formatDuration(c.timeSec.roundToLong())}",
                 c == state.selectedAnchor,
                 { holder.selectAnchor(c) },
                 detail = "${c.source.label} · ${c.date.format(Dates.dayMonthYear)}",
@@ -329,6 +329,7 @@ private fun ManualRaceForm(holder: GeneratorHolder) {
     val date = remember { mutableStateOf<LocalDate?>(null) }
     var distanceM by remember { mutableStateOf(FIVE_K_M) }
     var time by remember { mutableStateOf("") }
+    val units = LocalUnits.current
     if (!open) {
         AppButton("Add a race result", { open = true }, kind = ButtonKind.GHOST, icon = AppIcons.Plus)
         return
@@ -339,7 +340,7 @@ private fun ManualRaceForm(holder: GeneratorHolder) {
             DateField("Date", date.value, { date.value = it }, holder::manualRaceSelectable)
         }, { Field("Finish time", time, { time = it }, placeholder = RACE_TIME_PLACEHOLDER) })
         Labelled("Distance") {
-            Dropdown(AnchorSelector.STANDARD_DISTANCES_M, distanceM, ::distanceLabel, { distanceM = it }, fillWidth = true)
+            Dropdown(AnchorSelector.STANDARD_DISTANCES_M, distanceM, { distanceLabel(it, units) }, { distanceM = it }, fillWidth = true)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
             AppButton(
@@ -410,7 +411,11 @@ private fun HardEfforts(
     }
 }
 
-internal fun distanceLabel(distanceM: Double): String = RACE_DISTANCE_LABELS[distanceM] ?: "${formatDecimal(distanceM)} m"
+/** A standard race distance by name, any other distance in [units]. */
+internal fun distanceLabel(
+    distanceM: Double,
+    units: Units,
+): String = RACE_DISTANCE_LABELS[distanceM] ?: units.distanceWithUnit(distanceM)
 
 internal fun dayLabel(day: DayOfWeek): String =
     day.name

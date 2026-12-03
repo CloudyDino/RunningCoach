@@ -613,13 +613,23 @@ class RulesEngineTest {
                 timeSec = (RACE_SEC * FIVE_K_M / RACE_GPS_M).roundToInt(),
                 vdot = vdot,
                 tPaceSecPerMi = t,
-                planTPaceSecPerMi = D_BANDS.t?.midSecPerMi,
+                planTPace = D_BANDS.t,
                 settingSecPerMi = t + SETTING_OFFSET_SEC,
             ),
             card.threshold,
         )
         assertEquals(SuggestionAction.WriteThreshold(SETTINGS_ID, t, anchor, t + SETTING_OFFSET_SEC), card.action)
         assertTrue(card.writable)
+    }
+
+    @Test
+    fun `the threshold card's plan T band is the analysed plan's own, none without a plan or T-labelled steps`() {
+        val anchor = race(10)
+
+        assertEquals(D_BANDS.t, thresholdCard(anchor, plan = plan(listOf(workout(1, 1, session(4, tRep()))))).threshold?.planTPace)
+        assertNull(assertNotNull(thresholdCard(anchor).threshold).planTPace)
+        val easyOnly = plan(listOf(workout(1, 1, listOf(easyMi(5.0)))))
+        assertNull(assertNotNull(thresholdCard(anchor, plan = easyOnly).threshold).planTPace)
     }
 
     private val Suggestion.writeSettingsId: Long? get() = (action as? SuggestionAction.WriteThreshold)?.settingsId
