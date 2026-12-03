@@ -22,7 +22,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -136,74 +135,91 @@ fun Input(
     )
 }
 
-/** The lift of an [AppMenu] above the page. */
-private val MenuShadow = 8.dp
-
 /**
- * One [AppMenu] row: [label] in [color], an optional muted [subtitle] under it and [leading] content before it;
- * [value] is what the menu's selection is matched against.
+ * The rows an [AppMenu] holds: choices, actions and dividers. Choosing a row dismisses the menu, then runs the row.
  */
-class MenuItem(
-    val label: String,
-    val onClick: () -> Unit,
-    val value: Any? = label,
-    val subtitle: String? = null,
-    val leading: (@Composable () -> Unit)? = null,
-    val color: Color = Color.Unspecified,
-)
+class AppMenuScope internal constructor(
+    private val dismiss: () -> Unit,
+) {
+    /** A choice: [label] with an optional muted [subtitle] under it and [leading] content before it; [selected] tints and ticks it. */
+    @Composable
+    fun MenuRow(
+        label: String,
+        onClick: () -> Unit,
+        selected: Boolean = false,
+        subtitle: String? = null,
+        leading: (@Composable () -> Unit)? = null,
+    ) = MenuItemRow(label, Color.Unspecified, onClick, selected, subtitle, leading)
+
+    /** An action the menu leads to, such as "Manage athletes…", in the primary colour. */
+    @Composable
+    fun MenuAction(
+        label: String,
+        onClick: () -> Unit,
+    ) = MenuItemRow(label, MaterialTheme.colorScheme.primary, onClick, selected = false, subtitle = null, leading = null)
+
+    /** A hairline between groups of rows. */
+    @Composable
+    fun MenuDivider() = Hairline(Modifier.padding(vertical = Spacing.xs), color = ext.hairline)
+
+    @Composable
+    private fun MenuItemRow(
+        label: String,
+        color: Color,
+        onClick: () -> Unit,
+        selected: Boolean,
+        subtitle: String?,
+        leading: (@Composable () -> Unit)?,
+    ) {
+        val colors = MaterialTheme.colorScheme
+        DropdownMenuItem(
+            text = {
+                Column {
+                    Text(label, style = MaterialTheme.typography.bodyMedium, color = color)
+                    subtitle?.let { Muted(it) }
+                }
+            },
+            onClick = {
+                dismiss()
+                onClick()
+            },
+            modifier =
+                Modifier
+                    .padding(horizontal = Spacing.s)
+                    .clip(MaterialTheme.shapes.small)
+                    .background(if (selected) colors.primaryContainer else Color.Transparent),
+            leadingIcon = leading,
+            trailingIcon = if (selected) ({ Icon(AppIcons.Check, null, Modifier.size(16.dp), tint = colors.primary) }) else null,
+        )
+    }
+}
 
 /**
- * The app's one drop-down menu (SPEC AC 100): the card surface with a hairline border and the menu shape, [header] in
- * capitals above the items, the item whose value is [selected] tinted and ticked, and a divider before each index in
- * [dividerBefore]. Choosing an item dismisses the menu, then runs the item.
+ * The app's one drop-down menu (SPEC AC 100): the card surface with a hairline border, no shadow and the menu shape,
+ * [header] in capitals above the [content] rows.
  */
 @Composable
 fun AppMenu(
     expanded: Boolean,
     onDismiss: () -> Unit,
-    items: List<MenuItem>,
-    selected: Any?,
-    dividerBefore: Set<Int> = emptySet(),
     modifier: Modifier = Modifier,
     offset: DpOffset = DpOffset.Zero,
     header: String? = null,
+    content: @Composable AppMenuScope.() -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
         modifier = modifier,
         offset = offset,
         shape = MaterialTheme.shapes.medium,
-        containerColor = colors.surface,
+        containerColor = MaterialTheme.colorScheme.surface,
         tonalElevation = 0.dp,
-        shadowElevation = MenuShadow,
+        shadowElevation = 0.dp,
         border = BorderStroke(1.dp, ext.hairline),
     ) {
         header?.let { Cap(it, Modifier.padding(horizontal = Spacing.xxl, vertical = Spacing.s)) }
-        items.forEachIndexed { i, item ->
-            if (i in dividerBefore) HorizontalDivider(Modifier.padding(vertical = Spacing.xs), color = ext.hairline)
-            val on = item.value == selected
-            DropdownMenuItem(
-                text = {
-                    Column {
-                        Text(item.label, style = MaterialTheme.typography.bodyMedium, color = item.color)
-                        item.subtitle?.let { Muted(it) }
-                    }
-                },
-                onClick = {
-                    onDismiss()
-                    item.onClick()
-                },
-                modifier =
-                    Modifier
-                        .padding(horizontal = Spacing.s)
-                        .clip(MaterialTheme.shapes.small)
-                        .background(if (on) colors.primaryContainer else Color.Transparent),
-                leadingIcon = item.leading,
-                trailingIcon = if (on) ({ Icon(AppIcons.Check, null, Modifier.size(16.dp), tint = colors.primary) }) else null,
-            )
-        }
+        AppMenuScope(onDismiss).content()
     }
 }
 

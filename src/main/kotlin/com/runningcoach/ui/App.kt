@@ -1,7 +1,6 @@
 package com.runningcoach.ui
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,7 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -60,11 +59,13 @@ import com.runningcoach.ui.components.AppIcons
 import com.runningcoach.ui.components.AppMenu
 import com.runningcoach.ui.components.Avatar
 import com.runningcoach.ui.components.ExpandChevron
-import com.runningcoach.ui.components.MenuItem
+import com.runningcoach.ui.components.Hairline
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.SelectButton
 import com.runningcoach.ui.components.WithTooltip
 import com.runningcoach.ui.components.athleteColor
+import com.runningcoach.ui.theme.ExtendedColors
+import com.runningcoach.ui.theme.Motion
 import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.badge
@@ -248,6 +249,17 @@ internal fun connectionText(status: ConnectionStatus): String =
         ConnectionStatus.OFFLINE -> "Offline"
     }
 
+/** The footer dot's colour for [status], from the theme's [colors] (SPEC AC 125). */
+internal fun connectionDotColor(
+    status: ConnectionStatus,
+    colors: ExtendedColors,
+): Color =
+    when (status) {
+        ConnectionStatus.CONNECTED -> colors.success
+        ConnectionStatus.RECONNECTING -> colors.attention
+        ConnectionStatus.UNKNOWN, ConnectionStatus.OFFLINE -> colors.faint
+    }
+
 /**
  * Below a hairline, a dot in [status]'s colour and [connectionText]; in the [rail], the dot alone, with the text as its
  * tooltip (SPEC AC 125, 126).
@@ -258,14 +270,9 @@ internal fun ConnectionFooter(
     rail: Boolean,
 ) {
     val text = connectionText(status)
-    val color =
-        when (status) {
-            ConnectionStatus.CONNECTED -> ext.success
-            ConnectionStatus.RECONNECTING -> ext.attention
-            ConnectionStatus.UNKNOWN, ConnectionStatus.OFFLINE -> ext.faint
-        }
+    val color = connectionDotColor(status, ext)
     val dot: @Composable () -> Unit = { Box(Modifier.size(7.dp).clip(CircleShape).background(color)) }
-    HorizontalDivider(Modifier.padding(top = Spacing.s), color = MaterialTheme.colorScheme.outline)
+    Hairline(Modifier.padding(top = Spacing.s), color = ext.hairline)
     Row(
         Modifier.fillMaxWidth().padding(horizontal = if (rail) 0.dp else Spacing.ml, vertical = Spacing.ml),
         verticalAlignment = Alignment.CenterVertically,
@@ -297,7 +304,7 @@ private fun NavItem(
             hovered -> colors.surfaceVariant
             else -> colors.surfaceVariant.copy(alpha = 0f)
         },
-        tween(150),
+        Motion.short(),
     )
     val content = if (selected || hovered) colors.onSurface else colors.onSurfaceVariant
     val item: @Composable () -> Unit = {
@@ -388,25 +395,19 @@ fun AthleteSwitcher(
                 contentPadding = PaddingValues(horizontal = Spacing.ml, vertical = Spacing.ml),
             )
         }
-        val athletes =
-            ids.mapIndexed { i, id ->
-                MenuItem(
+        AppMenu(expanded, { expanded = false }, offset = DpOffset(0.dp, Spacing.s), header = "Athletes") {
+            ids.forEachIndexed { i, id ->
+                MenuRow(
                     names.nameOf(id),
                     { session.select(id) },
-                    value = id,
+                    selected = id == selected,
                     subtitle = if (id == session.ownerId) "You" else "Coached",
                     leading = { Avatar(names.nameOf(id), athleteColor(i), size = 24.dp) },
                 )
             }
-        AppMenu(
-            expanded,
-            { expanded = false },
-            athletes + MenuItem("Manage athletes…", onManage, color = colors.primary),
-            selected,
-            dividerBefore = setOf(athletes.size),
-            offset = DpOffset(0.dp, Spacing.s),
-            header = "Athletes",
-        )
+            MenuDivider()
+            MenuAction("Manage athletes…", onManage)
+        }
     }
 }
 

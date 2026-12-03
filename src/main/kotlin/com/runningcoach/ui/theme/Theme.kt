@@ -115,7 +115,7 @@ internal val LightExtended =
         onData = Color(0xFF0F0F1A),
     )
 
-private val DarkScheme: ColorScheme =
+internal val DarkScheme: ColorScheme =
     darkColorScheme(
         primary = Color(0xFFA598FF),
         onPrimary = Color(0xFF0F0F1A),

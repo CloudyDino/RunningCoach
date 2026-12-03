@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -48,9 +49,9 @@ import com.runningcoach.ui.ConnectionFooter
 import com.runningcoach.ui.PlanPreview
 import com.runningcoach.ui.components.AppMenu
 import com.runningcoach.ui.components.Inset
-import com.runningcoach.ui.components.MenuItem
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Panel
+import com.runningcoach.ui.theme.DarkScheme
 import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.Spacing
@@ -79,6 +80,8 @@ import java.time.ZoneOffset
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.random.Random
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /**
  * Renders every screen offscreen to PNGs with synthetic athletes on [FakeIntervalsServer]; it never calls intervals.icu.
@@ -105,7 +108,7 @@ class ScreenshotsTest {
         render("light-1440-connect", 1440, 960, "LIGHT", AppTab.DASHBOARD, connected = false)
         val launch = render("dark-1440-launch", 1440, 960, "DARK", AppTab.DASHBOARD, settle = false)
         // The scene's system theme is light, so a dark ground on the first frame is the saved theme's (SPEC AC 103).
-        assertEquals(DARK_GROUND, Bitmap.makeFromImage(launch).getColor(1, 1))
+        assertEquals(DarkScheme.background.toArgb(), Bitmap.makeFromImage(launch).getColor(1, 1))
     }
 
     /** The shared menu with its header, tint and divider (AC 100), Inset rows (AC 124) and the footer per status (AC 125). */
@@ -122,22 +125,17 @@ class ScreenshotsTest {
                     }
                     Column(Modifier.width(360.dp), verticalArrangement = Arrangement.spacedBy(Spacing.l)) {
                         Inset { Text("4 mi @ E 8:50-9:40 /mi · 6 × 20 s strides, walk back", style = DataStyles.text) }
-                        Inset(chevron = true, onClick = {}) {
+                        Inset(onClick = {}) {
                             Text("Ease Thursday's tempo to 2 × 12 min", style = MaterialTheme.typography.bodyMedium)
                             Muted("Quality volume 22% over plan · actionable")
                         }
                         Box {
                             Muted("Athlete switcher menu")
-                            AppMenu(
-                                expanded = true,
-                                onDismiss = {},
-                                items =
-                                    NAMES.values.map { MenuItem(it, {}, subtitle = "Coached") } +
-                                        MenuItem("Manage athletes…", {}, color = MaterialTheme.colorScheme.primary),
-                                selected = NAMES.getValue(OWNER),
-                                dividerBefore = setOf(NAMES.size),
-                                header = "Athletes",
-                            )
+                            AppMenu(expanded = true, onDismiss = {}, header = "Athletes") {
+                                NAMES.forEach { (id, name) -> MenuRow(name, {}, selected = id == OWNER, subtitle = "Coached") }
+                                MenuDivider()
+                                MenuAction("Manage athletes…", {})
+                            }
                         }
                     }
                 }
@@ -148,11 +146,23 @@ class ScreenshotsTest {
     /** The rail footer's dot with the pointer resting on it shows the status as a tooltip (SPEC AC 126). */
     @Test
     fun `render the rail status tooltip`() {
-        renderComponent("dark-rail-status-tooltip", 320, 120, ThemeMode.DARK, hover = Offset(44f, 32f)) {
+        val rail: @Composable () -> Unit = {
             Column(Modifier.width(64.dp).background(ext.sidebar), horizontalAlignment = Alignment.CenterHorizontally) {
                 ConnectionFooter(ConnectionStatus.RECONNECTING, rail = true)
             }
         }
+        val resting = renderComponent("dark-rail-status", 320, 120, ThemeMode.DARK, content = rail)
+        val hovered = renderComponent("dark-rail-status-tooltip", 320, 120, ThemeMode.DARK, hover = Offset(44f, 32f), content = rail)
+
+        // Right of the rail is bare ground until the pointer rests on the dot and the tooltip draws there.
+        assertFalse(drawsRightOfRail(resting))
+        assertTrue(drawsRightOfRail(hovered))
+    }
+
+    private fun drawsRightOfRail(image: Image): Boolean {
+        val bitmap = Bitmap.makeFromImage(image)
+        val ground = DarkScheme.background.toArgb()
+        return (RAIL_RIGHT_PX until image.width).any { x -> (0 until image.height).any { y -> bitmap.getColor(x, y) != ground } }
     }
 
     /** Renders [content] on [theme]'s ground once it has settled, after the pointer rests on [hover] when given. */
@@ -163,31 +173,33 @@ class ScreenshotsTest {
         theme: ThemeMode,
         hover: Offset? = null,
         content: @Composable () -> Unit,
-    ) = runBlocking {
-        val scene =
-            ImageComposeScene(width, height, Density(1f), coroutineContext) {
-                RunningCoachTheme(theme) {
-                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                        Box(Modifier.padding(Spacing.l)) { content() }
+    ): Image =
+        runBlocking {
+            val scene =
+                ImageComposeScene(width, height, Density(1f), coroutineContext) {
+                    RunningCoachTheme(theme) {
+                        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                            Box(Modifier.padding(Spacing.l)) { content() }
+                        }
                     }
                 }
+            try {
+                scene.render()
+                hover?.let { scene.sendPointerEvent(PointerEventType.Move, it) }
+                var frame = 0L
+                var image = scene.render()
+                while (frame < COMPONENT_FRAMES) {
+                    delay(FRAME_MS)
+                    frame++
+                    image = scene.render(frame * FRAME_MS * 1_000_000)
+                }
+                val png = image.encodeToData(EncodedImageFormat.PNG) ?: error("encode failed")
+                Files.write(out.resolve("$name.png"), png.bytes)
+                image
+            } finally {
+                scene.close()
             }
-        try {
-            scene.render()
-            hover?.let { scene.sendPointerEvent(PointerEventType.Move, it) }
-            var frame = 0L
-            var image = scene.render()
-            while (frame < COMPONENT_FRAMES) {
-                delay(FRAME_MS)
-                frame++
-                image = scene.render(frame * FRAME_MS * 1_000_000)
-            }
-            val png = image.encodeToData(EncodedImageFormat.PNG) ?: error("encode failed")
-            Files.write(out.resolve("$name.png"), png.bytes)
-        } finally {
-            scene.close()
         }
-    }
 
     /**
      * Renders [tab] once everything has loaded: until the fake server has no request in flight, no new request arrived
@@ -497,7 +509,7 @@ class ScreenshotsTest {
         /** Frames a component scene runs: enough for a 400 ms tooltip delay and the menu's entry animation. */
         const val COMPONENT_FRAMES = 60L
 
-        /** The dark theme's ground, `background` in Theme.kt. */
-        const val DARK_GROUND = 0xFF0F0F1A.toInt()
+        /** Past the 64 dp rail and the scene's padding, at density 1. */
+        const val RAIL_RIGHT_PX = 96
     }
 }

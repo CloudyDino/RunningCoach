@@ -53,14 +53,10 @@ fun Panel(
     }
 }
 
-/**
- * A box inside a card, one step darker than it, with a hairline border: a step line, a suggestion row or a before/after
- * pane. [onClick] makes it clickable and [chevron] adds a trailing chevron that says so.
- */
+/** A box inside a card, one step darker than it, with a hairline border; [onClick] makes it clickable, with a trailing chevron. */
 @Composable
 fun Inset(
     modifier: Modifier = Modifier,
-    chevron: Boolean = false,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -77,7 +73,7 @@ fun Inset(
         horizontalArrangement = Arrangement.spacedBy(Spacing.ml),
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs), content = content)
-        if (chevron) Icon(AppIcons.ChevronRight, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (onClick != null) Icon(AppIcons.ChevronRight, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -122,9 +118,12 @@ fun ErrorText(
     modifier: Modifier = Modifier,
 ) = Text(text, modifier = modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
 
+/** A 1 dp divider in [color], by default the soft `outlineVariant` that separates content inside a card. */
 @Composable
-fun Hairline(modifier: Modifier = Modifier) =
-    HorizontalDivider(modifier, thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+fun Hairline(
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.outlineVariant,
+) = HorizontalDivider(modifier, thickness = 1.dp, color = color)
 
 enum class Tone { NEUTRAL, ATTENTION, SUCCESS, DANGER, PRIMARY }
 

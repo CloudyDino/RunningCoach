@@ -1,7 +1,6 @@
 package com.runningcoach.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.TooltipArea
@@ -50,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import com.runningcoach.ui.theme.Motion
 import com.runningcoach.ui.theme.Spacing
 
 enum class ButtonKind { PRIMARY, SECONDARY, GHOST, DANGER }
@@ -228,9 +228,6 @@ fun SelectButton(
     }
 }
 
-/** How long a drop-down chevron takes to turn. */
-private const val CHEVRON_TURN_MS = 150
-
 /** A drop-down's chevron, [size] square, turned to point up while [expanded]. */
 @Composable
 fun ExpandChevron(
@@ -238,7 +235,7 @@ fun ExpandChevron(
     size: Dp,
     contentDescription: String? = null,
 ) {
-    val turn by animateFloatAsState(if (expanded) 180f else 0f, tween(CHEVRON_TURN_MS))
+    val turn by animateFloatAsState(if (expanded) 180f else 0f, Motion.short())
     Icon(AppIcons.ChevronDown, contentDescription, Modifier.size(size).rotate(turn), tint = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
@@ -264,11 +261,8 @@ fun <T> Dropdown(
             enabled = enabled,
             fillWidth = fillWidth,
         )
-        AppMenu(
-            expanded,
-            { expanded = false },
-            options.map { option -> MenuItem(labelOf(option), { onSelect(option) }, value = option) },
-            selected,
-        )
+        AppMenu(expanded, { expanded = false }) {
+            options.forEach { option -> MenuRow(labelOf(option), { onSelect(option) }, selected = option == selected) }
+        }
     }
 }
