@@ -325,8 +325,13 @@ class GeneratorHolder(
     /** Whether the start-date picker offers [date]: today or later (SPEC AC 96); any date before the first load. */
     fun startSelectable(date: LocalDate): Boolean = today?.let { date >= it } ?: true
 
-    /** Whether the race-date picker offers [date]: after the start date (SPEC AC 96). */
-    fun raceSelectable(date: LocalDate): Boolean = state.value.startDate?.let { date > it } ?: true
+    /**
+     * Whether the race-date picker offers [date]: after the start date (SPEC AC 96), far enough after it for the
+     * shortest plan the validator takes; any date before a start date is set.
+     */
+    fun raceSelectable(date: LocalDate): Boolean =
+        state.value.startDate?.let { date > it && PlanRequestValidator.planWeeks(it, date) >= PlanRequestValidator.PLAN_WEEKS.first }
+            ?: true
 
     /** Whether the race-result picker offers [date]: today or earlier (SPEC AC 97); any date before the first load. */
     fun manualRaceSelectable(date: LocalDate): Boolean = today?.let { date <= it } ?: true
@@ -748,17 +753,28 @@ fun GeneratorState.ceilingHelp(volume: (Double) -> String): String {
 
 /**
  * The start date's help: the full weeks to race day, `11 weeks`, plus the days of a partial first week before them,
- * `11 weeks + 3 days`, when the start is not a Monday (SPEC AC 128); null until both dates are set, race after start.
+ * `11 weeks + 3 days`, when the start is not a Monday (SPEC AC 128); null until both dates are set, race after start. A
+ * race in the start's own week has no full week to count, so the help gives the plan lengths the validator takes.
  */
 fun GeneratorState.weeksHelp(): String? {
     val start = startDate ?: return null
     val race = raceDate?.takeIf { it > start } ?: return null
     val weeks = PlanRequestValidator.planWeeks(start, race)
-    if (start.dayOfWeek == DayOfWeek.MONDAY) return "$weeks weeks"
+    if (weeks == 1) {
+        val range = PlanRequestValidator.PLAN_WEEKS
+        return "The race is in the start's week; plans run ${range.first} to ${range.last} weeks."
+    }
+    if (start.dayOfWeek == DayOfWeek.MONDAY) return countOf(weeks.toLong(), "week")
     // The partial week runs from the start to the next Monday, where full week 1 begins.
     val leadInDays = ChronoUnit.DAYS.between(start, mondayOnOrBefore(start).plusWeeks(1))
-    return "${weeks - 1} weeks + $leadInDays ${if (leadInDays == 1L) "day" else "days"}"
+    return "${countOf(weeks - 1L, "week")} + ${countOf(leadInDays, "day")}"
 }
+
+/** [n] [unit]s, or `1 [unit]`. */
+private fun countOf(
+    n: Long,
+    unit: String,
+): String = if (n == 1L) "1 $unit" else "$n ${unit}s"
 
 /** This state with a blank ceiling field filled with [default], which is still no stored value. */
 private fun GeneratorState.withDefaultCeiling(default: Double): GeneratorState =

@@ -25,7 +25,6 @@ import com.runningcoach.domain.CheckNames
 import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.GoalUpdate
-import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodId
@@ -173,14 +172,28 @@ class SuggestionsHolderTest {
             val holder = holder()
             holder.analyse().join()
             assertNotNull(holder.state.value.context, "${holder.state.value}")
-            val began = InjuryReport(today.minusDays(5), "sore calf", resolvedOn = null)
+            assertNull(
+                holder.state.value.context
+                    ?.activeInjury,
+            )
 
-            assertTrue(holder.injuryDateSelectable(today, active = null))
-            assertTrue(holder.injuryDateSelectable(today.minusYears(1), active = null))
-            assertFalse(holder.injuryDateSelectable(today.plusDays(1), active = null))
-            assertTrue(holder.injuryDateSelectable(began.startDate, began))
-            assertFalse(holder.injuryDateSelectable(began.startDate.minusDays(1), began))
-            assertFalse(holder.injuryDateSelectable(today.plusDays(1), began))
+            assertTrue(holder.injuryDateSelectable(today))
+            assertTrue(holder.injuryDateSelectable(today.minusYears(1)))
+            assertFalse(holder.injuryDateSelectable(today.plusDays(1)))
+
+            val began = today.minusDays(5)
+            holder.reportInjury(began, "sore calf").join()
+            assertEquals(
+                began,
+                holder.state.value.context
+                    ?.activeInjury
+                    ?.startDate,
+                "${holder.state.value}",
+            )
+            assertTrue(holder.injuryDateSelectable(began))
+            assertTrue(holder.injuryDateSelectable(today))
+            assertFalse(holder.injuryDateSelectable(began.minusDays(1)))
+            assertFalse(holder.injuryDateSelectable(today.plusDays(1)))
         }
 
     @Test

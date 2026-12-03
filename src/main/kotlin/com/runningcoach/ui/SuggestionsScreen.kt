@@ -167,7 +167,7 @@ private fun InjuryPanel(
                 if (active == null) "Start date" else "Resolved on",
                 date,
                 { date = it },
-                { holder.injuryDateSelectable(it, active) },
+                holder::injuryDateSelectable,
                 Modifier.weight(1f),
             )
             if (active == null) Field("Note", note, { note = it }, Modifier.weight(2f), placeholder = "For example: sore left calf")

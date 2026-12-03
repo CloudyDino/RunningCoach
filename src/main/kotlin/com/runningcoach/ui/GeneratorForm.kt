@@ -98,9 +98,42 @@ internal fun FormCard(
                 }
             }
         }
-        PLAN_FIELD_ORDER.chunked(2).forEach { (first, second) ->
-            FieldRow({ PlanField(first, state, holder) }, { PlanField(second, state, holder) })
-        }
+        // Rows and tab order: Plan name, Race distance, then Start date, Race date (SPEC AC 127).
+        FieldRow(
+            { Field("Plan name", state.name, holder::setName, error = errors[GeneratorHolder.FIELD_NAME]) },
+            {
+                Labelled("Race distance", error = errors[PlanRequestValidator.FIELD_RACE_DISTANCE]) {
+                    Dropdown(
+                        AnchorSelector.STANDARD_DISTANCES_M,
+                        state.raceDistanceM,
+                        ::distanceLabel,
+                        holder::setRaceDistance,
+                        fillWidth = true,
+                    )
+                }
+            },
+        )
+        FieldRow(
+            {
+                DateField(
+                    "Start date",
+                    state.startDate,
+                    holder::setStartDate,
+                    holder::startSelectable,
+                    error = errors[PlanRequestValidator.FIELD_START_DATE],
+                    help = state.weeksHelp(),
+                )
+            },
+            {
+                DateField(
+                    "Race date",
+                    state.raceDate,
+                    holder::setRaceDate,
+                    holder::raceSelectable,
+                    error = errors[PlanRequestValidator.FIELD_RACE_DATE],
+                )
+            },
+        )
         Labelled("Runs per week and available days", error = errors[PlanRequestValidator.FIELD_RUNS_PER_WEEK]) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.l),
@@ -149,51 +182,6 @@ internal fun FormCard(
             Muted("Tick runs that were races or workouts")
         }
         HardEfforts(state, holder)
-    }
-}
-
-/**
- * The plan's first fields by their `fieldErrors` key, in visual and tab order, two to a row: Plan name | Race distance,
- * then Start date | Race date (SPEC AC 127).
- */
-internal val PLAN_FIELD_ORDER =
-    listOf(
-        GeneratorHolder.FIELD_NAME,
-        PlanRequestValidator.FIELD_RACE_DISTANCE,
-        PlanRequestValidator.FIELD_START_DATE,
-        PlanRequestValidator.FIELD_RACE_DATE,
-    )
-
-/** The [PLAN_FIELD_ORDER] field keyed [field], with its error; the start date carries the weeks help (SPEC AC 128). */
-@Composable
-private fun PlanField(
-    field: String,
-    state: GeneratorState,
-    holder: GeneratorHolder,
-) {
-    val error = state.fieldErrors[field]
-    when (field) {
-        GeneratorHolder.FIELD_NAME -> Field("Plan name", state.name, holder::setName, error = error)
-        PlanRequestValidator.FIELD_RACE_DISTANCE ->
-            Labelled("Race distance", error = error) {
-                Dropdown(
-                    AnchorSelector.STANDARD_DISTANCES_M,
-                    state.raceDistanceM,
-                    ::distanceLabel,
-                    holder::setRaceDistance,
-                    fillWidth = true,
-                )
-            }
-        PlanRequestValidator.FIELD_START_DATE ->
-            DateField("Start date", state.startDate, holder::setStartDate, holder::startSelectable, error = error, help = state.weeksHelp())
-        PlanRequestValidator.FIELD_RACE_DATE ->
-            DateField(
-                "Race date",
-                state.raceDate,
-                holder::setRaceDate,
-                holder::raceSelectable,
-                error = error,
-            )
     }
 }
 

@@ -152,7 +152,9 @@ object PlanRequestValidator {
 
     // SPEC "Generator input limits and constraints".
     private val RUNS_PER_WEEK = 3..7
-    private val PLAN_WEEKS = 6..30
+
+    /** The weeks a plan may run, as [planWeeks] counts them (SPEC "Generator input limits and constraints"). */
+    val PLAN_WEEKS = 6..30
 
     // The standard race distances anchors normalise to (SPEC AC 45), a mile through a marathon.
     private val RACE_DISTANCE_M = METERS_PER_MILE..MARATHON_M

@@ -19,12 +19,14 @@ import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatOneDecimal
+import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
 import com.runningcoach.ui.components.DateInputState
+import com.runningcoach.ui.components.UNAVAILABLE_DATE_MESSAGE
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
@@ -35,6 +37,8 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import java.nio.file.Path
 import java.time.Clock
 import java.time.DayOfWeek
@@ -1159,7 +1163,8 @@ class GeneratorHolderTest {
             holder.setStartDate(assertNotNull(DateInputState(holder.state.value.startDate).pick(wednesday)))
             holder.setRaceDate(assertNotNull(DateInputState(holder.state.value.raceDate).type(race.toString(), holder::raceSelectable)))
             assertFalse(holder.raceSelectable(wednesday))
-            assertTrue(holder.raceSelectable(wednesday.plusDays(1)))
+            assertFalse(holder.raceSelectable(wednesday.plusDays(1)))
+            assertTrue(holder.raceSelectable(race))
 
             assertEquals(wednesday, holder.state.value.startDate)
             assertEquals(race, holder.state.value.raceDate)
@@ -1202,18 +1207,66 @@ class GeneratorHolderTest {
         assertNull(GeneratorState(startDate = LocalDate.of(2027, 3, 8)).weeksHelp())
     }
 
-    @Test
-    fun `§0g AC 127 the plan's first fields run Plan name, Race distance, then Start date, Race date`() {
-        assertEquals(
-            listOf(
-                GeneratorHolder.FIELD_NAME,
-                PlanRequestValidator.FIELD_RACE_DISTANCE,
-                PlanRequestValidator.FIELD_START_DATE,
-                PlanRequestValidator.FIELD_RACE_DATE,
-            ),
-            PLAN_FIELD_ORDER,
-        )
+    @ParameterizedTest(name = "{0} to {1}: {2}")
+    @CsvSource(
+        delimiter = '|',
+        quoteCharacter = '"',
+        value = [
+            "2027-03-08 | 2027-03-13 | The race is in the start's week; plans run 6 to 30 weeks.",
+            "2027-03-03 | 2027-03-06 | The race is in the start's week; plans run 6 to 30 weeks.",
+            "2027-03-08 | 2027-03-20 | 2 weeks",
+            "2027-03-03 | 2027-03-13 | 1 week + 5 days",
+            "2027-03-07 | 2027-03-13 | 1 week + 1 day",
+            "2027-03-05 | 2027-03-20 | 2 weeks + 3 days",
+        ],
+    )
+    fun `§0g AC 128 short spans count in singular or plural and never show no full week`(
+        start: String,
+        race: String,
+        expected: String,
+    ) {
+        assertEquals(expected, GeneratorState(startDate = LocalDate.parse(start), raceDate = LocalDate.parse(race)).weeksHelp())
     }
+
+    @Test
+    fun `§0e AC 96 the race-date picker offers no date that makes a plan shorter than the validator takes`() =
+        runTest {
+            ownerActivities()
+            val (session, holder) = holder()
+            holder.load().join()
+            val wednesday = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.WEDNESDAY))
+            holder.setStartDate(wednesday)
+            val shortest = mondayOnOrBefore(wednesday).plusWeeks(PlanRequestValidator.PLAN_WEEKS.first - 1L)
+
+            assertFalse(holder.raceSelectable(wednesday.plusDays(3)))
+            assertFalse(holder.raceSelectable(shortest.minusDays(1)))
+            assertTrue(holder.raceSelectable(shortest))
+            assertEquals(PlanRequestValidator.PLAN_WEEKS.first, PlanRequestValidator.planWeeks(wednesday, shortest))
+            val typed = DateInputState(null)
+            assertNull(typed.type(wednesday.plusDays(3).toString(), holder::raceSelectable))
+            assertEquals(UNAVAILABLE_DATE_MESSAGE, typed.error)
+            session.close()
+        }
+
+    @Test
+    fun `§0e without a race date Preview asks for one and builds nothing`() =
+        runTest {
+            ownerActivities()
+            val (session, holder) = holder()
+            holder.load().join()
+            holder.setName("Spring 10K")
+            holder.setRaceDistance(TEN_K_M)
+            holder.setCeiling("${PlanFixtures.GENEROUS_CEILING}").join()
+
+            holder.preview().join()
+
+            val state = holder.state.value
+            assertNull(state.raceDate)
+            assertEquals("Choose the race date.", state.fieldErrors[PlanRequestValidator.FIELD_RACE_DATE], "${state.fieldErrors}")
+            assertNull(state.preview)
+            assertNull(state.weeksHelp())
+            session.close()
+        }
 
     private companion object {
         const val OWNER = "i900001"
