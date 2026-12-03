@@ -287,6 +287,28 @@ class ConnectHolderTest {
             assertNull(holder.state.value.session)
         }
 
+    @Test
+    fun `RR-2 a connect that cannot read the stored key writes nothing, so a failed preferences save cannot delete it`() =
+        runTest {
+            athleteOk("i900001")
+            val previousKey = "synthetic-previous-key-7d21"
+            secrets.entries[API_KEY_ACCOUNT] = previousKey
+            // The store refuses reads but takes writes, and the preferences save fails.
+            secrets.failOnRead = true
+            prefsFile.parent.createDirectories()
+            prefsFile.writeText("not json")
+            val holder = holder(this)
+            holder.onApiKey(TEST_API_KEY)
+            holder.onOwnId("i900001")
+
+            holder.save().join()
+
+            val error = assertNotNull(holder.state.value.error)
+            assertTrue(error.startsWith(ConnectHolder.UNREADABLE_KEY_MESSAGE), error)
+            assertEquals(mapOf(API_KEY_ACCOUNT to previousKey), secrets.entries.toMap())
+            assertNull(holder.state.value.session)
+        }
+
     /** A holder restored onto a stored connection of [OWNER] with [TEST_API_KEY], logging into [logs]. */
     private suspend fun connected(
         scope: CoroutineScope,
@@ -586,6 +608,28 @@ class ConnectHolderTest {
             assertTrue("secret store" in error && "current key is kept" in error, error)
             assertEquals(TEST_API_KEY, secrets.entries[API_KEY_ACCOUNT])
             assertSame(before, holder.state.value.session)
+            assertFalse(holder.state.value.replacingKey)
+            assertEquals(Exclusive.Ran("wrote"), before.writes.runExclusive(OWNER) { "wrote" })
+            before.close()
+        }
+
+    @Test
+    fun `RR-2 a key replace that cannot read the current key stops before writing, so a failed preferences save cannot lose it`() =
+        runTest {
+            val holder = connected(this)
+            val before = assertNotNull(holder.state.value.session)
+            athleteOk(OWNER)
+            // The store refuses reads but takes writes, and the preferences save fails.
+            secrets.failOnRead = true
+            prefsFile.writeText("not json")
+
+            holder.replaceKey(NEW_KEY).join()
+
+            val error = assertNotNull(holder.state.value.keyError)
+            assertTrue(error.startsWith(ConnectHolder.UNREADABLE_KEY_MESSAGE) && "current key is kept" in error, error)
+            assertEquals(mapOf(API_KEY_ACCOUNT to TEST_API_KEY), secrets.entries.toMap())
+            assertSame(before, holder.state.value.session)
+            assertFalse(holder.state.value.keyReplaced)
             assertFalse(holder.state.value.replacingKey)
             assertEquals(Exclusive.Ran("wrote"), before.writes.runExclusive(OWNER) { "wrote" })
             before.close()

@@ -439,7 +439,8 @@ class ConnectHolder(
     /**
      * Checks [key] against [ownId], persists both and opens the connection, replacing any session; returns the
      * user-facing error, or null once connected. [checkError] words a failed check. The new session selects [keep] when
-     * it lists them and [key] can read them, and the owner otherwise.
+     * it lists them and [key] can read them, and the owner otherwise. Stops before writing [key] when the stored key
+     * cannot be read, leaving the store as it is.
      */
     private suspend fun connect(
         key: String,
@@ -458,12 +459,13 @@ class ConnectHolder(
                 }
             val selected = keep?.takeIf { it != ownId && client.canRead(it) }
             val names = name?.let { mapOf(ownId to it) }.orEmpty()
-            // An unreadable previous key is treated as absent: a failed save then removes the key it wrote.
+            // The key a failed save puts back. One that cannot be read could be neither put back nor told from none,
+            // so the new key is never written over it.
             val previousKey =
                 try {
                     io { services.secretStore.read(API_KEY_ACCOUNT) }
                 } catch (e: SecretStoreException) {
-                    null
+                    return "$UNREADABLE_KEY_MESSAGE: ${e.message}"
                 }
             try {
                 io { services.secretStore.write(API_KEY_ACCOUNT, key) }
@@ -504,7 +506,7 @@ class ConnectHolder(
 
     /**
      * Saves [ownId] as the owner, keeping the coached athletes saved for that owner and dropping those saved for
-     * another; on failure puts back [previousKey], or removes the just-stored key when there was none, so a failed
+     * another; on failure puts back [previousKey], or removes the just-stored key when the store held none, so a failed
      * connect leaves the previous connection as it was.
      */
     private suspend fun persistIds(
@@ -624,6 +626,9 @@ class ConnectHolder(
         private val REJECTED_STATUSES = setOf(401, 403, 404)
 
         private const val EMPTY_KEY_MESSAGE = "API key must not be empty"
+
+        /** Why a connect or key replace wrote nothing: the key already stored could not be read, so it could not be put back. */
+        internal const val UNREADABLE_KEY_MESSAGE = "Could not read the API key already in the secret store, so the new key was not saved"
 
         private const val INVALID_ATHLETE_ID_MESSAGE = "Athlete id must be i followed by digits, for example i123456"
 
