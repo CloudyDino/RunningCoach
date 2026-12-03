@@ -11,7 +11,6 @@ import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.VerificationScope
 import com.runningcoach.domain.WorkoutSnapshot
 import kotlinx.coroutines.withContext
-import java.time.LocalDate
 
 sealed interface AcceptResult {
     /** The edit was written and the folder read back passed every check; [written] lists each changed object (AC 102). */
@@ -56,9 +55,9 @@ class AcceptService(
     /**
      * Writes [suggestion]'s edit for [athleteId] (the athlete [ctx] was analysed for) under its write lock: the workout
      * PUT under the owner with the suggestion's after text, then, for the applied plan, the apply PUT with the pre-edit
-     * plan id and start unless another was applied meanwhile (AC 97, 99), then the read-back. Events are never written
-     * (AC 98); the first failed request stops the sequence. Advisory or past-dated: NotWritable (AC 104); inputs
-     * changed since [ctx]'s analysis: Stale. Nothing is written in either case.
+     * plan id and the folder's start unless another was applied meanwhile (AC 97, 99), then the read-back. Events are
+     * never written (AC 98); the first failed request stops the sequence. Advisory or past-dated: NotWritable (AC 104);
+     * inputs changed since [ctx]'s analysis: Stale. Nothing is written in either case.
      */
     suspend fun accept(
         suggestion: Suggestion,
@@ -138,9 +137,9 @@ class AcceptService(
                 val message = "$applyCall was not sent (the applied plan changed during the edit)."
                 return AcceptResult.Failure(applyCall, written.toList(), message)
             }
+            // The folder Monday dates every workout (folder start + day), so the plan is re-applied from it (SPEC AC 141).
             val startDate =
-                pre.trainingPlanStartDate?.let(LocalDate::parse)
-                    ?: folder.startDate
+                folder.startDate
                     ?: return AcceptResult.Failure(applyCall, written.toList(), "$applyCall was not sent (the plan has no start date).")
             try {
                 session.client.applyTrainingPlan(athleteId, ctx.folderId, startDate)
@@ -155,7 +154,6 @@ class AcceptService(
                 ctx.folderId,
                 ctx.expectedWorkoutCount,
                 ctx.method,
-                null,
                 ctx.raceDate,
                 VerificationScope.AfterAccept(workoutId, ctx.preEditLongRunFlagged, ctx.preEditStartDate),
                 athleteId,

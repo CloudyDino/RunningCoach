@@ -18,13 +18,13 @@ class VerificationRunner(
 ) {
     /**
      * Verifies the owner's folder [folderId] against what was written; [athleteId]'s calendar is read only when the folder is the applied plan. A folder no longer listed fails `workout-count` and
-     * skips every other check. A folder is verified as external unless its stored plan record's origin is generated.
+     * skips every other check. A folder is verified as external unless its stored plan record's origin is generated,
+     * and from the record's start date, when it has one (SPEC AC 136).
      */
     suspend fun run(
         folderId: Long,
         expectedWorkoutCount: Int,
         method: TrainingMethod?,
-        requestedStartDate: LocalDate?,
         raceDate: LocalDate?,
         scope: VerificationScope,
         athleteId: String,
@@ -37,6 +37,7 @@ class VerificationRunner(
         val futureEvents =
             if (applied.trainingPlanId == folderId) session.futureEvents(today, athleteId) else null
         val prefs = withContext(session.services.ioDispatcher) { session.services.prefs.load() }
+        val record = prefs.plans[folderId.toString()]
         return PlanVerifier.verify(
             VerificationInput(
                 folder = folder,
@@ -44,12 +45,12 @@ class VerificationRunner(
                 expectedWorkoutCount = expectedWorkoutCount,
                 method = method,
                 appliedPlan = applied,
-                requestedStartDate = requestedStartDate,
+                requestedStartDate = record?.requestedStartDate?.let(LocalDate::parse),
                 raceDate = raceDate,
                 futureEvents = futureEvents,
                 today = today,
                 scope = scope,
-                external = prefs.plans[folderId.toString()]?.external ?: true,
+                external = record?.external ?: true,
             ),
         )
     }

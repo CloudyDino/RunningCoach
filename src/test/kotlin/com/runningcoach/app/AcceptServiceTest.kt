@@ -198,8 +198,9 @@ class AcceptServiceTest {
     ) = server.requests.indexOfFirst { it.method == method && it.path == path }
 
     @Test
-    fun `AC 97 accept puts the workout under the owner then re-applies the coached plan with the pre-edit GET values`() =
+    fun `AC 97 accept puts the workout under the owner then re-applies the coached plan with its id from the folder Monday`() =
         runTest {
+            // The folder Monday dates every workout, so an applied start that drifted from it is re-aligned (SPEC AC 141).
             Intervals(appliedStart = LATER_MONDAY)
 
             service().accept(suggestion(), context)
@@ -211,7 +212,37 @@ class AcceptServiceTest {
             assertTrue(workoutPut < planPut, "${server.requests}")
             val body = Json.parseToJsonElement(server.requests[planPut].body).jsonObject
             assertEquals(FOLDER_ID.toString(), body["training_plan_id"]!!.jsonPrimitive.content)
-            assertEquals(LATER_MONDAY, body["training_plan_start_date"]!!.jsonPrimitive.content)
+            assertEquals(FOLDER_START.toString(), body["training_plan_start_date"]!!.jsonPrimitive.content)
+        }
+
+    @Test
+    fun `AC 141 accept on a plan started on a Wednesday dates the edit from the folder Monday and re-applies from it`() =
+        runTest {
+            Intervals()
+            val wednesday = FOLDER_START.plusDays(2)
+            val record =
+                PlanRecord(
+                    folderId = FOLDER_ID,
+                    ownerId = OWNER,
+                    athleteId = COACHED,
+                    method = MethodId.DANIELS.name,
+                    requestedStartDate = wednesday.toString(),
+                )
+            PreferencesStore(dir.resolve("preferences.json")).update { it.copy(plans = mapOf(FOLDER_ID.toString() to record)) }
+            // The edit's target date is the folder Monday + its day, the Thursday after the Wednesday start.
+            assertEquals(FOLDER_START.plusDays(WORKOUT_DAY.toLong()), suggestion().targetDate)
+
+            val result = assertIs<AcceptResult.Success>(service().accept(suggestion(), context.copy(analysedRecord = record)))
+
+            val body = Json.parseToJsonElement(server.requests[indexOf("PUT", "/athlete/$COACHED/training-plan")].body).jsonObject
+            assertEquals(FOLDER_START.toString(), body["training_plan_start_date"]!!.jsonPrimitive.content)
+            assertEquals(
+                CheckStatus.PASS,
+                result.report.checks
+                    .single { it.name == CheckNames.START_ALIGNMENT }
+                    .status,
+                "${result.report}",
+            )
         }
 
     @Test

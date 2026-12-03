@@ -92,14 +92,23 @@ class PlanRequestValidatorTest {
     }
 
     @Test
-    fun `a non-Monday or past start is rejected on startDate (AC 152)`() {
+    fun `a past start is rejected on startDate (AC 152)`() {
+        val past = errors(PlanFixtures.request(daniels).copy(startDate = LocalDate.of(2027, 3, 1)))
+
+        assertEquals(listOf(PlanRequestValidator.FIELD_START_DATE), past.map { it.field })
+    }
+
+    @Test
+    fun `a Wednesday start validates and keeps its date, its weeks counted from the Monday before it (AC 139)`() {
+        val monday = LocalDate.of(2027, 3, 8)
+        val wednesday = monday.plusDays(2)
         val request = PlanFixtures.request(daniels)
 
-        val nonMonday = errors(request.copy(startDate = LocalDate.of(2027, 3, 9)))
-        val past = errors(request.copy(startDate = LocalDate.of(2027, 3, 1)))
+        val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request.copy(startDate = wednesday))).spec
 
-        assertEquals(listOf(PlanRequestValidator.FIELD_START_DATE), nonMonday.map { it.field })
-        assertEquals(listOf(PlanRequestValidator.FIELD_START_DATE), past.map { it.field })
+        assertEquals(wednesday, spec.startDate)
+        assertEquals(monday, spec.folderStart)
+        assertEquals(PlanRequestValidator.planWeeks(monday, request.raceDate), spec.weeks)
     }
 
     @Test
@@ -140,7 +149,7 @@ class PlanRequestValidatorTest {
         val request =
             PlanFixtures
                 .request(daniels, runsPerWeek = 9, unavailableDays = setOf(DayOfWeek.SUNDAY))
-                .copy(startDate = LocalDate.of(2027, 3, 9))
+                .copy(startDate = LocalDate.of(2027, 3, 1))
 
         val fields = errors(request).map { it.field }
 

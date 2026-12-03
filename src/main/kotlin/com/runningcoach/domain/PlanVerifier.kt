@@ -2,6 +2,7 @@ package com.runningcoach.domain
 
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.temporal.TemporalAdjusters
 
 /** A check's outcome; INFO reports a rule-check difference on an external plan that is not held to the app's rules. */
 enum class CheckStatus { PASS, FAIL, SKIPPED, INFO }
@@ -57,8 +58,9 @@ sealed interface VerificationScope {
 }
 
 /**
- * A folder read back after a write. [method] is null when unknown; [futureEvents] are the athlete's events from
- * [today] on, null when not read.
+ * A folder read back after a write. [method] is null when unknown; [requestedStartDate] is the plan's stored start
+ * date, null when none is stored, so the plan starts on its folder Monday (SPEC AC 136); [futureEvents] are the
+ * athlete's events from [today] on, null when not read.
  */
 data class VerificationInput(
     val folder: FolderSnapshot,
@@ -135,18 +137,24 @@ object PlanVerifier {
         return result(CheckNames.WORKOUT_COUNT, workouts.size == expected, detail)
     }
 
-    /** A Monday start equal to the applied plan's start, else the requested (create) or pre-edit (accept) start. */
+    /**
+     * A Monday start that is the Monday on or before the requested start date, when one is stored (SPEC AC 137), and
+     * equal to the applied plan's start, else the pre-edit (accept) start.
+     */
     private fun startAlignment(input: VerificationInput): CheckResult {
         val start = input.folder.startDate ?: return fail(CheckNames.START_ALIGNMENT, NO_START)
         if (start.dayOfWeek != DayOfWeek.MONDAY) {
             return fail(CheckNames.START_ALIGNMENT, "folder starts on ${start.dayOfWeek}, $start, not a Monday")
         }
+        val requested = input.requestedStartDate
+        val requestedMonday = requested?.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)) ?: start
         val applied = input.appliedPlan?.takeIf { it.trainingPlanId == input.folder.id }
         val (reference, expected) =
             when {
+                start != requestedMonday -> "Monday on or before the requested start date $requested" to requestedMonday
                 applied != null -> "training_plan_start_date" to applied.startDate
                 input.scope is VerificationScope.AfterAccept -> "pre-edit start date" to input.scope.preEditStartDate
-                else -> "requested start date" to input.requestedStartDate
+                else -> "Monday on or before the requested start date ${requested ?: "(none stored)"}" to requestedMonday
             }
         return result(CheckNames.START_ALIGNMENT, start == expected, "folder start $start, $reference $expected")
     }
@@ -254,7 +262,8 @@ object PlanVerifier {
 
     /**
      * For the applied plan, the WORKOUT events from today on match the folder's workouts from today on one-to-one by
-     * (date, name) (AC 23).
+     * (date, name) (AC 23). Days before the requested start date are not compared, so a plan day there is never
+     * reported missing (SPEC AC 138).
      */
     private fun calendar(
         plan: AnalysedPlan,
@@ -263,14 +272,15 @@ object PlanVerifier {
         if (input.appliedPlan?.trainingPlanId != input.folder.id) return skipped(CheckNames.CALENDAR, "plan not applied")
         if (input.folder.startDate == null) return skipped(CheckNames.CALENDAR, NO_START)
         val events = input.futureEvents ?: return skipped(CheckNames.CALENDAR, "calendar events not read")
+        val from = listOfNotNull(input.today, input.requestedStartDate).max()
         val expected =
             plan.workouts
-                .filter { it.date >= input.today }
+                .filter { it.date >= from }
                 .groupingBy { it.date to it.workout.name }
                 .eachCount()
         val actual =
             events
-                .filter { it.category == CalendarEvent.WORKOUT && it.date >= input.today && it.planFolderId == input.folder.id }
+                .filter { it.category == CalendarEvent.WORKOUT && it.date >= from && it.planFolderId == input.folder.id }
                 .groupingBy { it.date to it.name }
                 .eachCount()
         val problems =

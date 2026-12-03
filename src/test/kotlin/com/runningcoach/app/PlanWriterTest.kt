@@ -173,6 +173,44 @@ class PlanWriterTest {
         }
 
     @Test
+    fun `AC 130, 136 a Thursday start sends its folder Monday to the folder and the apply and stores the Thursday`() =
+        runTest {
+            Intervals()
+            val thursday = today.plusDays(1)
+            check(thursday.dayOfWeek == DayOfWeek.THURSDAY)
+            val monday = thursday.minusDays(3)
+            val thursdayPlan = PlanFixtures.plan(PlanFixtures.request(DanielsMethod()).copy(startDate = thursday), 1.2)
+
+            val result =
+                assertIs<CreateResult.Success>(writer().create(thursdayPlan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = false))
+
+            val folder = Json.parseToJsonElement(server.writes().first().body).jsonObject
+            assertEquals("${monday}T00:00:00", folder["start_date_local"]!!.jsonPrimitive.content)
+            val apply = Json.parseToJsonElement(server.writes().single { it.method == "PUT" }.body).jsonObject
+            assertEquals(monday.toString(), apply["training_plan_start_date"]!!.jsonPrimitive.content)
+            assertEquals(thursdayPlan.workouts.map { monday.plusDays(it.day.toLong()) }, thursdayPlan.workouts.map { it.date })
+            assertTrue(thursdayPlan.workouts.none { it.date < thursday }, "a workout before the Thursday start")
+            val record = store.load().plans.getValue("$FOLDER_ID")
+            assertEquals(thursday.toString(), record.requestedStartDate)
+            val alignment = result.report.checks.single { it.name == CheckNames.START_ALIGNMENT }
+            assertEquals(CheckStatus.PASS, alignment.status, alignment.detail)
+        }
+
+    @Test
+    fun `AC 140 a plan whose workouts are not dated from its Monday folder start sends nothing`() =
+        runTest {
+            Intervals()
+            // Each day is two more than its date's offset from the folder Monday, so intervals.icu would date it two days late.
+            val drifted = plan.copy(workouts = plan.workouts.map { it.copy(day = it.day + 2) })
+
+            val result = assertIs<CreateResult.Failure>(writer().create(drifted, CreateMode.CREATE_AND_APPLY, replaceConfirmed = false))
+
+            assertEquals(PlanWriter.PREFLIGHT_CALL, result.failedCall)
+            assertTrue("Monday" in result.message, result.message)
+            assertTrue(server.requests.isEmpty(), "${server.requests}")
+        }
+
+    @Test
     fun `AC 85 workouts are posted in ascending day order even when supplied out of order`() =
         runTest {
             Intervals()

@@ -122,6 +122,36 @@ class PlanVerifierTest {
     }
 
     @Test
+    fun `start-alignment passes on the Monday on or before the stored start date and fails on any other (AC 136, 137)`() {
+        val thursday = start.plusDays(3)
+        val nextThursday = thursday.plusWeeks(1)
+
+        val sameWeek = check(input().copy(requestedStartDate = thursday), CheckNames.START_ALIGNMENT)
+        val nextWeek = check(input().copy(requestedStartDate = nextThursday), CheckNames.START_ALIGNMENT)
+        val noneStored = check(input().copy(requestedStartDate = null, appliedPlan = null), CheckNames.START_ALIGNMENT)
+
+        assertEquals(CheckStatus.PASS, sameWeek.status, sameWeek.detail)
+        assertEquals(CheckStatus.FAIL, nextWeek.status, nextWeek.detail)
+        assertTrue("$nextThursday" in nextWeek.detail, nextWeek.detail)
+        assertEquals(CheckStatus.PASS, noneStored.status, noneStored.detail)
+    }
+
+    @Test
+    fun `calendar never reports a plan day before the stored start date as missing (AC 138)`() {
+        val wednesday = start.plusDays(2)
+        // Monday and Tuesday are plan days from today on, but the athlete starts on Wednesday: no events before it.
+        val fromWednesday = eventsFor(plan).filter { it.date >= wednesday }
+        val partial = input().copy(today = start, requestedStartDate = wednesday, futureEvents = fromWednesday)
+
+        val skipped = check(partial, CheckNames.CALENDAR)
+        val fromMonday = check(partial.copy(requestedStartDate = start), CheckNames.CALENDAR)
+
+        assertEquals(CheckStatus.PASS, skipped.status, skipped.detail)
+        assertEquals(CheckStatus.FAIL, fromMonday.status, fromMonday.detail)
+        assertTrue("missing" in fromMonday.detail, fromMonday.detail)
+    }
+
+    @Test
     fun `start-alignment fails when the folder start is not a Monday or is absent (AC 16)`() {
         val tuesdayStart = start.plusDays(1)
         val tuesday = input().copy(folder = folder.copy(startDate = tuesdayStart), appliedPlan = AppliedPlanRef(FOLDER_ID, tuesdayStart))

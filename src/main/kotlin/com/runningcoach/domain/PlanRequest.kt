@@ -131,7 +131,6 @@ object PlanRequestValidator {
         val currentVolume = req.currentVolume ?: return PlanValidation.Blocked(NO_CURRENT_VOLUME_MESSAGE)
         val start = req.startDate ?: defaultStartDate(req.today)
         val availableDays = DayOfWeek.entries.size - req.unavailableDays.size
-        val startIsMonday = start.dayOfWeek == DayOfWeek.MONDAY
         val weeks = planWeeks(start, req.raceDate)
         val anchorVdot = AnchorSelector.anchorVdot(anchor)
         val errors =
@@ -151,13 +150,10 @@ object PlanRequestValidator {
                         ),
                     )
                 }
-                if (!startIsMonday) {
-                    add(ValidationError(FIELD_START_DATE, "The start date $start is not a Monday."))
-                } else if (start.isBefore(req.today)) {
+                if (start.isBefore(req.today)) {
                     add(ValidationError(FIELD_START_DATE, "The start date $start is before today (${req.today})."))
                 }
-                // A week count from a non-Monday start would be a second, misleading error.
-                if (startIsMonday && weeks !in PLAN_WEEKS) {
+                if (weeks !in PLAN_WEEKS) {
                     add(
                         ValidationError(
                             FIELD_RACE_DATE,
