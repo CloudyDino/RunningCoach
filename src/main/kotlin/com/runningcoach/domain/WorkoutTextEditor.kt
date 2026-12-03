@@ -35,23 +35,39 @@ object WorkoutTextEditor {
     }
 
     /**
-     * Each step of [steps] (the doc intervals.icu parsed from [description]) with the description line it was parsed
-     * from, trimmed; empty when the lines do not line up with [steps].
+     * [description] with each line intervals.icu parsed into one of [steps] written as [WorkoutEncoder.encodeLeaf] writes
+     * that step, in the line's unit and with its amount text; every other line, and a step the encoder cannot write,
+     * stays as it is. Null when the description's step lines do not line up with [steps]. For display: two texts
+     * normalised alike differ only where their steps do, and [edit] still lines the result up with [steps].
      */
-    fun stepLines(
+    fun normalised(
         description: String,
         steps: List<StepNode>,
-    ): Map<LeafStep, String> {
-        val lines = description.split("\n")
+    ): String? {
+        val lines = description.split("\n").toMutableList()
 
-        fun leaves(located: List<Located>): List<Pair<LeafStep, String>> =
-            located.flatMap { l ->
-                when (val node = l.node) {
-                    is LeafStep -> listOf(node to lines[l.lines.single()].trim())
-                    is RepeatBlock -> leaves(l.children)
+        fun normalise(located: Located) {
+            when (val node = located.node) {
+                is LeafStep -> {
+                    val i = located.lines.single()
+                    lines[i] = encodedInPlace(node, lines[i]) ?: lines[i]
                 }
+                is RepeatBlock -> located.children.forEach(::normalise)
             }
-        return locate(lines, steps)?.let(::leaves)?.toMap().orEmpty()
+        }
+        locate(lines, steps)?.forEach(::normalise) ?: return null
+        return lines.joinToString("\n")
+    }
+
+    /** [step] as the encoder writes it in [line]'s unit and amount text; null when it cannot be written so. */
+    private fun encodedInPlace(
+        step: LeafStep,
+        line: String,
+    ): String? {
+        val amount = amountOf(line) ?: return null
+        val inLineUnit = inUnit(step, amount.unit) ?: return null
+        if (!WorkoutClassifier.isFullyEncodable(WorkoutDoc(listOf(inLineUnit)))) return null
+        return WorkoutEncoder.encodeLeaf(inLineUnit, amount.token)
     }
 
     /** A step node of the original doc with the description line indices it was parsed from. */

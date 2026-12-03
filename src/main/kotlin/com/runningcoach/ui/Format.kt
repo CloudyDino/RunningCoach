@@ -7,7 +7,6 @@ import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MISSING
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.VolumeUnit
-import com.runningcoach.domain.WEEKDAY_DAY_MONTH
 import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.formatMinutes
 import com.runningcoach.domain.formatOneDecimal
@@ -78,7 +77,7 @@ object Dates {
     val weekdayDay: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d", DATE_LOCALE)
 
     /** `Wed 9 Dec` */
-    val weekdayDayMonth: DateTimeFormatter = WEEKDAY_DAY_MONTH
+    val weekdayDayMonth: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM", DATE_LOCALE)
 
     /** `14:05` */
     val time: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", DATE_LOCALE)

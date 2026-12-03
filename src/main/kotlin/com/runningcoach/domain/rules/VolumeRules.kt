@@ -6,6 +6,7 @@ import com.runningcoach.domain.ClassifiedWorkout
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.ProgressionRule
+import com.runningcoach.domain.Rule
 import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.WorkoutClassifier
@@ -192,12 +193,13 @@ internal object VolumeRules {
                 val runSteps = checkNotNull(run.workout.doc).steps
                 val steps = shortened(plan, runSteps, run.volume - target) ?: return@mapNotNull null
                 // Only easy steps shrink, so a run with less easy volume than its share leaves the rest over.
-                cut += minOf(run.volume - target, easyVolume(plan, runSteps))
+                val after = workoutVolume(plan, run, steps)
+                cut += run.volume - after
                 RuleDraft(
                     ruleId = RuleIds.rule(1),
                     reason =
                         "Week of $weekStart plans ${formatVolume(method, volume)}, over ${bound.text}: the easy runs share " +
-                            "the cut, this one to ${formatVolume(method, target)}.",
+                            "the cut, this one to ${formatVolume(method, after)}.",
                     citation = bound.citation,
                     target = run,
                     afterSteps = steps,
@@ -304,7 +306,7 @@ internal object VolumeRules {
                     reason =
                         "The long run is ${percent(long.volume / weekVolume)}% of its week, above ${percent(cap)}%, in more weeks " +
                             "than the ${method.longRunExceptionAllowance} non-consecutive exceptions allow: shorten it to " +
-                            "${formatVolume(method, target)}.",
+                            "${formatVolume(method, workoutVolume(plan, long, steps))}.",
                     citation = longRunCitation(method),
                     target = long,
                     afterSteps = steps,
@@ -351,7 +353,7 @@ internal object VolumeRules {
         val plan = input.plan ?: return emptyList()
         val raceDate = input.raceDate ?: return emptyList()
         val start = plan.folder.startDate ?: return emptyList()
-        if (plan.method.id != MethodId.DANIELS) return emptyList()
+        if (!Rule.R5.appliesTo(plan.method.id)) return emptyList()
         val raceWeek = Math.floorDiv(ChronoUnit.DAYS.between(start, raceDate), DAYS_PER_WEEK.toLong()).toInt()
         val peak = raceWeek - PEAK_WEEKS_BEFORE_RACE
         val last = minOf(raceWeek, plan.weekCount - 1)

@@ -1,10 +1,14 @@
 package com.runningcoach.ui
 
 import com.runningcoach.app.shortReason
-import com.runningcoach.app.suggestionTitle
-import com.runningcoach.domain.RuleIds
+import com.runningcoach.domain.DATE_LOCALE
+import com.runningcoach.domain.ProposedChange
+import com.runningcoach.domain.Rule
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
+import com.runningcoach.domain.WORKOUT_ADVISORY_NOTICE
+import com.runningcoach.domain.WorkoutKind
+import java.time.format.TextStyle
 
 /** What the threshold confirmation must say about what changes and what does not (SPEC AC 88). */
 internal const val THRESHOLD_CONFIRM_TEXT =
@@ -21,26 +25,73 @@ internal fun cardButton(s: Suggestion): CardButton =
         SuggestionAction.WorkoutEdit, is SuggestionAction.StoreGoal, is SuggestionAction.WriteThreshold -> CardButton.ACCEPT
     }
 
-/** [s]'s card title; a threshold card's in the user's display [units], the one unit of the whole card. */
+/**
+ * [s]'s plain-language title, on its card and in the dashboard preview, with volumes in the user's display [units]
+ * (SPEC AC 117): the verb of the change it proposes, the target's weekday and kind, and the key change, as in "Trim
+ * Tuesday's easy run to 3.4 mi". A threshold card states the pace change; a suggestion with no proposed workout states
+ * its value change, else the reason's first sentence.
+ */
 internal fun cardTitle(
     s: Suggestion,
     units: Units,
-): String =
-    s.threshold?.let { "Run threshold pace ${pace(it.settingSecPerMi, units)} → ${units.pace(it.tPaceSecPerMi)}" } ?: suggestionTitle(s)
+): String {
+    s.threshold?.let { return "Run threshold pace ${pace(it.settingSecPerMi, units)} → ${units.pace(it.tPaceSecPerMi)}" }
+    val after = s.after
+    if (s.before == null || after == null) {
+        return if (s.currentValue != null && s.proposedValue != null) "${s.currentValue} → ${s.proposedValue}" else shortReason(s)
+    }
+    val kind = kindName(s.targetKind)
+    val workout = s.targetDate?.let { "${it.dayOfWeek.getDisplayName(TextStyle.FULL, DATE_LOCALE)}'s $kind" } ?: "the $kind"
+    val volume = s.afterVolume?.let { v -> s.volumeUnit?.let { units.volume(it, v) } } ?: after.name
+    val title =
+        when (s.change) {
+            ProposedChange.TRIM -> "trim $workout to $volume"
+            ProposedChange.SHORTEN -> "shorten $workout to $volume"
+            ProposedChange.EASE -> "ease $workout to $volume"
+            ProposedChange.EASE_SESSION -> "ease $workout to ${after.name}"
+            ProposedChange.RUN_AT_T -> "run $workout at T pace"
+            ProposedChange.RUN_EASY -> "run $workout easy"
+            ProposedChange.DROP_HILLS -> "drop the hill sprints from $workout"
+            null -> "change $workout to ${after.name}"
+        }
+    return title.replaceFirstChar { it.uppercase() }
+}
 
-/** The muted line under [s]'s title in the dashboard preview: its short reason and whether it can be accepted (SPEC AC 107). */
-internal fun suggestionMeta(s: Suggestion): String = "${shortReason(s)} · ${if (s.writable) "actionable" else "advisory"}"
+/** How a title names a workout of [kind]. */
+private fun kindName(kind: WorkoutKind?): String =
+    when (kind) {
+        WorkoutKind.EASY -> "easy run"
+        WorkoutKind.LONG -> "long run"
+        WorkoutKind.QUALITY -> "session"
+        WorkoutKind.RACE -> "race"
+        null -> "workout"
+    }
+
+/** [s]'s category tag, from its rule's entry in the rule table (SPEC AC 120). */
+internal fun categoryTag(s: Suggestion): String = Rule.of(s.ruleId)?.category ?: s.ruleId
 
 /**
- * The notice on advisory card [s], saying where its change can be made instead (SU-6): a threshold card's rests on the
- * fitness anchor, any other's on the workout in intervals.icu.
+ * The muted line under [s]'s title. [onCard], the card's meta line (SPEC AC 120): its rule, its target's date when it
+ * has one, and "advisory" unless writable, as in "§6 rule 3 · Thu 10 Dec". Otherwise the dashboard preview's (SPEC AC
+ * 107): its short reason and whether it can be accepted.
  */
-internal fun advisoryNotice(s: Suggestion): String =
-    if (s.ruleId == RuleIds.THRESHOLD) {
-        "Advisory only: change the fitness anchor on the Plan page to apply it."
+internal fun suggestionMeta(
+    s: Suggestion,
+    onCard: Boolean = false,
+): String {
+    val acceptance = if (s.writable) ACTIONABLE else ADVISORY
+    return if (onCard) {
+        listOfNotNull(s.ruleId, s.targetDate?.format(Dates.weekdayDayMonth), acceptance.takeUnless { s.writable }).joinToString(" · ")
     } else {
-        "Advisory only: RunningCoach will not write this change; make it in intervals.icu to apply it."
+        "${shortReason(s)} · $acceptance"
     }
+}
+
+private const val ACTIONABLE = "actionable"
+private const val ADVISORY = "advisory"
+
+/** The notice on advisory card [s], saying where its change can be made instead (SU-6), from its rule's entry in the rule table. */
+internal fun advisoryNotice(s: Suggestion): String = Rule.of(s.ruleId)?.advisoryNotice ?: WORKOUT_ADVISORY_NOTICE
 
 /** The confirmation of threshold [write]: the change in [units], then what it does to workouts and past runs. */
 internal fun thresholdConfirmText(

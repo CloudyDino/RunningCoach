@@ -100,9 +100,6 @@ private const val DAY_MONTH_YEAR_PATTERN = "d MMM yyyy"
 /** `9 Dec 2026` */
 val DAY_MONTH_YEAR: DateTimeFormatter = DateTimeFormatter.ofPattern(DAY_MONTH_YEAR_PATTERN, DATE_LOCALE)
 
-/** `Wed 9 Dec` */
-val WEEKDAY_DAY_MONTH: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM", DATE_LOCALE)
-
 private val DISPLAY_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE $DAY_MONTH_YEAR_PATTERN", DATE_LOCALE)
 
 /** [DAY_MONTH_YEAR] read in any letter case. */

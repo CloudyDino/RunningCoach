@@ -8,6 +8,7 @@ import com.runningcoach.domain.ClassifiedWorkout
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.RepeatBlock
+import com.runningcoach.domain.Rule
 import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.SECONDS_PER_MINUTE
 import com.runningcoach.domain.StepLabels
@@ -138,7 +139,7 @@ internal object QualityRules {
         val plan = input.plan ?: return emptyList()
         val raceDate = input.raceDate ?: return emptyList()
         val start = plan.folder.startDate ?: return emptyList()
-        if (plan.method.id != MethodId.DANIELS) return emptyList()
+        if (!Rule.R4.appliesTo(plan.method.id)) return emptyList()
         val t = plan.paces[Zone.T]
         val raceWeek = Math.floorDiv(ChronoUnit.DAYS.between(start, raceDate), DAYS_PER_WEEK.toLong()).toInt()
         val weeks = raceWeek - NO_INTERVAL_WEEKS until raceWeek

@@ -31,7 +31,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import com.runningcoach.app.suggestionTitle
 import com.runningcoach.domain.MISSING
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.VolumeUnit
@@ -266,7 +265,7 @@ private fun SuggestionsPreview(
                 list.take(2).forEach { s ->
                     Inset(onClick = { onNavigate(AppTab.SUGGESTIONS) }) {
                         Text(
-                            suggestionTitle(s),
+                            cardTitle(s, LocalUnits.current),
                             style = MaterialTheme.typography.titleSmall,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,

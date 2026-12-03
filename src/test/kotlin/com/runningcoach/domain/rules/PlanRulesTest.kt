@@ -61,6 +61,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.function.ThrowingSupplier
 import java.time.DayOfWeek
 import java.time.Duration
+import kotlin.math.floor
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -553,7 +554,8 @@ class PlanRulesTest {
     @Test
     fun `rule 2 shortens long runs in flagged future weeks to cap x rest over 1 - cap (AC 48)`() {
         val cap = DANIELS.longRunMaxShare
-        val target = cap * mi(6.0) / (1 - cap)
+        // Rounded down to a whole tenth of a mile, so the proposed text reads as its title.
+        val target = floor(cap * 6.0 / (1 - cap) * 10) / 10 * METERS_PER_MILE
         // Weeks 0-3 over 35%: weeks 0 and 2 are the exceptions, so 1 and 3 are flagged.
         val fourOver = longRunWeeks(6.0, 6.0, 6.0, 6.0, 3.0)
         val flagged = analyse(input(fourOver), RuleIds.rule(2))

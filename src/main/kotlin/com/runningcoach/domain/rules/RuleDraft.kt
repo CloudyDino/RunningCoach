@@ -6,6 +6,9 @@ import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.PaceBand
+import com.runningcoach.domain.ProgressionRule
+import com.runningcoach.domain.ProposedChange
+import com.runningcoach.domain.Rule
 import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.StepNode
@@ -13,16 +16,19 @@ import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.ThresholdBasis
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutClassifier
+import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.midSecPerMi
 import com.runningcoach.domain.volume
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /**
  * One rule's proposal before the engine turns it into a suggestion. [target] and [afterSteps] describe a workout
  * edit; an advisory has neither and states [currentValue]/[proposedValue]. Drafts of one rule sharing a [groupKey]
  * come from one action; [comparedValues] are the inputs the rule compared, part of the fingerprint. An untargeted draft
- * states its [action], if any (a targeted one is a `WorkoutEdit`); [threshold] is the threshold card's basis.
+ * states its [action], if any (a targeted one is a `WorkoutEdit`); [threshold] is the threshold card's basis. [change]
+ * names the edit made when it is not the rule's usual one ([Rule.change]).
  */
 internal data class RuleDraft(
     val ruleId: String,
@@ -36,6 +42,7 @@ internal data class RuleDraft(
     val comparedValues: List<String>,
     val action: SuggestionAction? = null,
     val threshold: ThresholdBasis? = null,
+    val change: ProposedChange? = null,
 )
 
 // Below this share of their size left, easy steps are cut away entirely.
@@ -74,9 +81,9 @@ internal fun easyOfEqualDuration(
 }
 
 /**
- * [steps] with their top-level easy-zone steps scaled down together so the workout loses [reduction] in the plan's
- * unit, or null when it has no easy step to take it from or the cut would leave it empty. Repeats, strides and
- * hills keep their size.
+ * [steps] with their top-level easy-zone steps scaled down together so the workout loses at least [reduction] in the
+ * plan's unit, what they keep rounded down to a whole amount ([ProgressionRule.roundingUnit]); null when it
+ * has no easy step to take it from or the cut would leave it empty. Repeats, strides and hills keep their size.
  */
 internal fun shortened(
     plan: AnalysedPlan,
@@ -86,7 +93,17 @@ internal fun shortened(
     val easyLeaves = easyLeaves(plan, steps)
     val easyVolume = easyVolume(plan, steps)
     if (easyVolume <= 0.0) return null
-    val factor = ((easyVolume - reduction) / easyVolume).coerceAtLeast(0.0)
+    // What the easy steps keep, rounded down to a whole amount when that leaves any (the method's tenth of a mile or
+    // minute, a tenth of a kilometre for steps stated in km), so a single easy step reads as the title states it and
+    // the cut is never less than [reduction].
+    val unit =
+        if (plan.method.volumeUnit == VolumeUnit.DISTANCE_M && easyLeaves.all { it.distanceUnit == DistanceUnit.KM }) {
+            METERS_PER_KM / TENTHS
+        } else {
+            ProgressionRule.roundingUnit(plan.method.volumeUnit)
+        }
+    val kept = (easyVolume - reduction).let { exact -> (floor(exact / unit + WHOLE_AMOUNT_SLACK) * unit).takeIf { it > 0.0 } ?: exact }
+    val factor = (kept / easyVolume).coerceAtLeast(0.0)
     // A cut that takes all the easy running drops those steps rather than writing zero-length ones; with nothing
     // else in the workout there is nothing left to propose.
     if (factor < EMPTY_FACTOR) {
@@ -111,3 +128,21 @@ private fun easyLeaves(
     plan: AnalysedPlan,
     steps: List<StepNode>,
 ): List<LeafStep> = steps.filterIsInstance<LeafStep>().filter { WorkoutClassifier.leafZone(it) == Zone.E }
+
+// Slack so an amount a float error short of a whole amount keeps it rather than dropping a whole unit.
+private const val WHOLE_AMOUNT_SLACK = 1e-6
+
+private const val METERS_PER_KM = 1000.0
+private const val TENTHS = 10
+
+/** The volume, in [plan]'s unit, of [workout] with [steps]: how the analysis will measure it once edited. */
+internal fun workoutVolume(
+    plan: AnalysedPlan,
+    workout: ClassifiedWorkout,
+    steps: List<StepNode>,
+): Double =
+    WorkoutClassifier
+        .classify(plan.folder, listOf(workout.workout.copy(doc = WorkoutDoc(steps))), plan.method, null, plan.paces)
+        .workouts
+        .single()
+        .volume

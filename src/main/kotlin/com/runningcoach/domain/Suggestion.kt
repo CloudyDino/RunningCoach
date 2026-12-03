@@ -148,11 +148,16 @@ data class AnalysisInput(
     val goalStorable: Boolean = false,
 )
 
-/** A workout as a suggestion shows it: its title, its steps (null when unparsed) and its workout text. */
+/**
+ * A workout as a suggestion shows it: its title, its steps (null when unparsed) and its workout text. [shown] is the
+ * title and text as the diff compares them, rendered as the other pane is so the two differ only where the workout
+ * does (`RulesEngine`); display only, never written or compared.
+ */
 data class WorkoutSnapshot(
     val name: String,
     val steps: List<StepNode>?,
     val text: String,
+    val shown: String = "$name\n$text",
 )
 
 enum class Change { SAME, ADDED, REMOVED }
@@ -253,10 +258,11 @@ private fun nonEmpty(range: IntRange): List<IntRange> = if (range.isEmpty()) emp
 /**
  * One coaching suggestion. A targeted suggestion names [targetWorkoutId] and shows [before]/[after]; an untargeted one
  * states [currentValue]/[proposedValue]. [action] is what accepting it does, null when there is nothing to accept, and
- * only a [writable] suggestion can be accepted (a workout edit that cannot be written is advisory). Suggestions sharing a [groupId] come from one rule action spanning several
- * workouts. [threshold] is what a threshold card rests on, shown on the card. [targetKind] is the target's classified
- * kind and [afterVolume] the proposed workout's volume as reasons state volumes (`3.4 mi`, `35 min`); both are null
- * without a target, and the latter without a proposed workout.
+ * only a [writable] suggestion can be accepted (a workout edit that cannot be written is advisory). Suggestions sharing
+ * a [groupId] come from one rule action spanning several workouts. [threshold] is what a threshold card rests on, shown
+ * on the card. [targetKind] is the target's classified kind, null without a target. With a proposed workout,
+ * [afterVolume] is its volume in [volumeUnit], the analysed plan method's, and [change] the edit it makes; all null
+ * without one.
  */
 data class Suggestion(
     val ruleId: String,
@@ -274,13 +280,15 @@ data class Suggestion(
     val action: SuggestionAction? = null,
     val threshold: ThresholdBasis? = null,
     val targetKind: WorkoutKind? = null,
-    val afterVolume: String? = null,
+    val afterVolume: Double? = null,
+    val volumeUnit: VolumeUnit? = null,
+    val change: ProposedChange? = null,
 ) {
-    /** Line diff of title plus workout text, before against after; empty without both (AC 64). */
+    /** Line diff of title plus workout text as shown ([WorkoutSnapshot.shown]), before against after; empty without both (AC 64). */
     fun diff(): List<DiffLine> {
         val from = before ?: return emptyList()
         val to = after ?: return emptyList()
-        return diffLines("${from.name}\n${from.text}", "${to.name}\n${to.text}")
+        return diffLines(from.shown, to.shown)
     }
 }
 

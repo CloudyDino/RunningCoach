@@ -1,12 +1,17 @@
 package com.runningcoach.domain
 
+import com.runningcoach.domain.RuleFixtures.SINGLES
+import com.runningcoach.domain.RuleFixtures.afterLeaves
 import com.runningcoach.domain.RuleFixtures.easyMi
+import com.runningcoach.domain.RuleFixtures.easyMin
 import com.runningcoach.domain.RuleFixtures.input
 import com.runningcoach.domain.RuleFixtures.longMi
 import com.runningcoach.domain.RuleFixtures.mi
 import com.runningcoach.domain.RuleFixtures.plan
 import com.runningcoach.domain.RuleFixtures.workout
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -100,5 +105,145 @@ class SuggestionDiffTest {
         assertFalse(INCOMPLETE_STEP in proposed, proposed)
         assertEquals(Change.SAME, diff.single { it.text == "- drills 30s" }.change)
         assertTrue(diff.none { "intensity=active" in it.text || INCOMPLETE_STEP in it.text }, "$diff")
+    }
+
+    @Test
+    fun `AC 118 removed lines with no counterpart are marked whole, and a 2-for-1 change pairs the first lines`() {
+        val dropped = diffLines("x\n6x\n- strides 20s\n- walk back 60s", "x")
+
+        assertEquals(listOf("6x", "- strides 20s", "- walk back 60s"), dropped.filter { it.change == Change.REMOVED }.map { it.text })
+        assertTrue(dropped.filter { it.change == Change.REMOVED }.all { it.spans == listOf(it.text.indices) }, "$dropped")
+
+        val (first, second, added) = diffLines("- easy 4mi\n- jog 60s", "- easy 3mi")
+        assertEquals(DiffLine("- easy 4mi", Change.REMOVED, listOf(7..7)), first)
+        assertEquals(DiffLine("- jog 60s", Change.REMOVED, listOf(0..8)), second)
+        assertEquals(DiffLine("- easy 3mi", Change.ADDED, listOf(7..7)), added)
+    }
+
+    private val stridesBlock =
+        RepeatBlock(
+            6,
+            listOf(
+                LeafStep(StepLabels.STRIDES, 20, null, null, null, StepIntensity.ACTIVE),
+                LeafStep("walk back", 60, null, null, null, StepIntensity.REST),
+            ),
+        )
+
+    private val stridesRun = listOf(easyMi(6.0), stridesBlock)
+
+    /**
+     * Rule 1's cut of Tuesday's 6 mi easy run with strides, titled as the app titles it, whose description, as another
+     * tool wrote it, is [description].
+     */
+    private fun stridesCut(description: String?): Suggestion {
+        val analysed =
+            plan(
+                listOf(
+                    workout(1, 1, stridesRun, TitleDeriver.derive(WorkoutDoc(stridesRun), null, DanielsMethod().titleStyle))
+                        .copy(description = description),
+                    workout(2, 3, listOf(easyMi(6.0))),
+                    workout(3, 6, listOf(longMi(8.0))),
+                ),
+            )
+        return RulesEngine
+            .analyse(input(analysed).copy(volumeCeiling = mi(16.0)))
+            .single { it.ruleId == RuleIds.rule(1) && it.targetWorkoutId == 1L }
+    }
+
+    /** Every highlighted span of [diff], as text. */
+    private fun highlighted(diff: List<DiffLine>) = diff.flatMap { line -> line.spans.map { line.text.substring(it) } }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            // Lines up with the steps, in another tool's word order.
+            "- 6mi 8:50-9:40/mi Pace easy\n\n6x\n- 20s strides\n- 60s walk back",
+            // Does not line up: the strides are one line.
+            "- 6mi 8:50-9:40/mi Pace easy\n- 6x 20s strides",
+        ],
+    )
+    fun `COORD-1 both panes are rendered alike, so an easy-run trim highlights only the distance and the strides stay plain`(
+        description: String,
+    ) {
+        val cut = stridesCut(description)
+        val diff = cut.diff()
+
+        assertTrue(highlighted(diff).all { Regex("""[\d.]+""").matches(it) }, "${highlighted(diff)} in $diff")
+        assertTrue(highlighted(diff).isNotEmpty(), "$diff")
+        val strides =
+            diff.filter {
+                "strides" in it.text.lowercase() &&
+                    !it.text.startsWith("Easy") ||
+                    "walk back" in it.text ||
+                    it.text == "6x"
+            }
+        assertTrue(strides.isNotEmpty() && strides.all { it.change == Change.SAME && it.spans.isEmpty() }, "$diff")
+        // Display only: the workout is still compared as read and the preview keeps its own lines.
+        assertEquals(description, checkNotNull(cut.before).text)
+    }
+
+    @Test
+    fun `COR-3 an advisory edit's fingerprint hashes the proposed steps with unwritable steps marked, not the preview`() {
+        val withDescription = stridesCut("- 6mi 8:50-9:40/mi Pace easy\n\n6x\n- 20s strides\n- 60s walk back")
+        val withoutDescription = stridesCut(null)
+
+        assertFalse(withDescription.writable)
+        // The preview shows the step the encoder cannot write as its own line, the other as the marker.
+        assertTrue("- 60s walk back" in checkNotNull(withDescription.after).text)
+        assertTrue(INCOMPLETE_STEP in checkNotNull(withoutDescription.after).text)
+        val marked =
+            WorkoutEncoder.encode(listOf(afterLeaves(withDescription).first())) +
+                "\n\n6x\n- strides 20s intensity=active\n- walk back $INCOMPLETE_STEP"
+        assertEquals(marked, checkNotNull(withoutDescription.after).text)
+        assertEquals(withoutDescription.fingerprint, withDescription.fingerprint)
+    }
+
+    @Test
+    fun `COORD-2 a trim is rounded down to a tenth of a mile, so the text and the title agree and the week stays within the rule`() {
+        val cuts =
+            RulesEngine
+                .analyse(
+                    input(
+                        plan(
+                            listOf(
+                                workout(1, 1, listOf(easyMi(6.3))),
+                                workout(2, 3, listOf(easyMi(5.7))),
+                                workout(3, 6, listOf(longMi(8.0))),
+                            ),
+                        ),
+                    ).copy(volumeCeiling = mi(16.0)),
+                ).filter { it.ruleId == RuleIds.rule(1) && it.targetWorkoutId != null }
+
+        assertEquals(2, cuts.size)
+        for (cut in cuts) {
+            val miles = checkNotNull(afterLeaves(cut).single().distanceM) / METERS_PER_MILE
+            assertEquals(Math.round(miles * 10) / 10.0, miles, 1e-9, "$miles")
+            assertEquals(miles, checkNotNull(cut.afterVolume) / METERS_PER_MILE, 1e-9)
+            assertTrue(" ${formatDecimal(miles)}mi " in checkNotNull(cut.after).text, cut.after?.text)
+        }
+        val week = 8.0 + cuts.sumOf { checkNotNull(it.afterVolume) / METERS_PER_MILE }
+        assertTrue(week <= 16.0 + 1e-9, "$week")
+    }
+
+    @Test
+    fun `COORD-2 a Singles trim is rounded down to whole minutes`() {
+        val cut =
+            RulesEngine
+                .analyse(
+                    input(
+                        plan(
+                            listOf(
+                                workout(1, 1, listOf(easyMin(53))),
+                                workout(2, 3, listOf(easyMin(47))),
+                                workout(3, 6, listOf(easyMin(80, StepLabels.LONG))),
+                            ),
+                            SINGLES,
+                        ),
+                    ).copy(volumeCeiling = 150 * 60.0),
+                ).first { it.ruleId == RuleIds.rule(1) && it.targetWorkoutId == 1L }
+
+        val seconds = checkNotNull(afterLeaves(cut).single().durationSec)
+        assertEquals(0, seconds % 60, "$seconds")
+        assertTrue(seconds < 53 * 60)
     }
 }

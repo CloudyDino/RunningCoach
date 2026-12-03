@@ -5,14 +5,16 @@ import com.runningcoach.domain.rules.LayoffRule
 import com.runningcoach.domain.rules.QualityRules
 import com.runningcoach.domain.rules.RuleDraft
 import com.runningcoach.domain.rules.VolumeRules
+import com.runningcoach.domain.rules.workoutVolume
+import java.time.LocalDate
 
 /**
  * The `R/AGENTS.md` §6 rules engine: reads a plan, activities and wellness and proposes edits, never writing. The
  * same input always gives the same suggestions in the same order (AC 28).
  */
 object RulesEngine {
-    // Display order across rules (AC 29); within one rule, target date then workout id.
-    private val RULE_ORDER = listOf(RuleIds.INJURY_CONFIRM, RuleIds.rule(8)) + (0..7).map(RuleIds::rule) + RuleIds.THRESHOLD
+    /** The id the plan preview's workouts are read under; no folder exists until the plan is created. */
+    private const val PREVIEW_FOLDER_ID = 0L
 
     /** The suggestions for [input], ordered for display, with past-dated and rejected ones dropped. */
     fun analyse(input: AnalysisInput): List<Suggestion> =
@@ -21,10 +23,50 @@ object RulesEngine {
             .map { suggestion(it, input) }
             .filter { it.fingerprint !in input.rejectedFingerprints }
             .sortedWith(
-                compareBy<Suggestion> { RULE_ORDER.indexOf(it.ruleId) }
+                // Display order across rules is the rule table's (AC 29); within one rule, target date then workout id.
+                compareBy<Suggestion> { Rule.of(it.ruleId)?.ordinal ?: -1 }
                     .thenBy(nullsLast()) { it.targetDate }
                     .thenBy(nullsLast()) { it.targetWorkoutId },
             )
+
+    /**
+     * Each plan-shape rule ([Rule.checkName]) that holds for [plan]'s method, with its first finding on [plan] as the
+     * analysis will read it once written, as of [today] (SPEC AC 115). Only the plan is judged: there is no history, so
+     * it is held to its own ceiling and the basis it was built from.
+     */
+    fun planChecks(
+        plan: GeneratedPlan,
+        today: LocalDate,
+    ): List<RuleCheck> {
+        val spec = plan.spec
+        val method = spec.method
+        val folder = FolderSnapshot(PREVIEW_FOLDER_ID, spec.name, spec.folderStart)
+        val workouts =
+            plan.workouts.mapIndexed { i, w -> PlanWorkout(i + 1L, PREVIEW_FOLDER_ID, w.day, w.name, w.description, WorkoutDoc(w.steps)) }
+        val input =
+            AnalysisInput(
+                today = today,
+                plan = WorkoutClassifier.classify(folder, workouts, method, spec.raceDate, requestedStartDate = spec.startDate),
+                methodKnown = true,
+                runsPerWeek = spec.runsPerWeek,
+                volumeCeiling = spec.volumeCeiling,
+                activities = emptyList(),
+                activitiesFrom = today,
+                wellness = emptyList(),
+                injuryReports = emptyList(),
+                anchorVdot = null,
+                thresholdPaceSetting = null,
+                raceDate = spec.raceDate,
+                completedWorkouts = emptyList(),
+                rejectedFingerprints = emptySet(),
+                athleteBasis = spec.basis,
+                planBasis = spec.basis,
+            )
+        val byRule = analyse(input).groupBy { it.ruleId }
+        return Rule.entries
+            .filter { it.checkName != null && it.appliesTo(method.id) }
+            .map { RuleCheck(it, byRule[it.id]?.firstOrNull()) }
+    }
 
     private fun drafts(input: AnalysisInput): List<RuleDraft> {
         // An active report overrides every other rule (AC 31); the latest one sets the window.
@@ -67,29 +109,30 @@ object RulesEngine {
         val afterSteps = draft.afterSteps
         val before = target?.let { snapshot(it.workout) }
         val readBack = target?.workout?.doc?.steps
-        // Accept writes the after text, so both the workout read and the proposed edit must encode (AC 62, 63). The
-        // read-back steps carry no unit, so only the workout's own description is edited, line by line with each line
-        // keeping its unit; a workout with steps but no description has no text to keep and its edit stays advisory
-        // (AC 8). The incomplete-step marker of [stepsText] is thus only ever previewed, never written (AC 10).
+        // The read-back steps carry no unit, so the proposed workout is the workout's own description edited line by
+        // line, each line keeping its unit, and unchanged lines and steps the encoder cannot write copied as they are
+        // (SPEC AC 119); a workout with steps but no description has no text to keep.
         val description = target?.workout?.description
-        val edited =
-            if (target != null &&
-                readBack != null &&
-                afterSteps != null &&
-                !description.isNullOrBlank() &&
-                target.fullyEncodable &&
-                WorkoutClassifier.isFullyEncodable(WorkoutDoc(afterSteps))
-            ) {
+        val previewText =
+            if (readBack != null && afterSteps != null && !description.isNullOrBlank()) {
                 WorkoutTextEditor.edit(description, readBack, afterSteps)
             } else {
                 null
             }
+        // Accept writes the edit, so both the workout read and the proposed steps must encode (AC 62, 63); any other
+        // edit is advisory (AC 8). The incomplete-step marker of [stepsText] is thus only ever previewed, never
+        // written (AC 10).
+        val edited =
+            previewText?.takeIf { target?.fullyEncodable == true && WorkoutClassifier.isFullyEncodable(WorkoutDoc(afterSteps.orEmpty())) }
+        // What the fingerprint hashes: the written edit, else the proposed steps with each unwritable step marked, never
+        // the preview, so how an advisory edit is shown can change without bringing back a rejected card (AC 65, 66).
+        val stableText = if (target != null && afterSteps != null) edited ?: stepsText(afterSteps) else ""
+        val method = input.plan?.method
         val after =
             if (target != null && afterSteps != null) {
-                val method = checkNotNull(input.plan) { "A targeted draft comes from the analysed plan" }.method
+                checkNotNull(method) { "A targeted draft comes from the analysed plan" }
                 // A description that cannot be edited still gets a preview of the proposed steps; it is never written.
-                val text =
-                    edited ?: stepsText(afterSteps, description?.let { WorkoutTextEditor.stepLines(it, readBack.orEmpty()) }.orEmpty())
+                val text = previewText ?: stepsText(afterSteps)
                 // The workout keeps its own name (an external builder's title included) unless the edit changes its title.
                 val derived = TitleDeriver.derive(WorkoutDoc(afterSteps), null, method.titleStyle)
                 val readBackTitle = readBack?.let { TitleDeriver.derive(WorkoutDoc(it), null, method.titleStyle) }
@@ -98,6 +141,7 @@ object RulesEngine {
             } else {
                 null
             }
+        val panes = if (before != null && after != null) shownPanes(before, after, readBack, previewText) else null
         val action = draft.action ?: target?.let { SuggestionAction.WorkoutEdit }
         // An edit is only as sound as the zones it was built from, which only a fully labelled plan states. A goal
         // update or a threshold write touches no workout, so it needs neither.
@@ -115,34 +159,43 @@ object RulesEngine {
             targetDate = target?.date,
             groupId = draft.groupKey?.let { "${draft.ruleId}|$it" },
             writable = writable,
-            before = before,
-            after = after,
+            before = panes?.first ?: before,
+            after = panes?.second ?: after,
             currentValue = draft.currentValue,
             proposedValue = draft.proposedValue,
-            fingerprint = fingerprint(draft.ruleId, target?.workout?.id, after?.text.orEmpty(), draft.comparedValues),
+            fingerprint = fingerprint(draft.ruleId, target?.workout?.id, stableText, draft.comparedValues),
             action = action,
             threshold = draft.threshold,
             targetKind = target?.kind,
-            afterVolume = afterSteps?.let { steps -> target?.let { afterVolume(it, steps, input) } },
+            afterVolume = after?.let { workoutVolume(checkNotNull(input.plan), checkNotNull(target), checkNotNull(afterSteps)) },
+            volumeUnit = method?.volumeUnit?.takeIf { after != null },
+            change = (draft.change ?: Rule.of(draft.ruleId)?.change).takeIf { after != null },
         )
     }
 
-    /** The volume of [target] with [steps], as its plan's reasons state volumes. */
-    private fun afterVolume(
-        target: ClassifiedWorkout,
-        steps: List<StepNode>,
-        input: AnalysisInput,
-    ): String {
-        val plan = checkNotNull(input.plan) { "A targeted draft comes from the analysed plan" }
-        val after = target.workout.copy(doc = WorkoutDoc(steps))
-        return formatVolume(
-            plan.method,
-            WorkoutClassifier
-                .classify(plan.folder, listOf(after), plan.method, null, plan.paces)
-                .workouts
-                .single()
-                .volume,
-        )
+    /**
+     * [before] and [after] with the text the diff shows ([WorkoutSnapshot.shown]) rendered alike, so the panes differ only
+     * where the steps do (SPEC AC 118); the texts written and compared stay as they are. An edited description
+     * ([previewText]) is shown with each step line as the encoder writes it in that line's unit; proposed steps that are
+     * not an edit, against the read-back steps written the same way. Titles stay as they are: a new title is written.
+     * Null when the read-back steps cannot be rendered so.
+     */
+    private fun shownPanes(
+        before: WorkoutSnapshot,
+        after: WorkoutSnapshot,
+        readBack: List<StepNode>?,
+        previewText: String?,
+    ): Pair<WorkoutSnapshot, WorkoutSnapshot>? {
+        val afterSteps = after.steps ?: return null
+        val steps = readBack ?: return null
+        val texts =
+            if (previewText != null) {
+                val shownBefore = WorkoutTextEditor.normalised(before.text, steps) ?: return null
+                shownBefore to (WorkoutTextEditor.edit(shownBefore, steps, afterSteps) ?: return null)
+            } else {
+                stepsText(steps) to stepsText(afterSteps)
+            }
+        return before.copy(shown = "${before.name}\n${texts.first}") to after.copy(shown = "${after.name}\n${texts.second}")
     }
 
     /**
@@ -161,24 +214,19 @@ object RulesEngine {
         return WorkoutSnapshot(workout.name, steps, text)
     }
 
-    /**
-     * [steps] as workout text, laid out as [WorkoutEncoder.encode] does. A step it cannot write keeps its [original]
-     * line (SPEC AC 119), else is marked as incomplete.
-     */
-    private fun stepsText(
-        steps: List<StepNode>,
-        original: Map<LeafStep, String>,
-    ): String {
-        fun leafText(leaf: LeafStep): String =
-            when {
-                WorkoutClassifier.isFullyEncodable(WorkoutDoc(listOf(leaf))) -> WorkoutEncoder.encodeLeaf(leaf)
-                else -> original[leaf] ?: "- ${leaf.label.orEmpty()} $INCOMPLETE_STEP"
-            }
-        return steps.joinToString("\n\n") { node ->
+    /** [steps] as workout text, laid out as [WorkoutEncoder.encode] does, marking each step it cannot write. */
+    private fun stepsText(steps: List<StepNode>): String =
+        steps.joinToString("\n\n") { node ->
             when (node) {
                 is LeafStep -> leafText(node)
                 is RepeatBlock -> (listOf("${node.reps}x") + node.steps.map(::leafText)).joinToString("\n")
             }
         }
-    }
+
+    private fun leafText(leaf: LeafStep): String =
+        if (WorkoutClassifier.isFullyEncodable(WorkoutDoc(listOf(leaf)))) {
+            WorkoutEncoder.encodeLeaf(leaf)
+        } else {
+            "- ${leaf.label.orEmpty()} $INCOMPLETE_STEP"
+        }
 }

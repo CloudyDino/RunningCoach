@@ -1,0 +1,83 @@
+package com.runningcoach.domain
+
+/** What a rule proposes for its target workout; a suggestion's title names it with a verb (SPEC AC 117). */
+enum class ProposedChange {
+    /** Shorten an easy run as one of a week's cut runs, to a volume. */
+    TRIM,
+
+    /** Shorten a run, to a volume. */
+    SHORTEN,
+
+    /** Make a run easier, to a volume. */
+    EASE,
+
+    /** Make a quality session lighter, to the session the after workout names. */
+    EASE_SESSION,
+
+    /** Run a session at T pace instead. */
+    RUN_AT_T,
+
+    /** Run a session as easy running instead. */
+    RUN_EASY,
+
+    /** Drop a run's hill sprints. */
+    DROP_HILLS,
+}
+
+/** The notice on an advisory workout edit: where its change can be made instead (SU-6). */
+const val WORKOUT_ADVISORY_NOTICE = "Advisory only: RunningCoach will not write this change; make it in intervals.icu to apply it."
+
+/**
+ * Every rule a suggestion can come from, in display order (AC 29), with what each one means to the screens: its
+ * category tag (SPEC AC 120), the [change] its targeted suggestions propose unless the rule names another on the draft,
+ * the plan-preview check it answers for when it judges a plan's own shape ([checkName], SPEC AC 115), the methods it
+ * holds for, and the notice on its advisory cards. A new rule, or a method a rule holds for, is one entry here.
+ */
+enum class Rule(
+    val id: String,
+    val category: String,
+    val change: ProposedChange?,
+    val checkName: String? = null,
+    val methods: Set<MethodId> = MethodId.entries.toSet(),
+    val advisoryNotice: String = WORKOUT_ADVISORY_NOTICE,
+) {
+    INJURY_CONFIRM(RuleIds.INJURY_CONFIRM, "Injury", null),
+    R8(RuleIds.rule(8), "Injury", ProposedChange.SHORTEN),
+    R0(RuleIds.rule(0), "Layoff", ProposedChange.EASE),
+    R1(RuleIds.rule(1), "Volume", ProposedChange.TRIM, "Weekly volume within the ceiling and the safe build rate"),
+    R2(RuleIds.rule(2), "Long run", ProposedChange.SHORTEN, "Long run within its share of each week"),
+    R3(RuleIds.rule(3), "Quality", ProposedChange.EASE_SESSION, "Quality sessions within their zone caps"),
+    R4(
+        RuleIds.rule(4),
+        "Quality",
+        ProposedChange.RUN_AT_T,
+        "No interval work in the three weeks before race week",
+        methods = setOf(MethodId.DANIELS),
+    ),
+    R5(RuleIds.rule(5), "Volume", null, "Volume peaks three weeks out, then falls every week", methods = setOf(MethodId.DANIELS)),
+    R6(RuleIds.rule(6), "Quality", ProposedChange.RUN_EASY, "No more quality sessions than the week allows"),
+    R7(RuleIds.rule(7), "Injury", ProposedChange.DROP_HILLS),
+    THRESHOLD(
+        RuleIds.THRESHOLD,
+        "Threshold",
+        null,
+        advisoryNotice = "Advisory only: change the fitness anchor on the Plan page to apply it.",
+    ),
+    ;
+
+    /** Whether this rule holds for plans of [method]; a rule that does not would pass them by having nothing to judge. */
+    fun appliesTo(method: MethodId): Boolean = method in methods
+
+    companion object {
+        private val byId = entries.associateBy { it.id }
+
+        /** The rule with [id]. */
+        fun of(id: String): Rule? = byId[id]
+    }
+}
+
+/** One plan-shape rule's verdict on a plan: [finding] is its first suggestion, null when the plan passes it. */
+data class RuleCheck(
+    val rule: Rule,
+    val finding: Suggestion?,
+)

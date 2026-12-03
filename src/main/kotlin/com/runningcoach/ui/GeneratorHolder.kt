@@ -534,7 +534,7 @@ class GeneratorHolder(
                 val plan = (validation as? PlanValidation.Ok)?.let { PlanGenerator.generate(it.spec) }
                 // The default is the plan's safe-ramp peak, so the warning and the help text name the same peak.
                 val warning = if (plan != null && default != null) PlanRequestValidator.safeBuildWarning(plan, default) else null
-                PreviewOutcome(validation, plan, warning, plan?.let { planChecks(it, warning, day) }.orEmpty())
+                PreviewOutcome(validation, plan, warning, plan?.let { checkRows(it, warning, day) }.orEmpty())
             }
         // The form or the athlete changed while generating: this preview no longer matches them.
         if (version != inputVersion || athleteId != session.selectedAthleteId.value) return

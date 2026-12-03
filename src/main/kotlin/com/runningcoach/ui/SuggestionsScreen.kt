@@ -34,8 +34,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.dp
 import com.runningcoach.app.AcceptResult
 import com.runningcoach.app.aiPrompt
-import com.runningcoach.app.categoryTag
-import com.runningcoach.app.metaLine
 import com.runningcoach.app.methodId
 import com.runningcoach.app.valueChange
 import com.runningcoach.domain.Change
@@ -261,7 +259,7 @@ private fun SuggestionCard(
             Text(cardTitle(suggestion, LocalUnits.current), style = MaterialTheme.typography.cardTitle)
             // Amber only where the user can act on it.
             Tag(categoryTag(suggestion), if (suggestion.writable) Tone.ATTENTION else Tone.NEUTRAL)
-            Text(metaLine(suggestion), style = DataStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(suggestionMeta(suggestion, onCard = true), style = DataStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(suggestion.reason, Modifier.widthIn(max = 760.dp), style = MaterialTheme.typography.bodyMedium)
         val threshold = suggestion.threshold

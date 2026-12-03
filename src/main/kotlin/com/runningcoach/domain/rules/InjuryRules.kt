@@ -6,6 +6,7 @@ import com.runningcoach.domain.ClassifiedWorkout
 import com.runningcoach.domain.INJURY_NIGGLE_THRESHOLD
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.LeafStep
+import com.runningcoach.domain.ProposedChange
 import com.runningcoach.domain.RepeatBlock
 import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.StepNode
@@ -119,13 +120,17 @@ internal object InjuryRules {
                 workout.workout.doc?.steps
                     ?: return@flatMap listOfNotNull(if (workout == firstLong) longCutAdvisory(plan, report, workout, longCut) else null)
             val actions = mutableListOf<String>()
+            // The title names the change: easy running for a session, else the cut, else dropped hills.
+            var change: ProposedChange? = null
             val inWindow = workout.date in from..to
             if (inWindow && workout.kind == WorkoutKind.QUALITY) {
                 steps = listOf(easyOfEqualDuration(plan, workout))
                 actions += "the quality session becomes easy running of the same duration"
+                change = ProposedChange.RUN_EASY
             } else if (inWindow && workout.hasHillSprints) {
                 steps = withoutHills(plan, steps)
                 actions += "hill sprints are dropped, strides kept"
+                change = ProposedChange.DROP_HILLS
             }
             var cutAdvisory: RuleDraft? = null
             if (workout == firstLong) {
@@ -137,6 +142,7 @@ internal object InjuryRules {
                 if (cutSteps != null) {
                     steps = withCutMarker(plan, cutSteps, marker)
                     actions += "the long run is ${formatVolume(plan.method, cut)} shorter"
+                    change = ProposedChange.SHORTEN
                 } else if (cut > 0) {
                     cutAdvisory = longCutAdvisory(plan, report, workout, cut)
                 }
@@ -157,6 +163,7 @@ internal object InjuryRules {
                     proposedValue = null,
                     groupKey = report.startDate.toString(),
                     comparedValues = listOf(report.startDate.toString(), formatVolume(plan.method, longCut)),
+                    change = change,
                 )
         }
     }

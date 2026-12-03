@@ -6,6 +6,7 @@ import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.PlanWorkout
+import com.runningcoach.domain.ProposedChange
 import com.runningcoach.domain.RepeatBlock
 import com.runningcoach.domain.RuleFixtures.DANIELS
 import com.runningcoach.domain.RuleFixtures.D_BANDS
@@ -260,6 +261,26 @@ class InjuryRulesTest {
         assertTrue(Zone.HILL !in zones(s))
         assertEquals(6, afterLeaves(s).count { it.hasLabel(StepLabels.STRIDES) })
         assertEquals(listOf(strides()), checkNotNull(s.after?.steps).filterIsInstance<RepeatBlock>())
+    }
+
+    @Test
+    fun `rule 8 names its change on each edit, easy running for a session, the cut for the long run, else dropped hills`() {
+        val hillLeaf = LeafStep(StepLabels.HILL_SPRINT, 8, null, null, D_BANDS.r, StepIntensity.ACTIVE)
+        val plan =
+            plan(
+                listOf(
+                    workout(1, 1, session(3, tRep())),
+                    workout(2, 2, listOf(easyMi(4.0), hillLeaf)),
+                    workout(3, 6, listOf(longMi(8.0))),
+                ),
+            )
+
+        val changes = RulesEngine.analyse(input(plan).copy(injuryReports = listOf(report))).associate { it.targetWorkoutId to it.change }
+
+        assertEquals<Map<Long?, ProposedChange?>>(
+            mapOf(1L to ProposedChange.RUN_EASY, 2L to ProposedChange.DROP_HILLS, 3L to ProposedChange.SHORTEN),
+            changes,
+        )
     }
 
     @Test

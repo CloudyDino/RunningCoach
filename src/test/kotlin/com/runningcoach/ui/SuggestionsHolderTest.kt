@@ -30,12 +30,14 @@ import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PaceBand
+import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.Vdot
+import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutSnapshot
 import com.runningcoach.domain.ZonePoint
 import com.runningcoach.domain.formatDecimal
@@ -470,9 +472,11 @@ class SuggestionsHolderTest {
                 """"end_date_local":"${folderStart.minusWeeks(8).plusDays(6)}T00:00:00","name":"Calf"}]"""
             val injured = rule1Cuts(externalRecord, 10000, 15000)
 
-            // Only the build rise is left: 20 km plus 1 mi for each of the plan's 2 weekly runs.
+            // Only the build rise is left: 20 km plus 1 mi for each of the plan's 2 weekly runs, each cut run rounded down
+            // to a whole tenth of its km.
             val week1 = 30000.0 - injured.sumOf { 15000.0 - checkNotNull((checkNotNull(it.after?.steps).single() as LeafStep).distanceM) }
-            assertEquals(20000.0 + 2 * METERS_PER_MILE, week1, 1.0)
+            val allowed = 20000.0 + 2 * METERS_PER_MILE
+            assertTrue(week1 <= allowed && week1 > allowed - ProgressionRule.roundingTolerance(VolumeUnit.DISTANCE_M), "$week1")
             assertTrue("allows after 12.4 mi" in injured.first().reason, injured.first().reason)
         }
 
