@@ -63,8 +63,8 @@ data class TypedVolume(
 
 /**
  * A volume field: [text] in the method's unit (metres for Daniels, seconds for Singles), [typed] the same value as the
- * user typed it in a display unit, and [filled] for text the app filled in (the default ceiling, the computed current
- * volume) rather than the user.
+ * user typed it in a display unit, and [filled] for a value the app filled in (the computed current volume) rather than
+ * the user, which the field shows as its hint and leaves blank.
  */
 data class VolumeInput(
     val text: String = "",
@@ -107,9 +107,9 @@ internal fun goalTimeError(text: String): String? =
 /**
  * The generator form for the selected athlete. [raceDate] is null until chosen, and so is [startDate] until a load
  * fills in the default; [goalTime] is an optional `h:mm:ss` or `m:ss` race goal. A blank [ceiling] stands for the default
- * ceiling, and so does one the app [VolumeInput.filled] with it; [currentVolume] is filled with the computed current
- * volume unless the user typed one. [defaultCeiling] is the default for the inputs last previewed, null once they
- * change; [warning] is the preview's safe-build notice; [calendarNote] says when calendar events could not be read.
+ * ceiling; [currentVolume] is filled with the computed current volume unless the user typed one. [defaultCeiling] is
+ * the default for the inputs as they stand once computed, null while they change; [warning] is the preview's
+ * safe-build notice; [calendarNote] says when calendar events could not be read.
  * [recentRuns] are the lookback's runs, newest first.
  */
 data class GeneratorState(
@@ -286,6 +286,7 @@ class GeneratorHolder(
                     ceiling = VolumeInput(ceilingFor(athleteId, it.method, stored)),
                 )
             }
+            refreshDefaultCeiling()
         }
 
     /**
@@ -376,25 +377,26 @@ class GeneratorHolder(
         }
     }
 
-    /** Fills a blank ceiling field with the default for the form as it stands, when one is computable (AC 69). */
-    fun onCeilingBlur(): Job {
-        val form = state.value
-        val day = today
-        if (form.ceiling.text.isNotBlank() || day == null) return completedJob()
-        val request = readForm(form, day).first ?: return completedJob()
+    /**
+     * Computes the default ceiling for the form as it stands, when one is computable, so a blank ceiling field shows it
+     * as its hint; the field text stays as the user left it.
+     */
+    private fun refreshDefaultCeiling() {
+        val day = today ?: return
+        val request = readForm(state.value, day).first ?: return
         val athleteId = session.selectedAthleteId.value
         val version = inputVersion
-        return scope.launch {
+        scope.launch {
             val default = withContext(compute) { PlanRequestValidator.defaultCeiling(request) } ?: return@launch
             if (version != inputVersion || athleteId != session.selectedAthleteId.value) return@launch
-            mutableState.update { it.withDefaultCeiling(default) }
+            mutableState.update { it.copy(defaultCeiling = default) }
         }
     }
 
     /**
      * Sets the current weekly volume from [text] typed in a display unit of [perUnit] metres or seconds; the generator
      * receives it in place of the computed one (AC 65), and the text is kept as typed. Blank text goes back to the
-     * computed value.
+     * computed value, which the blank field shows as its hint.
      */
     fun setCurrentVolumeIn(
         text: String,
@@ -469,10 +471,8 @@ class GeneratorHolder(
             // The form or the athlete changed while generating: this preview no longer matches them.
             if (version != inputVersion || athleteId != session.selectedAthleteId.value) return@launch
             val fieldErrors = (outcome.validation as? PlanValidation.Invalid)?.errors.orEmpty().associate { it.field to it.message }
-            mutableState.update { s ->
-                // A blank ceiling generated with the default, so the field shows it (AC 68).
-                val filled = outcome.default?.takeIf { s.ceiling.text.isBlank() || s.ceiling.filled }?.let { s.withDefaultCeiling(it) } ?: s
-                filled.copy(
+            mutableState.update {
+                it.copy(
                     error = null,
                     fieldErrors = fieldErrors,
                     validation = outcome.validation,
@@ -493,9 +493,8 @@ class GeneratorHolder(
 
     /**
      * The request [form] describes as of [day], null without a race date, and the field errors of text that does not
-     * parse. A blank or filled-in default ceiling leaves the request's ceiling null, so the default is
-     * computed for the inputs as they stand; a blank current volume also reports a blank ceiling, as no default can be
-     * computed without it (AC 66).
+     * parse. A blank ceiling leaves the request's ceiling null, so the default is computed for the inputs as they stand;
+     * a blank current volume also reports a blank ceiling, as no default can be computed without it (AC 66).
      */
     private fun readForm(
         form: GeneratorState,
@@ -519,14 +518,7 @@ class GeneratorHolder(
                     errors[field] = "Enter the $name as a positive number."
                 }
             }
-        val ceiling =
-            form.ceiling.takeUnless { it.filled }?.let {
-                number(
-                    it,
-                    PlanRequestValidator.FIELD_VOLUME_CEILING,
-                    "weekly volume ceiling",
-                )
-            }
+        val ceiling = number(form.ceiling, PlanRequestValidator.FIELD_VOLUME_CEILING, "weekly volume ceiling")
         val currentVolume = number(form.currentVolume, FIELD_CURRENT_VOLUME, "current weekly volume")
         if (form.currentVolume.text.isBlank()) {
             errors[FIELD_CURRENT_VOLUME] = PlanRequestValidator.NO_CURRENT_VOLUME_MESSAGE
@@ -636,8 +628,8 @@ class GeneratorHolder(
 
     /**
      * Applies an input change; any preview no longer matches the inputs, so it is dropped, and so is the default
-     * ceiling unless [keepDefault] (a ceiling edit, which the default does not depend on). A ceiling field filled with
-     * the dropped default goes blank, so the next preview or blur fills in the default for the new inputs.
+     * ceiling unless [keepDefault] (a ceiling edit, which the default does not depend on). A dropped default is
+     * computed again for the new inputs.
      */
     private fun edit(
         keepDefault: Boolean = false,
@@ -653,9 +645,9 @@ class GeneratorHolder(
                 warning = null,
                 result = null,
                 defaultCeiling = next.defaultCeiling.takeIf { keepDefault },
-                ceiling = if (!keepDefault && next.ceiling.filled) VolumeInput() else next.ceiling,
             )
         }
+        if (state.value.defaultCeiling == null) refreshDefaultCeiling()
     }
 
     private fun candidatesFor(
@@ -742,15 +734,31 @@ class GeneratorHolder(
 /** The ceiling to show in a display unit of [perUnit] metres or seconds ([VolumeInput.display]). */
 fun GeneratorState.ceilingText(perUnit: Double): String = ceiling.display(perUnit)
 
+/** The blank ceiling field's hint, the default it stands for shown by [volume]; null while the default is unknown. */
+fun GeneratorState.ceilingHint(volume: (Double) -> String): String? = defaultCeiling?.let { defaultOf(it, volume) }
+
+/** The current volume to show in a display unit of [perUnit] metres or seconds: blank for the computed one. */
+fun GeneratorState.currentVolumeText(perUnit: Double): String = if (currentVolume.filled) "" else currentVolume.display(perUnit)
+
+/** The blank current-volume field's hint, the computed volume it stands for shown by [volume]; null without one. */
+fun GeneratorState.currentVolumeHint(volume: (Double) -> String): String? =
+    currentVolume.takeIf { it.filled }?.number?.let { defaultOf(it, volume) }
+
 /**
  * The ceiling field's help, each volume shown by [volume]: the default and the current volume it builds from
  * (SPEC AC 64), or what a blank field builds from while the default is unknown.
  */
 fun GeneratorState.ceilingHelp(volume: (Double) -> String): String {
     val from = currentVolume.number?.let { "your current ~${volume(it)}/week" } ?: "your current weekly volume"
-    val lead = defaultCeiling?.let { "Default ${volume(it)}" } ?: "Blank"
+    val lead = defaultCeiling?.let { defaultOf(it, volume) } ?: "Blank"
     return "$lead: builds from $from at the books' safe rate"
 }
+
+/** A blank volume field's [default], shown by [volume]. */
+private fun defaultOf(
+    default: Double,
+    volume: (Double) -> String,
+): String = "Default ${volume(default)}"
 
 /**
  * The start date's help: the full weeks to race day, `11 weeks`, plus the days of a partial first week before them,
@@ -776,10 +784,6 @@ private fun countOf(
     n: Long,
     unit: String,
 ): String = if (n == 1L) "1 $unit" else "$n ${unit}s"
-
-/** This state with a blank ceiling field filled with [default], which is still no stored value. */
-private fun GeneratorState.withDefaultCeiling(default: Double): GeneratorState =
-    copy(ceiling = VolumeInput.filled(default), defaultCeiling = default)
 
 /** [text] as a positive finite number, or null. */
 private fun positiveOrNull(text: String): Double? = text.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }

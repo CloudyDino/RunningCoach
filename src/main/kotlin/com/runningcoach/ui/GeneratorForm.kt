@@ -282,10 +282,11 @@ private fun VolumeFields(
         {
             Field(
                 "Current weekly volume",
-                state.currentVolume.display(perUnit),
+                state.currentVolumeText(perUnit),
                 { holder.setCurrentVolumeIn(it, perUnit) },
+                placeholder = state.currentVolumeHint { units.volume(unit, it) },
                 suffix = suffix,
-                help = "Prefilled with your mean of the last ${Analytics.CURRENT_VOLUME_WEEKS} completed weeks",
+                help = "Blank for your mean of the last ${Analytics.CURRENT_VOLUME_WEEKS} completed weeks",
                 error = state.fieldErrors[GeneratorHolder.FIELD_CURRENT_VOLUME],
             )
         },
@@ -294,10 +295,10 @@ private fun VolumeFields(
                 "Weekly ceiling",
                 state.ceilingText(perUnit),
                 { holder.setCeilingIn(it, perUnit) },
+                placeholder = state.ceilingHint { units.volume(unit, it) },
                 suffix = suffix,
                 help = state.ceilingHelp { units.volume(unit, it) },
                 error = state.fieldErrors[PlanRequestValidator.FIELD_VOLUME_CEILING],
-                onBlur = { holder.onCeilingBlur() },
             )
         },
     )

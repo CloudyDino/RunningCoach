@@ -18,7 +18,6 @@ import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.VolumeUnit
-import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatOneDecimal
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.testing.FakeIntervalsServer
@@ -193,7 +192,7 @@ class GeneratorHolderTest {
         }
 
     @Test
-    fun `AC 59 AC 68 a blank ceiling previews with the safe-ramp peak, fills the field and the plan peaks there`() =
+    fun `AC 59 AC 68 a blank ceiling previews with the safe-ramp peak, stays blank with it as the hint and the plan peaks there`() =
         runTest {
             ownerActivities()
             val (session, holder) = holder()
@@ -208,8 +207,9 @@ class GeneratorHolderTest {
             val plan = assertNotNull(state.preview, "${state.validation} ${state.fieldErrors}")
             val peak = PlanGenerator.safeRampPeak(plan.spec)
             assertEquals(peak, plan.spec.volumeCeiling)
-            assertEquals(formatDecimal(peak), state.ceilingInput)
+            assertEquals("  ", state.ceilingInput)
             assertEquals(peak, state.defaultCeiling)
+            assertEquals("Default ${miles(peak)}", state.ceilingHint(miles))
             assertEquals(peak, plan.weeks.maxOf { it.volume }, METERS_PER_MILE)
             assertTrue(state.fieldErrors.isEmpty(), "${state.fieldErrors}")
             assertDefaultNotSaved(holder)
@@ -218,7 +218,7 @@ class GeneratorHolderTest {
 
     /**
      * Once any pending ceiling save has run, no override is stored and a reload shows the ceiling field blank again:
-     * a filled-in default is neither saved nor drafted (AC 68, 69).
+     * the default a blank field stands for is neither saved nor drafted (AC 68).
      */
     private suspend fun TestScope.assertDefaultNotSaved(holder: GeneratorHolder) {
         testScheduler.advanceTimeBy(GeneratorHolder.CEILING_SAVE_DELAY_MS + 1)
@@ -883,6 +883,8 @@ class GeneratorHolderTest {
             )
 
             holder.setCurrentVolumeIn("15", METERS_PER_MILE)
+            assertEquals("15", holder.state.value.currentVolumeText(METERS_PER_MILE))
+            assertNull(holder.state.value.currentVolumeHint(miles))
             holder.setMethod(MethodId.DANIELS)
             val state = holder.previewThreeRuns("")
 
@@ -932,27 +934,49 @@ class GeneratorHolderTest {
         }
 
     @Test
-    fun `AC 69 blurring a blank ceiling fills in the default, which previews with no warning`() =
+    fun `a cleared ceiling stays blank through a reload and preview, hints the default and previews with it`() =
         runTest {
             ownerActivities()
             val (session, holder) = holder()
             holder.load().join()
             holder.fillValidForm()
-            holder.setCeiling(" ").join()
+            holder.setCeilingIn("30", METERS_PER_MILE).join()
 
-            holder.onCeilingBlur().join()
+            holder.setCeilingIn("", METERS_PER_MILE).join()
+            testScheduler.runCurrent()
 
-            val filled = holder.state.value.ceilingInput
-            assertTrue(filled.isNotBlank())
-            assertDefaultNotSaved(holder)
-            holder.onCeilingBlur().join()
+            val default = assertNotNull(holder.state.value.defaultCeiling)
+            assertEquals("", holder.state.value.ceilingText(METERS_PER_MILE))
+            assertEquals("Default ${miles(default)}", holder.state.value.ceilingHint(miles))
             holder.preview().join()
             val plan = assertNotNull(holder.state.value.preview, "${holder.state.value.validation} ${holder.state.value.fieldErrors}")
-            assertEquals(formatDecimal(PlanGenerator.safeRampPeak(plan.spec)), filled)
+            assertEquals(PlanGenerator.safeRampPeak(plan.spec), plan.spec.volumeCeiling)
+            assertEquals(default, plan.spec.volumeCeiling)
             assertNull(holder.state.value.warning)
-            holder.setCeiling("30000").join()
-            holder.onCeilingBlur().join()
-            assertEquals("30000", holder.state.value.ceilingInput)
+            assertEquals("", holder.state.value.ceilingText(METERS_PER_MILE))
+            holder.setRunsPerWeek(4)
+            holder.load().join()
+            testScheduler.runCurrent()
+            assertEquals("", holder.state.value.ceilingText(METERS_PER_MILE))
+            assertNotNull(holder.state.value.ceilingHint(miles))
+            assertDefaultNotSaved(holder)
+            session.close()
+        }
+
+    @Test
+    fun `a typed ceiling is the one the plan is built with and the field shows it as typed`() =
+        runTest {
+            ownerActivities()
+            val (session, holder) = holder()
+            holder.load().join()
+            holder.fillValidForm()
+
+            holder.setCeilingIn("30", METERS_PER_MILE).join()
+            holder.preview().join()
+
+            val plan = assertNotNull(holder.state.value.preview, "${holder.state.value.validation} ${holder.state.value.fieldErrors}")
+            assertEquals(30 * METERS_PER_MILE, plan.spec.volumeCeiling, 1e-6)
+            assertEquals("30", holder.state.value.ceilingText(METERS_PER_MILE))
             session.close()
         }
 
@@ -1107,24 +1131,27 @@ class GeneratorHolderTest {
         }
 
     @Test
-    fun `AC 59 AC 68 a filled-in default follows the inputs, so a later preview builds with the new default`() =
+    fun `AC 59 AC 68 a blank ceiling's default follows the inputs, so a later preview builds with the new default`() =
         runTest {
             steadyAthlete(OWNER, weeklyRuns = 4, runMiles = 5.0)
             val (session, holder) = holder()
             val first = holder.previewThreeRuns("")
             val default = assertNotNull(first.defaultCeiling)
-            assertEquals(formatDecimal(default), first.ceilingInput)
+            assertEquals("", first.ceilingInput)
 
             holder.setCurrentVolumeIn("30", METERS_PER_MILE)
 
-            // The old default no longer stands for these inputs, so the field is blank again until the next preview.
-            assertEquals("", holder.state.value.ceilingInput)
+            // The old default no longer stands for these inputs, so the hint waits for the new one.
+            assertNull(holder.state.value.ceilingHint(miles))
+            testScheduler.runCurrent()
+            val next = assertNotNull(holder.state.value.defaultCeiling)
+            assertTrue(next > default, "$next $default")
             holder.preview().join()
             val plan = assertNotNull(holder.state.value.preview, "${holder.state.value.validation} ${holder.state.value.fieldErrors}")
             val peak = PlanGenerator.safeRampPeak(plan.spec)
-            assertTrue(peak > default, "$peak $default")
+            assertEquals(next, peak)
             assertEquals(peak, plan.spec.volumeCeiling)
-            assertEquals(formatDecimal(peak), holder.state.value.ceilingInput)
+            assertEquals("", holder.state.value.ceilingInput)
             assertTrue(plan.weekVolume(plan.spec.weekIndex(1)) >= 29 * METERS_PER_MILE, "${plan.weeks}")
             assertNull(holder.state.value.warning)
 
@@ -1183,12 +1210,16 @@ class GeneratorHolderTest {
                     .display(METERS_PER_MILE),
             )
             assertFalse(holder.state.value.currentVolume.edited)
+            // The field stays blank, the computed volume its hint.
+            assertEquals("", holder.state.value.currentVolumeText(METERS_PER_MILE))
+            assertEquals("Default 20.0 mi", holder.state.value.currentVolumeHint(miles))
             holder.load().join()
             assertEquals(
                 "20",
                 holder.state.value.currentVolume
                     .display(METERS_PER_MILE),
             )
+            assertEquals("", holder.state.value.currentVolumeText(METERS_PER_MILE))
             val state = holder.previewThreeRuns("")
             assertNull(state.fieldErrors[GeneratorHolder.FIELD_CURRENT_VOLUME])
             val spec = assertNotNull(state.preview, "${state.validation} ${state.fieldErrors}").spec
