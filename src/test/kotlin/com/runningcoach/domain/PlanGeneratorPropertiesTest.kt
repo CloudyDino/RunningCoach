@@ -1,7 +1,6 @@
 package com.runningcoach.domain
 
 import com.runningcoach.testing.PlanFixtures
-import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
@@ -244,10 +243,6 @@ class PlanGeneratorPropertiesTest {
         assertTaperShares(case.method, case.ceilingFactor)
     }
 
-    @Disabled(
-        "SPEC AC 55 gap: at a 1x ceiling Singles race-week easy running is ~212 min, not 0.6 x the 419.5 min peak " +
-            "(~252 min); the race-week run cap (the last week's shortest easy run) binds. See PLAN.md ## Discovered.",
-    )
     @Test
     fun `Singles race week is 0_6 of the peak even when the ceiling sets the peak (AC 55)`() {
         assertTaperShares(SinglesMethod(), 1.0)
