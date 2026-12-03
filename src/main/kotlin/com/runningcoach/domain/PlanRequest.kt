@@ -7,6 +7,7 @@ import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 import kotlin.math.ceil
+import kotlin.math.floor
 
 /**
  * What the user asked for; [startDate] null means the default start, [volumeCeiling] is in the method's unit.
@@ -222,28 +223,61 @@ object PlanRequestValidator {
         if (PlanGenerator.fitsAt(spec, ceiling)) return PlanValidation.Ok(spec)
         // Too low a ceiling leaves runs under the method minimum or no room to taper (a marathon on a low ceiling).
         val minimum = minimumCeiling(spec) ?: return PlanValidation.Blocked(NO_FITTING_CEILING_MESSAGE)
-        val error =
-            ValidationError(
-                FIELD_VOLUME_CEILING,
-                "The weekly volume ceiling must be at least ${volumeText(minimum, req.method.volumeUnit)} for " +
-                    "${req.runsPerWeek} runs a week and this race.",
-            )
-        return PlanValidation.Invalid(listOf(error))
+        val unit = req.method.volumeUnit
+        val forPlan = "for ${req.runsPerWeek} runs a week and this race"
+        val message =
+            if (minimum > ceiling) {
+                "The weekly volume ceiling must be at least ${volumeText(minimum, unit)} $forPlan."
+            } else {
+                // Fitting is not monotone in the ceiling (AC 12), so a ceiling above the minimum may still not fit.
+                val nearest = nearestFittingCeilings(spec, ceiling, minimum).map { volumeText(it, unit) }
+                val fitting = if (nearest.size == 1) "ceiling that fits is" else "ceilings that fit are"
+                "This plan does not fit a weekly volume ceiling of ${volumeText(ceiling, unit)} $forPlan; the nearest " +
+                    "$fitting ${nearest.joinToString(" and ")}."
+            }
+        return PlanValidation.Invalid(listOf(ValidationError(FIELD_VOLUME_CEILING, message)))
     }
 
     /**
-     * The smallest ceiling on the [ProgressionRule.volumeStep] grid, from one step up to the safe-ramp peak, at which
-     * [spec]'s plan fits; the peak itself when no grid value below it fits (SPEC AC 12). Null, without scanning, when
-     * the plan does not fit even at the safe-ramp peak (AC 13).
+     * The smallest ceiling on the [ProgressionRule.volumeStep] grid, from the generator's [PlanGenerator.ceilingFloor]
+     * up to the safe-ramp peak, at which [spec]'s plan fits; the peak itself when no grid value below it fits (SPEC
+     * AC 12). Null, without scanning, when the plan does not fit even at the safe-ramp peak (AC 13).
      */
     internal fun minimumCeiling(spec: PlanSpec): Double? {
         val peak = PlanGenerator.safeRampPeak(spec)
         if (!PlanGenerator.fitsAt(spec, peak)) return null
         val step = ProgressionRule.volumeStep(spec.method.volumeUnit)
-        return generateSequence(1) { it + 1 }
+        // Grid values under the floor cannot fit; starting a step at or below it skips none that can.
+        val first = (PlanGenerator.ceilingFloor(spec) / step).toInt().coerceAtLeast(1)
+        return generateSequence(first) { it + 1 }
             .map { it * step }
             .takeWhile { it < peak }
             .firstOrNull { PlanGenerator.fitsAt(spec, it) } ?: peak
+    }
+
+    /**
+     * The ceilings [spec]'s plan fits at nearest [ceiling], one it does not fit at although it is not below the
+     * [minimum]: the largest fitting grid value below [ceiling], else [minimum], and the smallest fitting grid value
+     * above it, else the safe-ramp peak when that is above it.
+     */
+    private fun nearestFittingCeilings(
+        spec: PlanSpec,
+        ceiling: Double,
+        minimum: Double,
+    ): List<Double> {
+        val step = ProgressionRule.volumeStep(spec.method.volumeUnit)
+        val peak = PlanGenerator.safeRampPeak(spec)
+        val below =
+            generateSequence(ceil(ceiling / step).toInt() - 1) { it - 1 }
+                .map { it * step }
+                .takeWhile { it > minimum }
+                .firstOrNull { PlanGenerator.fitsAt(spec, it) } ?: minimum
+        val above =
+            generateSequence(floor(ceiling / step).toInt() + 1) { it + 1 }
+                .map { it * step }
+                .takeWhile { it < peak }
+                .firstOrNull { PlanGenerator.fitsAt(spec, it) } ?: peak.takeIf { it > ceiling }
+        return listOfNotNull(below, above)
     }
 
     /** [volume] rounded up to the unit the user enters it in, so entering the text clears the check. */

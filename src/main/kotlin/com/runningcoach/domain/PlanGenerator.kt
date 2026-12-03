@@ -118,6 +118,12 @@ object PlanGenerator {
     }
 
     /**
+     * The ceiling below which [fitsAt] never holds for [spec]: every full week runs the long run and at least one easy
+     * run, each at least the method minimum, so no smaller ceiling holds such a week.
+     */
+    fun ceilingFloor(spec: PlanSpec): Double = MIN_NON_QUALITY_RUNS * spec.method.easyRunMinimum
+
+    /**
      * Whether [spec]'s plan fits within [ceiling]: every run keeps the method minimum, no run passes the long-run
      * share, sessions fit their caps and race week still tapers.
      */

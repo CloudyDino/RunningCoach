@@ -8,7 +8,9 @@ import org.junit.jupiter.params.provider.ValueSource
 import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -208,10 +210,51 @@ class PlanRequestValidatorTest {
         // The case this guards: 116 min fails, 117 min fits, 129 min fails and the safe-ramp peak fits again.
         assertTrue(!PlanGenerator.fitsAt(spec, 116 * minute) && PlanGenerator.fitsAt(spec, PlanGenerator.safeRampPeak(spec)))
 
-        val error = errors(request).single()
+        val error = errors(request.copy(volumeCeiling = 116 * minute)).single()
 
         assertEquals(PlanRequestValidator.FIELD_VOLUME_CEILING, error.field)
         assertTrue("at least 117 min" in error.message, error.message)
+        assertEquals(117 * minute, PlanRequestValidator.minimumCeiling(spec))
+    }
+
+    @Test
+    fun `a ceiling above the minimum that does not fit is not called too low and names the nearest that fit (COR-3)`() {
+        val singles = SinglesMethod()
+        val minute = ProgressionRule.volumeStep(singles.volumeUnit)
+        // As above: 117 min is the minimum, and 129 min does not fit.
+        val request = PlanFixtures.request(singles, runsPerWeek = 3, ceiling = 129 * minute, currentVolume = 200 * minute)
+        val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request.copy(volumeCeiling = 117 * minute))).spec
+
+        val error = errors(request).single()
+
+        assertEquals(PlanRequestValidator.FIELD_VOLUME_CEILING, error.field)
+        assertFalse("at least" in error.message, error.message)
+        assertTrue("does not fit a weekly volume ceiling of 129 min" in error.message, error.message)
+        val nearest =
+            Regex("""(\d+) min""")
+                .findAll(error.message.substringAfter("nearest"))
+                .map { it.groupValues[1].toInt() }
+                .toList()
+        assertEquals(2, nearest.size, error.message)
+        val (below, above) = nearest
+        assertTrue(below < 129 && above > 129, error.message)
+        listOf(below, above).forEach { assertTrue(PlanGenerator.fitsAt(spec, it * minute), "$it min: ${error.message}") }
+        ((below + 1) until 129).forEach { assertFalse(PlanGenerator.fitsAt(spec, it * minute), "$it min fits nearer: ${error.message}") }
+        ((129 + 1) until above).forEach { assertFalse(PlanGenerator.fitsAt(spec, it * minute), "$it min fits nearer: ${error.message}") }
+    }
+
+    @Test
+    fun `when only the safe-ramp peak fits, it is the minimum and the plan validates at it (AC 12)`() {
+        val mile = ProgressionRule.volumeStep(daniels.volumeUnit)
+        val request = PlanFixtures.request(daniels, raceDistanceM = MARATHON_M, currentVolume = 31 * mile)
+        val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec
+        val peak = PlanGenerator.safeRampPeak(spec)
+        // The case this guards: the peak is off the grid and no grid value below it fits, one step under it included.
+        assertNotEquals(0.0, peak % mile, 1e-6)
+        assertFalse(PlanGenerator.fitsAt(spec, peak - mile))
+
+        assertEquals(peak, PlanRequestValidator.minimumCeiling(spec))
+        assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request.copy(volumeCeiling = peak)))
     }
 
     @Test
