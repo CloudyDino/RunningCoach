@@ -151,6 +151,80 @@ class GeneratorHolderTest {
             session.close()
         }
 
+    // The owner's last 8 weeks (ownerActivities): Tuesday every week, its longest run each time, Wednesday and Sunday
+    // in 1 of 4 weeks; a median of 1 run a week, raised to the 3 a plan needs.
+    private val ownerRunDays = setOf(DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.SUNDAY)
+
+    private fun GeneratorState.runPattern() = Triple(runsPerWeek, DayOfWeek.entries.toSet() - unavailableDays, longRunDay)
+
+    @Test
+    fun `runs per week, available days and the long-run day default from recent runs, and the preview builds with them`() =
+        runTest {
+            ownerActivities()
+            val (session, holder) = holder()
+
+            holder.load().join()
+
+            val loaded = holder.state.value
+            assertEquals(Triple(3, ownerRunDays, DayOfWeek.TUESDAY), loaded.runPattern())
+            assertTrue(loaded.runPatternInferred)
+            holder.fillValidForm()
+            holder.previewNow().join()
+            val spec = assertNotNull(holder.state.value.preview, "${holder.state.value.fieldErrors}").spec
+            assertEquals(
+                Triple(3, DayOfWeek.entries.toSet() - ownerRunDays, DayOfWeek.TUESDAY),
+                Triple(spec.runsPerWeek, spec.unavailableDays, spec.longRunDay),
+            )
+            session.close()
+        }
+
+    @Test
+    fun `too little recent running keeps the fixed runs per week, days and long-run day`() =
+        runTest {
+            ownerActivities()
+            coachedActivities()
+            val (session, holder) = holder()
+            holder.load().join()
+
+            session.select(COACHED)
+            testScheduler.runCurrent()
+
+            val coached = holder.state.first { it.recentRuns.isNotEmpty() }
+            assertEquals(Triple(5, DayOfWeek.entries.toSet(), DayOfWeek.SUNDAY), coached.runPattern())
+            assertFalse(coached.runPatternInferred)
+            session.close()
+        }
+
+    @Test
+    fun `runs, days and long-run day the user set survive a reload, and each athlete gets its own defaults`() =
+        runTest {
+            ownerActivities()
+            coachedActivities()
+            val (session, holder) = holder()
+            holder.load().join()
+
+            holder.setRunsPerWeek(6)
+            holder.toggleUnavailableDay(DayOfWeek.MONDAY)
+            holder.setLongRunDay(DayOfWeek.SATURDAY)
+            holder.load().join()
+
+            val edited = holder.state.value
+            assertEquals(Triple(6, ownerRunDays + DayOfWeek.MONDAY, DayOfWeek.SATURDAY), edited.runPattern())
+            assertFalse(edited.runPatternInferred)
+            session.select(COACHED)
+            testScheduler.runCurrent()
+            assertEquals(
+                Triple(5, DayOfWeek.entries.toSet(), DayOfWeek.SUNDAY),
+                holder.state.first { it.recentRuns.isNotEmpty() }.runPattern(),
+            )
+            session.select(OWNER)
+            testScheduler.runCurrent()
+            val again = holder.state.first { it.recentRuns.isNotEmpty() }
+            assertEquals(Triple(3, ownerRunDays, DayOfWeek.TUESDAY), again.runPattern())
+            assertTrue(again.runPatternInferred)
+            session.close()
+        }
+
     @Test
     fun `manual race Add callback uses the latest committed date`() =
         runTest {
@@ -964,6 +1038,8 @@ class GeneratorHolderTest {
             assertEquals(default, plan.spec.volumeCeiling)
             assertNull(holder.state.value.warning)
             assertEquals("", holder.state.value.ceilingText(METERS_PER_MILE))
+            // The owner's recent runs leave three weekdays available; a fourth run needs a fourth.
+            holder.toggleUnavailableDay(DayOfWeek.SATURDAY)
             holder.setRunsPerWeek(4)
             holder.load().join()
             testScheduler.runCurrent()

@@ -110,7 +110,8 @@ internal fun goalTimeError(text: String): String? =
  * or before a load). Neither default is ever written into its field. [warning] is the preview's
  * safe-build notice and [checks] its Checks card; [selectedWeek] is the week the preview peeks at.
  * [calendarNote] says when calendar events could not be read. [recentRuns] are the lookback's runs, newest first, as
- * of [today], the last load's date (null until a load completes).
+ * of [today], the last load's date (null until a load completes). [runPatternInferred] is true while [runsPerWeek],
+ * [unavailableDays] and [longRunDay] are as the athlete's recent runs set them (`Analytics.recentRunPattern`).
  */
 data class GeneratorState(
     val loading: Boolean = false,
@@ -124,6 +125,7 @@ data class GeneratorState(
     val goalTime: String = "",
     val unavailableDays: Set<DayOfWeek> = emptySet(),
     val longRunDay: DayOfWeek = DayOfWeek.SUNDAY,
+    val runPatternInferred: Boolean = false,
     val ceiling: VolumeInput = VolumeInput(),
     val currentVolume: VolumeInput = VolumeInput(),
     val computedCurrentVolume: Double? = null,
@@ -204,6 +206,9 @@ class GeneratorHolder(
     private var settings = AthleteSettings()
     private var bases: Map<VolumeUnit, ProgressionBasis> = emptyMap()
 
+    /** Whether runs per week, the available days or the long-run day was set since the athlete was selected. */
+    private var runPatternEdited = false
+
     /** Bumped whenever the preview inputs or the athlete change, so a preview computed for older inputs is dropped. */
     private var inputVersion = 0L
 
@@ -270,6 +275,7 @@ class GeneratorHolder(
             mutableState.update { GeneratorState(writing = it.writing, result = outcome?.result, error = outcome?.error) }
             settings = AthleteSettings()
             bases = emptyMap()
+            runPatternEdited = false
             inputVersion++
             pendingReplace = null
             load()
@@ -281,8 +287,10 @@ class GeneratorHolder(
      * [Analytics.ESTABLISHED_LOOKBACK_WEEKS] weeks of run history for the progression basis, calendar spans and stored
      * settings, then sets the anchor candidates, default anchor, default start date, the ceiling (the draft, else the
      * stored value for the method's unit, else blank for the default) and the computed current volume a blank current
-     * volume field stands for (AC 65). Calendar events that cannot be read leave the spans out, with a note. The
-     * preview then rebuilds on its own ([schedulePreview]).
+     * volume field stands for (AC 65). Runs per week, the available days and the long-run day follow the athlete's
+     * recent runs ([Analytics.recentRunPattern]) until the user sets one of them; too little history keeps them as they
+     * are. Calendar events that cannot be read leave the spans out, with a note. The preview then rebuilds on its own
+     * ([schedulePreview]).
      */
     fun load(): Job =
         loads.launch {
@@ -306,13 +314,19 @@ class GeneratorHolder(
             val historyRuns = history.filter { it.type in RUN_TYPES }
             settings = stored
             bases = VolumeUnit.entries.associateWith { Analytics.volumeBasis(historyRuns, day, it, reports, spans) }
+            val pattern = Analytics.recentRunPattern(historyRuns, day, spans)
             val runs = activities.filter { it.type in RUN_TYPES }.sortedByDescending { it.startDateLocal }
             val candidates = candidatesFor(runs, stored, day)
             inputVersion++
             // The anchors and ceiling may have changed, so an open replace prompt for the old preview is void.
             pendingReplace = null
             mutableState.update {
+                val inferred = pattern?.takeUnless { runPatternEdited }
                 it.copy(
+                    runsPerWeek = inferred?.runsPerWeek ?: it.runsPerWeek,
+                    unavailableDays = inferred?.let { p -> DayOfWeek.entries.toSet() - p.runDays } ?: it.unavailableDays,
+                    longRunDay = inferred?.longRunDay ?: it.longRunDay,
+                    runPatternInferred = inferred != null || it.runPatternInferred,
                     computedCurrentVolume = computedCurrentVolume(it.method),
                     calendarNote = if (events == null) CALENDAR_UNREAD_NOTE else null,
                     preview = null,
@@ -359,14 +373,14 @@ class GeneratorHolder(
     /** Sets the athlete's first day, which may be any weekday (SPEC AC 98); the race date stays as chosen. */
     fun setStartDate(date: LocalDate) = edit { it.copy(startDate = date) }
 
-    fun setRunsPerWeek(runs: Int) = edit { it.copy(runsPerWeek = runs) }
+    fun setRunsPerWeek(runs: Int) = editRunPattern { it.copy(runsPerWeek = runs) }
 
     fun setGoalTime(text: String) = edit { it.copy(goalTime = text) }
 
     fun toggleUnavailableDay(day: DayOfWeek) =
-        edit { it.copy(unavailableDays = if (day in it.unavailableDays) it.unavailableDays - day else it.unavailableDays + day) }
+        editRunPattern { it.copy(unavailableDays = if (day in it.unavailableDays) it.unavailableDays - day else it.unavailableDays + day) }
 
-    fun setLongRunDay(day: DayOfWeek) = edit { it.copy(longRunDay = day) }
+    fun setLongRunDay(day: DayOfWeek) = editRunPattern { it.copy(longRunDay = day) }
 
     fun selectAnchor(anchor: AnchorCandidate) = edit { it.copy(selectedAnchor = anchor) }
 
@@ -744,6 +758,12 @@ class GeneratorHolder(
         schedulePreview()
     }
 
+    /** An edit to runs per week, the available days or the long-run day, which a later load then leaves as set. */
+    private fun editRunPattern(transform: (GeneratorState) -> GeneratorState) {
+        runPatternEdited = true
+        edit { transform(it).copy(runPatternInferred = false) }
+    }
+
     private fun candidatesFor(
         runs: List<RunActivity>,
         stored: AthleteSettings,
@@ -817,6 +837,9 @@ class GeneratorHolder(
 
         /** How many weeks back the hard-efforts list shows every run (SPEC AC 113). */
         const val HARD_EFFORT_RECENT_WEEKS = 6L
+
+        /** Shown under runs per week, the available days and the long-run day while recent runs set them. */
+        const val RUN_PATTERN_HELP = "From your last ${Analytics.RUN_PATTERN_WEEKS} weeks"
 
         /** Shown under the volume fields when the calendar could not be read. */
         const val CALENDAR_UNREAD_NOTE =

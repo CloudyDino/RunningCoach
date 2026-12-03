@@ -149,8 +149,8 @@ object PlanRequestValidator {
     const val NO_CURRENT_VOLUME_MESSAGE = "Enter your current weekly volume, so the plan has a starting volume."
     const val NO_FITTING_CEILING_MESSAGE = "No weekly volume ceiling fits this plan."
 
-    // SPEC "Generator input limits and constraints".
-    private val RUNS_PER_WEEK = 3..7
+    /** The runs per week a plan may have (SPEC "Generator input limits and constraints"). */
+    val RUNS_PER_WEEK = 3..7
 
     /** The weeks a plan may run, as [planWeeks] counts them (SPEC "Generator input limits and constraints"). */
     val PLAN_WEEKS = 6..30

@@ -150,7 +150,8 @@ internal fun FormCard(
                 )
             },
         )
-        Labelled("Runs per week and available days", error = errors[PlanRequestValidator.FIELD_RUNS_PER_WEEK]) {
+        val patternHelp = GeneratorHolder.RUN_PATTERN_HELP.takeIf { state.runPatternInferred }
+        Labelled("Runs per week and available days", error = errors[PlanRequestValidator.FIELD_RUNS_PER_WEEK], help = patternHelp) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.l),
                 verticalArrangement = Arrangement.spacedBy(Spacing.m),
@@ -164,7 +165,7 @@ internal fun FormCard(
         }
         FieldRow(
             {
-                Labelled("Long run day", error = errors[PlanRequestValidator.FIELD_LONG_RUN_DAY]) {
+                Labelled("Long run day", error = errors[PlanRequestValidator.FIELD_LONG_RUN_DAY], help = patternHelp) {
                     Dropdown(DayOfWeek.entries, state.longRunDay, ::dayName, holder::setLongRunDay, fillWidth = true)
                 }
             },

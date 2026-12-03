@@ -3,6 +3,13 @@ package com.runningcoach.domain
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
+import java.time.DayOfWeek
+import java.time.DayOfWeek.FRIDAY
+import java.time.DayOfWeek.MONDAY
+import java.time.DayOfWeek.SATURDAY
+import java.time.DayOfWeek.SUNDAY
+import java.time.DayOfWeek.THURSDAY
+import java.time.DayOfWeek.TUESDAY
 import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -261,5 +268,105 @@ class AnalyticsTest {
         assertEquals(16000.0, Analytics.recentLongestRun(history, volumeToday, VolumeUnit.DISTANCE_M))
         assertEquals(3000.0, Analytics.recentLongestRun(history, volumeToday, VolumeUnit.TIME_SEC))
         assertNull(Analytics.recentLongestRun(emptyList(), volumeToday, VolumeUnit.DISTANCE_M))
+    }
+
+    // A Wednesday whose week starts 8 weeks after [monday], so the pattern window is weeks 0..7 from [monday].
+    private val patternToday = monday.plusWeeks(Analytics.RUN_PATTERN_WEEKS).plusDays(2)
+
+    /** A run of [km] on [day] of week [week] from [monday]. */
+    private fun run(
+        week: Long,
+        day: DayOfWeek,
+        km: Double,
+    ) = activity(monday.plusWeeks(week).plusDays(day.ordinal.toLong()), km * 1000)
+
+    /** In each of [weeks], a run of the given km on each weekday of [days]. */
+    private fun weeksOf(
+        weeks: LongRange,
+        days: Map<DayOfWeek, Double>,
+    ) = weeks.flatMap { week -> days.map { (day, km) -> run(week, day, km) } }
+
+    private val fourRuns = mapOf(TUESDAY to 6.0, THURSDAY to 8.0, SATURDAY to 5.0, SUNDAY to 16.0)
+
+    @Test
+    fun `a steady four runs a week gives four runs on those weekdays with the long run on Sunday`() {
+        // A second run the same day counts once; a one-off Monday (1 week in 8) and runs outside the window do not count.
+        val history =
+            weeksOf(0L..7L, fourRuns) + run(3, TUESDAY, 3.0) + run(5, MONDAY, 4.0) +
+                run(-1, MONDAY, 5.0) + run(-1, FRIDAY, 5.0) + run(8, MONDAY, 30.0) + activity(monday, 40000.0, type = "Ride")
+
+        assertEquals(
+            RunPattern(4, setOf(TUESDAY, THURSDAY, SATURDAY, SUNDAY), SUNDAY),
+            Analytics.recentRunPattern(history, patternToday, emptyList()),
+        )
+    }
+
+    @Test
+    fun `fewer than three weeks with runs give no pattern`() {
+        assertNull(Analytics.recentRunPattern(weeksOf(5L..6L, fourRuns), patternToday, emptyList()))
+        assertNull(Analytics.recentRunPattern(emptyList(), patternToday, emptyList()))
+        assertNotNull(Analytics.recentRunPattern(weeksOf(5L..7L, fourRuns), patternToday, emptyList()))
+    }
+
+    @Test
+    fun `weeks touching a sick, injured or holiday span are left out`() {
+        // Six runs a week in weeks 0-4, under spans; four a week after.
+        val busy = mapOf(MONDAY to 5.0, TUESDAY to 5.0, THURSDAY to 5.0, FRIDAY to 5.0, SATURDAY to 20.0, SUNDAY to 5.0)
+        val history = weeksOf(0L..4L, busy) + weeksOf(5L..7L, fourRuns)
+        val spans =
+            listOf(
+                span(SpanKind.HOLIDAY, monday.minusDays(2), monday.plusDays(1)),
+                span(SpanKind.SICK, monday.plusWeeks(1), monday.plusWeeks(2)),
+                span(SpanKind.INJURED, monday.plusWeeks(3).plusDays(6), monday.plusWeeks(4)),
+            )
+
+        assertEquals(
+            RunPattern(4, setOf(TUESDAY, THURSDAY, SATURDAY, SUNDAY), SUNDAY),
+            Analytics.recentRunPattern(history, patternToday, spans),
+        )
+        assertEquals(6, Analytics.recentRunPattern(history, patternToday, emptyList())?.runsPerWeek)
+        assertNull(Analytics.recentRunPattern(history, patternToday, spans + span(SpanKind.SICK, patternToday.minusWeeks(2), patternToday)))
+    }
+
+    @Test
+    fun `runs per week is the median rounded half-up, at least three, with the run days topped up by the most-run others`() {
+        // Two runs a week, plus Friday in 1 of 8 weeks (under the 25% share) and Monday in none.
+        val twice = weeksOf(0L..7L, mapOf(TUESDAY to 6.0, SUNDAY to 12.0)) + run(2, FRIDAY, 5.0)
+        assertEquals(RunPattern(3, setOf(TUESDAY, FRIDAY, SUNDAY), SUNDAY), Analytics.recentRunPattern(twice, patternToday, emptyList()))
+
+        // Weeks of 4, 4, 5 and 5 runs: a median of 4.5 rounds up to 5.
+        val mixed = weeksOf(0L..3L, fourRuns) + run(2, MONDAY, 5.0) + run(3, MONDAY, 5.0)
+        assertEquals(5, Analytics.recentRunPattern(mixed, patternToday, emptyList())?.runsPerWeek)
+    }
+
+    @Test
+    fun `the long-run day is the weekday most often holding the week's longest run, the latest of equal ones`() {
+        val saturdayFirst =
+            weeksOf(0L..1L, mapOf(TUESDAY to 6.0, SATURDAY to 16.0, SUNDAY to 5.0)) +
+                weeksOf(2L..3L, mapOf(TUESDAY to 6.0, SATURDAY to 5.0, SUNDAY to 16.0))
+        assertEquals(SUNDAY, Analytics.recentRunPattern(saturdayFirst, patternToday, emptyList())?.longRunDay)
+
+        val sundayFirst =
+            weeksOf(0L..1L, mapOf(TUESDAY to 6.0, SATURDAY to 5.0, SUNDAY to 16.0)) +
+                weeksOf(2L..3L, mapOf(TUESDAY to 6.0, SATURDAY to 16.0, SUNDAY to 5.0))
+        assertEquals(SATURDAY, Analytics.recentRunPattern(sundayFirst, patternToday, emptyList())?.longRunDay)
+
+        // Equal longest runs in a week go to the later day.
+        val even = weeksOf(0L..3L, mapOf(TUESDAY to 6.0, SATURDAY to 12.0, SUNDAY to 12.0))
+        assertEquals(SUNDAY, Analytics.recentRunPattern(even, patternToday, emptyList())?.longRunDay)
+    }
+
+    @Test
+    fun `the long-run day is a run day even when run on in under a quarter of the weeks`() {
+        // Five weeks, each long run on a different weekday; Tuesday and Thursday are run every week.
+        val longDays = listOf(MONDAY, FRIDAY, SATURDAY, SUNDAY, DayOfWeek.WEDNESDAY)
+        val history =
+            (0L..4L).flatMap { week -> listOf(run(week, TUESDAY, 5.0), run(week, THURSDAY, 5.0), run(week, longDays[week.toInt()], 15.0)) }
+
+        val pattern = assertNotNull(Analytics.recentRunPattern(history, patternToday, emptyList()))
+
+        assertEquals(DayOfWeek.WEDNESDAY, pattern.longRunDay)
+        assertTrue(pattern.longRunDay in pattern.runDays)
+        assertEquals(3, pattern.runsPerWeek)
     }
 }

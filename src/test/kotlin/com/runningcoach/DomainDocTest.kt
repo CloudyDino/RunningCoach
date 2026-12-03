@@ -64,6 +64,7 @@ class DomainDocTest {
             setOf(
                 "Current volume",
                 "Established volume",
+                "Recent run pattern",
                 "Regain tiers",
                 "Regain hold",
                 "Injury-prone regime",

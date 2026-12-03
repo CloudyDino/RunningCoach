@@ -246,6 +246,13 @@ and chapter) or is marked as the app's own choice.
   week counts as zero; with no run in those weeks there is no current volume. app default (no book source)
 - **Established volume**: the highest level the athlete held for at least 3 consecutive completed weeks in the last
   52, taken as the largest of the 3-week minimums. app default (no book source)
+- **Recent run pattern**: the plan builder's runs per week, available days and long-run day start from the last 8
+  completed Monday–Sunday weeks, counting at most one run a day. A week overlapping a sick, injured or holiday event,
+  or with no run, is left out; with fewer than 3 weeks left the fixed defaults (5 runs, every day, Sunday) stand. Runs
+  per week is the median of those weeks' run days, rounded half-up and held to 3–7. A weekday run on in at least 25%
+  of the weeks is available; the long-run day, the weekday most often holding a week's longest run by distance (the
+  latest of equal ones), is too. Too few available days for the runs a week adds the most-run other weekdays. They
+  only fill fields the user has not set since choosing the athlete. app default (no book source)
 - **Regain tiers**: below established volume, weekly volume climbs through 1/3, 1/2, 3/4 and all of it, starting at
   the first tier above current volume and never passing it (Daniels ch. 9).
 - **Regain hold**: each level below established volume is held 2 weeks before the next tier.
