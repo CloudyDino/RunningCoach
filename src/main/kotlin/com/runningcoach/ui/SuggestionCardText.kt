@@ -2,6 +2,7 @@ package com.runningcoach.ui
 
 import com.runningcoach.app.shortReason
 import com.runningcoach.app.suggestionTitle
+import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 
@@ -29,6 +30,17 @@ internal fun cardTitle(
 
 /** The muted line under [s]'s title in the dashboard preview: its short reason and whether it can be accepted (SPEC AC 107). */
 internal fun suggestionMeta(s: Suggestion): String = "${shortReason(s)} · ${if (s.writable) "actionable" else "advisory"}"
+
+/**
+ * The notice on advisory card [s], saying where its change can be made instead (SU-6): a threshold card's rests on the
+ * fitness anchor, any other's on the workout in intervals.icu.
+ */
+internal fun advisoryNotice(s: Suggestion): String =
+    if (s.ruleId == RuleIds.THRESHOLD) {
+        "Advisory only: change the fitness anchor on the Plan page to apply it."
+    } else {
+        "Advisory only: RunningCoach will not write this change; make it in intervals.icu to apply it."
+    }
 
 /** The confirmation of threshold [write]: the change in [units], then what it does to workouts and past runs. */
 internal fun thresholdConfirmText(

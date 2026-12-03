@@ -28,6 +28,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.SerializationException
 import java.io.IOException
 import java.time.LocalDate
+import java.time.LocalTime
 
 /** A threshold card's [write] awaiting the user's confirmation, for [athleteId], the athlete it was analysed for. */
 data class PendingThreshold(
@@ -37,7 +38,8 @@ data class PendingThreshold(
 
 /**
  * The selected athlete's last analysis, last Accept or threshold write outcome, and whether a write for them is in
- * flight (AC 101); [confirming] is the threshold write awaiting the user's confirmation.
+ * flight (AC 101); [confirming] is the threshold write awaiting the user's confirmation. [analysedAt] is when the shown
+ * analysis finished, on the app clock.
  */
 data class SuggestionsState(
     val loading: Boolean = false,
@@ -47,6 +49,7 @@ data class SuggestionsState(
     val result: AcceptResult? = null,
     val writing: Boolean = false,
     val confirming: PendingThreshold? = null,
+    val analysedAt: LocalTime? = null,
 )
 
 /**
@@ -237,7 +240,8 @@ class SuggestionsHolder(
             mutableState.update { it.withoutActions() }
             val athleteId = session.selectedAthleteId.value
             val context = prefsOrLoadException { analysis.analyse(state.value.selectedFolderId, methodOverride) }
-            mutableState.update { it.copy(context = context, selectedFolderId = context.folderId) }
+            val at = LocalTime.now(session.services.clock)
+            mutableState.update { it.copy(context = context, selectedFolderId = context.folderId, analysedAt = at) }
             countWritable(athleteId, context)
         }
 

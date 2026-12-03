@@ -354,11 +354,14 @@ class RulesEngineTest {
         val before = checkNotNull(s.before)
         val after = checkNotNull(s.after)
 
-        assertTrue(DiffLine("6x", Change.SAME) in diff)
-        assertTrue(DiffLine(WorkoutEncoder.encodeLeaf(easyMi(6.0)), Change.REMOVED) in diff)
-        assertTrue(DiffLine(WorkoutEncoder.encodeLeaf(afterLeaves(s).first()), Change.ADDED) in diff)
-        assertEquals("${before.name}\n${before.text}".lines(), diff.filter { it.change != Change.ADDED }.map { it.text })
-        assertEquals("${after.name}\n${after.text}".lines(), diff.filter { it.change != Change.REMOVED }.map { it.text })
+        // The diff shows lines without the encoder's default intensity token (SPEC AC 119).
+        fun shown(text: String) = text.lines().map { it.replace(" intensity=active", "") }
+        val lines = diff.map { it.text to it.change }
+        assertTrue("6x" to Change.SAME in lines)
+        assertTrue(shown(WorkoutEncoder.encodeLeaf(easyMi(6.0))).single() to Change.REMOVED in lines)
+        assertTrue(shown(WorkoutEncoder.encodeLeaf(afterLeaves(s).first())).single() to Change.ADDED in lines)
+        assertEquals(shown("${before.name}\n${before.text}"), diff.filter { it.change != Change.ADDED }.map { it.text })
+        assertEquals(shown("${after.name}\n${after.text}"), diff.filter { it.change != Change.REMOVED }.map { it.text })
 
         val advisory = result.first { it.ruleId == RuleIds.THRESHOLD }
         assertNull(advisory.targetWorkoutId)

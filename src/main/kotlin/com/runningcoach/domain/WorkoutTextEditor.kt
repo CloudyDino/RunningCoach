@@ -34,6 +34,26 @@ object WorkoutTextEditor {
         return if (edits.apply(located, after, TOP_LEVEL_SEPARATOR)) edits.render() else null
     }
 
+    /**
+     * Each step of [steps] (the doc intervals.icu parsed from [description]) with the description line it was parsed
+     * from, trimmed; empty when the lines do not line up with [steps].
+     */
+    fun stepLines(
+        description: String,
+        steps: List<StepNode>,
+    ): Map<LeafStep, String> {
+        val lines = description.split("\n")
+
+        fun leaves(located: List<Located>): List<Pair<LeafStep, String>> =
+            located.flatMap { l ->
+                when (val node = l.node) {
+                    is LeafStep -> listOf(node to lines[l.lines.single()].trim())
+                    is RepeatBlock -> leaves(l.children)
+                }
+            }
+        return locate(lines, steps)?.let(::leaves)?.toMap().orEmpty()
+    }
+
     /** A step node of the original doc with the description line indices it was parsed from. */
     private class Located(
         val node: StepNode,

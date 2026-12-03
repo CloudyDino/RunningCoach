@@ -1,13 +1,13 @@
 package com.runningcoach.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,13 +26,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.dp
 import com.runningcoach.app.AcceptResult
 import com.runningcoach.app.aiPrompt
+import com.runningcoach.app.categoryTag
+import com.runningcoach.app.metaLine
+import com.runningcoach.app.methodId
 import com.runningcoach.app.valueChange
 import com.runningcoach.domain.Change
 import com.runningcoach.domain.DiffLine
@@ -53,6 +57,7 @@ import com.runningcoach.ui.components.DateField
 import com.runningcoach.ui.components.Dropdown
 import com.runningcoach.ui.components.ErrorText
 import com.runningcoach.ui.components.Field
+import com.runningcoach.ui.components.Inset
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Notice
 import com.runningcoach.ui.components.Panel
@@ -87,12 +92,15 @@ fun SuggestionsScreen(holder: SuggestionsHolder) {
             },
         loading = state.loading || state.writing,
         actions = {
+            state.analysedAt?.let { Muted("Analysed ${it.format(Dates.time)}") }
             if (context != null && context.folders.isNotEmpty()) {
                 val selected = context.folders.firstOrNull { it.id == (state.selectedFolderId ?: context.folderId) }
+                // Only the analysed plan's record is read, so only its label names a method.
+                val method = context.record?.methodId
                 Dropdown<FolderSnapshot?>(
                     context.folders,
                     selected,
-                    { it?.name ?: "Choose a plan" },
+                    { f -> f?.let { pickerLabel(it, if (it.id == context.folderId) method else null) } ?: "Choose a plan" },
                     { folder -> folder?.let { holder.selectFolder(it.id) } },
                     Modifier.widthIn(max = 280.dp),
                     prefix = "Plan",
@@ -251,9 +259,9 @@ private fun SuggestionCard(
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             Text(cardTitle(suggestion, LocalUnits.current), style = MaterialTheme.typography.cardTitle)
-            Tag(if (suggestion.writable) "Actionable" else "Advisory", if (suggestion.writable) Tone.PRIMARY else Tone.NEUTRAL)
-            val target = suggestion.targetDate?.let { " · $it" }.orEmpty()
-            Text("${suggestion.ruleId}$target", style = DataStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // Amber only where the user can act on it.
+            Tag(categoryTag(suggestion), if (suggestion.writable) Tone.ATTENTION else Tone.NEUTRAL)
+            Text(metaLine(suggestion), style = DataStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(suggestion.reason, Modifier.widthIn(max = 760.dp), style = MaterialTheme.typography.bodyMedium)
         val threshold = suggestion.threshold
@@ -266,9 +274,10 @@ private fun SuggestionCard(
             Text(valueChange(suggestion), style = DataStyles.table)
         }
         Muted(suggestion.citation)
-        if (!suggestion.writable) Notice("Advisory only: RunningCoach will not write this change.")
+        if (!suggestion.writable) Notice(advisoryNotice(suggestion), transparent = true)
         if (settingGoal) GoalEditor(null, holder) { settingGoal = false }
         FlowRow(
+            Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(Spacing.m),
             verticalArrangement = Arrangement.spacedBy(Spacing.m),
             itemVerticalAlignment = Alignment.Bottom,
@@ -278,7 +287,10 @@ private fun SuggestionCard(
                 CardButton.SET_GOAL -> if (!settingGoal) AppButton("Set goal", { settingGoal = true }, kind = ButtonKind.PRIMARY)
                 CardButton.NONE -> Unit
             }
-            AppButton("Reject", { holder.reject(suggestion) })
+            // An advisory card is only set aside; it was never going to be written.
+            AppButton(if (suggestion.writable) "Reject" else "Dismiss", { holder.reject(suggestion) })
+            // From the Medium width the AI action sits apart, at the row's end.
+            if (LocalWindowWidth.current >= Breakpoints.Medium) Spacer(Modifier.weight(1f))
             AppButton(
                 "Copy for AI",
                 { clipboard.setText(AnnotatedString(aiPrompt(suggestion))) },
@@ -321,7 +333,13 @@ private fun ThresholdConfirm(
     )
 }
 
-/** Now and Proposed side by side (stacked when narrow); removed lines red, added lines green. */
+/** How strongly a changed span is tinted behind its text. */
+private const val DIFF_TINT_ALPHA = 0.12f
+
+/**
+ * Now and Proposed side by side (stacked when narrow), each in an [Inset]; within a changed line only its changed
+ * spans are marked, removed red and added green, and unchanged lines stay plain (SPEC AC 118).
+ */
 @Composable
 private fun DiffView(suggestion: Suggestion) {
     val lines = suggestion.diff()
@@ -330,37 +348,10 @@ private fun DiffView(suggestion: Suggestion) {
     // Below the Medium width Now and Proposed stack.
     val stacked = LocalWindowWidth.current < Breakpoints.Medium
     val pane: @Composable (String, List<DiffLine>, Modifier) -> Unit = { title, list, m ->
-        Column(
-            m
-                .clip(MaterialTheme.shapes.small)
-                .background(MaterialTheme.colorScheme.background)
-                .border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.small)
-                .padding(horizontal = Spacing.l, vertical = Spacing.ml),
-            verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
-        ) {
-            Muted(title)
-            list.forEach { line ->
-                val color =
-                    when (line.change) {
-                        Change.ADDED -> ext.success
-                        Change.REMOVED -> MaterialTheme.colorScheme.error
-                        Change.SAME -> null
-                    }.takeIf { line.text.isNotBlank() }
-                Text(
-                    line.text.ifEmpty { " " },
-                    Modifier
-                        .then(
-                            if (color !=
-                                null
-                            ) {
-                                Modifier.clip(MaterialTheme.shapes.extraSmall).background(color.copy(alpha = 0.12f))
-                            } else {
-                                Modifier
-                            },
-                        ).padding(horizontal = Spacing.xs),
-                    style = DataStyles.text,
-                    color = color ?: MaterialTheme.colorScheme.onSurface,
-                )
+        Inset(m) {
+            Column(Modifier.fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+                Muted(title)
+                list.forEach { DiffText(it) }
             }
         }
     }
@@ -384,6 +375,26 @@ private fun DiffView(suggestion: Suggestion) {
             pane("Proposed", proposed, Modifier.weight(1f).fillMaxHeight())
         }
     }
+}
+
+/** One diff line, its changed spans in the change's colour on a tint of it. */
+@Composable
+private fun DiffText(line: DiffLine) {
+    val color =
+        when (line.change) {
+            Change.ADDED -> ext.success
+            Change.REMOVED -> MaterialTheme.colorScheme.error
+            Change.SAME -> null
+        }
+    val text =
+        buildAnnotatedString {
+            append(line.text.ifEmpty { " " })
+            if (color != null) {
+                val mark = SpanStyle(color = color, background = color.copy(alpha = DIFF_TINT_ALPHA))
+                line.spans.forEach { addStyle(mark, it.first, it.last + 1) }
+            }
+        }
+    Text(text, style = DataStyles.text, color = MaterialTheme.colorScheme.onSurface)
 }
 
 @Composable

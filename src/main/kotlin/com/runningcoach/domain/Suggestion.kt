@@ -157,19 +157,38 @@ data class WorkoutSnapshot(
 
 enum class Change { SAME, ADDED, REMOVED }
 
-/** One line of a before/after diff. */
+/**
+ * Stands in for a step the encoder cannot write, in a previewed after text that has no original line for it; a diff
+ * never shows it ([diffLines]).
+ */
+const val INCOMPLETE_STEP = "(step without amount or pace)"
+
+/** The encoder's default intensity token, which says nothing a reader needs; a diff never shows it ([diffLines]). */
+private val ACTIVE_INTENSITY = Regex("""\s*intensity=active\b""")
+private val INCOMPLETE_STEP_MARK = Regex("""\s*""" + Regex.escape(INCOMPLETE_STEP))
+
+/**
+ * One line of a before/after diff; a [Change.SAME] line is unchanged in both panes. A changed line's [spans] are the
+ * character ranges that differ from the line it replaces, or the whole line when it replaces none.
+ */
 data class DiffLine(
     val text: String,
     val change: Change,
+    val spans: List<IntRange> = emptyList(),
 )
 
-/** Line diff of [before] against [after] along their longest common subsequence; removals precede additions at a change. */
+/**
+ * Line diff of [before] against [after] along their longest common subsequence; removals precede additions at a change.
+ * Encoder noise ([ACTIVE_INTENSITY], [INCOMPLETE_STEP]) is stripped first (SPEC AC 119). Within a change the k-th removed
+ * line pairs with the k-th added one, and each highlights only what lies between their common prefix and suffix (SPEC
+ * AC 118).
+ */
 fun diffLines(
     before: String,
     after: String,
 ): List<DiffLine> {
-    val a = before.lines()
-    val b = after.lines()
+    val a = before.lines().map(::withoutNoise)
+    val b = after.lines().map(::withoutNoise)
     // common[i][j]: longest common subsequence of a[i..] and b[j..].
     val common = Array(a.size + 1) { IntArray(b.size + 1) }
     for (i in a.indices.reversed()) {
@@ -191,14 +210,53 @@ fun diffLines(
             else -> diff += DiffLine(b[j++], Change.ADDED)
         }
     }
-    return diff
+    return withSpans(diff)
 }
+
+/** [line] without the encoder's default intensity token and the incomplete-step marker. */
+private fun withoutNoise(line: String): String = line.replace(ACTIVE_INTENSITY, "").replace(INCOMPLETE_STEP_MARK, "")
+
+/** [diff] with each changed line's [DiffLine.spans]: paired lines by common prefix and suffix, unpaired ones whole. */
+private fun withSpans(diff: List<DiffLine>): List<DiffLine> {
+    val out = mutableListOf<DiffLine>()
+    var k = 0
+    while (k < diff.size) {
+        if (diff[k].change == Change.SAME) {
+            out += diff[k++]
+            continue
+        }
+        val removed = diff.drop(k).takeWhile { it.change == Change.REMOVED }
+        val added = diff.drop(k + removed.size).takeWhile { it.change == Change.ADDED }
+        val pairs = minOf(removed.size, added.size)
+        val spans = removed.zip(added).map { (r, a) -> changedSpans(r.text, a.text) }
+        out += removed.mapIndexed { n, r -> r.copy(spans = if (n < pairs) spans[n].first else whole(r.text)) }
+        out += added.mapIndexed { n, a -> a.copy(spans = if (n < pairs) spans[n].second else whole(a.text)) }
+        k += removed.size + added.size
+    }
+    return out
+}
+
+/** The range of [old] and of [new] between their common prefix and suffix; empty for a side with nothing there. */
+private fun changedSpans(
+    old: String,
+    new: String,
+): Pair<List<IntRange>, List<IntRange>> {
+    val prefix = old.commonPrefixWith(new).length
+    val suffix = old.drop(prefix).commonSuffixWith(new.drop(prefix)).length
+    return nonEmpty(prefix until old.length - suffix) to nonEmpty(prefix until new.length - suffix)
+}
+
+private fun whole(text: String): List<IntRange> = nonEmpty(text.indices)
+
+private fun nonEmpty(range: IntRange): List<IntRange> = if (range.isEmpty()) emptyList() else listOf(range)
 
 /**
  * One coaching suggestion. A targeted suggestion names [targetWorkoutId] and shows [before]/[after]; an untargeted one
  * states [currentValue]/[proposedValue]. [action] is what accepting it does, null when there is nothing to accept, and
  * only a [writable] suggestion can be accepted (a workout edit that cannot be written is advisory). Suggestions sharing a [groupId] come from one rule action spanning several
- * workouts. [threshold] is what a threshold card rests on, shown on the card.
+ * workouts. [threshold] is what a threshold card rests on, shown on the card. [targetKind] is the target's classified
+ * kind and [afterVolume] the proposed workout's volume as reasons state volumes (`3.4 mi`, `35 min`); both are null
+ * without a target, and the latter without a proposed workout.
  */
 data class Suggestion(
     val ruleId: String,
@@ -215,6 +273,8 @@ data class Suggestion(
     val fingerprint: String,
     val action: SuggestionAction? = null,
     val threshold: ThresholdBasis? = null,
+    val targetKind: WorkoutKind? = null,
+    val afterVolume: String? = null,
 ) {
     /** Line diff of title plus workout text, before against after; empty without both (AC 64). */
     fun diff(): List<DiffLine> {

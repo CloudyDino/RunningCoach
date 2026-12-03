@@ -14,9 +14,6 @@ object RulesEngine {
     // Display order across rules (AC 29); within one rule, target date then workout id.
     private val RULE_ORDER = listOf(RuleIds.INJURY_CONFIRM, RuleIds.rule(8)) + (0..7).map(RuleIds::rule) + RuleIds.THRESHOLD
 
-    // Stands in for a step the encoder cannot write, so a preview never fails on a hand-written workout.
-    private const val INCOMPLETE_STEP = "(step without amount or pace)"
-
     /** The suggestions for [input], ordered for display, with past-dated and rejected ones dropped. */
     fun analyse(input: AnalysisInput): List<Suggestion> =
         drafts(input)
@@ -91,7 +88,8 @@ object RulesEngine {
             if (target != null && afterSteps != null) {
                 val method = checkNotNull(input.plan) { "A targeted draft comes from the analysed plan" }.method
                 // A description that cannot be edited still gets a preview of the proposed steps; it is never written.
-                val text = edited ?: stepsText(afterSteps)
+                val text =
+                    edited ?: stepsText(afterSteps, description?.let { WorkoutTextEditor.stepLines(it, readBack.orEmpty()) }.orEmpty())
                 // The workout keeps its own name (an external builder's title included) unless the edit changes its title.
                 val derived = TitleDeriver.derive(WorkoutDoc(afterSteps), null, method.titleStyle)
                 val readBackTitle = readBack?.let { TitleDeriver.derive(WorkoutDoc(it), null, method.titleStyle) }
@@ -124,6 +122,26 @@ object RulesEngine {
             fingerprint = fingerprint(draft.ruleId, target?.workout?.id, after?.text.orEmpty(), draft.comparedValues),
             action = action,
             threshold = draft.threshold,
+            targetKind = target?.kind,
+            afterVolume = afterSteps?.let { steps -> target?.let { afterVolume(it, steps, input) } },
+        )
+    }
+
+    /** The volume of [target] with [steps], as its plan's reasons state volumes. */
+    private fun afterVolume(
+        target: ClassifiedWorkout,
+        steps: List<StepNode>,
+        input: AnalysisInput,
+    ): String {
+        val plan = checkNotNull(input.plan) { "A targeted draft comes from the analysed plan" }
+        val after = target.workout.copy(doc = WorkoutDoc(steps))
+        return formatVolume(
+            plan.method,
+            WorkoutClassifier
+                .classify(plan.folder, listOf(after), plan.method, null, plan.paces)
+                .workouts
+                .single()
+                .volume,
         )
     }
 
@@ -143,19 +161,24 @@ object RulesEngine {
         return WorkoutSnapshot(workout.name, steps, text)
     }
 
-    /** [steps] as workout text, laid out as [WorkoutEncoder.encode] does, marking each step it cannot write. */
-    private fun stepsText(steps: List<StepNode>): String =
-        steps.joinToString("\n\n") { node ->
+    /**
+     * [steps] as workout text, laid out as [WorkoutEncoder.encode] does. A step it cannot write keeps its [original]
+     * line (SPEC AC 119), else is marked as incomplete.
+     */
+    private fun stepsText(
+        steps: List<StepNode>,
+        original: Map<LeafStep, String>,
+    ): String {
+        fun leafText(leaf: LeafStep): String =
+            when {
+                WorkoutClassifier.isFullyEncodable(WorkoutDoc(listOf(leaf))) -> WorkoutEncoder.encodeLeaf(leaf)
+                else -> original[leaf] ?: "- ${leaf.label.orEmpty()} $INCOMPLETE_STEP"
+            }
+        return steps.joinToString("\n\n") { node ->
             when (node) {
                 is LeafStep -> leafText(node)
                 is RepeatBlock -> (listOf("${node.reps}x") + node.steps.map(::leafText)).joinToString("\n")
             }
         }
-
-    private fun leafText(leaf: LeafStep): String =
-        if (WorkoutClassifier.isFullyEncodable(WorkoutDoc(listOf(leaf)))) {
-            WorkoutEncoder.encodeLeaf(leaf)
-        } else {
-            "- ${leaf.label.orEmpty()} $INCOMPLETE_STEP"
-        }
+    }
 }

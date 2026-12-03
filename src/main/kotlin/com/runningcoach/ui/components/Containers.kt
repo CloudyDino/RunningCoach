@@ -187,22 +187,29 @@ fun ConfirmDialog(
     )
 }
 
-/** An inline message with an icon; [action] sits on the right. */
+/** An inline message with an icon; [action] sits on the right. A [transparent] one is only outlined, for a quiet aside. */
 @Composable
 fun Notice(
     text: String,
     modifier: Modifier = Modifier,
     tone: Tone = Tone.NEUTRAL,
     icon: ImageVector = AppIcons.Info,
+    transparent: Boolean = false,
     action: (@Composable () -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val accent = tone.color()
+    val fill =
+        when {
+            transparent -> Color.Transparent
+            tone == Tone.NEUTRAL -> colors.surfaceContainerLow
+            else -> accent.copy(alpha = 0.1f)
+        }
     Row(
         modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
-            .background(if (tone == Tone.NEUTRAL) colors.surfaceContainerLow else accent.copy(alpha = 0.1f))
+            .background(fill)
             .border(1.dp, if (tone == Tone.NEUTRAL) colors.outline else accent.copy(alpha = 0.45f), MaterialTheme.shapes.medium)
             .padding(horizontal = Spacing.xl, vertical = Spacing.l),
         verticalAlignment = Alignment.CenterVertically,
