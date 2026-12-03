@@ -16,6 +16,7 @@ import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanGenerator
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.RuleIds
+import com.runningcoach.domain.SECONDS_PER_MINUTE
 import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.formatOneDecimal
@@ -209,7 +210,7 @@ class GeneratorHolderTest {
             assertEquals(peak, plan.spec.volumeCeiling)
             assertEquals("  ", state.ceilingInput)
             assertEquals(peak, state.defaultCeiling)
-            assertEquals("Default ${miles(peak)}", state.ceilingHint(miles))
+            assertEquals("Default ${entryText(peak, METERS_PER_MILE)}", state.ceilingHint(METERS_PER_MILE))
             assertEquals(peak, plan.weeks.maxOf { it.volume }, METERS_PER_MILE)
             assertTrue(state.fieldErrors.isEmpty(), "${state.fieldErrors}")
             assertDefaultNotSaved(holder)
@@ -876,15 +877,11 @@ class GeneratorHolderTest {
             steadyAthlete(OWNER, weeklyRuns = 4, runMiles = 5.0)
             val (session, holder) = holder()
             holder.load().join()
-            assertEquals(
-                "20",
-                holder.state.value.currentVolume
-                    .display(METERS_PER_MILE),
-            )
+            assertEquals(20 * METERS_PER_MILE, assertNotNull(holder.state.value.computedCurrentVolume), 1e-6)
 
             holder.setCurrentVolumeIn("15", METERS_PER_MILE)
             assertEquals("15", holder.state.value.currentVolumeText(METERS_PER_MILE))
-            assertNull(holder.state.value.currentVolumeHint(miles))
+            assertNull(holder.state.value.currentVolumeHint(METERS_PER_MILE))
             holder.setMethod(MethodId.DANIELS)
             val state = holder.previewThreeRuns("")
 
@@ -892,8 +889,11 @@ class GeneratorHolderTest {
             assertEquals(15 * METERS_PER_MILE, spec.currentVolume, 1e-6)
             assertTrue(spec.currentVolumeEdited)
             holder.setMethod(MethodId.SINGLES)
-            assertFalse(holder.state.value.currentVolume.edited)
-            assertEquals("${COMPLETED_WEEKS * 4 * 5 * EASY_SEC_PER_MILE.toInt() / COMPLETED_WEEKS}", holder.state.value.currentVolume.text)
+            assertEquals("", holder.state.value.currentVolume.text)
+            assertEquals(
+                (COMPLETED_WEEKS * 4 * 5 * EASY_SEC_PER_MILE.toInt() / COMPLETED_WEEKS).toDouble(),
+                holder.state.value.computedCurrentVolume,
+            )
             session.close()
         }
 
@@ -947,7 +947,7 @@ class GeneratorHolderTest {
 
             val default = assertNotNull(holder.state.value.defaultCeiling)
             assertEquals("", holder.state.value.ceilingText(METERS_PER_MILE))
-            assertEquals("Default ${miles(default)}", holder.state.value.ceilingHint(miles))
+            assertEquals("Default ${entryText(default, METERS_PER_MILE)}", holder.state.value.ceilingHint(METERS_PER_MILE))
             holder.preview().join()
             val plan = assertNotNull(holder.state.value.preview, "${holder.state.value.validation} ${holder.state.value.fieldErrors}")
             assertEquals(PlanGenerator.safeRampPeak(plan.spec), plan.spec.volumeCeiling)
@@ -958,7 +958,13 @@ class GeneratorHolderTest {
             holder.load().join()
             testScheduler.runCurrent()
             assertEquals("", holder.state.value.ceilingText(METERS_PER_MILE))
-            assertNotNull(holder.state.value.ceilingHint(miles))
+            // The hint is the 4-run plan's default, the peak its preview builds to.
+            val fourRuns = assertNotNull(holder.state.value.defaultCeiling)
+            assertEquals("Default ${entryText(fourRuns, METERS_PER_MILE)}", holder.state.value.ceilingHint(METERS_PER_MILE))
+            holder.preview().join()
+            val fourRunPlan = assertNotNull(holder.state.value.preview).spec
+            assertEquals(4, fourRunPlan.runsPerWeek)
+            assertEquals(PlanGenerator.safeRampPeak(fourRunPlan), fourRuns)
             assertDefaultNotSaved(holder)
             session.close()
         }
@@ -977,6 +983,111 @@ class GeneratorHolderTest {
             val plan = assertNotNull(holder.state.value.preview, "${holder.state.value.validation} ${holder.state.value.fieldErrors}")
             assertEquals(30 * METERS_PER_MILE, plan.spec.volumeCeiling, 1e-6)
             assertEquals("30", holder.state.value.ceilingText(METERS_PER_MILE))
+            session.close()
+        }
+
+    @Test
+    fun `a ceiling typed at the default's value stays typed through a reload, not blank`() =
+        runTest {
+            ownerActivities()
+            val (session, holder) = holder()
+            holder.load().join()
+            holder.fillValidForm()
+            testScheduler.runCurrent()
+            val default = assertNotNull(holder.state.value.defaultCeiling)
+            val hinted = entryText(default, METERS_PER_MILE)
+
+            holder.setCeilingIn(hinted, METERS_PER_MILE).join()
+            holder.load().join()
+
+            assertEquals(hinted, holder.state.value.ceilingText(METERS_PER_MILE))
+            session.close()
+        }
+
+    @Test
+    fun `the volume hints show the default as the field takes it, its unit left to the suffix (COR-6)`() =
+        runTest {
+            steadyAthlete(OWNER, weeklyRuns = 4, runMiles = 5.0)
+            val (session, holder) = holder()
+            holder.load().join()
+            holder.fillValidForm()
+            testScheduler.runCurrent()
+
+            val miles = holder.state.value
+            assertEquals("Default 20", miles.currentVolumeHint(METERS_PER_MILE))
+            assertEquals("Default ${entryText(assertNotNull(miles.defaultCeiling), METERS_PER_MILE)}", miles.ceilingHint(METERS_PER_MILE))
+            assertFalse("mi" in assertNotNull(miles.ceilingHint(METERS_PER_MILE)))
+
+            holder.setMethod(MethodId.SINGLES)
+            testScheduler.runCurrent()
+
+            // 20 mi of runs at 9:00/mi is 180 min, in the minutes the Singles field takes, not "3 h".
+            val minutes = holder.state.value
+            assertEquals("Default 180", minutes.currentVolumeHint(SECONDS_PER_MINUTE.toDouble()))
+            val ceilingHint = assertNotNull(minutes.ceilingHint(SECONDS_PER_MINUTE.toDouble()))
+            assertTrue(Regex("""Default \d+(\.\d)?""").matches(ceilingHint), ceilingHint)
+            assertEquals(
+                assertNotNull(minutes.defaultCeiling) / SECONDS_PER_MINUTE,
+                ceilingHint.removePrefix("Default ").toDouble(),
+                0.05,
+            )
+            session.close()
+        }
+
+    @Test
+    fun `adding a race result that gives the first anchor computes the blank ceiling's default (COR-5)`() =
+        runTest {
+            ownerActivities()
+            coachedActivities()
+            val (session, holder) = holder()
+            session.select(COACHED)
+            testScheduler.runCurrent()
+            holder.state.first { it.recentRuns.isNotEmpty() && !it.loading }
+            holder.fillValidForm()
+            holder.setCurrentVolumeIn("20", METERS_PER_MILE)
+            testScheduler.runCurrent()
+            assertNull(holder.state.value.selectedAnchor)
+            assertNull(holder.state.value.ceilingHint(METERS_PER_MILE))
+
+            holder.addManualRace(today.minusDays(3), TEN_K_M, 2700.0).join()
+            testScheduler.runCurrent()
+
+            val default = assertNotNull(holder.state.value.defaultCeiling)
+            assertNotNull(holder.state.value.selectedAnchor)
+            assertEquals("Default ${entryText(default, METERS_PER_MILE)}", holder.state.value.ceilingHint(METERS_PER_MILE))
+            holder.preview().join()
+            assertEquals(PlanGenerator.safeRampPeak(assertNotNull(holder.state.value.preview).spec), default)
+            session.close()
+        }
+
+    @Test
+    fun `a default computed for inputs changed meanwhile is never shown, and a name edit keeps the shown one (TEST-9)`() =
+        runTest {
+            steadyAthlete(OWNER, weeklyRuns = 4, runMiles = 5.0)
+            val gate = GatedDispatcher()
+            val (session, holder) = holder(compute = gate)
+            holder.load().join()
+            holder.fillValidForm()
+            testScheduler.runCurrent()
+            gate.release()
+            testScheduler.runCurrent()
+            val default = assertNotNull(holder.state.value.defaultCeiling)
+
+            // A plan name does not change the default, so the hint stays and nothing is computed.
+            holder.setName("Autumn 10K")
+            assertEquals(default, holder.state.value.defaultCeiling)
+
+            // 30 mi a week has a default; text that is no volume has none. The first must not land after the second.
+            holder.setCurrentVolumeIn("30", METERS_PER_MILE)
+            testScheduler.runCurrent()
+            holder.setCurrentVolumeIn("abc", METERS_PER_MILE)
+            gate.release()
+            testScheduler.runCurrent()
+            gate.release()
+            testScheduler.runCurrent()
+
+            assertNull(holder.state.value.defaultCeiling)
+            assertNull(holder.state.value.ceilingHint(METERS_PER_MILE))
             session.close()
         }
 
@@ -1117,16 +1228,12 @@ class GeneratorHolderTest {
 
             holder.load().join()
 
-            assertEquals(
-                "20",
-                holder.state.value.currentVolume
-                    .display(METERS_PER_MILE),
-            )
+            assertEquals("Default 20", holder.state.value.currentVolumeHint(METERS_PER_MILE))
             // Uncovered, the empty week counts: 3 weeks of 20 mi over 4.
             session.select(COACHED)
             testScheduler.runCurrent()
             val coached = holder.state.first { it.recentRuns.isNotEmpty() && !it.loading }
-            assertEquals("15", coached.currentVolume.display(METERS_PER_MILE))
+            assertEquals("Default 15", coached.currentVolumeHint(METERS_PER_MILE))
             session.close()
         }
 
@@ -1142,7 +1249,7 @@ class GeneratorHolderTest {
             holder.setCurrentVolumeIn("30", METERS_PER_MILE)
 
             // The old default no longer stands for these inputs, so the hint waits for the new one.
-            assertNull(holder.state.value.ceilingHint(miles))
+            assertNull(holder.state.value.ceilingHint(METERS_PER_MILE))
             testScheduler.runCurrent()
             val next = assertNotNull(holder.state.value.defaultCeiling)
             assertTrue(next > default, "$next $default")
@@ -1174,7 +1281,7 @@ class GeneratorHolderTest {
 
             assertNull(state.error)
             assertEquals(GeneratorHolder.CALENDAR_UNREAD_NOTE, state.calendarNote)
-            assertEquals("20", state.currentVolume.display(METERS_PER_MILE))
+            assertEquals("Default 20", state.currentVolumeHint(METERS_PER_MILE))
             assertNotNull(state.preview, "${state.validation} ${state.fieldErrors}")
             session.close()
         }
@@ -1200,31 +1307,24 @@ class GeneratorHolderTest {
             val (session, holder) = holder()
             holder.load().join()
             holder.setCurrentVolumeIn("30", METERS_PER_MILE)
-            assertTrue(holder.state.value.currentVolume.edited)
+            assertEquals("30", holder.state.value.currentVolumeText(METERS_PER_MILE))
 
             holder.setCurrentVolumeIn("", METERS_PER_MILE)
 
-            assertEquals(
-                "20",
-                holder.state.value.currentVolume
-                    .display(METERS_PER_MILE),
-            )
-            assertFalse(holder.state.value.currentVolume.edited)
+            assertEquals(20 * METERS_PER_MILE, assertNotNull(holder.state.value.currentVolumeValue), 1e-6)
             // The field stays blank, the computed volume its hint.
             assertEquals("", holder.state.value.currentVolumeText(METERS_PER_MILE))
-            assertEquals("Default 20.0 mi", holder.state.value.currentVolumeHint(miles))
+            assertEquals("Default 20", holder.state.value.currentVolumeHint(METERS_PER_MILE))
             holder.load().join()
-            assertEquals(
-                "20",
-                holder.state.value.currentVolume
-                    .display(METERS_PER_MILE),
-            )
+            assertEquals("Default 20", holder.state.value.currentVolumeHint(METERS_PER_MILE))
             assertEquals("", holder.state.value.currentVolumeText(METERS_PER_MILE))
             val state = holder.previewThreeRuns("")
             assertNull(state.fieldErrors[GeneratorHolder.FIELD_CURRENT_VOLUME])
             val spec = assertNotNull(state.preview, "${state.validation} ${state.fieldErrors}").spec
             assertEquals(20 * METERS_PER_MILE, spec.currentVolume, 1e-6)
             assertFalse(spec.currentVolumeEdited)
+            // Nothing writes the computed volume into the field, a preview included.
+            assertEquals("", state.currentVolumeText(METERS_PER_MILE))
             session.close()
         }
 
