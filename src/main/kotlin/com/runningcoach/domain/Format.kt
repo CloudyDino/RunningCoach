@@ -2,6 +2,8 @@ package com.runningcoach.domain
 
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -78,6 +80,11 @@ fun formatDecimal(value: Double): String =
         .setScale(AMOUNT_MAX_DECIMALS, RoundingMode.HALF_UP)
         .stripTrailingZeros()
         .toPlainString()
+
+private val DISPLAY_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.ENGLISH)
+
+/** [date] as date fields show it: `Tue 1 Dec 2026`. */
+fun formatDisplayDate(date: LocalDate): String = date.format(DISPLAY_DATE)
 
 /** [value] with exactly one decimal place (`3.0`, `2.2`). */
 fun formatOneDecimal(value: Double): String = String.format(Locale.ROOT, "%.1f", value)

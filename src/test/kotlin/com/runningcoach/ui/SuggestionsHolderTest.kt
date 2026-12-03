@@ -25,6 +25,7 @@ import com.runningcoach.domain.CheckNames
 import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.GoalUpdate
+import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodId
@@ -164,6 +165,22 @@ class SuggestionsHolderTest {
                 listOf(today.minusDays(28 + 365).toString() to today.plusDays(366).toString()),
                 reads.map { it.query["oldest"] to it.query["newest"] },
             )
+        }
+
+    @Test
+    fun `§0e AC 97 the injury date picker offers no date after today, and a resolve date none before the injury began`() =
+        runTest {
+            val holder = holder()
+            holder.analyse().join()
+            assertNotNull(holder.state.value.context, "${holder.state.value}")
+            val began = InjuryReport(today.minusDays(5), "sore calf", resolvedOn = null)
+
+            assertTrue(holder.injuryDateSelectable(today, active = null))
+            assertTrue(holder.injuryDateSelectable(today.minusYears(1), active = null))
+            assertFalse(holder.injuryDateSelectable(today.plusDays(1), active = null))
+            assertTrue(holder.injuryDateSelectable(began.startDate, began))
+            assertFalse(holder.injuryDateSelectable(began.startDate.minusDays(1), began))
+            assertFalse(holder.injuryDateSelectable(today.plusDays(1), began))
         }
 
     @Test

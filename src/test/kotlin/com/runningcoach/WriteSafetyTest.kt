@@ -240,7 +240,7 @@ class WriteSafetyTest {
             generator.load().join()
             val start = PlanRequestValidator.defaultStartDate(today)
             generator.setName("Spring 10K")
-            generator.setRaceDate(start.plusWeeks(RACE_WEEKS).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY)).toString())
+            generator.setRaceDate(start.plusWeeks(RACE_WEEKS).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY)))
             generator.setRaceDistance(TEN_K_M)
             generator.setCeiling("${PlanFixtures.GENEROUS_CEILING}").join()
             generator.preview().join()

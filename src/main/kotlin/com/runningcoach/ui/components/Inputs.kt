@@ -62,7 +62,7 @@ fun Field(
     }
 }
 
-/** The bare 38 dp input box used by [Field]. */
+/** The bare 38 dp input box used by [Field]; [trailing] sits at its end, after any suffix. */
 @Composable
 fun Input(
     value: String,
@@ -74,6 +74,7 @@ fun Input(
     secret: Boolean = false,
     onSubmit: (() -> Unit)? = null,
     onBlur: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
@@ -124,6 +125,7 @@ fun Input(
                         tint = colors.onSurfaceVariant,
                     )
                 }
+                trailing?.invoke()
             }
         },
     )

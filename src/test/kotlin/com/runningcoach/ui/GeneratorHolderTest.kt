@@ -24,6 +24,7 @@ import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
+import com.runningcoach.ui.components.parseDateInput
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
@@ -111,7 +112,7 @@ class GeneratorHolderTest {
     private fun GeneratorHolder.fillValidForm() {
         val start = PlanRequestValidator.defaultStartDate(today)
         setName("Spring 10K")
-        setRaceDate(start.plusWeeks(11).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY)).toString())
+        setRaceDate(start.plusWeeks(11).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY)))
         setRaceDistance(TEN_K_M)
     }
 
@@ -1071,7 +1072,7 @@ class GeneratorHolderTest {
             assertNull(holder.state.value.warning)
 
             val start = PlanRequestValidator.defaultStartDate(today)
-            holder.setRaceDate(start.plusWeeks(15).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY)).toString())
+            holder.setRaceDate(start.plusWeeks(15).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY)))
             holder.preview().join()
             val longer = assertNotNull(holder.state.value.preview).spec
             assertEquals(PlanGenerator.safeRampPeak(longer), longer.volumeCeiling)
@@ -1138,6 +1139,80 @@ class GeneratorHolderTest {
             assertFalse(spec.currentVolumeEdited)
             session.close()
         }
+
+    @Test
+    fun `§0e AC 93 AC 94 AC 96 AC 98 picked and typed dates set the state, pickers offer their dates, a Wednesday start is fine`() =
+        runTest {
+            ownerActivities()
+            val (session, holder) = holder()
+            holder.load().join()
+            holder.fillValidForm()
+            holder.setCeiling("${PlanFixtures.GENEROUS_CEILING}").join()
+            val wednesday = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.WEDNESDAY))
+            val race = wednesday.plusWeeks(11).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
+
+            assertTrue(holder.startSelectable(today))
+            assertFalse(holder.startSelectable(today.minusDays(1)))
+            assertTrue(holder.manualRaceSelectable(today))
+            assertFalse(holder.manualRaceSelectable(today.plusDays(1)))
+            holder.setStartDate(wednesday)
+            holder.setRaceDate(assertNotNull(parseDateInput(race.toString())))
+            assertFalse(holder.raceSelectable(wednesday))
+            assertTrue(holder.raceSelectable(wednesday.plusDays(1)))
+
+            assertEquals(wednesday, holder.state.value.startDate)
+            assertEquals(race, holder.state.value.raceDate)
+            holder.preview().join()
+            val state = holder.state.value
+            assertEquals(emptyMap(), state.fieldErrors)
+            assertEquals(wednesday, assertNotNull(state.preview, "${state.validation}").spec.startDate)
+            session.close()
+        }
+
+    @Test
+    fun `§0e a start chosen after the race date keeps the race date, which the race-date check reports`() =
+        runTest {
+            ownerActivities()
+            val (session, holder) = holder()
+            holder.load().join()
+            holder.fillValidForm()
+            val race = assertNotNull(holder.state.value.raceDate)
+
+            holder.setStartDate(race.plusDays(1))
+            holder.preview().join()
+
+            assertEquals(race, holder.state.value.raceDate)
+            assertNotNull(holder.state.value.fieldErrors[PlanRequestValidator.FIELD_RACE_DATE], "${holder.state.value.fieldErrors}")
+            assertNull(holder.state.value.preview)
+            session.close()
+        }
+
+    @Test
+    fun `§0g AC 128 the weeks help counts full weeks, plus the days of a partial first week`() {
+        val race = LocalDate.of(2027, 5, 22)
+
+        fun help(start: LocalDate?) = GeneratorState(startDate = start, raceDate = race).weeksHelp()
+        assertEquals("11 weeks", help(LocalDate.of(2027, 3, 8)))
+        assertEquals("11 weeks + 5 days", help(LocalDate.of(2027, 3, 3)))
+        assertEquals("11 weeks + 3 days", help(LocalDate.of(2027, 3, 5)))
+        assertEquals("11 weeks + 1 day", help(LocalDate.of(2027, 3, 7)))
+        assertNull(help(race))
+        assertNull(help(null))
+        assertNull(GeneratorState(startDate = LocalDate.of(2027, 3, 8)).weeksHelp())
+    }
+
+    @Test
+    fun `§0g AC 127 the plan's first fields run Plan name, Race distance, then Start date, Race date`() {
+        assertEquals(
+            listOf(
+                GeneratorHolder.FIELD_NAME,
+                PlanRequestValidator.FIELD_RACE_DISTANCE,
+                PlanRequestValidator.FIELD_START_DATE,
+                PlanRequestValidator.FIELD_RACE_DATE,
+            ),
+            PLAN_FIELD_ORDER,
+        )
+    }
 
     private companion object {
         const val OWNER = "i900001"

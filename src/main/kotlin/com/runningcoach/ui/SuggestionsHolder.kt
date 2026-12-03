@@ -14,6 +14,7 @@ import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.InjuryReportRecord
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.PlanRecord
+import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
@@ -182,6 +183,18 @@ class SuggestionsHolder(
         updateThenAnalyse { s ->
             s.copy(injuryReports = s.injuryReports.map { if (it.resolvedOn == null) it.copy(resolvedOn = on.toString()) else it })
         }
+
+    /**
+     * Whether the injury date picker offers [date]: not after today (SPEC AC 97) and, when resolving [active], not before
+     * it began; any date before an analysis has run.
+     */
+    fun injuryDateSelectable(
+        date: LocalDate,
+        active: InjuryReport?,
+    ): Boolean {
+        val today = state.value.context?.today ?: return true
+        return date <= today && (active == null || date >= active.startDate)
+    }
 
     /** Dismisses the threshold confirmation without sending anything. */
     fun cancelThreshold() = mutableState.update { it.copy(confirming = null) }

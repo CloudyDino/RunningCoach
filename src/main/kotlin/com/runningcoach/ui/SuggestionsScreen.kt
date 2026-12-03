@@ -49,6 +49,7 @@ import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
 import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.ConfirmDialog
+import com.runningcoach.ui.components.DateField
 import com.runningcoach.ui.components.Dropdown
 import com.runningcoach.ui.components.ErrorText
 import com.runningcoach.ui.components.Field
@@ -62,6 +63,7 @@ import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.cardTitle
 import com.runningcoach.ui.theme.ext
+import java.time.LocalDate
 
 private const val EXTERNAL_PLAN_TEXT =
     "This plan wasn't built by RunningCoach, or intervals.icu could not read some of its workouts (a paced step has no " +
@@ -133,16 +135,16 @@ private fun MethodChooser(holder: SuggestionsHolder) {
     }
 }
 
-/** Reports an injury from a start date, or resolves the active one on a date; dates are `YYYY-MM-DD`. */
+/** Reports an injury from a start date, or resolves the active one on a date; neither date can be after today. */
 @Composable
 private fun InjuryPanel(
     active: InjuryReport?,
     holder: SuggestionsHolder,
 ) {
     var open by remember { mutableStateOf(false) }
-    var date by remember { mutableStateOf("") }
+    var date by remember { mutableStateOf<LocalDate?>(null) }
     var note by remember { mutableStateOf("") }
-    val parsedDate = parseIsoDateOrNull(date)
+    val day = date
     if (!open) {
         if (active == null) {
             Notice(
@@ -161,22 +163,28 @@ private fun InjuryPanel(
     Panel(Modifier.fillMaxWidth()) {
         Text(if (active == null) "Report injury or illness" else "Mark resolved", style = MaterialTheme.typography.titleSmall)
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.l)) {
-            Field(if (active == null) "Start date" else "Resolved on", date, { date = it }, Modifier.weight(1f), placeholder = "YYYY-MM-DD")
+            DateField(
+                if (active == null) "Start date" else "Resolved on",
+                date,
+                { date = it },
+                { holder.injuryDateSelectable(it, active) },
+                Modifier.weight(1f),
+            )
             if (active == null) Field("Note", note, { note = it }, Modifier.weight(2f), placeholder = "For example: sore left calf")
         }
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
             AppButton(
                 if (active == null) "Report" else "Resolve",
                 {
-                    if (parsedDate != null) {
-                        if (active == null) holder.reportInjury(parsedDate, note.trim()) else holder.resolveInjury(parsedDate)
+                    if (day != null) {
+                        if (active == null) holder.reportInjury(day, note.trim()) else holder.resolveInjury(day)
                     }
-                    date = ""
+                    date = null
                     note = ""
                     open = false
                 },
                 kind = ButtonKind.PRIMARY,
-                enabled = parsedDate != null,
+                enabled = day != null,
             )
             AppButton("Cancel", { open = false }, kind = ButtonKind.GHOST)
         }

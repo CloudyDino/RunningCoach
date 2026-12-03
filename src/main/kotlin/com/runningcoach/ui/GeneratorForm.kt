@@ -50,6 +50,7 @@ import com.runningcoach.ui.components.AppIcons
 import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.CellKind
 import com.runningcoach.ui.components.DataTable
+import com.runningcoach.ui.components.DateField
 import com.runningcoach.ui.components.Dropdown
 import com.runningcoach.ui.components.Field
 import com.runningcoach.ui.components.Hairline
@@ -63,7 +64,7 @@ import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.ext
 import java.time.DayOfWeek
-import java.time.temporal.ChronoUnit
+import java.time.LocalDate
 import kotlin.math.roundToLong
 
 private val RACE_DISTANCE_LABELS =
@@ -97,41 +98,9 @@ internal fun FormCard(
                 }
             }
         }
-        FieldRow(
-            {
-                Labelled("Race distance", error = errors[PlanRequestValidator.FIELD_RACE_DISTANCE]) {
-                    Dropdown(
-                        AnchorSelector.STANDARD_DISTANCES_M,
-                        state.raceDistanceM,
-                        ::distanceLabel,
-                        holder::setRaceDistance,
-                        fillWidth = true,
-                    )
-                }
-            },
-            {
-                Field(
-                    "Race date",
-                    state.raceDate,
-                    holder::setRaceDate,
-                    placeholder = "YYYY-MM-DD",
-                    error = errors[PlanRequestValidator.FIELD_RACE_DATE],
-                )
-            },
-        )
-        FieldRow(
-            {
-                Field(
-                    "Start date",
-                    state.startDate,
-                    holder::setStartDate,
-                    placeholder = "YYYY-MM-DD",
-                    help = weeksHelp(state),
-                    error = errors[PlanRequestValidator.FIELD_START_DATE],
-                )
-            },
-            { Field("Plan name", state.name, holder::setName, error = errors[GeneratorHolder.FIELD_NAME]) },
-        )
+        PLAN_FIELD_ORDER.chunked(2).forEach { (first, second) ->
+            FieldRow({ PlanField(first, state, holder) }, { PlanField(second, state, holder) })
+        }
         Labelled("Runs per week and available days", error = errors[PlanRequestValidator.FIELD_RUNS_PER_WEEK]) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.l),
@@ -183,17 +152,48 @@ internal fun FormCard(
     }
 }
 
-/** How many weeks the start and race dates allow, or what the start date must be. */
-private fun weeksHelp(state: GeneratorState): String {
-    val start = parseIsoDateOrNull(state.startDate)
-    val race = parseIsoDateOrNull(state.raceDate)
-    return if (start != null &&
-        race != null &&
-        race > start
-    ) {
-        "${ChronoUnit.WEEKS.between(start, race) + 1} weeks to race day"
-    } else {
-        "A Monday"
+/**
+ * The plan's first fields by their `fieldErrors` key, in visual and tab order, two to a row: Plan name | Race distance,
+ * then Start date | Race date (SPEC AC 127).
+ */
+internal val PLAN_FIELD_ORDER =
+    listOf(
+        GeneratorHolder.FIELD_NAME,
+        PlanRequestValidator.FIELD_RACE_DISTANCE,
+        PlanRequestValidator.FIELD_START_DATE,
+        PlanRequestValidator.FIELD_RACE_DATE,
+    )
+
+/** The [PLAN_FIELD_ORDER] field keyed [field], with its error; the start date carries the weeks help (SPEC AC 128). */
+@Composable
+private fun PlanField(
+    field: String,
+    state: GeneratorState,
+    holder: GeneratorHolder,
+) {
+    val error = state.fieldErrors[field]
+    when (field) {
+        GeneratorHolder.FIELD_NAME -> Field("Plan name", state.name, holder::setName, error = error)
+        PlanRequestValidator.FIELD_RACE_DISTANCE ->
+            Labelled("Race distance", error = error) {
+                Dropdown(
+                    AnchorSelector.STANDARD_DISTANCES_M,
+                    state.raceDistanceM,
+                    ::distanceLabel,
+                    holder::setRaceDistance,
+                    fillWidth = true,
+                )
+            }
+        PlanRequestValidator.FIELD_START_DATE ->
+            DateField("Start date", state.startDate, holder::setStartDate, holder::startSelectable, error = error, help = state.weeksHelp())
+        PlanRequestValidator.FIELD_RACE_DATE ->
+            DateField(
+                "Race date",
+                state.raceDate,
+                holder::setRaceDate,
+                holder::raceSelectable,
+                error = error,
+            )
     }
 }
 
@@ -319,18 +319,18 @@ private fun VolumeFields(
 @Composable
 private fun ManualRaceForm(holder: GeneratorHolder) {
     var open by remember { mutableStateOf(false) }
-    var date by remember { mutableStateOf("") }
+    var date by remember { mutableStateOf<LocalDate?>(null) }
     var distanceM by remember { mutableStateOf(FIVE_K_M) }
     var time by remember { mutableStateOf("") }
     if (!open) {
         AppButton("Add a race result", { open = true }, kind = ButtonKind.GHOST, icon = AppIcons.Plus)
         return
     }
-    val parsedDate = parseIsoDateOrNull(date)
+    val day = date
     val parsedTime = parseRaceTime(time)?.toDouble()
     Panel(Modifier.fillMaxWidth(), spacing = Spacing.ml) {
         FieldRow({
-            Field("Date", date, { date = it }, placeholder = "YYYY-MM-DD")
+            DateField("Date", date, { date = it }, holder::manualRaceSelectable)
         }, { Field("Finish time", time, { time = it }, placeholder = RACE_TIME_PLACEHOLDER) })
         Labelled("Distance") {
             Dropdown(AnchorSelector.STANDARD_DISTANCES_M, distanceM, ::distanceLabel, { distanceM = it }, fillWidth = true)
@@ -339,13 +339,13 @@ private fun ManualRaceForm(holder: GeneratorHolder) {
             AppButton(
                 "Add",
                 {
-                    if (parsedDate != null && parsedTime != null) holder.addManualRace(parsedDate, distanceM, parsedTime)
-                    date = ""
+                    if (day != null && parsedTime != null) holder.addManualRace(day, distanceM, parsedTime)
+                    date = null
                     time = ""
                     open = false
                 },
                 kind = ButtonKind.PRIMARY,
-                enabled = parsedDate != null && parsedTime != null,
+                enabled = day != null && parsedTime != null,
             )
             AppButton("Cancel", { open = false }, kind = ButtonKind.GHOST)
         }

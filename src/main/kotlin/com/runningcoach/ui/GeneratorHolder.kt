@@ -53,7 +53,7 @@ import kotlinx.serialization.SerializationException
 import java.io.IOException
 import java.time.DayOfWeek
 import java.time.LocalDate
-import java.time.format.DateTimeParseException
+import java.time.temporal.ChronoUnit
 
 /** A volume as the user typed it, in a display unit of [perUnit] metres or seconds. */
 data class TypedVolume(
@@ -105,8 +105,8 @@ internal fun goalTimeError(text: String): String? =
     }
 
 /**
- * The generator form for the selected athlete. Dates are `YYYY-MM-DD` text; [goalTime] is an optional `h:mm:ss` or
- * `m:ss` race goal. A blank [ceiling] stands for the default
+ * The generator form for the selected athlete. [raceDate] is null until chosen, and so is [startDate] until a load
+ * fills in the default; [goalTime] is an optional `h:mm:ss` or `m:ss` race goal. A blank [ceiling] stands for the default
  * ceiling, and so does one the app [VolumeInput.filled] with it; [currentVolume] is filled with the computed current
  * volume unless the user typed one. [defaultCeiling] is the default for the inputs last previewed, null once they
  * change; [warning] is the preview's safe-build notice; [calendarNote] says when calendar events could not be read.
@@ -117,9 +117,9 @@ data class GeneratorState(
     val error: String? = null,
     val method: MethodId = MethodId.DANIELS,
     val name: String = "",
-    val raceDate: String = "",
+    val raceDate: LocalDate? = null,
     val raceDistanceM: Double = MARATHON_M,
-    val startDate: String = "",
+    val startDate: LocalDate? = null,
     val runsPerWeek: Int = 5,
     val goalTime: String = "",
     val unavailableDays: Set<DayOfWeek> = emptySet(),
@@ -282,7 +282,7 @@ class GeneratorHolder(
                     hardEffortIds = stored.hardEffortActivityIds,
                     candidates = candidates,
                     selectedAnchor = AnchorSelector.defaultAnchor(candidates, day),
-                    startDate = it.startDate.ifBlank { PlanRequestValidator.defaultStartDate(day).toString() },
+                    startDate = it.startDate ?: PlanRequestValidator.defaultStartDate(day),
                     ceiling = VolumeInput(ceilingFor(athleteId, it.method, stored)),
                 )
             }
@@ -304,11 +304,12 @@ class GeneratorHolder(
 
     fun setName(name: String) = edit { it.copy(name = name) }
 
-    fun setRaceDate(date: String) = edit { it.copy(raceDate = date) }
+    fun setRaceDate(date: LocalDate) = edit { it.copy(raceDate = date) }
 
     fun setRaceDistance(distanceM: Double) = edit { it.copy(raceDistanceM = distanceM) }
 
-    fun setStartDate(date: String) = edit { it.copy(startDate = date) }
+    /** Sets the athlete's first day, which may be any weekday (SPEC AC 98); the race date stays as chosen. */
+    fun setStartDate(date: LocalDate) = edit { it.copy(startDate = date) }
 
     fun setRunsPerWeek(runs: Int) = edit { it.copy(runsPerWeek = runs) }
 
@@ -320,6 +321,15 @@ class GeneratorHolder(
     fun setLongRunDay(day: DayOfWeek) = edit { it.copy(longRunDay = day) }
 
     fun selectAnchor(anchor: AnchorCandidate) = edit { it.copy(selectedAnchor = anchor) }
+
+    /** Whether the start-date picker offers [date]: today or later (SPEC AC 96); any date before the first load. */
+    fun startSelectable(date: LocalDate): Boolean = today?.let { date >= it } ?: true
+
+    /** Whether the race-date picker offers [date]: after the start date (SPEC AC 96). */
+    fun raceSelectable(date: LocalDate): Boolean = state.value.startDate?.let { date > it } ?: true
+
+    /** Whether the race-result picker offers [date]: today or earlier (SPEC AC 97); any date before the first load. */
+    fun manualRaceSelectable(date: LocalDate): Boolean = today?.let { date <= it } ?: true
 
     /**
      * Sets the ceiling text and, when it is a positive number, stores it for the selected athlete in the method's unit
@@ -477,8 +487,8 @@ class GeneratorHolder(
     )
 
     /**
-     * The request [form] describes as of [day], null when its dates do not parse, and the field errors of text that
-     * does not parse. A blank or filled-in default ceiling leaves the request's ceiling null, so the default is
+     * The request [form] describes as of [day], null without a race date, and the field errors of text that does not
+     * parse. A blank or filled-in default ceiling leaves the request's ceiling null, so the default is
      * computed for the inputs as they stand; a blank current volume also reports a blank ceiling, as no default can be
      * computed without it (AC 66).
      */
@@ -488,12 +498,8 @@ class GeneratorHolder(
     ): Pair<PlanRequest?, Map<String, String>> {
         val errors = mutableMapOf<String, String>()
         if (form.name.isBlank()) errors[FIELD_NAME] = "Enter a plan name."
-        val raceDate = parseIsoDateOrNull(form.raceDate)
-        if (raceDate == null) errors[PlanRequestValidator.FIELD_RACE_DATE] = "Enter the race date as YYYY-MM-DD."
-        val startDate = form.startDate.takeIf { it.isNotBlank() }?.let(::parseIsoDateOrNull)
-        if (form.startDate.isNotBlank() && startDate == null) {
-            errors[PlanRequestValidator.FIELD_START_DATE] = "Enter the start date as YYYY-MM-DD."
-        }
+        val raceDate = form.raceDate
+        if (raceDate == null) errors[PlanRequestValidator.FIELD_RACE_DATE] = "Choose the race date."
         goalTimeError(form.goalTime)?.let { errors[FIELD_GOAL_TIME] = it }
 
         fun number(
@@ -521,7 +527,7 @@ class GeneratorHolder(
             errors[FIELD_CURRENT_VOLUME] = PlanRequestValidator.NO_CURRENT_VOLUME_MESSAGE
             if (form.ceiling.text.isBlank()) errors[PlanRequestValidator.FIELD_VOLUME_CEILING] = PlanRequestValidator.NO_CEILING_MESSAGE
         }
-        if (raceDate == null || (form.startDate.isNotBlank() && startDate == null)) return null to errors
+        if (raceDate == null) return null to errors
         val method = methodFor(form.method)
         val basis = bases[method.volumeUnit] ?: ProgressionBasis()
         val request =
@@ -531,7 +537,7 @@ class GeneratorHolder(
                 anchor = form.selectedAnchor,
                 raceDate = raceDate,
                 raceDistanceM = form.raceDistanceM,
-                startDate = startDate,
+                startDate = form.startDate,
                 runsPerWeek = form.runsPerWeek,
                 unavailableDays = form.unavailableDays,
                 longRunDay = form.longRunDay,
@@ -740,17 +746,23 @@ fun GeneratorState.ceilingHelp(volume: (Double) -> String): String {
     return "$lead: builds from $from at the books' safe rate"
 }
 
+/**
+ * The start date's help: the full weeks to race day, `11 weeks`, plus the days of a partial first week before them,
+ * `11 weeks + 3 days`, when the start is not a Monday (SPEC AC 128); null until both dates are set, race after start.
+ */
+fun GeneratorState.weeksHelp(): String? {
+    val start = startDate ?: return null
+    val race = raceDate?.takeIf { it > start } ?: return null
+    val weeks = PlanRequestValidator.planWeeks(start, race)
+    if (start.dayOfWeek == DayOfWeek.MONDAY) return "$weeks weeks"
+    // The partial week runs from the start to the next Monday, where full week 1 begins.
+    val leadInDays = ChronoUnit.DAYS.between(start, mondayOnOrBefore(start).plusWeeks(1))
+    return "${weeks - 1} weeks + $leadInDays ${if (leadInDays == 1L) "day" else "days"}"
+}
+
 /** This state with a blank ceiling field filled with [default], which is still no stored value. */
 private fun GeneratorState.withDefaultCeiling(default: Double): GeneratorState =
     copy(ceiling = VolumeInput.filled(default), defaultCeiling = default)
 
 /** [text] as a positive finite number, or null. */
 private fun positiveOrNull(text: String): Double? = text.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
-
-/** [text] as a `YYYY-MM-DD` date, or null when it is not one. */
-internal fun parseIsoDateOrNull(text: String): LocalDate? =
-    try {
-        LocalDate.parse(text.trim())
-    } catch (e: DateTimeParseException) {
-        null
-    }
