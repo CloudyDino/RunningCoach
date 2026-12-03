@@ -11,6 +11,7 @@ import com.runningcoach.ui.theme.LightExtended
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class PlanPhasesTest {
@@ -44,5 +45,22 @@ class PlanPhasesTest {
             )
             assertTrue(PlanPhaseName.entries.none { phaseColor(it, colors) == colors.hairline })
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["DANIELS", "SINGLES"])
+    fun `AC 101 only a flagged week is drawn and named as a down week, not one merely 20% lower`(method: String) {
+        val plan = plan(method(method))
+        val build = plan.weeks.indexOfFirst { it.phase == PlanPhaseName.BUILD }
+        val lower = plan.weeks.mapIndexed { i, week -> if (i == build) week.copy(volume = 0.8 * plan.weeks[i - 1].volume) else week }
+        val unflagged = plan.copy(weeks = lower)
+        val flagged = plan.copy(weeks = lower.mapIndexed { i, week -> week.copy(downWeek = i == build) })
+
+        for (colors in listOf(DarkExtended, LightExtended)) {
+            assertEquals(phaseColor(PlanPhaseName.BUILD, colors), weekBarColor(unflagged.weeks[build], colors))
+            assertEquals(colors.hairline, weekBarColor(flagged.weeks[build], colors))
+        }
+        assertFalse(showsDownWeeks(unflagged))
+        assertTrue(showsDownWeeks(flagged))
     }
 }

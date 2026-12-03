@@ -1,5 +1,6 @@
 package com.runningcoach.domain
 
+import com.runningcoach.testing.PlanFixtures
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import kotlin.test.assertEquals
@@ -382,6 +383,19 @@ class PlanVerifierTest {
             assertEquals(CheckStatus.FAIL, check(missingEvent.copy(scope = scope), CheckNames.CALENDAR).status)
             assertEquals(CheckStatus.PASS, check(input().copy(scope = scope), CheckNames.CALENDAR).status)
         }
+    }
+
+    @Test
+    fun `preWrite verifies a generated plan as created, and fails one whose race left race day (AC 179)`() {
+        val generated = PlanFixtures.plan(PlanFixtures.request(method, downWeekEvery = method.defaultDownWeekEvery), 1.5)
+        val race = generated.workouts.single { it.kind == WorkoutKind.RACE }
+        val moved = generated.copy(workouts = generated.workouts.map { if (it === race) it.copy(day = it.day - 1) else it })
+
+        val report = PlanVerifier.preWrite(generated, PlanFixtures.TODAY)
+
+        assertEquals(ALL_CHECKS, report.checks.map { it.name })
+        assertEquals(listOf(CheckNames.CALENDAR), report.checks.filter { it.status != CheckStatus.PASS }.map { it.name })
+        assertEquals(listOf(CheckNames.RACE_DATE), PlanVerifier.preWrite(moved, PlanFixtures.TODAY).failing.map { it.name })
     }
 
     private companion object {

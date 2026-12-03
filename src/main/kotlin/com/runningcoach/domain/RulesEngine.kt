@@ -14,7 +14,7 @@ import java.time.LocalDate
  */
 object RulesEngine {
     /** The id the plan preview's workouts are read under; no folder exists until the plan is created. */
-    private const val PREVIEW_FOLDER_ID = 0L
+    internal const val PREVIEW_FOLDER_ID = 0L
 
     /** The suggestions for [input], ordered for display, with past-dated and rejected ones dropped. */
     fun analyse(input: AnalysisInput): List<Suggestion> =
@@ -41,8 +41,7 @@ object RulesEngine {
         val spec = plan.spec
         val method = spec.method
         val folder = FolderSnapshot(PREVIEW_FOLDER_ID, spec.name, spec.folderStart)
-        val workouts =
-            plan.workouts.mapIndexed { i, w -> PlanWorkout(i + 1L, PREVIEW_FOLDER_ID, w.day, w.name, w.description, WorkoutDoc(w.steps)) }
+        val workouts = plan.written(PREVIEW_FOLDER_ID)
         val input =
             AnalysisInput(
                 today = today,
@@ -61,6 +60,7 @@ object RulesEngine {
                 rejectedFingerprints = emptySet(),
                 athleteBasis = spec.basis,
                 planBasis = spec.basis,
+                planIntent = plan.intent,
             )
         val byRule = analyse(input).groupBy { it.ruleId }
         return Rule.entries

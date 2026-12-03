@@ -1,5 +1,6 @@
 package com.runningcoach.domain
 
+import com.runningcoach.testing.DownWeekChecks
 import com.runningcoach.testing.PlanFixtures
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -51,6 +52,18 @@ class PlanGeneratorPropertiesTest {
         override fun toString() = "${method.id} $miles mi runs=$runsPerWeek $raceDistanceM m weeks=$weeks"
     }
 
+    /** [every] is the down-week interval, null for Off; [ceiling] is a factor of the athlete's current weekly volume. */
+    data class DownWeekCase(
+        val method: TrainingMethod,
+        val every: Int?,
+        val runsPerWeek: Int,
+        val weeks: Int,
+        val raceDistanceM: Double,
+        val ceiling: Double,
+    ) {
+        override fun toString() = "${method.id} down=$every runs=$runsPerWeek weeks=$weeks $raceDistanceM m ceiling ×$ceiling"
+    }
+
     data class TaperCase(
         val method: TrainingMethod,
         val ceilingFactor: Double,
@@ -72,6 +85,7 @@ class PlanGeneratorPropertiesTest {
                 raceDay = case.raceDay,
                 currentVolume = PlanFixtures.athleteVolume(case.method),
                 recentLongestRun = PlanFixtures.athleteLongestRun(case.method),
+                downWeekEvery = case.method.defaultDownWeekEvery,
             )
         val current = checkNotNull(request.currentVolume)
         val base = PlanFixtures.planAt(request, minOf(case.ceiling * current, PlanFixtures.GENEROUS_CEILING)).spec
@@ -82,9 +96,41 @@ class PlanGeneratorPropertiesTest {
             try {
                 val plan = PlanGenerator.generate(spec)
                 assertPlanShape(case, plan, current)
+                DownWeekChecks.assertDownWeeks(plan, PlanGenerator.generate(spec.copy(downWeekEvery = null)))
                 if (spec.startDate != base.startDate) {
                     assertEquals(taperAndRaceWeeks(nextMonday), taperAndRaceWeeks(plan), "AC 135 taper and race weeks")
                 }
+            } catch (e: AssertionError) {
+                throw AssertionError("start ${spec.startDate.dayOfWeek}: ${e.message}", e)
+            }
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("downWeekGrid")
+    fun `down weeks keep their placement, size and content on every start weekday, with no check finding or FAIL (AC 194)`(
+        case: DownWeekCase,
+    ) {
+        val current = PlanFixtures.athleteVolume(case.method)
+        val request =
+            PlanFixtures.request(
+                case.method,
+                weeks = case.weeks,
+                runsPerWeek = case.runsPerWeek,
+                raceDistanceM = case.raceDistanceM,
+                currentVolume = current,
+                recentLongestRun = PlanFixtures.athleteLongestRun(case.method),
+                downWeekEvery = case.every,
+            )
+        val base = PlanFixtures.planAt(request, minOf(case.ceiling * current, PlanFixtures.GENEROUS_CEILING)).spec
+
+        PlanFixtures.forEachStartWeekday(base) { spec ->
+            try {
+                val plan = PlanGenerator.generate(spec)
+                DownWeekChecks.assertDownWeeks(plan, PlanGenerator.generate(spec.copy(downWeekEvery = null)))
+                val findings = RulesEngine.planChecks(plan, PlanFixtures.TODAY).mapNotNull { it.finding }
+                assertEquals(emptyList(), findings.map { "${it.ruleId}: ${it.reason}" }, "AC 178 plan checks")
+                assertEquals(emptyList(), PlanVerifier.preWrite(plan, PlanFixtures.TODAY).failing, "AC 179 pre-write checks")
             } catch (e: AssertionError) {
                 throw AssertionError("start ${spec.startDate.dayOfWeek}: ${e.message}", e)
             }
@@ -257,9 +303,13 @@ class PlanGeneratorPropertiesTest {
                 assertTrue(volumes[0] <= firstWeekGuard * share + 1e-6, "AC 45 lead-in ${volumes[0]}")
                 listOf(if (leadInRuns == 0) current else volumes[0] / share) + training.drop(1)
             }
-        rises.zipWithNext().forEachIndexed { i, (previous, volume) ->
-            val allowed = ProgressionRule.maxRise(previous, spec.establishedVolume, spec.runsPerWeek, step)
-            assertTrue(volume - previous <= allowed + rounding, "AC 46 rise into week ${i + 1}: $previous to $volume")
+        // A down week is no step on the ramp (SPEC AC 180): the week after it rises from the week before it.
+        rises.withIndex().filterNot { plan.weeks[it.index].downWeek }.zipWithNext().forEach { (previous, next) ->
+            val allowed = ProgressionRule.maxRise(previous.value, spec.establishedVolume, spec.runsPerWeek, step)
+            assertTrue(
+                next.value - previous.value <= allowed + rounding,
+                "AC 46 rise into week ${next.index}: ${previous.value} to ${next.value}",
+            )
         }
 
         val peak = lead + spec.buildWeeks - 1
@@ -275,7 +325,8 @@ class PlanGeneratorPropertiesTest {
                 }
             val limit = ProgressionRule.perRunLimit(baseline, earlierLongest, step)
             runs.forEach { assertTrue(it <= limit + 1e-6, "AC 56 week $week run $it above $limit") }
-            if (week in lead..peak) {
+            // A down week is sized from the week before it, its long run capped by that week's (SPEC AC 91, 94, 193).
+            if (week in lead..peak && !plan.weeks[week].downWeek) {
                 val rule = minOf(spec.volumeCeiling, levels[week - lead], spec.runsPerWeek * limit)
                 val target = if (week < peak) minOf(rule, volumes[peak]) else rule
                 assertEquals(target, volumes[week], rounding, "AC 144 week ${week - lead + 1}")
@@ -310,7 +361,6 @@ class PlanGeneratorPropertiesTest {
         assertEquals((0..raceWeek).toList(), plan.weeks.map { it.index }, "one planned week per week")
         assertEquals(List(lead) { null } + (1..raceWeek + 1 - lead).toList(), plan.weeks.map { it.fullWeek }, "AC 144 full weeks")
         assertTrue(plan.weeks.take(lead).all { it.phase == null }, "the lead-in has no phase")
-        assertTrue(plan.weeks.none { it.downWeek }, "AC 81 down weeks")
     }
 
     @ParameterizedTest(name = "{0}")
@@ -743,6 +793,26 @@ class PlanGeneratorPropertiesTest {
                     }
                 }
             }
+
+        /**
+         * The down-week axis (SPEC AC 194): every interval and Off, both methods, 3, 5 and 7 runs, 9 to 30 weeks, a 10K
+         * and a marathon; the ceiling rotates across the cases, so guard-bound and ceiling-bound ramps are both covered.
+         */
+        @JvmStatic
+        fun downWeekGrid(): List<DownWeekCase> {
+            var index = 0
+            return methods().flatMap { method ->
+                listOf(3, 4, 5, null).flatMap { every ->
+                    listOf(3, 5, 7).flatMap { runs ->
+                        listOf(9, 12, 18, 30).flatMap { weeks ->
+                            listOf(TEN_K_M, MARATHON_M).map { race ->
+                                DownWeekCase(method, every, runs, weeks, race, CEILING_FACTORS[index++ % CEILING_FACTORS.size])
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         /** Singles' sessions hold a 5 mi week to fewer runs through the peak, so its case is at 8 mi. */
         @JvmStatic

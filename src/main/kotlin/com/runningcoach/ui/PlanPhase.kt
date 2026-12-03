@@ -27,6 +27,9 @@ internal fun weekBarColor(
     colors: ExtendedColors,
 ): Color = if (week.downWeek) colors.hairline else phaseColor(week.phase ?: PlanPhaseName.BASE, colors)
 
+/** Whether the preview shows the "Down week" legend entry: only when a week is flagged (SPEC AC 101). */
+internal fun showsDownWeeks(plan: GeneratedPlan): Boolean = plan.weeks.any { it.downWeek }
+
 internal fun phaseLabel(phase: PlanPhaseName): String =
     when (phase) {
         PlanPhaseName.BASE -> "Base"

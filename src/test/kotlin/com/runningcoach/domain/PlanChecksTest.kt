@@ -1,6 +1,7 @@
 package com.runningcoach.domain
 
 import com.runningcoach.testing.PlanFixtures
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
@@ -98,6 +99,54 @@ class PlanChecksTest {
         val failing = checks.filter { it.finding != null }
         assertEquals(listOf(Rule.R3), failing.map { it.rule }, failing.joinToString { "${it.rule}: ${it.finding?.reason}" })
         assertTrue("cap" in assertNotNull(failing.single().finding).reason)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["DANIELS", "SINGLES"])
+    fun `AC 180 rule 1 holds the week after an intended down week to no rise`(methodName: String) {
+        val plan = planAtDefault(method(methodName), HALF_MARATHON_M)
+        val unit = plan.spec.method.volumeUnit
+        // Full week 2, held at full week 1's level, lengthened past rule 1's tolerance with every run within the per-run guard.
+        val week = plan.spec.weekIndex(2)
+        val raised = lengthenedEasyRun(plan, week, 3 * ProgressionRule.roundingTolerance(unit))
+
+        val flagged = RulesEngine.planChecks(raised, PlanFixtures.TODAY).filter { it.finding != null }.map { it.rule }
+        val intended = raised.copy(intent = raised.intent.copy(downWeekIndexes = setOf(week - 1)))
+        val exempt = RulesEngine.planChecks(intended, PlanFixtures.TODAY).filter { it.finding != null }.map { it.rule }
+
+        assertEquals(listOf(Rule.R1), flagged)
+        assertEquals(emptyList(), exempt)
+    }
+
+    @Test
+    fun `AC 181 rule 5 leaves a taper week holding a limited span out of the fall after the peak`() {
+        val plan = planAtDefault(DanielsMethod(), HALF_MARATHON_M)
+        val peak = plan.weekVolume(plan.spec.peakWeekIndex)
+        // Taper week F-1 lengthened above week F-2, still under the peak.
+        val week = plan.spec.peakWeekIndex + 2
+        val raised = lengthenedEasyRun(plan, week, plan.weekVolume(week - 1) - plan.weekVolume(week) + 0.05 * peak)
+        val day = plan.spec.folderStart.plusWeeks(week.toLong())
+        val limited = AwayStretch(day, day, Availability.LIMITED, capSec = 1800)
+
+        val flagged = RulesEngine.planChecks(raised, PlanFixtures.TODAY).filter { it.finding != null }.map { it.rule }
+        val intended = raised.copy(intent = raised.intent.copy(awayStretches = listOf(limited)))
+        val exempt = RulesEngine.planChecks(intended, PlanFixtures.TODAY).filter { it.finding != null }.map { it.rule }
+
+        assertTrue(raised.weekVolume(week) < peak, "${raised.weekVolume(week)} under $peak")
+        assertEquals(listOf(Rule.R5), flagged)
+        assertEquals(emptyList(), exempt)
+    }
+
+    /** [plan] with week [weekIndex]'s first easy run longer by [volume]. */
+    private fun lengthenedEasyRun(
+        plan: GeneratedPlan,
+        weekIndex: Int,
+        volume: Double,
+    ): GeneratedPlan {
+        val unit = plan.spec.method.volumeUnit
+        val easy = plan.workouts.first { it.kind == WorkoutKind.EASY && it.weekIndex == weekIndex }
+        val longer = easy.steps.map { if (it is LeafStep) shortenedBy(it, -volume, unit) else it }
+        return plan.copy(workouts = plan.workouts.map { if (it === easy) it.copy(steps = longer, volume = easy.volume + volume) else it })
     }
 
     private fun isWork(leaf: LeafStep) = leaf.intensity == StepIntensity.INTERVAL

@@ -125,7 +125,7 @@ internal fun PlanPreview(
     )
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.l)) {
         PlanPhaseName.entries.filter { it in phases }.forEach { LegendItem(phaseLabel(it), phaseColor(it, colors)) }
-        if (plan.weeks.any { it.downWeek }) LegendItem("Down week", colors.hairline)
+        if (showsDownWeeks(plan)) LegendItem("Down week", colors.hairline)
     }
     Hairline()
     WeekPeek(plan, selectedWeek, ::volume, volumeUnit)

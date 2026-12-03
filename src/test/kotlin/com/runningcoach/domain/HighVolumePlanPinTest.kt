@@ -16,7 +16,10 @@ import kotlin.test.assertEquals
  * A deliberate change to high-volume plans updates the pins: run the test and copy each `actual` hash into [PINS].
  */
 class HighVolumePlanPinTest {
-    /** [ceilingFactor] is a factor of the athlete's current weekly volume, capped at the generous ceiling. */
+    /**
+     * [ceilingFactor] is a factor of the athlete's current weekly volume, capped at the generous ceiling; [downWeekEvery]
+     * is null for down weeks Off, which leaves the key as it was before down weeks (SPEC AC 102).
+     */
     data class Pinned(
         val method: TrainingMethod,
         val runsPerWeek: Int,
@@ -25,8 +28,12 @@ class HighVolumePlanPinTest {
         val ceilingFactor: Double,
         val unavailableDays: Set<DayOfWeek> = emptySet(),
         val raceDay: DayOfWeek = DayOfWeek.SATURDAY,
+        val downWeekEvery: Int? = null,
     ) {
-        val key: String get() = "${method.id} runs=$runsPerWeek weeks=$weeks $raceDistanceM m ×$ceilingFactor off=$unavailableDays $raceDay"
+        val key: String
+            get() =
+                "${method.id} runs=$runsPerWeek weeks=$weeks $raceDistanceM m ×$ceilingFactor off=$unavailableDays $raceDay" +
+                    downWeekEvery?.let { " down=$it" }.orEmpty()
 
         override fun toString() = key
     }
@@ -45,6 +52,7 @@ class HighVolumePlanPinTest {
                 raceDay = case.raceDay,
                 currentVolume = PlanFixtures.athleteVolume(method),
                 recentLongestRun = PlanFixtures.athleteLongestRun(method),
+                downWeekEvery = case.downWeekEvery,
             )
         val ceiling = minOf(case.ceilingFactor * PlanFixtures.athleteVolume(method), PlanFixtures.GENEROUS_CEILING)
         val base = PlanFixtures.planAt(request, ceiling).spec
@@ -57,7 +65,12 @@ class HighVolumePlanPinTest {
     private fun render(plan: GeneratedPlan): String =
         buildString {
             appendLine("start ${plan.spec.startDate}")
-            plan.weeks.forEach { appendLine("week ${it.index} ${it.fullWeek} ${it.phase} ${fixed(it.volume)}") }
+            // An unflagged week's line is as it was before down weeks (SPEC AC 103).
+            plan.weeks.forEach {
+                appendLine(
+                    "week ${it.index} ${it.fullWeek} ${it.phase} ${fixed(it.volume)}" + if (it.downWeek) " down" else "",
+                )
+            }
             plan.workouts.forEach { appendLine("${it.day} ${it.kind} ${it.name} ${fixed(it.volume)} ${it.description}") }
         }
 
@@ -85,6 +98,14 @@ class HighVolumePlanPinTest {
                     "51d4b5ab30370efe4bbb16afa5c947b6b9c8f18e05a8a4fe10179b51cf53ed84",
                 "SINGLES runs=5 weeks=18 42195.0 m ×1.0 off=[WEDNESDAY, SATURDAY] MONDAY" to
                     "6b22f213ea7f1ead6a464c07a318802284394bd77d33e27acb91fb9a2739d3d3",
+                "DANIELS runs=5 weeks=12 10000.0 m ×1000000.0 off=[] SATURDAY down=3" to
+                    "39ed9008d0c03c26d69531a6e0e8916f112fb6728bb7f1a8d0e382579a54356e",
+                "DANIELS runs=3 weeks=18 42195.0 m ×1.0 off=[] SATURDAY down=3" to
+                    "1e8b7c69e3c901fc64e8a69059cb3ef8dd9447e29fb453b560e84752f2f0f1da",
+                "SINGLES runs=5 weeks=12 10000.0 m ×1000000.0 off=[] SATURDAY down=4" to
+                    "4770bb14a74126fd9a83aefbd9693d03e3b9dfa6cffc2395c775dc62f17eec1e",
+                "SINGLES runs=3 weeks=18 42195.0 m ×1.0 off=[] SATURDAY down=4" to
+                    "151149c525d46251471047801a79f08fe766d38c2839d985f8362191b352ed3e",
             )
 
         @JvmStatic
@@ -95,6 +116,9 @@ class HighVolumePlanPinTest {
                     Pinned(method, 3, 18, MARATHON_M, 1.0),
                     Pinned(method, 7, 7, TEN_K_M, 3.0),
                     Pinned(method, 5, 18, MARATHON_M, 1.0, setOf(DayOfWeek.WEDNESDAY, DayOfWeek.SATURDAY), DayOfWeek.MONDAY),
+                    // The plan builder's defaults (SPEC AC 103).
+                    Pinned(method, 5, 12, TEN_K_M, 1e6, downWeekEvery = method.defaultDownWeekEvery),
+                    Pinned(method, 3, 18, MARATHON_M, 1.0, downWeekEvery = method.defaultDownWeekEvery),
                 )
             }
     }

@@ -111,6 +111,9 @@ interface TrainingMethod {
     /** A quality session fewer days than this before the race becomes a shakeout. */
     val qualityMinDaysBeforeRace: Long
 
+    /** The down-week interval N the plan builder offers first (SPEC AC 84); the domain default is Off (AC 87). */
+    val defaultDownWeekEvery: Int
+
     fun bands(vdot: Double): MethodBands
 
     /** The VDOT a plan's own [paces] (sec/mi by zone) imply under this method, null when they label no band it reads. */
@@ -163,6 +166,9 @@ data class DanielsMethod(
     // No T, I or R session in the 4 days before the race.
     override val qualityMinDaysBeforeRace = 4L
 
+    // Daniels' Running Formula ch. 16: three weeks on, then an easier fourth.
+    override val defaultDownWeekEvery = 3
+
     // `R/AGENTS.md` §6 rule 6: the second quality day is the first thing that breaks these runners.
     override fun maxQualitySessionsPerWeek(runsPerWeek: Int): Int = 1
 
@@ -199,6 +205,9 @@ data class SinglesMethod(
 
     // Copeland keeps a sharpener 2 days out; only the day before the race is clear of sub-T work (SPEC AC 18).
     override val qualityMinDaysBeforeRace = 2L
+
+    // Copeland schedules none; every fourth week is the least frequent book option (Run Faster ch. 7).
+    override val defaultDownWeekEvery = 4
 
     // Three sub-T days need six or more run days (`R/docs/BOOK_FINDINGS.md` §5.9).
     override fun maxQualitySessionsPerWeek(runsPerWeek: Int): Int = if (runsPerWeek <= TWO_SESSION_MAX_RUNS) 2 else 3

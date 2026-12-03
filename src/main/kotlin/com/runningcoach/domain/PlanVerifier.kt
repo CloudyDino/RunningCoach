@@ -90,6 +90,33 @@ object PlanVerifier {
     // The checks of the app's own plan rules; an external plan's structure still FAILs on every other check.
     private val RULE_CHECKS = setOf(CheckNames.TITLE, CheckNames.PACE_TARGET, CheckNames.LONG_RUN)
 
+    /**
+     * [plan] verified as it will be written, before any write: one new folder holding its workouts with ids ascending
+     * by day, checked as after a create (SPEC AC 179).
+     */
+    fun preWrite(
+        plan: GeneratedPlan,
+        today: LocalDate,
+    ): VerificationReport {
+        val spec = plan.spec
+        val workouts = plan.written(RulesEngine.PREVIEW_FOLDER_ID)
+        return verify(
+            VerificationInput(
+                folder = FolderSnapshot(RulesEngine.PREVIEW_FOLDER_ID, spec.name, spec.folderStart),
+                workouts = workouts,
+                expectedWorkoutCount = workouts.size,
+                method = spec.method,
+                appliedPlan = null,
+                requestedStartDate = spec.startDate,
+                raceDate = spec.raceDate,
+                futureEvents = null,
+                today = today,
+                scope = VerificationScope.AfterCreate,
+                bands = plan.bands,
+            ),
+        )
+    }
+
     fun verify(input: VerificationInput): VerificationReport {
         val workouts = input.workouts.filter { it.folderId == input.folder.id }
         val scope = input.scope

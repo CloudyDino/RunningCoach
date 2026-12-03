@@ -141,6 +141,8 @@ data class AnalysisInput(
     val anchorName: String? = null,
     /** The id of the athlete's first sport-settings record covering `Run`, the one the threshold card writes. */
     val thresholdSettingsId: Long? = null,
+    /** What [plan] meant its weeks to be (SPEC AC 178–184); null when unknown, so no week is judged as intended. */
+    val planIntent: PlanIntent? = null,
 )
 
 /**

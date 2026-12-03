@@ -94,6 +94,7 @@ object PlanFixtures {
         anchor: AnchorCandidate? = FIVE_K_ANCHOR,
         currentVolume: Double? = GENEROUS_CEILING,
         recentLongestRun: Double? = null,
+        downWeekEvery: Int? = null,
     ): PlanRequest {
         val start = PlanRequestValidator.defaultStartDate(TODAY)
         return PlanRequest(
@@ -110,6 +111,7 @@ object PlanFixtures {
             today = TODAY,
             currentVolume = currentVolume,
             recentLongestRun = recentLongestRun,
+            downWeekEvery = downWeekEvery,
         )
     }
 

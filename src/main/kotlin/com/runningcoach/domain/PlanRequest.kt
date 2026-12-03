@@ -13,7 +13,7 @@ import kotlin.math.ceil
  * [currentVolume], [establishedVolume] and [recentLongestRun] are in the method's unit too (SPEC AC 40, 43, 56);
  * [currentVolumeEdited] marks a current volume the user typed rather than the computed one; [recentInjury]
  * (`Analytics.recentInjury`) rules out regaining [establishedVolume] (AC 150). [goalTimeSec] is the optional race goal,
- * which only the plan's record keeps (SPEC AC 83).
+ * which only the plan's record keeps (SPEC AC 83). [downWeekEvery] is the down-week interval N, null for Off (AC 87).
  */
 data class PlanRequest(
     val name: String,
@@ -33,6 +33,7 @@ data class PlanRequest(
     val recentLongestRun: Double? = null,
     val recentInjury: Boolean = false,
     val goalTimeSec: Int? = null,
+    val downWeekEvery: Int? = null,
 )
 
 /** A rejected input; [field] is one of the `FIELD_` names on [PlanRequestValidator]. */
@@ -58,7 +59,7 @@ sealed interface PlanValidation {
 
 /**
  * A validated request: [startDate] is the athlete's first day, [weeks] counts from [folderStart] through race week,
- * [anchorVdot] sets every band. The volume inputs and the goal are [PlanRequest]'s.
+ * [anchorVdot] sets every band. The volume inputs, the goal and the down-week interval are [PlanRequest]'s.
  */
 data class PlanSpec(
     val name: String,
@@ -78,6 +79,7 @@ data class PlanSpec(
     val recentLongestRun: Double? = null,
     val recentInjury: Boolean = false,
     val goalTimeSec: Int? = null,
+    val downWeekEvery: Int? = null,
 ) {
     /** The Monday on or before [startDate]: intervals.icu dates every plan workout from it (SPEC AC 129). */
     val folderStart: LocalDate get() = mondayOnOrBefore(startDate)
@@ -142,6 +144,7 @@ object PlanRequestValidator {
     const val FIELD_RACE_DISTANCE = "raceDistanceM"
     const val FIELD_VOLUME_CEILING = "volumeCeiling"
     const val FIELD_ANCHOR = "anchor"
+    const val FIELD_DOWN_WEEKS = "downWeeks"
 
     const val NO_ANCHOR_MESSAGE =
         "Mark an activity as a hard effort or enter a recent race result, so the plan has a fitness anchor."
@@ -154,6 +157,9 @@ object PlanRequestValidator {
 
     /** The weeks a plan may run, as [planWeeks] counts them (SPEC "Generator input limits and constraints"). */
     val PLAN_WEEKS = 6..30
+
+    /** The down-week intervals a plan may have; null is Off (SPEC AC 86). */
+    val DOWN_WEEK_INTERVALS = setOf(3, 4, 5)
 
     // The standard race distances anchors normalise to (SPEC AC 45), a mile through a marathon.
     private val RACE_DISTANCE_M = METERS_PER_MILE..MARATHON_M
@@ -301,6 +307,9 @@ object PlanRequestValidator {
                 if ((req.volumeCeiling ?: 0.0) > PlanGenerator.LARGEST_CEILING) {
                     add(ValidationError(FIELD_VOLUME_CEILING, "The weekly volume ceiling is too large to build a plan for."))
                 }
+                if (req.downWeekEvery != null && req.downWeekEvery !in DOWN_WEEK_INTERVALS) {
+                    add(ValidationError(FIELD_DOWN_WEEKS, "Choose down weeks every 3, 4 or 5 weeks, or Off."))
+                }
                 if (req.longRunDay in req.unavailableDays) {
                     add(
                         ValidationError(
@@ -330,6 +339,7 @@ object PlanRequestValidator {
                 recentLongestRun = req.recentLongestRun,
                 recentInjury = req.recentInjury,
                 goalTimeSec = req.goalTimeSec,
+                downWeekEvery = req.downWeekEvery,
             ),
         )
     }
