@@ -58,11 +58,14 @@ class AnchorTest {
         val candidates = AnchorSelector.candidates(easyRuns, emptySet(), emptyList(), today)
 
         assertTrue(candidates.isEmpty())
-        assertNull(AnchorSelector.defaultAnchor(candidates))
+        assertNull(AnchorSelector.defaultAnchor(candidates, today))
     }
 
+    // Updated deliberately for the user decision of 2026-12-02 (.sdlc/PLAN.md "Discovered", docs/DOMAIN.md "Fitness
+    // anchor"): the default anchor is the best (highest VDOT) effort of the last 12 weeks, not the newest one. These four
+    // efforts are equally fast, so the tie goes to the newer one, the manual result 4 weeks ago, in either order.
     @Test
-    fun `default anchor is the most recent candidate within 26 weeks (AC 44)`() {
+    fun `default anchor is the best candidate within the lookback, the newer one on a tie (AC 44)`() {
         val activities =
             listOf(
                 run("old", today.minusWeeks(27), race = true),
@@ -74,8 +77,52 @@ class AnchorTest {
         val candidates = AnchorSelector.candidates(activities, emptySet(), manual, today)
 
         assertEquals(listOf(null, "mid", "edge"), candidates.map { it.activityId })
-        assertEquals(AnchorSource.MANUAL, AnchorSelector.defaultAnchor(candidates)?.source)
-        assertEquals(today.minusWeeks(4), AnchorSelector.defaultAnchor(candidates.reversed())?.date)
+        assertEquals(AnchorSource.MANUAL, AnchorSelector.defaultAnchor(candidates, today)?.source)
+        assertEquals(today.minusWeeks(4), AnchorSelector.defaultAnchor(candidates.reversed(), today)?.date)
+    }
+
+    @Test
+    fun `a faster older 5K beats a slower, newer progressive 10K within 12 weeks (user decision 2026-12-02)`() {
+        // 20:00 for 5K (VDOT ≈ 49.8) eight weeks ago; a 10K run progressively in 48:00 (VDOT ≈ 42.1) last week.
+        val fiveK = run("5k", today.minusWeeks(8), distanceM = 5000.0, movingTimeSec = 1200, race = true)
+        val tenK = run("10k", today.minusWeeks(1), distanceM = 10000.0, movingTimeSec = 2880, race = true)
+
+        val candidates = AnchorSelector.candidates(listOf(tenK, fiveK), emptySet(), emptyList(), today)
+
+        assertTrue(AnchorSelector.anchorVdot(candidates.first { it.activityId == "5k" }) > AnchorSelector.anchorVdot(candidates.first()))
+        assertEquals("5k", AnchorSelector.defaultAnchor(candidates, today)?.activityId)
+        assertEquals("5k", AnchorSelector.defaultAnchor(candidates.reversed(), today)?.activityId)
+    }
+
+    @Test
+    fun `the best effort of the last 12 weeks wins over a faster one before them, else the best of the 26 (user decision 2026-12-02)`() {
+        val slowRecent = run("recent", today.minusWeeks(12), distanceM = 5000.0, movingTimeSec = 1500, race = true)
+        val fastOlder = run("older", today.minusWeeks(13), distanceM = 5000.0, movingTimeSec = 1200, race = true)
+        val slowerOlder = run("oldest", today.minusWeeks(20), distanceM = 5000.0, movingTimeSec = 1320, race = true)
+        val tooOld = run("tooOld", today.minusWeeks(27), distanceM = 5000.0, movingTimeSec = 1000, race = true)
+
+        val all = AnchorSelector.candidates(listOf(slowRecent, fastOlder, slowerOlder, tooOld), emptySet(), emptyList(), today)
+        val olderOnly = AnchorSelector.candidates(listOf(fastOlder, slowerOlder, tooOld), emptySet(), emptyList(), today)
+
+        // Day 84 is still within the 12 weeks; day 91 is not.
+        assertEquals("recent", AnchorSelector.defaultAnchor(all, today)?.activityId)
+        assertEquals("older", AnchorSelector.defaultAnchor(olderOnly, today)?.activityId)
+        // A candidate list that was not windowed still never anchors on an effort past the 26 weeks.
+        val unwindowed = AnchorSelector.candidates(listOf(tooOld), emptySet(), emptyList(), today.minusWeeks(2))
+        assertNull(AnchorSelector.defaultAnchor(unwindowed, today))
+    }
+
+    @Test
+    fun `equally fast efforts go to the newer one, whatever their order or source (user decision 2026-12-02)`() {
+        val race = run("race", today.minusWeeks(6), distanceM = 5000.0, movingTimeSec = 1350, race = true)
+        val effort = run("effort", today.minusWeeks(3), distanceM = 5000.0, movingTimeSec = 1350)
+        val manual = ManualRaceResult(today.minusWeeks(9), 5000.0, 1350.0)
+
+        val candidates = AnchorSelector.candidates(listOf(race, effort), setOf("effort"), listOf(manual), today)
+
+        assertEquals(3, candidates.size)
+        assertEquals("effort", AnchorSelector.defaultAnchor(candidates, today)?.activityId)
+        assertEquals("effort", AnchorSelector.defaultAnchor(candidates.reversed(), today)?.activityId)
     }
 
     @Test
@@ -237,7 +284,7 @@ class AnchorTest {
         val candidates = AnchorSelector.candidates(activities, setOf("ride"), emptyList(), today)
 
         assertEquals(listOf("trail", "virtual", "road"), candidates.map { it.activityId })
-        assertEquals("trail", AnchorSelector.defaultAnchor(candidates)?.activityId)
+        assertEquals("trail", AnchorSelector.defaultAnchor(candidates, today)?.activityId)
     }
 
     companion object {

@@ -108,7 +108,7 @@ class AnalysisService(
         val candidates =
             AnchorSelector.candidates(runs, settings.hardEffortActivityIds, settings.manualRaceResults.map(DtoMapping::manualRace), today)
         // Current fitness, only for advice about the athlete (the threshold pace setting); the plan is read by its labels.
-        val anchor = AnchorSelector.defaultAnchor(candidates)
+        val anchor = AnchorSelector.defaultAnchor(candidates, today)
         val currentVdot = anchor?.let(AnchorSelector::anchorVdot)
         val workouts = folder?.let { session.folderWorkouts(it.id) }.orEmpty()
         val fullyLabelled = WorkoutClassifier.isFullyLabelled(workouts)

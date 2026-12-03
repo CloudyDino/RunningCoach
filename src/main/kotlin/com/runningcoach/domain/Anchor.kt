@@ -52,7 +52,23 @@ object AnchorSelector {
             .sortedByDescending { it.date }
     }
 
-    fun defaultAnchor(candidates: List<AnchorCandidate>): AnchorCandidate? = candidates.maxByOrNull { it.date }
+    /** Weeks back from today in which [defaultAnchor] looks first. */
+    const val RECENT_ANCHOR_WEEKS = 12
+
+    /**
+     * The best recent effort (user decision 2026-12-02): the candidate with the highest VDOT ([anchorVdot]) dated within
+     * [RECENT_ANCHOR_WEEKS] weeks of [today], or, with none there, within [LOOKBACK_WEEKS]; on equal VDOT the newer one.
+     * A newer effort run below race effort (a progressive 10K, say) thus never displaces a faster recent race. Null
+     * without a candidate in the lookback window.
+     */
+    fun defaultAnchor(
+        candidates: List<AnchorCandidate>,
+        today: LocalDate,
+    ): AnchorCandidate? {
+        val inWindow = candidates.filter { !it.date.isBefore(today.minusWeeks(LOOKBACK_WEEKS.toLong())) && !it.date.isAfter(today) }
+        val recent = inWindow.filter { !it.date.isBefore(today.minusWeeks(RECENT_ANCHOR_WEEKS.toLong())) }
+        return recent.ifEmpty { inWindow }.maxWithOrNull(compareBy<AnchorCandidate>({ anchorVdot(it) }, { it.date }))
+    }
 
     /**
      * The effort with embedded recoveries removed: a standing recovery inside an activity is not race time.

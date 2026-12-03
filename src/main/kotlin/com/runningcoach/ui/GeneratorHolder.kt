@@ -268,7 +268,7 @@ class GeneratorHolder(
                     recentRuns = runs,
                     hardEffortIds = stored.hardEffortActivityIds,
                     candidates = candidates,
-                    selectedAnchor = AnchorSelector.defaultAnchor(candidates),
+                    selectedAnchor = AnchorSelector.defaultAnchor(candidates, day),
                     startDate = it.startDate.ifBlank { PlanRequestValidator.defaultStartDate(day).toString() },
                     ceiling = VolumeInput(ceilingFor(athleteId, it.method, stored)),
                 )
@@ -403,7 +403,7 @@ class GeneratorHolder(
             mutableState.update {
                 it.copy(
                     candidates = candidates,
-                    selectedAnchor = it.selectedAnchor ?: AnchorSelector.defaultAnchor(candidates),
+                    selectedAnchor = it.selectedAnchor ?: AnchorSelector.defaultAnchor(candidates, day),
                 )
             }
         }

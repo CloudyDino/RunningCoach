@@ -179,6 +179,14 @@ A fitness anchor is a race, a run the athlete marked as a hard effort, or a resu
 never is. An effort close to a standard race distance is rescaled to that distance in proportion to its time, so a
 slightly long course does not understate fitness.
 
+Decision (user, 2026-12-02): the default anchor is the best recent effort. Among the races, marked hard efforts and
+hand-entered results of the last 12 weeks it is the one with the highest VDOT; with none there, the highest of the last
+26 weeks (`LOOKBACK_WEEKS`). On equal VDOT the newer effort wins. The newest effort used to be the default, which let a
+newer race-flagged run below race effort (a progressive or partial 10K, say) displace a faster 5K. The plan builder's
+default, the threshold card and the current-fitness advice of the analysis all use this one default
+(`AnchorSelector.defaultAnchor`); the user can still pick any candidate in the plan builder. `app default (no book
+source)`.
+
 Source: [Anchor.kt](/src/main/kotlin/com/runningcoach/domain/Anchor.kt)
 Test: [AnchorTest.kt](/src/test/kotlin/com/runningcoach/domain/AnchorTest.kt)
 
@@ -197,12 +205,10 @@ The threshold card compares the athlete's Run threshold pace in intervals.icu wi
 anchor's VDOT (Daniels ch. 5). It shows what it rests on: the anchor's name, date, normalised distance and time and
 VDOT, that VDOT's T pace, the analysed plan's own labelled T pace and the current setting.
 
-Decision: the anchor is the newest race or marked hard effort of the last 26 weeks, timed by elapsed time, the same
-default the plan builder offers. A large gap against a setting that matches the live plan usually means the plan was
-built from an older, faster race while a newer race-flagged run, run below race effort (a progressive 10K, say), is now
-the newest anchor; it is not a selection bug. The newest effort stays the anchor because it is the more conservative
-estimate of current fitness, which is the reasoning behind keeping elapsed time; instead the card names the effort, so
-the athlete can see which run it is and decline.
+Decision: the anchor is the default fitness anchor (see "Pace: Anchor normalisation"): the best race, marked hard
+effort or hand-entered result by VDOT of the last 12 weeks, else of the last 26, timed by elapsed time, the same default
+the plan builder offers. A slower newer race-flagged run (a progressive 10K, say) therefore no longer displaces a faster recent race the
+plan and setting came from. The card names the effort, so the athlete can see which run it is and decline.
 
 Decision: Accept writes the setting only after a confirmation that says workouts keep their explicit pace ranges and
 only the zone colouring of past runs changes. It is offered only when the anchor is a race or marked hard effort
