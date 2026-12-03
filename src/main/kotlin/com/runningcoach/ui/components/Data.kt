@@ -217,7 +217,8 @@ private fun Modifier.chipFrame(
 
 /**
  * A workout chip in [color]: [look] sets how it is drawn; [meta] is the line under the title, or beside it when
- * [singleLine]; [compact] drops that line. Callers size it with [modifier].
+ * [singleLine]; [compact] drops that line. A clickable chip is outlined in [color] under the pointer. Callers size it
+ * with [modifier].
  */
 @Composable
 fun WorkoutChip(
@@ -234,6 +235,9 @@ fun WorkoutChip(
     val colors = MaterialTheme.colorScheme
     val missed = look == ChipLook.MISSED
     val dashed = colors.outline
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val hover = if (hovered && onClick != null) Modifier.border(1.dp, color, ChipShape) else Modifier
     val fill =
         when (look) {
             ChipLook.MISSED ->
@@ -248,7 +252,7 @@ fun WorkoutChip(
             ChipLook.PLANNED -> Modifier.border(1.dp, color.copy(alpha = 0.6f), ChipShape)
         }
     Row(
-        modifier.chipFrame(ChipShape, fill, selected, colors.primary, onClick),
+        modifier.hoverable(interaction).chipFrame(ChipShape, fill.then(hover), selected, colors.primary, onClick),
         horizontalArrangement = Arrangement.spacedBy(Spacing.s),
         verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
     ) {

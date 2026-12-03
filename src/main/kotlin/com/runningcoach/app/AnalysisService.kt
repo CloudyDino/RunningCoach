@@ -112,6 +112,9 @@ internal fun currentAnchor(
         today,
     )
 
+/** The method this record names, null for a name the app does not know. */
+val PlanRecord.methodId: MethodId? get() = MethodId.entries.firstOrNull { it.name == method }
+
 /** Assembles the rules engine's input for the selected athlete from intervals.icu, with GET requests only (AC 95). */
 class AnalysisService(
     private val session: AthleteSession,
@@ -132,7 +135,7 @@ class AnalysisService(
         val prefs = withContext(session.services.ioDispatcher) { session.services.prefs.load() }
         val settings = prefs.athletes[athleteId] ?: AthleteSettings()
         val record = folder?.let { f -> prefs.plans[f.id.toString()] ?: methodOverride?.let { storeMethod(f.id, athleteId, it) } }
-        val methodId = methodId(record)
+        val methodId = record?.methodId
         val method = methodId?.let(::methodFor) ?: DanielsMethod()
 
         val window = session.windowActivities(athleteId, today, settings.hardEffortActivityIds)
@@ -243,7 +246,7 @@ class AnalysisService(
         val folderId = session.trainingPlan(athleteId).trainingPlanId
         val prefs = session.services.prefsIo("read") { it.load() }
         val record = folderId?.let { prefs.plans[it.toString()] }
-        val method = methodId(record)?.let(::methodFor) ?: DanielsMethod()
+        val method = record?.methodId?.let(::methodFor) ?: DanielsMethod()
         if (method.volumeUnit != VolumeUnit.DISTANCE_M) return null
         val folder = folderId?.let { id -> session.ownerFolders().firstOrNull { it.id == id } }
         val plan = folder?.let { classify(it, session.folderWorkouts(it.id), method, record) }
@@ -264,9 +267,6 @@ class AnalysisService(
             }
         return Analytics.effectiveCeiling(override, appliedPlan, record?.peakCeiling)
     }
-
-    /** The method [record] names, null without a record or for a name the app does not know. */
-    private fun methodId(record: PlanRecord?): MethodId? = record?.let { r -> MethodId.entries.firstOrNull { it.name == r.method } }
 
     /**
      * [folder]'s [workouts] classified under [method] with [record]'s race date and stored start, which marks a partial

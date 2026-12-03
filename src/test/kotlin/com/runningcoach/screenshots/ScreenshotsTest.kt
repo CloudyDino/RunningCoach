@@ -14,10 +14,18 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.runningcoach.app.AppServices
@@ -107,7 +115,7 @@ class ScreenshotsTest {
         render("dark-1440-connect", 1440, 960, "DARK", AppTab.DASHBOARD, connected = false)
         render("light-1440-connect", 1440, 960, "LIGHT", AppTab.DASHBOARD, connected = false)
         // The athlete switcher open, each athlete with this week's line and flag (SPEC AC 101, 102).
-        render("dark-1440-switcher", 1440, 960, "DARK", AppTab.DASHBOARD, clicks = listOf(SWITCHER))
+        render("dark-1440-switcher", 1440, 960, "DARK", AppTab.DASHBOARD, steps = listOf { it.click(SWITCHER) })
         val launch = render("dark-1440-launch", 1440, 960, "DARK", AppTab.DASHBOARD, settle = false)
         // The scene's system theme is light, so a dark ground on the first frame is the saved theme's (SPEC AC 103).
         assertEquals(DarkScheme.background.toArgb(), Bitmap.makeFromImage(launch).getColor(1, 1))
@@ -144,6 +152,72 @@ class ScreenshotsTest {
             }
         }
     }
+
+    /**
+     * The calendar header puts ‹, › and Today right after the title and the plan picker at the far right (SPEC AC 111).
+     * Docked, the drawer opens on today's workout; overlaid, a chip opens it with its profile and steps and Esc closes
+     * it (SPEC AC 109, 112).
+     */
+    @Test
+    fun `render the calendar drawer and check the header order`() {
+        render("dark-1440-calendar-drawer", 1440, 960, "DARK", AppTab.CALENDAR) { scene ->
+            val x = listOf("December 2026", "Previous month", "Next month", "Today", "Refresh", PLAN_NAME).map { scene.bounds(it).left }
+            assertEquals(x.sorted(), x)
+            // Today sits by the title; the picker is pinned to the page's right edge, past the stretch.
+            assertTrue(scene.bounds("Today").right < scene.bounds("Refresh").left - CALENDAR_HEADER_GAP)
+            assertTrue(scene.bounds("Show workout text").width > 0)
+        }
+        var open = false
+        render(
+            "dark-960-calendar-overlay",
+            960,
+            900,
+            "DARK",
+            AppTab.CALENDAR,
+            steps = listOf({ it.click(it.bounds(TEMPO).center) }),
+            inspect = { open = it.has("Close") },
+        )
+        assertTrue(open)
+        var closed = false
+        render(
+            "dark-960-calendar-escape",
+            960,
+            900,
+            "DARK",
+            AppTab.CALENDAR,
+            // The pointer leaves the chip first, so no tooltip is up when the scene closes.
+            steps =
+                listOf(
+                    { it.click(it.bounds(TEMPO).center) },
+                    { it.sendPointerEvent(PointerEventType.Move, Offset.Zero) },
+                    { it.sendKeyEvent(escape()) },
+                ),
+            inspect = { closed = !it.has("Close") },
+        )
+        assertTrue(closed)
+    }
+
+    private fun ImageComposeScene.click(point: Offset) {
+        sendPointerEvent(PointerEventType.Press, point)
+        sendPointerEvent(PointerEventType.Release, point)
+    }
+
+    // Compose offers a test no public way to build a key event; this factory is the one the desktop window uses.
+    @OptIn(InternalComposeUiApi::class)
+    private fun escape() = KeyEvent(Key.Escape, KeyEventType.KeyDown)
+
+    private fun ImageComposeScene.nodes(): List<SemanticsNode> = semanticsOwners.flatMap { descendants(it.unmergedRootSemanticsNode) }
+
+    private fun descendants(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::descendants)
+
+    private fun SemanticsNode.labels(): List<String> =
+        config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
+            config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
+
+    private fun ImageComposeScene.has(label: String): Boolean = nodes().any { label in it.labels() }
+
+    /** The bounds of the first node labelled [label], by its text or content description. */
+    private fun ImageComposeScene.bounds(label: String): Rect = nodes().first { label in it.labels() }.boundsInRoot
 
     /** The rail footer's dot with the pointer resting on it shows the status as a tooltip (SPEC AC 126). */
     @Test
@@ -237,7 +311,8 @@ class ScreenshotsTest {
         tab: AppTab,
         connected: Boolean = true,
         settle: Boolean = true,
-        clicks: List<Offset> = emptyList(),
+        steps: List<(ImageComposeScene) -> Unit> = emptyList(),
+        inspect: (ImageComposeScene) -> Unit = {},
     ): Image {
         val dir = Files.createTempDirectory(temp, name)
         val prefs = PreferencesStore(dir.resolve("preferences.json"))
@@ -287,12 +362,12 @@ class ScreenshotsTest {
                     check(!settle || quiet >= SETTLED_FRAMES) { "$name did not settle in $MAX_FRAMES frames" }
                 }
                 settle()
-                // Each click is a press and release at one point, then the screen settles again.
-                for (point in clicks) {
-                    scene.sendPointerEvent(PointerEventType.Press, point)
-                    scene.sendPointerEvent(PointerEventType.Release, point)
+                // After each step, such as a click, the screen settles again.
+                for (step in steps) {
+                    step(scene)
                     settle()
                 }
+                inspect(scene)
                 val png = image.encodeToData(EncodedImageFormat.PNG) ?: error("encode failed")
                 Files.write(out.resolve("$name.png"), png.bytes)
                 image
@@ -525,6 +600,12 @@ class ScreenshotsTest {
 
         /** The athlete switcher in the wide sidebar, at density 1. */
         val SWITCHER = Offset(118f, 80f)
+
+        /** A chip on the December grid that opens the drawer. */
+        const val TEMPO = "2 × 15 min T"
+
+        /** More than the header's spacing between Today and Refresh: the stretch that pins the picker right. */
+        const val CALENDAR_HEADER_GAP = 100f
 
         /** Past the 64 dp rail and the scene's padding, at density 1. */
         const val RAIL_RIGHT_PX = 96

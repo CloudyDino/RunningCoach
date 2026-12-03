@@ -20,6 +20,7 @@ import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.leaves
 import com.runningcoach.domain.mondayOnOrBefore
+import com.runningcoach.domain.volume
 import com.runningcoach.domain.volumeOf
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -296,6 +297,31 @@ private fun stepText(
         }
     val label = step.label?.trim()?.takeIf { it.isNotEmpty() }
     return listOfNotNull(amount, label).joinToString(" ").ifEmpty { step.intensity.wire }
+}
+
+/**
+ * [doc]'s steps in the order they are run, repeats expanded, each as its zone and its time in seconds (a distance step
+ * timed at its pace band's middle): the blocks of the drawer's workout profile (SPEC AC 109). A step with neither a
+ * time nor a paced distance has no block.
+ */
+fun profileBars(doc: WorkoutDoc?): List<Pair<Zone, Double>> =
+    doc
+        ?.leaves()
+        .orEmpty()
+        .map { WorkoutClassifier.leafZone(it) to it.volume(VolumeUnit.TIME_SEC) }
+        .filter { it.second > 0 }
+
+/**
+ * The entry the docked drawer shows before any is chosen (CA-12): when [weeks] hold [today], today's first planned
+ * workout, else the next one on the grid; null when the grid does not hold today or nothing is planned from it.
+ */
+fun defaultEntry(
+    weeks: List<CalendarWeek>,
+    today: LocalDate,
+): DayEntry? {
+    val days = weeks.flatMap { it.days }
+    if (days.none { it.isToday }) return null
+    return days.filter { it.date >= today }.flatMap { it.entries }.firstOrNull { it.state.planned }
 }
 
 private fun paceText(

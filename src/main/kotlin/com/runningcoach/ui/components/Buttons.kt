@@ -239,7 +239,10 @@ fun ExpandChevron(
     Icon(AppIcons.ChevronDown, contentDescription, Modifier.size(size).rotate(turn), tint = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
-/** A [SelectButton] that opens a menu of [options]; [fillWidth] makes it as wide as its container. */
+/**
+ * A [SelectButton] that opens a menu of [options], each with the muted line [subtitleOf] gives it, if any; [fillWidth]
+ * makes it as wide as its container.
+ */
 @Composable
 fun <T> Dropdown(
     options: List<T>,
@@ -250,6 +253,7 @@ fun <T> Dropdown(
     prefix: String? = null,
     enabled: Boolean = true,
     fillWidth: Boolean = false,
+    subtitleOf: (T) -> String? = { null },
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box(modifier.then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)) {
@@ -262,7 +266,9 @@ fun <T> Dropdown(
             fillWidth = fillWidth,
         )
         AppMenu(expanded, { expanded = false }) {
-            options.forEach { option -> MenuRow(labelOf(option), { onSelect(option) }, selected = option == selected) }
+            options.forEach { option ->
+                MenuRow(labelOf(option), { onSelect(option) }, selected = option == selected, subtitle = subtitleOf(option))
+            }
         }
     }
 }

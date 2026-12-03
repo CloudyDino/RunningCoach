@@ -1,11 +1,14 @@
 package com.runningcoach.ui
 
 import com.runningcoach.app.AthleteSession
+import com.runningcoach.app.methodId
+import com.runningcoach.app.prefsIo
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CalendarMapper
 import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.FolderCalendar
 import com.runningcoach.domain.FolderSnapshot
+import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RunActivity
 import kotlinx.coroutines.CoroutineScope
@@ -23,12 +26,14 @@ import java.time.YearMonth
  * The owner's plan folders and the selected one on the calendar. [appliedPlanId] is the selected athlete's applied
  * plan; [calendar] is Misaligned for a folder that does not start on a Monday (AC 80). [month] is the month the grid
  * shows and [weeks] its rows, built from the athlete's events and runs around the grid, with the selected folder's
- * workouts supplying zones and volumes. [selection] is the chip or span whose detail is open (AC 30).
+ * workouts supplying zones and volumes. [selection] is the chip or span whose detail is open (AC 30). [methods] is the
+ * training method each folder's stored record names, which the plan picker shows (CA-6).
  */
 data class CalendarState(
     val loading: Boolean = false,
     val error: String? = null,
     val folders: List<FolderSnapshot> = emptyList(),
+    val methods: Map<Long, MethodId> = emptyMap(),
     val appliedPlanId: Long? = null,
     val selectedFolderId: Long? = null,
     val calendar: FolderCalendar? = null,
@@ -77,10 +82,10 @@ class CalendarHolder(
     init {
         refresh()
         session.onAthleteChange(scope) {
-            // The owner's folders stay; nothing of the previous athlete is shown under the new selection.
+            // The owner's folders and their methods stay; nothing of the previous athlete is shown under the new selection.
             listOf(refreshes, folderLoads, monthLoads).forEach(LoadRunner::cancel)
             statuses.clear()
-            mutableState.update { CalendarState(folders = it.folders, month = it.month) }
+            mutableState.update { CalendarState(folders = it.folders, methods = it.methods, month = it.month) }
             monthEvents = emptyList()
             monthActivities = emptyList()
             folderWorkouts = emptyMap()
@@ -103,12 +108,17 @@ class CalendarHolder(
         refreshes.launch {
             val plan = session.trainingPlan()
             val folders = session.ownerFolders()
+            val records =
+                session.services
+                    .prefsIo("read") { it.load() }
+                    .plans.values
             val appliedPlanId = plan.trainingPlanId
             val selected = state.value.selectedFolderId?.takeIf { id -> folders.any { it.id == id } } ?: appliedPlanId
             val today = session.today(plan)
             mutableState.update {
                 it.copy(
                     folders = folders,
+                    methods = records.mapNotNull { r -> r.methodId?.let { r.folderId to it } }.toMap(),
                     appliedPlanId = appliedPlanId,
                     selectedFolderId = selected,
                     today = today,
@@ -149,7 +159,7 @@ class CalendarHolder(
     /** Opens [entry]'s detail. */
     fun select(entry: DayEntry) = select(CalendarSelection.Entry(entry))
 
-    /** Closes the detail. */
+    /** Closes the detail; Esc on the overlaid detail calls it too (SPEC AC 112). */
     fun clearSelection() = mutableState.update { it.copy(selection = null) }
 
     /** Today in the athlete's timezone, read once and kept, so every load can build the grid. */
@@ -212,4 +222,9 @@ class CalendarHolder(
                 )
             }
         }
+
+    companion object {
+        /** The intervals.icu page of activity [id], which the drawer opens for a completed run (SPEC AC 110). */
+        fun activityUrl(id: String): String = "https://intervals.icu/activities/$id"
+    }
 }

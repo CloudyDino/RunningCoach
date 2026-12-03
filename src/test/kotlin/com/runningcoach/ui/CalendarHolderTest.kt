@@ -2,8 +2,11 @@ package com.runningcoach.ui
 
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
+import com.runningcoach.data.AppPreferences
+import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.FolderCalendar
+import com.runningcoach.domain.MethodId
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.respondJson
@@ -488,6 +491,59 @@ class CalendarHolderTest {
 
             holder.clearSelection()
             assertNull(holder.state.value.selection)
+            session.close()
+        }
+
+    @Test
+    fun `a completed run's drawer links to its page on intervals-icu (SPEC AC 110)`() {
+        assertEquals("https://intervals.icu/activities/i123", CalendarHolder.activityUrl("i123"))
+    }
+
+    @Test
+    fun `clearing the selection, as Esc on the overlaid drawer does, closes an open workout (SPEC AC 112)`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":8}""")
+            ownerFolders()
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/events",
+                body = """[{"id":501,"category":"WORKOUT","start_date_local":"2027-03-01T00:00:00","plan_workout_id":81}]""",
+            )
+            val session = session()
+            val holder = CalendarHolder(session, backgroundScope)
+            holder.refresh().join()
+            holder.select(
+                holder.state.value
+                    .entries()
+                    .single(),
+            )
+            assertNotNull(holder.state.value.selection)
+
+            holder.clearSelection()
+
+            assertNull(holder.state.value.selection)
+            // With nothing open it does nothing.
+            holder.clearSelection()
+            assertNull(holder.state.value.selection)
+            session.close()
+        }
+
+    @Test
+    fun `the plan picker knows each folder's recorded method from the preferences (CA-6)`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":8}""")
+            ownerFolders()
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
+            val record = PlanRecord(folderId = 8, ownerId = OWNER, athleteId = OWNER, method = MethodId.SINGLES.name)
+            PreferencesStore(dir.resolve("preferences.json")).save(AppPreferences(plans = mapOf("8" to record)))
+            val session = session()
+            val holder = CalendarHolder(session, backgroundScope)
+
+            holder.refresh().join()
+
+            assertEquals(mapOf(8L to MethodId.SINGLES), holder.state.value.methods)
             session.close()
         }
 

@@ -1,7 +1,9 @@
 package com.runningcoach.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,22 +23,38 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.runningcoach.domain.FolderCalendar
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.MISSING
+import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.paceSecPerMi
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
+import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.Cap
 import com.runningcoach.ui.components.CellKind
 import com.runningcoach.ui.components.DataTable
@@ -44,6 +62,7 @@ import com.runningcoach.ui.components.Dropdown
 import com.runningcoach.ui.components.ErrorText
 import com.runningcoach.ui.components.Hairline
 import com.runningcoach.ui.components.IconAction
+import com.runningcoach.ui.components.Inset
 import com.runningcoach.ui.components.LegendItem
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Notice
@@ -53,6 +72,8 @@ import com.runningcoach.ui.components.TableColumn
 import com.runningcoach.ui.components.Tag
 import com.runningcoach.ui.components.ThinBar
 import com.runningcoach.ui.components.Tone
+import com.runningcoach.ui.components.WithTooltip
+import com.runningcoach.ui.components.ZoneDot
 import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.caption
@@ -73,14 +94,28 @@ private val DrawerTop = 72.dp
 /** How strongly a planned workout on a sick or injured day shows (AC 28). */
 private const val DE_EMPHASISED_ALPHA = 0.4f
 
-/** The zones the legend explains, in order. */
-private val LEGEND_ZONES = listOf(Zone.E, Zone.M, Zone.T, Zone.I, Zone.R, Zone.STRIDE)
+/** The zones the legend explains, in order; strides join them only when the month has a strides chip (CA-7). */
+private val LEGEND_ZONES = listOf(Zone.E, Zone.M, Zone.SUB_T, Zone.T, Zone.I, Zone.R)
 
-/** The month grid (Monday first) with week totals, plan folder choice and a workout detail panel. */
+/** The height of the drawer's workout profile. */
+private val ProfileHeight = 40.dp
+
+/**
+ * The month grid (Monday first) with week totals, plan folder choice and a workout detail panel; docked, the panel
+ * shows today's or the next workout until one is chosen (CA-12), and overlaid, Esc closes it (SPEC AC 112).
+ */
 @Composable
 fun CalendarScreen(holder: CalendarHolder) {
     val state by holder.state.collectAsState()
-    val selection = state.selection
+    val width = LocalWindowWidth.current
+    // From the Wide width the detail docks beside the grid; below it, it overlays the grid.
+    val docked = width >= Breakpoints.Wide
+    val selection =
+        state.selection
+            ?: state.today
+                ?.takeIf { docked }
+                ?.let { defaultEntry(state.weeks, it) }
+                ?.let(CalendarSelection::Entry)
     val detail: (@Composable () -> Unit)? =
         when (selection) {
             is CalendarSelection.Entry -> {
@@ -91,34 +126,36 @@ fun CalendarScreen(holder: CalendarHolder) {
             }
             null -> null
         }
-    val width = LocalWindowWidth.current
-    // From the Wide width the detail docks beside the grid; below it, it overlays the grid.
-    val docked = width >= Breakpoints.Wide
     val month = state.month
     Box(Modifier.fillMaxHeight()) {
         Page(
             month?.format(Dates.monthYear) ?: "Calendar",
             loading = state.loading,
-            actions = {
-                IconAction(AppIcons.Refresh, "Refresh", { holder.refresh() }, enabled = !state.loading)
+            // Month navigation sits by the title it changes, the plan picker at the far right (SPEC AC 111).
+            titleActions = {
                 IconAction(AppIcons.ChevronLeft, "Previous month", { holder.stepMonth(-1) })
                 IconAction(AppIcons.ChevronRight, "Next month", { holder.stepMonth(1) })
                 AppButton("Today", { holder.showToday() })
+            },
+            actions = {
+                IconAction(AppIcons.Refresh, "Refresh", { holder.refresh() }, enabled = !state.loading)
                 if (state.folders.isNotEmpty()) {
                     val folder = state.folders.firstOrNull { it.id == state.selectedFolderId }
                     Dropdown<FolderSnapshot?>(
                         state.folders,
                         folder,
-                        { f -> f?.let { if (it.id == state.appliedPlanId) "${it.name} · applied" else it.name } ?: "No plan" },
+                        { f -> f?.let { pickerLabel(it, state.methods[it.id]) } ?: "No plan" },
                         { f -> f?.let { holder.selectFolder(it.id) } },
                         Modifier.widthIn(max = 340.dp),
                         prefix = "Plan",
+                        subtitleOf = { f -> "Applied".takeIf { f != null && f.id == state.appliedPlanId } },
                     )
                 }
             },
         ) {
             // From the Medium width the legend also explains the chip states.
-            Legend(width >= Breakpoints.Medium)
+            val strides = state.weeks.any { w -> w.days.any { d -> d.entries.any { it.zone == Zone.STRIDE } } }
+            Legend(width >= Breakpoints.Medium, strides)
             state.error?.let { ErrorText(it) }
             (state.calendar as? FolderCalendar.Misaligned)?.let { Notice(it.error, tone = Tone.ATTENTION) }
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.section)) {
@@ -139,19 +176,37 @@ fun CalendarScreen(holder: CalendarHolder) {
             if (state.weeks.isEmpty() && !state.loading) Muted("Nothing on the calendar for this month.")
         }
         if (!docked && detail != null) {
-            Box(Modifier.align(Alignment.TopEnd).padding(top = DrawerTop, end = pagePadding()).width(DrawerWidth)) {
+            val focus = remember { FocusRequester() }
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = DrawerTop, end = pagePadding())
+                    .width(DrawerWidth)
+                    .focusRequester(focus)
+                    .focusable()
+                    .onPreviewKeyEvent { event ->
+                        val escape = event.key == Key.Escape && event.type == KeyEventType.KeyDown
+                        if (escape) holder.clearSelection()
+                        escape
+                    },
+            ) {
                 Surface(shape = MaterialTheme.shapes.large, shadowElevation = 16.dp, color = MaterialTheme.colorScheme.surface) {
                     detail()
                 }
             }
+            // Focus moves to the sheet as it opens, so Esc reaches it.
+            LaunchedEffect(selection) { focus.requestFocus() }
         }
     }
 }
 
 @Composable
-private fun Legend(showStates: Boolean) {
+private fun Legend(
+    showStates: Boolean,
+    showStrides: Boolean,
+) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.xl), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
-        LEGEND_ZONES.forEach { LegendItem(it.displayName, ext.zone(it)) }
+        (LEGEND_ZONES + listOfNotNull(Zone.STRIDE.takeIf { showStrides })).forEach { LegendItem(it.displayName, ext.zone(it)) }
         LegendItem("Race", ext.race)
         if (showStates) {
             Box(Modifier.width(Spacing.l))
@@ -259,13 +314,15 @@ private fun DayCell(
         }
         val selectedEntry = (selection as? CalendarSelection.Entry)?.entry
         day.entries.forEach { entry ->
-            EntryChip(
-                entry,
-                Modifier.fillMaxWidth().alpha(if (entry.deEmphasised) DE_EMPHASISED_ALPHA else 1f),
-                compact = compact,
-                selected = entry == selectedEntry,
-                onClick = { onSelect(CalendarSelection.Entry(entry)) },
-            )
+            WithTooltip("${entry.kindLabel} · ${entry.title}") {
+                EntryChip(
+                    entry,
+                    Modifier.fillMaxWidth().alpha(if (entry.deEmphasised) DE_EMPHASISED_ALPHA else 1f),
+                    compact = compact,
+                    selected = entry == selectedEntry,
+                    onClick = { onSelect(CalendarSelection.Entry(entry)) },
+                )
+            }
         }
     }
 }
@@ -329,17 +386,23 @@ private fun WeekStrip(week: CalendarWeek) {
     }
 }
 
-/** A workout's date, zone, state, steps, and planned against done. */
+/**
+ * A workout's date, zone and state, its profile and steps, its text behind a toggle (shown from the start when it has
+ * no steps), planned against done, and for a run its intervals.icu page (SPEC AC 109, 110).
+ */
 @Composable
 private fun WorkoutDetail(
     entry: DayEntry,
     onClose: () -> Unit,
 ) {
     val units = LocalUnits.current
+    val uriHandler = LocalUriHandler.current
+    val doc = entry.workout?.doc
+    var showText by remember(entry) { mutableStateOf(doc == null) }
     Panel(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                Cap("${entry.date.format(Dates.weekdayDayMonth)} · ${entry.kindLabel}", color = entryColor(entry))
+                Cap("${entry.date.format(Dates.weekdayDayMonth)} · ${entry.kindLabel}")
                 Text(entry.title, style = MaterialTheme.typography.detailTitle)
             }
             IconAction(AppIcons.Close, "Close", onClose, bordered = false)
@@ -353,8 +416,13 @@ private fun WorkoutDetail(
                 EntryState.NOTE -> Tag("Calendar note")
             }
         }
+        val bars = profileBars(doc)
+        if (bars.isNotEmpty()) WorkoutProfile(bars)
+        val steps = stepRows(doc, units)
+        if (steps.isNotEmpty()) Inset { steps.forEach { StepLine(it) } }
         entry.workout?.description?.takeIf { it.isNotBlank() }?.let { text ->
-            Text(text.trim(), style = DataStyles.text)
+            AppButton(if (showText) "Hide workout text" else "Show workout text", { showText = !showText }, kind = ButtonKind.GHOST)
+            if (showText) Text(text.trim(), style = DataStyles.text)
         }
         val rows = plannedAgainstDone(entry, units)
         if (rows.isNotEmpty()) {
@@ -370,8 +438,59 @@ private fun WorkoutDetail(
             )
         }
         if (entry.state == EntryState.MISSED) Muted("Not completed by the end of its day.")
+        entry.activity?.let { run ->
+            AppButton("Open in intervals.icu", { uriHandler.openUri(CalendarHolder.activityUrl(run.id)) }, kind = ButtonKind.GHOST)
+        }
     }
 }
+
+/** The workout's steps as blocks as wide as their time and as tall as their zone is hard, in its colour. */
+@Composable
+private fun WorkoutProfile(bars: List<Pair<Zone, Double>>) {
+    val colors = bars.map { ext.zone(it.first) }
+    val total = bars.sumOf { it.second }
+    Canvas(Modifier.fillMaxWidth().height(ProfileHeight)) {
+        val gap = 1.dp.toPx()
+        var x = 0f
+        bars.forEachIndexed { i, (zone, seconds) ->
+            val w = (size.width * seconds / total).toFloat()
+            val h = size.height * profileLevel(zone) / PROFILE_LEVELS
+            drawRect(colors[i], Offset(x, size.height - h), Size((w - gap).coerceAtLeast(gap), h))
+            x += w
+        }
+    }
+}
+
+/** The number of heights a profile block can take. */
+private const val PROFILE_LEVELS = 7f
+
+/** How tall [zone]'s block stands in the profile, from 1 (recovery) to [PROFILE_LEVELS] (repetition pace and faster). */
+private fun profileLevel(zone: Zone): Int =
+    when (zone) {
+        Zone.REST -> 1
+        Zone.E -> 2
+        Zone.M -> 3
+        Zone.SUB_T -> 4
+        Zone.T -> 5
+        Zone.I -> 6
+        Zone.R, Zone.STRIDE, Zone.HILL -> 7
+    }
+
+/** One step: its zone swatch, what it is and its pace. */
+@Composable
+private fun StepLine(step: StepRow) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+        ZoneDot(step.zone?.let { ext.zone(it) } ?: ext.zoneRest)
+        Text(step.label, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+        step.pace?.let { Text(it, style = DataStyles.small, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+}
+
+/** The plan picker's label for [folder]: its name and, when its record names one, its training method (CA-6). */
+internal fun pickerLabel(
+    folder: FolderSnapshot,
+    method: MethodId?,
+): String = listOfNotNull(folder.name, method?.displayName).joinToString(" · ")
 
 /** A span's category, name, covered days and note (AC 30). */
 @Composable

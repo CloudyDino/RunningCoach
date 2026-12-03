@@ -3,7 +3,9 @@ package com.runningcoach.ui
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.DistanceUnit
+import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.LeafStep
+import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RepeatBlock
@@ -381,6 +383,62 @@ class MonthGridTest {
         assertEquals(setOf(EntryState.NOTE, EntryState.UNPLANNED), onInjuredDay.map { it.state }.toSet())
         assertEquals(3, onInjuredDay.size)
         assertTrue(onInjuredDay.none { it.deEmphasised })
+    }
+
+    @Test
+    fun `the drawer lists each step with its zone and pace, a repeat as one N × row (SPEC AC 109)`() {
+        val jog = LeafStep("jog", 180, null, null, null, StepIntensity.REST)
+        val doc =
+            WorkoutDoc(
+                listOf(
+                    leaf("warm up", 3218.688),
+                    RepeatBlock(3, listOf(leaf("I", durationSec = 240), jog)),
+                    leaf("strides", durationSec = 20),
+                ),
+            )
+
+        assertEquals(
+            listOf(
+                StepRow(Zone.E, "2 mi warm up", "6:40–6:50 /mi"),
+                StepRow(Zone.I, "3 × 4 min I, 3 min jog", "6:40–6:50 /mi"),
+                StepRow(Zone.STRIDE, "20 s strides", "6:40–6:50 /mi"),
+            ),
+            stepRows(doc, Units.MILES),
+        )
+        assertEquals("3.22 km warm up", stepRows(doc, Units.KILOMETRES).first().label)
+        assertTrue(stepRows(null, Units.MILES).isEmpty())
+    }
+
+    @Test
+    fun `the workout profile has a block per step run, repeats expanded, timed at its pace (SPEC AC 109)`() {
+        val bars = profileBars(tempo.doc)
+
+        assertEquals(listOf(Zone.E, Zone.T, Zone.T), bars.map { it.first })
+        assertEquals(3000.0 / 1609.344 * 405, bars[0].second, 1e-9)
+        assertEquals(listOf(900.0, 900.0), bars.drop(1).map { it.second })
+        assertTrue(profileBars(null).isEmpty())
+        // A step with neither a time nor a paced distance has no block.
+        assertTrue(profileBars(WorkoutDoc(listOf(LeafStep("easy", null, 1000.0, null, null, StepIntensity.ACTIVE)))).isEmpty())
+    }
+
+    @Test
+    fun `the docked drawer opens on today's workout, else the next, only in today's month (CA-12)`() {
+        val workouts = mapOf(easy.id to easy, tempo.id to tempo)
+        val later = listOf(event(1, today.plusDays(2), easy.id), event(2, today.plusDays(5), tempo.id))
+        val december = MonthGrid.build(YearMonth.of(2026, 12), later, emptyList(), workouts, today)
+
+        assertEquals(1L, defaultEntry(december, today)?.event?.id)
+        val withToday = MonthGrid.build(YearMonth.of(2026, 12), later + event(3, today, tempo.id), emptyList(), workouts, today)
+        assertEquals(3L, defaultEntry(withToday, today)?.event?.id)
+        assertNull(defaultEntry(MonthGrid.build(YearMonth.of(2027, 2), later, emptyList(), workouts, today), today))
+    }
+
+    @Test
+    fun `the plan picker names the folder and its recorded method (CA-6)`() {
+        val folder = FolderSnapshot(7, "Spring Half", null)
+
+        assertEquals("Spring Half · Daniels", pickerLabel(folder, MethodId.DANIELS))
+        assertEquals("Spring Half", pickerLabel(folder, null))
     }
 
     @Test

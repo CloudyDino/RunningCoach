@@ -31,14 +31,15 @@ import com.runningcoach.ui.theme.Spacing
 fun pagePadding(): Dp = if (LocalWindowWidth.current < Breakpoints.Expanded) Spacing.pageCompact else Spacing.page
 
 /**
- * A scrolling page: title, muted context and right-aligned actions, a thin loading line, then [content] in a column.
- * [footer] stays pinned below the scroll area.
+ * A scrolling page: title, muted context, [titleActions] right after them and right-aligned [actions], a thin loading
+ * line, then [content] in a column. [footer] stays pinned below the scroll area.
  */
 @Composable
 fun Page(
     title: String,
     context: String? = null,
     loading: Boolean = false,
+    titleActions: @Composable RowScope.() -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
     footer: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
@@ -55,7 +56,7 @@ fun Page(
                     ).padding(PaddingValues(start = pad, end = pad, top = Spacing.wide, bottom = Spacing.pageEnd)),
                 verticalArrangement = Arrangement.spacedBy(Spacing.section),
             ) {
-                PageHeader(title, context, loading, actions)
+                PageHeader(title, context, loading, titleActions, actions)
                 content()
             }
             VerticalScrollbar(
@@ -72,6 +73,7 @@ private fun PageHeader(
     title: String,
     context: String?,
     loading: Boolean,
+    titleActions: @Composable RowScope.() -> Unit,
     actions: @Composable RowScope.() -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
@@ -86,6 +88,11 @@ private fun PageHeader(
             if (context != null && LocalWindowWidth.current >= Breakpoints.Medium) {
                 Muted(context, small = false)
             }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+                verticalAlignment = Alignment.CenterVertically,
+                content = titleActions,
+            )
             Row(
                 Modifier.weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.m, Alignment.End),
