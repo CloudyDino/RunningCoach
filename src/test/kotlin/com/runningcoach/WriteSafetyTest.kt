@@ -77,6 +77,32 @@ class WriteSafetyTest {
 
     private val mainRoot = RepoFiles.file("src/main/kotlin/com/runningcoach")
 
+    // A member function of the client, its visibility and its name; the client's members are indented one level.
+    private val clientFunction =
+        Regex(
+            """^    (?:(private|internal|protected)\s+)?(?:suspend\s+)?(?:inline\s+)?fun\s+(?:<[^>]*>\s+)?(\w+)\s*\(""",
+            RegexOption.MULTILINE,
+        )
+
+    // A call of one of the client's sending helpers that can change state, or a state-changing HTTP method named directly.
+    private val clientWriteHelper =
+        Regex("""\b(?:p""" + "ut|po" + "st\\w*|del" + """ete\w*)\s*[<(]|HttpMethod\.(?:Po""" + "st|Pu" + "t|Del" + """ete)\b""")
+
+    /**
+     * The public functions of the client source [text] whose bodies (up to the next member function) send a POST, PUT or
+     * DELETE: the client's write methods, derived from its source rather than listed by hand.
+     */
+    private fun clientWriteMethods(text: String): Set<String> {
+        val functions = clientFunction.findAll(text).toList()
+        return functions
+            .withIndex()
+            .filter { (i, f) ->
+                val end = functions.getOrNull(i + 1)?.range?.first ?: text.length
+                f.groupValues[1].isEmpty() && clientWriteHelper.containsMatchIn(text.substring(f.range.last + 1, end))
+            }.map { (_, f) -> f.groupValues[2] }
+            .toSet()
+    }
+
     /** Kotlin sources under `src/main/kotlin/com/runningcoach/<dir>`, by path relative to that package root. */
     private fun sources(dir: String = ""): Map<String, String> {
         val base = File(mainRoot, dir)
@@ -96,6 +122,13 @@ class WriteSafetyTest {
 
         assertEquals(setOf("app/PlanWriter.kt", "app/AcceptService.kt", "app/ThresholdWriter.kt"), matching(all, writeCall))
         assertEquals(setOf("data/IntervalsClient.kt"), matching(all, writeMethod))
+    }
+
+    @Test
+    fun `AC 105 the write calls the scan checks are exactly the client's write methods, derived from its source`() {
+        val client = sources("data").getValue("data/IntervalsClient.kt")
+
+        assertEquals(writeCalls.toSet(), clientWriteMethods(client))
     }
 
     @Test
@@ -121,6 +154,16 @@ class WriteSafetyTest {
     @Test
     fun `the scan patterns catch what they guard against`() {
         assertTrue(writeCall.containsMatchIn("client." + writeCalls[2] + "(owner, id, body)"))
+        assertTrue(writeCall.containsMatchIn("session.client." + "update" + "SportSettings(athleteId, id, mps)"))
+        // A new client method writing through a private helper under any name is found, a read is not.
+        val newWrite = "    suspend fun updateAthlete(id: String, body: Any) = p" + "ut<AthleteDto>(\"/athlete/\$id\", body)\n"
+        val newPost =
+            "    suspend fun addNote(\n        id: String,\n    ): NoteDto =\n        po" + "stWithDuplicateCheck(\"/n\", id) { null }\n"
+        val read = "    suspend fun getAthlete(id: String): AthleteDto = get(\"/athlete/\$id\")\n"
+        val helper =
+            "    private suspend inline fun <reified T : Any> p" + "ut(\n        path: String,\n    ): T = withRetry(HttpMethod.P" +
+                "ut, path)\n"
+        assertEquals(setOf("updateAthlete", "addNote"), clientWriteMethods(newWrite + read + newPost + helper))
         assertTrue(writeMethod.containsMatchIn("HttpMethod." + "Put"))
         assertTrue(removal.containsMatchIn("HttpMethod." + "Delete"))
         assertTrue(clockUse.containsMatchIn("LocalDate." + "now()"))
