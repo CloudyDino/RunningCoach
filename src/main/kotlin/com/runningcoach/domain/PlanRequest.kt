@@ -54,7 +54,7 @@ sealed interface PlanValidation {
 
 /**
  * A validated request: [startDate] is a Monday, [weeks] includes race week, [anchorVdot] sets every band. The
- * volume inputs are [PlanRequest]'s; the generator requires [currentVolume].
+ * volume inputs are [PlanRequest]'s.
  */
 data class PlanSpec(
     val name: String,
@@ -68,13 +68,13 @@ data class PlanSpec(
     val longRunDay: DayOfWeek,
     val volumeCeiling: Double,
     val anchorVdot: Double,
-    val currentVolume: Double? = null,
+    val currentVolume: Double,
     val currentVolumeEdited: Boolean = false,
     val establishedVolume: Double? = null,
     val recentLongestRun: Double? = null,
 ) {
-    /** Build weeks B = F − 3, ending at the peak week (SPEC AC 144). */
-    val buildWeeks: Int get() = (weeks - 3).coerceAtLeast(0)
+    /** Build weeks B = F − 3, ending at the peak week before the taper weeks and race week (SPEC AC 53, 144). */
+    val buildWeeks: Int get() = (weeks - 1 - TAPER_SHARES.size).coerceAtLeast(0)
 }
 
 object PlanRequestValidator {

@@ -24,7 +24,7 @@ internal object DanielsPlanBuilder : MethodPlanBuilder {
     private const val WARM_UP_M = METERS_PER_MILE
     private const val TENTH_MILE = METERS_PER_MILE / 10
 
-    // Weeks from the peak week to race week inclusive: the taper weeks, then race week (AC 69: peak 3 weeks out).
+    // Weeks from the peak week to race week inclusive: the taper weeks, then race week (SPEC AC 53: peak 3 weeks out).
     private val WEEKS_AFTER_PEAK = TAPER_SHARES.size + 1
 
     private class Rep(

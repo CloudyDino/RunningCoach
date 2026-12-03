@@ -46,14 +46,16 @@ data class GeneratedPlan(
     val spec: PlanSpec,
     val bands: MethodBands,
     val workouts: List<PlannedWorkout>,
-    val weeks: List<PlannedWeek> = emptyList(),
-    val longestWeek1Run: Double? = null,
+    val weeks: List<PlannedWeek>,
+    val longestWeek1Run: Double?,
 ) {
-    fun weekVolume(weekIndex: Int): Double = workouts.filter { it.weekIndex == weekIndex }.sumOf { it.volume }
+    fun weekVolume(weekIndex: Int): Double = workouts.volumeIn(weekIndex)
 
     fun weekVolumeExcludingRace(weekIndex: Int): Double =
         workouts.filter { it.weekIndex == weekIndex && it.kind != WorkoutKind.RACE }.sumOf { it.volume }
 }
+
+private fun List<PlannedWorkout>.volumeIn(weekIndex: Int): Double = filter { it.weekIndex == weekIndex }.sumOf { it.volume }
 
 /** Weekdays every training week runs on, the quality days among them, and the race week's easy days before the race. */
 internal data class Schedule(
@@ -75,7 +77,6 @@ object PlanGenerator {
         require(
             spec.startDate.dayOfWeek == DayOfWeek.MONDAY && spec.weeks == PlanRequestValidator.planWeeks(spec.startDate, spec.raceDate),
         ) { "Plan start ${spec.startDate}, race ${spec.raceDate} and ${spec.weeks} weeks disagree" }
-        require(spec.currentVolume != null) { "Plan ${spec.name} has no current weekly volume; see PlanRequestValidator" }
         val layout = layout(spec)
         require(layout.fits()) { "Ceiling ${spec.volumeCeiling} does not fit the plan; see PlanGenerator.minimumCeiling" }
         val workouts = layout.workouts().map { layout.plan.planned(it) }.sortedBy { it.day }
@@ -87,7 +88,7 @@ object PlanGenerator {
                     index = index,
                     fullWeek = fullWeek,
                     phase = phase(fullWeek, spec.buildWeeks, levels),
-                    volume = workouts.filter { it.weekIndex == index }.sumOf { it.volume },
+                    volume = workouts.volumeIn(index),
                 )
             }
         val longestWeek1Run = layout.plan.guardedLongestRun(layout.training.first())
@@ -169,7 +170,7 @@ internal class Week(
     val easyUnits: List<Int>,
     val qualityDays: List<DayOfWeek>,
     val complete: Boolean,
-    val runLimit: Double? = null,
+    val runLimit: Double?,
 ) {
     val volume: Double = workouts.sumOf { it.volume }
 }
@@ -262,16 +263,14 @@ internal class PlanContext(
     /** One run's share of a build rise and of the per-run guard's headroom (SPEC AC 48, 56). */
     val perSessionStep = ProgressionRule.perSessionStep(volumeUnit, bands.e.fastSecPerMi)
 
-    private val currentVolume = checkNotNull(spec.currentVolume) { "Plan ${spec.name} has no current weekly volume" }
-
     /** The progression rule's unguarded levels for full weeks 1..B (SPEC AC 144). */
     val levels: List<Double> =
-        ProgressionRule.levels(currentVolume, spec.establishedVolume, spec.runsPerWeek, perSessionStep, spec.buildWeeks)
+        ProgressionRule.levels(spec.currentVolume, spec.establishedVolume, spec.runsPerWeek, perSessionStep, spec.buildWeeks)
 
     private val baselineRun =
         ProgressionRule.baselineRun(
             spec.recentLongestRun,
-            currentVolume,
+            spec.currentVolume,
             spec.runsPerWeek,
             floor = spec.currentVolumeEdited,
             roundingStep = ProgressionRule.volumeStep(volumeUnit),
@@ -320,8 +319,8 @@ internal class PlanContext(
         val raceStep = LeafStep(StepLabels.RACE, null, spec.raceDistanceM, DistanceUnit.KM, raceBand(), StepIntensity.INTERVAL)
         val race = draft(spec.raceDate, WorkoutKind.RACE, listOf(raceStep), null)
         val budget = builder.raceWeekBudget(this, weeks[spec.buildWeeks - 1].volume, last.volume, race.volume)
-        // Never longer than the last week's shortest easy run, so the taper never lengthens a run.
-        val runCap = last.easyUnits.minOrNull() ?: 0
+        // No run longer than the last week's longest, so race week reaches its share (AC 55) without lengthening one.
+        val runCap = floorUnits((last.workouts.maxOfOrNull { it.volume } ?: 0.0) + FLOOR_SLACK * unit, unit)
         val raceWeekDays = schedule.raceWeekEasyDays
         val runs = raceWeekDays.zip(distribute(floorUnits(budget, unit).coerceAtLeast(0), raceWeekDays.size).map { minOf(it, runCap) })
         val kept = if (longRunShareExceeded(last.workouts)) withinShare(runs, race.volume) else runs
