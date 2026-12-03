@@ -290,6 +290,37 @@ class GeneratorHolderTest {
         }
 
     @Test
+    fun `§0d AC 83 the optional goal time is stored in the created plan's record, and text that is no time is a field error`() =
+        runTest {
+            ownerActivities()
+            ownerWrites()
+            val (session, holder) = holder()
+            holder.load().join()
+            holder.fillValidForm()
+            holder.setCeiling("${PlanFixtures.GENEROUS_CEILING}").join()
+
+            holder.setGoalTime("52 min")
+            holder.preview().join()
+            assertNotNull(holder.state.value.fieldErrors[GeneratorHolder.FIELD_GOAL_TIME])
+            assertNull(holder.state.value.preview)
+
+            holder.setGoalTime("1:02:30")
+            holder.preview().join()
+            holder.createOnly().join()
+
+            assertIs<CreateResult.Success>(holder.state.value.result, "${holder.state.value}")
+            assertEquals(
+                3750,
+                store
+                    .load()
+                    .plans
+                    .getValue(FOLDER_ID.toString())
+                    .goalTimeSec,
+            )
+            session.close()
+        }
+
+    @Test
     fun `AC 91 confirming the replace prompt applies the new plan and sends no DELETE`() =
         runTest {
             ownerActivities(appliedPlanId = APPLIED_ID)

@@ -92,7 +92,8 @@ data class VolumeInput(
 }
 
 /**
- * The generator form for the selected athlete. Dates are `YYYY-MM-DD` text. A blank [ceiling] stands for the default
+ * The generator form for the selected athlete. Dates are `YYYY-MM-DD` text; [goalTime] is an optional `h:mm:ss` or
+ * `m:ss` race goal. A blank [ceiling] stands for the default
  * ceiling, and so does one the app [VolumeInput.filled] with it; [currentVolume] is filled with the computed current
  * volume unless the user typed one. [defaultCeiling] is the default for the inputs last previewed, null once they
  * change; [warning] is the preview's safe-build notice; [calendarNote] says when calendar events could not be read.
@@ -107,6 +108,7 @@ data class GeneratorState(
     val raceDistanceM: Double = MARATHON_M,
     val startDate: String = "",
     val runsPerWeek: Int = 5,
+    val goalTime: String = "",
     val unavailableDays: Set<DayOfWeek> = emptySet(),
     val longRunDay: DayOfWeek = DayOfWeek.SUNDAY,
     val ceiling: VolumeInput = VolumeInput(),
@@ -297,6 +299,8 @@ class GeneratorHolder(
 
     fun setRunsPerWeek(runs: Int) = edit { it.copy(runsPerWeek = runs) }
 
+    fun setGoalTime(text: String) = edit { it.copy(goalTime = text) }
+
     fun toggleUnavailableDay(day: DayOfWeek) =
         edit { it.copy(unavailableDays = if (day in it.unavailableDays) it.unavailableDays - day else it.unavailableDays + day) }
 
@@ -477,6 +481,9 @@ class GeneratorHolder(
         if (form.startDate.isNotBlank() && startDate == null) {
             errors[PlanRequestValidator.FIELD_START_DATE] = "Enter the start date as YYYY-MM-DD."
         }
+        if (form.goalTime.isNotBlank() && parseFinishTime(form.goalTime) == null) {
+            errors[FIELD_GOAL_TIME] = "Enter the goal time as h:mm:ss or m:ss, or leave it blank."
+        }
 
         fun number(
             input: VolumeInput,
@@ -555,8 +562,8 @@ class GeneratorHolder(
     }
 
     /**
-     * Writes [plan] for the athlete selected now, whatever is selected by the time the write runs; [confirmedPlanId] is
-     * the applied plan the user agreed to replace. The outcome is shown only under that athlete (kept for later while
+     * Writes [plan] with the form's goal time for the athlete selected now, whatever is selected by the time the write
+     * runs; [confirmedPlanId] is the applied plan the user agreed to replace. The outcome is shown only under that athlete (kept for later while
      * another is selected); a replace prompt is dropped when the form or the athlete changed meanwhile.
      */
     private fun write(
@@ -566,12 +573,14 @@ class GeneratorHolder(
     ): Job {
         val athleteId = session.selectedAthleteId.value
         val version = inputVersion
+        // Validated by the preview: editing the goal drops it, and a replace prompt only holds while the inputs stand.
+        val goal = parseFinishTime(state.value.goalTime)?.toInt()
         shownWrite = null
         mutableState.update { it.copy(error = null, result = null) }
         return scope.launch {
             val failure =
                 try {
-                    val result = writer.create(plan, mode, confirmedPlanId != null, confirmedPlanId, athleteId)
+                    val result = writer.create(plan, mode, confirmedPlanId != null, confirmedPlanId, athleteId, goal)
                     if (result is CreateResult.NeedsReplaceConfirmation) {
                         // A prompt wrote nothing; it is only valid for the exact inputs and athlete still on screen.
                         if (version == inputVersion && athleteId == session.selectedAthleteId.value) {
@@ -692,6 +701,9 @@ class GeneratorHolder(
 
         /** [GeneratorState.fieldErrors] key for the current weekly volume, which the form reads before validation. */
         const val FIELD_CURRENT_VOLUME = "currentVolume"
+
+        /** [GeneratorState.fieldErrors] key for the optional goal time, which only the plan record keeps. */
+        const val FIELD_GOAL_TIME = "goalTime"
 
         /** How long a ceiling edit waits before it is saved, so a burst of keystrokes is saved once. */
         const val CEILING_SAVE_DELAY_MS = 300L

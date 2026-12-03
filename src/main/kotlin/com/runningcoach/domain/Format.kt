@@ -8,11 +8,22 @@ import kotlin.math.roundToLong
 
 private const val AMOUNT_MAX_DECIMALS = 2
 
+// `mm:ss`, the minutes and seconds of an `h:mm:ss` time.
+private const val MM_SS_LENGTH = 5
+
 /** Shown wherever a figure or value is missing. */
 const val MISSING = "–"
 
 /** `m:ss` for a whole number of seconds. */
 fun formatMinSec(totalSec: Long): String = "${totalSec / SECONDS_PER_MINUTE}:${(totalSec % SECONDS_PER_MINUTE).toString().padStart(2, '0')}"
+
+/** A race or goal time: `h:mm:ss` from an hour up (`1:27:40`), else `m:ss`. */
+fun formatRaceTime(totalSec: Long): String =
+    if (totalSec < SECONDS_PER_HOUR) {
+        formatMinSec(totalSec)
+    } else {
+        "${totalSec / SECONDS_PER_HOUR}:${formatMinSec(totalSec % SECONDS_PER_HOUR).padStart(MM_SS_LENGTH, '0')}"
+    }
 
 /** [totalSec] in whole minutes, rounded half-up. */
 fun wholeMinutes(totalSec: Double): Int = (totalSec / SECONDS_PER_MINUTE).roundToInt()

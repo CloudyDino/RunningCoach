@@ -53,7 +53,8 @@ fun AthleteSettings.forAccept(): AthleteSettings = copy(rejectedFingerprints = e
 
 /**
  * One analysis of [folderId] (null when none) among the owner's [folders]. [accept] is null with no folder or an unknown
- * method; without [fullyLabelled] (`WorkoutClassifier.isFullyLabelled`) every suggestion is advisory.
+ * method; without [fullyLabelled] (`WorkoutClassifier.isFullyLabelled`) every suggestion is advisory. [record] is the
+ * folder's stored record, null for a folder the app has none for, which therefore has nowhere to keep a goal.
  */
 data class AnalysisContext(
     val folders: List<FolderSnapshot>,
@@ -63,6 +64,7 @@ data class AnalysisContext(
     val accept: AcceptContext?,
     val fullyLabelled: Boolean,
     val activeInjury: InjuryReport?,
+    val record: PlanRecord? = null,
 )
 
 /** Assembles the rules engine's input for the selected athlete from intervals.icu, with GET requests only (AC 95). */
@@ -158,6 +160,8 @@ class AnalysisService(
                     calendarSpans = calendarSpans,
                     athleteBasis = athleteBasis,
                     planBasis = planBasis,
+                    goalTimeSec = record?.goalTimeSec,
+                    goalBeforeLayoff = record?.goalBeforeLayoff?.let(DtoMapping::goalBeforeLayoff),
                 ),
             )
         val accept =
@@ -185,6 +189,7 @@ class AnalysisService(
             accept = accept,
             fullyLabelled = fullyLabelled,
             activeInjury = activeInjury,
+            record = record,
         )
     }
 

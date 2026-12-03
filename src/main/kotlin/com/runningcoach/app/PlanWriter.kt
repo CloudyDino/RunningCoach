@@ -70,7 +70,8 @@ class PlanWriter(
      * plan has a date before today, or when applying would replace a plan that was not confirmed: [replaceConfirmed]
      * covers only the applied plan [confirmedPlanId], by default the one the last
      * [CreateResult.NeedsReplaceConfirmation] for [athleteId] named, and any other applied plan is prompted for again.
-     * The first failed write stops the sequence. Nothing is ever removed from intervals.icu.
+     * The first failed write stops the sequence. Nothing is ever removed from intervals.icu. The optional race goal
+     * [goalTimeSec] is kept in the record only (SPEC AC 83).
      */
     suspend fun create(
         plan: GeneratedPlan,
@@ -78,9 +79,11 @@ class PlanWriter(
         replaceConfirmed: Boolean,
         confirmedPlanId: Long? = null,
         athleteId: String = session.selectedAthleteId.value,
+        goalTimeSec: Int? = null,
     ): CreateResult {
         val confirmed = if (replaceConfirmed) confirmedPlanId ?: promptedPlanIds[athleteId] else null
-        return when (val outcome = session.writes.runExclusive(athleteId) { createExclusive(plan, mode, confirmed, athleteId) }) {
+        val outcome = session.writes.runExclusive(athleteId) { createExclusive(plan, mode, confirmed, athleteId, goalTimeSec) }
+        return when (outcome) {
             is Exclusive.Ran -> outcome.value
             Exclusive.Busy -> CreateResult.Busy
         }
@@ -92,12 +95,13 @@ class PlanWriter(
         mode: CreateMode,
         confirmedPlanId: Long?,
         athleteId: String,
+        goalTimeSec: Int?,
     ): CreateResult {
         val names = session.ownerFolderNames
         var held = true
         names.lock()
         try {
-            return createUnderNameLock(plan, mode, confirmedPlanId, athleteId) {
+            return createUnderNameLock(plan, mode, confirmedPlanId, athleteId, goalTimeSec) {
                 if (held) {
                     held = false
                     names.unlock()
@@ -113,6 +117,7 @@ class PlanWriter(
         mode: CreateMode,
         confirmedPlanId: Long?,
         athleteId: String,
+        goalTimeSec: Int?,
         releaseNameLock: () -> Unit,
     ): CreateResult {
         val spec = plan.spec
@@ -185,6 +190,7 @@ class PlanWriter(
                 runsPerWeek = spec.runsPerWeek,
                 peakCeiling = spec.volumeCeiling,
                 basis = DtoMapping.progressionBasisRecord(spec),
+                goalTimeSec = goalTimeSec,
                 origin = PlanOrigin.GENERATED,
             )
         withContext(session.services.ioDispatcher) {

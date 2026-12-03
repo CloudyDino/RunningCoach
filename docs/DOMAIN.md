@@ -35,6 +35,13 @@ span counts together with the run gap it lies in or touches, and separate stretc
 to 30 Nov and SICK 24–27 Nov that is 11 days; with a run every day it is 4, too few to trigger the rule. HOLIDAY spans
 add no days.
 
+Decision: a plan's race goal is an optional time kept in the app's plan record only; the intervals.icu race event is
+never changed. With a goal set, the rule's goal card moves it 1% per full week missed, rounded half-up to the whole
+second (52:00 after a 10-day layoff becomes 52:31), and Accept stores the new goal without any request to
+intervals.icu; pace bands never move. The move is always taken from the goal as it stood before that layoff, so
+accepting again, or a layoff that runs on, never moves the goal twice for the same days. Past four weeks the card asks
+for a new race instead, and with no goal it says so and offers to set one.
+
 Source: [LayoffRule.kt](/src/main/kotlin/com/runningcoach/domain/rules/LayoffRule.kt)
 Test: [LayoffRuleTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/LayoffRuleTest.kt)
 

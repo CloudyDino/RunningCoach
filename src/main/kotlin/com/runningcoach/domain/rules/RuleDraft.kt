@@ -3,6 +3,7 @@ package com.runningcoach.domain.rules
 import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.ClassifiedWorkout
 import com.runningcoach.domain.DistanceUnit
+import com.runningcoach.domain.GoalUpdate
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.PaceBand
@@ -19,7 +20,8 @@ import kotlin.math.roundToInt
 /**
  * One rule's proposal before the engine turns it into a suggestion. [target] and [afterSteps] describe a workout
  * edit; an advisory has neither and states [currentValue]/[proposedValue]. Drafts of one rule sharing a [groupKey]
- * come from one action; [comparedValues] are the inputs the rule compared, part of the fingerprint.
+ * come from one action; [comparedValues] are the inputs the rule compared, part of the fingerprint. A [goalUpdate]
+ * makes the draft acceptable as a local goal change.
  */
 internal data class RuleDraft(
     val ruleId: String,
@@ -31,6 +33,7 @@ internal data class RuleDraft(
     val proposedValue: String?,
     val groupKey: String?,
     val comparedValues: List<String>,
+    val goalUpdate: GoalUpdate? = null,
 )
 
 // Below this share of their size left, easy steps are cut away entirely.

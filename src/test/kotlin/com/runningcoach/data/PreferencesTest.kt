@@ -68,6 +68,8 @@ class PreferencesTest {
                                     16_093.44,
                                     currentVolumeEdited = true,
                                 ),
+                            goalTimeSec = 3_151,
+                            goalBeforeLayoff = GoalBeforeLayoffRecord("2026-03-04", 3_120),
                         ),
                 ),
         )
@@ -120,6 +122,9 @@ class PreferencesTest {
         // Records from before the peak ceiling and basis were stored load without them (SPEC AC 147).
         assertNull(plans.getValue("700").peakCeiling)
         assertNull(plans.getValue("700").basis)
+        // And records from before goals were stored load with none (SPEC AC 83).
+        assertNull(plans.getValue("700").goalTimeSec)
+        assertNull(plans.getValue("700").goalBeforeLayoff)
     }
 
     @Test

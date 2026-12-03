@@ -5,6 +5,7 @@ import com.runningcoach.data.ActivityDto
 import com.runningcoach.data.AthleteDto
 import com.runningcoach.data.EventDto
 import com.runningcoach.data.FolderDto
+import com.runningcoach.data.GoalBeforeLayoffRecord
 import com.runningcoach.data.InjuryReportRecord
 import com.runningcoach.data.ManualRaceRecord
 import com.runningcoach.data.ProgressionBasisRecord
@@ -17,6 +18,7 @@ import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.FolderSnapshot
+import com.runningcoach.domain.GoalBeforeLayoff
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
@@ -122,6 +124,10 @@ object DtoMapping {
     /** An injury report as stored in the preferences; it is active while `resolvedOn` is unset. */
     fun progressionBasis(r: ProgressionBasisRecord): ProgressionBasis =
         ProgressionBasis(r.currentVolume, r.establishedVolume, r.recentInjury, r.recentLongestRun, r.currentVolumeEdited)
+
+    fun goalBeforeLayoff(r: GoalBeforeLayoffRecord): GoalBeforeLayoff = GoalBeforeLayoff(LocalDate.parse(r.layoffStart), r.goalTimeSec)
+
+    fun goalBeforeLayoffRecord(g: GoalBeforeLayoff): GoalBeforeLayoffRecord = GoalBeforeLayoffRecord(g.layoffStart.toString(), g.goalSec)
 
     fun progressionBasisRecord(spec: PlanSpec): ProgressionBasisRecord =
         ProgressionBasisRecord(

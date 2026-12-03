@@ -9,6 +9,7 @@ import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.DtoMapping
 import com.runningcoach.app.VerificationRunner
 import com.runningcoach.data.AthleteSettings
+import com.runningcoach.data.GoalBeforeLayoffRecord
 import com.runningcoach.data.InjuryReportRecord
 import com.runningcoach.data.IntervalsJson
 import com.runningcoach.data.ManualRaceRecord
@@ -436,6 +437,96 @@ class SuggestionsHolderTest {
             assertTrue(rule0.any { it.reason.startsWith("36 days missed (2026-12-28 to 2027-02-01)") }, "$rule0")
         }
 
+    /** A run every day for 150 days but none in the [LAYOFF_DAYS] days ending 4 days ago, so rule 0 covers today. */
+    private fun layoffBeforeToday() {
+        activitiesJson =
+            (1L..150L).filter { it !in 4L until 4L + LAYOFF_DAYS }.joinToString(",", "[", "]") { back ->
+                val day = today.minusDays(back)
+                """{"id":"d$back","start_date_local":"${day}T07:00:00","type":"Run","distance":8000,"moving_time":2700}"""
+            }
+    }
+
+    /** Stores the applied folder's record with [goal], or none at all without [withRecord]. */
+    private fun storeRecord(
+        goal: Int?,
+        withRecord: Boolean = true,
+    ) {
+        val record = PlanRecord(FOLDER_ID, ATHLETE, ATHLETE, MethodId.DANIELS.name, goalTimeSec = goal)
+        PreferencesStore(prefsFile).update {
+            it.copy(
+                plans = if (withRecord) mapOf(FOLDER_ID.toString() to record) else emptyMap(),
+                athletes = mapOf(ATHLETE to AthleteSettings(volumeCeilingMeters = CEILING_M)),
+            )
+        }
+    }
+
+    private fun SuggestionsHolder.goalCard(): Suggestion =
+        checkNotNull(state.value.context).suggestions.single { it.ruleId == RuleIds.rule(0) && it.targetWorkoutId == null }
+
+    private fun storedRecord(): PlanRecord? = PreferencesStore(prefsFile).load().plans[FOLDER_ID.toString()]
+
+    @Test
+    fun `§0d AC 85 accepting the goal card stores the moved goal, sends no request and leaves the athlete's settings alone`() =
+        runTest {
+            layoffBeforeToday()
+            storeRecord(goal = GOAL_SEC)
+            val holder = holder()
+            holder.analyse().join()
+            val card = holder.goalCard()
+            assertEquals(MOVED_GOAL_SEC, card.goalUpdate?.goalSec, card.reason)
+            val settings = PreferencesStore(prefsFile).load().athletes
+            val analysisReads = server.requests.size.let { n -> holder.analyse().join().let { server.requests.drop(n).map { it.path } } }
+            val sent = server.requests.size
+
+            holder.accept(card).join()
+
+            val record = assertNotNull(storedRecord())
+            assertEquals(MOVED_GOAL_SEC, record.goalTimeSec)
+            assertEquals(GoalBeforeLayoffRecord(today.minusDays(3L + LAYOFF_DAYS).toString(), GOAL_SEC), record.goalBeforeLayoff)
+            // The accept itself sends nothing: only the analysis after it reads, exactly as any analysis does.
+            assertEquals(analysisReads, server.requests.drop(sent).map { it.path })
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+            assertEquals(settings, PreferencesStore(prefsFile).load().athletes)
+            assertNull(holder.state.value.result)
+            assertNull(holder.goalCard().goalUpdate, "${holder.goalCard()}")
+        }
+
+    @Test
+    fun `§0d AC 86 with no goal the goal card cannot be accepted, and setting a goal makes it acceptable`() =
+        runTest {
+            layoffBeforeToday()
+            storeRecord(goal = null)
+            val holder = holder()
+            holder.analyse().join()
+            val card = holder.goalCard()
+            assertNull(card.goalUpdate)
+            assertFalse(card.writable)
+
+            holder.accept(card).join()
+            assertIs<AcceptResult.NotWritable>(holder.state.value.result, "${holder.state.value}")
+
+            holder.setGoal(GOAL_SEC).join()
+
+            assertEquals(GOAL_SEC, storedRecord()?.goalTimeSec)
+            assertEquals(MOVED_GOAL_SEC, holder.goalCard().goalUpdate?.goalSec)
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+        }
+
+    @Test
+    fun `setting a goal on a folder the app keeps no record for stores nothing`() =
+        runTest {
+            layoffBeforeToday()
+            storeRecord(goal = null, withRecord = false)
+            val holder = holder()
+            holder.analyse().join()
+            assertNull(checkNotNull(holder.state.value.context).record)
+
+            holder.setGoal(GOAL_SEC).join()
+
+            assertEquals(emptyMap(), PreferencesStore(prefsFile).load().plans)
+            assertNull(holder.goalCard().goalUpdate)
+        }
+
     @Test
     fun `AC 40 rule 1 measures the first week's rise from a current volume that leaves out a holiday week`() =
         runTest {
@@ -761,5 +852,10 @@ class SuggestionsHolderTest {
         const val HILL_SEC = 10
         const val WALK_BACK_SEC = 90
         const val METERS_PER_KM = 1000.0
+        const val LAYOFF_DAYS = 10L
+
+        // A 52:00 goal, and 52:31 after one full week missed.
+        const val GOAL_SEC = 3120
+        const val MOVED_GOAL_SEC = 3151
     }
 }

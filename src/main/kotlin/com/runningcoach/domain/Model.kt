@@ -8,6 +8,8 @@ const val METERS_PER_MILE = 1609.344
 
 const val SECONDS_PER_MINUTE = 60
 
+const val SECONDS_PER_HOUR = 3600
+
 // Standard race distances in metres: the anchor normalisation targets and the race distances plans name.
 const val FIVE_K_M = 5000.0
 const val TEN_K_M = 10000.0

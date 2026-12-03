@@ -35,6 +35,21 @@ data class CompletedWorkout(
 )
 
 /**
+ * The plan's goal, [goalSec], from before the layoff that began [layoffStart] moved it; rule 0 moves the goal from this
+ * one for that layoff, so accepting its card again never moves the goal twice.
+ */
+data class GoalBeforeLayoff(
+    val layoffStart: LocalDate,
+    val goalSec: Int,
+)
+
+/** What accepting a rule 0 goal card stores in the plan's record: the goal [goalSec], moved from [from]. */
+data class GoalUpdate(
+    val goalSec: Int,
+    val from: GoalBeforeLayoff,
+)
+
+/**
  * Everything one analysis reads. [plan] is null when no plan folder is analysed; [methodKnown] is false when the plan's
  * method was neither recorded nor chosen; [volumeCeiling] is the effective ceiling (`Analytics.effectiveCeiling`) in
  * the plan method's unit, as are [athleteBasis] and [planBasis]; [activities] cover [activitiesFrom] through [today];
@@ -66,6 +81,10 @@ data class AnalysisInput(
      * written before bases were stored, which rule 1 judges by [athleteBasis] instead.
      */
     val planBasis: ProgressionBasis? = null,
+    /** The analysed plan's goal time in seconds, as its record stores it; null when none is set. */
+    val goalTimeSec: Int? = null,
+    /** The goal before the layoff that last moved [goalTimeSec]; null when no layoff card was accepted since it was set. */
+    val goalBeforeLayoff: GoalBeforeLayoff? = null,
 )
 
 /** A workout as a suggestion shows it: its title, its steps (null when unparsed) and its workout text. */
@@ -117,7 +136,8 @@ fun diffLines(
 /**
  * One coaching suggestion. A targeted suggestion names [targetWorkoutId] and shows [before]/[after]; an advisory one
  * has no target and states [currentValue]/[proposedValue]. Only a [writable] suggestion can be accepted. Suggestions
- * sharing a [groupId] come from one rule action spanning several workouts.
+ * sharing a [groupId] come from one rule action spanning several workouts. A [goalUpdate] is accepted by storing it in
+ * the plan's record only, never by writing to intervals.icu.
  */
 data class Suggestion(
     val ruleId: String,
@@ -132,6 +152,7 @@ data class Suggestion(
     val currentValue: String?,
     val proposedValue: String?,
     val fingerprint: String,
+    val goalUpdate: GoalUpdate? = null,
 ) {
     /** Line diff of title plus workout text, before against after; empty without both (AC 64). */
     fun diff(): List<DiffLine> {

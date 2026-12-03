@@ -143,9 +143,23 @@ internal fun FormCard(
                 }
             }
         }
-        Labelled("Long run day", error = errors[PlanRequestValidator.FIELD_LONG_RUN_DAY]) {
-            Dropdown(DayOfWeek.entries, state.longRunDay, ::dayName, holder::setLongRunDay, fillWidth = true)
-        }
+        FieldRow(
+            {
+                Labelled("Long run day", error = errors[PlanRequestValidator.FIELD_LONG_RUN_DAY]) {
+                    Dropdown(DayOfWeek.entries, state.longRunDay, ::dayName, holder::setLongRunDay, fillWidth = true)
+                }
+            },
+            {
+                Field(
+                    "Goal time",
+                    state.goalTime,
+                    holder::setGoalTime,
+                    placeholder = "h:mm:ss",
+                    help = "Optional; a layoff moves it, never the paces",
+                    error = errors[GeneratorHolder.FIELD_GOAL_TIME],
+                )
+            },
+        )
         VolumeFields(state, holder)
         Hairline()
         Text("Fitness anchor", style = MaterialTheme.typography.titleSmall)

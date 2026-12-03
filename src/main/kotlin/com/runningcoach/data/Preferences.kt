@@ -84,7 +84,8 @@ object PlanOrigin {
  * or `SINGLES`. [origin] ([PlanOrigin]) is always written, so the plan writer and the method choice each pass theirs;
  * a stored record from before it existed is read as [StoredPlanRecordSerializer] decides. [peakCeiling] is the ceiling a
  * generated plan was built under, in its method's unit, and [basis] the progression basis it was built from; each is
- * null for external plans and records written before it existed.
+ * null for external plans and records written before it existed. [goalTimeSec] is the optional race goal in seconds,
+ * kept here only (never on an intervals.icu event); [goalBeforeLayoff] is set while it stands moved by a layoff card.
  */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
@@ -99,12 +100,21 @@ data class PlanRecord(
     val runsPerWeek: Int? = null,
     val peakCeiling: Double? = null,
     val basis: ProgressionBasisRecord? = null,
+    val goalTimeSec: Int? = null,
+    val goalBeforeLayoff: GoalBeforeLayoffRecord? = null,
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
     val origin: String = PlanOrigin.GENERATED,
 ) {
     /** Whether the folder is verified as an external plan (rule differences INFO); any origin but [PlanOrigin.GENERATED] is. */
     val external: Boolean get() = origin != PlanOrigin.GENERATED
 }
+
+/** The goal in seconds from before the layoff starting [layoffStart] (`YYYY-MM-DD`) moved it (`GoalBeforeLayoff`). */
+@Serializable
+data class GoalBeforeLayoffRecord(
+    val layoffStart: String,
+    val goalTimeSec: Int,
+)
 
 /**
  * The athlete volumes a generated plan was built from, in its method's unit, so rule 1 judges the plan by them rather

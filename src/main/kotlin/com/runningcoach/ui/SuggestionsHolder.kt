@@ -5,11 +5,13 @@ import com.runningcoach.app.AcceptService
 import com.runningcoach.app.AnalysisContext
 import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AthleteSession
+import com.runningcoach.app.DtoMapping
 import com.runningcoach.app.PreferencesException
 import com.runningcoach.app.prefsIo
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.InjuryReportRecord
 import com.runningcoach.data.IntervalsApiException
+import com.runningcoach.data.PlanRecord
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.Suggestion
 import kotlinx.coroutines.CoroutineScope
@@ -35,8 +37,9 @@ data class SuggestionsState(
 )
 
 /**
- * Analyses a plan folder for the selected athlete, and again whenever another athlete is selected. Analysis, reject
- * and injury reports only read from intervals.icu (AC 95, 106); only [accept] writes, through [AcceptService].
+ * Analyses a plan folder for the selected athlete, and again whenever another athlete is selected. Analysis, reject,
+ * injury reports and goals only read from intervals.icu (AC 95, 106); only [accept] writes, through [AcceptService],
+ * except for a goal card, which it stores locally.
  */
 class SuggestionsHolder(
     private val session: AthleteSession,
@@ -86,9 +89,13 @@ class SuggestionsHolder(
 
     /**
      * Writes [s] and shows the result, then analyses again after anything that may have written or a Stale refusal.
-     * Does nothing while the athlete has a write in flight; a thrown failure drops the listed edits.
+     * Does nothing while the athlete has a write in flight; a thrown failure drops the listed edits. A goal card's
+     * update is stored in the plan's record instead, with no request to intervals.icu and no pace band touched (SPEC AC 85).
      */
     fun accept(s: Suggestion): Job {
+        s.goalUpdate?.let { update ->
+            return updateRecord { it.copy(goalTimeSec = update.goalSec, goalBeforeLayoff = DtoMapping.goalBeforeLayoffRecord(update.from)) }
+        }
         if (state.value.writing) return completedJob()
         val athleteId = session.selectedAthleteId.value
         val ctx = state.value.context?.accept
@@ -132,6 +139,32 @@ class SuggestionsHolder(
         updateThenAnalyse { s ->
             s.copy(injuryReports = s.injuryReports.map { if (it.resolvedOn == null) it.copy(resolvedOn = on.toString()) else it })
         }
+
+    /** Stores [seconds] as the analysed plan's goal, replacing any goal a layoff card moved, then analyses again (SPEC AC 86). */
+    fun setGoal(seconds: Int): Job = updateRecord { it.copy(goalTimeSec = seconds, goalBeforeLayoff = null) }
+
+    /**
+     * Stores [transform] of the analysed folder's record, then analyses again; a folder without a record gets none, as
+     * only the app's own records keep a goal.
+     */
+    private fun updateRecord(transform: (PlanRecord) -> PlanRecord): Job {
+        val athleteId = session.selectedAthleteId.value
+        val key =
+            state.value.context
+                ?.folderId
+                ?.toString() ?: return completedJob()
+        return scope.launch {
+            try {
+                session.services.prefsIo("use") { store ->
+                    store.update { p -> p.plans[key]?.let { p.copy(plans = p.plans + (key to transform(it))) } ?: p }
+                }
+            } catch (e: PreferencesException) {
+                mutableState.update { it.copy(error = e.message) }
+                return@launch
+            }
+            if (athleteId == session.selectedAthleteId.value) analyse().join()
+        }
+    }
 
     private fun analyseWith(methodOverride: MethodId?): Job =
         loads.launch {

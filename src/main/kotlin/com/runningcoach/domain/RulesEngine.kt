@@ -100,8 +100,9 @@ object RulesEngine {
             } else {
                 null
             }
-        // An edit is only as sound as the zones it was built from, which only a fully labelled plan states.
-        val writable = edited != null && input.methodKnown && input.fullyLabelled
+        // An edit is only as sound as the zones it was built from, which only a fully labelled plan states. A goal
+        // update touches no workout, so it needs neither.
+        val writable = (edited != null && input.methodKnown && input.fullyLabelled) || draft.goalUpdate != null
         return Suggestion(
             ruleId = draft.ruleId,
             reason = draft.reason,
@@ -115,6 +116,7 @@ object RulesEngine {
             currentValue = draft.currentValue,
             proposedValue = draft.proposedValue,
             fingerprint = fingerprint(draft.ruleId, target?.workout?.id, after?.text.orEmpty(), draft.comparedValues),
+            goalUpdate = draft.goalUpdate,
         )
     }
 

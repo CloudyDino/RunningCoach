@@ -40,6 +40,7 @@ import com.runningcoach.domain.DiffLine
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
@@ -57,6 +58,11 @@ import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.cardTitle
 import com.runningcoach.ui.theme.ext
+
+private val GOAL_FIELD_WIDTH = 160.dp
+
+private const val NO_RECORD_GOAL_TEXT =
+    "Goals are kept only for plans built in RunningCoach or whose method you chose here, and this plan is neither."
 
 private const val EXTERNAL_PLAN_TEXT =
     "This plan wasn't built by RunningCoach, or intervals.icu could not read some of its workouts (a paced step has no " +
@@ -108,7 +114,16 @@ fun SuggestionsScreen(holder: SuggestionsHolder) {
                 }
             }
             context.suggestions.forEach { suggestion ->
-                SuggestionCard(suggestion, canAccept = suggestion.writable && !state.writing, holder)
+                // Rule 0's own card (no target workout) offers setting a goal instead of Accept while none is set (AC 86).
+                val goalCard = suggestion.ruleId == RuleIds.rule(0) && suggestion.targetWorkoutId == null
+                val noGoal = goalCard && context.record?.goalTimeSec == null
+                SuggestionCard(
+                    suggestion,
+                    canAccept = suggestion.writable && !state.writing,
+                    holder,
+                    noGoal = noGoal,
+                    canSetGoal = context.record != null,
+                )
             }
         }
     }
@@ -176,11 +191,14 @@ private fun InjuryPanel(
     }
 }
 
+/** One suggestion; a goal card with [noGoal] offers "Set goal" when [canSetGoal] and no Accept. */
 @Composable
 private fun SuggestionCard(
     suggestion: Suggestion,
     canAccept: Boolean,
     holder: SuggestionsHolder,
+    noGoal: Boolean,
+    canSetGoal: Boolean,
 ) {
     val clipboard = LocalClipboardManager.current
     Panel(Modifier.fillMaxWidth()) {
@@ -202,8 +220,16 @@ private fun SuggestionCard(
         }
         Muted(suggestion.citation)
         if (!suggestion.writable) Notice("Advisory only: RunningCoach will not write this change.")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.m), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
-            AppButton("Accept", { holder.accept(suggestion) }, kind = ButtonKind.PRIMARY, enabled = canAccept)
+        if (noGoal && !canSetGoal) Muted(NO_RECORD_GOAL_TEXT)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+            verticalArrangement = Arrangement.spacedBy(Spacing.m),
+            itemVerticalAlignment = Alignment.Bottom,
+        ) {
+            when {
+                !noGoal -> AppButton("Accept", { holder.accept(suggestion) }, kind = ButtonKind.PRIMARY, enabled = canAccept)
+                canSetGoal -> SetGoal(holder)
+            }
             AppButton("Reject", { holder.reject(suggestion) })
             AppButton(
                 "Copy for AI",
@@ -212,6 +238,39 @@ private fun SuggestionCard(
                 icon = AppIcons.Copy,
             )
         }
+    }
+}
+
+/** "Set goal", which opens an inline `h:mm:ss` or `m:ss` field storing the plan's goal. */
+@Composable
+private fun SetGoal(holder: SuggestionsHolder) {
+    var open by remember { mutableStateOf(false) }
+    var time by remember { mutableStateOf("") }
+    if (!open) {
+        AppButton("Set goal", { open = true }, kind = ButtonKind.PRIMARY)
+        return
+    }
+    val seconds = parseFinishTime(time)
+    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+        Field(
+            "Goal time",
+            time,
+            { time = it },
+            Modifier.width(GOAL_FIELD_WIDTH),
+            placeholder = "h:mm:ss",
+            error = if (time.isNotBlank() && seconds == null) "Enter h:mm:ss or m:ss" else null,
+        )
+        AppButton(
+            "Save",
+            {
+                seconds?.let { holder.setGoal(it.toInt()) }
+                time = ""
+                open = false
+            },
+            kind = ButtonKind.PRIMARY,
+            enabled = seconds != null,
+        )
+        AppButton("Cancel", { open = false }, kind = ButtonKind.GHOST)
     }
 }
 
