@@ -19,7 +19,6 @@ import com.runningcoach.domain.hasLabel
 import com.runningcoach.domain.leaves
 import java.time.format.TextStyle
 import java.util.Locale
-import kotlin.math.roundToInt
 
 /** `R/AGENTS.md` §6 rule 8 (symptoms override everything), its wellness confirm prompt, and rule 7 (hill sprints). */
 internal object InjuryRules {
@@ -138,10 +137,12 @@ internal object InjuryRules {
                 val cut = minOf(longCut, workout.volume - plan.method.easyRunMinimum)
                 // Only top-level easy running shrinks, and some of it must stay to carry the marker; a partial cut
                 // would mark the report as handled, so a run that cannot lose the whole cut gets an advisory instead.
-                val cutSteps = if (cut > 0 && cut < easyVolume(plan, steps) - CUT_EPSILON) shortened(plan, steps, cut) else null
+                val cutSteps = if (cut > 0 && cut < easyVolume(plan, steps) - CUT_EPSILON) shortened(plan, workout, steps, cut) else null
                 if (cutSteps != null) {
                     steps = withCutMarker(plan, cutSteps, marker)
-                    actions += "the long run is ${formatVolume(plan.method, cut)} shorter"
+                    actions +=
+                        "the long run is cut by ${formatVolume(plan.method, cut)} to " +
+                        formatVolume(plan.method, runningVolume(plan, workout, steps))
                     change = ProposedChange.SHORTEN
                 } else if (cut > 0) {
                     cutAdvisory = longCutAdvisory(plan, report, workout, cut)
@@ -291,7 +292,8 @@ internal object InjuryRules {
 
     /**
      * [steps] with the end of their last easy step split off under [label] (at most the method's shortest easy run, at
-     * most half the step). Volume, pace, title and kind stay; only the label marks the cut as applied.
+     * most half the step), both parts at amounts the encoder writes as they are. Volume, pace, title and kind stay;
+     * only the label marks the cut as applied.
      */
     private fun withCutMarker(
         plan: AnalysedPlan,
@@ -300,12 +302,15 @@ internal object InjuryRules {
     ): List<StepNode> {
         val i = steps.indexOfLast { it is LeafStep && WorkoutClassifier.leafZone(it) == Zone.E }
         val leaf = steps.getOrNull(i) as? LeafStep ?: return steps
-        val volume = easyVolume(plan, listOf(leaf))
-        val share = if (volume > 0) minOf(MAX_MARKER_SHARE, plan.method.easyRunMinimum / volume) else 1.0
-        val markerDuration = leaf.durationSec?.let { (it * share).roundToInt() }
-        val marker = leaf.copy(label = label, distanceM = leaf.distanceM?.times(share), durationSec = markerDuration)
-        val rest = leaf.copy(distanceM = leaf.distanceM?.times(1 - share), durationSec = leaf.durationSec?.minus(markerDuration ?: 0))
-        val split = if (share >= 1.0) listOf(marker) else listOf(rest, marker)
+        val amount = WrittenAmount.of(plan, leaf)
+        val split =
+            if (amount == null) {
+                listOf(leaf.copy(label = label))
+            } else {
+                val share = minOf(MAX_MARKER_SHARE, plan.method.easyRunMinimum / amount.volume)
+                val marker = amount.nearest(amount.own * share)
+                listOf(amount.withOwn(amount.own - marker), amount.withOwn(marker).copy(label = label))
+            }
         return steps.subList(0, i) + split + steps.subList(i + 1, steps.size)
     }
 

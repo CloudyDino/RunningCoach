@@ -59,6 +59,21 @@ object WorkoutTextEditor {
         return lines.joinToString("\n")
     }
 
+    /**
+     * [steps]' top-level single steps as [description]'s lines write them: each in its line's unit and carrying only
+     * that amount, so its amount is the one an [edit] writes for it. A repeat block, or a step that cannot be written in
+     * its line's unit, is null. Null when the description's step lines do not line up with [steps].
+     */
+    fun asWritten(
+        description: String,
+        steps: List<StepNode>,
+    ): List<LeafStep?>? {
+        val lines = description.split("\n")
+        return locate(lines, steps)?.map { located ->
+            (located.node as? LeafStep)?.let { leaf -> amountOf(lines[located.lines.single()])?.let { inUnit(leaf, it.unit) } }
+        }
+    }
+
     /** [step] as the encoder writes it in [line]'s unit and amount text; null when it cannot be written so. */
     private fun encodedInPlace(
         step: LeafStep,

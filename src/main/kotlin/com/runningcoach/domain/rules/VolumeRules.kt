@@ -191,7 +191,7 @@ internal object VolumeRules {
                 val target = targets.getValue(run)
                 if (target >= run.volume - VOLUME_EPSILON) return@mapNotNull null
                 val runSteps = checkNotNull(run.workout.doc).steps
-                val steps = shortened(plan, runSteps, run.volume - target) ?: return@mapNotNull null
+                val steps = shortened(plan, run, runSteps, run.volume - target) ?: return@mapNotNull null
                 // Only easy steps shrink, so a run with less easy volume than its share leaves the rest over.
                 cut += run.volume - workoutVolume(plan, run, steps)
                 RuleDraft(
@@ -298,7 +298,7 @@ internal object VolumeRules {
                 val needed = long.volume - target
                 // Only top-level easy running shrinks; when it cannot cover the cut, say so rather than claim the cap.
                 val steps =
-                    if (needed <= easyVolume(plan, longSteps) + VOLUME_EPSILON) shortened(plan, longSteps, needed) else null
+                    if (needed <= easyVolume(plan, longSteps) + VOLUME_EPSILON) shortened(plan, long, longSteps, needed) else null
                 if (steps == null) return@mapNotNull longRunAdvisory(method, long, weekVolume, target, rest)
                 RuleDraft(
                     ruleId = RuleIds.rule(2),

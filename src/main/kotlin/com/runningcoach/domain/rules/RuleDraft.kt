@@ -9,6 +9,7 @@ import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.ProposedChange
 import com.runningcoach.domain.Rule
+import com.runningcoach.domain.StepAmount
 import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.StepNode
@@ -17,9 +18,14 @@ import com.runningcoach.domain.ThresholdBasis
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutDoc
+import com.runningcoach.domain.WorkoutTextEditor
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.midSecPerMi
+import com.runningcoach.domain.statedAmount
 import com.runningcoach.domain.volume
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.util.IdentityHashMap
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
@@ -81,40 +87,133 @@ internal fun easyOfEqualDuration(
 }
 
 /**
- * [steps] with their top-level easy-zone steps scaled down together so the workout loses at least [reduction] in the
- * plan's unit, what they keep rounded down to a whole amount ([ProgressionRule.roundingUnit]); null when it
- * has no easy step to take it from or the cut would leave it empty. Repeats, strides and hills keep their size.
+ * [steps] of [workout] with their top-level easy-zone steps scaled down together so the workout loses at least
+ * [reduction] in the plan's unit; null when it has no easy step to take it from or the cut would leave it empty.
+ * Repeats, strides and hills keep their size. What the easy steps keep is rounded down to a whole amount
+ * ([ProgressionRule.roundingUnit]), and each scaled step is written as its description line states it (in that line's
+ * unit) at the precision the encoder writes, its largest step taking off any rounding excess: so the volume the edit
+ * writes, read back, is never above that whole amount, and the cut never less than [reduction].
  */
 internal fun shortened(
     plan: AnalysedPlan,
+    workout: ClassifiedWorkout,
     steps: List<StepNode>,
     reduction: Double,
 ): List<StepNode>? {
     val easyLeaves = easyLeaves(plan, steps)
     val easyVolume = easyVolume(plan, steps)
     if (easyVolume <= 0.0) return null
+    val written = writtenForms(workout)
+    val amounts = easyLeaves.mapNotNull { leaf -> WrittenAmount.of(plan, written(leaf))?.let { leaf to it } }
     // What the easy steps keep, rounded down to a whole amount when that leaves any (the method's tenth of a mile or
-    // minute, a tenth of a kilometre for steps stated in km), so a single easy step reads as the title states it and
+    // minute, a tenth of a kilometre for steps written in km), so a single easy step reads as the title states it and
     // the cut is never less than [reduction].
     val unit =
-        if (plan.method.volumeUnit == VolumeUnit.DISTANCE_M && easyLeaves.all { it.distanceUnit == DistanceUnit.KM }) {
+        if (plan.method.volumeUnit == VolumeUnit.DISTANCE_M && amounts.all { it.second.unit == DistanceUnit.KM }) {
             METERS_PER_KM / TENTHS
         } else {
             ProgressionRule.roundingUnit(plan.method.volumeUnit)
         }
     val kept = (easyVolume - reduction).let { exact -> (floor(exact / unit + WHOLE_AMOUNT_SLACK) * unit).takeIf { it > 0.0 } ?: exact }
-    val factor = (kept / easyVolume).coerceAtLeast(0.0)
     // A cut that takes all the easy running drops those steps rather than writing zero-length ones; with nothing
     // else in the workout there is nothing left to propose.
-    if (factor < EMPTY_FACTOR) {
+    if (kept / easyVolume < EMPTY_FACTOR) {
         return if (easyLeaves.size < steps.size) steps.filterNot { node -> easyLeaves.any { it === node } } else null
     }
-    return steps.map { node ->
-        if (node is LeafStep && easyLeaves.any { it === node }) {
-            node.copy(distanceM = node.distanceM?.times(factor), durationSec = node.durationSec?.let { (it * factor).roundToInt() })
+    // Each step as it will be written: scaled, then rounded as the encoder rounds it.
+    val factor = kept / amounts.sumOf { it.second.volume }
+    val own = amounts.map { (_, amount) -> amount.nearest(amount.own * factor) }.toMutableList()
+    val over = amounts.indices.sumOf { amounts[it].second.volumeOf(own[it]) } - kept
+    if (over > WRITTEN_SLACK) {
+        // The largest step, the last of equals, gives up the rounding excess, rounded down to what can be written.
+        val j = amounts.indices.reversed().maxBy { amounts[it].second.volumeOf(own[it]) }
+        val amount = amounts[j].second
+        own[j] = amount.roundedDown(own[j] - over / amount.perOwn)
+    }
+    val cut = IdentityHashMap<LeafStep, LeafStep?>()
+    amounts.forEachIndexed { i, (leaf, amount) -> cut[leaf] = amount.takeIf { own[i] > 0.0 }?.withOwn(own[i]) }
+    return steps.mapNotNull { node -> if (node is LeafStep && cut.containsKey(node)) cut[node] else node }.ifEmpty { null }
+}
+
+/**
+ * How [workout]'s description writes each of its top-level steps: the step in its line's unit with that amount alone
+ * ([WorkoutTextEditor.asWritten]), else the step itself, which the encoder writes in its own stated amount.
+ */
+private fun writtenForms(workout: ClassifiedWorkout): (LeafStep) -> LeafStep {
+    val steps =
+        workout.workout.doc
+            ?.steps
+            .orEmpty()
+    val lines =
+        workout.workout.description
+            ?.let { WorkoutTextEditor.asWritten(it, steps) }
+            .orEmpty()
+    val forms = IdentityHashMap<LeafStep, LeafStep>()
+    steps.zip(lines).forEach { (node, form) -> if (node is LeafStep && form != null) forms[node] = form }
+    return { leaf -> forms[leaf] ?: leaf }
+}
+
+/**
+ * A [leaf]'s written amount ([statedAmount]): [own] metres, in [unit], or seconds when [unit] is null, whose volume in
+ * the plan's unit is [perOwn] per unit of [own]. [grid] is the step the encoder writes it in (a hundredth of a mile or
+ * kilometre, a second), null for a distance with no unit, which is never written.
+ */
+internal class WrittenAmount private constructor(
+    private val leaf: LeafStep,
+    val own: Double,
+    val unit: DistanceUnit?,
+    val perOwn: Double,
+    private val grid: Double?,
+) {
+    private val time = leaf.statedAmount is StepAmount.Time
+
+    val volume: Double get() = volumeOf(own)
+
+    fun volumeOf(amount: Double): Double = amount * perOwn
+
+    /** [amount] as the encoder writes it: half-up to a hundredth of the unit, or a whole second. */
+    fun nearest(amount: Double): Double = onGrid(amount, RoundingMode.HALF_UP)
+
+    /** [amount] rounded down to what the encoder can write. */
+    fun roundedDown(amount: Double): Double = onGrid(amount + (grid ?: 0.0) * WHOLE_AMOUNT_SLACK, RoundingMode.FLOOR)
+
+    private fun onGrid(
+        amount: Double,
+        mode: RoundingMode,
+    ): Double {
+        val step = grid ?: return amount
+        return BigDecimal.valueOf(amount / step).setScale(0, mode).toDouble() * step
+    }
+
+    /** [leaf] with [amount] as its written amount, any other amount it carries scaled alike. */
+    fun withOwn(amount: Double): LeafStep =
+        if (time) {
+            leaf.copy(durationSec = amount.roundToInt(), distanceM = leaf.distanceM?.times(amount / own))
         } else {
-            node
+            leaf.copy(distanceM = amount, durationSec = leaf.durationSec?.let { (it * amount / own).roundToInt() })
         }
+
+    companion object {
+        /** [leaf]'s written amount in [plan]; null when it has none or no volume to scale. */
+        fun of(
+            plan: AnalysedPlan,
+            leaf: LeafStep,
+        ): WrittenAmount? {
+            val volume = leaf.copy(pace = leaf.pace ?: plan.paces[Zone.E]).volume(plan.method.volumeUnit)
+            if (volume <= 0.0) return null
+            return when (val amount = leaf.statedAmount) {
+                is StepAmount.Distance ->
+                    WrittenAmount(leaf, amount.meters, amount.unit, volume / amount.meters, amount.unit?.let(::hundredth))
+                is StepAmount.Time -> WrittenAmount(leaf, amount.seconds.toDouble(), null, volume / amount.seconds, 1.0)
+                null -> null
+            }
+        }
+
+        private fun hundredth(unit: DistanceUnit): Double =
+            when (unit) {
+                DistanceUnit.MI -> METERS_PER_MILE / HUNDREDTHS
+                DistanceUnit.KM -> METERS_PER_KM / HUNDREDTHS
+            }
     }
 }
 
@@ -132,8 +231,12 @@ private fun easyLeaves(
 // Slack so an amount a float error short of a whole amount keeps it rather than dropping a whole unit.
 private const val WHOLE_AMOUNT_SLACK = 1e-6
 
+// How far, in the plan's unit, rounding may leave the written steps over what they keep before one is cut back.
+private const val WRITTEN_SLACK = 1e-6
+
 private const val METERS_PER_KM = 1000.0
 private const val TENTHS = 10
+private const val HUNDREDTHS = 100
 
 /** The volume, in [plan]'s unit, of [workout] with [steps]: how the analysis will measure it once edited. */
 internal fun workoutVolume(
