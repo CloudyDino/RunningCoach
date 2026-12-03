@@ -189,8 +189,8 @@ class PlanGeneratorPropertiesTest {
                 }
             val limit = ProgressionRule.perRunLimit(baseline, earlierLongest, step)
             runs.forEach { assertTrue(it <= limit + 1e-6, "AC 56 week $week run $it above $limit") }
-            if (week < peak) {
-                val target = minOf(spec.volumeCeiling, levels[week], spec.runsPerWeek * limit, volumes[peak])
+            if (week <= peak) {
+                val target = minOf(spec.volumeCeiling, levels[week], spec.runsPerWeek * limit).let { if (week < peak) minOf(it, volumes[peak]) else it }
                 assertEquals(target, volumes[week], rounding, "AC 144 week ${week + 1}")
             }
             earlierLongest = maxOf(earlierLongest, runs.maxOrNull() ?: 0.0)
