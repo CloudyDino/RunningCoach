@@ -263,14 +263,17 @@ internal class PlanContext(
     /** One run's share of a build rise and of the per-run guard's headroom (SPEC AC 48, 56). */
     val perSessionStep = ProgressionRule.perSessionStep(volumeUnit, bands.e.fastSecPerMi)
 
+    // No current volume (no history yet): start at the ceiling, the pre-ramp behaviour.
+    private val currentVolume = spec.currentVolume ?: spec.volumeCeiling
+
     /** The progression rule's unguarded levels for full weeks 1..B (SPEC AC 144). */
     val levels: List<Double> =
-        ProgressionRule.levels(spec.currentVolume, spec.establishedVolume, spec.runsPerWeek, perSessionStep, spec.buildWeeks)
+        ProgressionRule.levels(currentVolume, spec.establishedVolume, spec.runsPerWeek, perSessionStep, spec.buildWeeks)
 
     private val baselineRun =
         ProgressionRule.baselineRun(
             spec.recentLongestRun,
-            spec.currentVolume,
+            currentVolume,
             spec.runsPerWeek,
             floor = spec.currentVolumeEdited,
             roundingStep = ProgressionRule.volumeStep(volumeUnit),
