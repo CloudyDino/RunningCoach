@@ -14,14 +14,13 @@ import java.time.format.TextStyle
 internal const val THRESHOLD_CONFIRM_TEXT =
     "Workouts carry explicit pace ranges and will not change. Zone colouring of past runs will change."
 
-/** The card's main button: Accept, "Set goal" (a goal card with no goal set, SPEC AC 86) or none for an advisory. */
-internal enum class CardButton { ACCEPT, SET_GOAL, NONE }
+/** The card's main button: Accept, or none for an advisory. */
+internal enum class CardButton { ACCEPT, NONE }
 
 /** The main button for [s], decided by its action alone. */
 internal fun cardButton(s: Suggestion): CardButton =
     when (s.action) {
         null -> CardButton.NONE
-        SuggestionAction.SetGoal -> CardButton.SET_GOAL
         SuggestionAction.WorkoutEdit, is SuggestionAction.StoreGoal, is SuggestionAction.WriteThreshold -> CardButton.ACCEPT
     }
 

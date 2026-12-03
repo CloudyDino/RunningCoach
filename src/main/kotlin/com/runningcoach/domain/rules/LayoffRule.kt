@@ -38,14 +38,10 @@ internal object LayoffRule {
 
     private const val PERCENT = 100
 
-    // The goal card's values without a goal, and when the goal stands.
-    private const val NO_GOAL = "no goal set"
+    // The goal card's value when the goal stands, and past four weeks.
     private const val KEEP_GOAL = "keep the race goal"
-
-    // Said by every card of a layoff with no goal set (SPEC AC 86), and why it cannot be set when the plan has no record.
-    private const val NO_GOAL_SENTENCE = "No goal is set."
-    private const val GOAL_NOT_STORABLE =
-        "Goals are kept only for plans built in RunningCoach or whose method you chose here, and this plan is neither."
+    private const val NEW_RACE = "choose a new race"
+    private const val NEW_RACE_ADVICE = "Too much fitness is lost to race the current goal; $NEW_RACE."
 
     // Daniels runs are capped to a tenth of a mile, Singles runs to a whole minute.
     private const val TENTH_MILE_M = METERS_PER_MILE / 10
@@ -69,8 +65,8 @@ internal object LayoffRule {
      * Rule 0 for the latest of the [missedStretches] with at least [MIN_MISSED_DAYS] days, the layoff, when its return
      * window (its length again, from the day after its last) reaches today (AC 38, 42). Every planned run in the window from today becomes one easy
      * step capped at the pre-break mean week × 50% (first half, rounded up) or 75% per run (AC 39, 40), plus one goal
-     * card (AC 41, 84, 86). Without a complete pre-break week only one advisory is given (AC 43), followed by the goal
-     * card when a goal is set.
+     * card when a goal is set (AC 41, 84). Without a complete pre-break week only one advisory is given (AC 43), followed
+     * by the goal card when a goal is set.
      */
     fun rule0(input: AnalysisInput): List<RuleDraft> {
         val layoff = missedStretches(input).firstOrNull { it.missedDays >= MIN_MISSED_DAYS } ?: return emptyList()
@@ -78,7 +74,7 @@ internal object LayoffRule {
         val windowStart = layoff.last.plusDays(1)
         val windowEnd = layoff.last.plusDays(days.toLong())
         if (windowEnd < input.today) return emptyList()
-        val plan = input.plan ?: return listOf(goalDraft(layoff, input))
+        val plan = input.plan ?: return listOfNotNull(goalDraft(layoff, input))
         val method = plan.method
         val mean = preBreakMean(input, method, layoff.first) ?: return noBaseline(layoff, input)
         // A baseline too small to give even the first-half run a whole unit sizes nothing: never propose an empty run.
@@ -109,7 +105,7 @@ internal object LayoffRule {
                         comparedValues = listOf(days.toString(), formatVolume(method, cap)),
                     )
                 }
-        return runs + goalDraft(layoff, input)
+        return runs + listOfNotNull(goalDraft(layoff, input))
     }
 
     /**
@@ -179,8 +175,7 @@ internal object LayoffRule {
     }
 
     /**
-     * The goal card. With no goal set it says so, gives the general advice and offers to set one (AC 86). With one it
-     * moves the goal 1% per full week missed from the goal before this layoff, rounded half-up to the whole second, and
+     * The goal card, or null with no goal set: there is no goal to move. It moves the goal 1% per full week missed from the goal before this layoff, rounded half-up to the whole second, and
      * accepting stores it (AC 84); a goal that already allows for the weeks missed, or a layoff past four weeks, leaves
      * nothing to accept. The goal before this layoff is the stored one when it was moved for a layoff sharing a day with
      * this one, so the same days never move the goal twice, however this layoff's first or last day has shifted since.
@@ -188,23 +183,14 @@ internal object LayoffRule {
     private fun goalDraft(
         layoff: Layoff,
         input: AnalysisInput,
-    ): RuleDraft {
-        val goal =
-            input.goalTimeSec
-                ?: return goalCard(
-                    layoff,
-                    "${layoff.missedDays} days missed (${layoff.first} to ${layoff.last}). ${noGoal(input)} ${goalAdvice(layoff)}",
-                    NO_GOAL,
-                    proposedGoal(layoff),
-                    null,
-                    setGoal(input),
-                )
+    ): RuleDraft? {
+        val goal = input.goalTimeSec ?: return null
         val weeks = layoff.missedDays / DAYS_PER_WEEK
         val weeksMissed = "$weeks full ${if (weeks == 1) "week" else "weeks"} missed"
         val current = "Goal ${formatDuration(goal.toLong())}"
         val detail = "$weeksMissed (${layoff.missedDays} days, ${layoff.first} to ${layoff.last})"
         if (layoff.missedDays > NEW_RACE_AFTER_DAYS) {
-            return goalCard(layoff, "$current, $detail. ${goalAdvice(layoff)}", current, proposedGoal(layoff), goal)
+            return goalCard(layoff, "$current, $detail. $NEW_RACE_ADVICE", current, NEW_RACE, goal)
         }
         val before = input.goalBeforeLayoff?.takeIf { it.overlaps(layoff.first, layoff.last) }?.goalSec ?: goal
         // In Long, so no stored goal, however large, overflows the multiplication.
@@ -221,19 +207,13 @@ internal object LayoffRule {
         )
     }
 
-    /** That no goal is set, and why none can be when the analysed plan has no record to keep it in. */
-    private fun noGoal(input: AnalysisInput): String = if (input.goalStorable) NO_GOAL_SENTENCE else "$NO_GOAL_SENTENCE $GOAL_NOT_STORABLE"
-
-    /** "Set goal" for a plan whose record can keep the goal; nothing otherwise. */
-    private fun setGoal(input: AnalysisInput): SuggestionAction? = SuggestionAction.SetGoal.takeIf { input.goalStorable }
-
-    /** A goal card for [layoff]; the [goal] it compared, when set, is part of its fingerprint. */
+    /** A goal card for [layoff]; the [goal] it compared is part of its fingerprint. */
     private fun goalCard(
         layoff: Layoff,
         reason: String,
         current: String,
         proposed: String,
-        goal: Int?,
+        goal: Int,
         action: SuggestionAction? = null,
     ): RuleDraft =
         RuleDraft(
@@ -245,58 +225,31 @@ internal object LayoffRule {
             currentValue = current,
             proposedValue = proposed,
             groupKey = null,
-            comparedValues = listOfNotNull(layoff.first.toString(), layoff.missedDays.toString(), goal?.toString()),
+            comparedValues = listOf(layoff.first.toString(), layoff.missedDays.toString(), goal.toString()),
             action = action,
         )
 
-    /**
-     * The advisory for a layoff with no pre-break week to size the return from. With no goal set it is the only card
-     * (AC 43), so it also says no goal is set and offers to set one (AC 86); a set goal gets its own card.
-     */
+    /** The advisory for a layoff with no pre-break week to size the return from (AC 43), then the goal card when a goal is set. */
     private fun noBaseline(
         layoff: Layoff,
         input: AnalysisInput,
-    ): List<RuleDraft> =
-        if (input.goalTimeSec == null) {
-            listOf(noBaselineDraft(layoff, input, withGoalAdvice = true))
-        } else {
-            listOf(noBaselineDraft(layoff, input, withGoalAdvice = false), goalDraft(layoff, input))
-        }
-
-    private fun noBaselineDraft(
-        layoff: Layoff,
-        input: AnalysisInput,
-        withGoalAdvice: Boolean,
-    ): RuleDraft =
-        RuleDraft(
-            ruleId = RuleIds.rule(0),
-            reason =
-                "${layoff.missedDays} days missed (${layoff.first} to ${layoff.last}), but no complete week of running " +
-                    "before them to size the return from: run easy only for the next ${layoff.missedDays} days and build " +
-                    "gradually." + if (withGoalAdvice) " ${noGoal(input)} ${goalAdvice(layoff)}" else "",
-            citation = CITATION,
-            target = null,
-            afterSteps = null,
-            currentValue = "${layoff.missedDays} missed days, no pre-break week on record" + if (withGoalAdvice) "; $NO_GOAL" else "",
-            proposedValue = "easy running only for ${layoff.missedDays} days" + if (withGoalAdvice) "; ${proposedGoal(layoff)}" else "",
-            groupKey = null,
-            comparedValues = listOf(layoff.first.toString(), layoff.missedDays.toString()),
-            action = if (withGoalAdvice) setGoal(input) else null,
-        )
-
-    private fun goalAdvice(layoff: Layoff): String =
-        if (layoff.missedDays > NEW_RACE_AFTER_DAYS) {
-            "Too much fitness is lost to race the current goal; choose a new race."
-        } else {
-            "Move the goal about 1% slower per full week missed, not the pace bands."
-        }
-
-    private fun proposedGoal(layoff: Layoff): String =
-        when {
-            layoff.missedDays > NEW_RACE_AFTER_DAYS -> "choose a new race"
-            layoff.missedDays < DAYS_PER_WEEK -> KEEP_GOAL
-            else -> "race goal ${layoff.missedDays / DAYS_PER_WEEK}% slower"
-        }
+    ): List<RuleDraft> {
+        val advisory =
+            RuleDraft(
+                ruleId = RuleIds.rule(0),
+                reason =
+                    "${layoff.missedDays} days missed (${layoff.first} to ${layoff.last}), but no complete week of running " +
+                        "before them to size the return from: run easy only for the next ${layoff.missedDays} days and build gradually.",
+                citation = CITATION,
+                target = null,
+                afterSteps = null,
+                currentValue = "${layoff.missedDays} missed days, no pre-break week on record",
+                proposedValue = "easy running only for ${layoff.missedDays} days",
+                groupKey = null,
+                comparedValues = listOf(layoff.first.toString(), layoff.missedDays.toString()),
+            )
+        return listOfNotNull(advisory, goalDraft(layoff, input))
+    }
 
     private fun percent(share: Double): Int = (share * PERCENT).roundToInt()
 }

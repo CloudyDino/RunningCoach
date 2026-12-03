@@ -129,7 +129,7 @@ class SuggestionsHolder(
                 mutableState.update { it.copy(confirming = PendingThreshold(session.selectedAthleteId.value, action)) }
                 completedJob()
             }
-            SuggestionAction.SetGoal, SuggestionAction.WorkoutEdit, null -> acceptEdit(s)
+            SuggestionAction.WorkoutEdit, null -> acceptEdit(s)
         }
 
     private fun acceptEdit(s: Suggestion): Job {

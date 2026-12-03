@@ -76,7 +76,7 @@ data class ThresholdBasis(
 
 /**
  * What accepting a suggestion does; a suggestion without one is advisory. Only a [WorkoutEdit] depends on the edit
- * encoding and the plan's labels to be writable (`RulesEngine`); [SetGoal] is never accepted, it asks for a goal instead.
+ * encoding and the plan's labels to be writable (`RulesEngine`).
  */
 sealed interface SuggestionAction {
     /** Writes the suggestion's after text to its target workout in intervals.icu (`AcceptService`). */
@@ -86,9 +86,6 @@ sealed interface SuggestionAction {
     data class StoreGoal(
         val update: GoalUpdate,
     ) : SuggestionAction
-
-    /** Offers to set the analysed plan's goal, which its record can keep; no Accept (SPEC AC 86). */
-    data object SetGoal : SuggestionAction
 
     /**
      * After the user confirms, writes the threshold pace [tPaceSecPerMi] to the athlete's Run sport-settings record
@@ -144,8 +141,6 @@ data class AnalysisInput(
     val anchorName: String? = null,
     /** The id of the athlete's first sport-settings record covering `Run`, the one the threshold card writes. */
     val thresholdSettingsId: Long? = null,
-    /** Whether the analysed plan has a record in the app, the only place a goal can be kept. */
-    val goalStorable: Boolean = false,
 )
 
 /**

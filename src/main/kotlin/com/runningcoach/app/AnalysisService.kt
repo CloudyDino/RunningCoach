@@ -208,7 +208,6 @@ class AnalysisService(
                     anchor = anchor,
                     anchorName = anchor?.activityId?.let { id -> runs.firstOrNull { it.id == id }?.name },
                     thresholdSettingsId = DtoMapping.runSportSettings(athlete)?.id,
-                    goalStorable = record != null,
                 ),
             )
         val accept =

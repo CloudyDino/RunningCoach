@@ -506,13 +506,15 @@ class SuggestionsHolderTest {
             eventsJson =
                 """[{"id":10,"category":"SICK","start_date_local":"${today.minusDays(65)}T00:00:00",""" +
                 """"end_date_local":"${today.minusDays(29)}T00:00:00","name":"Flu"}]"""
+            // With a goal set the layoff always gives a goal card, which states the missed days.
+            storeRecord(goal = GOAL_SEC)
             val holder = holder()
 
             holder.analyse().join()
 
             val context = assertNotNull(holder.state.value.context, "${holder.state.value}")
             val rule0 = context.suggestions.filter { it.ruleId == RuleIds.rule(0) }
-            assertTrue(rule0.any { it.reason.startsWith("36 days missed (2026-12-28 to 2027-02-01)") }, "$rule0")
+            assertTrue(rule0.any { "(36 days, 2026-12-28 to 2027-02-01)" in it.reason }, "$rule0")
         }
 
     /** A run every day for 150 days but none in the [LAYOFF_DAYS] days ending 4 days ago, so rule 0 covers today. */
@@ -573,21 +575,14 @@ class SuggestionsHolderTest {
         }
 
     @Test
-    fun `§0d AC 86 with no goal the goal card cannot be accepted, and setting a goal makes it acceptable`() =
+    fun `with no goal a layoff gives no goal card, and setting a goal gives one to accept`() =
         runTest {
             layoffBeforeToday()
             storeRecord(goal = null)
             val holder = holder()
             holder.analyse().join()
-            val card = holder.goalCard()
-            assertNull(card.goalUpdate)
-            assertFalse(card.writable)
-            assertTrue("No goal is set." in card.reason, card.reason)
-            assertEquals(SuggestionAction.SetGoal, card.action)
-            assertEquals(CardButton.SET_GOAL, cardButton(card))
-
-            holder.accept(card).join()
-            assertIs<AcceptResult.NotWritable>(holder.state.value.result, "${holder.state.value}")
+            val rule0 = checkNotNull(holder.state.value.context).suggestions.filter { it.ruleId == RuleIds.rule(0) }
+            assertTrue(rule0.none { it.targetWorkoutId == null }, "$rule0")
 
             holder.setGoal(GOAL_SEC).join()
 
@@ -637,7 +632,9 @@ class SuggestionsHolderTest {
             holder.setGoal(GOAL_SEC).join()
 
             assertEquals(emptyMap(), PreferencesStore(prefsFile).load().plans)
-            assertNull(holder.goalCard().goalUpdate)
+            assertTrue(
+                checkNotNull(holder.state.value.context).suggestions.none { it.ruleId == RuleIds.rule(0) && it.targetWorkoutId == null },
+            )
         }
 
     /**

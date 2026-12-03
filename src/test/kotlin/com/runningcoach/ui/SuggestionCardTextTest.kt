@@ -41,10 +41,9 @@ class SuggestionCardTextTest {
     private val write = SuggestionAction.WriteThreshold(7, 589.0, AnchorCandidate(AnchorSource.RACE, day, 5000.0, 1200.0, "r1"), 562.0)
 
     @Test
-    fun `the card's button follows its action alone, Set goal and never Accept for a goal card with no goal (§0d AC 86)`() {
+    fun `the card's button follows its action alone`() {
         val anchor = AnchorCandidate(AnchorSource.RACE, day, 5000.0, 1200.0, "r1")
 
-        assertEquals(CardButton.SET_GOAL, cardButton(card(SuggestionAction.SetGoal)))
         assertEquals(CardButton.NONE, cardButton(card(null)))
         assertEquals(CardButton.ACCEPT, cardButton(card(SuggestionAction.WorkoutEdit)))
         assertEquals(CardButton.ACCEPT, cardButton(card(SuggestionAction.StoreGoal(GoalUpdate(3151, GoalBeforeLayoff(day, 3120))))))

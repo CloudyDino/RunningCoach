@@ -80,7 +80,6 @@ class LayoffRuleTest {
         spans: List<CalendarSpan> = emptyList(),
         goal: Int? = null,
         goalBefore: GoalBeforeLayoff? = null,
-        goalStorable: Boolean = false,
     ) = RulesEngine
         .analyse(
             input(plan, today).copy(
@@ -90,7 +89,6 @@ class LayoffRuleTest {
                 calendarSpans = spans,
                 goalTimeSec = goal,
                 goalBeforeLayoff = goalBefore,
-                goalStorable = goalStorable,
             ),
         ).filter { it.ruleId == RuleIds.rule(0) }
 
@@ -180,13 +178,13 @@ class LayoffRuleTest {
     }
 
     @Test
-    fun `the goal advisory moves the goal 1 percent per full week missed, or asks for a new race past 28 days (AC 41)`() {
-        fun goal(gap: Int) = analyse(activities(gap, 1), gapEnd(gap).plusDays(2)).goal()
+    fun `the goal card moves the goal 1 percent per full week missed, or asks for a new race past 28 days (AC 41)`() {
+        fun goal(gap: Int) = goalCard(gap, GOAL_52_00)
 
         assertEquals("keep the race goal", goal(6).proposedValue)
-        assertEquals("race goal 1% slower", goal(10).proposedValue)
-        assertEquals("race goal 3% slower", goal(21).proposedValue)
-        assertEquals("race goal 4% slower", goal(28).proposedValue)
+        assertEquals("52:31", goal(10).proposedValue)
+        assertEquals("53:34", goal(21).proposedValue)
+        assertEquals("54:05", goal(28).proposedValue)
         assertEquals("choose a new race", goal(29).proposedValue)
         assertEquals("choose a new race", goal(35).proposedValue)
         assertNotNull(goal(10).currentValue)
@@ -197,8 +195,7 @@ class LayoffRuleTest {
         gap: Int,
         goal: Int?,
         goalBefore: GoalBeforeLayoff? = null,
-        goalStorable: Boolean = true,
-    ) = analyse(activities(gap, 1), gapEnd(gap).plusDays(2), goal = goal, goalBefore = goalBefore, goalStorable = goalStorable).goal()
+    ) = analyse(activities(gap, 1), gapEnd(gap).plusDays(2), goal = goal, goalBefore = goalBefore).goal()
 
     @Test
     fun `with a goal the card shows the goal moved 1 percent per full week missed and its goal update is the moved goal (§0d AC 84)`() {
@@ -287,40 +284,33 @@ class LayoffRuleTest {
     }
 
     @Test
-    fun `with no goal the card says no goal is set and offers no goal update (§0d AC 86)`() {
-        val card = goalCard(10, goal = null)
+    fun `with no goal there is no goal card, while the return-to-volume runs stay`() {
+        val result = analyse(activities(10, 3), LocalDate.of(2027, 3, 17))
 
-        assertTrue("No goal is set." in card.reason, card.reason)
-        assertTrue(card.reason.startsWith("10 days missed (2027-03-04 to 2027-03-13)"), card.reason)
-        assertEquals("no goal set", card.currentValue)
-        assertNull(card.goalUpdate)
-        assertEquals(SuggestionAction.SetGoal, card.action)
-        assertFalse(card.writable)
+        assertTrue(result.isNotEmpty())
+        assertTrue(result.all { it.targetWorkoutId != null }, "$result")
+        assertTrue(result.none { it.goalUpdate != null || "goal" in it.reason }, "$result")
     }
 
     @Test
-    fun `with no goal and no plan record to keep one the card says so and offers nothing (§0d AC 86)`() {
-        val card = goalCard(10, goal = null, goalStorable = false)
+    fun `with a goal set the goal card is still produced next to the return-to-volume runs`() {
+        val result = analyse(activities(10, 3), LocalDate.of(2027, 3, 17), goal = GOAL_52_00)
 
-        assertTrue("No goal is set. Goals are kept only for plans built in RunningCoach" in card.reason, card.reason)
-        assertNull(card.action)
-        assertFalse(card.writable)
+        assertTrue(result.targeted().isNotEmpty())
+        assertEquals(3151, result.goal().goalUpdate?.goalSec)
     }
 
     @Test
-    fun `with no goal and no pre-break week the one advisory says no goal is set and offers to set one (§0d AC 86)`() {
+    fun `with no goal and no pre-break week the one advisory says nothing of a goal`() {
         val from = LocalDate.of(2027, 3, 1)
         val runs = listOf(run(from), run(lastRun), run(gapEnd(10).plusDays(1)))
 
-        val card = analyse(runs, LocalDate.of(2027, 3, 17), activitiesFrom = from, goalStorable = true).single()
+        val card = analyse(runs, LocalDate.of(2027, 3, 17), activitiesFrom = from).single()
 
-        assertTrue("No goal is set." in card.reason, card.reason)
-        assertTrue(card.currentValue.orEmpty().endsWith("no goal set"), card.currentValue)
-        assertEquals(SuggestionAction.SetGoal, card.action)
+        assertFalse("goal" in card.reason, card.reason)
+        assertEquals("easy running only for 10 days", card.proposedValue)
+        assertNull(card.action)
         assertFalse(card.writable)
-        val noRecord = analyse(runs, LocalDate.of(2027, 3, 17), activitiesFrom = from).single()
-        assertTrue("No goal is set. Goals are kept only" in noRecord.reason, noRecord.reason)
-        assertNull(noRecord.action)
     }
 
     @Test
@@ -395,7 +385,10 @@ class LayoffRuleTest {
 
     private fun nov(day: Int) = LocalDate.of(2026, 11, day)
 
-    /** Rule 0's suggestions on [today] with no plan, a run on each of [runDays] since 1 Jun 2026 and [spans] on the calendar. */
+    /**
+     * Rule 0's suggestions on [today] with no plan, a run on each of [runDays] since 1 Jun 2026 and [spans] on the
+     * calendar; a goal is set, so a layoff always gives its goal card.
+     */
     private fun rule0(
         today: LocalDate,
         runDays: List<LocalDate>,
@@ -406,6 +399,7 @@ class LayoffRuleTest {
                 activities = runDays.map { run(it) },
                 activitiesFrom = LocalDate.of(2026, 6, 1),
                 calendarSpans = spans,
+                goalTimeSec = GOAL_52_00,
             ),
         ).filter { it.ruleId == RuleIds.rule(0) }
 
@@ -470,7 +464,7 @@ class LayoffRuleTest {
         val result = rule0(today, dailyRuns(today, gap), sick)
 
         assertTrue(rule0(today, dailyRuns(today, gap), emptyList()).isEmpty())
-        assertTrue(result.single().reason.startsWith("6 days missed (2026-11-20 to 2026-11-25)"), result.toString())
+        assertTrue("(6 days, 2026-11-20 to 2026-11-25)" in result.single().reason, result.toString())
     }
 
     @Test

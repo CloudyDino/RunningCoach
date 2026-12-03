@@ -42,8 +42,8 @@ intervals.icu; pace bands never move. The move is always taken from the goal as 
 record keeps that goal with the first and last day of the layoff it was moved for, and any layoff sharing a day with
 those moves from it again. So accepting again, a layoff that runs on, or one whose first day shifts (a SICK span added
 later, a run arriving late) never moves the goal twice for the same days. Past four weeks the card asks for a new race
-instead. Every card of a layoff with no goal set says so and offers "Set goal" when the plan has a record to keep it;
-the goal can also be set or changed at any time from the plan view on the Suggestions page. A goal is at most 24 hours.
+instead. With no goal set there is no goal card: the rule's other cards say nothing of a goal, and a goal can be set
+or changed at any time from the plan view on the Suggestions page. A goal is at most 24 hours.
 
 Source: [LayoffRule.kt](/src/main/kotlin/com/runningcoach/domain/rules/LayoffRule.kt)
 Test: [LayoffRuleTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/LayoffRuleTest.kt)

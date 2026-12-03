@@ -250,7 +250,6 @@ private fun SuggestionCard(
     holder: SuggestionsHolder,
 ) {
     val clipboard = LocalClipboardManager.current
-    var settingGoal by remember(suggestion.fingerprint) { mutableStateOf(false) }
     Panel(Modifier.fillMaxWidth()) {
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(Spacing.ml),
@@ -274,7 +273,6 @@ private fun SuggestionCard(
         }
         Muted(suggestion.citation)
         if (!suggestion.writable) Notice(advisoryNotice(suggestion), transparent = true)
-        if (settingGoal) GoalEditor(null, holder) { settingGoal = false }
         FlowRow(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(Spacing.m),
@@ -283,7 +281,6 @@ private fun SuggestionCard(
         ) {
             when (cardButton(suggestion)) {
                 CardButton.ACCEPT -> AppButton("Accept", { holder.accept(suggestion) }, kind = ButtonKind.PRIMARY, enabled = canAccept)
-                CardButton.SET_GOAL -> if (!settingGoal) AppButton("Set goal", { settingGoal = true }, kind = ButtonKind.PRIMARY)
                 CardButton.NONE -> Unit
             }
             // An advisory card is only set aside; it was never going to be written.

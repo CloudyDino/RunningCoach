@@ -147,7 +147,7 @@ object RulesEngine {
         // update or a threshold write touches no workout, so it needs neither.
         val writable =
             when (action) {
-                null, SuggestionAction.SetGoal -> false
+                null -> false
                 SuggestionAction.WorkoutEdit -> edited != null && input.methodKnown && input.fullyLabelled
                 is SuggestionAction.StoreGoal, is SuggestionAction.WriteThreshold -> true
             }
