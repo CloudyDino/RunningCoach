@@ -25,6 +25,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.serializer
 import java.io.Closeable
 import java.io.IOException
+import java.nio.channels.UnresolvedAddressException
 import java.time.LocalDate
 import java.util.Base64
 
@@ -268,8 +269,8 @@ class IntervalsClient(
      * Sends a request up to [MAX_ATTEMPTS] times, retrying 429/5xx statuses and transport failures with a linear
      * backoff, and returns [parse] applied to the first successful response body. When [findExisting] is given it
      * runs after every backoff, including one after the last attempt, and a non-null result is returned instead of
-     * re-sending. Every response sets [status] to CONNECTED, each retry wait to RECONNECTING, and a network failure with
-     * no retry left to OFFLINE.
+     * re-sending. It alone writes [status]: every response, an error status included, sets CONNECTED, each retry wait
+     * RECONNECTING, and a network failure with no retry left OFFLINE.
      */
     private suspend fun <R : Any> withRetry(
         method: HttpMethod,
@@ -281,21 +282,23 @@ class IntervalsClient(
     ): R {
         var attempt = 1
         while (true) {
+            val outcome = send(method, path, query, body)
+            if (outcome !is Outcome.Failure || outcome.cause == null) mutableStatus.value = ConnectionStatus.CONNECTED
             val failure =
-                when (val outcome = send(method, path, query, body)) {
+                when (outcome) {
                     is Outcome.Success -> return parseOrThrow(method, path, outcome, parse)
                     is Outcome.Failure -> outcome
                 }
             if (!failure.retryable) throw failure.toException(method, path, "failed")
-            val exhausted = attempt == MAX_ATTEMPTS
-            if (exhausted && findExisting == null) {
+            if (attempt < MAX_ATTEMPTS || findExisting != null) {
+                mutableStatus.value = ConnectionStatus.RECONNECTING
+                delayMillis(RETRY_BACKOFF_MILLIS * attempt)
+                findExisting?.invoke(failure)?.let { return it }
+            }
+            if (attempt == MAX_ATTEMPTS) {
                 if (failure.cause != null) mutableStatus.value = ConnectionStatus.OFFLINE
                 throw failure.toException(method, path, "failed after $MAX_ATTEMPTS attempts")
             }
-            mutableStatus.value = ConnectionStatus.RECONNECTING
-            delayMillis(RETRY_BACKOFF_MILLIS * attempt)
-            findExisting?.invoke(failure)?.let { return it }
-            if (exhausted) throw failure.toException(method, path, "failed after $MAX_ATTEMPTS attempts")
             attempt++
         }
     }
@@ -359,10 +362,12 @@ class IntervalsClient(
                         }
                     }
                 val status = response.status.value
-                mutableStatus.value = ConnectionStatus.CONNECTED
                 if (response.status.isSuccess()) Outcome.Success(status, response.bodyAsText()) else Outcome.Failure(status, null)
             } catch (e: IOException) {
                 Outcome.Failure(null, e)
+            } catch (e: UnresolvedAddressException) {
+                // The CIO engine reports a host it cannot resolve, the usual offline case, as this IllegalArgumentException.
+                Outcome.Failure(null, IOException("unresolved address", e))
             }
         logger("${method.value} $path -> ${outcome.summary}")
         return outcome

@@ -4,6 +4,7 @@ import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.TEST_API_KEY
 import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
+import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
@@ -11,8 +12,14 @@ import io.ktor.http.decodeURLPart
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import java.nio.channels.UnresolvedAddressException
 import java.time.LocalDate
 import java.util.Base64
 import kotlin.test.assertEquals
@@ -204,6 +211,92 @@ class IntervalsClientTest {
 
             watched.getAthlete(ATHLETE)
             assertEquals(ConnectionStatus.CONNECTED, watched.status.value)
+        }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("transportFailures")
+    fun `§0f AC 125 every engine transport failure is retried, waits RECONNECTING and ends OFFLINE`(
+        name: String,
+        failure: () -> Throwable,
+    ) = runTest {
+        val waiting = mutableListOf<ConnectionStatus>()
+        val watched = statusClient(waiting)
+        server.on(HttpMethod.Get, "/athlete/$ATHLETE/folders") { throw failure() }
+
+        val error = assertFailsWith<IntervalsApiException>(name) { watched.getFolders(ATHLETE) }
+
+        assertEquals(IntervalsClient.MAX_ATTEMPTS, server.requests.size, name)
+        assertNull(error.status, name)
+        assertEquals(List(IntervalsClient.MAX_ATTEMPTS - 1) { ConnectionStatus.RECONNECTING }, waiting, name)
+        assertEquals(ConnectionStatus.OFFLINE, watched.status.value, name)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("transportFailures")
+    fun `an engine transport failure followed by a response returns that response`(
+        name: String,
+        failure: () -> Throwable,
+    ) = runTest {
+        server.on(HttpMethod.Get, "/athlete/$ATHLETE/folders") { throw failure() }
+        server.onJson(HttpMethod.Get, "/athlete/$ATHLETE/folders", body = """[{"id":11,"name":"Plan A"}]""")
+
+        assertEquals(listOf(FolderDto(11, "Plan A")), client.getFolders(ATHLETE), name)
+        assertEquals(2, server.requests.size, name)
+    }
+
+    @Test
+    fun `§0f AC 125 a first response with an error status turns a fresh client CONNECTED`() =
+        runTest {
+            val watched = statusClient(mutableListOf())
+            server.onJson(HttpMethod.Get, "/athlete/$ATHLETE", HttpStatusCode.NotFound, "{}")
+            assertEquals(ConnectionStatus.UNKNOWN, watched.status.value)
+
+            assertFailsWith<IntervalsApiException> { watched.getAthlete(ATHLETE) }
+
+            assertEquals(ConnectionStatus.CONNECTED, watched.status.value)
+        }
+
+    @Test
+    fun `§0f AC 125 an error-status response after going OFFLINE reconnects`() =
+        runTest {
+            val watched = statusClient(mutableListOf())
+            server.on(HttpMethod.Get, "/athlete/$ATHLETE/folders") { throw IOException("connection reset") }
+            server.onJson(HttpMethod.Get, "/athlete/$ATHLETE", HttpStatusCode.NotFound, "{}")
+            assertFailsWith<IntervalsApiException> { watched.getFolders(ATHLETE) }
+            assertEquals(ConnectionStatus.OFFLINE, watched.status.value)
+
+            assertFailsWith<IntervalsApiException> { watched.getAthlete(ATHLETE) }
+
+            assertEquals(ConnectionStatus.CONNECTED, watched.status.value)
+        }
+
+    @Test
+    fun `§0f AC 125 a server answering 503 to every attempt waits RECONNECTING and ends CONNECTED, not OFFLINE`() =
+        runTest {
+            val waiting = mutableListOf<ConnectionStatus>()
+            val watched = statusClient(waiting)
+            server.onJson(HttpMethod.Get, "/athlete/$ATHLETE/folders", HttpStatusCode.ServiceUnavailable, "{}")
+
+            val error = assertFailsWith<IntervalsApiException> { watched.getFolders(ATHLETE) }
+
+            assertEquals(503, error.status)
+            assertEquals(List(IntervalsClient.MAX_ATTEMPTS - 1) { ConnectionStatus.RECONNECTING }, waiting)
+            assertEquals(ConnectionStatus.CONNECTED, watched.status.value)
+        }
+
+    @Test
+    fun `§0f AC 125 a POST failing on the network every attempt ends OFFLINE after its duplicate checks`() =
+        runTest {
+            val watched = statusClient(mutableListOf())
+            server.on(HttpMethod.Post, "/athlete/$ATHLETE/folders") { throw IOException("connection reset") }
+            server.onJson(HttpMethod.Get, "/athlete/$ATHLETE/folders", body = "[]")
+
+            assertFailsWith<IntervalsApiException> {
+                watched.createFolder(ATHLETE, FolderCreateDto(name = "Plan A", startDateLocal = "2026-01-05"))
+            }
+
+            assertEquals(IntervalsClient.MAX_ATTEMPTS, server.requests.count { it.method == "POST" })
+            assertEquals(ConnectionStatus.OFFLINE, watched.status.value)
         }
 
     @Test
@@ -483,5 +576,16 @@ class IntervalsClientTest {
 
     private companion object {
         const val ATHLETE = "i900001"
+
+        /** What an engine throws when the network fails: CIO's unresolved host is no IOException; the rest are. */
+        @JvmStatic
+        fun transportFailures(): List<Arguments> =
+            listOf<Pair<String, () -> Throwable>>(
+                "UnresolvedAddressException" to { UnresolvedAddressException() },
+                "ConnectException" to { ConnectException("Connection refused") },
+                "UnknownHostException" to { UnknownHostException("intervals.icu") },
+                "SocketTimeoutException" to { SocketTimeoutException("Read timed out") },
+                "HttpRequestTimeoutException" to { HttpRequestTimeoutException("${IntervalsClient.BASE_URL}/athlete", 10_000L) },
+            ).map { (name, failure) -> Arguments.of(name, failure) }
     }
 }
