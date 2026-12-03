@@ -93,13 +93,8 @@ class SuggestionsHolder(
     fun reject(s: Suggestion): Job {
         val athleteId = session.selectedAthleteId.value
         return scope.launch {
-            if (!updatePrefs(
-                    athleteUpdate(athleteId) { it.copy(rejectedFingerprints = it.rejectedFingerprints + s.fingerprint) },
-                )
-            ) {
-                return@launch
-            }
-            if (athleteId != session.selectedAthleteId.value) return@launch
+            val stored = updatePrefs(athleteUpdate(athleteId) { it.copy(rejectedFingerprints = it.rejectedFingerprints + s.fingerprint) })
+            if (!stored || athleteId != session.selectedAthleteId.value) return@launch
             mutableState.update { st ->
                 st.copy(context = st.context?.let { c -> c.copy(suggestions = c.suggestions.filter { it.fingerprint != s.fingerprint }) })
             }

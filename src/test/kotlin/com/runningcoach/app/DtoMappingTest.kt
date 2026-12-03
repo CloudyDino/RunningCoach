@@ -2,12 +2,14 @@ package com.runningcoach.app
 
 import com.runningcoach.data.AthleteDto
 import com.runningcoach.data.EventDto
+import com.runningcoach.data.GoalBeforeLayoffRecord
 import com.runningcoach.data.PaceTargetDto
 import com.runningcoach.data.SportSettingsDto
 import com.runningcoach.data.StepDto
 import com.runningcoach.data.WorkoutDocDto
 import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.EventSpans
+import com.runningcoach.domain.GoalBeforeLayoff
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.RepeatBlock
@@ -143,5 +145,17 @@ class DtoMappingTest {
         assertNull(DtoMapping.runSportSettings(records.take(1)))
         assertNull(DtoMapping.thresholdPaceSecPerMi(AthleteDto("i900041", sportSettings = records.take(1))))
         assertNull(DtoMapping.thresholdPaceSecPerMi(SportSettingsDto(2, listOf("Run"), 0.0)))
+    }
+
+    @Test
+    fun `the goal before a layoff keeps the layoff's last day, and a record without one stands for its first day`() {
+        val moved = GoalBeforeLayoff(LocalDate.of(2027, 3, 4), 3120, LocalDate.of(2027, 3, 13))
+
+        assertEquals(GoalBeforeLayoffRecord("2027-03-04", 3120, "2027-03-13"), DtoMapping.goalBeforeLayoffRecord(moved))
+        assertEquals(moved, DtoMapping.goalBeforeLayoff(DtoMapping.goalBeforeLayoffRecord(moved)))
+        val legacy = DtoMapping.goalBeforeLayoff(GoalBeforeLayoffRecord("2027-03-04", 3120))
+        assertEquals(LocalDate.of(2027, 3, 4), legacy.layoffLast)
+        assertTrue(legacy.overlaps(LocalDate.of(2027, 3, 1), LocalDate.of(2027, 3, 4)))
+        assertTrue(!legacy.overlaps(LocalDate.of(2027, 3, 5), LocalDate.of(2027, 3, 20)))
     }
 }

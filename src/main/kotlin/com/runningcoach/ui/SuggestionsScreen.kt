@@ -383,7 +383,7 @@ private fun AcceptResultView(result: AcceptResult) {
     when (result) {
         is AcceptResult.Success ->
             Panel(Modifier.fillMaxWidth()) {
-                Notice("Accepted, written to intervals.icu and read back.", tone = Tone.SUCCESS, icon = AppIcons.Check)
+                Notice("Accepted and written to intervals.icu.", tone = Tone.SUCCESS, icon = AppIcons.Check)
                 result.written.forEach { Muted("${it.type} ${it.id}") }
                 VerificationReportView(result.report)
             }
