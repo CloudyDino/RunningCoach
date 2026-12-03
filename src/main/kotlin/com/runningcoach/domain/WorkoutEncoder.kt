@@ -45,14 +45,15 @@ object WorkoutEncoder {
 
     /** The step's distance in its unit when it has one, else its duration as whole minutes (from 2 min) or whole seconds. */
     fun amount(step: LeafStep): String {
-        val distance = step.distanceM
-        val duration = step.durationSec
+        val amount = step.statedAmount
         return when {
-            distance != null && step.distanceUnit == DistanceUnit.MI -> "${formatDecimal(distance / METERS_PER_MILE)}mi"
-            distance != null && step.distanceUnit == DistanceUnit.KM -> "${formatDecimal(distance / METERS_PER_KM)}km"
-            duration == null -> throw IllegalArgumentException("Step '${step.label}' has no duration or distance")
-            duration >= MIN_MINUTES_AMOUNT_SEC && duration % SECONDS_PER_MINUTE == 0 -> "${duration / SECONDS_PER_MINUTE}m"
-            else -> "${duration}s"
+            amount is StepAmount.Distance && amount.unit == DistanceUnit.MI -> "${formatDecimal(amount.meters / METERS_PER_MILE)}mi"
+            amount is StepAmount.Distance && amount.unit == DistanceUnit.KM -> "${formatDecimal(amount.meters / METERS_PER_KM)}km"
+            amount !is StepAmount.Time -> throw IllegalArgumentException("Step '${step.label}' has no duration or distance")
+            else -> timeAmount(amount.seconds)
         }
     }
+
+    private fun timeAmount(seconds: Int): String =
+        if (seconds >= MIN_MINUTES_AMOUNT_SEC && seconds % SECONDS_PER_MINUTE == 0) "${seconds / SECONDS_PER_MINUTE}m" else "${seconds}s"
 }

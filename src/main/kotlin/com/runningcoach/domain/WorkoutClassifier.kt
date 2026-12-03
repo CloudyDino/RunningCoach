@@ -178,19 +178,12 @@ object WorkoutClassifier {
     }
 
     /** [bands] as a plan's paces by zone: each zone's band, sub-T at its three-minute band. */
-    private fun bandPaces(bands: MethodBands?): Map<Zone, PaceBand> {
-        if (bands == null) return emptyMap()
-        val byZone =
-            listOf(
-                Zone.E to bands.e,
-                Zone.M to bands.m,
-                Zone.T to bands.t,
-                Zone.I to bands.i,
-                Zone.R to bands.r,
-                Zone.SUB_T to bands.subT3,
-            )
-        return byZone.mapNotNull { (zone, band) -> band?.let { zone to it } }.toMap()
-    }
+    private fun bandPaces(bands: MethodBands?): Map<Zone, PaceBand> =
+        bands
+            ?.byZone()
+            ?.distinctBy { it.first }
+            ?.toMap()
+            .orEmpty()
 
     /**
      * Whether every step of [doc] can be re-encoded as written: it has steps, each with a duration or a distance with
@@ -367,10 +360,10 @@ object WorkoutClassifier {
     fun leafZone(leaf: LeafStep): Zone = fixedZone(leaf) ?: labelledZone(leaf) ?: Zone.E
 
     /** The zone a workout of [steps] is shown in: its hardest labelled zone, else E; strides alone leave an easy run easy. */
-    fun mainZone(steps: List<StepNode>): Zone {
-        val zones = WorkoutDoc(steps).leaves().map(::leafZone).toSet()
-        return MAIN_ZONE_ORDER.firstOrNull { it in zones } ?: Zone.E
-    }
+    fun mainZone(steps: List<StepNode>): Zone = mainZoneOf(WorkoutDoc(steps).leaves().map(::leafZone).toSet())
+
+    /** The hardest of [zones] a workout is shown in, I first, then R, T, sub-T and M; E when none of them is there. */
+    fun mainZoneOf(zones: Set<Zone>): Zone = MAIN_ZONE_ORDER.firstOrNull { it in zones } ?: Zone.E
 
     /**
      * [leaf]'s zone read from its pace: REST, STRIDE or HILL as [leafZone] reads them, else the [bands] band whose
@@ -383,18 +376,10 @@ object WorkoutClassifier {
         fixedZone(leaf)?.let { return it }
         val pace = leaf.pace
         if (bands == null || pace == null) return Zone.E
-        return listOf(
-            bands.e to Zone.E,
-            bands.m to Zone.M,
-            bands.t to Zone.T,
-            bands.i to Zone.I,
-            bands.r to Zone.R,
-            bands.subT3 to Zone.SUB_T,
-            bands.subT6 to Zone.SUB_T,
-            bands.subT10 to Zone.SUB_T,
-        ).mapNotNull { (band, zone) -> band?.let { it to zone } }
-            .minBy { (band, _) -> abs(band.midSecPerMi - pace.midSecPerMi) }
-            .second
+        return bands
+            .byZone()
+            .minBy { (_, band) -> abs(band.midSecPerMi - pace.midSecPerMi) }
+            .first
     }
 
     private fun fixedZone(leaf: LeafStep): Zone? {

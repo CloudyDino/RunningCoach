@@ -82,4 +82,39 @@ class FormatTest {
     fun `§0e AC 94 text that is no date reads as none`(text: String) {
         assertNull(parseDisplayDate(text))
     }
+
+    @Test
+    fun `a step's time reads in whole minutes, seconds under a minute, else m_ss min, h_mm_ss from an hour`() {
+        assertEquals("6 min", stepDurationText(360))
+        assertEquals("20 s", stepDurationText(20))
+        assertEquals("1:30 min", stepDurationText(90))
+        assertEquals("4:30 min", stepDurationText(270))
+        assertEquals("65 min", stepDurationText(3900))
+        assertEquals("1:05:30", stepDurationText(3930))
+    }
+
+    @Test
+    fun `a paced time step read back with a derived distance and no unit stays a time step`() {
+        val band = PaceBand(400.0, 410.0)
+
+        assertEquals(StepAmount.Time(360), LeafStep("sub-T", 360, 1500.0, null, band, StepIntensity.INTERVAL).statedAmount)
+        assertEquals(
+            StepAmount.Distance(1609.344, DistanceUnit.MI),
+            LeafStep("easy", 540, 1609.344, DistanceUnit.MI, band, StepIntensity.ACTIVE).statedAmount,
+        )
+        assertEquals(StepAmount.Distance(1000.0, null), LeafStep("easy", null, 1000.0, null, null, StepIntensity.ACTIVE).statedAmount)
+        assertNull(LeafStep("easy", null, null, null, null, StepIntensity.ACTIVE).statedAmount)
+    }
+
+    @Test
+    fun `a repeat's work is its first INTERVAL step, else its first that is not a recovery, else its first`() {
+        val jog = LeafStep("jog", 60, null, null, null, StepIntensity.REST)
+        val steady = LeafStep("steady", 60, null, null, null, StepIntensity.ACTIVE)
+        val rep = LeafStep("R", 30, null, null, null, StepIntensity.INTERVAL)
+
+        assertEquals(rep, RepeatBlock(4, listOf(jog, steady, rep)).work)
+        assertEquals(steady, RepeatBlock(4, listOf(jog, steady)).work)
+        assertEquals(jog, RepeatBlock(4, listOf(jog)).work)
+        assertNull(RepeatBlock(2, emptyList()).work)
+    }
 }

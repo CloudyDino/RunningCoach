@@ -63,7 +63,8 @@ object TitleDeriver {
         style: TitleStyle,
     ): String? {
         for (block in doc.steps.filterIsInstance<RepeatBlock>()) {
-            val work = block.steps.firstOrNull { it.intensity == StepIntensity.INTERVAL }
+            // Only an INTERVAL work step names a feature title.
+            val work = block.work?.takeIf { it.intensity == StepIntensity.INTERVAL }
             val kind = work?.let { step -> WORK_KINDS.entries.firstOrNull { step.hasLabel(it.key) }?.value }
             if (work != null && kind != null) {
                 val reps = if (block.reps == 1) "" else "${block.reps} x "
@@ -80,7 +81,7 @@ object TitleDeriver {
         }
         // A single threshold rep inside an easy run; threshold inside a repeat block is handled above.
         val touch = doc.steps.filterIsInstance<LeafStep>().firstOrNull { it.hasLabel(StepLabels.T) }
-        return touch?.let { "$BASE_EASY ${formatOneDecimal(easyMiles(doc, it))} mi + ${minutesText(it.durationSec ?: 0)} Threshold" }
+        return touch?.let { "$BASE_EASY ${formatOneDecimal(easyMiles(doc, it))} mi + ${stepDurationText(it.durationSec ?: 0)} Threshold" }
     }
 
     /** Distance of the top-level steps outside repeat blocks, minus [exclude]: the number before a title's `+`. */
@@ -99,7 +100,7 @@ object TitleDeriver {
         style: TitleStyle,
     ): String {
         val distance = work.distanceM
-        if (style == TitleStyle.MINUTES || distance == null || distance == 0.0) return minutesText(work.durationSec ?: 0)
+        if (style == TitleStyle.MINUTES || distance == null || distance == 0.0) return stepDurationText(work.durationSec ?: 0)
         val nearest = round(distance / METRIC_REP_ROUNDING_M) * METRIC_REP_ROUNDING_M
         return if (abs(distance - nearest) < METRIC_REP_TOLERANCE_M) {
             "${nearest.toLong()} m"
@@ -107,12 +108,4 @@ object TitleDeriver {
             "${formatDecimal(distance / METERS_PER_MILE)} mi"
         }
     }
-
-    /** Whole minutes as `65 min`; otherwise the duration, `4:30 min` under an hour and `1:05:30` from one up. */
-    private fun minutesText(seconds: Int): String =
-        when {
-            seconds % SECONDS_PER_MINUTE == 0 -> "${seconds / SECONDS_PER_MINUTE} min"
-            seconds < SECONDS_PER_HOUR -> "${formatDuration(seconds.toLong())} min"
-            else -> formatDuration(seconds.toLong())
-        }
 }

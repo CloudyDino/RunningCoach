@@ -224,7 +224,7 @@ private fun TodayCard(state: DashboardState) {
                                 entry.plannedDistanceM?.let(units::distanceWithUnit)
                                     ?: entry.plannedTimeSec?.let { units.volume(VolumeUnit.TIME_SEC, it) }
                             volume?.let { Text(it, style = DataStyles.figure) }
-                            mainSet(rows, entry.zone)?.let { step ->
+                            mainSet(rows)?.let { step ->
                                 val zone = step.zone ?: Zone.E
                                 Text(
                                     "${zone.shortCode ?: zone.displayName} pace ${step.pace}",

@@ -30,6 +30,18 @@ fun formatDuration(totalSec: Long): String =
 const val MAX_GOAL_TIME_SEC = 24 * SECONDS_PER_HOUR
 
 /**
+ * A step's time as titles and step lists write it: whole minutes as `65 min`, under a minute as `20 s`, otherwise
+ * `4:30 min` under an hour and `1:05:30` from one up.
+ */
+fun stepDurationText(seconds: Int): String =
+    when {
+        seconds % SECONDS_PER_MINUTE == 0 -> "${seconds / SECONDS_PER_MINUTE} min"
+        seconds < SECONDS_PER_MINUTE -> "$seconds s"
+        seconds < SECONDS_PER_HOUR -> "${formatDuration(seconds.toLong())} min"
+        else -> formatDuration(seconds.toLong())
+    }
+
+/**
  * Whole seconds in a race or goal time typed as `h:mm:ss` or `m:ss` (the inverse of [formatDuration]), or null when
  * [text] is neither, has minutes or seconds of 60 or more, is not positive or does not fit an Int.
  */

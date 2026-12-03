@@ -133,6 +133,43 @@ class TrainingMethodTest {
         assertEquals(0.0, untargeted.volume(VolumeUnit.DISTANCE_M))
     }
 
+    @Test
+    fun `each method reads a plan's VDOT from its own anchor band, Daniels T over I, Singles the easy band's fast edge`() {
+        val t46 = Vdot.zones(46.1).t
+        val i55 = Vdot.zones(55.0).i
+
+        assertEquals(46.1, DanielsMethod().vdotFromPaces(mapOf(Zone.T to t46, Zone.I to i55))!!, 1e-6)
+        assertEquals(55.0, DanielsMethod().vdotFromPaces(mapOf(Zone.I to i55))!!, 1e-6)
+        assertNull(DanielsMethod().vdotFromPaces(mapOf(Zone.E to Vdot.zones(46.1).e)))
+        assertEquals(50.0, SinglesMethod().vdotFromPaces(mapOf(Zone.E to Vdot.zones(50.0).e))!!, 1e-6)
+        assertNull(SinglesMethod().vdotFromPaces(mapOf(Zone.SUB_T to SinglesMethod().bands(50.0).subT6!!)))
+    }
+
+    @Test
+    fun `paces with sub-T work and no T imply Singles, any other paces Daniels`() {
+        val subT = SinglesMethod().bands(50.0).subT6!!
+        val t = Vdot.zones(50.0).t
+
+        assertEquals(MethodId.SINGLES, methodImpliedBy(mapOf(Zone.SUB_T to subT)).id)
+        assertEquals(MethodId.DANIELS, methodImpliedBy(mapOf(Zone.SUB_T to subT, Zone.T to t)).id)
+        assertEquals(MethodId.DANIELS, methodImpliedBy(emptyMap()).id)
+    }
+
+    @Test
+    fun `a method's bands by zone list each prescribed training band once, sub-T once per rep length`() {
+        val daniels = DanielsMethod().bands(50.0)
+        val singles = SinglesMethod().bands(50.0)
+
+        assertEquals(
+            listOf(Zone.E to daniels.e, Zone.M to daniels.m, Zone.T to daniels.t, Zone.I to daniels.i, Zone.R to daniels.r),
+            daniels.byZone(),
+        )
+        assertEquals(
+            listOf(Zone.E to singles.e, Zone.SUB_T to singles.subT3, Zone.SUB_T to singles.subT6, Zone.SUB_T to singles.subT10),
+            singles.byZone(),
+        )
+    }
+
     private companion object {
         const val GOLDEN_VDOT = 50.0
         const val GOLDEN_TOLERANCE = 1e-9

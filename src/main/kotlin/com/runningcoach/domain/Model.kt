@@ -65,6 +65,34 @@ data class LeafStep(
     val intensity: StepIntensity,
 ) : StepNode
 
+/** What a step is measured in: a distance, in the unit it was written in when it names one, or a time. */
+sealed interface StepAmount {
+    data class Distance(
+        val meters: Double,
+        val unit: DistanceUnit?,
+    ) : StepAmount
+
+    data class Time(
+        val seconds: Int,
+    ) : StepAmount
+}
+
+/**
+ * The amount this step is written in: its distance when it is a distance step (it names a unit, or has no time), else
+ * its time; null with neither. intervals.icu reads a paced time step back with a derived distance and no unit, so that
+ * step stays a time step and never shows as a distance.
+ */
+val LeafStep.statedAmount: StepAmount?
+    get() {
+        val distance = distanceM
+        val duration = durationSec
+        return when {
+            distance != null && (distanceUnit != null || duration == null) -> StepAmount.Distance(distance, distanceUnit)
+            duration != null -> StepAmount.Time(duration)
+            else -> null
+        }
+    }
+
 /**
  * Step labels the generator writes and the title deriver, classifier and rules read back. Compare with
  * [hasLabel], never by letter case.
@@ -97,6 +125,16 @@ data class RepeatBlock(
     val reps: Int,
     val steps: List<LeafStep>,
 ) : StepNode
+
+/**
+ * The block's work step: its first INTERVAL step, else its first step that is not a recovery, else its first step;
+ * null for an empty block. Titles and step lists name a repeat by it.
+ */
+val RepeatBlock.work: LeafStep?
+    get() =
+        steps.firstOrNull { it.intensity == StepIntensity.INTERVAL }
+            ?: steps.firstOrNull { it.intensity != StepIntensity.REST }
+            ?: steps.firstOrNull()
 
 /** A structured workout. */
 data class WorkoutDoc(

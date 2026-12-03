@@ -3,12 +3,14 @@ package com.runningcoach.ui
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.runningcoach.domain.CalendarSpan
+import com.runningcoach.domain.MethodBands
+import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PaceBand
-import com.runningcoach.domain.SinglesMethod
-import com.runningcoach.domain.Vdot
+import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.WellnessSeries
+import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.Zone
-import com.runningcoach.domain.ZonePoint
+import com.runningcoach.domain.methodImpliedBy
 import com.runningcoach.domain.midSecPerMi
 import com.runningcoach.domain.wholeMinutes
 import com.runningcoach.ui.components.BarKind
@@ -244,11 +246,18 @@ fun wholeNumber(v: Double): String = "${v.roundToLong()}"
 /** [rows] as the Today card's one-line step summary, null without steps (SPEC AC 104). */
 fun oneLine(rows: List<StepRow>): String? = rows.takeIf { it.isNotEmpty() }?.joinToString(" · ") { it.label }
 
-/** The step whose pace the Today card states: the first paced one in [zone], the workout's main zone (SPEC AC 104). */
+/** The first paced step in [zone] (SPEC AC 104). */
 fun mainSet(
     rows: List<StepRow>,
     zone: Zone?,
 ): StepRow? = rows.firstOrNull { it.zone == zone && it.pace != null }
+
+/**
+ * The step whose pace the Today card states: the first paced one in the hardest zone of the paced rows, by the rule
+ * [WorkoutClassifier.mainZoneOf] picks a workout's zone with (SPEC AC 104).
+ */
+fun mainSet(rows: List<StepRow>): StepRow? =
+    mainSet(rows, WorkoutClassifier.mainZoneOf(rows.filter { it.pace != null }.mapNotNull { it.zone }.toSet()))
 
 /** The Today card's hint about [next], the next planned workout after [today]: "Tomorrow: …" when it is tomorrow (SPEC AC 104). */
 fun upNext(
@@ -269,36 +278,36 @@ data class PaceCard(
     val rows: List<PaceRow>,
 )
 
-/** The Daniels zones the paces card lists, in order. */
-private val DANIELS_PACE_ZONES = listOf(Zone.E, Zone.M, Zone.T, Zone.I, Zone.R)
+/** The zones a Daniels plan's paces card lists, in order. */
+private val DANIELS_CARD_ZONES = listOf(Zone.E, Zone.M, Zone.T, Zone.I, Zone.R)
 
 /**
- * The Current paces card for a plan whose steps label [paces] (sec/mi by zone). A plan with sub-T work and no T is a
- * Singles plan: its VDOT is its easy band's, as Singles easy is Daniels' easy, and its rows are E and the 3, 6 and 10
- * minute sub-T bands. Any other plan's VDOT is its T band's middle, else its I band's, and its rows are E, M, T, I and
- * R. A row is the plan's own band where it labels one, else the VDOT's.
+ * The Current paces card for a plan whose steps label [paces] (sec/mi by zone), read under the method they imply
+ * ([methodImpliedBy]) and the VDOT that method reads from them ([TrainingMethod.vdotFromPaces]). A Singles plan's rows
+ * are E and the 3, 6 and 10 minute sub-T bands, a Daniels plan's E, M, T, I and R. A row is the plan's own band where
+ * it labels one, else the VDOT's; a Singles plan's own sub-T band stands in for the VDOT's sub-T band nearest it.
  */
 fun paceCard(paces: Map<Zone, PaceBand>): PaceCard {
-    if (Zone.SUB_T in paces && Zone.T !in paces) {
-        val vdot = paces[Zone.E]?.let { Vdot.fromPace(it.fastSecPerMi, ZonePoint.E_FAST) }
-        val bands = vdot?.let(SinglesMethod()::bands)
-        val subT =
-            if (bands == null) {
-                listOfNotNull(paces[Zone.SUB_T]?.let { PaceRow(Zone.SUB_T, Zone.SUB_T.displayName, it) })
-            } else {
-                listOf(bands.subT3 to "3 min", bands.subT6 to "6 min", bands.subT10 to "10 min").mapNotNull { (band, reps) ->
-                    band?.let { PaceRow(Zone.SUB_T, "Sub-T $reps", it) }
-                }
-            }
+    val method = methodImpliedBy(paces)
+    val vdot = method.vdotFromPaces(paces)
+    val bands = vdot?.let(method::bands)
+    if (method.id == MethodId.SINGLES) {
         val easy = (paces[Zone.E] ?: bands?.e)?.let { PaceRow(Zone.E, Zone.E.nameWithCode, it) }
-        return PaceCard(vdot, listOfNotNull(easy) + subT)
+        return PaceCard(vdot, listOfNotNull(easy) + singlesSubTRows(paces[Zone.SUB_T], bands))
     }
-    val vdot =
-        paces[Zone.T]?.let { Vdot.fromPace(it.midSecPerMi, ZonePoint.T) }
-            ?: paces[Zone.I]?.let { Vdot.fromPace(it.midSecPerMi, ZonePoint.I) }
-    val zones = vdot?.let(Vdot::zones)
-    val derived = zones?.let { mapOf(Zone.E to it.e, Zone.M to it.m, Zone.T to it.t, Zone.I to it.i, Zone.R to it.r) }.orEmpty()
-    return PaceCard(vdot, DANIELS_PACE_ZONES.mapNotNull { z -> (paces[z] ?: derived[z])?.let { PaceRow(z, z.nameWithCode, it) } })
+    val derived = bands?.byZone().orEmpty().toMap()
+    return PaceCard(vdot, DANIELS_CARD_ZONES.mapNotNull { z -> (paces[z] ?: derived[z])?.let { PaceRow(z, z.nameWithCode, it) } })
+}
+
+/** The sub-T rows: [bands]' 3, 6 and 10 minute bands with the plan's [own] band in place of the nearest, else [own] alone. */
+private fun singlesSubTRows(
+    own: PaceBand?,
+    bands: MethodBands?,
+): List<PaceRow> {
+    if (bands == null) return listOfNotNull(own?.let { PaceRow(Zone.SUB_T, Zone.SUB_T.displayName, it) })
+    val reps = listOf(bands.subT3 to "3 min", bands.subT6 to "6 min", bands.subT10 to "10 min").mapNotNull { (b, r) -> b?.let { it to r } }
+    val replaced = own?.let { o -> reps.indices.minByOrNull { abs(reps[it].first.midSecPerMi - o.midSecPerMi) } }
+    return reps.mapIndexed { i, (band, r) -> PaceRow(Zone.SUB_T, "Sub-T $r", if (i == replaced) own else band) }
 }
 
 /** The narrowest a wellness tile gets; any narrower and the tiles wrap (DESIGN §Window sizes, SPEC AC 108). */

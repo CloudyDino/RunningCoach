@@ -218,6 +218,31 @@ class DashboardFiguresTest {
     }
 
     @Test
+    fun `today's card picks the main set by the workout zone rule, a mixed T and I repeat by its work step (SPEC AC 104)`() {
+        val mixed =
+            WorkoutDoc(
+                listOf(
+                    mi(2.0, "warm up"),
+                    RepeatBlock(
+                        3,
+                        listOf(
+                            LeafStep("T", 300, null, null, PaceBand(425.0, 435.0), StepIntensity.INTERVAL),
+                            LeafStep("I", 60, null, null, PaceBand(390.0, 400.0), StepIntensity.INTERVAL),
+                        ),
+                    ),
+                ),
+            )
+
+        assertEquals("7:05–7:15 /mi", mainSet(stepRows(tempo, Units.MILES))?.pace)
+        val main = mainSet(stepRows(mixed, Units.MILES))
+        assertEquals(Zone.T, main?.zone)
+        assertEquals("3 × 5 min T, 1 min I", main?.label)
+        assertEquals("7:05–7:15 /mi", main?.pace)
+        // An easy run's main set is its easy step.
+        assertEquals("8:50–9:40 /mi", mainSet(stepRows(WorkoutDoc(listOf(mi(5.0, "easy"))), Units.MILES))?.pace)
+    }
+
+    @Test
     fun `the hint after today's workout says Tomorrow when the next one is tomorrow (SPEC AC 104)`() {
         val tomorrow = entry(today.plusDays(1), EntryState.PLANNED).copy(title = "2 × 15 min T")
 
@@ -258,6 +283,41 @@ class DashboardFiguresTest {
         val unanchored = paceCard(mapOf(Zone.SUB_T to bands.subT6))
         assertNull(unanchored.vdot)
         assertEquals(listOf(Zone.SUB_T), unanchored.rows.map { it.zone })
+    }
+
+    @Test
+    fun `a Daniels card reads its VDOT from T over I, falls back to I, and has No anchor with neither (SPEC AC 106)`() {
+        val onlyI = paceCard(mapOf(Zone.I to Vdot.zones(50.0).i))
+        assertEquals(50.0, onlyI.vdot!!, 1e-6)
+        assertEquals(listOf(Zone.E, Zone.M, Zone.T, Zone.I, Zone.R), onlyI.rows.map { it.zone })
+
+        val zones = Vdot.zones(46.1)
+        val i55 = Vdot.zones(55.0).i
+        val both = paceCard(mapOf(Zone.T to zones.t, Zone.I to i55))
+        assertEquals(46.1, both.vdot!!, 1e-6)
+        listOf(zones.e, zones.m, zones.t, i55, zones.r).zip(both.rows).forEach { (band, row) ->
+            assertEquals(band.fastSecPerMi, row.band.fastSecPerMi, 1e-6, row.label)
+            assertEquals(band.slowSecPerMi, row.band.slowSecPerMi, 1e-6, row.label)
+        }
+        // The plan's own I band is shown as it is, not the VDOT's.
+        assertEquals(i55, both.rows[3].band)
+
+        val easyOnly = paceCard(mapOf(Zone.E to EASY))
+        assertNull(easyOnly.vdot)
+        assertEquals(listOf(PaceRow(Zone.E, "Easy (E)", EASY)), easyOnly.rows)
+    }
+
+    @Test
+    fun `a Singles card keeps the plan's own sub-T band in place of the VDOT's nearest one (SPEC AC 106)`() {
+        val bands = SinglesMethod().bands(50.0)
+        // The plan's sub-T steps were repaced 3 s/mi faster than its easy band's VDOT gives for the 6 minute reps.
+        val own = PaceBand(bands.subT6!!.fastSecPerMi - 3, bands.subT6!!.slowSecPerMi - 3)
+
+        val card = paceCard(mapOf(Zone.E to bands.e, Zone.SUB_T to own))
+
+        assertEquals(50.0, card.vdot!!, 1e-6)
+        assertEquals(listOf("Easy (E)", "Sub-T 3 min", "Sub-T 6 min", "Sub-T 10 min"), card.rows.map { it.label })
+        assertEquals(listOf(bands.e, bands.subT3, own, bands.subT10), card.rows.map { it.band })
     }
 
     @Test

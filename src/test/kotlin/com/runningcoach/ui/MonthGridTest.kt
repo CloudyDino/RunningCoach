@@ -410,6 +410,56 @@ class MonthGridTest {
     }
 
     @Test
+    fun `a paced time step read back with a derived distance and no unit lists its time, not the distance (SPEC AC 104, 109)`() {
+        // As DtoMapping reads intervals.icu's steps back: a time step carries a derived distance and no unit.
+        val subT = LeafStep("sub-T", 360, 1500.0, null, PaceBand(390.0, 398.0), StepIntensity.INTERVAL)
+        val walk = LeafStep("walk back", 60, 120.0, null, PaceBand(900.0, 1200.0), StepIntensity.REST)
+        val warmUp = LeafStep("warm up", 1200, 3300.0, null, PaceBand(560.0, 610.0), StepIntensity.WARMUP)
+        val singles = WorkoutDoc(listOf(warmUp, RepeatBlock(6, listOf(subT, walk))))
+        val danielsJog = LeafStep("jog", 120, 290.0, null, PaceBand(560.0, 610.0), StepIntensity.REST)
+        val tRep = LeafStep("T", null, 1609.344, DistanceUnit.MI, PaceBand(425.0, 435.0), StepIntensity.INTERVAL)
+        val daniels = WorkoutDoc(listOf(RepeatBlock(3, listOf(tRep, danielsJog))))
+
+        assertEquals(
+            listOf(
+                StepRow(Zone.E, "20 min warm up", "9:20–10:10 /mi"),
+                StepRow(Zone.SUB_T, "6 × 6 min sub-T, 1 min walk back", "6:30–6:38 /mi"),
+            ),
+            stepRows(singles, Units.MILES),
+        )
+        assertEquals(listOf(StepRow(Zone.T, "3 × 1 mi T, 2 min jog", "7:05–7:15 /mi")), stepRows(daniels, Units.MILES))
+    }
+
+    @Test
+    fun `a repeat row takes its zone and pace from its work step wherever it sits, and its fallbacks (SPEC AC 109)`() {
+        val jog = LeafStep("jog", 180, null, null, PaceBand(560.0, 610.0), StepIntensity.REST)
+        val rep = LeafStep("R", 30, null, null, PaceBand(330.0, 340.0), StepIntensity.INTERVAL)
+        val steady = LeafStep("steady", 90, null, null, PaceBand(450.0, 460.0), StepIntensity.ACTIVE)
+        val bare = LeafStep(null, null, null, null, null, StepIntensity.COOLDOWN)
+        val doc =
+            WorkoutDoc(
+                listOf(
+                    RepeatBlock(4, listOf(jog, rep)),
+                    RepeatBlock(2, listOf(jog, steady)),
+                    RepeatBlock(3, listOf(jog)),
+                    RepeatBlock(2, emptyList()),
+                    bare,
+                ),
+            )
+
+        assertEquals(
+            listOf(
+                StepRow(Zone.R, "4 × 3 min jog, 30 s R", "5:30–5:40 /mi"),
+                StepRow(Zone.E, "2 × 3 min jog, 1:30 min steady", "7:30–7:40 /mi"),
+                StepRow(Zone.REST, "3 × 3 min jog", "9:20–10:10 /mi"),
+                StepRow(null, "2 × ", null),
+                StepRow(Zone.E, "cooldown", null),
+            ),
+            stepRows(doc, Units.MILES),
+        )
+    }
+
+    @Test
     fun `the workout profile has a block per step run, repeats expanded, timed at its pace (SPEC AC 109)`() {
         val bars = profileBars(tempo.doc)
 

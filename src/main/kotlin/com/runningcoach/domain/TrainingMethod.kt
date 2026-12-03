@@ -38,6 +38,22 @@ data class MethodBands(
 ) {
     /** Every band this method prescribes. */
     fun all(): Set<PaceBand> = setOfNotNull(e, m, t, i, r, subT3, subT6, subT10, rest)
+
+    /**
+     * Each prescribed training band with its zone, in order E, M, T, I, R, then the 3, 6 and 10 minute sub-T bands, so
+     * SUB_T appears once per sub-T band; the recovery band is left out.
+     */
+    fun byZone(): List<Pair<Zone, PaceBand>> =
+        listOf(
+            Zone.E to e,
+            Zone.M to m,
+            Zone.T to t,
+            Zone.I to i,
+            Zone.R to r,
+            Zone.SUB_T to subT3,
+            Zone.SUB_T to subT6,
+            Zone.SUB_T to subT10,
+        ).mapNotNull { (zone, band) -> band?.let { zone to it } }
 }
 
 /**
@@ -83,6 +99,9 @@ interface TrainingMethod {
     val qualityMinDaysBeforeRace: Long
 
     fun bands(vdot: Double): MethodBands
+
+    /** The VDOT a plan's own [paces] (sec/mi by zone) imply under this method, null when they label no band it reads. */
+    fun vdotFromPaces(paces: Map<Zone, PaceBand>): Double?
 
     /** Race distances other than the goal race whose predicted pace sets a band, so the anchor must resolve over each. */
     val bandRaceDistancesM: List<Double> get() = emptyList()
@@ -135,6 +154,11 @@ data class DanielsMethod(
         val z = Vdot.zones(vdot)
         return MethodBands(z.e, z.m, z.t, z.i, z.r, subT3 = null, subT6 = null, subT10 = null, rest = z.rest)
     }
+
+    // The T band's middle, else the I band's.
+    override fun vdotFromPaces(paces: Map<Zone, PaceBand>): Double? =
+        paces[Zone.T]?.let { Vdot.fromPace(it.midSecPerMi, ZonePoint.T) }
+            ?: paces[Zone.I]?.let { Vdot.fromPace(it.midSecPerMi, ZonePoint.I) }
 }
 
 /**
@@ -178,6 +202,10 @@ data class SinglesMethod(
         )
     }
 
+    // Singles easy is Daniels' easy, so the easy band's fast edge gives the VDOT.
+    override fun vdotFromPaces(paces: Map<Zone, PaceBand>): Double? =
+        paces[Zone.E]?.let { Vdot.fromPace(it.fastSecPerMi, ZonePoint.E_FAST) }
+
     private fun subT(
         vdot: Double,
         raceDistanceM: Double,
@@ -202,3 +230,7 @@ fun methodFor(id: MethodId): TrainingMethod =
         MethodId.DANIELS -> DanielsMethod()
         MethodId.SINGLES -> SinglesMethod()
     }
+
+/** The method a plan's own [paces] (sec/mi by zone) imply: Singles for sub-T work without T, else Daniels. */
+fun methodImpliedBy(paces: Map<Zone, PaceBand>): TrainingMethod =
+    if (Zone.SUB_T in paces && Zone.T !in paces) SinglesMethod() else DanielsMethod()
