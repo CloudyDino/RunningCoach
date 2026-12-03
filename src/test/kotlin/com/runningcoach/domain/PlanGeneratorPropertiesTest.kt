@@ -6,6 +6,7 @@ import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -14,6 +15,7 @@ import kotlin.math.round
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
@@ -276,6 +278,13 @@ class PlanGeneratorPropertiesTest {
                 val rule = minOf(spec.volumeCeiling, levels[week - lead], spec.runsPerWeek * limit)
                 val target = if (week < peak) minOf(rule, volumes[peak]) else rule
                 assertEquals(target, volumes[week], rounding, "AC 144 week ${week - lead + 1}")
+                // A week of enough runs to be held to the share is never split evenly: its long run starts at
+                // LONG_RUN_SHARE of the week, unless the per-run guard caps it.
+                val long = plan.workouts.singleOrNull { it.weekIndex == week && it.kind == WorkoutKind.LONG }
+                if (long != null) {
+                    val start = minOf(LONG_RUN_SHARE * volumes[week], limit) - ProgressionRule.roundingUnit(unit)
+                    assertTrue(PlanFixtures.stepVolume(long, unit) >= start - 1e-6, "week $week long run ${long.volume} under $start")
+                }
             }
             // The lead-in is no build week (AC 144): its runs leave the cap of later weeks alone, a stricter AC 56.
             if (week >= lead) earlierLongest = maxOf(earlierLongest, runs.maxOrNull() ?: 0.0)
@@ -343,7 +352,7 @@ class PlanGeneratorPropertiesTest {
             assertTrue(running <= spec.volumeCeiling + 1e-6, "week $week $running above ${spec.volumeCeiling}")
         }
         val race = plan.workouts.single { it.kind == WorkoutKind.RACE }
-        if (race.volume <= spec.currentVolume) {
+        if (!ProgressionRule.raceLeftOutOfVolume(race.volume, spec.currentVolume)) {
             assertTrue(PlanFixtures.weekStepVolume(plan, spec.weeks - 1, unit) <= spec.volumeCeiling + 1e-6, "race week")
         }
         val week1 = PlanFixtures.weekStepVolume(plan, spec.weekIndex(1), unit)
@@ -365,6 +374,24 @@ class PlanGeneratorPropertiesTest {
 
         assertEquals(1, plan.spec.leadInWeeks)
         assertEquals(emptyList(), plan.workouts.filter { it.weekIndex == 0 })
+    }
+
+    @ParameterizedTest(name = "{0} min")
+    @ValueSource(ints = [8, 15])
+    fun `a Singles runner whose recent longest run is under 20 min gets a plan with every run at 20 min (COR-4)`(minutes: Int) {
+        val singles = SinglesMethod()
+        val minute = ProgressionRule.volumeStep(singles.volumeUnit)
+        val request =
+            PlanFixtures
+                .request(singles, runsPerWeek = 5, raceDistanceM = FIVE_K_M, ceiling = null, currentVolume = 100 * minute)
+                .copy(recentLongestRun = minutes * minute)
+        val default = assertNotNull(PlanRequestValidator.defaultCeiling(request))
+        val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request.copy(volumeCeiling = default))).spec
+        val plan = PlanGenerator.generate(spec)
+
+        plan.workouts.filter { it.kind == WorkoutKind.EASY || it.kind == WorkoutKind.LONG }.forEach {
+            assertTrue((it.steps.first() as LeafStep).volume(singles.volumeUnit) >= singles.easyRunMinimum - 1e-6, "$it")
+        }
     }
 
     @Test

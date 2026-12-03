@@ -153,8 +153,8 @@ object ProgressionRule {
 
     /**
      * The recent-run baseline: [recentLongest], but when it is absent or [floor] is set (an edited current volume),
-     * at least [current] ÷ [runsPerWeek] rounded to [roundingStep] (AC 56) and at least [minimumRun], the method's
-     * shortest run, so a low current volume spread over many runs still allows runs a plan can hold.
+     * at least [current] ÷ [runsPerWeek] rounded to [roundingStep] (AC 56); and always at least [minimumRun], the
+     * method's shortest run, so a low current volume or a short recent run still allows runs a plan can hold.
      */
     fun baselineRun(
         recentLongest: Double?,
@@ -164,10 +164,21 @@ object ProgressionRule {
         roundingStep: Double,
         minimumRun: Double,
     ): Double {
-        if (recentLongest != null && !floor) return recentLongest
+        if (recentLongest != null && !floor) return maxOf(recentLongest, minimumRun)
         val share = (current / runsPerWeek / roundingStep).roundToInt() * roundingStep
         return maxOf(recentLongest ?: 0.0, share, minimumRun)
     }
+
+    /**
+     * Whether a race of [raceVolume] is left out of its week's volume where the ceiling and the Daniels taper are
+     * checked (the generator, rules 1 and 5): it is longer than the athlete's [currentVolume] week, so the plan builds
+     * toward the race rather than around it. Leaving it out only changes a check the race itself would fail: race
+     * week's easy running is held to both either way. False without a current volume.
+     */
+    fun raceLeftOutOfVolume(
+        raceVolume: Double,
+        currentVolume: Double?,
+    ): Boolean = currentVolume != null && raceVolume > currentVolume
 
     private fun regaining(
         level: Double,

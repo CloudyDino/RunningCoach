@@ -39,9 +39,9 @@ internal object VolumeRules {
         "Daniels' Running Formula ch. 13 (peak about three weeks before the race, then cut volume each week and keep the intensity)"
 
     /**
-     * Rule 1: each week ending today or later is held to the effective ceiling (AC 78, 80) and to the volume the
-     * progression rule allows it (AC 76), races left out, with [ProgressionRule.roundingTolerance] of slack on the
-     * latter. Over that limit, the easy runs from today share the cut in proportion to their size, none below the
+     * Rule 1: each week ending today or later is held to the effective ceiling (AC 78, 80), less any race longer than
+     * the basis's current week ([ProgressionRule.raceLeftOutOfVolume]), and to the volume the progression rule allows
+     * it (AC 76), races left out, with [ProgressionRule.roundingTolerance] of slack on the latter. Over that limit, the easy runs from today share the cut in proportion to their size, none below the
      * method's shortest easy run; long runs, sessions and races are untouched. One draft per changed run, plus one
      * advisory naming what the floor leaves over (AC 46, 77). Then one advisory per run from today longer than the
      * per-run limit, which is never cut automatically (AC 79).
@@ -51,10 +51,11 @@ internal object VolumeRules {
         val start = plan.folder.startDate ?: return emptyList()
         val step = ProgressionRule.perSessionStep(plan.method.volumeUnit, plan.paces[Zone.E]?.fastSecPerMi)
         val planBasis = input.planBasis
+        val basis = planBasis ?: input.athleteBasis
         val rises =
             if (planBasis?.currentVolume != null) plannedRises(input, plan, planBasis, step) else walkedRises(input, plan, start, step)
-        return (0 until plan.weekCount).flatMap { weekCuts(input, plan, weekStart(start, it), it, rises[it]) } +
-            perRunAdvisories(input, plan, planBasis ?: input.athleteBasis, step)
+        return (0 until plan.weekCount).flatMap { weekCuts(input, plan, weekStart(start, it), it, rises[it], basis.currentVolume) } +
+            perRunAdvisories(input, plan, basis, step)
     }
 
     /** The most a week may hold by the progression rule, its races included, and the level it rises from. */
@@ -146,25 +147,30 @@ internal object VolumeRules {
         return if (runs == 0) null else runs.toDouble() / input.runsPerWeek
     }
 
-    /** Rule 1's cuts for week [i], starting [weekStart], held to the ceiling and [rise]: none for a past week or one within them. */
+    /**
+     * Rule 1's cuts for week [i], starting [weekStart], held to the ceiling, less any race longer than [currentVolume],
+     * and to [rise]: none for a past week or one within them.
+     */
     private fun weekCuts(
         input: AnalysisInput,
         plan: AnalysedPlan,
         weekStart: LocalDate,
         i: Int,
         rise: Rise?,
+        currentVolume: Double?,
     ): List<RuleDraft> {
         if (weekStart.plusDays(DAYS_PER_WEEK - 1L) < input.today) return emptyList()
         val method = plan.method
         val volume = plan.weekVolume(i)
         val ceiling = input.volumeCeiling
-        val overCeiling = ceiling != null && volume > ceiling + VOLUME_EPSILON
+        val ceilingLimit = ceiling?.plus(leftOutRaces(plan, i, currentVolume))
+        val overCeiling = ceilingLimit != null && volume > ceilingLimit + VOLUME_EPSILON
         val overRise = rise != null && volume > rise.limit + ProgressionRule.roundingTolerance(method.volumeUnit) + VOLUME_EPSILON
         if (!overCeiling && !overRise) return emptyList()
-        val limit = listOfNotNull(ceiling, rise?.limit).min()
+        val limit = listOfNotNull(ceilingLimit, rise?.limit).min()
         val bound =
-            if (limit == ceiling) {
-                Bound("the ${formatVolume(method, limit)} ceiling", ceilingCitation(method))
+            if (limit == ceilingLimit) {
+                Bound("the ${formatVolume(method, checkNotNull(ceiling))} ceiling", ceilingCitation(method))
             } else {
                 Bound(
                     "the ${formatVolume(method, limit)} the progression rule allows after ${formatVolume(method, checkNotNull(rise).from)}",
@@ -205,6 +211,17 @@ internal object VolumeRules {
         if (left <= VOLUME_EPSILON) return cuts
         return cuts + leftoverDraft(method, weekStart, volume, limit, bound, left)
     }
+
+    /** The volume of week [i]'s races longer than [currentVolume], which the ceiling and the taper leave out. */
+    private fun leftOutRaces(
+        plan: AnalysedPlan,
+        i: Int,
+        currentVolume: Double?,
+    ): Double =
+        plan
+            .week(i)
+            .filter { it.kind == WorkoutKind.RACE && ProgressionRule.raceLeftOutOfVolume(it.volume, currentVolume) }
+            .sumOf { it.volume }
 
     /** What rule 1 holds a week to, for its reason text, and the source of that limit. */
     private class Bound(
@@ -327,7 +344,8 @@ internal object VolumeRules {
 
     /**
      * Rule 5 (Daniels, with a race date): one advisory when a week out-builds the week three weeks before race week or
-     * a later week fails to drop below the one before it; a week merely equal to the peak is fine (AC 57).
+     * a later week fails to drop below the one before it; a week merely equal to the peak is fine (AC 57). A race longer
+     * than the current week of the plan's basis ([ProgressionRule.raceLeftOutOfVolume]) is left out of its week.
      */
     fun rule5(input: AnalysisInput): List<RuleDraft> {
         val plan = input.plan ?: return emptyList()
@@ -338,7 +356,8 @@ internal object VolumeRules {
         val peak = raceWeek - PEAK_WEEKS_BEFORE_RACE
         val last = minOf(raceWeek, plan.weekCount - 1)
         if (peak < 0 || peak > last) return emptyList()
-        val volumes = (0..last).map(plan::weekVolume)
+        val currentVolume = (input.planBasis ?: input.athleteBasis).currentVolume
+        val volumes = (0..last).map { plan.weekVolume(it) - leftOutRaces(plan, it, currentVolume) }
         val above = (0..last).filter { volumes[it] > volumes[peak] + VOLUME_EPSILON }
         val flat = (peak + 1..last).filter { volumes[it] > volumes[it - 1] - VOLUME_EPSILON }
         if (above.isEmpty() && flat.isEmpty()) return emptyList()

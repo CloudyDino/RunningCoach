@@ -123,9 +123,6 @@ object WorkoutClassifier {
      */
     const val INJURY_CUT_LABEL = "injury cut"
 
-    // Float tolerance on the share comparison, the generator's, so a long run built exactly at the share passes.
-    private const val SHARE_EPSILON = 1e-6
-
     /**
      * [workouts] dated from [folder]'s start and classified under [method]; no workouts when the folder has no start.
      * RACE (on [raceDate], or `race` in the name or a leaf label, AC 9) wins over LONG for a name starting `Long Run`,
@@ -259,21 +256,15 @@ object WorkoutClassifier {
     }
 
     /**
-     * Ascending indices of full weeks with volume in which some LONG run passes the method's long-run share; a partial
-     * lead-in week ([AnalysedPlan.leadInWeeks]) is not held to the share, as the generator does not hold it (SPEC AC 134).
-     * Nor is a long run in a week of too few runs to keep the share ([TrainingMethod.longRunShareBinds]) when another
-     * of its runs is as long: the generator splits such a week evenly.
+     * Ascending indices of full weeks with volume in which some LONG run fails the method's long-run share
+     * ([TrainingMethod.longRunPassesShare], as the generator judges it); a partial lead-in week
+     * ([AnalysedPlan.leadInWeeks]) is not held to the share, as the generator does not hold it (SPEC AC 134).
      */
     fun longRunShareViolations(plan: AnalysedPlan): List<Int> =
         (plan.leadInWeeks until plan.weekCount).filter { i ->
-            val weekVolume = plan.weekVolume(i)
             val week = plan.week(i)
-            weekVolume > 0 &&
-                week.any { long ->
-                    long.kind == WorkoutKind.LONG &&
-                        long.volume > plan.method.longRunMaxShare * weekVolume + SHARE_EPSILON &&
-                        (plan.method.longRunShareBinds(week.size) || week.none { it !== long && it.volume >= long.volume - SHARE_EPSILON })
-                }
+            val volumes = week.map { it.volume }
+            plan.weekVolume(i) > 0 && week.any { it.kind == WorkoutKind.LONG && !plan.method.longRunPassesShare(it.volume, volumes) }
         }
 
     /**

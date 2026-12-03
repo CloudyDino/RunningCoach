@@ -2,6 +2,7 @@ package com.runningcoach.domain
 
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ProgressionTest {
@@ -110,10 +111,23 @@ class ProgressionTest {
     }
 
     @Test
-    fun `the floored baseline run is never under the method's shortest run`() {
+    fun `the baseline run is never under the method's shortest run, a recent run's included (COR-4)`() {
         assertEquals(2.0, ProgressionRule.baselineRun(null, 3.0, 5, floor = false, roundingStep = 1.0, minimumRun = 2.0))
         assertEquals(2.0, ProgressionRule.baselineRun(0.5, 3.0, 5, floor = true, roundingStep = 1.0, minimumRun = 2.0))
-        // Without the floor, the recent run is the baseline however short.
-        assertEquals(0.5, ProgressionRule.baselineRun(0.5, 3.0, 5, floor = false, roundingStep = 1.0, minimumRun = 2.0))
+        assertEquals(2.0, ProgressionRule.baselineRun(0.5, 3.0, 5, floor = false, roundingStep = 1.0, minimumRun = 2.0))
+        // A Singles recent run of 15 min is a 20 min baseline.
+        val singles = SinglesMethod()
+        assertEquals(
+            singles.easyRunMinimum,
+            ProgressionRule.baselineRun(15.0 * 60, 100.0 * 60, 5, floor = false, roundingStep = 60.0, minimumRun = singles.easyRunMinimum),
+        )
+    }
+
+    @Test
+    fun `a race is left out of its week's volume only when it is longer than the current week`() {
+        assertTrue(ProgressionRule.raceLeftOutOfVolume(MARATHON_M, 25 * METERS_PER_MILE))
+        assertFalse(ProgressionRule.raceLeftOutOfVolume(MARATHON_M, MARATHON_M))
+        assertFalse(ProgressionRule.raceLeftOutOfVolume(TEN_K_M, 25 * METERS_PER_MILE))
+        assertFalse(ProgressionRule.raceLeftOutOfVolume(MARATHON_M, null))
     }
 }

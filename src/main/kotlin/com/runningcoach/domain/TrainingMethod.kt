@@ -77,6 +77,19 @@ interface TrainingMethod {
     /** Whether a week of [runs] runs is held to [longRunMaxShare]: fewer runs cannot all stay under it. */
     fun longRunShareBinds(runs: Int): Boolean = runs * longRunMaxShare >= 1.0
 
+    /**
+     * Whether a run of [run] keeps the long-run share of its week, [weekRuns] being every workout's volume in that week,
+     * the run's own included: at most [longRunMaxShare] of the week, or, in a week of too few runs to be held to the
+     * share ([longRunShareBinds]), no longer than another of its runs, as the generator splits such a week evenly. The
+     * generator and the classifier (rule 2, AfterCreate verification) both judge the share by it.
+     */
+    fun longRunPassesShare(
+        run: Double,
+        weekRuns: List<Double>,
+    ): Boolean =
+        run <= longRunMaxShare * weekRuns.sum() + SHARE_EPSILON ||
+            (!longRunShareBinds(weekRuns.size) && weekRuns.count { it >= run - SHARE_EPSILON } > 1)
+
     /** Per-session zone volume cap as a share of the week's volume, by zone. */
     val sessionZoneCaps: Map<Zone, Double>
 
@@ -118,6 +131,9 @@ interface TrainingMethod {
 
 /** Share of the predicted race pace a race band spans either side of it. */
 private const val RACE_PACE_SPREAD = 0.01
+
+// Float tolerance on the long-run share, so a long run built exactly at the share, or tied with another, passes.
+private const val SHARE_EPSILON = 1e-6
 
 // Shared by both methods (`R/AGENTS.md` §6 rules 2 and 3): 35% long run with two exceptions, 30 min at threshold.
 private const val LONG_RUN_MAX_SHARE = 0.35

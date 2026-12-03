@@ -51,7 +51,8 @@ Test: [LayoffRuleTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/LayoffR
 ### §6 rule 1: Weekly volume ceiling and progression
 
 Each week from today is held to the effective ceiling and to the volume the progression rule below allows it, races
-left out. The effective ceiling is the athlete's stored ceiling, else, for the applied plan, the peak its record
+left out of the latter; a race longer than the athlete's current week is left out of the ceiling too (see Low-volume
+race week). The effective ceiling is the athlete's stored ceiling, else, for the applied plan, the peak its record
 stores, else that plan's highest week (an external plan, or a record from before peaks were stored); never the
 athlete's past maximum, and a plan that is not applied sets none. The allowed volume depends on the plan:
 
@@ -82,9 +83,8 @@ Test: [PlanRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/PlanRule
 
 A long run should stay within a fixed share of its week. A plan may break that limit in a couple of weeks as long as
 they are not next to each other; any other offending week has its long run shortened to the share of the rest of
-the week, or gets an advisory when easy running cannot absorb the cut. A week of too few runs for an even split to
-keep the share (two, at 35%) is not held to it when another of its runs is as long as the long run: the generator
-splits such a low-volume week evenly. app default (no book source)
+the week, or gets an advisory when easy running cannot absorb the cut. A low-volume week of too few runs is held to
+an even split instead (see Low-volume long-run share).
 
 Source: [VolumeRules.kt](/src/main/kotlin/com/runningcoach/domain/rules/VolumeRules.kt)
 Source: [WorkoutClassifier.kt](/src/main/kotlin/com/runningcoach/domain/WorkoutClassifier.kt)
@@ -112,7 +112,7 @@ Test: [PlanRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/PlanRule
 
 Volume should peak about three weeks before race week and fall every week after that, while intensity stays. A week
 that builds past the peak, or a taper week that does not drop, gives one advisory; matching the peak is fine
-(Daniels ch. 13).
+(Daniels ch. 13). A race longer than the athlete's current week is left out of its week (see Low-volume race week).
 
 Source: [VolumeRules.kt](/src/main/kotlin/com/runningcoach/domain/rules/VolumeRules.kt)
 Test: [PlanRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/PlanRulesTest.kt)
@@ -267,26 +267,31 @@ and chapter) or is marked as the app's own choice.
   is never inside it. app default (no book source)
 - **Partial first week**: a plan that starts after a Monday is still dated from the Monday on or before its start, as
   intervals.icu requires, and opens with a lead-in week: easy runs on the scheduled run days from the start date on, a
-  long run only when its day is one of them, no quality session, and full week 1's volume shared by those days. The
-  lead-in is not a build week: its runs do not raise the per-run step, its long run is not held to the long-run share,
+  long run only when its day is one of them, no quality session, and full week 1's volume prorated by the runs it
+  keeps over the weekly runs, as rule 1 prorates it. Runs that cannot keep the method minimum drop as in a low-volume
+  week, and the lead-in is prorated again by the runs left, its long run included, possibly to none. The lead-in is
+  not a build week: its runs do not raise the per-run step, its long run is not held to the long-run share,
   and the peak and taper count full weeks from the Monday after it. app default (no book source)
-- **Low-volume weeks**: a week whose volume cannot give every scheduled easy run the method minimum (1 mi for
-  Daniels, 20 min for Singles) drops the fewest easy runs that lets the rest keep it, keeping those spread furthest from
-  the long run and quality days, and the kept runs share the dropped ones' volume; a run too short to carry strides
-  beside the minimum goes without them. A full week keeps its long run and one easy run: a quality session drops
-  before that last easy run would, and a week with no session left is an easy-only base week. A partial first week
-  keeps whatever fits, possibly nothing. A current volume too small for a long run and an easy run at the minimum gets
-  no plan. As volume grows, later weeks get their runs back. app default (no book source)
-- **Low-volume long-run share**: a week left with two runs splits its volume evenly between them, about half each,
-  instead of holding the long run to the 35% share that two runs cannot both keep (rule 2). A week of three or more
-  runs keeps the share as before. app default (no book source)
-- **Low-volume per-run baseline**: with no recent run, or a typed current volume, the per-run baseline is at least
-  the method minimum as well as current volume over runs per week, so a low volume spread over many runs still allows
-  runs a plan can hold. app default (no book source)
-- **Low-volume race week**: race week plans only as many easy runs, those nearest the race, as its budget gives the
-  method minimum each; a budget under one minimum run leaves the race alone. For an athlete whose current weekly
-  volume is shorter than the race, only race week's easy running is held to the ceiling and the taper: the race itself
-  may pass both, as the plan builds toward it. app default (no book source)
+- **Low-volume weeks**: a week whose volume cannot give every run the method minimum (1 mi for Daniels, 20 min for
+  Singles) keeps the most quality sessions that fit, then the most easy runs that each keep the minimum, those spread
+  furthest from the long run and sessions; the kept runs share the week's volume. A full week keeps its long run and
+  one easy run: a session drops before that last easy run would, and with no session left the week is easy-only. A
+  run too short to carry strides beside the minimum goes without them. A current volume too small for a long run and
+  an easy run at the minimum gets no plan. app default (no book source)
+- **Low-volume long-run share**: a week of too few runs to keep the 35% share (two) splits its volume evenly, and
+  its long run is not held to the share when another of its runs is as long (rule 2, and the generator's own check).
+  app default (no book source)
+- **Low-volume per-run baseline**: the per-run baseline is never under the method minimum, whatever the recent
+  longest run; with no recent run, or a typed current volume, it is also at least current volume over runs per week.
+  app default (no book source)
+- **Low-volume race week**: race week's easy days share its budget as a training week's do: as many as keep the
+  method minimum each, those nearest the race; a budget under one minimum run leaves the race alone. Trimmed further
+  to keep the long-run share, it drops the run furthest from the race first, so it keeps the same days. A race longer
+  than the athlete's current week is left out of its week where the ceiling (generator and rule 1) and the Daniels
+  taper (generator and rule 5) are checked, so race week may be the race alone, above both; the ceiling bounds
+  training volume, and race week's easy running is still held to both. A race no longer than the current week
+  counts, so a runner whose race fits their week keeps a ceiling and taper that hold the race too.
+  app default (no book source)
 - **Singles time conversion**: the Singles per-session step is the time to run 1 mi at the fast edge of the easy band,
   rounded to the nearest whole minute and at least one minute; with no easy band a 10:00/mi pace stands in.
   app default (no book source)
@@ -300,9 +305,13 @@ and chapter) or is marked as the app's own choice.
   app default (no book source)
 
 Source: [ProgressionRule.kt](/src/main/kotlin/com/runningcoach/domain/ProgressionRule.kt),
-[Analytics.kt](/src/main/kotlin/com/runningcoach/domain/Analytics.kt)
+[Analytics.kt](/src/main/kotlin/com/runningcoach/domain/Analytics.kt),
+[PlanGenerator.kt](/src/main/kotlin/com/runningcoach/domain/PlanGenerator.kt),
+[TrainingMethod.kt](/src/main/kotlin/com/runningcoach/domain/TrainingMethod.kt)
 Test: [ProgressionTest.kt](/src/test/kotlin/com/runningcoach/domain/ProgressionTest.kt),
-[AnalyticsTest.kt](/src/test/kotlin/com/runningcoach/domain/AnalyticsTest.kt)
+[AnalyticsTest.kt](/src/test/kotlin/com/runningcoach/domain/AnalyticsTest.kt),
+[PlanGeneratorPropertiesTest.kt](/src/test/kotlin/com/runningcoach/domain/PlanGeneratorPropertiesTest.kt),
+[PlanRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/PlanRulesTest.kt)
 
 ## intervals.icu traps (§8)
 

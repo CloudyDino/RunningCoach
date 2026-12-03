@@ -5,7 +5,9 @@ import com.runningcoach.domain.AnalysisInput
 import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.FIVE_K_M
 import com.runningcoach.domain.FolderSnapshot
+import com.runningcoach.domain.HALF_MARATHON_M
 import com.runningcoach.domain.LeafStep
+import com.runningcoach.domain.MARATHON_M
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.PlanGenerator
@@ -434,7 +436,7 @@ class PlanRulesTest {
     }
 
     @Test
-    fun `a generated low-volume plan from every start weekday gives no rule 1, 2 or 5 suggestion (COR-2, TEST-8)`() {
+    fun `a generated low-volume plan to any race from every start weekday gives no rule 1, 2 or 5 suggestion (COR-2, COR-3, TEST-8)`() {
         for (method in listOf(DANIELS, SINGLES)) {
             for (miles in listOf(5, 8)) {
                 for (runs in listOf(3, 5)) {
@@ -455,6 +457,46 @@ class PlanRulesTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun `a 25 mi a week marathoner's plan, at the default or a typed 30 mi ceiling, gives no rule 1, 2 or 5 suggestion (COR-3)`() {
+        for (method in listOf(DANIELS, SINGLES)) {
+            for (day in listOf(DayOfWeek.MONDAY, DayOfWeek.THURSDAY)) {
+                val request = PlanFixtures.requestAtMiles(method, 25, weeks = 16, runsPerWeek = 5, raceDistanceM = MARATHON_M, day)
+                assertNoVolumeSuggestions(request, "${method.id} 25 mi from $day")
+                if (method == DANIELS) {
+                    // Race week is the marathon alone, longer than the last training week and the ceiling: the ceiling
+                    // and the taper hold its easy running, as the generator does.
+                    assertNoVolumeSuggestions(request.copy(volumeCeiling = mi(30.0)), "${method.id} 25 mi, 30 mi ceiling, from $day")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `a race longer than the basis's current week is left out of rule 1's ceiling and rule 5's taper, a shorter one is not`() {
+        val marathon = LeafStep(StepLabels.RACE, null, MARATHON_M, DistanceUnit.KM, D_BANDS.t, StepIntensity.INTERVAL)
+        // A 24 mi peak three weeks before race week, then 22 and 20 mi; race week is a 2 mi shakeout and the marathon.
+        val weeks = listOf(20.0, 24.0, 22.0, 20.0)
+        val plan =
+            plan(
+                weeks.mapIndexed { w, miles -> workout(w + 1L, 7 * w, listOf(easyMi(miles))) } +
+                    workout(10L, 7 * weeks.size + 1, listOf(easyMi(2.0))) +
+                    workout(11L, 7 * weeks.size + 5, listOf(marathon)),
+            )
+        val raceDate = START.plusDays(7L * weeks.size + 5)
+
+        // Rule 1's ceiling drafts and rule 5's advisory for an athlete whose current week is [current] miles.
+        fun flags(current: Double): List<String> {
+            val input = input(plan).copy(volumeCeiling = mi(25.0), raceDate = raceDate, athleteBasis = ProgressionBasis(mi(current)))
+            val suggestions = RulesEngine.analyse(input)
+            return suggestions.filter { it.ruleId == RuleIds.rule(1) && "ceiling" in it.reason }.map { it.ruleId }.distinct() +
+                suggestions.filter { it.ruleId == RuleIds.rule(5) }.map { it.ruleId }
+        }
+
+        assertEquals(emptyList(), flags(current = 20.0))
+        assertEquals(listOf(RuleIds.rule(1), RuleIds.rule(5)), flags(current = 30.0))
     }
 
     /** Rules 1, 2 and 5 on [request]'s generated plan, judged by the basis it was built from, find nothing. */
@@ -840,7 +882,7 @@ class PlanRulesTest {
     }
 
     private companion object {
-        // Races a low-volume athlete's race week holds with easy running around it.
-        val LOW_VOLUME_RACES = listOf(FIVE_K_M, TEN_K_M)
+        // A half and a marathon are longer than a low-volume athlete's week, a 5K and a 10K are not.
+        val LOW_VOLUME_RACES = listOf(FIVE_K_M, TEN_K_M, HALF_MARATHON_M, MARATHON_M)
     }
 }

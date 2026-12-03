@@ -4,10 +4,30 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class TrainingMethodTest {
+    @Test
+    fun `a week is held to the long-run share from three runs at 35 percent`() {
+        for (method in listOf(DanielsMethod(), SinglesMethod())) {
+            assertFalse(method.longRunShareBinds(2), "${method.id}")
+            assertTrue(method.longRunShareBinds(3), "${method.id}")
+        }
+    }
+
+    @Test
+    fun `a long run passes the share within 35 percent, or tied with another run in a week of too few runs (MAINT-5)`() {
+        val method = DanielsMethod()
+
+        assertTrue(method.longRunPassesShare(3.5, listOf(3.5, 3.25, 3.25)), "exactly at 35%")
+        assertFalse(method.longRunPassesShare(4.0, listOf(4.0, 4.0, 1.0)), "3 runs, tied but 44%")
+        assertTrue(method.longRunPassesShare(2.0, listOf(2.0, 2.0)), "2 runs, tied")
+        assertFalse(method.longRunPassesShare(3.0, listOf(3.0, 1.0)), "2 runs, 75% and longer than the other")
+        assertTrue(method.longRunPassesShare(2.0, listOf(2.0, 2.0 - 1e-7)), "2 runs, tied within float error")
+    }
+
     @ParameterizedTest(name = "VDOT {0}")
     @ValueSource(doubles = [35.0, 45.0, 55.0])
     fun `Singles sub-T bands span 15 km, half-marathon and 30 km race pace to 2 percent slower (AC 74)`(vdot: Double) {

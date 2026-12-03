@@ -84,6 +84,24 @@ class WorkoutClassifierTest {
     }
 
     @ParameterizedTest(name = "{0}")
+    @MethodSource("shareWeeks")
+    fun `a long run above the share is exempt only when tied with another run in a week of too few runs (TEST-7)`(
+        name: String,
+        easyMiles: List<Double>,
+        longMiles: Double,
+        violates: Boolean,
+    ) {
+        val runs =
+            (easyMiles.map { easy(it) } + easy(longMiles).copy(label = StepLabels.LONG)).mapIndexed { i, step ->
+                PlanWorkout(i + 1L, FOLDER_ID, i, "Run", null, WorkoutDoc(listOf(step)))
+            }
+        val plan = WorkoutClassifier.classify(folder, runs, method, null)
+
+        assertEquals(WorkoutKind.LONG, plan.workouts.last().kind)
+        assertEquals(if (violates) listOf(0) else emptyList(), WorkoutClassifier.longRunShareViolations(plan), name)
+    }
+
+    @ParameterizedTest(name = "{0}")
     @MethodSource("generatedPlans")
     fun `classifier week volumes equal the generator's for generated plans (AC 11)`(
         name: String,
@@ -350,6 +368,20 @@ class WorkoutClassifierTest {
         assertEquals(WorkoutKind.QUALITY, plan.workouts.single().kind)
     }
 
+    @Test
+    fun `the Singles 5 mi fixture has a full week of two tied runs above the share, so it exercises the exemption`() {
+        val plan = lowVolumePlan(SinglesMethod())
+        val singles = plan.spec.method
+        val exempt =
+            (plan.spec.weekIndex(1) until plan.spec.weeks - 1).filter { week ->
+                val runs = plan.workouts.filter { it.weekIndex == week }
+                val long = runs.singleOrNull { it.kind == WorkoutKind.LONG } ?: return@filter false
+                !singles.longRunShareBinds(runs.size) && long.volume > singles.longRunMaxShare * runs.sumOf { it.volume }
+            }
+
+        assertTrue(exempt.isNotEmpty(), "no exempt week in ${plan.weeks}")
+    }
+
     companion object {
         private const val VDOT = 50.0
         private const val FOLDER_ID = 77L
@@ -372,6 +404,14 @@ class WorkoutClassifierTest {
                 // Weeks that drop easy runs, Singles' down to two that split the week evenly, read back with no rule 2 flag.
                 Arguments.of("Daniels 5 mi", lowVolumePlan(DanielsMethod())),
                 Arguments.of("Singles 5 mi", lowVolumePlan(SinglesMethod())),
+            )
+
+        @JvmStatic
+        fun shareWeeks(): List<Arguments> =
+            listOf(
+                Arguments.of("2 runs, tied, 50%", listOf(2.0), 2.0, false),
+                Arguments.of("2 runs, 3 mi long and 1 mi easy, 75%", listOf(1.0), 3.0, true),
+                Arguments.of("3 runs 4/4/1 mi, long tied, 44%", listOf(4.0, 1.0), 4.0, true),
             )
 
         private fun lowVolumePlan(method: TrainingMethod): GeneratedPlan {

@@ -235,8 +235,8 @@ internal interface MethodPlanBuilder {
     fun shapeHolds(weekVolumes: List<Double>): Boolean = true
 }
 
-// Every method's long run starts at this share of its week's target and grows only to fit the easy runs under it.
-private const val LONG_RUN_SHARE = 0.30
+/** Every method's long run starts at this share of its week's target and grows only to fit the easy runs under it. */
+internal const val LONG_RUN_SHARE = 0.30
 
 // Taper weeks F-2 and F-1 as shares of the peak week's volume (SPEC AC 55).
 internal val TAPER_SHARES = listOf(0.88, 0.76)
@@ -417,12 +417,9 @@ internal class PlanContext(
 
     /** Whether a week's longest easy or long run passes the method's long-run share of the week (AC 61). */
     private fun longRunShareExceeded(workouts: List<Draft>): Boolean {
-        val volume = workouts.sumOf { it.volume }
         val longest =
             workouts.filter { it.kind == WorkoutKind.EASY || it.kind == WorkoutKind.LONG }.maxOfOrNull { it.volume } ?: return false
-        // A week of too few runs to keep the share is held to an even split instead: some other run as long.
-        val even = !spec.method.longRunShareBinds(workouts.size) && workouts.count { it.volume >= longest - VOLUME_EPSILON } > 1
-        return longest > spec.method.longRunMaxShare * volume + VOLUME_EPSILON && !even
+        return !spec.method.longRunPassesShare(longest, workouts.map { it.volume })
     }
 
     private fun raceBand() = spec.method.raceBand(spec.anchorVdot, spec.raceDistanceM)
@@ -684,11 +681,12 @@ internal class PlanContext(
         raceWeek: List<Draft>,
     ): Boolean {
         val method = spec.method
-        // An athlete whose current week is shorter than the race builds toward the race, not around it: only race
-        // week's easy running keeps the ceiling and the method's shape.
+        // A race longer than the athlete's current week is left out where rules 1 and 5 leave it out.
         val volumes =
             training.map { it.volume } +
-                raceWeek.filter { it.kind != WorkoutKind.RACE || it.volume <= spec.currentVolume }.sumOf { it.volume }
+                raceWeek
+                    .filterNot { it.kind == WorkoutKind.RACE && ProgressionRule.raceLeftOutOfVolume(it.volume, spec.currentVolume) }
+                    .sumOf { it.volume }
         val exceptions =
             (
                 training.drop(spec.leadInWeeks).map { it.workouts } +
