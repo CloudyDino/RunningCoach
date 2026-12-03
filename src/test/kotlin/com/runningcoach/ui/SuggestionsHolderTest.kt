@@ -402,6 +402,41 @@ class SuggestionsHolderTest {
         }
 
     @Test
+    fun `§0b AC 32 AC 149 an INJURED calendar event begun 120 days ago and covering today drives rule 8 from the calendar`() =
+        runTest {
+            eventsJson =
+                """[{"id":9,"category":"INJURED","start_date_local":"${today.minusDays(120)}T00:00:00",""" +
+                """"end_date_local":"${today.plusDays(5)}T00:00:00","name":"Calf"}]"""
+
+            val suggestions = analysedOverCeiling().suggestions
+
+            // The override replaces every other rule, the injury-report prompt included.
+            assertTrue(suggestions.isNotEmpty() && suggestions.all { it.ruleId == RuleIds.rule(8) }, "$suggestions")
+            assertTrue(suggestions.all { it.reason.endsWith(" (from your intervals.icu calendar)") }, "$suggestions")
+        }
+
+    @Test
+    fun `§0b AC 36 a SICK event that ended over 28 days ago still sets rule 0's missed days while its return window lasts`() =
+        runTest {
+            // A run every day for 150 days, SICK 28 Dec to 1 Feb (36 days, ending 30 days ago): a window to 9 Mar.
+            activitiesJson =
+                (1L..150L).joinToString(",", "[", "]") { back ->
+                    val day = today.minusDays(back)
+                    """{"id":"d$back","start_date_local":"${day}T07:00:00","type":"Run","distance":8000,"moving_time":2700}"""
+                }
+            eventsJson =
+                """[{"id":10,"category":"SICK","start_date_local":"${today.minusDays(65)}T00:00:00",""" +
+                """"end_date_local":"${today.minusDays(29)}T00:00:00","name":"Flu"}]"""
+            val holder = holder()
+
+            holder.analyse().join()
+
+            val context = assertNotNull(holder.state.value.context, "${holder.state.value}")
+            val rule0 = context.suggestions.filter { it.ruleId == RuleIds.rule(0) }
+            assertTrue(rule0.any { it.reason.startsWith("36 days missed (2026-12-28 to 2027-02-01)") }, "$rule0")
+        }
+
+    @Test
     fun `AC 40 rule 1 measures the first week's rise from a current volume that leaves out a holiday week`() =
         runTest {
             history(emptyWeek = 2)

@@ -3,7 +3,6 @@ package com.runningcoach.ui
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.data.PreferencesStore
-import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.Zone
 import com.runningcoach.testing.FakeIntervalsServer
@@ -149,7 +148,8 @@ class DashboardHolderTest {
             assertEquals(PLANNED_WEEKS_AHEAD, plan.plannedWeeks.size)
             assertEquals(PaceBand(530.0, 580.0), plan.paces[Zone.E])
             val events = server.requests.last { it.path == "/athlete/$OWNER/events" }.query
-            assertEquals(LocalDate.of(2027, 3, 1).minusDays(EventSpans.READ_LOOKBACK_DAYS).toString(), events["oldest"])
+            // A year before this week's Monday, so a span begun earlier is seen.
+            assertEquals("2026-03-01", events["oldest"])
             assertEquals("2027-04-04", events["newest"])
             assertTrue(server.writes().isEmpty())
             session.close()
@@ -201,27 +201,32 @@ class DashboardHolderTest {
             assertNull(plan.planId)
             assertEquals(1, plan.plannedThisWeek)
             assertEquals(listOf(601L), plan.upcoming.map { it.event?.id })
+            // Yesterday's one-day SICK event no longer covers today.
+            assertNull(plan.activeSpan)
             assertTrue(server.requests.none { it.path.endsWith("/workouts") })
             session.close()
         }
 
     @Test
-    fun `an INJURED span covering today, begun before this week, leads the week line over a SICK one (AC 39)`() =
+    fun `an INJURED span covering today, begun before this week, leads the week line over a SICK one (§0b AC 39)`() =
         runTest {
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = "{}")
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
+            // The SICK span is listed first and began first; of the two INJURED spans the later one to start leads.
             server.onJson(
                 HttpMethod.Get,
                 "/athlete/$OWNER/events",
                 body =
                     """
-                    [{"id":701,"category":"INJURED","start_date_local":"2027-02-22T00:00:00",
+                    [{"id":702,"category":"SICK","start_date_local":"2027-02-20T00:00:00",
+                      "end_date_local":"2027-03-06T00:00:00","name":"Cold"},
+                     {"id":701,"category":"INJURED","start_date_local":"2027-02-22T00:00:00",
                       "end_date_local":"2027-03-06T00:00:00","name":"Calf strain"},
-                     {"id":702,"category":"SICK","start_date_local":"2027-03-02T00:00:00",
-                      "end_date_local":"2027-03-05T00:00:00","name":"Cold"},
-                     {"id":703,"category":"INJURED","start_date_local":"2027-02-01T00:00:00",
-                      "end_date_local":"2027-02-10T00:00:00","name":"Old knee"}]
+                     {"id":704,"category":"INJURED","start_date_local":"2027-02-24T00:00:00",
+                      "end_date_local":"2027-03-05T00:00:00","name":"Achilles"},
+                     {"id":703,"category":"INJURED","start_date_local":"2027-02-26T00:00:00",
+                      "end_date_local":"2027-03-03T00:00:00","name":"Old knee"}]
                     """.trimIndent(),
             )
             val session = session()
@@ -230,8 +235,29 @@ class DashboardHolderTest {
             holder.refresh().join()
 
             val state = holder.state.value
-            assertEquals(701L, state.plan?.activeSpan?.eventId)
-            assertEquals("Injured since Mon 22 Feb. No runs yet this week.", state.weekProgress.sentence(Units.MILES))
+            assertEquals(704L, state.plan?.activeSpan?.eventId)
+            assertEquals("Injured since Wed 24 Feb. No runs yet this week.", state.weekProgress.sentence(Units.MILES))
+            session.close()
+        }
+
+    @Test
+    fun `a SICK event for today alone, with no end date, leads the week line (§0b AC 39)`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = "{}")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/events",
+                body = """[{"id":705,"category":"SICK","start_date_local":"2027-03-03T00:00:00","name":"Cold"}]""",
+            )
+            val session = session()
+            val holder = DashboardHolder(session, backgroundScope)
+
+            holder.refresh().join()
+
+            val state = holder.state.value
+            assertEquals("Sick since Wed 3 Mar. No runs yet this week.", state.weekProgress.sentence(Units.MILES))
             session.close()
         }
 

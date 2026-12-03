@@ -237,11 +237,9 @@ class GeneratorHolder(
             val history = listed + session.activitiesBefore(from, day)
             val detailIds = listed.filter { it.race || it.id in stored.hardEffortActivityIds }.map { it.id }.toSet()
             val activities = if (detailIds.isEmpty()) listed else session.activities(from, day, detailIds)
-            // Read further back so a span that started before the window still covers it.
-            val spansFrom = day.minusWeeks(Analytics.RECENT_INJURY_WEEKS)
             val events =
                 try {
-                    session.events(spansFrom.minusDays(EventSpans.READ_LOOKBACK_DAYS), day)
+                    session.eventsOverlapping(day.minusWeeks(Analytics.RECENT_INJURY_WEEKS), day)
                 } catch (e: IntervalsApiException) {
                     null
                 }

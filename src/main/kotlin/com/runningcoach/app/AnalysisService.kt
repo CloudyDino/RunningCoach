@@ -97,9 +97,10 @@ class AnalysisService(
         val wellness = session.wellness(today.minusWeeks(LOOKBACK_WEEKS.toLong()), today)
         val eventsFrom = today.minusDays(ANALYSIS_EVENTS_BACK_DAYS)
         val eventsTo = today.plusDays(ANALYSIS_EVENTS_AHEAD_DAYS)
-        // Read further back so a span that started before the window still covers it; old single-day events are dropped.
-        val read = session.events(eventsFrom.minusDays(EventSpans.READ_LOOKBACK_DAYS), eventsTo)
+        val read = session.eventsWithLookback(eventsFrom, eventsTo)
         val events = EventSpans.overlapping(read, eventsFrom, eventsTo)
+        // Rule 0 counts SICK and INJURED days back to the activity window's start, so its spans reach that far.
+        val calendarSpans = EventSpans.spans(EventSpans.overlapping(read, from, eventsTo))
         val athlete = session.athlete()
 
         val candidates =
@@ -154,7 +155,7 @@ class AnalysisService(
                     completedWorkouts = completed,
                     rejectedFingerprints = settings.rejectedFingerprints,
                     fullyLabelled = fullyLabelled,
-                    calendarSpans = EventSpans.spans(events),
+                    calendarSpans = calendarSpans,
                     athleteBasis = athleteBasis,
                     planBasis = planBasis,
                 ),

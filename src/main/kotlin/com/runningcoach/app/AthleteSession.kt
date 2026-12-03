@@ -5,6 +5,7 @@ import com.runningcoach.data.IntervalsClient
 import com.runningcoach.data.TrainingPlanDto
 import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.CalendarEvent
+import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RunActivity
@@ -142,6 +143,22 @@ class AthleteSession(
         newest: LocalDate,
         athleteId: String = selected.value,
     ): List<CalendarEvent> = client.getEvents(athleteId, oldest, newest).map(DtoMapping::event)
+
+    /**
+     * The selected athlete's events starting from [EventSpans.READ_LOOKBACK_DAYS] before [windowStart] through [newest]:
+     * read that far back so a span that began up to a year before a window and still covers it is seen (AC 148). Old
+     * single-day events come with it; [eventsOverlapping] drops them.
+     */
+    suspend fun eventsWithLookback(
+        windowStart: LocalDate,
+        newest: LocalDate,
+    ): List<CalendarEvent> = events(windowStart.minusDays(EventSpans.READ_LOOKBACK_DAYS), newest)
+
+    /** The selected athlete's events whose covered range overlaps [from] through [to], however long before it they began (AC 148). */
+    suspend fun eventsOverlapping(
+        from: LocalDate,
+        to: LocalDate,
+    ): List<CalendarEvent> = EventSpans.overlapping(eventsWithLookback(from, to), from, to)
 
     /** [athleteId]'s calendar events from [today] through [FUTURE_EVENT_YEARS] years on. */
     suspend fun futureEvents(

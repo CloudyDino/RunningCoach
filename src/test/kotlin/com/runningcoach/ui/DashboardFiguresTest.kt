@@ -89,17 +89,16 @@ class DashboardFiguresTest {
     }
 
     @Test
-    fun `an injury or illness covering today leads the week sentence with its kind and first day (AC 39)`() {
-        // AC 39 names "Mon 24 Nov"; 24 Nov is a Monday in 2025, not in 2026.
-        val first = LocalDate.of(2025, 11, 24)
+    fun `an injury or illness covering today leads the week sentence with its kind and first day (§0b AC 39)`() {
+        val first = LocalDate.of(2026, 11, 23)
         val injured = CalendarSpan(70, SpanKind.INJURED, first, first.plusDays(10), "Calf strain", null)
         val sick = injured.copy(kind = SpanKind.SICK, first = first.plusDays(2))
 
         assertEquals(
-            "Injured since Mon 24 Nov. 1 of 4 planned runs done.",
+            "Injured since Mon 23 Nov. 1 of 4 planned runs done.",
             WeekProgress(1, 4, 1, 0, 0.0, injured).sentence(Units.MILES),
         )
-        assertEquals("Sick since Wed 26 Nov. No runs yet this week.", WeekProgress(0, 0, 0, 0, 0.0, sick).sentence(Units.MILES))
+        assertEquals("Sick since Wed 25 Nov. No runs yet this week.", WeekProgress(0, 0, 0, 0, 0.0, sick).sentence(Units.MILES))
         val plan = context(emptyList()).copy(activeSpan = injured)
         assertEquals(injured, DashboardState(today = today, plan = plan).weekProgress.activeSpan)
     }

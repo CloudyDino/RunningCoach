@@ -120,8 +120,7 @@ class DashboardHolder(
         val monday = mondayOnOrBefore(today)
         val last = monday.plusWeeks(PLANNED_WEEKS_AHEAD + 1L).minusDays(1)
         val workouts = planId?.let { session.folderWorkouts(it) }.orEmpty()
-        // Read further back so a span that started before this week still covers it.
-        val events = EventSpans.overlapping(session.events(monday.minusDays(EventSpans.READ_LOOKBACK_DAYS), last), monday, last)
+        val events = session.eventsOverlapping(monday, last)
         val thisWeeksRuns = activities.filter { it.startDateLocal.toLocalDate() >= monday }
         val entries = MonthGrid.entries(events, thisWeeksRuns, workouts.associateBy { it.id }, today)
         val until = today.plusDays(UPCOMING_DAYS.toLong())
