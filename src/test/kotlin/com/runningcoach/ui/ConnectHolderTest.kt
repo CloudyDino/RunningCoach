@@ -7,16 +7,22 @@ import com.runningcoach.data.PreferencesStore
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.TEST_API_KEY
+import com.runningcoach.testing.respondJson
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Path
 import java.time.Clock
+import java.util.Base64
 import kotlin.io.path.createDirectories
 import kotlin.io.path.createFile
 import kotlin.io.path.exists
@@ -26,6 +32,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ConnectHolderTest {
@@ -277,4 +284,145 @@ class ConnectHolderTest {
             assertEquals(previousKey, secrets.entries[API_KEY_ACCOUNT])
             assertNull(holder.state.value.session)
         }
+
+    /** A holder restored onto a stored connection of [OWNER] with [TEST_API_KEY], logging into [logs]. */
+    private suspend fun connected(
+        scope: CoroutineScope,
+        logs: MutableList<String> = mutableListOf(),
+    ): ConnectHolder {
+        PreferencesStore(prefsFile).save(AppPreferences(ownerAthleteId = OWNER))
+        secrets.entries[API_KEY_ACCOUNT] = TEST_API_KEY
+        val services = AppServices({ server.engine }, secrets, PreferencesStore(prefsFile), Clock.systemUTC(), {}, { logs += it })
+        return ConnectHolder(services, scope).also { it.restore().join() }
+    }
+
+    private fun basicAuth(key: String) = "Basic " + Base64.getEncoder().encodeToString("API_KEY:$key".toByteArray())
+
+    @Test
+    fun `AC 121 a new key is stored only after GET athlete succeeds with it, and the session reconnects with it`() =
+        runTest {
+            val logs = mutableListOf<String>()
+            val holder = connected(this, logs)
+            val before = assertNotNull(holder.state.value.session)
+            var storedDuringCheck: String? = null
+            server.on(HttpMethod.Get, "/athlete/$OWNER") {
+                storedDuringCheck = secrets.entries[API_KEY_ACCOUNT]
+                respondJson("""{"id":"$OWNER"}""")
+            }
+
+            holder.replaceKey(" $NEW_KEY ").join()
+
+            val state = holder.state.value
+            assertNull(state.keyError)
+            assertEquals(TEST_API_KEY, storedDuringCheck)
+            assertEquals(NEW_KEY, secrets.entries[API_KEY_ACCOUNT])
+            assertEquals(basicAuth(NEW_KEY), server.requests.single().headers[HttpHeaders.Authorization])
+            val after = assertNotNull(state.session)
+            assertTrue(after !== before)
+            assertEquals(OWNER, after.ownerId)
+            // The key is never logged, kept in the state or written to a file.
+            assertTrue(logs.none { NEW_KEY in it }, "$logs")
+            assertFalse(NEW_KEY in state.toString())
+            assertTrue(filesContaining(NEW_KEY).isEmpty())
+            assertEquals("memory", holder.keyLocation)
+            after.close()
+        }
+
+    @Test
+    fun `AC 121 a key intervals icu refuses is reported and the old key and session stay`() =
+        runTest {
+            val holder = connected(this)
+            val before = assertNotNull(holder.state.value.session)
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER", HttpStatusCode.Unauthorized, "{}")
+
+            holder.replaceKey(NEW_KEY).join()
+
+            val state = holder.state.value
+            val error = assertNotNull(state.keyError)
+            assertTrue("HTTP 401" in error && "current key is kept" in error, error)
+            assertFalse(NEW_KEY in error)
+            assertEquals(TEST_API_KEY, secrets.entries[API_KEY_ACCOUNT])
+            assertSame(before, state.session)
+            before.close()
+        }
+
+    @Test
+    fun `AC 123 typing an athlete id looks it up once, 400 ms after the last keystroke, and finds its name`() =
+        runTest {
+            val holder = connected(this)
+            server.onJson(HttpMethod.Get, "/athlete/i123", body = """{"id":"i123","name":"Taylor Brooks"}""")
+
+            fun lookups() = server.requests.map { it.path }.filter { it.startsWith("/athlete/i1") }
+
+            for (text in listOf("i", "i1", "i12", "i123")) {
+                holder.onAddAthleteInput(text)
+                testScheduler.advanceTimeBy(KEYSTROKE_GAP_MS)
+            }
+            testScheduler.advanceTimeBy(ConnectHolder.ATHLETE_LOOKUP_DELAY_MS - KEYSTROKE_GAP_MS - 1)
+            testScheduler.runCurrent()
+
+            // The first keystroke's lookup would have been due by now; each keystroke cancelled the one before.
+            assertEquals(emptyList(), lookups())
+            assertNull(holder.state.value.lookupName)
+            testScheduler.advanceTimeBy(2)
+            testScheduler.runCurrent()
+            assertEquals("Taylor Brooks", holder.state.first { it.lookupName != null }.lookupName)
+            assertEquals(listOf("/athlete/i123"), lookups())
+            holder.state.value.session
+                ?.close()
+        }
+
+    @Test
+    fun `AC 123 text that is no athlete id is never looked up, and a refused id finds no one`() =
+        runTest {
+            val holder = connected(this)
+            server.onJson(HttpMethod.Get, "/athlete/i404", HttpStatusCode.Forbidden, "{}")
+
+            holder.onAddAthleteInput("abc")
+            testScheduler.advanceTimeBy(10 * ConnectHolder.ATHLETE_LOOKUP_DELAY_MS)
+            testScheduler.runCurrent()
+
+            assertTrue(server.requests.isEmpty())
+            assertNull(holder.state.value.lookupName)
+            holder.onAddAthleteInput("i404")
+            testScheduler.advanceTimeBy(ConnectHolder.ATHLETE_LOOKUP_DELAY_MS + 1)
+            testScheduler.runCurrent()
+            val error = assertNotNull(holder.state.first { it.lookupError != null }.lookupError)
+            assertTrue("HTTP 403" in error, error)
+            assertNull(holder.state.value.lookupName)
+            holder.state.value.session
+                ?.close()
+        }
+
+    @Test
+    fun `AC 123 a lookup answered after the input changed is dropped`() =
+        runTest {
+            val holder = connected(this)
+            val answered = CompletableDeferred<Unit>()
+            server.on(HttpMethod.Get, "/athlete/i123") {
+                answered.await()
+                respondJson("""{"id":"i123","name":"Taylor Brooks"}""")
+            }
+
+            holder.onAddAthleteInput("i123")
+            testScheduler.advanceTimeBy(ConnectHolder.ATHLETE_LOOKUP_DELAY_MS + 1)
+            testScheduler.runCurrent()
+            while (server.inFlight == 0) yield()
+            // Same text, so the lookup is still the input's; then the input changes while it is answered.
+            holder.state.value.let { assertEquals("i123", it.addAthleteInput) }
+            holder.onAddAthleteInput("i12")
+            answered.complete(Unit)
+            testScheduler.advanceTimeBy(1)
+            testScheduler.runCurrent()
+
+            assertNull(holder.state.value.lookupName)
+            holder.state.value.session
+                ?.close()
+        }
+
+    private companion object {
+        const val OWNER = "i900001"
+        const val NEW_KEY = "synthetic-new-key-5b2e"
+        const val KEYSTROKE_GAP_MS = 100L
+    }
 }

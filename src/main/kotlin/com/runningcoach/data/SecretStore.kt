@@ -8,6 +8,9 @@ const val API_KEY_ACCOUNT = "intervals-api-key"
 
 /** Holds secrets outside every app file; there is deliberately no plaintext-file implementation. */
 interface SecretStore {
+    /** Where the secrets are kept, as Settings names it: "macOS Keychain", for example. */
+    val locationLabel: String
+
     /** Returns the secret stored for [account], or null when there is none. */
     fun read(account: String): String?
 
@@ -32,6 +35,8 @@ class KeyringSecretStore internal constructor(
     private val openKeyring: () -> Keyring,
 ) : SecretStore {
     constructor(service: String) : this(service, Keyring::create)
+
+    override val locationLabel: String = secretStoreLocation(System.getProperty("os.name"))
 
     // A missing entry is a normal result (null / nothing to delete); a denied or failed access is an error.
     override fun read(account: String): String? = withKeyring { keyring -> missingAsNull { keyring.getPassword(service, account) } }
@@ -58,6 +63,16 @@ class KeyringSecretStore internal constructor(
         } catch (e: Exception) {
             throw SecretStoreException("OS secret store unavailable: ${e.message}", e)
         }
+}
+
+/** The OS secret store java-keyring uses on [osName], as the user knows it. */
+internal fun secretStoreLocation(osName: String): String {
+    val os = osName.lowercase()
+    return when {
+        os.startsWith("mac") -> "macOS Keychain"
+        os.startsWith("windows") -> "Windows Credential Manager"
+        else -> "Secret Service"
+    }
 }
 
 /**

@@ -134,7 +134,7 @@ fun App(
 /** Shown for the moment it takes to read the stored key and athletes, so Connect never flashes on a reconnect. */
 @Composable
 fun LaunchScreen() {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().topGlow(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Spacing.section)) {
             Brand(size = 18)
             LinearProgressIndicator(

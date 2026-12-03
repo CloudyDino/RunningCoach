@@ -15,12 +15,14 @@ plan adjustments that you can accept or reject.
 1. In intervals.icu, open **Settings → Developer** and generate an API key.
 2. Launch the app and enter the API key and your own athlete id. On later launches the app reconnects with the
    stored key and goes straight to the dashboard.
-3. To coach other athletes, open **Settings → Athletes** and add each athlete id; the app checks that your key can
-   read the athlete and shows them by name in the athlete switcher. Remove athletes there too.
+3. To coach other athletes, open **Settings → Athletes** and type each athlete id (`i` and digits). The app looks
+   the athlete up as you type and shows "Found: name"; **Add athlete** is enabled only once your key can read that
+   athlete, who then shows by name in the athlete switcher. Remove athletes there too.
 4. The API key is stored only in the OS secret store: the macOS Keychain, the Windows Credential Manager,
    or the Linux Secret Service (a running Secret Service daemon such as GNOME Keyring is required).
-   It is never written to a file. **Settings → Account → Log out** deletes it, and can also remove the athletes
-   and settings stored on this computer.
+   It is never written to a file. **Settings → Account** shows which store holds it. **Replace key** takes a new
+   key, checks it with intervals.icu and only then stores it in place of the old one; a refused key leaves the old
+   one in place. **Log out** deletes the key, and can also remove the athletes and settings stored on this computer.
 
 Units (miles or kilometres) and theme (match system, light or dark) are in **Settings → Display**.
 

@@ -107,6 +107,13 @@ class KeyringSecretStoreTest {
         assertFailsWith<SecretStoreException> { unavailable.delete(API_KEY_ACCOUNT) }
     }
 
+    @Test
+    fun `Settings names the OS store the key is kept in (SPEC AC 121)`() {
+        assertEquals("macOS Keychain", secretStoreLocation("Mac OS X"))
+        assertEquals("Windows Credential Manager", secretStoreLocation("Windows 11"))
+        assertEquals("Secret Service", secretStoreLocation("Linux"))
+    }
+
     /** Every operation throws [failure] when set; otherwise reads return [stored]. */
     private class StubBackend : KeyringBackend {
         var failure: String? = null

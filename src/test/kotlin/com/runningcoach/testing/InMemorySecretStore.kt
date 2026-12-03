@@ -10,6 +10,8 @@ class InMemorySecretStore(
 ) : SecretStore {
     val entries = mutableMapOf<String, String>()
 
+    override val locationLabel = "memory"
+
     override fun read(account: String): String? {
         if (failOnRead) throw SecretStoreException("OS secret store unavailable: simulated read failure", null)
         return entries[account]

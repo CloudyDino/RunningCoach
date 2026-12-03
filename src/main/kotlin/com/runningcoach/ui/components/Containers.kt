@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -191,6 +192,17 @@ fun ConfirmDialog(
 @Composable
 fun Notice(
     text: String,
+    modifier: Modifier = Modifier,
+    tone: Tone = Tone.NEUTRAL,
+    icon: ImageVector = AppIcons.Info,
+    transparent: Boolean = false,
+    action: (@Composable () -> Unit)? = null,
+) = Notice(AnnotatedString(text), modifier, tone, icon, transparent, action)
+
+/** A [Notice] whose [text] carries its own styles, such as an emphasised path. */
+@Composable
+fun Notice(
+    text: AnnotatedString,
     modifier: Modifier = Modifier,
     tone: Tone = Tone.NEUTRAL,
     icon: ImageVector = AppIcons.Info,

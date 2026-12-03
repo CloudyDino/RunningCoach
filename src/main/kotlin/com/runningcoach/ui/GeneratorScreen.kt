@@ -65,7 +65,7 @@ fun GeneratorScreen(
             "Replace",
             { holder.confirmReplace() },
             holder::declineReplace,
-            confirmKind = ButtonKind.DANGER,
+            confirmKind = ButtonKind.DANGER_FILLED,
         )
     }
 }

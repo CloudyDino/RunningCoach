@@ -52,7 +52,8 @@ import androidx.compose.ui.unit.dp
 import com.runningcoach.ui.theme.Motion
 import com.runningcoach.ui.theme.Spacing
 
-enum class ButtonKind { PRIMARY, SECONDARY, GHOST, DANGER }
+/** A button's look; [DANGER_FILLED] confirms a destructive action, [DANGER] offers one. */
+enum class ButtonKind { PRIMARY, SECONDARY, GHOST, DANGER, DANGER_FILLED }
 
 /** The app's one button: 36 dp, 9 dp corners, optional leading icon and busy spinner. */
 @Composable
@@ -112,6 +113,16 @@ fun AppButton(
                 contentPadding = padding,
                 border = BorderStroke(1.dp, colors.error.copy(alpha = 0.5f)),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.error),
+                content = content,
+            )
+        ButtonKind.DANGER_FILLED ->
+            Button(
+                onClick,
+                height,
+                enabled = enabled && !busy,
+                shape = shape,
+                contentPadding = padding,
+                colors = ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError),
                 content = content,
             )
     }

@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,7 +27,9 @@ import kotlinx.coroutines.withContext
  * true until [ConnectHolder.restore] has decided whether a stored connection exists, so the form never flashes on a
  * launch that reconnects. [loggingOut] is true from the moment a logout starts until it ends. [athleteNames] maps
  * athlete ids to their intervals.icu names. [addAthleteInput], [athleteError] and [athleteBusy] belong to adding and
- * removing coached athletes, which only Settings does: the connect form never edits the coached list.
+ * removing coached athletes, which only Settings does: the connect form never edits the coached list. [lookupName] is
+ * the name the add-athlete lookup found for the id typed now, and [lookupError] why it found none. [replacingKey] and
+ * [keyError] belong to replacing the API key, which the state never holds.
  */
 data class ConnectState(
     val apiKeyInput: String = "",
@@ -40,6 +43,10 @@ data class ConnectState(
     val addAthleteInput: String = "",
     val athleteBusy: Boolean = false,
     val athleteError: String? = null,
+    val lookupName: String? = null,
+    val lookupError: String? = null,
+    val replacingKey: Boolean = false,
+    val keyError: String? = null,
 ) {
     /** [id]'s intervals.icu name, or the id itself while no name is known. */
     fun nameOf(id: String): String = athleteNames[id] ?: id
@@ -47,7 +54,8 @@ data class ConnectState(
     override fun toString(): String =
         "ConnectState(apiKeyInput=***, ownIdInput=$ownIdInput, saving=$saving, error=$error, session=$session, " +
             "starting=$starting, loggingOut=$loggingOut, athleteNames=$athleteNames, addAthleteInput=$addAthleteInput, " +
-            "athleteBusy=$athleteBusy, athleteError=$athleteError)"
+            "athleteBusy=$athleteBusy, athleteError=$athleteError, lookupName=$lookupName, lookupError=$lookupError, " +
+            "replacingKey=$replacingKey, keyError=$keyError)"
 }
 
 /**
@@ -70,11 +78,39 @@ class ConnectHolder(
     @Volatile
     private var work: Pair<AthleteSession, CompletableJob>? = null
 
+    /** The add-athlete lookup for the input as it stands; a newer input cancels it. */
+    private var lookup: Job? = null
+
+    /** Where the API key is kept, as Settings names it. */
+    val keyLocation: String get() = services.secretStore.locationLabel
+
     fun onApiKey(v: String) = mutableState.update { it.copy(apiKeyInput = v) }
 
     fun onOwnId(v: String) = mutableState.update { it.copy(ownIdInput = v) }
 
-    fun onAddAthleteInput(v: String) = mutableState.update { it.copy(addAthleteInput = v) }
+    /**
+     * Sets the add-athlete input and, once it reads as an athlete id (`i` and digits) and has rested for
+     * [ATHLETE_LOOKUP_DELAY_MS], looks the athlete up with `GET /athlete/{id}` (SPEC AC 123). Each input cancels the
+     * lookup before it, so a result for an input since changed is never shown.
+     */
+    fun onAddAthleteInput(v: String) {
+        lookup?.cancel()
+        mutableState.update { it.copy(addAthleteInput = v, lookupName = null, lookupError = null) }
+        val session = state.value.session ?: return
+        val id = v.trim()
+        if (!ATHLETE_ID.matches(id)) return
+        lookup =
+            sessionScope(session).launch {
+                delay(ATHLETE_LOOKUP_DELAY_MS)
+                val (name, error) =
+                    try {
+                        (session.client.getAthlete(id).displayName() ?: id) to null
+                    } catch (e: IntervalsApiException) {
+                        null to athleteCheckError(id, e)
+                    }
+                mutableState.update { it.copy(lookupName = name, lookupError = error) }
+            }
+    }
 
     /**
      * The scope for [session]'s work; logging out cancels it and waits for it before closing the client. Already
@@ -177,9 +213,11 @@ class ConnectHolder(
     /**
      * Adds the coached athlete typed in [ConnectState.addAthleteInput] after `GET /athlete/{id}` confirms the key can
      * read them; persists the id and name, lists them in the session and clears the input. Nothing changes when the id
-     * is invalid, already listed or refused, or while another athlete edit or a logout is running.
+     * is invalid, already listed or refused, or while another athlete edit or a logout is running. The add checks the
+     * athlete itself, so a pending lookup of the input is dropped.
      */
     fun addCoached(): Job {
+        lookup?.cancel()
         val current = state.value
         val session = current.session ?: return completedJob()
         val id = current.addAthleteInput.trim()
@@ -200,13 +238,7 @@ class ConnectHolder(
                     try {
                         session.client.getAthlete(id).displayName()
                     } catch (e: IntervalsApiException) {
-                        val message =
-                            if (e.status in REJECTED_STATUSES) {
-                                "intervals.icu refused athlete id $id (HTTP ${e.status}). Check the id, or that this key can read that athlete."
-                            } else {
-                                "Could not check athlete $id: ${e.message}"
-                            }
-                        mutableState.update { it.copy(athleteError = message) }
+                        mutableState.update { it.copy(athleteError = athleteCheckError(id, e)) }
                         return@launch
                     }
                 if (!isCurrent(session)) return@launch
@@ -231,11 +263,78 @@ class ConnectHolder(
                     it.copy(
                         athleteNames = it.athleteNames + named,
                         addAthleteInput = if (it.addAthleteInput.trim() == id) "" else it.addAthleteInput,
+                        lookupName = if (it.addAthleteInput.trim() == id) null else it.lookupName,
                     )
                 }
             } finally {
                 mutableState.update { it.copy(athleteBusy = false) }
             }
+        }
+    }
+
+    /** Why `GET /athlete/[id]` failed with [e], as the add-athlete form says it. */
+    private fun athleteCheckError(
+        id: String,
+        e: IntervalsApiException,
+    ): String =
+        if (e.status in REJECTED_STATUSES) {
+            "intervals.icu refused athlete id $id (HTTP ${e.status}). Check the id, or that this key can read that athlete."
+        } else {
+            "Could not check athlete $id: ${e.message}"
+        }
+
+    /**
+     * Replaces the API key with [newKey] (SPEC AC 121): checks it with `GET /athlete/{ownerId}`, and only once that
+     * succeeds stores it in the OS secret store and reconnects with it. A refused or failed check keeps the current key
+     * and session and sets [ConnectState.keyError]. Refused while a plan write runs, like a logout; does nothing while
+     * a replace or a logout is already running.
+     */
+    fun replaceKey(newKey: String): Job {
+        val session = state.value.session ?: return completedJob()
+        val key = newKey.trim()
+        if (key.isEmpty()) {
+            mutableState.update { it.copy(keyError = "API key must not be empty") }
+            return completedJob()
+        }
+        if (!claim({ it.replacingKey || it.loggingOut }) { it.copy(replacingKey = true, keyError = null) }) return completedJob()
+        return scope.launch {
+            try {
+                val error = replace(session, key)
+                mutableState.update { it.copy(keyError = error) }
+            } finally {
+                mutableState.update { it.copy(replacingKey = false) }
+            }
+        }
+    }
+
+    /** Checks [key] for [session]'s owner, then stores it and reconnects; returns the user-facing error, or null once done. */
+    private suspend fun replace(
+        session: AthleteSession,
+        key: String,
+    ): String? {
+        val client = services.clientFor(key)
+        var handedOff = false
+        try {
+            try {
+                client.getAthlete(session.ownerId)
+            } catch (e: IntervalsApiException) {
+                val why = if (e.status in REJECTED_STATUSES) "intervals.icu refused this key (HTTP ${e.status})" else "${e.message}"
+                return "Could not check the new key: $why. The current key is kept."
+            }
+            if (!isCurrent(session)) return null
+            // The session ends with its key, so a write must never be running on it.
+            if (!session.writes.close()) return WRITE_RUNNING_KEY_MESSAGE
+            try {
+                io { services.secretStore.write(API_KEY_ACCOUNT, key) }
+            } catch (e: SecretStoreException) {
+                session.writes.reopen()
+                return "Could not save the API key to the secret store: ${e.message}"
+            }
+            replaceSession(AthleteSession(client, session.ownerId, session.athleteIds, services))
+            handedOff = true
+            return null
+        } finally {
+            if (!handedOff) client.close()
         }
     }
 
@@ -268,13 +367,13 @@ class ConnectHolder(
     /**
      * Logs out: deletes the API key from the OS secret store, stops the session's work and closes its client. With
      * [clearLocalData] the preferences file is reset too, keeping only display settings; otherwise the athletes and
-     * settings stay for the next connect. Refused while a plan write is running, so a write is never cut off halfway;
-     * a failed key deletion keeps the session and reports the error.
+     * settings stay for the next connect. Refused while a plan write is running, so a write is never cut off halfway,
+     * and while the key is being replaced; a failed key deletion keeps the session and reports the error.
      */
     fun logout(clearLocalData: Boolean): Job {
         val current = state.value
         val session = current.session ?: return completedJob()
-        if (current.loggingOut) return completedJob()
+        if (current.loggingOut || current.replacingKey) return completedJob()
         // Closing the write gate refuses any later write, so none can start while the logout runs.
         if (!session.writes.close()) {
             mutableState.update { it.copy(error = WRITE_RUNNING_MESSAGE) }
@@ -447,10 +546,18 @@ class ConnectHolder(
 
     private fun isValidId(id: String): Boolean = id.isNotEmpty() && id.any { it != '.' }
 
-    private companion object {
-        /** Statuses meaning the key may not read that athlete, or the athlete does not exist (AC 72). */
-        val REJECTED_STATUSES = setOf(401, 403, 404)
+    companion object {
+        /** How long the add-athlete input rests before it is looked up, so typing an id looks it up once (SPEC AC 123). */
+        const val ATHLETE_LOOKUP_DELAY_MS = 400L
 
-        const val WRITE_RUNNING_MESSAGE = "A plan write is still running. Log out once it finishes."
+        /** Statuses meaning the key may not read that athlete, or the athlete does not exist (AC 72). */
+        private val REJECTED_STATUSES = setOf(401, 403, 404)
+
+        private const val WRITE_RUNNING_MESSAGE = "A plan write is still running. Log out once it finishes."
+
+        private const val WRITE_RUNNING_KEY_MESSAGE = "A plan write is still running. Replace the key once it finishes."
+
+        /** What the add-athlete lookup takes for an athlete id. */
+        private val ATHLETE_ID = Regex("i\\d+")
     }
 }

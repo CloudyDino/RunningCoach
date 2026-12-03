@@ -17,11 +17,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.runningcoach.data.AppInfo
 import com.runningcoach.data.defaultAppDataDir
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.Avatar
 import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.ErrorText
+import com.runningcoach.ui.components.Field
 import com.runningcoach.ui.components.Hairline
 import com.runningcoach.ui.components.Input
 import com.runningcoach.ui.components.Labelled
@@ -35,9 +37,11 @@ import com.runningcoach.ui.components.athleteColor
 import com.runningcoach.ui.theme.DataStyle
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.ThemeMode
+import com.runningcoach.ui.theme.ext
 import com.runningcoach.ui.theme.sectionTitle
+import java.nio.file.Path
 
-/** Account (log out), coached athletes (add, remove), display (units, theme), the AI placeholder and about. */
+/** Account (replace key, log out), coached athletes (add, remove), display (units, theme), the AI placeholder and about. */
 @Composable
 fun SettingsScreen(
     connect: ConnectHolder,
@@ -52,29 +56,29 @@ fun SettingsScreen(
     val stacked = LocalWindowWidth.current < Breakpoints.Expanded
     Page("Settings") {
         Section("Account", "The intervals.icu account whose API key RunningCoach uses.", stacked) {
-            AccountRow(state, session.ownerId, 0) {
-                LogoutControl(connect, writing = writing.isNotEmpty(), loggingOut = state.loggingOut)
-            }
-            state.error?.let { ErrorText(it) }
+            Account(connect, state, session.ownerId, writing = writing.isNotEmpty())
         }
         Hairline()
         Section("Athletes", "Athletes you coach. Your key must be able to read each one; RunningCoach checks when you add them.", stacked) {
-            ids.forEachIndexed { i, id ->
-                AccountRow(state, id, i) {
-                    if (id == session.ownerId) {
-                        Tag("You")
-                    } else {
-                        AppButton(
-                            "Remove",
-                            { connect.removeCoached(id) },
-                            kind = ButtonKind.GHOST,
-                            enabled = !state.athleteBusy && !state.loggingOut && id !in writing,
-                        )
+            // Rows sit flush, divided by hairlines alone.
+            Column {
+                ids.forEachIndexed { i, id ->
+                    AccountRow(state, id, i, id) {
+                        if (id == session.ownerId) {
+                            Tag("You")
+                        } else {
+                            AppButton(
+                                "Remove",
+                                { connect.removeCoached(id) },
+                                kind = ButtonKind.GHOST,
+                                enabled = !state.athleteBusy && !state.loggingOut && id !in writing,
+                            )
+                        }
                     }
+                    Hairline()
                 }
-                Hairline()
             }
-            AddAthlete(connect, state)
+            AddAthlete(connect, state, ids)
         }
         Hairline()
         Section("Display", null, stacked) {
@@ -102,7 +106,10 @@ fun SettingsScreen(
         }
         Hairline()
         Section("About", null, stacked) {
-            Muted("RunningCoach · data from intervals.icu · preferences in ${defaultAppDataDir()}", small = false)
+            Muted(
+                "${AppInfo.NAME} ${AppInfo.VERSION} · Data from intervals.icu · Preferences in ${homeRelative(defaultAppDataDir())}",
+                small = false,
+            )
         }
     }
 }
@@ -133,11 +140,19 @@ private fun Section(
 
 private val SectionTitleWidth = 220.dp
 
+/** [path] with the user's home directory shown as `~`, so the About line names no user. */
+private fun homeRelative(path: Path): String {
+    val home = Path.of(System.getProperty("user.home"))
+    return if (path.startsWith(home)) Path.of("~").resolve(home.relativize(path)).toString() else path.toString()
+}
+
+/** An athlete's avatar and name over [subtitle], with [trailing] at the end. */
 @Composable
 private fun AccountRow(
     state: ConnectState,
     id: String,
     index: Int,
+    subtitle: String,
     trailing: @Composable () -> Unit,
 ) {
     Row(
@@ -149,7 +164,7 @@ private fun AccountRow(
         Column(Modifier.weight(1f)) {
             Text(state.nameOf(id), style = MaterialTheme.typography.bodyMedium)
             Text(
-                id,
+                subtitle,
                 style = DataStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -159,27 +174,86 @@ private fun AccountRow(
 }
 
 /**
- * Log out with an explicit choice: keep the athletes and settings on this computer, or remove them. Disabled while a
- * plan write is running, so a write is never cut off halfway.
+ * The owner's row, "{id} · key in {store}", with Replace key and Log out (SPEC AC 121); either opens below the row, never
+ * in it (SPEC AC 122). Log out asks whether to keep the athletes and settings on this computer, and is disabled while a
+ * plan write runs, so a write is never cut off halfway.
  */
 @Composable
-private fun LogoutControl(
+private fun Account(
+    connect: ConnectHolder,
+    state: ConnectState,
+    ownerId: String,
+    writing: Boolean,
+) {
+    var open by remember { mutableStateOf(AccountPanel.NONE) }
+    AccountRow(state, ownerId, 0, "$ownerId · key in ${connect.keyLocation}") {
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+            AppButton("Replace key", { open = AccountPanel.REPLACE_KEY }, enabled = !state.loggingOut)
+            AppButton("Log out", { open = AccountPanel.LOG_OUT }, kind = ButtonKind.DANGER, enabled = !writing && !state.replacingKey)
+        }
+    }
+    when (open) {
+        AccountPanel.NONE -> if (writing) Muted(WRITE_RUNNING_TEXT)
+        AccountPanel.REPLACE_KEY -> ReplaceKey(connect, state) { open = AccountPanel.NONE }
+        AccountPanel.LOG_OUT -> LogoutPanel(connect, writing, state.loggingOut) { open = AccountPanel.NONE }
+    }
+    state.error?.let { ErrorText(it) }
+}
+
+/** Which panel the account row has open below it. */
+private enum class AccountPanel { NONE, REPLACE_KEY, LOG_OUT }
+
+/** The widest an account panel grows. */
+private val AccountPanelWidth = 520.dp
+
+/**
+ * A masked field for a new API key; Save checks it before storing it ([ConnectHolder.replaceKey]). A key that checks out
+ * reconnects, and this screen starts afresh with it.
+ */
+@Composable
+private fun ReplaceKey(
+    connect: ConnectHolder,
+    state: ConnectState,
+    onClose: () -> Unit,
+) {
+    var key by remember { mutableStateOf("") }
+    Panel(Modifier.widthIn(max = AccountPanelWidth)) {
+        Field(
+            "New API key",
+            key,
+            { key = it },
+            secret = true,
+            help = "Checked with intervals.icu before it replaces the key in the ${connect.keyLocation}.",
+            error = state.keyError,
+            onSubmit = { connect.replaceKey(key) },
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+            AppButton(
+                "Save key",
+                { connect.replaceKey(key) },
+                kind = ButtonKind.PRIMARY,
+                enabled = key.isNotBlank(),
+                busy = state.replacingKey,
+            )
+            AppButton("Cancel", onClose, kind = ButtonKind.GHOST, enabled = !state.replacingKey)
+        }
+    }
+}
+
+/** Log out with an explicit choice: keep the athletes and settings on this computer, or remove them. */
+@Composable
+private fun LogoutPanel(
     connect: ConnectHolder,
     writing: Boolean,
     loggingOut: Boolean,
+    onClose: () -> Unit,
 ) {
-    var open by remember { mutableStateOf(false) }
     var clear by remember { mutableStateOf(false) }
-    if (!open) {
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            AppButton("Log out", { open = true }, kind = ButtonKind.DANGER, enabled = !writing)
-            if (writing) Muted(WRITE_RUNNING_TEXT)
-        }
-        return
-    }
-    Panel(Modifier.widthIn(max = 520.dp)) {
+    Panel(Modifier.widthIn(max = AccountPanelWidth)) {
         Text("Log out of intervals.icu?", style = MaterialTheme.typography.titleSmall)
-        Muted("The API key is removed from your OS keychain. Choose what happens to the athletes and settings stored on this computer.")
+        Muted(
+            "The API key is removed from the ${connect.keyLocation}. Choose what happens to the athletes and settings stored on this computer.",
+        )
         OptionCard("Keep athletes, plans and settings", !clear, {
             clear = false
         }, detail = "Reconnect with a key later and pick up where you left off")
@@ -194,23 +268,30 @@ private fun LogoutControl(
             AppButton(
                 "Log out",
                 { connect.logout(clearLocalData = clear) },
-                kind = ButtonKind.DANGER,
+                kind = ButtonKind.DANGER_FILLED,
                 enabled = !writing,
                 busy = loggingOut,
             )
-            AppButton("Cancel", { open = false }, kind = ButtonKind.GHOST, enabled = !loggingOut)
+            AppButton("Cancel", onClose, kind = ButtonKind.GHOST, enabled = !loggingOut)
         }
     }
 }
 
 private const val WRITE_RUNNING_TEXT = "A plan write is running. Log out once it finishes."
 
+/**
+ * The add-athlete field: a typed id is looked up as it rests (SPEC AC 123), and "Add athlete" is enabled only once the
+ * lookup found that athlete and they are not listed in [ids] already.
+ */
 @Composable
 private fun AddAthlete(
     connect: ConnectHolder,
     state: ConnectState,
+    ids: List<String>,
 ) {
     val busy = state.athleteBusy || state.loggingOut
+    val listed = state.addAthleteInput.trim() in ids
+    val canAdd = state.lookupName != null && !listed && !busy
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m), verticalAlignment = Alignment.CenterVertically) {
             Input(
@@ -218,16 +299,18 @@ private fun AddAthlete(
                 connect::onAddAthleteInput,
                 Modifier.weight(1f),
                 placeholder = "Athlete id, for example i123456",
-                isError = state.athleteError != null,
-            ) { connect.addCoached() }
+                isError = state.athleteError != null || state.lookupError != null,
+            ) { if (canAdd) connect.addCoached() }
             AppButton(
                 "Add athlete",
                 { connect.addCoached() },
                 kind = ButtonKind.PRIMARY,
                 busy = busy,
-                enabled = state.addAthleteInput.isNotBlank(),
+                enabled = canAdd,
             )
         }
+        state.lookupName?.let { Muted(if (listed) "Found: $it · Already added" else "Found: $it", color = ext.success) }
+        state.lookupError?.let { ErrorText(it) }
         state.athleteError?.let { ErrorText(it) }
     }
 }
