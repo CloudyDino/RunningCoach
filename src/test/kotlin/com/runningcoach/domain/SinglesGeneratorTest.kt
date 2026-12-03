@@ -4,6 +4,7 @@ import com.runningcoach.testing.PlanFixtures
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -123,7 +124,24 @@ class SinglesGeneratorTest {
 
         val reps = plan.workouts.flatMap(PlanFixtures::leaves).filter { it.hasLabel(StepLabels.SUB_T) }
         reps.forEach { assertEquals(bandByRep.getValue(checkNotNull(it.durationSec)), it.pace, "AC 74 $it") }
-        if (weeks >= 12) assertEquals(bandByRep.keys, reps.map { it.durationSec }.toSet(), "every rep length appears")
+    }
+
+    @ParameterizedTest(name = "runs={0}")
+    @ValueSource(ints = [3, 4, 5, 6, 7])
+    fun `every sub-T rep length appears once the weeks hold their sessions (AC 74)`(runs: Int) {
+        // At the minimum ceiling a week may be too small for any session; at the athlete's volume every week holds them.
+        val volume = PlanFixtures.athleteVolume(method)
+        val request =
+            PlanFixtures.request(
+                method,
+                runsPerWeek = runs,
+                currentVolume = volume,
+                recentLongestRun = PlanFixtures.athleteLongestRun(method),
+            )
+        val plan = PlanFixtures.planAt(request, volume)
+
+        val reps = plan.workouts.flatMap(PlanFixtures::leaves).filter { it.hasLabel(StepLabels.SUB_T) }
+        assertEquals(setOf(180, 360, 600), reps.map { it.durationSec }.toSet(), "every rep length appears")
     }
 
     @ParameterizedTest(name = "runs={0} weeks={1} race={2} ceiling×{3}")
@@ -147,7 +165,8 @@ class SinglesGeneratorTest {
         fun grid(): List<Arguments> =
             (3..7).flatMap { runs ->
                 listOf(6, 12, 30).flatMap { weeks ->
-                    listOf(TEN_K_M, MARATHON_M).flatMap { race -> listOf(1.0, 1.3).map { Arguments.of(runs, weeks, race, it) } }
+                    // At 3× the minimum ceiling the weeks hold their sessions; below it they may be easy-only.
+                    listOf(TEN_K_M, MARATHON_M).flatMap { race -> listOf(1.0, 1.3, 3.0).map { Arguments.of(runs, weeks, race, it) } }
                 }
             }
     }

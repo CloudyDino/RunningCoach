@@ -233,6 +233,7 @@ internal object VolumeRules {
                     input.runsPerWeek,
                     floor = basis.currentVolumeEdited,
                     roundingStep = ProgressionRule.volumeStep(method.volumeUnit),
+                    minimumRun = method.easyRunMinimum,
                 )
             }
         var earlierLongest: Double? = null

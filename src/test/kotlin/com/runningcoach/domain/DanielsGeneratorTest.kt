@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -59,8 +60,29 @@ class DanielsGeneratorTest {
             assertTrue(workouts.count { it.kind == WorkoutKind.QUALITY } <= 1, "week $week quality sessions")
         }
         val stridesRuns = plan.workouts.filter { w -> PlanFixtures.leaves(w).any { it.hasLabel(StepLabels.STRIDES) } }
-        assertTrue(stridesRuns.isNotEmpty())
         stridesRuns.forEach { assertEquals(WorkoutKind.EASY, it.kind, "strides run $it") }
+    }
+
+    @ParameterizedTest(name = "runs={0}")
+    @ValueSource(ints = [3, 4, 5, 6, 7])
+    fun `strides ride on an easy run once its week can keep the method minimum beside them (AC 66)`(runs: Int) {
+        // At the minimum ceiling a week's easy runs may be too short to carry strides; at the athlete's volume they are not.
+        val volume = PlanFixtures.athleteVolume(method)
+        val request =
+            PlanFixtures.request(
+                method,
+                runsPerWeek = runs,
+                currentVolume = volume,
+                recentLongestRun = PlanFixtures.athleteLongestRun(method),
+            )
+        val plan = PlanFixtures.planAt(request, volume)
+
+        val stridesRuns = plan.workouts.filter { w -> PlanFixtures.leaves(w).any { it.hasLabel(StepLabels.STRIDES) } }
+        assertTrue(stridesRuns.isNotEmpty())
+        stridesRuns.forEach {
+            assertEquals(WorkoutKind.EASY, it.kind, "strides run $it")
+            assertTrue((it.steps.first() as LeafStep).volume(VolumeUnit.DISTANCE_M) >= method.easyRunMinimum - 1e-6, "strides run $it")
+        }
     }
 
     @ParameterizedTest(name = "runs={0} weeks={1} race={2} ceiling×{3}")

@@ -82,7 +82,9 @@ Test: [PlanRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/PlanRule
 
 A long run should stay within a fixed share of its week. A plan may break that limit in a couple of weeks as long as
 they are not next to each other; any other offending week has its long run shortened to the share of the rest of
-the week, or gets an advisory when easy running cannot absorb the cut.
+the week, or gets an advisory when easy running cannot absorb the cut. A week of too few runs for an even split to
+keep the share (two, at 35%) is not held to it when another of its runs is as long as the long run: the generator
+splits such a low-volume week evenly. app default (no book source)
 
 Source: [VolumeRules.kt](/src/main/kotlin/com/runningcoach/domain/rules/VolumeRules.kt)
 Source: [WorkoutClassifier.kt](/src/main/kotlin/com/runningcoach/domain/WorkoutClassifier.kt)
@@ -268,6 +270,23 @@ and chapter) or is marked as the app's own choice.
   long run only when its day is one of them, no quality session, and full week 1's volume shared by those days. The
   lead-in is not a build week: its runs do not raise the per-run step, its long run is not held to the long-run share,
   and the peak and taper count full weeks from the Monday after it. app default (no book source)
+- **Low-volume weeks**: a week whose volume cannot give every scheduled easy run the method minimum (1 mi for
+  Daniels, 20 min for Singles) drops the fewest easy runs that lets the rest keep it, keeping those spread furthest from
+  the long run and quality days, and the kept runs share the dropped ones' volume; a run too short to carry strides
+  beside the minimum goes without them. A full week keeps its long run and one easy run: a quality session drops
+  before that last easy run would, and a week with no session left is an easy-only base week. A partial first week
+  keeps whatever fits, possibly nothing. A current volume too small for a long run and an easy run at the minimum gets
+  no plan. As volume grows, later weeks get their runs back. app default (no book source)
+- **Low-volume long-run share**: a week left with two runs splits its volume evenly between them, about half each,
+  instead of holding the long run to the 35% share that two runs cannot both keep (rule 2). A week of three or more
+  runs keeps the share as before. app default (no book source)
+- **Low-volume per-run baseline**: with no recent run, or a typed current volume, the per-run baseline is at least
+  the method minimum as well as current volume over runs per week, so a low volume spread over many runs still allows
+  runs a plan can hold. app default (no book source)
+- **Low-volume race week**: race week plans only as many easy runs, those nearest the race, as its budget gives the
+  method minimum each; a budget under one minimum run leaves the race alone. For an athlete whose current weekly
+  volume is shorter than the race, only race week's easy running is held to the ceiling and the taper: the race itself
+  may pass both, as the plan builds toward it. app default (no book source)
 - **Singles time conversion**: the Singles per-session step is the time to run 1 mi at the fast edge of the easy band,
   rounded to the nearest whole minute and at least one minute; with no easy band a 10:00/mi pace stands in.
   app default (no book source)

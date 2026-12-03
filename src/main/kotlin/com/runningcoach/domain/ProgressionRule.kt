@@ -153,7 +153,8 @@ object ProgressionRule {
 
     /**
      * The recent-run baseline: [recentLongest], but when it is absent or [floor] is set (an edited current volume),
-     * at least [current] ÷ [runsPerWeek] rounded to [roundingStep] (AC 56).
+     * at least [current] ÷ [runsPerWeek] rounded to [roundingStep] (AC 56) and at least [minimumRun], the method's
+     * shortest run, so a low current volume spread over many runs still allows runs a plan can hold.
      */
     fun baselineRun(
         recentLongest: Double?,
@@ -161,10 +162,11 @@ object ProgressionRule {
         runsPerWeek: Int,
         floor: Boolean,
         roundingStep: Double,
+        minimumRun: Double,
     ): Double {
         if (recentLongest != null && !floor) return recentLongest
         val share = (current / runsPerWeek / roundingStep).roundToInt() * roundingStep
-        return maxOf(recentLongest ?: 0.0, share)
+        return maxOf(recentLongest ?: 0.0, share, minimumRun)
     }
 
     private fun regaining(

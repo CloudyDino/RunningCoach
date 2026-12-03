@@ -4,6 +4,7 @@ import com.runningcoach.testing.PlanFixtures
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -33,6 +34,17 @@ class PlanGeneratorPropertiesTest {
         override fun toString() =
             "${method.id} runs=$runsPerWeek weeks=$weeks off=$unavailableDays long=$longRunDay race=$raceDay " +
                 "$raceDistanceM m ceiling ×$ceiling"
+    }
+
+    /** [miles] is the athlete's current weekly volume, a mile of Singles time at the anchor's easy pace. */
+    data class LowVolumeCase(
+        val method: TrainingMethod,
+        val miles: Int,
+        val runsPerWeek: Int,
+        val raceDistanceM: Double,
+        val weeks: Int,
+    ) {
+        override fun toString() = "${method.id} $miles mi runs=$runsPerWeek $raceDistanceM m weeks=$weeks"
     }
 
     data class TaperCase(
@@ -213,7 +225,15 @@ class PlanGeneratorPropertiesTest {
         val raceWeek = spec.weeks - 1
         val volumes = (0..raceWeek).map(weekVolume)
         val step = ProgressionRule.perSessionStep(unit, plan.bands.e.fastSecPerMi)
-        val baseline = ProgressionRule.baselineRun(spec.recentLongestRun, current, spec.runsPerWeek, spec.currentVolumeEdited, rounding)
+        val baseline =
+            ProgressionRule.baselineRun(
+                spec.recentLongestRun,
+                current,
+                spec.runsPerWeek,
+                spec.currentVolumeEdited,
+                rounding,
+                spec.method.easyRunMinimum,
+            )
         val lead = leadInWeeks(spec)
         val firstWeekGuard = round(current / rounding) * rounding + step
 
@@ -280,6 +300,52 @@ class PlanGeneratorPropertiesTest {
         assertEquals(List(lead) { null } + (1..raceWeek + 1 - lead).toList(), plan.weeks.map { it.fullWeek }, "AC 144 full weeks")
         assertTrue(plan.weeks.take(lead).all { it.phase == null }, "the lead-in has no phase")
         assertTrue(plan.weeks.none { it.downWeek }, "AC 81 down weeks")
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("lowVolumeCases")
+    fun `a low current volume generates at the default ceiling with every run at the method minimum`(case: LowVolumeCase) {
+        val request = PlanFixtures.requestAtMiles(case.method, case.miles, case.weeks, case.runsPerWeek, case.raceDistanceM)
+        val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec
+        val plan = PlanGenerator.generate(spec)
+        val unit = spec.method.volumeUnit
+
+        for (workout in plan.workouts.filter { it.kind == WorkoutKind.EASY || it.kind == WorkoutKind.LONG }) {
+            val run = workout.steps.first() as LeafStep
+            assertTrue(run.volume(unit) >= spec.method.easyRunMinimum - 1e-6, "easy-run minimum: $workout")
+        }
+        // A race longer than the athlete's current week may itself pass the ceiling; the running around it may not.
+        for (week in 0 until spec.weeks) {
+            val running =
+                plan.workouts.filter { it.weekIndex == week && it.kind != WorkoutKind.RACE }.sumOf {
+                    PlanFixtures.stepVolume(
+                        it,
+                        unit,
+                    )
+                }
+            assertTrue(running <= spec.volumeCeiling + 1e-6, "week $week $running above ${spec.volumeCeiling}")
+        }
+        val race = plan.workouts.single { it.kind == WorkoutKind.RACE }
+        if (race.volume <= spec.currentVolume) {
+            assertTrue(PlanFixtures.weekStepVolume(plan, spec.weeks - 1, unit) <= spec.volumeCeiling + 1e-6, "race week")
+        }
+        val week1 = PlanFixtures.weekStepVolume(plan, 0, unit)
+        assertEquals(spec.currentVolume, week1, ProgressionRule.roundingTolerance(unit) + 1e-6, "week 1")
+    }
+
+    @ParameterizedTest(name = "{0} {1} mi")
+    @MethodSource("rampBackCases")
+    fun `a low-volume 5-run plan drops easy runs in its first weeks and has every run back by the peak`(
+        id: MethodId,
+        miles: Int,
+    ) {
+        val runs = 5
+        val request = PlanFixtures.requestAtMiles(methodFor(id), miles, weeks = 16, runsPerWeek = runs, raceDistanceM = FIVE_K_M)
+        val plan = PlanGenerator.generate(assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec)
+        val counts = (0 until plan.spec.weeks).map { week -> plan.workouts.count { it.weekIndex == week } }
+
+        assertTrue(counts.first() < runs, "week 1 runs $counts")
+        assertTrue(counts.take(plan.spec.peakWeekIndex + 1).contains(runs), "every run back by the peak: $counts")
     }
 
     @Test
@@ -451,6 +517,23 @@ class PlanGeneratorPropertiesTest {
 
         @JvmStatic
         fun methods(): List<TrainingMethod> = listOf(DanielsMethod(), SinglesMethod())
+
+        /** 5 and 8 mi a week over 3 and 5 runs to a 5K and a half, and a 15 mi week to a marathon. */
+        @JvmStatic
+        fun lowVolumeCases(): List<LowVolumeCase> =
+            methods().flatMap { method ->
+                listOf(5, 8).flatMap { miles ->
+                    listOf(3, 5).flatMap { runs ->
+                        listOf(FIVE_K_M, HALF_MARATHON_M).flatMap { race ->
+                            listOf(12, 16).map { LowVolumeCase(method, miles, runs, race, it) }
+                        }
+                    }
+                } + LowVolumeCase(method, 15, 4, MARATHON_M, 16)
+            }
+
+        /** Singles' sessions hold a 5 mi week to fewer runs through the peak, so its case is at 8 mi. */
+        @JvmStatic
+        fun rampBackCases(): List<Arguments> = listOf(Arguments.of(MethodId.DANIELS, 5), Arguments.of(MethodId.SINGLES, 8))
 
         /** The ceiling setting the peak (1×) and the safe-ramp peak setting it (unbounded); Singles 1× is disabled. */
         @JvmStatic

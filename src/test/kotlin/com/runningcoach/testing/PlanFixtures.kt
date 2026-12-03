@@ -1,6 +1,7 @@
 package com.runningcoach.testing
 
 import com.runningcoach.domain.AnchorCandidate
+import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.FIVE_K_M
@@ -14,6 +15,7 @@ import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanSpec
 import com.runningcoach.domain.PlanValidation
 import com.runningcoach.domain.PlannedWorkout
+import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.SECONDS_PER_MINUTE
 import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.TrainingMethod
@@ -57,6 +59,22 @@ object PlanFixtures {
             VolumeUnit.DISTANCE_M -> LONGEST_MILES * METERS_PER_MILE
             VolumeUnit.TIME_SEC -> LONGEST_MINUTES * SECONDS_PER_MINUTE.toDouble()
         }
+
+    /**
+     * A request for an athlete running [miles] a week, with no recent run, at the default ceiling. For a time method a
+     * mile is the method's per-session step: a mile at the anchor's easy pace.
+     */
+    fun requestAtMiles(
+        method: TrainingMethod,
+        miles: Int,
+        weeks: Int,
+        runsPerWeek: Int,
+        raceDistanceM: Double,
+    ): PlanRequest {
+        val mile = ProgressionRule.perSessionStep(method.volumeUnit, method.bands(AnchorSelector.anchorVdot(FIVE_K_ANCHOR)).e.fastSecPerMi)
+        val request = request(method, weeks, runsPerWeek, raceDistanceM = raceDistanceM, ceiling = null, currentVolume = miles * mile)
+        return request.copy(volumeCeiling = PlanRequestValidator.defaultCeiling(request))
+    }
 
     /** A request whose race falls on [raceDay] of week [weeks] from the default start. */
     fun request(

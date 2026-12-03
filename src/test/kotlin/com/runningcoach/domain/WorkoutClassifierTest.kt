@@ -369,6 +369,14 @@ class WorkoutClassifierTest {
             listOf(
                 Arguments.of("Daniels", PlanFixtures.plan(PlanFixtures.request(DanielsMethod()), 1.0)),
                 Arguments.of("Singles", PlanFixtures.plan(PlanFixtures.request(SinglesMethod()), 1.0)),
+                // Weeks that drop easy runs, Singles' down to two that split the week evenly, read back with no rule 2 flag.
+                Arguments.of("Daniels 5 mi", lowVolumePlan(DanielsMethod())),
+                Arguments.of("Singles 5 mi", lowVolumePlan(SinglesMethod())),
             )
+
+        private fun lowVolumePlan(method: TrainingMethod): GeneratedPlan {
+            val request = PlanFixtures.requestAtMiles(method, miles = 5, weeks = 12, runsPerWeek = 5, raceDistanceM = FIVE_K_M)
+            return PlanGenerator.generate((PlanRequestValidator.validate(request) as PlanValidation.Ok).spec)
+        }
     }
 }

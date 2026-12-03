@@ -58,6 +58,9 @@ interface TrainingMethod {
     /** Non-consecutive weeks allowed above [longRunMaxShare]. */
     val longRunExceptionAllowance: Int
 
+    /** Whether a week of [runs] runs is held to [longRunMaxShare]: fewer runs cannot all stay under it. */
+    fun longRunShareBinds(runs: Int): Boolean = runs * longRunMaxShare >= 1.0
+
     /** Per-session zone volume cap as a share of the week's volume, by zone. */
     val sessionZoneCaps: Map<Zone, Double>
 

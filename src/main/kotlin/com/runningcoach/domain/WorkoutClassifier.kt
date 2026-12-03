@@ -264,12 +264,19 @@ object WorkoutClassifier {
     /**
      * Ascending indices of full weeks with volume in which some LONG run passes the method's long-run share; a partial
      * lead-in week ([AnalysedPlan.leadInWeeks]) is not held to the share, as the generator does not hold it (SPEC AC 134).
+     * Nor is a long run in a week of too few runs to keep the share ([TrainingMethod.longRunShareBinds]) when another
+     * of its runs is as long: the generator splits such a week evenly.
      */
     fun longRunShareViolations(plan: AnalysedPlan): List<Int> =
         (plan.leadInWeeks until plan.weekCount).filter { i ->
             val weekVolume = plan.weekVolume(i)
+            val week = plan.week(i)
             weekVolume > 0 &&
-                plan.week(i).any { it.kind == WorkoutKind.LONG && it.volume > plan.method.longRunMaxShare * weekVolume + SHARE_EPSILON }
+                week.any { long ->
+                    long.kind == WorkoutKind.LONG &&
+                        long.volume > plan.method.longRunMaxShare * weekVolume + SHARE_EPSILON &&
+                        (plan.method.longRunShareBinds(week.size) || week.none { it !== long && it.volume >= long.volume - SHARE_EPSILON })
+                }
         }
 
     /**

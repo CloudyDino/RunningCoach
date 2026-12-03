@@ -103,9 +103,17 @@ class ProgressionTest {
 
     @Test
     fun `the baseline run is floored at current over runs per week when there is no recent run or the floor is set`() {
-        assertEquals(3.0, ProgressionRule.baselineRun(3.0, 12.0, 3, floor = false, roundingStep = 1.0))
-        assertEquals(4.0, ProgressionRule.baselineRun(null, 12.0, 3, floor = false, roundingStep = 1.0))
-        assertEquals(4.0, ProgressionRule.baselineRun(3.0, 12.0, 3, floor = true, roundingStep = 1.0))
-        assertEquals(6.0, ProgressionRule.baselineRun(6.0, 12.0, 3, floor = true, roundingStep = 1.0))
+        assertEquals(3.0, ProgressionRule.baselineRun(3.0, 12.0, 3, floor = false, roundingStep = 1.0, minimumRun = 1.0))
+        assertEquals(4.0, ProgressionRule.baselineRun(null, 12.0, 3, floor = false, roundingStep = 1.0, minimumRun = 1.0))
+        assertEquals(4.0, ProgressionRule.baselineRun(3.0, 12.0, 3, floor = true, roundingStep = 1.0, minimumRun = 1.0))
+        assertEquals(6.0, ProgressionRule.baselineRun(6.0, 12.0, 3, floor = true, roundingStep = 1.0, minimumRun = 1.0))
+    }
+
+    @Test
+    fun `the floored baseline run is never under the method's shortest run`() {
+        assertEquals(2.0, ProgressionRule.baselineRun(null, 3.0, 5, floor = false, roundingStep = 1.0, minimumRun = 2.0))
+        assertEquals(2.0, ProgressionRule.baselineRun(0.5, 3.0, 5, floor = true, roundingStep = 1.0, minimumRun = 2.0))
+        // Without the floor, the recent run is the baseline however short.
+        assertEquals(0.5, ProgressionRule.baselineRun(0.5, 3.0, 5, floor = false, roundingStep = 1.0, minimumRun = 2.0))
     }
 }
