@@ -2,11 +2,14 @@ package com.runningcoach.ui
 
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.HALF_MARATHON_M
+import com.runningcoach.domain.PlanPhaseName
+import com.runningcoach.domain.PlannedWeek
 import com.runningcoach.domain.SinglesMethod
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.testing.PlanFixtures
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 class PlanPhasesTest {
@@ -37,5 +40,27 @@ class PlanPhasesTest {
         assertEquals(volumes.max(), volumes[peak])
         assertTrue(volumes.drop(peak + 1).all { it < volumes[peak] })
         assertTrue(phases.drop(peak + 1).all { it == PlanPhase.TAPER })
+    }
+
+    @Test
+    fun `AC 116 a generated plan's bars take the generator's own phases, and only a plan without weeks the heuristic`() {
+        val plan = plan(DanielsMethod())
+        // Week for week the generator's phase, its lead-in (no phase) as Base.
+        assertEquals(plan.weeks.map { it.phase?.name ?: PlanPhase.BASE.name }, phasesFor(plan).map { it.name })
+        assertEquals(plan.spec.peakWeekIndex, phasesFor(plan).indexOf(PlanPhase.PEAK))
+        // The fixture is one where the heuristic reads the weeks differently, so the generator's phases are the ones used.
+        assertNotEquals(planPhases(plan), phasesFor(plan))
+        assertEquals(planPhases(plan), phasesFor(plan.copy(weeks = emptyList())))
+    }
+
+    @Test
+    fun `AC 82 a down week's bar takes the hairline role, and no other week's does`() {
+        val plan = plan(DanielsMethod())
+
+        assertEquals(
+            BarRole.HAIRLINE,
+            barRole(PlannedWeek(index = 4, fullWeek = 5, phase = PlanPhaseName.BUILD, downWeek = true, volume = 1.0)),
+        )
+        assertEquals(plan.weeks.map { BarRole.PHASE }, plan.weeks.map(::barRole))
     }
 }

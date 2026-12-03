@@ -28,12 +28,14 @@ import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.RUN_TYPES
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.SafeBuildWarning
+import com.runningcoach.domain.Vdot
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.formatOneDecimal
 import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.mondayOnOrBefore
+import com.runningcoach.domain.paceSecPerMi
 import com.runningcoach.domain.parseGoalTime
 import com.runningcoach.domain.parseRaceTime
 import kotlinx.coroutines.CoroutineDispatcher
@@ -108,8 +110,9 @@ internal fun goalTimeError(text: String): String? =
  * [defaultCeiling], the default for the inputs as they stand once computed (null while they change); a blank
  * [currentVolume] stands for [computedCurrentVolume], the method's current volume from history (null without one,
  * or before a load). Neither default is ever written into its field. [warning] is the preview's
- * safe-build notice; [calendarNote] says when calendar events could not be read.
- * [recentRuns] are the lookback's runs, newest first.
+ * safe-build notice and [checks] its Checks card; [selectedWeek] is the week the preview peeks at.
+ * [calendarNote] says when calendar events could not be read. [recentRuns] are the lookback's runs, newest first, as
+ * of [today], the last load's date.
  */
 data class GeneratorState(
     val loading: Boolean = false,
@@ -130,11 +133,14 @@ data class GeneratorState(
     val hardEffortIds: Set<String> = emptySet(),
     val candidates: List<AnchorCandidate> = emptyList(),
     val recentRuns: List<RunActivity> = emptyList(),
+    val today: LocalDate? = null,
     val selectedAnchor: AnchorCandidate? = null,
     val validation: PlanValidation? = null,
     val fieldErrors: Map<String, String> = emptyMap(),
     val preview: GeneratedPlan? = null,
     val warning: SafeBuildWarning? = null,
+    val checks: List<CheckRow> = emptyList(),
+    val selectedWeek: Int = 0,
     val calendarNote: String? = null,
     val replacePrompt: ReplaceInfo? = null,
     val result: CreateResult? = null,
@@ -183,6 +189,9 @@ class GeneratorHolder(
      */
     private var defaultJob: Job? = null
     private var defaultGeneration = 0L
+
+    /** The preview scheduled by the last input change ([schedulePreview]); a newer change or a [preview] cancels it. */
+    private var autoPreview: Job? = null
 
     /**
      * The open replace prompt: confirming writes exactly this plan, for this athlete, replacing only this plan id, and
@@ -249,7 +258,8 @@ class GeneratorHolder(
      * [Analytics.ESTABLISHED_LOOKBACK_WEEKS] weeks of run history for the progression basis, calendar spans and stored
      * settings, then sets the anchor candidates, default anchor, default start date, the ceiling (the draft, else the
      * stored value for the method's unit, else blank for the default) and the computed current volume a blank current
-     * volume field stands for (AC 65). Calendar events that cannot be read leave the spans out, with a note.
+     * volume field stands for (AC 65). Calendar events that cannot be read leave the spans out, with a note. The
+     * preview then rebuilds on its own ([schedulePreview]).
      */
     fun load(): Job =
         loads.launch {
@@ -286,9 +296,11 @@ class GeneratorHolder(
                     preview = null,
                     validation = null,
                     warning = null,
+                    checks = emptyList(),
                     defaultCeiling = null,
                     replacePrompt = null,
                     recentRuns = runs,
+                    today = day,
                     hardEffortIds = stored.hardEffortActivityIds,
                     candidates = candidates,
                     selectedAnchor = AnchorSelector.defaultAnchor(candidates, day),
@@ -297,6 +309,7 @@ class GeneratorHolder(
                 )
             }
             refreshDefaultCeiling()
+            schedulePreview()
         }
 
     /**
@@ -457,57 +470,97 @@ class GeneratorHolder(
     }
 
     /**
-     * Validates the form on [compute] and, when valid, generates the preview there too, a blank ceiling at the default
-     * the last input change is computing. Unparseable text fields and the validator's errors land in
-     * [GeneratorState.fieldErrors] by `FIELD_` name. Sends no request (AC 81).
+     * Validates the form on [compute] and, when valid, generates the preview and its checks there too, a blank ceiling
+     * at the default the last input change is computing. Unparseable text fields and the validator's errors land in
+     * [GeneratorState.fieldErrors] by `FIELD_` name, a blank plan name or race date among them. Stands in for the
+     * preview an input change scheduled. Sends no request (AC 81).
      */
-    fun preview(): Job =
-        scope.launch {
-            shownWrite = null
-            val form = state.value
-            val athleteId = session.selectedAthleteId.value
-            val version = inputVersion
-            val day = today
-            if (day == null) {
-                mutableState.update { it.copy(error = NOT_LOADED_MESSAGE) }
-                return@launch
+    fun preview(): Job {
+        autoPreview?.cancel()
+        return scope.launch { buildPreview(manual = true) }
+    }
+
+    /**
+     * Previews [AUTO_PREVIEW_DELAY_MS] after an input change, cancelling the preview the change before scheduled, so a
+     * burst of edits previews once (SPEC AC 114). A form being filled in has yet to give its plan name and race date,
+     * so this preview reports neither as missing, and it builds nothing until the form validates.
+     */
+    private fun schedulePreview() {
+        autoPreview?.cancel()
+        autoPreview =
+            scope.launch {
+                delay(AUTO_PREVIEW_DELAY_MS)
+                buildPreview(manual = false)
             }
-            val (request, errors) = readForm(form, day)
-            if (request == null || errors.isNotEmpty()) {
-                mutableState.update { it.copy(error = null, fieldErrors = errors, validation = null, preview = null, warning = null) }
-                return@launch
-            }
-            defaultJob?.join()
-            // The form or the athlete changed while the default was computed: this preview no longer matches them.
-            if (version != inputVersion || athleteId != session.selectedAthleteId.value) return@launch
-            val default = state.value.defaultCeiling
-            val outcome =
-                withContext(compute) {
-                    val validation = PlanRequestValidator.validate(request.copy(volumeCeiling = request.volumeCeiling ?: default))
-                    val plan = (validation as? PlanValidation.Ok)?.let { PlanGenerator.generate(it.spec) }
-                    // The default is the plan's safe-ramp peak, so the warning and the help text name the same peak.
-                    val warning = if (plan != null && default != null) PlanRequestValidator.safeBuildWarning(plan, default) else null
-                    PreviewOutcome(validation, plan, warning)
-                }
-            // The form or the athlete changed while generating: this preview no longer matches them.
-            if (version != inputVersion || athleteId != session.selectedAthleteId.value) return@launch
-            val fieldErrors = (outcome.validation as? PlanValidation.Invalid)?.errors.orEmpty().associate { it.field to it.message }
+    }
+
+    /**
+     * The preview of the form as it stands; a [manual] one also dismisses the shown write outcome and errors, and says
+     * what a missing load, plan name or race date leaves undone. A scheduled one leaves those to the load and the write.
+     */
+    private suspend fun buildPreview(manual: Boolean) {
+        if (manual) shownWrite = null
+        val form = state.value
+        val athleteId = session.selectedAthleteId.value
+        val version = inputVersion
+        val day = today
+        if (day == null) {
+            if (manual) mutableState.update { it.copy(error = NOT_LOADED_MESSAGE) }
+            return
+        }
+        val (request, read) = readForm(form, day)
+        // readForm reports these two only when blank.
+        val errors = if (manual) read else read - setOf(FIELD_NAME, PlanRequestValidator.FIELD_RACE_DATE)
+        if (request == null || read.isNotEmpty()) {
             mutableState.update {
                 it.copy(
-                    error = null,
-                    fieldErrors = fieldErrors,
-                    validation = outcome.validation,
-                    preview = outcome.plan,
-                    warning = outcome.warning,
+                    error = if (manual) null else it.error,
+                    fieldErrors = errors,
+                    validation = null,
+                    preview = null,
+                    warning = null,
+                    checks = emptyList(),
                 )
             }
+            return
         }
+        defaultJob?.join()
+        // The form or the athlete changed while the default was computed: this preview no longer matches them.
+        if (version != inputVersion || athleteId != session.selectedAthleteId.value) return
+        val default = state.value.defaultCeiling
+        val outcome =
+            withContext(compute) {
+                val validation = PlanRequestValidator.validate(request.copy(volumeCeiling = request.volumeCeiling ?: default))
+                val plan = (validation as? PlanValidation.Ok)?.let { PlanGenerator.generate(it.spec) }
+                // The default is the plan's safe-ramp peak, so the warning and the help text name the same peak.
+                val warning = if (plan != null && default != null) PlanRequestValidator.safeBuildWarning(plan, default) else null
+                PreviewOutcome(validation, plan, warning, plan?.let { planChecks(it, warning, day) }.orEmpty())
+            }
+        // The form or the athlete changed while generating: this preview no longer matches them.
+        if (version != inputVersion || athleteId != session.selectedAthleteId.value) return
+        val fieldErrors = (outcome.validation as? PlanValidation.Invalid)?.errors.orEmpty().associate { it.field to it.message }
+        mutableState.update {
+            it.copy(
+                error = if (manual) null else it.error,
+                fieldErrors = fieldErrors,
+                validation = outcome.validation,
+                preview = outcome.plan,
+                warning = outcome.warning,
+                checks = outcome.checks,
+                selectedWeek = outcome.plan?.let { plan -> it.selectedWeek.coerceAtMost(plan.spec.weeks - 1) } ?: it.selectedWeek,
+            )
+        }
+    }
 
-    /** A preview's result: the validation, the plan when valid and its warning. */
+    /** Selects the preview week the peek shows (SPEC AC 115). */
+    fun selectWeek(index: Int) = mutableState.update { it.copy(selectedWeek = index) }
+
+    /** A preview's result: the validation, the plan when valid, its warning and its checks. */
     private class PreviewOutcome(
         val validation: PlanValidation,
         val plan: GeneratedPlan?,
         val warning: SafeBuildWarning?,
+        val checks: List<CheckRow>,
     )
 
     /**
@@ -649,7 +702,8 @@ class GeneratorHolder(
     /**
      * Applies an input change; any preview no longer matches the inputs, so it is dropped, and so is the default
      * ceiling unless [keepDefault] (a ceiling or plan-name edit, which the default does not depend on). A dropped
-     * default is computed again for the new inputs, cancelling the computation for the old ones.
+     * default is computed again for the new inputs, cancelling the computation for the old ones, and a new preview is
+     * scheduled.
      */
     private fun edit(
         keepDefault: Boolean = false,
@@ -663,11 +717,13 @@ class GeneratorHolder(
                 preview = null,
                 validation = null,
                 warning = null,
+                checks = emptyList(),
                 result = null,
                 defaultCeiling = next.defaultCeiling.takeIf { keepDefault },
             )
         }
         if (!keepDefault) refreshDefaultCeiling()
+        schedulePreview()
     }
 
     private fun candidatesFor(
@@ -738,6 +794,12 @@ class GeneratorHolder(
         /** How long a ceiling edit waits before it is saved, so a burst of keystrokes is saved once. */
         const val CEILING_SAVE_DELAY_MS = 300L
 
+        /** How long the preview waits after an input change, so a burst of keystrokes previews once (SPEC AC 114). */
+        const val AUTO_PREVIEW_DELAY_MS = 400L
+
+        /** How many weeks back the hard-efforts list shows every run (SPEC AC 113). */
+        const val HARD_EFFORT_RECENT_WEEKS = 6L
+
         /** Shown under the volume fields when the calendar could not be read. */
         const val CALENDAR_UNREAD_NOTE =
             "Your intervals.icu calendar could not be read, so sick, holiday and injury days are not taken into account."
@@ -793,6 +855,27 @@ fun GeneratorState.weeksHelp(): String? {
     // The partial week runs from the start to the next Monday, where full week 1 begins.
     val leadInDays = ChronoUnit.DAYS.between(start, mondayOnOrBefore(start).plusWeeks(1))
     return "${countOf(weeks - 1L, "week")} + ${countOf(leadInDays, "day")}"
+}
+
+/**
+ * The hard-efforts list (SPEC AC 113): every recent run when [expanded], else the runs of the last
+ * [GeneratorHolder.HARD_EFFORT_RECENT_WEEKS] weeks plus older ones that look hard (a race, marked hard, or run faster
+ * than the selected anchor's easy band); and how many runs that leaves out.
+ */
+fun GeneratorState.hardEffortRows(expanded: Boolean): Pair<List<RunActivity>, Int> {
+    val day = today
+    if (expanded || day == null) return recentRuns to 0
+    val from = day.minusWeeks(GeneratorHolder.HARD_EFFORT_RECENT_WEEKS)
+    val easyFastest = selectedAnchor?.let { Vdot.zones(AnchorSelector.anchorVdot(it)).e.fastSecPerMi }
+    val shown =
+        recentRuns.filter { run ->
+            val pace = run.paceSecPerMi
+            run.startDateLocal.toLocalDate() >= from ||
+                run.race ||
+                run.id in hardEffortIds ||
+                (pace != null && easyFastest != null && pace < easyFastest)
+        }
+    return shown to recentRuns.size - shown.size
 }
 
 /** [n] [unit]s, or `1 [unit]`. */

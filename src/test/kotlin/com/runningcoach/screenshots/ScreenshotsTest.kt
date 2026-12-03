@@ -276,7 +276,7 @@ class ScreenshotsTest {
                 ImageComposeScene(640, 900, Density(1f)) {
                     RunningCoachTheme(theme) {
                         Surface(color = MaterialTheme.colorScheme.background) {
-                            Panel(Modifier.padding(Spacing.l)) { PlanPreview(plan) }
+                            Panel(Modifier.padding(Spacing.l)) { PlanPreview(plan, selectedWeek = 0, onSelectWeek = {}) }
                         }
                     }
                 }

@@ -12,6 +12,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.runningcoach.domain.LOOKBACK_WEEKS
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
 import com.runningcoach.ui.components.ButtonKind
@@ -42,7 +43,10 @@ fun GeneratorScreen(
         "New plan",
         context = athlete?.let { "for ${names.nameOf(it)}" },
         loading = state.loading,
-        actions = { IconAction(AppIcons.Refresh, "Reload athlete data", { holder.load() }, enabled = !state.loading) },
+        actions = {
+            Muted("Uses $LOOKBACK_WEEKS weeks of history")
+            IconAction(AppIcons.Refresh, "Reload athlete data", { holder.load() }, enabled = !state.loading)
+        },
         footer = { WriteBar(state, holder, athlete?.let(names::nameOf)) },
     ) {
         state.error?.let { ErrorText(it) }

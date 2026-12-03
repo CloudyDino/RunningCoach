@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -39,6 +40,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDecoration
@@ -69,7 +71,13 @@ data class ChartBar(
     val color: Color? = null,
 )
 
-/** Vertical bars on a light grid; PLANNED bars are dashed outlines; [ceiling] draws a dashed limit line. */
+/** The chart's left margin, where the axis labels sit; bars share the width right of it. */
+private val AxisWidth = 34.dp
+
+/**
+ * Vertical bars on a light grid; PLANNED bars are dashed outlines; [ceiling] draws a dashed limit line. [onBarClick]
+ * makes bars clickable, and the [selected] bar is outlined in the primary colour.
+ */
 @Composable
 fun BarChart(
     bars: List<ChartBar>,
@@ -78,6 +86,8 @@ fun BarChart(
     height: Dp = 210.dp,
     ceiling: Double? = null,
     ceilingLabel: String? = null,
+    selected: Int? = null,
+    onBarClick: ((Int) -> Unit)? = null,
 ) {
     val measurer = rememberTextMeasurer()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -85,9 +95,22 @@ fun BarChart(
     val colors = ext
     val labelStyle = MaterialTheme.typography.caption.copy(color = muted, lineHeight = TextUnit.Unspecified)
     val valueStyle = DataStyles.tiny.copy(color = muted)
-    Canvas(modifier.fillMaxWidth().height(height)) {
+    val selectedColor = MaterialTheme.colorScheme.primary
+    val click =
+        if (onBarClick == null) {
+            Modifier
+        } else {
+            Modifier.pointerInput(bars.size, onBarClick) {
+                detectTapGestures { tap ->
+                    val left = AxisWidth.toPx()
+                    val i = ((tap.x - left) / ((size.width - left) / bars.size)).toInt()
+                    if (tap.x >= left && i in bars.indices) onBarClick(i)
+                }
+            }
+        }
+    Canvas(modifier.fillMaxWidth().height(height).then(click)) {
         if (bars.isEmpty()) return@Canvas
-        val left = 34.dp.toPx()
+        val left = AxisWidth.toPx()
         val bottom = Spacing.wide.toPx()
         val top = Spacing.xl.toPx()
         val plotH = size.height - bottom - top
@@ -127,6 +150,9 @@ fun BarChart(
                     val c = bar.color ?: if (bar.kind == BarKind.NOW) colors.barNow else colors.barPast
                     drawRoundRect(c, Offset(x, y(bar.value)), Size(w, h), radius)
                 }
+            }
+            if (i == selected) {
+                drawRoundRect(selectedColor, Offset(x, y(bar.value)), Size(w, h), radius, style = Stroke(SelectedBorder.toPx()))
             }
             if (bar.label != null) {
                 val style = if (bar.kind == BarKind.NOW) valueStyle.copy(color = colors.barNow) else valueStyle

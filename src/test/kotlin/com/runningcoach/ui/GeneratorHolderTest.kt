@@ -9,13 +9,17 @@ import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.VerificationRunner
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
+import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSource
+import com.runningcoach.domain.FIVE_K_M
+import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.LOOKBACK_WEEKS
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanGenerator
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.RuleIds
+import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.SECONDS_PER_MINUTE
 import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.VolumeUnit
@@ -33,9 +37,13 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -1452,6 +1460,136 @@ class GeneratorHolderTest {
             session.close()
         }
 
+    private fun run(
+        id: String,
+        daysAgo: Long,
+        secPerMile: Double,
+        race: Boolean = false,
+    ): RunActivity {
+        val miles = 5.0
+        val time = (miles * secPerMile).toInt()
+        return RunActivity(id, today.minusDays(daysAgo).atTime(7, 0), "Run", miles * METERS_PER_MILE, time, time, race, null)
+    }
+
+    @Test
+    fun `AC 113 the hard-efforts list shows 6 weeks of runs plus older hard-looking ones, and Show all reveals the rest`() {
+        // A 25:00 5K: VDOT about 38, whose easy band is slower than 9:00 /mi.
+        val anchor = AnchorCandidate(AnchorSource.RACE, today.minusDays(3), FIVE_K_M, 1500.0, "race")
+        val recentEasy = run("recentEasy", daysAgo = 41, secPerMile = 660.0)
+        val oldEasy = run("oldEasy", daysAgo = 43, secPerMile = 660.0)
+        val oldRace = run("oldRace", daysAgo = 60, secPerMile = 660.0, race = true)
+        val oldMarked = run("oldMarked", daysAgo = 70, secPerMile = 660.0)
+        val oldFast = run("oldFast", daysAgo = 80, secPerMile = 450.0)
+        val olderEasy = run("olderEasy", daysAgo = 90, secPerMile = 700.0)
+        val state =
+            GeneratorState(
+                today = today,
+                recentRuns = listOf(recentEasy, oldEasy, oldRace, oldMarked, oldFast, olderEasy),
+                hardEffortIds = setOf("oldMarked"),
+                selectedAnchor = anchor,
+            )
+
+        assertEquals(listOf(recentEasy, oldRace, oldMarked, oldFast) to 2, state.hardEffortRows(expanded = false))
+        assertEquals(state.recentRuns to 0, state.hardEffortRows(expanded = true))
+        // Without an anchor there is no easy band to be faster than.
+        assertEquals(listOf(recentEasy, oldRace, oldMarked) to 3, state.copy(selectedAnchor = null).hardEffortRows(expanded = false))
+        // All recent: nothing to reveal, so no expander.
+        assertEquals(listOf(recentEasy) to 0, state.copy(recentRuns = listOf(recentEasy)).hardEffortRows(expanded = false))
+    }
+
+    @Test
+    fun `AC 114 a burst of edits previews once, 400 ms after the last, with the blank ceiling's default`() =
+        runTest {
+            ownerActivities()
+            val (session, holder) = holder()
+            holder.load().join()
+            val previews = mutableListOf<GeneratedPlan>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                holder.state
+                    .mapNotNull { it.preview }
+                    .distinctUntilChanged { a, b -> a === b }
+                    .collect { previews += it }
+            }
+            val start = PlanRequestValidator.defaultStartDate(today)
+
+            holder.setName("Spring 10K")
+            testScheduler.advanceTimeBy(EDIT_GAP_MS)
+            holder.setRaceDate(start.plusWeeks(11).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY)))
+            testScheduler.advanceTimeBy(EDIT_GAP_MS)
+            holder.setRaceDistance(TEN_K_M)
+            testScheduler.advanceTimeBy(GeneratorHolder.AUTO_PREVIEW_DELAY_MS - 1)
+            testScheduler.runCurrent()
+
+            // The first edit's preview would have been due by now; each edit cancelled the one before.
+            assertNull(holder.state.value.preview)
+            testScheduler.advanceTimeBy(2)
+            testScheduler.runCurrent()
+            val plan = assertNotNull(holder.state.value.preview, "${holder.state.value.fieldErrors}")
+            assertEquals(PlanGenerator.safeRampPeak(plan.spec), plan.spec.volumeCeiling)
+            testScheduler.advanceTimeBy(10 * GeneratorHolder.AUTO_PREVIEW_DELAY_MS)
+            testScheduler.runCurrent()
+            assertEquals(1, previews.size)
+            session.close()
+        }
+
+    @Test
+    fun `AC 114 an invalid form previews nothing and a form being filled in is not told what it has yet to give`() =
+        runTest {
+            ownerActivities()
+            val (session, holder) = holder()
+            holder.load().join()
+
+            holder.setRaceDistance(TEN_K_M)
+            awaitAutoPreview()
+
+            assertNull(holder.state.value.preview)
+            assertEquals(emptyMap(), holder.state.value.fieldErrors)
+            holder.fillValidForm()
+            holder.setCeiling("abc")
+            awaitAutoPreview()
+            val state = holder.state.value
+            assertNull(state.preview)
+            assertEquals(setOf(PlanRequestValidator.FIELD_VOLUME_CEILING), state.fieldErrors.keys)
+            session.close()
+        }
+
+    @Test
+    fun `AC 115 the peek starts on the first week, a bar selects another, and the checks list passes and fails`() =
+        runTest {
+            ownerActivities()
+            val (session, holder) = holder()
+            holder.load().join()
+            holder.fillValidForm()
+            holder.preview().join()
+
+            val atDefault = holder.state.value
+            assertNotNull(atDefault.preview)
+            assertEquals(0, atDefault.selectedWeek)
+            // The default ceiling is the safe-ramp peak, and a generated plan raises no plan-shape rule.
+            assertTrue(atDefault.checks.size > 1 && atDefault.checks.all { it.passed }, "${atDefault.checks}")
+            holder.selectWeek(3)
+            assertEquals(3, holder.state.value.selectedWeek)
+
+            holder.setCeilingIn("40", METERS_PER_MILE).join()
+            holder.preview().join()
+            val above = holder.state.value
+            val safeBuild = above.checks.first()
+            assertFalse(safeBuild.passed)
+            assertEquals(above.warning?.message { formatVolumeMiles(it) }, safeBuild.detail)
+            assertTrue(above.checks.drop(1).all { it.passed }, "${above.checks}")
+            assertEquals(3, above.selectedWeek)
+            session.close()
+        }
+
+    /** Runs the holder's work, background scope included, through the delay of a preview the last edit scheduled. */
+    private fun TestScope.awaitAutoPreview() {
+        testScheduler.advanceTimeBy(GeneratorHolder.AUTO_PREVIEW_DELAY_MS + 1)
+        testScheduler.runCurrent()
+    }
+
+    /** [metres] as the domain's reasons show a distance volume. */
+    private fun formatVolumeMiles(metres: Double): String = "${formatOneDecimal(metres / METERS_PER_MILE)} mi"
+
     private companion object {
         const val OWNER = "i900001"
         const val COACHED = "i900002"
@@ -1461,5 +1599,6 @@ class GeneratorHolderTest {
         const val COMPLETED_WEEKS = 4
         const val RECORD_PEAK_M = 20000.0
         const val EASY_SEC_PER_MILE = 540.0
+        const val EDIT_GAP_MS = 100L
     }
 }

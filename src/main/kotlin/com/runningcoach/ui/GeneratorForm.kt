@@ -42,6 +42,7 @@ import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatDuration
+import com.runningcoach.domain.formatOneDecimal
 import com.runningcoach.domain.label
 import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.parseRaceTime
@@ -58,6 +59,7 @@ import com.runningcoach.ui.components.Labelled
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.OptionCard
 import com.runningcoach.ui.components.Panel
+import com.runningcoach.ui.components.Segmented
 import com.runningcoach.ui.components.Split
 import com.runningcoach.ui.components.TableColumn
 import com.runningcoach.ui.components.withCurrentDate
@@ -78,13 +80,23 @@ private val RACE_DISTANCE_LABELS =
         MARATHON_M to "Marathon",
     )
 
+/** What a plan builds toward; only a race plan exists so far, the others show as coming. */
+private enum class PlanGoal(
+    val label: String,
+) {
+    RACE("Race"),
+    BASE("Base · soon"),
+    MAINTENANCE("Maintenance · soon"),
+    POST_RACE("Post-race · soon"),
+}
+
 private val METHOD_DETAILS =
     mapOf(
         MethodId.DANIELS to "Phased build, E/M/T/I/R paces, distance-based",
         MethodId.SINGLES to "Sub-threshold most days, time-based",
     )
 
-/** The plan form: method, race, dates, days, ceiling, fitness anchor and hard efforts. */
+/** The plan form: goal, method, race, dates, days, ceiling, fitness anchor and hard efforts. */
 @Composable
 internal fun FormCard(
     state: GeneratorState,
@@ -92,6 +104,9 @@ internal fun FormCard(
 ) {
     val errors = state.fieldErrors
     Panel(Modifier.fillMaxWidth(), spacing = Spacing.xl) {
+        Labelled("Goal") {
+            Segmented(PlanGoal.entries, PlanGoal.RACE, PlanGoal::label, {}, enabled = { it == PlanGoal.RACE })
+        }
         Labelled("Method") {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
                 MethodId.entries.forEach { method ->
@@ -174,6 +189,7 @@ internal fun FormCard(
                 c == state.selectedAnchor,
                 { holder.selectAnchor(c) },
                 detail = "${c.source.label} · ${c.date.format(Dates.dayMonthYear)}",
+                trailing = "VDOT ${formatOneDecimal(AnchorSelector.anchorVdot(c))}",
             )
         }
         ManualRaceForm(holder)
@@ -343,15 +359,19 @@ private fun ManualRaceForm(holder: GeneratorHolder) {
     }
 }
 
-/** The lookback's runs with a tick box each; ticked runs count as hard efforts for the anchor. */
+/**
+ * The lookback's recent and hard-looking runs with a tick box each, the rest behind "Show all" (SPEC AC 113); ticked
+ * runs count as hard efforts for the anchor.
+ */
 @Composable
 private fun HardEfforts(
     state: GeneratorState,
     holder: GeneratorHolder,
 ) {
     val units = LocalUnits.current
-    val runs = state.recentRuns
-    if (runs.isEmpty()) {
+    var expanded by remember { mutableStateOf(false) }
+    val (runs, hidden) = state.hardEffortRows(expanded)
+    if (state.recentRuns.isEmpty()) {
         Muted("No recent runs.")
         return
     }
@@ -378,6 +398,14 @@ private fun HardEfforts(
         },
         onRowClick = { holder.toggleHardEffort(runs[it].id) },
     )
+    // Collapsing hides runs only when some are neither recent nor hard-looking.
+    if (hidden > 0 || (expanded && state.hardEffortRows(expanded = false).second > 0)) {
+        AppButton(
+            if (expanded) "Show recent and hard-looking runs" else "Show all ${runs.size + hidden} runs",
+            { expanded = !expanded },
+            kind = ButtonKind.GHOST,
+        )
+    }
 }
 
 internal fun distanceLabel(distanceM: Double): String = RACE_DISTANCE_LABELS[distanceM] ?: "${formatDecimal(distanceM)} m"

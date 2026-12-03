@@ -9,7 +9,7 @@ read them through the theme (`ext.<role>`), never as literals, and this file nam
 
 | Role | Purpose |
 |---|---|
-| `hairline` | 1 dp borders and dividers instead of shadows; the Material `outline` slot takes the same colour |
+| `hairline` | 1 dp borders and dividers instead of shadows; the Material `outline` slot takes the same colour. Also the plan preview's down-week bar (`barRole`), so a down week reads as a gap in the phase colours |
 | `spanInjured` | An INJURED calendar span: a tinted bar across every day it covers |
 | `spanSick` | A SICK calendar span: a tinted bar across every day it covers |
 | `spanHoliday` | A HOLIDAY calendar span: a tinted bar across every day it covers |
