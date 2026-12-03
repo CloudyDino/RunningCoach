@@ -201,7 +201,9 @@ class RulesEngineTest {
         kind: SpanKind,
         first: LocalDate,
         last: LocalDate,
-    ) = CalendarSpan(70, kind, first, last, "Calf strain", null)
+        availability: Availability = Availability.UNAVAILABLE,
+        sports: List<String>? = null,
+    ) = CalendarSpan(70, kind, first, last, "Calf strain", null, availability, canTrainSports = sports)
 
     private fun List<Suggestion>.withoutCalendarSource() = map { it.copy(reason = it.reason.removeSuffix(CALENDAR_SOURCE)) }
 
@@ -257,6 +259,22 @@ class RulesEngineTest {
 
         assertTrue(result.isNotEmpty() && result.all { it.ruleId == RuleIds.rule(8) && it.reason.endsWith(CALENDAR_SOURCE) }, "$result")
         assertEquals(spanOnly, result)
+    }
+
+    @Test
+    fun `a NORMAL or LIMITED INJURED or SICK span covering today gives no rule 8, a LIMITED one without running does (AC 17)`() {
+        val plain = RulesEngine.analyse(mixedInput())
+        for (kind in listOf(SpanKind.INJURED, SpanKind.SICK)) {
+            for (availability in listOf(Availability.NORMAL, Availability.LIMITED)) {
+                val covering = span(kind, START.minusDays(2), START.plusDays(3), availability)
+
+                assertEquals(plain, RulesEngine.analyse(mixedInput().copy(calendarSpans = listOf(covering))), "$kind $availability")
+            }
+            val rideOnly = span(kind, START.minusDays(2), START.plusDays(3), Availability.LIMITED, listOf("Ride"))
+            val result = RulesEngine.analyse(mixedInput().copy(calendarSpans = listOf(rideOnly)))
+            assertTrue(result.isNotEmpty() && result.all { it.ruleId == RuleIds.rule(8) }, "$kind ${result.keys()}")
+        }
+        assertTrue(plain.any { it.ruleId != RuleIds.rule(8) })
     }
 
     @Test

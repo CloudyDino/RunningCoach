@@ -549,9 +549,11 @@ class MonthGridTest {
         // Theme.kt holds the values; the doc names roles only, so it cannot drift from them.
         assertNull(Regex("#[0-9A-Fa-f]{6}|\\d+ ?%").find(design)?.value)
         for (colors in listOf(DarkExtended, LightExtended)) {
-            val roles = SpanKind.entries.map { colors.span(it) }
+            val roles = listOf(SpanKind.SICK, SpanKind.INJURED, SpanKind.HOLIDAY).map { colors.span(it) }
             assertEquals(roles.size, roles.toSet().size)
             assertEquals(listOf(colors.spanSick, colors.spanInjured, colors.spanHoliday), roles)
+            // An away period from the preferences is shown as a holiday is.
+            assertEquals(colors.spanHoliday, colors.span(SpanKind.AWAY))
         }
     }
 

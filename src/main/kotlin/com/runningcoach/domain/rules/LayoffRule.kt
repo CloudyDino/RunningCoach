@@ -2,6 +2,7 @@ package com.runningcoach.domain.rules
 
 import com.runningcoach.domain.AnalysisInput
 import com.runningcoach.domain.Analytics
+import com.runningcoach.domain.Availability
 import com.runningcoach.domain.GoalBeforeLayoff
 import com.runningcoach.domain.GoalUpdate
 import com.runningcoach.domain.METERS_PER_MILE
@@ -110,8 +111,9 @@ internal object LayoffRule {
 
     /**
      * Every stretch of consecutive missed days before today in the window, latest first. A day is missed when it has no
-     * counted run or a SICK or INJURED span covers it, run or not (AC 36); holidays cover none (AC 38). Separate
-     * stretches never add up: only one stretch can be a layoff. A stretch reaching the window start has no run before
+     * counted run or an UNAVAILABLE SICK or INJURED span covers it, run or not (AC 36, AC 18); holidays, away periods and
+     * NORMAL or LIMITED illness spans cover none (AC 38). Separate stretches never add up: only one stretch can be a
+     * layoff. A stretch reaching the window start has no run before
      * it on record, so it is only kept when a span covers that first day (the span began before the window).
      */
     internal fun missedStretches(input: AnalysisInput): List<Layoff> {
@@ -123,7 +125,7 @@ internal object LayoffRule {
                 .toSet()
         val illDays =
             input.calendarSpans
-                .filter { it.kind.illness }
+                .filter { it.kind.illness && it.effectiveAvailability == Availability.UNAVAILABLE }
                 .flatMap { it.days(input.activitiesFrom, yesterday) }
                 .toSet()
         val stretches = mutableListOf<Layoff>()

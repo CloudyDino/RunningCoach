@@ -3,10 +3,12 @@ package com.runningcoach.app
 import com.runningcoach.data.AthleteDto
 import com.runningcoach.data.EventDto
 import com.runningcoach.data.GoalBeforeLayoffRecord
+import com.runningcoach.data.IntervalsJson
 import com.runningcoach.data.PaceTargetDto
 import com.runningcoach.data.SportSettingsDto
 import com.runningcoach.data.StepDto
 import com.runningcoach.data.WorkoutDocDto
+import com.runningcoach.domain.Availability
 import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.GoalBeforeLayoff
@@ -17,10 +19,12 @@ import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.StepNode
 import com.runningcoach.domain.Vdot
+import com.runningcoach.domain.WeekdayAvailability
 import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.WorkoutEncoder
 import com.runningcoach.domain.leaves
 import org.junit.jupiter.api.Test
+import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlin.math.abs
 import kotlin.test.assertEquals
@@ -157,5 +161,92 @@ class DtoMappingTest {
         assertEquals(LocalDate.of(2027, 3, 4), legacy.layoffLast)
         assertTrue(legacy.overlaps(LocalDate.of(2027, 3, 1), LocalDate.of(2027, 3, 4)))
         assertTrue(!legacy.overlaps(LocalDate.of(2027, 3, 5), LocalDate.of(2027, 3, 20)))
+    }
+
+    private fun events(json: String) = IntervalsJson.decodeFromString<List<EventDto>>(json).map(DtoMapping::event)
+
+    @Test
+    fun `an event's training availability, cap and sports map onto the event and its span (AC 8)`() {
+        val event =
+            events(
+                """
+                [{"id":9,"category":"INJURED","start_date_local":"2027-03-01T00:00:00","end_date_local":"2027-03-05T00:00:00",
+                  "name":"Calf","training_availability":"LIMITED","max_training_time":2700,"can_train_sports":["Run","Ride"],
+                  "type":"Run","distance":5000.0,"distance_target":10000.0}]
+                """.trimIndent(),
+            ).single()
+
+        assertEquals("LIMITED", event.trainingAvailability)
+        assertEquals(2700, event.maxTrainingTimeSec)
+        assertEquals(listOf("Run", "Ride"), event.canTrainSports)
+        assertEquals("Run", event.type)
+        assertEquals(5000.0, event.distanceM)
+        assertEquals(10000.0, event.distanceTargetM)
+        val span = EventSpans.spans(listOf(event)).single()
+        assertEquals(Availability.LIMITED, span.availability)
+        assertEquals(2700, span.capSec)
+        assertEquals(listOf("Run", "Ride"), span.canTrainSports)
+        assertEquals(LocalDate.of(2027, 3, 4), span.last)
+    }
+
+    @Test
+    fun `a SICK, INJURED or HOLIDAY event without availability, or with an unknown one, is UNAVAILABLE (AC 9)`() {
+        val spans =
+            EventSpans.spans(
+                events(
+                    """
+                    [{"id":1,"category":"HOLIDAY","start_date_local":"2027-03-01T00:00:00"},
+                     {"id":2,"category":"SICK","start_date_local":"2027-03-01T00:00:00","training_availability":"MAYBE"},
+                     {"id":3,"category":"INJURED","start_date_local":"2027-03-01T00:00:00","training_availability":"NORMAL"}]
+                    """.trimIndent(),
+                ),
+            )
+
+        assertEquals(
+            listOf(Availability.UNAVAILABLE, Availability.UNAVAILABLE, Availability.NORMAL),
+            spans.map { it.availability },
+        )
+        assertTrue(spans.all { it.capSec == null && it.canTrainSports == null })
+    }
+
+    @Test
+    fun `no intervals icu event category maps to an away span`() {
+        val away = events("""[{"id":1,"category":"AWAY","start_date_local":"2027-03-01T00:00:00"}]""")
+
+        assertEquals(emptyList(), EventSpans.spans(away))
+    }
+
+    private fun athlete(availability: String) = IntervalsJson.decodeFromString<AthleteDto>("""{"id":"i900041"$availability}""")
+
+    @Test
+    fun `the athlete's weekday availability maps listed days and leaves the rest NORMAL (AC 10)`() {
+        // ISO day numbers: 2 is Tuesday, 4 is Thursday; the OpenAPI schema does not state the encoding.
+        val athlete =
+            athlete(
+                ""","training_availability":[{"day_of_week":2,"training_availability":"UNAVAILABLE"},
+                    {"day_of_week":4,"training_availability":"LIMITED","max_training_time":2700}]""",
+            )
+
+        val weekdays = DtoMapping.weekdayAvailability(athlete)
+
+        assertEquals(DayOfWeek.entries.toSet(), weekdays.keys)
+        assertEquals(WeekdayAvailability(Availability.UNAVAILABLE), weekdays[DayOfWeek.TUESDAY])
+        assertEquals(WeekdayAvailability(Availability.LIMITED, capSec = 45 * 60), weekdays[DayOfWeek.THURSDAY])
+        val others = DayOfWeek.entries - setOf(DayOfWeek.TUESDAY, DayOfWeek.THURSDAY)
+        assertTrue(others.all { weekdays[it] == WeekdayAvailability(Availability.NORMAL) }, "$weekdays")
+    }
+
+    @Test
+    fun `a missing or empty weekday availability list, or a day number outside 1 to 7, leaves every weekday NORMAL (AC 10)`() {
+        val allNormal = DayOfWeek.entries.associateWith { WeekdayAvailability(Availability.NORMAL) }
+
+        assertEquals(allNormal, DtoMapping.weekdayAvailability(athlete("")))
+        assertEquals(allNormal, DtoMapping.weekdayAvailability(athlete(""","training_availability":[]""")))
+        assertEquals(
+            allNormal,
+            DtoMapping.weekdayAvailability(
+                athlete(""","training_availability":[{"day_of_week":0,"training_availability":"UNAVAILABLE"}]"""),
+            ),
+        )
     }
 }

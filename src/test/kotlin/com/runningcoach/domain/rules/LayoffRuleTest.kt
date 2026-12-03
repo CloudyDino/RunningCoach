@@ -1,6 +1,7 @@
 package com.runningcoach.domain.rules
 
 import com.runningcoach.domain.AnalysedPlan
+import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.GoalBeforeLayoff
 import com.runningcoach.domain.GoalUpdate
@@ -367,7 +368,8 @@ class LayoffRuleTest {
         kind: SpanKind,
         first: LocalDate,
         last: LocalDate,
-    ) = CalendarSpan(70, kind, first, last, "Flu", null)
+        availability: Availability = Availability.UNAVAILABLE,
+    ) = CalendarSpan(70, kind, first, last, "Flu", null, availability)
 
     /**
      * The latest stretch of missed days on 1 Dec 2026 (0 with none), with a run on each of [runDays], [spans] on the
@@ -420,6 +422,21 @@ class LayoffRuleTest {
         assertEquals(4, missedDays(everyDay, listOf(span(SpanKind.INJURED, nov(24), nov(27)))))
         // Overlapping spans count their shared days once; today and later are not yet missed.
         assertEquals(7, missedDays(everyDay, sick + span(SpanKind.INJURED, nov(26), LocalDate.of(2026, 12, 5))))
+    }
+
+    @Test
+    fun `a NORMAL or LIMITED SICK or INJURED span adds no missed day where runs exist, and run-free days stay missed (AC 18)`() {
+        val everyDay = (1..30).map(::nov)
+        val noRunsFrom20th = (1..19).map(::nov)
+        for (kind in listOf(SpanKind.SICK, SpanKind.INJURED)) {
+            for (availability in listOf(Availability.NORMAL, Availability.LIMITED)) {
+                val spans = listOf(span(kind, nov(24), nov(27), availability))
+
+                assertEquals(0, missedDays(everyDay, spans), "$kind $availability")
+                assertEquals(11, missedDays(noRunsFrom20th, spans), "$kind $availability")
+            }
+            assertEquals(4, missedDays(everyDay, listOf(span(kind, nov(24), nov(27), Availability.UNAVAILABLE))))
+        }
     }
 
     @Test

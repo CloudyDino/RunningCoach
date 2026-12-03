@@ -15,6 +15,8 @@ import com.runningcoach.data.WellnessDto
 import com.runningcoach.data.WorkoutDocDto
 import com.runningcoach.data.WorkoutDto
 import com.runningcoach.domain.ActivityInterval
+import com.runningcoach.domain.Availabilities
+import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.EventSpans
@@ -32,8 +34,10 @@ import com.runningcoach.domain.RepeatBlock
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.StepNode
+import com.runningcoach.domain.WeekdayAvailability
 import com.runningcoach.domain.WellnessRecord
 import com.runningcoach.domain.WorkoutDoc
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
 import kotlin.math.abs
@@ -53,6 +57,9 @@ object DtoMapping {
 
     /** `YYYY-MM-DD` prefix of a `start_date_local` timestamp. */
     private const val DATE_LENGTH = 10
+
+    /** `day_of_week` values, ISO Monday through Sunday. */
+    private val ISO_DAYS_OF_WEEK = DayOfWeek.MONDAY.value..DayOfWeek.SUNDAY.value
 
     /** [dto] with the recorded intervals of [detail]; an interval without `elapsed_time` is dropped. */
     fun activity(
@@ -91,7 +98,34 @@ object DtoMapping {
             planWorkoutId = dto.planWorkoutId,
             lastDate = EventSpans.lastCoveredDay(date, dto.endDateLocal),
             description = dto.description,
+            trainingAvailability = dto.trainingAvailability,
+            maxTrainingTimeSec = dto.maxTrainingTime,
+            canTrainSports = dto.canTrainSports,
+            type = dto.type,
+            distanceM = dto.distance,
+            distanceTargetM = dto.distanceTarget,
         )
+    }
+
+    /**
+     * The athlete's standing availability on each of the 7 weekdays (AC 10); a weekday the list leaves out is NORMAL.
+     * `day_of_week` is read as ISO 1 = Monday … 7 = Sunday: the OpenAPI schema does not state its encoding, so this is
+     * unverified, and a value outside 1–7 is ignored.
+     */
+    fun weekdayAvailability(athlete: AthleteDto): Map<DayOfWeek, WeekdayAvailability> {
+        val listed =
+            athlete.trainingAvailability
+                .mapNotNull { entry ->
+                    entry.dayOfWeek?.takeIf { it in ISO_DAYS_OF_WEEK }?.let { day ->
+                        DayOfWeek.of(day) to
+                            WeekdayAvailability(
+                                Availabilities.parse(entry.trainingAvailability),
+                                entry.maxTrainingTime,
+                                entry.canTrainSports,
+                            )
+                    }
+                }.toMap()
+        return DayOfWeek.entries.associateWith { listed[it] ?: WeekdayAvailability(Availability.NORMAL) }
     }
 
     /** A plan folder; its start date is null when intervals.icu stores none. */

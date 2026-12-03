@@ -21,6 +21,22 @@ data class AthleteDto(
     val id: String,
     val name: String? = null,
     val sportSettings: List<SportSettingsDto> = emptyList(),
+    /** The athlete's standing availability per weekday; a weekday not listed is NORMAL. Read only, never sent. */
+    @SerialName("training_availability") val trainingAvailability: List<AthleteTrainingAvailabilityDto> = emptyList(),
+)
+
+/**
+ * One weekday of the OpenAPI `AthleteTrainingAvailability` schema (https://intervals.icu/api/v1/docs). The schema types
+ * `day_of_week` as an int32 without saying which day is which; it is read as ISO 1 = Monday … 7 = Sunday, unverified.
+ */
+@Serializable
+data class AthleteTrainingAvailabilityDto(
+    @SerialName("day_of_week") val dayOfWeek: Int? = null,
+    /** NORMAL, LIMITED or UNAVAILABLE. */
+    @SerialName("training_availability") val trainingAvailability: String? = null,
+    /** Seconds. */
+    @SerialName("max_training_time") val maxTrainingTime: Int? = null,
+    @SerialName("can_train_sports") val canTrainSports: List<String>? = null,
 )
 
 /** Per-sport settings of an athlete: one record, by numeric [id], shared by every activity type in [types]. */
@@ -103,6 +119,16 @@ data class EventDto(
     /** Exclusive end of a multi-day event; absent for a single-day event. */
     @SerialName("end_date_local") val endDateLocal: String? = null,
     val description: String? = null,
+    /** NORMAL, LIMITED or UNAVAILABLE on a SICK, INJURED or HOLIDAY event. Read only, never sent. */
+    @SerialName("training_availability") val trainingAvailability: String? = null,
+    /** Seconds. */
+    @SerialName("max_training_time") val maxTrainingTime: Int? = null,
+    @SerialName("can_train_sports") val canTrainSports: List<String>? = null,
+    val type: String? = null,
+    /** Metres. */
+    val distance: Double? = null,
+    /** Metres. */
+    @SerialName("distance_target") val distanceTarget: Double? = null,
 )
 
 /** The plan currently applied to an athlete, from `GET|PUT /athlete/{id}/training-plan`. */

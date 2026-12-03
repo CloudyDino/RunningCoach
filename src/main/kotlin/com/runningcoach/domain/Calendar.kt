@@ -23,6 +23,13 @@ data class CalendarEvent(
     val planWorkoutId: Long?,
     val lastDate: LocalDate = date,
     val description: String? = null,
+    /** intervals.icu `training_availability`, as sent; null when the event has none. */
+    val trainingAvailability: String? = null,
+    val maxTrainingTimeSec: Int? = null,
+    val canTrainSports: List<String>? = null,
+    val type: String? = null,
+    val distanceM: Double? = null,
+    val distanceTargetM: Double? = null,
 ) {
     companion object {
         /** [category] of a planned workout, as intervals.icu spells it. */
@@ -30,16 +37,23 @@ data class CalendarEvent(
     }
 }
 
-/** A multi-day calendar category; an [illness] span stops training, a holiday only takes the athlete away. */
+/**
+ * A multi-day calendar category; an [illness] span stops training, a holiday only takes the athlete away. AWAY is an
+ * away period kept in the app's preferences, never an intervals.icu category.
+ */
 enum class SpanKind(
     val illness: Boolean,
 ) {
     SICK(true),
     INJURED(true),
     HOLIDAY(false),
+    AWAY(false),
 }
 
-/** A SICK, INJURED or HOLIDAY event's covered days, [first] through [last] inclusive; [note] is its description. */
+/**
+ * A SICK, INJURED or HOLIDAY event's covered days, or a preferences away period's, [first] through [last] inclusive;
+ * [note] is its description. [availability], [capSec] and [canTrainSports] are its training availability (SPEC D12).
+ */
 data class CalendarSpan(
     val eventId: Long,
     val kind: SpanKind,
@@ -47,7 +61,16 @@ data class CalendarSpan(
     val last: LocalDate,
     val name: String,
     val note: String?,
+    val availability: Availability = Availability.UNAVAILABLE,
+    val capSec: Int? = null,
+    val canTrainSports: List<String>? = null,
 ) {
+    /** [availability] as it applies to running (AC 12). */
+    val effectiveAvailability: Availability get() = Availabilities.effective(availability, canTrainSports)
+
+    /** How notes name the span: an away period has no event name. */
+    val noteName: String get() = if (kind == SpanKind.AWAY) AWAY_NOTE_NAME else name
+
     /** Whether [date] is one of the covered days. */
     fun covers(date: LocalDate): Boolean = date in first..last
 
@@ -59,6 +82,10 @@ data class CalendarSpan(
         val last = minOf(last, to)
         return generateSequence(maxOf(first, from)) { it.plusDays(1) }.takeWhile { it <= last }.toList()
     }
+
+    private companion object {
+        const val AWAY_NOTE_NAME = "your away period"
+    }
 }
 
 /** Covered ranges of multi-day calendar events. */
@@ -69,11 +96,12 @@ object EventSpans {
     /** `YYYY-MM-DD` prefix of an `end_date_local` timestamp. */
     private const val DATE_LENGTH = 10
 
-    // Which of several spans on one day comes first: INJURED, then SICK, then HOLIDAY, then the latest to start.
-    private val KIND_ORDER = listOf(SpanKind.INJURED, SpanKind.SICK, SpanKind.HOLIDAY)
+    // Which of several spans on one day comes first: INJURED, then SICK, then HOLIDAY, then AWAY, then the latest to start.
+    private val KIND_ORDER = listOf(SpanKind.INJURED, SpanKind.SICK, SpanKind.HOLIDAY, SpanKind.AWAY)
+    private val EVENT_KINDS = listOf(SpanKind.SICK, SpanKind.INJURED, SpanKind.HOLIDAY)
     private val PRECEDENCE = compareBy<CalendarSpan> { KIND_ORDER.indexOf(it.kind) }.thenByDescending { it.first }
 
-    /** The [spans] covering [date], INJURED first, then SICK, then HOLIDAY, each kind latest start first. */
+    /** The [spans] covering [date], INJURED first, then SICK, then HOLIDAY, then AWAY, each kind latest start first. */
     fun covering(
         spans: List<CalendarSpan>,
         date: LocalDate,
@@ -106,11 +134,24 @@ object EventSpans {
         to: LocalDate,
     ): List<CalendarEvent> = events.filter { it.date <= to && it.lastDate >= from }
 
-    /** One span per SICK, INJURED or HOLIDAY event, in event order. */
+    /**
+     * One span per SICK, INJURED or HOLIDAY event, in event order, carrying the event's training availability (AC 8,
+     * 9); no event category is ever an AWAY span.
+     */
     fun spans(events: List<CalendarEvent>): List<CalendarSpan> =
         events.mapNotNull { event ->
-            SpanKind.entries.firstOrNull { it.name == event.category }?.let { kind ->
-                CalendarSpan(event.id, kind, event.date, event.lastDate, event.name, event.description)
+            EVENT_KINDS.firstOrNull { it.name == event.category }?.let { kind ->
+                CalendarSpan(
+                    event.id,
+                    kind,
+                    event.date,
+                    event.lastDate,
+                    event.name,
+                    event.description,
+                    Availabilities.parse(event.trainingAvailability),
+                    event.maxTrainingTimeSec,
+                    event.canTrainSports,
+                )
             }
         }
 }

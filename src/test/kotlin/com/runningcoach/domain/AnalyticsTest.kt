@@ -111,7 +111,8 @@ class AnalyticsTest {
         kind: SpanKind,
         first: LocalDate,
         last: LocalDate,
-    ) = CalendarSpan(1, kind, first, last, kind.name, null)
+        availability: Availability = Availability.UNAVAILABLE,
+    ) = CalendarSpan(1, kind, first, last, kind.name, null, availability)
 
     @Test
     fun `current volume leaves out a zero week overlapping a sick span or an open injury report (AC 40)`() {
@@ -121,10 +122,31 @@ class AnalyticsTest {
 
         assertEquals(10000.0, Analytics.currentVolume(threeRunWeeks, volumeToday, VolumeUnit.DISTANCE_M, sick, emptyList()))
         assertEquals(3000.0, Analytics.currentVolume(threeRunWeeks, volumeToday, VolumeUnit.TIME_SEC, emptyList(), openReport))
+        // An UNAVAILABLE holiday leaves its run week out too (AC 15), so the three other weeks remain.
         assertEquals(
-            7500.0,
-            Analytics.currentVolume(threeRunWeeks, volumeToday, VolumeUnit.DISTANCE_M, holidayOnRunWeek, emptyList()),
+            20000.0 / 3,
+            assertNotNull(Analytics.currentVolume(threeRunWeeks, volumeToday, VolumeUnit.DISTANCE_M, holidayOnRunWeek, emptyList())),
+            1e-9,
         )
+    }
+
+    @Test
+    fun `current volume keeps a zero week under a NORMAL span and leaves out any week under a LIMITED or UNAVAILABLE one (AC 15)`() {
+        // 20, 22, 0 and 24 mi.
+        val history = mapOf(0L to 20.0, 1L to 22.0, 3L to 24.0).map { (week, mi) -> activity(monday.plusWeeks(week), mi * METERS_PER_MILE) }
+        val zeroWeek = monday.plusWeeks(2)
+
+        fun current(spans: List<CalendarSpan>) =
+            assertNotNull(Analytics.currentVolume(history, volumeToday, VolumeUnit.DISTANCE_M, spans, emptyList())) / METERS_PER_MILE
+
+        assertEquals(16.5, current(listOf(span(SpanKind.HOLIDAY, zeroWeek, zeroWeek.plusDays(2), Availability.NORMAL))), 1e-9)
+        assertEquals(22.0, current(listOf(span(SpanKind.HOLIDAY, zeroWeek, zeroWeek.plusDays(2), Availability.UNAVAILABLE))), 1e-9)
+        // A LIMITED span over the first run week leaves it out, run or not.
+        assertEquals(46.0 / 3, current(listOf(span(SpanKind.AWAY, monday.plusDays(3), monday.plusDays(3), Availability.LIMITED))), 1e-9)
+        // A LIMITED span with no running sport is unavailable.
+        val rideOnly =
+            CalendarSpan(2, SpanKind.HOLIDAY, monday, monday, "Ride", null, Availability.LIMITED, canTrainSports = listOf("Ride"))
+        assertEquals(46.0 / 3, current(listOf(rideOnly)), 1e-9)
     }
 
     @ParameterizedTest(name = "{0}")
@@ -152,7 +174,12 @@ class AnalyticsTest {
     fun `current volume counts a zero week when the span ends the Sunday before it (AC 41)`() {
         val endsBefore = listOf(span(SpanKind.INJURED, lastWeek.minusDays(5), lastWeek.minusDays(1)))
 
-        assertEquals(7500.0, Analytics.currentVolume(threeRunWeeks, volumeToday, VolumeUnit.DISTANCE_M, endsBefore, emptyList()))
+        // The span lies in the run week before, which it leaves out (AC 15); the zero week still counts.
+        assertEquals(
+            20000.0 / 3,
+            assertNotNull(Analytics.currentVolume(threeRunWeeks, volumeToday, VolumeUnit.DISTANCE_M, endsBefore, emptyList())),
+            1e-9,
+        )
     }
 
     @Test
@@ -190,6 +217,16 @@ class AnalyticsTest {
                 monday,
             ),
         )
+    }
+
+    @Test
+    fun `only a LIMITED or UNAVAILABLE injured span is a recent injury (AC 19)`() {
+        fun recent(availability: Availability) =
+            Analytics.recentInjury(emptyList(), listOf(span(SpanKind.INJURED, monday.minusDays(3), monday, availability)), monday)
+
+        assertFalse(recent(Availability.NORMAL))
+        assertTrue(recent(Availability.LIMITED))
+        assertTrue(recent(Availability.UNAVAILABLE))
     }
 
     @Test
@@ -326,6 +363,20 @@ class AnalyticsTest {
         )
         assertEquals(6, Analytics.recentRunPattern(history, patternToday, emptyList())?.runsPerWeek)
         assertNull(Analytics.recentRunPattern(history, patternToday, spans + span(SpanKind.SICK, patternToday.minusWeeks(2), patternToday)))
+    }
+
+    @Test
+    fun `weeks touching only NORMAL spans count toward the pattern, LIMITED ones are left out (AC 16)`() {
+        val busy = mapOf(MONDAY to 5.0, TUESDAY to 5.0, THURSDAY to 5.0, FRIDAY to 5.0, SATURDAY to 20.0, SUNDAY to 5.0)
+        val history = weeksOf(0L..4L, busy) + weeksOf(5L..7L, fourRuns)
+
+        fun spans(availability: Availability) = listOf(span(SpanKind.HOLIDAY, monday, monday.plusWeeks(4).plusDays(6), availability))
+
+        assertEquals(6, Analytics.recentRunPattern(history, patternToday, spans(Availability.NORMAL))?.runsPerWeek)
+        assertEquals(
+            RunPattern(4, setOf(TUESDAY, THURSDAY, SATURDAY, SUNDAY), SUNDAY),
+            Analytics.recentRunPattern(history, patternToday, spans(Availability.LIMITED)),
+        )
     }
 
     @Test

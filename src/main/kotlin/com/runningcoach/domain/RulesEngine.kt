@@ -89,14 +89,16 @@ object RulesEngine {
     }
 
     /**
-     * Each SICK or INJURED span covering today as an active report (AC 32); one that has ended behaves as a resolved
-     * report, which drives nothing (AC 33, 34). A span that an open in-app report starts within gives way to that report
-     * (AC 35); a resolved one does not, so the span still covers today. Holidays never count (AC 38).
+     * Each UNAVAILABLE SICK or INJURED span covering today as an active report (AC 32, AC 17); one that has ended behaves
+     * as a resolved report, which drives nothing (AC 33, 34). A span that an open in-app report starts within gives way to
+     * that report (AC 35); a resolved one does not, so the span still covers today. Holidays and away periods never
+     * count (AC 38).
      */
     private fun calendarReports(input: AnalysisInput): List<InjuryReport> =
         input.calendarSpans
             .filter { span ->
                 span.kind.illness &&
+                    span.effectiveAvailability == Availability.UNAVAILABLE &&
                     span.covers(input.today) &&
                     input.injuryReports.none { it.active && span.covers(it.startDate) }
             }.map { InjuryReport(it.first, it.name, resolvedOn = null, fromCalendar = true) }

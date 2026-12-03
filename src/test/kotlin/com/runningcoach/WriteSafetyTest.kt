@@ -10,7 +10,13 @@ import com.runningcoach.app.CreateMode
 import com.runningcoach.app.CreateResult
 import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.VerificationRunner
+import com.runningcoach.data.ApplyPlanDto
+import com.runningcoach.data.FolderCreateDto
+import com.runningcoach.data.IntervalsJson
 import com.runningcoach.data.PreferencesStore
+import com.runningcoach.data.SportSettingsUpdateDto
+import com.runningcoach.data.WorkoutCreateDto
+import com.runningcoach.data.WorkoutUpdateDto
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.RuleIds
@@ -129,6 +135,31 @@ class WriteSafetyTest {
         val client = sources("data").getValue("data/IntervalsClient.kt")
 
         assertEquals(writeCalls.toSet(), clientWriteMethods(client))
+    }
+
+    @Test
+    fun `AC 14 (2a-features) no body the client sends and no client source carries a training availability field`() {
+        val client = sources("data").getValue("data/IntervalsClient.kt")
+        // Every write body, each field set, as sent; the client may send no other body type.
+        val bodies =
+            listOf(
+                FolderCreateDto::class to
+                    IntervalsJson.encodeToString(
+                        FolderCreateDto("PLAN", "Spring 10K", "2027-03-01T00:00:00", listOf("Run"), listOf("PACE")),
+                    ),
+                WorkoutCreateDto::class to IntervalsJson.encodeToString(WorkoutCreateDto(1, "Run", 3, "Easy 5.0 mi", "- Easy 5mi")),
+                WorkoutUpdateDto::class to IntervalsJson.encodeToString(WorkoutUpdateDto("Easy 4.0 mi", "- Easy 4mi")),
+                ApplyPlanDto::class to IntervalsJson.encodeToString(ApplyPlanDto(1, "2027-03-01")),
+                SportSettingsUpdateDto::class to IntervalsJson.encodeToString(SportSettingsUpdateDto(3.5)),
+            )
+        val sent = Regex("""body: (\w+Dto)\b|\b(\w+Dto)\(""").findAll(client).map { it.groupValues.drop(1).first(String::isNotEmpty) }
+        assertEquals(bodies.map { it.first.simpleName }.toSet(), sent.toSet())
+        val json = bodies.map { it.second }
+
+        for (field in AVAILABILITY_FIELDS) {
+            assertTrue(json.none { field in it }, "$field in $json")
+            assertTrue(field !in client, "$field in the client")
+        }
     }
 
     @Test
@@ -377,5 +408,6 @@ class WriteSafetyTest {
         const val CREATED_FOLDER_ID = 501L
         const val FIRST_WORKOUT_ID = 5000L
         const val RACE_WEEKS = 11L
+        val AVAILABILITY_FIELDS = listOf("training_availability", "max_training_time", "can_train_sports")
     }
 }

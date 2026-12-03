@@ -110,8 +110,10 @@ object Analytics {
 
     /**
      * Current weekly volume in [unit]: the mean of the [CURRENT_VOLUME_WEEKS] completed weeks before [today]'s week. A
-     * zero week overlapping any of [spans] or a report's `startDate` through `resolvedOn` (or [today] while open) is
-     * left out (AC 40); any other zero week counts (AC 41). Null when those weeks hold no run (AC 42) or all are left out.
+     * week overlapping any of [spans] that is LIMITED or UNAVAILABLE is left out whatever its volume (AC 15), and a zero
+     * week overlapping a report's `startDate` through `resolvedOn` (or [today] while open) is left out (AC 40); any other
+     * week counts, a zero one under only NORMAL spans included (AC 41). Null when those weeks hold no run (AC 42) or
+     * all are left out.
      */
     fun currentVolume(
         activities: List<RunActivity>,
@@ -123,10 +125,11 @@ object Analytics {
         val currentWeek = mondayOnOrBefore(today)
         val weeks = weeklyVolumes(activities, currentWeek.minusWeeks(CURRENT_VOLUME_WEEKS), currentWeek.minusWeeks(1))
         if (weeks.none { it.runCount > 0 }) return null
-        val absences = spans.map { it.first to it.last } + reports.map { it.startDate to (it.resolvedOn ?: today) }
+        val reportRanges = reports.map { it.startDate to (it.resolvedOn ?: today) }
         return weeks
             .filterNot { week ->
-                week.volume(unit) == 0.0 && absences.any { (first, last) -> overlapsWeek(first, last, week.weekStart) }
+                restricted(spans, week.weekStart) ||
+                    (week.volume(unit) == 0.0 && reportRanges.any { (first, last) -> overlapsWeek(first, last, week.weekStart) })
             }.map { it.volume(unit) }
             .takeIf { it.isNotEmpty() }
             ?.average()
@@ -150,7 +153,8 @@ object Analytics {
 
     /**
      * Whether an injury touches the [RECENT_INJURY_WEEKS] weeks up to [today]: a report from its `startDate` through
-     * `resolvedOn` (or [today] while open), or an INJURED span, covers any of those days (AC 150).
+     * `resolvedOn` (or [today] while open), or a LIMITED or UNAVAILABLE INJURED span, covers any of those days (AC 150,
+     * AC 19).
      */
     fun recentInjury(
         reports: List<InjuryReport>,
@@ -160,7 +164,9 @@ object Analytics {
         val from = today.minusWeeks(RECENT_INJURY_WEEKS)
         val injuries =
             reports.map { it.startDate to (it.resolvedOn ?: today) } +
-                spans.filter { it.kind == SpanKind.INJURED }.map { it.first to it.last }
+                spans
+                    .filter { it.kind == SpanKind.INJURED && it.effectiveAvailability != Availability.NORMAL }
+                    .map { it.first to it.last }
         return injuries.any { (first, last) -> first <= today && last >= from }
     }
 
@@ -187,8 +193,9 @@ object Analytics {
 
     /**
      * The athlete's [RunPattern] from the [RUN_PATTERN_WEEKS] completed weeks before [today]'s week, counting at most one
-     * run a day. A week overlapping any of [spans] or without a run says nothing about the habit and is left out; null
-     * with fewer than [RUN_PATTERN_MIN_WEEKS] weeks left. Runs per week is the median of their run days, rounded half-up
+     * run a day. A week overlapping a LIMITED or UNAVAILABLE one of [spans] (AC 16), or without a run, says nothing
+     * about the habit and is left out; null with fewer than [RUN_PATTERN_MIN_WEEKS] weeks left. Runs per week is the
+     * median of their run days, rounded half-up
      * into the range a plan takes. A weekday run on in at least [RUN_DAY_SHARE] of the weeks is a run day, as is the
      * long-run day, the weekday that most often holds a week's longest run (the latest of equal ones, in a week and
      * between weekdays); too few run days for the runs a week are topped up with the most-run other weekdays.
@@ -210,7 +217,7 @@ object Analytics {
         val weeks =
             days.entries
                 .groupBy { mondayOnOrBefore(it.key) }
-                .filterKeys { week -> spans.none { overlapsWeek(it.first, it.last, week) } }
+                .filterKeys { week -> !restricted(spans, week) }
                 .values
         if (weeks.size < RUN_PATTERN_MIN_WEEKS) return null
         val counts = weeks.map { it.size }.sorted()
@@ -223,6 +230,12 @@ object Analytics {
         val topUp = DayOfWeek.entries.filter { it !in usual }.sortedByDescending { weeksRunOn[it] ?: 0 }
         return RunPattern(runsPerWeek, usual + topUp.take((runsPerWeek - usual.size).coerceAtLeast(0)), longRunDay)
     }
+
+    /** Whether a LIMITED or UNAVAILABLE one of [spans] shares a day with the Monday–Sunday week from [weekStart] (AC 15, 16). */
+    private fun restricted(
+        spans: List<CalendarSpan>,
+        weekStart: LocalDate,
+    ): Boolean = spans.any { it.effectiveAvailability != Availability.NORMAL && overlapsWeek(it.first, it.last, weekStart) }
 
     /** Whether [first] through [last] shares a day with the Monday–Sunday week from [weekStart]. */
     private fun overlapsWeek(
