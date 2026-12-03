@@ -180,6 +180,27 @@ class DashboardHolderTest {
         }
 
     @Test
+    fun `the distance ceiling override remains available when the plan events request fails`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":7}""")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", HttpStatusCode.Forbidden, "{}")
+            val prefs = PreferencesStore(dir.resolve("preferences.json"))
+            prefs.save(AppPreferences(athletes = mapOf(OWNER to AthleteSettings(volumeCeilingMeters = 40000.0))))
+            val session = session()
+            val holder = DashboardHolder(session, backgroundScope)
+
+            holder.refresh().join()
+
+            assertNull(holder.state.value.plan)
+            assertTrue(holder.state.value.planUnavailable)
+            assertEquals(40000.0, holder.state.value.ceilingM)
+            session.close()
+        }
+
+    @Test
     fun `with no plan applied the context is still read, says so, and counts only workouts as planned runs`() =
         runTest {
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = "{}")

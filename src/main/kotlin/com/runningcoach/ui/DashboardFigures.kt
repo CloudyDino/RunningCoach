@@ -3,14 +3,18 @@ package com.runningcoach.ui
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.runningcoach.domain.CalendarSpan
+import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.MethodBands
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PaceBand
+import com.runningcoach.domain.RepeatBlock
 import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.WellnessSeries
 import com.runningcoach.domain.WorkoutClassifier
+import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.leadInWeeks
+import com.runningcoach.domain.leaves
 import com.runningcoach.domain.methodImpliedBy
 import com.runningcoach.domain.midSecPerMi
 import com.runningcoach.domain.wholeMinutes
@@ -267,11 +271,28 @@ fun mainSet(
 ): StepRow? = rows.firstOrNull { it.zone == zone && it.pace != null }
 
 /**
- * The step whose pace the Today card states: the first paced one in the hardest zone of the paced rows, by the rule
- * [WorkoutClassifier.mainZoneOf] picks a workout's zone with (SPEC AC 104).
+ * The Today card's first paced step in the workout's classified main zone, including steps inside repeat blocks
+ * (SPEC AC 104). The block's label stays collapsed, while its pace comes from the matching leaf.
  */
-fun mainSet(rows: List<StepRow>): StepRow? =
-    mainSet(rows, WorkoutClassifier.mainZoneOf(rows.filter { it.pace != null }.mapNotNull { it.zone }.toSet()))
+fun mainSet(
+    rows: List<StepRow>,
+    doc: WorkoutDoc?,
+    units: Units,
+): StepRow? {
+    val steps = doc?.steps.orEmpty()
+    val zone = WorkoutClassifier.mainZone(steps)
+    val leaf = doc?.leaves()?.firstOrNull { WorkoutClassifier.leafZone(it) == zone && it.pace != null } ?: return null
+    val rowIndex =
+        steps.indexOfFirst { node ->
+            when (node) {
+                is LeafStep -> node == leaf
+                is RepeatBlock -> leaf in node.steps
+            }
+        }
+    val row = rows.getOrNull(rowIndex) ?: return null
+    val pace = stepRows(WorkoutDoc(listOf(leaf)), units).single().pace ?: return null
+    return row.copy(zone = zone, pace = pace)
+}
 
 /** The Today card's hint about [next], the next planned workout after [today]: "Tomorrow: …" when it is tomorrow (SPEC AC 104). */
 fun upNext(

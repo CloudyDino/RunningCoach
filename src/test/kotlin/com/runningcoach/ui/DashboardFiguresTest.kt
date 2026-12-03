@@ -15,6 +15,7 @@ import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.Vdot
 import com.runningcoach.domain.WeekVolume
 import com.runningcoach.domain.WellnessSeries
+import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.Zone
 import com.runningcoach.ui.components.BarKind
@@ -269,13 +270,15 @@ class DashboardFiguresTest {
                 ),
             )
 
-        assertEquals("7:05–7:15 /mi", mainSet(stepRows(tempo, Units.MILES))?.pace)
-        val main = mainSet(stepRows(mixed, Units.MILES))
-        assertEquals(Zone.T, main?.zone)
+        assertEquals("7:05–7:15 /mi", mainSet(stepRows(tempo, Units.MILES), tempo, Units.MILES)?.pace)
+        val main = mainSet(stepRows(mixed, Units.MILES), mixed, Units.MILES)
+        assertEquals(WorkoutClassifier.mainZone(mixed.steps), main?.zone)
+        assertEquals(Zone.I, main?.zone)
         assertEquals("3 × 5 min T, 1 min I", main?.label)
-        assertEquals("7:05–7:15 /mi", main?.pace)
+        assertEquals("6:30–6:40 /mi", main?.pace)
         // An easy run's main set is its easy step.
-        assertEquals("8:50–9:40 /mi", mainSet(stepRows(WorkoutDoc(listOf(mi(5.0, "easy"))), Units.MILES))?.pace)
+        val easy = WorkoutDoc(listOf(mi(5.0, "easy")))
+        assertEquals("8:50–9:40 /mi", mainSet(stepRows(easy, Units.MILES), easy, Units.MILES)?.pace)
     }
 
     @Test

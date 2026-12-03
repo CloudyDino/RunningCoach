@@ -5,6 +5,7 @@ import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.DASHBOARD_WEEKS
 import com.runningcoach.app.PreferencesException
 import com.runningcoach.app.prefsIo
+import com.runningcoach.app.trainingMethod
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.PlanRecord
@@ -15,6 +16,7 @@ import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RunActivity
+import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WeekVolume
 import com.runningcoach.domain.WellnessSeries
 import com.runningcoach.domain.WorkoutClassifier
@@ -127,8 +129,15 @@ class DashboardHolder(
                     null
                 }
             mutableState.update { it.copy(plan = read?.second, planUnavailable = read == null) }
+            val method = planId?.let { prefs.plans[it.toString()] }.trainingMethod
+            val overrideCeiling =
+                if (method.volumeUnit == VolumeUnit.DISTANCE_M) {
+                    Analytics.effectiveCeiling(prefs.athletes[athleteId]?.volumeCeilingMeters, null, null)
+                } else {
+                    null
+                }
             val ceiling =
-                read?.let { (workouts, _) ->
+                overrideCeiling ?: read?.let { (workouts, _) ->
                     try {
                         analysis.effectiveCeiling(athleteId, planId, workouts, prefs)
                     } catch (e: IntervalsApiException) {

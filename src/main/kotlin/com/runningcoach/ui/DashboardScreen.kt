@@ -216,7 +216,8 @@ private fun TodayCard(state: DashboardState) {
         when (state.todayView) {
             TodayView.WORKOUTS ->
                 state.todaysWorkouts.forEach { entry ->
-                    val rows = stepRows(entry.workout?.doc, units)
+                    val doc = entry.workout?.doc
+                    val rows = stepRows(doc, units)
                     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(Spacing.l)) {
                         Text(entry.title, Modifier.weight(1f), style = MaterialTheme.typography.figure)
                         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
@@ -224,7 +225,7 @@ private fun TodayCard(state: DashboardState) {
                                 entry.plannedDistanceM?.let(units::distanceWithUnit)
                                     ?: entry.plannedTimeSec?.let { units.volume(VolumeUnit.TIME_SEC, it) }
                             volume?.let { Text(it, style = DataStyles.figure) }
-                            mainSet(rows)?.let { step ->
+                            mainSet(rows, doc, units)?.let { step ->
                                 val zone = step.zone ?: Zone.E
                                 Text(
                                     "${zone.shortCode ?: zone.displayName} pace ${step.pace}",
