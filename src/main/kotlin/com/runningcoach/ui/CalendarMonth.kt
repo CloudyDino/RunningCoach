@@ -9,7 +9,6 @@ import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RUN_TYPES
 import com.runningcoach.domain.RunActivity
-import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.Zone
@@ -106,9 +105,6 @@ object MonthGrid {
      */
     const val PAIRING_MARGIN_DAYS = 7L
 
-    // Order of the spans on one day.
-    private val SPAN_ORDER = listOf(SpanKind.INJURED, SpanKind.SICK, SpanKind.HOLIDAY)
-
     /** The first Monday on or before [month]'s first day through the last Sunday on or after its last day. */
     fun span(month: YearMonth): Pair<LocalDate, LocalDate> =
         mondayOnOrBefore(month.atDay(1)) to
@@ -132,7 +128,7 @@ object MonthGrid {
     ): List<CalendarWeek> {
         val (first, last) = span(month)
         val byDate = entries(events, activities, workouts, today).groupBy { it.date }
-        val spans = EventSpans.spans(events).sortedBy { SPAN_ORDER.indexOf(it.kind) }
+        val spans = EventSpans.spans(events)
         val runDistance =
             activities
                 .filter { it.type in RUN_TYPES }
@@ -144,7 +140,7 @@ object MonthGrid {
                 val days =
                     (0L until DayOfWeek.entries.size).map { offset ->
                         val date = monday.plusDays(offset)
-                        val covering = spans.filter { date in it.first..it.last }
+                        val covering = EventSpans.covering(spans, date)
                         val ill = covering.any { it.kind.illness }
                         val entries = byDate[date].orEmpty().map { if (ill && it.state.planned) it.copy(deEmphasised = true) else it }
                         CalendarDay(date, YearMonth.from(date) == month, date == today, entries, covering.map(::SpanEntry))

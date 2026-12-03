@@ -8,7 +8,6 @@ import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.RunActivity
-import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.WeekVolume
 import com.runningcoach.domain.WellnessSeries
 import com.runningcoach.domain.WorkoutClassifier
@@ -137,11 +136,7 @@ class DashboardHolder(
                     start to entries.filter { it.date.inWeekOf(start) }.sumOf { it.plannedDistanceM ?: 0.0 }
                 },
             paces = WorkoutClassifier.labelledPaces(workouts),
-            activeSpan =
-                EventSpans
-                    .illness(events)
-                    .filter { today in it.first..it.last }
-                    .maxWithOrNull(compareBy({ it.kind == SpanKind.INJURED }, { it.first })),
+            activeSpan = EventSpans.covering(EventSpans.spans(events), today).firstOrNull { it.kind.illness },
         )
     }
 

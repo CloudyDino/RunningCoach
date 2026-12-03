@@ -47,7 +47,19 @@ data class CalendarSpan(
     val last: LocalDate,
     val name: String,
     val note: String?,
-)
+) {
+    /** Whether [date] is one of the covered days. */
+    fun covers(date: LocalDate): Boolean = date in first..last
+
+    /** The covered days from [from] through [to], in order; none when the span lies outside them. */
+    fun days(
+        from: LocalDate,
+        to: LocalDate,
+    ): List<LocalDate> {
+        val last = minOf(last, to)
+        return generateSequence(maxOf(first, from)) { it.plusDays(1) }.takeWhile { it <= last }.toList()
+    }
+}
 
 /** Covered ranges of multi-day calendar events. */
 object EventSpans {
@@ -56,6 +68,16 @@ object EventSpans {
 
     /** `YYYY-MM-DD` prefix of an `end_date_local` timestamp. */
     private const val DATE_LENGTH = 10
+
+    // Which of several spans on one day comes first: INJURED, then SICK, then HOLIDAY, then the latest to start.
+    private val KIND_ORDER = listOf(SpanKind.INJURED, SpanKind.SICK, SpanKind.HOLIDAY)
+    private val PRECEDENCE = compareBy<CalendarSpan> { KIND_ORDER.indexOf(it.kind) }.thenByDescending { it.first }
+
+    /** The [spans] covering [date], INJURED first, then SICK, then HOLIDAY, each kind latest start first. */
+    fun covering(
+        spans: List<CalendarSpan>,
+        date: LocalDate,
+    ): List<CalendarSpan> = spans.filter { it.covers(date) }.sortedWith(PRECEDENCE)
 
     /**
      * The last day covered by an event starting [start] whose exclusive end is [endDateLocal] (AC 21); a missing end,

@@ -214,20 +214,44 @@ class LayoffRuleTest {
         last: LocalDate,
     ) = CalendarSpan(70, kind, first, last, "Flu", null)
 
-    /** Rule 0's missed days on 1 Dec 2026 with a run on each of [runDays] since 1 Nov and [spans] on the calendar. */
+    /**
+     * The latest stretch of missed days on 1 Dec 2026 (0 with none), with a run on each of [runDays], [spans] on the
+     * calendar and the window from [activitiesFrom].
+     */
     private fun missedDays(
         runDays: List<LocalDate>,
         spans: List<CalendarSpan>,
+        activitiesFrom: LocalDate = nov(1),
     ): Int {
         val today = LocalDate.of(2026, 12, 1)
-        val input = input(null, today).copy(activities = runDays.map { run(it) }, activitiesFrom = nov(1), calendarSpans = spans)
-        return LayoffRule.missedDays(input).size
+        val input = input(null, today).copy(activities = runDays.map { run(it) }, activitiesFrom = activitiesFrom, calendarSpans = spans)
+        return LayoffRule.missedStretches(input).firstOrNull()?.missedDays ?: 0
     }
 
     private fun nov(day: Int) = LocalDate.of(2026, 11, day)
 
+    /** Rule 0's suggestions on [today] with no plan, a run on each of [runDays] since 1 Jun 2026 and [spans] on the calendar. */
+    private fun rule0(
+        today: LocalDate,
+        runDays: List<LocalDate>,
+        spans: List<CalendarSpan>,
+    ) = RulesEngine
+        .analyse(
+            input(null, today).copy(
+                activities = runDays.map { run(it) },
+                activitiesFrom = LocalDate.of(2026, 6, 1),
+                calendarSpans = spans,
+            ),
+        ).filter { it.ruleId == RuleIds.rule(0) }
+
+    /** Every day from 1 Jun 2026 to the day before [today], but [except]. */
+    private fun dailyRuns(
+        today: LocalDate,
+        except: Set<LocalDate> = emptySet(),
+    ) = generateSequence(LocalDate.of(2026, 6, 1)) { it.plusDays(1) }.takeWhile { it < today }.filter { it !in except }.toList()
+
     @Test
-    fun `missed days are the union of the latest run gap and past SICK days, run or not, each once (AC 36)`() {
+    fun `missed days are the latest run gap together with the SICK days in or beside it, run or not, each once (§0b AC 36)`() {
         val sick = listOf(span(SpanKind.SICK, nov(24), nov(27)))
         val noRunsFrom20th = (1..19).map(::nov)
         val everyDay = (1..30).map(::nov)
@@ -240,7 +264,52 @@ class LayoffRuleTest {
     }
 
     @Test
-    fun `a HOLIDAY span adds no missed days (AC 38)`() {
+    fun `a SICK span that began before the activity window counts its days from the window start (§0b AC 36)`() {
+        val longSick = listOf(span(SpanKind.SICK, LocalDate.of(2026, 10, 20), nov(8)))
+
+        assertEquals(8, missedDays((1..30).map(::nov), longSick))
+    }
+
+    @Test
+    fun `a sick day months after an old run gap does not revive it as one layoff (§0b AC 36)`() {
+        // Daily runs since June but 6-11 Jul, and one SICK day on 26 Nov that was run anyway.
+        val today = LocalDate.of(2026, 11, 30)
+        val july = (6..11).map { LocalDate.of(2026, 7, it) }.toSet()
+        val sickDay = listOf(span(SpanKind.SICK, nov(26), nov(26)))
+
+        assertEquals(emptyList(), rule0(today, dailyRuns(today, july), sickDay))
+        val input =
+            input(null, today).copy(
+                activities = dailyRuns(today, july).map { run(it) },
+                activitiesFrom = LocalDate.of(2026, 6, 1),
+                calendarSpans = sickDay,
+            )
+        assertEquals(listOf(1, 6), LayoffRule.missedStretches(input).map { it.missedDays })
+    }
+
+    @Test
+    fun `two separate 3-day colds with running between them are no layoff (§0b AC 36)`() {
+        val today = nov(28)
+        val colds = listOf(span(SpanKind.SICK, nov(10), nov(12)), span(SpanKind.SICK, nov(24), nov(26)))
+
+        assertEquals(emptyList(), rule0(today, dailyRuns(today), colds))
+    }
+
+    @Test
+    fun `a SICK span right before a run gap makes one layoff with it (§0b AC 36)`() {
+        // SICK 20-22 Nov with runs logged, then no runs 23-25 Nov: neither alone is six days.
+        val today = nov(28)
+        val gap = (23..25).map(::nov).toSet()
+        val sick = listOf(span(SpanKind.SICK, nov(20), nov(22)))
+
+        val result = rule0(today, dailyRuns(today, gap), sick)
+
+        assertTrue(rule0(today, dailyRuns(today, gap), emptyList()).isEmpty())
+        assertTrue(result.single().reason.startsWith("6 days missed (2026-11-20 to 2026-11-25)"), result.toString())
+    }
+
+    @Test
+    fun `a HOLIDAY span adds no missed days (§0b AC 38)`() {
         val holiday = listOf(span(SpanKind.HOLIDAY, nov(24), nov(27)))
 
         assertEquals(0, missedDays((1..30).map(::nov), holiday))
@@ -251,21 +320,28 @@ class LayoffRuleTest {
     }
 
     @Test
-    fun `eight SICK days with runs recorded on them start a return window after the span (AC 36)`() {
-        // Runs every Monday, Wednesday, Friday and Sunday through 03-17, never six days apart; SICK 03-08 to 03-15.
+    fun `eight SICK days with runs recorded on them start a return window after the span (§0b AC 36)`() {
+        // Runs every Monday, Wednesday, Friday and Sunday through 03-17, never six days apart, and on Tuesday 03-16
+        // after the span; SICK 03-08 to 03-15.
+        val today = LocalDate.of(2027, 3, 17)
         val runs =
             generateSequence(preFrom) { it.plusDays(1) }
-                .takeWhile { it < LocalDate.of(2027, 3, 17) }
+                .takeWhile { it < today }
                 .filter { it.dayOfWeek in runDays }
                 .map { run(it) }
                 .toList()
+        val dayAfter = run(LocalDate.of(2027, 3, 16))
         val sick = listOf(span(SpanKind.SICK, LocalDate.of(2027, 3, 8), LocalDate.of(2027, 3, 15)))
 
-        val result = analyse(runs, LocalDate.of(2027, 3, 17), spans = sick)
+        val result = analyse(runs + dayAfter, today, spans = sick)
 
-        assertTrue(analyse(runs, LocalDate.of(2027, 3, 17)).isEmpty())
+        assertTrue(analyse(runs + dayAfter, today).isEmpty())
         // The window runs 03-16 to 03-23; from today, 03-17, that is workouts 16 to 22.
         assertEquals((16L..22L).toList(), result.targeted().map { it.targetWorkoutId })
         assertTrue(result.targeted().all { "Back from 8 missed days" in it.reason })
+        // Without the 03-16 run that rest day is missed too, so the layoff is 9 days with a window to 03-25.
+        val restAfter = analyse(runs, today, spans = sick)
+        assertEquals((16L..24L).toList(), restAfter.targeted().map { it.targetWorkoutId })
+        assertTrue(restAfter.targeted().all { "Back from 9 missed days" in it.reason })
     }
 }

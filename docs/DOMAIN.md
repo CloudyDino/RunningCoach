@@ -29,10 +29,11 @@ three quarters. Paces stay where they were: a short break costs little fitness, 
 paces. Without a complete week before the break there is no baseline, and only advice is given (Daniels' Running
 Formula, ch. 9).
 
-Decision: the missed days are the latest run gap of six or more days together with every past day a SICK or INJURED
-span of the intervals.icu calendar covers, whether or not runs were recorded on it, each day counted once. With no
-runs from 20 to 30 Nov and SICK 24–27 Nov that is 11 days; with a run every day it is 4, too few to trigger the rule.
-HOLIDAY spans add no days.
+Decision: a past day is missed when it has no run or a SICK or INJURED span of the intervals.icu calendar covers it,
+whether or not runs were recorded on it. The layoff is the latest stretch of six or more consecutive missed days, so a
+span counts together with the run gap it lies in or touches, and separate stretches never add up. With no runs from 20
+to 30 Nov and SICK 24–27 Nov that is 11 days; with a run every day it is 4, too few to trigger the rule. HOLIDAY spans
+add no days.
 
 Source: [LayoffRule.kt](/src/main/kotlin/com/runningcoach/domain/rules/LayoffRule.kt)
 Test: [LayoffRuleTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/LayoffRuleTest.kt)
@@ -130,8 +131,8 @@ prompts the athlete to file one (Copeland ch. 7).
 
 Decision: a SICK or INJURED span of the intervals.icu calendar that covers today counts as an open report from its
 first day, and its reasons say "from your intervals.icu calendar". Once the span has ended it counts as resolved.
-A span that an in-app report starts within gives way to that report, so one injury never gives two sets of
-suggestions. HOLIDAY spans never count.
+A span that an open in-app report starts within gives way to that report, so one injury never gives two sets of
+suggestions; a resolved in-app report does not stop a span that still covers today. HOLIDAY spans never count.
 
 Source: [InjuryRules.kt](/src/main/kotlin/com/runningcoach/domain/rules/InjuryRules.kt)
 Source: [RulesEngine.kt](/src/main/kotlin/com/runningcoach/domain/RulesEngine.kt)

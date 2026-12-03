@@ -37,6 +37,8 @@ import com.runningcoach.domain.Zone
 import com.runningcoach.domain.hasLabel
 import com.runningcoach.domain.midSecPerMi
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import java.time.LocalDate
 import kotlin.math.roundToInt
 import kotlin.test.assertEquals
@@ -354,28 +356,36 @@ class InjuryRulesTest {
         assertTrue(resolved.ofRule(RuleIds.rule(8)).isEmpty())
     }
 
-    @Test
-    fun `an INJURED span whose last day falls inside the rule 8 window behaves as a report resolved that day (AC 33)`() {
+    @ParameterizedTest(name = "{0} ending {1} days before today")
+    @CsvSource("INJURED, 1", "SICK, 1", "INJURED, 15", "SICK, 15")
+    fun `an INJURED or SICK span that has ended behaves as a report resolved on its last day and gives no rule 8 (§0b AC 33, 34)`(
+        kind: SpanKind,
+        daysAgo: Long,
+    ) {
+        // Ending yesterday, inside the rule 8 window, or 15 days ago, before it.
         val base = input(overCeiling).copy(volumeCeiling = mi(20.0))
-        val first = START.minusDays(3)
-        val last = START.minusDays(1)
-        val span = CalendarSpan(70, SpanKind.INJURED, first, last, "Calf strain", null)
+        val first = START.minusDays(daysAgo + 2)
+        val last = START.minusDays(daysAgo)
+        val span = CalendarSpan(70, kind, first, last, "Calf strain", null)
 
         val fromSpan = RulesEngine.analyse(base.copy(calendarSpans = listOf(span)))
 
         assertEquals(RulesEngine.analyse(base.copy(injuryReports = listOf(InjuryReport(first, "calf", last)))), fromSpan)
+        assertEquals(RulesEngine.analyse(base), fromSpan)
         assertTrue(fromSpan.ofRule(RuleIds.rule(1)).isNotEmpty())
         assertTrue(fromSpan.ofRule(RuleIds.rule(8)).isEmpty())
     }
 
     @Test
-    fun `a SICK span whose last day falls before the rule 8 window gives no rule 8 suggestion (AC 34)`() {
-        val base = input(overCeiling).copy(volumeCeiling = mi(20.0))
-        val span = CalendarSpan(70, SpanKind.SICK, START.minusDays(20), START.minusDays(15), "Flu", null)
+    fun `a long run advisory driven by a calendar span names the calendar and otherwise reads as the report's (§0b AC 32)`() {
+        val steps = listOf(easyMi(1.5, StepLabels.LONG), RepeatBlock(3, listOf(easyMi(1.0))))
+        val longRun = input(plan(listOf(workout(1, 6, steps))))
+        val injured = CalendarSpan(70, SpanKind.INJURED, START, START.plusDays(3), "Calf strain", null)
 
-        val result = RulesEngine.analyse(base.copy(calendarSpans = listOf(span)))
+        val fromReport = RulesEngine.analyse(longRun.copy(injuryReports = listOf(report))).single()
+        val fromSpan = RulesEngine.analyse(longRun.copy(calendarSpans = listOf(injured))).single()
 
-        assertTrue(result.ofRule(RuleIds.rule(8)).isEmpty())
-        assertEquals(RulesEngine.analyse(base), result)
+        assertNull(fromSpan.targetWorkoutId)
+        assertEquals(fromReport.reason + " (from your intervals.icu calendar)", fromSpan.reason)
     }
 }
