@@ -11,7 +11,6 @@ import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.VerificationScope
 import kotlinx.coroutines.withContext
-import java.time.DayOfWeek
 import java.time.LocalDate
 import java.util.concurrent.ConcurrentHashMap
 
@@ -66,11 +65,11 @@ class PlanWriter(
      * Writes [plan] for [athleteId] (by default the athlete selected now) under that athlete's write lock: the folder
      * at the plan's Monday folder start, then its workouts in ascending day order, then in [CreateMode.CREATE_AND_APPLY]
      * the apply PUT from that Monday; then persists the folder's [PlanRecord] with the plan's own start date and verifies
-     * the folder read back. Nothing is sent when the workouts are not dated from a Monday folder start, and nothing is
-     * written when the folder name is taken, when the plan has a date before today, or when applying would replace a
-     * plan that was not confirmed: [replaceConfirmed] covers only the applied plan [confirmedPlanId], by default the one
-     * the last [CreateResult.NeedsReplaceConfirmation] for [athleteId] named, and any other applied plan is prompted for
-     * again. The first failed write stops the sequence. Nothing is ever removed from intervals.icu.
+     * the folder read back. Nothing is sent when the workouts' days do not match their dates from that Monday, and
+     * nothing is written when the folder name is taken, when the plan has a date before today, or when applying would
+     * replace a plan that was not confirmed: [replaceConfirmed] covers only the applied plan [confirmedPlanId], by
+     * default the one the last [CreateResult.NeedsReplaceConfirmation] for [athleteId] named, and any other applied plan
+     * is prompted for again. The first failed write stops the sequence. Nothing is ever removed from intervals.icu.
      */
     suspend fun create(
         plan: GeneratedPlan,
@@ -118,8 +117,8 @@ class PlanWriter(
         val spec = plan.spec
         val folderStart = spec.folderStart
         // `R/AGENTS.md` §7: intervals.icu dates each workout as the Monday folder start + day, so they must not drift apart.
-        if (folderStart.dayOfWeek != DayOfWeek.MONDAY || plan.workouts.any { folderStart.plusDays(it.day.toLong()) != it.date }) {
-            return CreateResult.Failure(PREFLIGHT_CALL, "folder start must be a Monday, $folderStart, with every workout dated from it")
+        if (plan.workouts.any { folderStart.plusDays(it.day.toLong()) != it.date }) {
+            return CreateResult.Failure(PREFLIGHT_CALL, "workout days do not match their dates from folder Monday $folderStart")
         }
         if (session.ownerFolders().any { it.name == spec.name }) return CreateResult.FolderExists(spec.name)
         val planDto = session.trainingPlan(athleteId)

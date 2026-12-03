@@ -71,19 +71,17 @@ object PlanGenerator {
     const val LARGEST_CEILING = 1.0e6
 
     fun generate(spec: PlanSpec): GeneratedPlan {
-        // `R/AGENTS.md` §7: a builder refuses a plan whose folder start, race date and length disagree; intervals.icu
-        // dates a plan from a Monday folder start.
-        require(
-            spec.folderStart.dayOfWeek == DayOfWeek.MONDAY &&
-                spec.weeks == PlanRequestValidator.planWeeks(spec.folderStart, spec.raceDate),
-        ) { "Plan folder start ${spec.folderStart}, race ${spec.raceDate} and ${spec.weeks} weeks disagree" }
+        // `R/AGENTS.md` §7: a builder refuses a plan whose start, race date and length disagree.
+        require(spec.weeks == PlanRequestValidator.planWeeks(spec.startDate, spec.raceDate)) {
+            "Plan start ${spec.startDate}, race ${spec.raceDate} and ${spec.weeks} weeks disagree"
+        }
         val layout = layout(spec)
         require(layout.fits()) { "Ceiling ${spec.volumeCeiling} does not fit the plan; see PlanRequestValidator.minimumCeiling" }
         val workouts = layout.workouts().map { layout.plan.planned(it) }.sortedBy { it.day }
         val levels = layout.plan.levels
         val weeks =
             (0 until spec.weeks).map { index ->
-                val fullWeek = (index + 1 - spec.leadInWeeks).takeIf { it >= 1 }
+                val fullWeek = spec.fullWeekOf(index)
                 PlannedWeek(
                     index = index,
                     fullWeek = fullWeek,
@@ -91,7 +89,7 @@ object PlanGenerator {
                     volume = workouts.volumeIn(index),
                 )
             }
-        val longestWeek1Run = layout.plan.guardedLongestRun(layout.training[spec.leadInWeeks])
+        val longestWeek1Run = layout.plan.guardedLongestRun(layout.training[spec.weekIndex(1)])
         return GeneratedPlan(spec, layout.plan.bands, workouts, weeks, longestWeek1Run)
     }
 
@@ -111,10 +109,13 @@ object PlanGenerator {
     /**
      * The safe-ramp peak: [spec]'s week-B volume built with no effective ceiling, so only the progression rule and
      * the per-run guard bound it (SPEC AC 54, 144). Read from the built weeks whether or not the plan fits, so the
-     * validator can ask it of any spec.
+     * validator can ask it of any spec. A plan too short for a build week never rises above full week 1's level, the
+     * current volume, so that is its peak.
      */
-    fun safeRampPeak(spec: PlanSpec): Double =
-        layout(spec.copy(volumeCeiling = LARGEST_CEILING)).training[spec.leadInWeeks + spec.buildWeeks - 1].volume
+    fun safeRampPeak(spec: PlanSpec): Double {
+        if (spec.buildWeeks == 0) return spec.currentVolume
+        return layout(spec.copy(volumeCeiling = LARGEST_CEILING)).training[spec.peakWeekIndex].volume
+    }
 
     /**
      * Whether [spec]'s plan fits within [ceiling]: every run keeps the method minimum, no run passes the long-run
@@ -188,12 +189,12 @@ internal interface MethodPlanBuilder {
     ): LeafStep
 
     /**
-     * [count] quality sessions, at least one, for the full week [fullWeekIndex] weeks after full week 1, sized for
-     * [target]: empty when the method plans none that week, null when it plans some but none fits.
+     * [count] quality sessions, at least one, for full week [fullWeek] (week 1 is the first), sized for [target]: empty
+     * when the method plans none that week, null when it plans some but none fits.
      */
     fun sessions(
         plan: PlanContext,
-        fullWeekIndex: Int,
+        fullWeek: Int,
         count: Int,
         target: Double,
     ): List<List<StepNode>>?
@@ -290,7 +291,7 @@ internal class PlanContext(
             index: Int,
             target: Double,
         ) = weekUnder(index, target, perRunLimit(runs)).also { built -> runs += built.workouts.map { it.volume } }
-        val build = (1..spec.buildWeeks).map { next(it - 1 + spec.leadInWeeks, target(it, runs)) }
+        val build = (1..spec.buildWeeks).map { next(spec.weekIndex(it), target(it, runs)) }
         val peak = build.last()
         val ramp = build.dropLast(1).map { if (it.volume > peak.volume) weekUnder(it.index, peak.volume, it.runLimit) else it }
         val taper =
@@ -344,7 +345,7 @@ internal class PlanContext(
         val last = training.last()
         val raceStep = LeafStep(StepLabels.RACE, null, spec.raceDistanceM, DistanceUnit.KM, raceBand(), StepIntensity.INTERVAL)
         val race = draft(spec.raceDate, WorkoutKind.RACE, listOf(raceStep), null)
-        val budget = builder.raceWeekBudget(this, weeks[spec.leadInWeeks + spec.buildWeeks - 1].volume, last.volume, race.volume)
+        val budget = builder.raceWeekBudget(this, weeks[spec.peakWeekIndex].volume, last.volume, race.volume)
         // No run longer than the last week's longest, so race week reaches its share (AC 55) without lengthening one.
         val runCap = floorUnits((last.workouts.maxOfOrNull { it.volume } ?: 0.0) + FLOOR_SLACK * unit, unit)
         val raceWeekDays = schedule.raceWeekEasyDays
@@ -421,7 +422,7 @@ internal class PlanContext(
         runLimit: Double?,
     ): Pair<Week, Double> {
         val limitUnits = runLimit?.let(::limitUnits)
-        val sessions = sessionsWithin(index - spec.leadInWeeks, roles.quality.size, target, limitUnits)
+        val sessions = sessionsWithin(index, roles.quality.size, target, limitUnits)
         val qualityDays = if (sessions.isNullOrEmpty()) emptyList() else roles.quality
         val easyDays =
             (schedule.runDays - setOfNotNull(roles.long) - qualityDays.toSet() - roles.shakeouts.toSet()).filter { started(index, it) }
@@ -467,23 +468,23 @@ internal class PlanContext(
     }
 
     /**
-     * The builder's sessions for [target] in the full week [fullWeekIndex] weeks after week 1, their reps shrunk by
-     * sizing them for a lower target until each fits in [limitUnits] (a quality session is a run for the per-run
-     * guard); null when none fits.
+     * The builder's sessions for [target] in week [index], their reps shrunk by sizing them for a lower target until
+     * each fits in [limitUnits] (a quality session is a run for the per-run guard); null when none fits.
      */
     private fun sessionsWithin(
-        fullWeekIndex: Int,
+        index: Int,
         count: Int,
         target: Double,
         limitUnits: Int?,
     ): List<List<StepNode>>? {
-        // The lead-in plans no session, and it has no full-week index to ask the builder with.
         if (count == 0) return emptyList()
-        if (limitUnits == null) return builder.sessions(this, fullWeekIndex, count, target)
+        // Only full weeks plan sessions; the lead-in plans none.
+        val fullWeek = checkNotNull(spec.fullWeekOf(index)) { "Week $index plans sessions but is no full week" }
+        if (limitUnits == null) return builder.sessions(this, fullWeek, count, target)
         val limit = limitUnits * unit
         var t = target
         while (true) {
-            val sessions = builder.sessions(this, fullWeekIndex, count, t)
+            val sessions = builder.sessions(this, fullWeek, count, t)
             val longest = sessions.orEmpty().maxOfOrNull { volumeOf(it, volumeUnit) } ?: 0.0
             if (longest <= limit + VOLUME_EPSILON) return sessions
             if (t <= 0.0) return null
@@ -499,7 +500,8 @@ internal class PlanContext(
     fun guardedLongestRun(week: Week): Double? {
         if (week.runLimit == null) return null
         val longest = week.workouts.maxOf { it.volume }
-        val unguarded = week(week.index, minOf(spec.volumeCeiling, levels[week.index - spec.leadInWeeks]))
+        val fullWeek = checkNotNull(spec.fullWeekOf(week.index)) { "Week ${week.index} is no full week" }
+        val unguarded = week(week.index, minOf(spec.volumeCeiling, levels[fullWeek - 1]))
         return longest.takeIf { unguarded.workouts.maxOf { it.volume } > it + VOLUME_EPSILON }
     }
 

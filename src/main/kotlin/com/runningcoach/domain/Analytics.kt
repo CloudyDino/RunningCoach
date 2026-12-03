@@ -1,8 +1,6 @@
 package com.runningcoach.domain
 
-import java.time.DayOfWeek
 import java.time.LocalDate
-import java.time.temporal.TemporalAdjusters
 
 /** One Monday–Sunday week of running volume. */
 data class WeekVolume(
@@ -33,9 +31,9 @@ object Analytics {
         from: LocalDate,
         to: LocalDate,
     ): List<WeekVolume> {
-        val byWeek = activities.filter(::countsForVolume).groupBy { monday(it.startDateLocal.toLocalDate()) }
-        return generateSequence(monday(from)) { it.plusWeeks(1) }
-            .takeWhile { it <= monday(to) }
+        val byWeek = activities.filter(::countsForVolume).groupBy { mondayOnOrBefore(it.startDateLocal.toLocalDate()) }
+        return generateSequence(mondayOnOrBefore(from)) { it.plusWeeks(1) }
+            .takeWhile { it <= mondayOnOrBefore(to) }
             .map { weekStart ->
                 val runs = byWeek[weekStart].orEmpty()
                 WeekVolume(
@@ -65,7 +63,7 @@ object Analytics {
         today: LocalDate,
         unit: VolumeUnit,
     ): Double {
-        val currentWeek = monday(today)
+        val currentWeek = mondayOnOrBefore(today)
         return weeklyVolumes(activities, currentWeek.minusWeeks(LOOKBACK_WEEKS.toLong()), currentWeek.minusWeeks(1))
             .maxOfOrNull { it.volume(unit) } ?: 0.0
     }
@@ -82,7 +80,7 @@ object Analytics {
         spans: List<CalendarSpan>,
         reports: List<InjuryReport>,
     ): Double? {
-        val currentWeek = monday(today)
+        val currentWeek = mondayOnOrBefore(today)
         val weeks = weeklyVolumes(activities, currentWeek.minusWeeks(CURRENT_VOLUME_WEEKS), currentWeek.minusWeeks(1))
         if (weeks.none { it.runCount > 0 }) return null
         val absences = spans.map { it.first to it.last } + reports.map { it.startDate to (it.resolvedOn ?: today) }
@@ -104,7 +102,7 @@ object Analytics {
         today: LocalDate,
         unit: VolumeUnit,
     ): Double? {
-        val currentWeek = monday(today)
+        val currentWeek = mondayOnOrBefore(today)
         return weeklyVolumes(activities, currentWeek.minusWeeks(ESTABLISHED_LOOKBACK_WEEKS), currentWeek.minusWeeks(1))
             .windowed(ESTABLISHED_RUN_WEEKS)
             .maxOfOrNull { window -> window.minOf { it.volume(unit) } }
@@ -120,7 +118,7 @@ object Analytics {
         today: LocalDate,
         unit: VolumeUnit,
     ): Double? {
-        val currentWeek = monday(today)
+        val currentWeek = mondayOnOrBefore(today)
         val from = currentWeek.minusWeeks(CURRENT_VOLUME_WEEKS)
         return activities
             .filter { countsForVolume(it) && it.startDateLocal.toLocalDate().let { day -> day >= from && day < currentWeek } }
@@ -137,6 +135,4 @@ object Analytics {
             VolumeUnit.DISTANCE_M -> distanceM
             VolumeUnit.TIME_SEC -> movingTimeSec.toDouble()
         }
-
-    private fun monday(date: LocalDate): LocalDate = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
 }

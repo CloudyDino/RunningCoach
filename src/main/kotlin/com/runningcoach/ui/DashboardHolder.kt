@@ -10,15 +10,14 @@ import com.runningcoach.domain.WeekVolume
 import com.runningcoach.domain.WellnessSeries
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.Zone
+import com.runningcoach.domain.mondayOnOrBefore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import java.time.DayOfWeek
 import java.time.LocalDate
-import java.time.temporal.TemporalAdjusters
 
 /** Weeks of planned volume the dashboard chart shows after the current week. */
 const val PLANNED_WEEKS_AHEAD = 4
@@ -114,7 +113,7 @@ class DashboardHolder(
         today: LocalDate,
         activities: List<RunActivity>,
     ): PlanContext {
-        val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val monday = mondayOnOrBefore(today)
         val last = monday.plusWeeks(PLANNED_WEEKS_AHEAD + 1L).minusDays(1)
         val workouts = planId?.let { session.folderWorkouts(it) }.orEmpty()
         val events = session.events(monday, last)

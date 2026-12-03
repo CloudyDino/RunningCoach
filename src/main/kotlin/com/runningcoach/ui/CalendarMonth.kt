@@ -11,6 +11,7 @@ import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.leaves
+import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.volumeOf
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -84,7 +85,7 @@ object MonthGrid {
 
     /** The first Monday on or before [month]'s first day through the last Sunday on or after its last day. */
     fun span(month: YearMonth): Pair<LocalDate, LocalDate> =
-        month.atDay(1).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)) to
+        mondayOnOrBefore(month.atDay(1)) to
             month.atEndOfMonth().with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY))
 
     /** The dates to read events and runs over for [month]'s grid: its [span] widened by [PAIRING_MARGIN_DAYS] each side. */

@@ -384,6 +384,19 @@ class PlanGeneratorPropertiesTest {
         assertThrows<IllegalArgumentException> { PlanGenerator.generate(spec.copy(volumeCeiling = belowMinimum)) }
     }
 
+    @Test
+    fun `the safe-ramp peak of a plan too short for a build week is its current volume, without throwing`() {
+        val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(PlanFixtures.request(DanielsMethod()))).spec
+        // Race week and the two taper weeks from a Monday, and the same weeks after a Tuesday lead-in: no build week.
+        val monday = spec.copy(raceDate = spec.startDate.plusDays(12), weeks = 3)
+        val tuesday = monday.copy(startDate = monday.startDate.plusDays(1))
+
+        for (short in listOf(monday, tuesday)) {
+            assertEquals(0, short.buildWeeks, "${short.startDate}")
+            assertEquals(short.currentVolume, PlanGenerator.safeRampPeak(short), "${short.startDate}")
+        }
+    }
+
     @ParameterizedTest(name = "{0} race")
     @MethodSource("raceDays")
     fun `the last long run and session keep clear of an early-week race and race week stays below the week before (COR-2)`(

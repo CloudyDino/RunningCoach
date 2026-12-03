@@ -22,10 +22,9 @@ import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.methodFor
+import com.runningcoach.domain.mondayOnOrBefore
 import kotlinx.coroutines.withContext
-import java.time.DayOfWeek
 import java.time.LocalDate
-import java.time.temporal.TemporalAdjusters
 
 /** Days of calendar events read before today, so recently completed plan workouts are matched to their activities. */
 private const val ANALYSIS_EVENTS_BACK_DAYS = 28L
@@ -90,7 +89,7 @@ class AnalysisService(
         val method = methodId?.let(::methodFor) ?: DanielsMethod()
 
         // From the Monday of the oldest lookback week, so the default ceiling's oldest week is complete.
-        val from = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).minusWeeks(LOOKBACK_WEEKS.toLong())
+        val from = mondayOnOrBefore(today).minusWeeks(LOOKBACK_WEEKS.toLong())
         val listed = session.activities(from, today)
         val detailIds = listed.filter { it.race || it.id in settings.hardEffortActivityIds }.map { it.id }.toSet()
         val activities = if (detailIds.isEmpty()) listed else session.activities(from, today, detailIds)

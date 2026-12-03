@@ -2,6 +2,13 @@ package com.runningcoach.domain
 
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.temporal.TemporalAdjusters
+
+/**
+ * The Monday on or before [date]: the first day of its Monday-to-Sunday week, and the folder start intervals.icu dates
+ * a plan starting on [date] from (SPEC AC 129).
+ */
+fun mondayOnOrBefore(date: LocalDate): LocalDate = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
 
 /**
  * A calendar event covering [date] through [lastDate] inclusive; plan events carry the folder and workout they were

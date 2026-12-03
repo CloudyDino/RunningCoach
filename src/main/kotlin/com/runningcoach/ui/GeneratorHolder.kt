@@ -28,6 +28,7 @@ import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatOneDecimal
 import com.runningcoach.domain.methodFor
+import com.runningcoach.domain.mondayOnOrBefore
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -46,7 +47,6 @@ import java.io.IOException
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
-import java.time.temporal.TemporalAdjusters
 
 /** The ceiling as the user typed it, in a display unit of [perUnit] metres or seconds. */
 data class TypedCeiling(
@@ -180,7 +180,7 @@ class GeneratorHolder(
             val day = session.today()
             val stored = readSettings(athleteId)
             // From the Monday of the oldest week the default ceiling counts, so that week is complete.
-            val from = day.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).minusWeeks(LOOKBACK_WEEKS.toLong())
+            val from = mondayOnOrBefore(day).minusWeeks(LOOKBACK_WEEKS.toLong())
             val listed = session.activities(from, day)
             val detailIds = listed.filter { it.race || it.id in stored.hardEffortActivityIds }.map { it.id }.toSet()
             val activities = if (detailIds.isEmpty()) listed else session.activities(from, day, detailIds)

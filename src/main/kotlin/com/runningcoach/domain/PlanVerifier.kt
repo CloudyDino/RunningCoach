@@ -2,7 +2,6 @@ package com.runningcoach.domain
 
 import java.time.DayOfWeek
 import java.time.LocalDate
-import java.time.temporal.TemporalAdjusters
 
 /** A check's outcome; INFO reports a rule-check difference on an external plan that is not held to the app's rules. */
 enum class CheckStatus { PASS, FAIL, SKIPPED, INFO }
@@ -147,14 +146,18 @@ object PlanVerifier {
             return fail(CheckNames.START_ALIGNMENT, "folder starts on ${start.dayOfWeek}, $start, not a Monday")
         }
         val requested = input.requestedStartDate
-        val requestedMonday = requested?.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)) ?: start
+        requested?.let(::mondayOnOrBefore)?.takeIf { it != start }?.let {
+            return fail(CheckNames.START_ALIGNMENT, "folder start $start, Monday on or before the requested start date $requested $it")
+        }
         val applied = input.appliedPlan?.takeIf { it.trainingPlanId == input.folder.id }
         val (reference, expected) =
             when {
-                start != requestedMonday -> "Monday on or before the requested start date $requested" to requestedMonday
                 applied != null -> "training_plan_start_date" to applied.startDate
                 input.scope is VerificationScope.AfterAccept -> "pre-edit start date" to input.scope.preEditStartDate
-                else -> "Monday on or before the requested start date ${requested ?: "(none stored)"}" to requestedMonday
+                else -> {
+                    val detail = "folder start $start, Monday on or before the requested start date ${requested ?: "(none stored)"}"
+                    return result(CheckNames.START_ALIGNMENT, true, detail)
+                }
             }
         return result(CheckNames.START_ALIGNMENT, start == expected, "folder start $start, $reference $expected")
     }

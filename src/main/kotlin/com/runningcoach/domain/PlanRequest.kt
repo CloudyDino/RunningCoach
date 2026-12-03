@@ -74,7 +74,7 @@ data class PlanSpec(
     val recentLongestRun: Double? = null,
 ) {
     /** The Monday on or before [startDate]: intervals.icu dates every plan workout from it (SPEC AC 129). */
-    val folderStart: LocalDate get() = startDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    val folderStart: LocalDate get() = mondayOnOrBefore(startDate)
 
     /** 1 when [startDate] is not a Monday, so week 0 is a partial lead-in before full week 1, else 0 (SPEC AC 144). */
     val leadInWeeks: Int get() = if (startDate == folderStart) 0 else 1
@@ -84,6 +84,15 @@ data class PlanSpec(
 
     /** Build weeks B = F − 3, ending at the peak week before the taper weeks and race week (SPEC AC 53, 144). */
     val buildWeeks: Int get() = (fullWeeks - 1 - TAPER_SHARES.size).coerceAtLeast(0)
+
+    /** The week index, in weeks from [folderStart], of full week [fullWeek] (week 1 is the first). */
+    fun weekIndex(fullWeek: Int): Int = leadInWeeks + fullWeek - 1
+
+    /** The full-week number of the week [index] weeks from [folderStart]; null for the partial lead-in week. */
+    fun fullWeekOf(index: Int): Int? = (index + 1 - leadInWeeks).takeIf { it >= 1 }
+
+    /** The week index of the peak, full week B. */
+    val peakWeekIndex: Int get() = weekIndex(buildWeeks)
 }
 
 object PlanRequestValidator {
@@ -116,9 +125,7 @@ object PlanRequestValidator {
     fun planWeeks(
         start: LocalDate,
         raceDate: LocalDate,
-    ): Int = ChronoUnit.WEEKS.between(mondayOf(start), mondayOf(raceDate)).toInt() + 1
-
-    private fun mondayOf(date: LocalDate) = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    ): Int = ChronoUnit.WEEKS.between(mondayOnOrBefore(start), mondayOnOrBefore(raceDate)).toInt() + 1
 
     /**
      * A missing anchor, ceiling or current volume blocks, and so does a plan no ceiling fits. Otherwise every invalid

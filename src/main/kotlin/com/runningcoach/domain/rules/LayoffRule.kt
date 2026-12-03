@@ -9,9 +9,8 @@ import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.Zone
-import java.time.DayOfWeek
+import com.runningcoach.domain.mondayOnOrBefore
 import java.time.LocalDate
-import java.time.temporal.TemporalAdjusters
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
@@ -126,7 +125,7 @@ internal object LayoffRule {
         method: TrainingMethod,
         gapStart: LocalDate,
     ): Double? {
-        val lastWeek = gapStart.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).minusWeeks(1)
+        val lastWeek = mondayOnOrBefore(gapStart).minusWeeks(1)
         val weeks =
             Analytics
                 .weeklyVolumes(input.activities, lastWeek.minusWeeks(PRE_BREAK_WEEKS - 1), lastWeek)
