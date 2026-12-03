@@ -23,6 +23,14 @@ interface SecretStore {
     fun delete(account: String)
 }
 
+/** A secret held in memory, such as a typed API key; `toString()` never reveals it, so a data class holding one never logs it. */
+@JvmInline
+value class Secret(
+    val value: String,
+) {
+    override fun toString(): String = "***"
+}
+
 /** The secret store could not be used; the message never contains the secret. */
 class SecretStoreException(
     message: String,

@@ -187,11 +187,9 @@ class ScreenshotsTest {
         assertTrue(open)
     }
 
-    /** The log-out confirmation opens below the account row, left-aligned in its column, not in the row (SPEC AC 122). */
+    /** The log-out confirmation below the account row (SPEC AC 122); SettingsLayoutTest checks its placement on every run. */
     @Test
     fun `render the settings log-out confirmation below the account row`() {
-        var below = false
-        var leftAligned = false
         render(
             "dark-1440-settings-logout",
             1440,
@@ -199,16 +197,7 @@ class ScreenshotsTest {
             "DARK",
             AppTab.SETTINGS,
             steps = listOf { it.click(it.bounds("Log out").center) },
-            inspect = { scene ->
-                val panel = scene.bounds("Log out of intervals.icu?")
-                val row = scene.bounds("Replace key")
-                below = panel.top > row.bottom
-                // In the row's trailing slot it would start right of the owner's id line.
-                leftAligned = panel.left < scene.bounds("$OWNER · key in memory").left
-            },
         )
-        assertTrue(below)
-        assertTrue(leftAligned)
     }
 
     private fun ImageComposeScene.click(point: Offset) {

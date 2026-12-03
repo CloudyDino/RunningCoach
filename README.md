@@ -22,7 +22,10 @@ plan adjustments that you can accept or reject.
    or the Linux Secret Service (a running Secret Service daemon such as GNOME Keyring is required).
    It is never written to a file. **Settings → Account** shows which store holds it. **Replace key** takes a new
    key, checks it with intervals.icu and only then stores it in place of the old one; a refused key leaves the old
-   one in place. **Log out** deletes the key, and can also remove the athletes and settings stored on this computer.
+   one in place. After a replace the app stays on Settings with the same athlete selected (the owner when the new key
+   cannot read them), and every screen reloads, so an unsaved plan form is cleared. **Log out** deletes the key, and
+   can also remove the athletes and settings stored on this computer; it is unavailable while a plan write or a key
+   replace runs.
 
 Units (miles or kilometres) and theme (match system, light or dark) are in **Settings → Display**.
 

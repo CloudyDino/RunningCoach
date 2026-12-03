@@ -76,7 +76,7 @@ fun ConnectScreen(holder: ConnectHolder) {
             )
             Field(
                 "API key",
-                state.apiKeyInput,
+                state.apiKeyInput.value,
                 holder::onApiKey,
                 secret = true,
                 help = "intervals.icu → Settings → Developer settings. Stored in your OS keychain, never in a file.",

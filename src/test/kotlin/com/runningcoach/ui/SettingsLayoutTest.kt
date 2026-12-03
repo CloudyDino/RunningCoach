@@ -1,0 +1,107 @@
+package com.runningcoach.ui
+
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.Density
+import com.runningcoach.app.AppServices
+import com.runningcoach.data.API_KEY_ACCOUNT
+import com.runningcoach.data.AppPreferences
+import com.runningcoach.data.PreferencesStore
+import com.runningcoach.testing.FakeIntervalsServer
+import com.runningcoach.testing.InMemorySecretStore
+import com.runningcoach.testing.TEST_API_KEY
+import com.runningcoach.ui.theme.RunningCoachTheme
+import com.runningcoach.ui.theme.ThemeMode
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
+import java.time.Clock
+import kotlin.coroutines.ContinuationInterceptor
+import kotlin.test.assertTrue
+
+/** Settings rendered offscreen, with no image written, so its layout is checked on every test run. */
+class SettingsLayoutTest {
+    @TempDir
+    lateinit var dir: Path
+
+    /** The log-out confirmation opens below the account row, left-aligned in its column, not in the row (SPEC AC 122). */
+    @Test
+    fun `AC 122 the log-out confirmation opens below the account row, not in its trailing slot`() =
+        runBlocking {
+            val prefs = PreferencesStore(dir.resolve("preferences.json")).apply { save(AppPreferences(ownerAthleteId = OWNER)) }
+            val secrets = InMemorySecretStore().apply { entries[API_KEY_ACCOUNT] = TEST_API_KEY }
+            val server = FakeIntervalsServer()
+            // Holders, preference I/O and rendering share this one thread, as they share the UI thread in the app.
+            val main = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
+            val holders = CoroutineScope(coroutineContext + SupervisorJob())
+            val services = AppServices({ server.engine }, secrets, prefs, Clock.systemUTC(), {}, {}, main)
+            val connect = ConnectHolder(services, holders).also { it.restore().join() }
+            val display = DisplayHolder(services, holders)
+            val scene =
+                ImageComposeScene(1440, 960, Density(1f), coroutineContext) {
+                    RunningCoachTheme(ThemeMode.DARK) {
+                        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                            SettingsScreen(connect, display)
+                        }
+                    }
+                }
+            try {
+                settle(scene)
+                scene.click(scene.bounds("Log out").center)
+                settle(scene)
+
+                val panel = scene.bounds("Log out of intervals.icu?")
+                assertTrue(panel.top > scene.bounds("Replace key").bottom, "$panel")
+                // In the row's trailing slot it would start right of the owner's id line.
+                assertTrue(panel.left < scene.bounds("$OWNER · key in memory").left, "$panel")
+            } finally {
+                scene.close()
+                connect.state.value.session
+                    ?.close()
+                holders.cancel()
+            }
+        }
+
+    private suspend fun settle(scene: ImageComposeScene) {
+        var frame = 0L
+        do {
+            delay(FRAME_MS)
+            scene.render(++frame * FRAME_MS * 1_000_000)
+        } while (scene.hasInvalidations() && frame < MAX_FRAMES)
+    }
+
+    private fun ImageComposeScene.click(point: Offset) {
+        sendPointerEvent(PointerEventType.Press, point)
+        sendPointerEvent(PointerEventType.Release, point)
+    }
+
+    private fun ImageComposeScene.nodes(): List<SemanticsNode> = semanticsOwners.flatMap { descendants(it.unmergedRootSemanticsNode) }
+
+    private fun descendants(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::descendants)
+
+    private fun SemanticsNode.labels(): List<String> = config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
+
+    /** The bounds of the first node labelled [label]. */
+    private fun ImageComposeScene.bounds(label: String): Rect = nodes().first { label in it.labels() }.boundsInRoot
+
+    private companion object {
+        const val OWNER = "i900001"
+        const val FRAME_MS = 16L
+        const val MAX_FRAMES = 120L
+    }
+}

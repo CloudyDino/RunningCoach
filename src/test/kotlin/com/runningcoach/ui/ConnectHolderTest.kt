@@ -1,6 +1,7 @@
 package com.runningcoach.ui
 
 import com.runningcoach.app.AppServices
+import com.runningcoach.app.Exclusive
 import com.runningcoach.data.API_KEY_ACCOUNT
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.PreferencesStore
@@ -14,6 +15,7 @@ import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 import org.junit.jupiter.api.Test
@@ -372,18 +374,43 @@ class ConnectHolderTest {
                 ?.close()
         }
 
+    @ParameterizedTest
+    @ValueSource(strings = ["abc", "i", "xi123", "i123abc", "I123"])
+    fun `AC 123 text that is no athlete id is never looked up`(text: String) =
+        runTest {
+            val holder = connected(this)
+            athleteOk("i123")
+
+            holder.onAddAthleteInput(text)
+            testScheduler.advanceTimeBy(10 * ConnectHolder.ATHLETE_LOOKUP_DELAY_MS)
+            testScheduler.runCurrent()
+
+            assertTrue(server.requests.isEmpty(), "$text: ${server.requests}")
+            assertNull(holder.state.value.lookupName)
+            holder.state.value.session
+                ?.close()
+        }
+
     @Test
-    fun `AC 123 text that is no athlete id is never looked up, and a refused id finds no one`() =
+    fun `AC 123 a pasted id with spaces around it is looked up`() =
+        runTest {
+            val holder = connected(this)
+            server.onJson(HttpMethod.Get, "/athlete/i123", body = """{"id":"i123","name":"Taylor Brooks"}""")
+
+            holder.onAddAthleteInput(" i123 ").join()
+
+            assertEquals("Taylor Brooks", holder.state.value.lookupName)
+            assertEquals(listOf("/athlete/i123"), server.requests.map { it.path })
+            holder.state.value.session
+                ?.close()
+        }
+
+    @Test
+    fun `AC 123 a refused id finds no one`() =
         runTest {
             val holder = connected(this)
             server.onJson(HttpMethod.Get, "/athlete/i404", HttpStatusCode.Forbidden, "{}")
 
-            holder.onAddAthleteInput("abc")
-            testScheduler.advanceTimeBy(10 * ConnectHolder.ATHLETE_LOOKUP_DELAY_MS)
-            testScheduler.runCurrent()
-
-            assertTrue(server.requests.isEmpty())
-            assertNull(holder.state.value.lookupName)
             holder.onAddAthleteInput("i404")
             testScheduler.advanceTimeBy(ConnectHolder.ATHLETE_LOOKUP_DELAY_MS + 1)
             testScheduler.runCurrent()
@@ -403,24 +430,287 @@ class ConnectHolderTest {
                 answered.await()
                 respondJson("""{"id":"i123","name":"Taylor Brooks"}""")
             }
+            val secondAnswered = CompletableDeferred<Unit>()
+            server.on(HttpMethod.Get, "/athlete/i12") {
+                secondAnswered.await()
+                respondJson("""{"id":"i12","name":"Sam Lee"}""")
+            }
 
-            holder.onAddAthleteInput("i123")
+            val stale = holder.onAddAthleteInput("i123")
             testScheduler.advanceTimeBy(ConnectHolder.ATHLETE_LOOKUP_DELAY_MS + 1)
             testScheduler.runCurrent()
             while (server.inFlight == 0) yield()
             // Same text, so the lookup is still the input's; then the input changes while it is answered.
             holder.state.value.let { assertEquals("i123", it.addAthleteInput) }
-            holder.onAddAthleteInput("i12")
+            val current = holder.onAddAthleteInput("i12")
             answered.complete(Unit)
-            testScheduler.advanceTimeBy(1)
+            // Waits until the stale lookup has finished, answer and all, so a result it would show is shown by now; the
+            // new input's lookup is held unanswered meanwhile, so it cannot overwrite one.
+            stale.join()
             testScheduler.runCurrent()
 
+            assertEquals("i12", holder.state.value.addAthleteInput)
             assertNull(holder.state.value.lookupName)
+            secondAnswered.complete(Unit)
+            current.join()
+            assertEquals("Sam Lee", holder.state.value.lookupName)
             holder.state.value.session
                 ?.close()
         }
 
+    /** A holder restored onto [OWNER] coaching [COACHED_A] and [COACHED_B], with [TEST_API_KEY]. */
+    private suspend fun connectedCoaching(scope: CoroutineScope): ConnectHolder {
+        PreferencesStore(prefsFile).save(AppPreferences(ownerAthleteId = OWNER, coachedAthleteIds = listOf(COACHED_A, COACHED_B)))
+        secrets.entries[API_KEY_ACCOUNT] = TEST_API_KEY
+        return holder(scope).also { it.restore().join() }
+    }
+
+    @Test
+    fun `AC 121 a replaced key keeps the selected athlete the new key can read and confirms the change`() =
+        runTest {
+            val holder = connectedCoaching(this)
+            assertNotNull(holder.state.value.session).select(COACHED_A)
+            athleteOk(OWNER, COACHED_A)
+
+            holder.replaceKey(NEW_KEY).join()
+
+            val state = holder.state.value
+            val after = assertNotNull(state.session)
+            assertEquals(COACHED_A, after.selectedAthleteId.value)
+            assertEquals(listOf(OWNER, COACHED_A, COACHED_B), after.athleteIds)
+            assertTrue(state.keyReplaced)
+            assertNull(state.keyError)
+            assertEquals(NEW_KEY, secrets.entries[API_KEY_ACCOUNT])
+            after.close()
+        }
+
+    @Test
+    fun `AC 121 a replaced key that cannot read the selected athlete selects the owner`() =
+        runTest {
+            val holder = connectedCoaching(this)
+            assertNotNull(holder.state.value.session).select(COACHED_A)
+            athleteOk(OWNER)
+            server.onJson(HttpMethod.Get, "/athlete/$COACHED_A", HttpStatusCode.Forbidden, "{}")
+
+            holder.replaceKey(NEW_KEY).join()
+
+            val after = assertNotNull(holder.state.value.session)
+            assertEquals(OWNER, after.selectedAthleteId.value)
+            assertTrue(holder.state.value.keyReplaced)
+            after.close()
+        }
+
+    @Test
+    fun `AC 121 replacing the key ends the old session's work, so no request goes out with the old key afterwards`() =
+        runTest {
+            val holder = connected(this)
+            val before = assertNotNull(holder.state.value.session)
+            athleteOk(OWNER)
+            // Old-session work that sends a request with the old key once the gate opens.
+            val gate = CompletableDeferred<Unit>()
+            val pending = holder.sessionScope(before).launch { gate.await().also { before.client.getAthlete(OWNER) } }
+
+            holder.replaceKey(NEW_KEY).join()
+            gate.complete(Unit)
+            testScheduler.advanceUntilIdle()
+
+            assertTrue(holder.state.value.session !== before)
+            assertTrue(pending.isCancelled)
+            assertTrue(server.requests.isNotEmpty())
+            assertTrue(server.requests.all { it.headers[HttpHeaders.Authorization] == basicAuth(NEW_KEY) }, "${server.requests}")
+            holder.state.value.session
+                ?.close()
+        }
+
+    @Test
+    fun `AC 121 replacing the key clears the add-athlete fields and drops a lookup still being answered`() =
+        runTest {
+            val holder = connected(this)
+            athleteOk(OWNER)
+            val answered = CompletableDeferred<Unit>()
+            server.on(HttpMethod.Get, "/athlete/i123") {
+                answered.await()
+                respondJson("""{"id":"i123","name":"Taylor Brooks"}""")
+            }
+            val lookup = holder.onAddAthleteInput("i123")
+            testScheduler.advanceTimeBy(ConnectHolder.ATHLETE_LOOKUP_DELAY_MS + 1)
+            testScheduler.runCurrent()
+            while (server.inFlight == 0) yield()
+
+            holder.replaceKey(NEW_KEY).join()
+            answered.complete(Unit)
+            lookup.join()
+            testScheduler.advanceUntilIdle()
+
+            assertTrue(lookup.isCancelled)
+            val state = holder.state.value
+            assertTrue(state.keyReplaced)
+            assertEquals("", state.addAthleteInput)
+            assertNull(state.lookupName)
+            assertNull(state.lookupError)
+            state.session?.close()
+        }
+
+    @ParameterizedTest
+    @ValueSource(ints = [401, 403, 404, 500])
+    fun `AC 121 a failed check of the new key is reported with its status and keeps the old key and session`(status: Int) =
+        runTest {
+            val holder = connected(this)
+            val before = assertNotNull(holder.state.value.session)
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER", HttpStatusCode.fromValue(status), "{}")
+
+            holder.replaceKey(NEW_KEY).join()
+
+            val error = assertNotNull(holder.state.value.keyError)
+            assertTrue("$status" in error && "current key is kept" in error, error)
+            if (status < 500) assertTrue("refused this key" in error, error)
+            assertFalse(holder.state.value.keyReplaced)
+            assertEquals(TEST_API_KEY, secrets.entries[API_KEY_ACCOUNT])
+            assertSame(before, holder.state.value.session)
+            // The write gate is open again.
+            assertEquals(Exclusive.Ran("wrote"), before.writes.runExclusive(OWNER) { "wrote" })
+            before.close()
+        }
+
+    @Test
+    fun `AC 121 a new key the secret store cannot save keeps the old key and session and reopens the write gate`() =
+        runTest {
+            val holder = connected(this)
+            val before = assertNotNull(holder.state.value.session)
+            athleteOk(OWNER)
+            secrets.failOnWrite = true
+
+            holder.replaceKey(NEW_KEY).join()
+
+            val error = assertNotNull(holder.state.value.keyError)
+            assertTrue("secret store" in error && "current key is kept" in error, error)
+            assertEquals(TEST_API_KEY, secrets.entries[API_KEY_ACCOUNT])
+            assertSame(before, holder.state.value.session)
+            assertFalse(holder.state.value.replacingKey)
+            assertEquals(Exclusive.Ran("wrote"), before.writes.runExclusive(OWNER) { "wrote" })
+            before.close()
+        }
+
+    @Test
+    fun `AC 121 a key replace is refused while a plan write runs, and sends nothing`() =
+        runTest {
+            val holder = connected(this)
+            val session = assertNotNull(holder.state.value.session)
+            val started = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val write = launch { session.writes.runExclusive(OWNER) { started.complete(Unit).also { release.await() } } }
+            started.await()
+
+            holder.replaceKey(NEW_KEY).join()
+
+            assertTrue("plan write" in assertNotNull(holder.state.value.keyError))
+            assertFalse(holder.state.value.replacingKey)
+            assertTrue(server.requests.isEmpty())
+            assertEquals(TEST_API_KEY, secrets.entries[API_KEY_ACCOUNT])
+            assertSame(session, holder.state.value.session)
+            release.complete(Unit)
+            write.join()
+            session.close()
+        }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["", "   "])
+    fun `AC 121 a blank new key is a field error and sends nothing`(key: String) =
+        runTest {
+            val holder = connected(this)
+
+            holder.replaceKey(key).join()
+
+            assertEquals("API key must not be empty", holder.state.value.keyError)
+            assertFalse(holder.state.value.replacingKey)
+            assertTrue(server.requests.isEmpty())
+            holder.state.value.session
+                ?.close()
+        }
+
+    @Test
+    fun `logging out while the key is replaced is refused with the reason, and the replace still completes`() =
+        runTest {
+            val holder = connected(this)
+            val checked = CompletableDeferred<Unit>()
+            server.on(HttpMethod.Get, "/athlete/$OWNER") {
+                checked.await()
+                respondJson("""{"id":"$OWNER"}""")
+            }
+            val replace = holder.replaceKey(NEW_KEY)
+            while (server.inFlight == 0) yield()
+            assertEquals(REPLACING_KEY_LOGOUT_MESSAGE, holder.state.value.logoutBlockedReason(writing = false))
+
+            holder.logout(clearLocalData = true).join()
+
+            assertEquals(REPLACING_KEY_LOGOUT_MESSAGE, holder.state.value.error)
+            assertFalse(holder.state.value.loggingOut)
+            assertNotNull(holder.state.value.session)
+            checked.complete(Unit)
+            replace.join()
+            assertEquals(NEW_KEY, secrets.entries[API_KEY_ACCOUNT])
+            assertTrue(holder.state.value.keyReplaced)
+            assertNull(holder.state.value.logoutBlockedReason(writing = false))
+            holder.state.value.session
+                ?.close()
+        }
+
+    @Test
+    fun `AC 123 adding a found athlete uses the lookup's answer and sends no second request`() =
+        runTest {
+            val holder = connected(this)
+            server.onJson(HttpMethod.Get, "/athlete/i123", body = """{"id":"i123","name":"Taylor Brooks"}""")
+            holder.onAddAthleteInput("i123").join()
+
+            holder.addCoached().join()
+
+            assertEquals(listOf(OWNER, "i123"), assertNotNull(holder.state.value.session).athleteIds)
+            assertEquals("Taylor Brooks", holder.state.value.nameOf("i123"))
+            assertEquals(listOf("/athlete/i123"), server.requests.map { it.path })
+            holder.state.value.session
+                ?.close()
+        }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["abc", "i", "xi123", "I123"])
+    fun `AC 123 adding text that is no athlete id is a field error and sends nothing`(text: String) =
+        runTest {
+            val holder = connected(this)
+            holder.onAddAthleteInput(text)
+
+            holder.addCoached().join()
+
+            assertTrue("Athlete id" in assertNotNull(holder.state.value.athleteError))
+            assertTrue(server.requests.isEmpty())
+            holder.state.value.session
+                ?.close()
+        }
+
+    @Test
+    fun `AC 123 Add is enabled only for a found athlete not listed yet while nothing else runs, with its label`() {
+        val ids = listOf(OWNER, COACHED_A)
+        val found = ConnectState(addAthleteInput = "i123", lookupName = "Taylor Brooks")
+        assertFalse(ConnectState(addAthleteInput = "i123").canAddAthlete(ids))
+        assertNull(ConnectState(addAthleteInput = "i123").lookupLabel(ids))
+        assertTrue(found.canAddAthlete(ids))
+        assertEquals("Found: Taylor Brooks", found.lookupLabel(ids))
+        val listed = ConnectState(addAthleteInput = " $COACHED_A ", lookupName = "Coached Example")
+        assertFalse(listed.canAddAthlete(ids))
+        assertEquals("Found: Coached Example · Already added", listed.lookupLabel(ids))
+        assertFalse(found.copy(athleteBusy = true).canAddAthlete(ids))
+        assertFalse(found.copy(loggingOut = true).canAddAthlete(ids))
+    }
+
+    @Test
+    fun `log out is blocked with a reason while a plan write runs or the key is replaced`() {
+        assertNull(ConnectState().logoutBlockedReason(writing = false))
+        assertEquals(WRITE_RUNNING_LOGOUT_MESSAGE, ConnectState().logoutBlockedReason(writing = true))
+        assertEquals(REPLACING_KEY_LOGOUT_MESSAGE, ConnectState(replacingKey = true).logoutBlockedReason(writing = false))
+    }
+
     private companion object {
+        const val COACHED_A = "i900002"
+        const val COACHED_B = "i900003"
         const val OWNER = "i900001"
         const val NEW_KEY = "synthetic-new-key-5b2e"
         const val KEYSTROKE_GAP_MS = 100L

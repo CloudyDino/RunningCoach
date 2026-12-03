@@ -175,8 +175,9 @@ private fun AccountRow(
 
 /**
  * The owner's row, "{id} · key in {store}", with Replace key and Log out (SPEC AC 121); either opens below the row, never
- * in it (SPEC AC 122). Log out asks whether to keep the athletes and settings on this computer, and is disabled while a
- * plan write runs, so a write is never cut off halfway.
+ * in it (SPEC AC 122). Log out asks whether to keep the athletes and settings on this computer, and is disabled, with
+ * the reason below the row, while a plan write runs, so a write is never cut off halfway, or while the key is replaced.
+ * A key replace rebuilds the screens on the new session, so this row opens afresh with a "Key replaced" note.
  */
 @Composable
 private fun Account(
@@ -186,16 +187,23 @@ private fun Account(
     writing: Boolean,
 ) {
     var open by remember { mutableStateOf(AccountPanel.NONE) }
+    val logoutBlocked = state.logoutBlockedReason(writing)
     AccountRow(state, ownerId, 0, "$ownerId · key in ${connect.keyLocation}") {
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
             AppButton("Replace key", { open = AccountPanel.REPLACE_KEY }, enabled = !state.loggingOut)
-            AppButton("Log out", { open = AccountPanel.LOG_OUT }, kind = ButtonKind.DANGER, enabled = !writing && !state.replacingKey)
+            AppButton("Log out", { open = AccountPanel.LOG_OUT }, kind = ButtonKind.DANGER, enabled = logoutBlocked == null)
         }
     }
     when (open) {
-        AccountPanel.NONE -> if (writing) Muted(WRITE_RUNNING_TEXT)
-        AccountPanel.REPLACE_KEY -> ReplaceKey(connect, state) { open = AccountPanel.NONE }
-        AccountPanel.LOG_OUT -> LogoutPanel(connect, writing, state.loggingOut) { open = AccountPanel.NONE }
+        AccountPanel.NONE -> {
+            if (state.keyReplaced) Muted("Key replaced. RunningCoach now uses the new key.", color = ext.success)
+            logoutBlocked?.let { Muted(it) }
+        }
+        AccountPanel.REPLACE_KEY -> {
+            ReplaceKey(connect, state) { open = AccountPanel.NONE }
+            logoutBlocked?.let { Muted(it) }
+        }
+        AccountPanel.LOG_OUT -> LogoutPanel(connect, logoutBlocked, state.loggingOut) { open = AccountPanel.NONE }
     }
     state.error?.let { ErrorText(it) }
 }
@@ -208,7 +216,8 @@ private val AccountPanelWidth = 520.dp
 
 /**
  * A masked field for a new API key; Save checks it before storing it ([ConnectHolder.replaceKey]). A key that checks out
- * reconnects, and this screen starts afresh with it.
+ * reconnects: the app stays on Settings with the selected athlete, and every screen's holder starts afresh on the new
+ * session, so an unsaved plan form is cleared.
  */
 @Composable
 private fun ReplaceKey(
@@ -244,7 +253,7 @@ private fun ReplaceKey(
 @Composable
 private fun LogoutPanel(
     connect: ConnectHolder,
-    writing: Boolean,
+    blocked: String?,
     loggingOut: Boolean,
     onClose: () -> Unit,
 ) {
@@ -263,21 +272,19 @@ private fun LogoutPanel(
             { clear = true },
             detail = "Athletes, injury reports, rejected suggestions and plan records; display settings stay",
         )
-        if (writing) Muted(WRITE_RUNNING_TEXT)
+        blocked?.let { Muted(it) }
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
             AppButton(
                 "Log out",
                 { connect.logout(clearLocalData = clear) },
                 kind = ButtonKind.DANGER_FILLED,
-                enabled = !writing,
+                enabled = blocked == null,
                 busy = loggingOut,
             )
             AppButton("Cancel", onClose, kind = ButtonKind.GHOST, enabled = !loggingOut)
         }
     }
 }
-
-private const val WRITE_RUNNING_TEXT = "A plan write is running. Log out once it finishes."
 
 /**
  * The add-athlete field: a typed id is looked up as it rests (SPEC AC 123), and "Add athlete" is enabled only once the
@@ -290,8 +297,7 @@ private fun AddAthlete(
     ids: List<String>,
 ) {
     val busy = state.athleteBusy || state.loggingOut
-    val listed = state.addAthleteInput.trim() in ids
-    val canAdd = state.lookupName != null && !listed && !busy
+    val canAdd = state.canAddAthlete(ids)
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m), verticalAlignment = Alignment.CenterVertically) {
             Input(
@@ -309,7 +315,7 @@ private fun AddAthlete(
                 enabled = canAdd,
             )
         }
-        state.lookupName?.let { Muted(if (listed) "Found: $it · Already added" else "Found: $it", color = ext.success) }
+        state.lookupLabel(ids)?.let { Muted(it, color = ext.success) }
         state.lookupError?.let { ErrorText(it) }
         state.athleteError?.let { ErrorText(it) }
     }

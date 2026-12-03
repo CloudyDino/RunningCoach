@@ -120,7 +120,12 @@ fun App(
                     CompositionLocalProvider(LocalWindowWidth provides maxWidth) {
                         val session = connectState.session
                         when {
-                            session != null -> key(session) { Shell(session, connect, display, initialTab) }
+                            session != null -> {
+                                // Outside key(session), so a key replace keeps the page; a logout leaves this branch, so a
+                                // reconnect opens on initialTab again.
+                                var tab by remember { mutableStateOf(initialTab) }
+                                key(session) { Shell(session, connect, display, tab) { tab = it } }
+                            }
                             connectState.starting -> LaunchScreen()
                             else -> ConnectScreen(connect)
                         }
@@ -160,15 +165,16 @@ fun Brand(
 }
 
 /**
- * The connected app: sidebar (or rail) and the selected page. A new session gets fresh holders on the session's own
- * scope, which logging out cancels, and waits for, before it closes the session's client.
+ * The connected app: sidebar (or rail) and the [tab] page. A new session gets fresh holders on the session's own
+ * scope, which logging out or replacing the key cancels, and waits for, before it closes the session's client.
  */
 @Composable
 private fun Shell(
     session: AthleteSession,
     connect: ConnectHolder,
     display: DisplayHolder,
-    initialTab: AppTab,
+    tab: AppTab,
+    onTab: (AppTab) -> Unit,
 ) {
     val sessionScope = remember { connect.sessionScope(session) }
     val analysis = remember { AnalysisService(session) }
@@ -186,7 +192,6 @@ private fun Shell(
             GeneratorHolder(session, writer, sessionScope, Dispatchers.Default).also { it.load() }
         }
     LaunchedEffect(session) { connect.refreshNames() }
-    var tab by remember { mutableStateOf(initialTab) }
     // Below the Expanded width the sidebar becomes an icon rail.
     val rail = LocalWindowWidth.current < Breakpoints.Expanded
     val suggestionCount =
@@ -196,11 +201,11 @@ private fun Shell(
             ?.suggestions
             ?.size ?: 0
     Row(Modifier.fillMaxSize()) {
-        Sidebar(session, connect, summaries, tab, { tab = it }, rail, suggestionCount)
+        Sidebar(session, connect, summaries, tab, onTab, rail, suggestionCount)
         VerticalDivider(color = MaterialTheme.colorScheme.outline)
         Box(Modifier.weight(1f).fillMaxHeight()) {
             when (tab) {
-                AppTab.DASHBOARD -> DashboardScreen(dashboard, suggestions, connect) { tab = it }
+                AppTab.DASHBOARD -> DashboardScreen(dashboard, suggestions, connect, onTab)
                 AppTab.CALENDAR -> CalendarScreen(calendar)
                 AppTab.GENERATE -> GeneratorScreen(generator, connect)
                 AppTab.SUGGESTIONS -> SuggestionsScreen(suggestions)
