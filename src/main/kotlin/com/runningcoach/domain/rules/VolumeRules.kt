@@ -193,13 +193,12 @@ internal object VolumeRules {
                 val runSteps = checkNotNull(run.workout.doc).steps
                 val steps = shortened(plan, runSteps, run.volume - target) ?: return@mapNotNull null
                 // Only easy steps shrink, so a run with less easy volume than its share leaves the rest over.
-                val after = workoutVolume(plan, run, steps)
-                cut += run.volume - after
+                cut += run.volume - workoutVolume(plan, run, steps)
                 RuleDraft(
                     ruleId = RuleIds.rule(1),
                     reason =
                         "Week of $weekStart plans ${formatVolume(method, volume)}, over ${bound.text}: the easy runs share " +
-                            "the cut, this one to ${formatVolume(method, after)}.",
+                            "the cut, this one to ${formatVolume(method, runningVolume(plan, run, steps))}.",
                     citation = bound.citation,
                     target = run,
                     afterSteps = steps,
@@ -306,7 +305,7 @@ internal object VolumeRules {
                     reason =
                         "The long run is ${percent(long.volume / weekVolume)}% of its week, above ${percent(cap)}%, in more weeks " +
                             "than the ${method.longRunExceptionAllowance} non-consecutive exceptions allow: shorten it to " +
-                            "${formatVolume(method, workoutVolume(plan, long, steps))}.",
+                            "${formatVolume(method, runningVolume(plan, long, steps))}.",
                     citation = longRunCitation(method),
                     target = long,
                     afterSteps = steps,

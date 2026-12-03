@@ -1,11 +1,15 @@
 package com.runningcoach.ui
 
+import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.ProposedChange
+import com.runningcoach.domain.RepeatBlock
 import com.runningcoach.domain.Rule
 import com.runningcoach.domain.RuleFixtures
 import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.RulesEngine
+import com.runningcoach.domain.StepIntensity
+import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutKind
@@ -122,6 +126,37 @@ class SuggestionTitleTest {
         assertTrue("this one to $volume mi." in cut.reason, cut.reason)
         val text = checkNotNull(cut.after).text
         assertTrue(" ${formatDecimal(checkNotNull(cut.afterVolume) / METERS_PER_MILE)}mi " in text, text)
+    }
+
+    @Test
+    fun `COORD-2 a cut run with strides is titled, explained and named by its easy running, the amount its text writes`() {
+        val strides =
+            RepeatBlock(
+                6,
+                listOf(
+                    LeafStep(StepLabels.STRIDES, 20, null, null, null, StepIntensity.ACTIVE),
+                    LeafStep(StepLabels.WALK_BACK, 60, null, null, null, StepIntensity.REST),
+                ),
+            )
+        val plan =
+            RuleFixtures.plan(
+                listOf(
+                    RuleFixtures.workout(1, 1, listOf(RuleFixtures.easyMi(6.0), strides)),
+                    RuleFixtures.workout(2, 3, listOf(RuleFixtures.easyMi(6.0))),
+                    RuleFixtures.workout(3, 6, listOf(RuleFixtures.longMi(8.0))),
+                ),
+            )
+        val cut =
+            RulesEngine
+                .analyse(RuleFixtures.input(plan).copy(volumeCeiling = RuleFixtures.mi(16.0)))
+                .first { it.ruleId == RuleIds.rule(1) && it.targetWorkoutId == 1L }
+
+        val easy = checkNotNull(RuleFixtures.afterLeaves(cut).first().distanceM) / METERS_PER_MILE
+        val shown = Units.MILES.distance(easy * METERS_PER_MILE)
+        assertEquals("Trim Tuesday's easy run to $shown mi", title(cut))
+        assertTrue("this one to $shown mi." in cut.reason, cut.reason)
+        assertTrue("Easy $shown mi + 6 Strides" == cut.after?.name, cut.after?.name)
+        assertTrue(" ${formatDecimal(easy)}mi " in checkNotNull(cut.after).text, cut.after?.text)
     }
 
     @Test

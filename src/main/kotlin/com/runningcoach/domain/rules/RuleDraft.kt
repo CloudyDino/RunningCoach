@@ -146,3 +146,13 @@ internal fun workoutVolume(
         .workouts
         .single()
         .volume
+
+/**
+ * The volume, in [plan]'s unit, of [workout]'s running outside repeat blocks with [steps]: the figure its derived title
+ * leads with ("Easy 3.8 mi + 6 Strides"), and so the one a suggestion's title and reason name a cut run by.
+ */
+internal fun runningVolume(
+    plan: AnalysedPlan,
+    workout: ClassifiedWorkout,
+    steps: List<StepNode>,
+): Double = workoutVolume(plan, workout, steps.filterIsInstance<LeafStep>())

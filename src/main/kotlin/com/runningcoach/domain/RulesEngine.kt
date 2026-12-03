@@ -5,7 +5,7 @@ import com.runningcoach.domain.rules.LayoffRule
 import com.runningcoach.domain.rules.QualityRules
 import com.runningcoach.domain.rules.RuleDraft
 import com.runningcoach.domain.rules.VolumeRules
-import com.runningcoach.domain.rules.workoutVolume
+import com.runningcoach.domain.rules.runningVolume
 import java.time.LocalDate
 
 /**
@@ -167,7 +167,7 @@ object RulesEngine {
             action = action,
             threshold = draft.threshold,
             targetKind = target?.kind,
-            afterVolume = after?.let { workoutVolume(checkNotNull(input.plan), checkNotNull(target), checkNotNull(afterSteps)) },
+            afterVolume = after?.let { runningVolume(checkNotNull(input.plan), checkNotNull(target), checkNotNull(afterSteps)) },
             volumeUnit = method?.volumeUnit?.takeIf { after != null },
             change = (draft.change ?: Rule.of(draft.ruleId)?.change).takeIf { after != null },
         )

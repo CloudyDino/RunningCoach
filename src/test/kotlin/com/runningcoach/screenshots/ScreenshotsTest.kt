@@ -50,6 +50,7 @@ import com.runningcoach.testing.TEST_API_KEY
 import com.runningcoach.ui.App
 import com.runningcoach.ui.AppTab
 import com.runningcoach.ui.ConnectionFooter
+import com.runningcoach.ui.GeneratorHolder
 import com.runningcoach.ui.PlanPreview
 import com.runningcoach.ui.components.AppMenu
 import com.runningcoach.ui.components.Inset
@@ -185,6 +186,25 @@ class ScreenshotsTest {
             inspect = { open = it.has("Close") },
         )
         assertTrue(open)
+    }
+
+    /**
+     * The plan form once its auto preview has run (SPEC AC 114): with no Preview button, the blank race date and plan
+     * name say so under their fields. The other captures settle before that preview's delay is up.
+     */
+    @Test
+    fun `render the plan form after its auto preview`() {
+        var told = false
+        render(
+            "dark-1440-generate-auto-preview",
+            1440,
+            960,
+            "DARK",
+            AppTab.GENERATE,
+            steps = listOf { Thread.sleep(GeneratorHolder.AUTO_PREVIEW_DELAY_MS + FRAME_MS * 4) },
+            inspect = { told = it.has("Choose the race date.") && it.has("Enter a plan name.") },
+        )
+        assertTrue(told)
     }
 
     /** The log-out confirmation below the account row (SPEC AC 122); SettingsLayoutTest checks its placement on every run. */

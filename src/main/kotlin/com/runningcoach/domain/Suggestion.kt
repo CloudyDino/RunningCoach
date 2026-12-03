@@ -261,8 +261,8 @@ private fun nonEmpty(range: IntRange): List<IntRange> = if (range.isEmpty()) emp
  * only a [writable] suggestion can be accepted (a workout edit that cannot be written is advisory). Suggestions sharing
  * a [groupId] come from one rule action spanning several workouts. [threshold] is what a threshold card rests on, shown
  * on the card. [targetKind] is the target's classified kind, null without a target. With a proposed workout,
- * [afterVolume] is its volume in [volumeUnit], the analysed plan method's, and [change] the edit it makes; all null
- * without one.
+ * [afterVolume] is its running outside repeat blocks, the figure its derived title leads with, in [volumeUnit], the
+ * analysed plan method's; [change] is the edit it makes. All three are null without one.
  */
 data class Suggestion(
     val ruleId: String,
