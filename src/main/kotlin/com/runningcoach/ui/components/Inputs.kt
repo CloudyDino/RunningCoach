@@ -3,6 +3,7 @@ package com.runningcoach.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.FocusInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -22,9 +23,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,7 +42,7 @@ import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.control
 import com.runningcoach.ui.theme.ext
 
-/** A labelled single-line input: label above, 38 dp field, help or error below. */
+/** A labelled single-line input: label above, 38 dp field, help or error below; [onBlur] runs when it loses focus. */
 @Composable
 fun Field(
     label: String,
@@ -52,9 +55,10 @@ fun Field(
     suffix: String? = null,
     secret: Boolean = false,
     onSubmit: (() -> Unit)? = null,
+    onBlur: (() -> Unit)? = null,
 ) {
     Labelled(label, modifier, error = error, help = help) {
-        Input(value, onValueChange, Modifier.fillMaxWidth(), placeholder, error != null, suffix, secret, onSubmit)
+        Input(value, onValueChange, Modifier.fillMaxWidth(), placeholder, error != null, suffix, secret, onSubmit, onBlur)
     }
 }
 
@@ -69,10 +73,15 @@ fun Input(
     suffix: String? = null,
     secret: Boolean = false,
     onSubmit: (() -> Unit)? = null,
+    onBlur: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    val blur by rememberUpdatedState(onBlur)
+    LaunchedEffect(interaction) {
+        interaction.interactions.collect { if (it is FocusInteraction.Unfocus) blur?.invoke() }
+    }
     var reveal by remember { mutableStateOf(false) }
     val border =
         when {

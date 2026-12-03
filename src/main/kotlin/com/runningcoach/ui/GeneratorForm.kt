@@ -42,6 +42,7 @@ import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatMinSec
+import com.runningcoach.domain.formatMinutes
 import com.runningcoach.domain.methodFor
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
@@ -142,14 +143,10 @@ internal fun FormCard(
                 }
             }
         }
-        FieldRow(
-            {
-                Labelled("Long run day", error = errors[PlanRequestValidator.FIELD_LONG_RUN_DAY]) {
-                    Dropdown(DayOfWeek.entries, state.longRunDay, ::dayName, holder::setLongRunDay, fillWidth = true)
-                }
-            },
-            { CeilingField(state, holder) },
-        )
+        Labelled("Long run day", error = errors[PlanRequestValidator.FIELD_LONG_RUN_DAY]) {
+            Dropdown(DayOfWeek.entries, state.longRunDay, ::dayName, holder::setLongRunDay, fillWidth = true)
+        }
+        VolumeFields(state, holder)
         Hairline()
         Text("Fitness anchor", style = MaterialTheme.typography.titleSmall)
         if (state.candidates.isEmpty()) Muted(PlanRequestValidator.NO_ANCHOR_MESSAGE)
@@ -262,22 +259,41 @@ private fun DayToggle(
     }
 }
 
-/** The weekly ceiling in the display unit (distance plans) or minutes (time plans); the holder converts and keeps the typed text. */
+/**
+ * The current weekly volume the plan starts from and the weekly ceiling beside it, in the display unit (distance
+ * plans) or minutes (time plans); the holder converts and keeps the typed text.
+ */
 @Composable
-private fun CeilingField(
+private fun VolumeFields(
     state: GeneratorState,
     holder: GeneratorHolder,
 ) {
     val units = LocalUnits.current
     val distance = methodFor(state.method).volumeUnit == VolumeUnit.DISTANCE_M
     val perUnit = if (distance) units.metres else SECONDS_PER_MINUTE.toDouble()
-    Field(
-        "Weekly ceiling",
-        state.ceilingText(perUnit),
-        { holder.setCeilingIn(it, perUnit) },
-        suffix = if (distance) units.distanceLabel else "min",
-        help = "Default: your biggest week of the last 26",
-        error = state.fieldErrors[PlanRequestValidator.FIELD_VOLUME_CEILING],
+    val suffix = if (distance) units.distanceLabel else "min"
+    FieldRow(
+        {
+            Field(
+                "Current weekly volume",
+                state.currentVolumeText(perUnit),
+                { holder.setCurrentVolumeIn(it, perUnit) },
+                suffix = suffix,
+                help = "Prefilled with your mean of the last 4 completed weeks",
+                error = state.fieldErrors[GeneratorHolder.FIELD_CURRENT_VOLUME],
+            )
+        },
+        {
+            Field(
+                "Weekly ceiling",
+                state.ceilingText(perUnit),
+                { holder.setCeilingIn(it, perUnit) },
+                suffix = suffix,
+                help = state.ceilingHelp { if (distance) units.distanceWithUnit(it) else formatMinutes(it) },
+                error = state.fieldErrors[PlanRequestValidator.FIELD_VOLUME_CEILING],
+                onBlur = { holder.onCeilingBlur() },
+            )
+        },
     )
 }
 

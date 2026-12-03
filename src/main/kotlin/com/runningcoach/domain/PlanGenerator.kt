@@ -258,9 +258,15 @@ internal class PlanContext(
     /** One run's share of a build rise and of the per-run guard's headroom (SPEC AC 48, 56). */
     val perSessionStep = ProgressionRule.perSessionStep(volumeUnit, bands.e.fastSecPerMi)
 
-    /** The progression rule's unguarded levels for full weeks 1..B (SPEC AC 144). */
+    /** The progression rule's unguarded levels for full weeks 1..B; a recent injury rules out regain (SPEC AC 144, 150). */
     val levels: List<Double> =
-        ProgressionRule.levels(spec.currentVolume, spec.establishedVolume, spec.runsPerWeek, perSessionStep, spec.buildWeeks)
+        ProgressionRule.levels(
+            spec.currentVolume,
+            spec.establishedVolume.takeUnless { spec.recentInjury },
+            spec.runsPerWeek,
+            perSessionStep,
+            spec.buildWeeks,
+        )
 
     private val baselineRun =
         ProgressionRule.baselineRun(

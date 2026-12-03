@@ -147,6 +147,63 @@ class PlanRequestValidatorTest {
     }
 
     @Test
+    fun `a missing ceiling does not hide an invalid field`() {
+        val request = PlanFixtures.request(daniels, runsPerWeek = 9, ceiling = null)
+
+        assertEquals(listOf(PlanRequestValidator.FIELD_RUNS_PER_WEEK), errors(request).map { it.field })
+    }
+
+    @Test
+    fun `the default ceiling is the safe-ramp peak, and absent while the plan cannot be built (AC 59)`() {
+        val request = PlanFixtures.request(daniels, ceiling = null, currentVolume = 20 * METERS_PER_MILE)
+        val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request.copy(volumeCeiling = 50 * METERS_PER_MILE))).spec
+
+        assertEquals(PlanGenerator.safeRampPeak(spec), PlanRequestValidator.defaultCeiling(request))
+        assertNull(PlanRequestValidator.defaultCeiling(request.copy(anchor = null)))
+        assertNull(PlanRequestValidator.defaultCeiling(request.copy(currentVolume = null)))
+        assertNull(PlanRequestValidator.defaultCeiling(request.copy(runsPerWeek = 9)))
+    }
+
+    /** A 16-week Daniels spec for a 20 mi/week athlete who held 60 mi/week, at a ceiling far above any safe ramp. */
+    private fun regainSpec(recentInjury: Boolean): PlanSpec =
+        PlanFixtures
+            .rampSpec(
+                current = 20 * METERS_PER_MILE,
+                longest = 8 * METERS_PER_MILE,
+                runs = 5,
+                ceiling = PlanFixtures.GENEROUS_CEILING,
+                weeks = 16,
+                established = 60 * METERS_PER_MILE,
+            ).copy(recentInjury = recentInjury)
+
+    @Test
+    fun `a recent injury turns regain off, so the plan builds from current volume at the build rate (AC 150)`() {
+        val injured = regainSpec(recentInjury = true)
+        val healthy = regainSpec(recentInjury = false)
+
+        assertEquals(PlanGenerator.safeRampPeak(injured.copy(establishedVolume = null)), PlanGenerator.safeRampPeak(injured))
+        assertTrue(PlanGenerator.safeRampPeak(injured) < PlanGenerator.safeRampPeak(healthy))
+    }
+
+    @Test
+    fun `the safe-build warning names a recent injury as the reason (AC 150)`() {
+        val injured = assertNotNull(PlanRequestValidator.safeBuildWarning(PlanGenerator.generate(regainSpec(recentInjury = true))))
+        val healthy = assertNotNull(PlanRequestValidator.safeBuildWarning(PlanGenerator.generate(regainSpec(recentInjury = false))))
+
+        assertTrue("recent injury" in injured, injured)
+        assertFalse("injury" in healthy, healthy)
+    }
+
+    @Test
+    fun `no safe-build warning at the safe-ramp peak, nor at a ceiling that only rounds above it (AC 62)`() {
+        val spec = regainSpec(recentInjury = false)
+        val peak = PlanGenerator.safeRampPeak(spec)
+
+        assertNull(PlanRequestValidator.safeBuildWarning(PlanGenerator.generate(spec.copy(volumeCeiling = peak))))
+        assertNull(PlanRequestValidator.safeBuildWarning(PlanGenerator.generate(spec.copy(volumeCeiling = peak + 1.0))))
+    }
+
+    @Test
     fun `every invalid field is reported at once`() {
         val request =
             PlanFixtures

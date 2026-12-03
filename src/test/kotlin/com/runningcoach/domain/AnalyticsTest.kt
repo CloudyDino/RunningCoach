@@ -5,7 +5,9 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import java.time.LocalDate
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class AnalyticsTest {
     private val monday = LocalDate.of(2027, 3, 1)
@@ -151,6 +153,32 @@ class AnalyticsTest {
         assertEquals(
             7500.0,
             Analytics.currentVolume(threeRunWeeks, volumeToday, VolumeUnit.DISTANCE_M, emptyList(), resolvedEarlier),
+        )
+    }
+
+    @Test
+    fun `a report or injured span touching any of the last 12 weeks is a recent injury (AC 150)`() {
+        val windowStart = monday.minusWeeks(Analytics.RECENT_INJURY_WEEKS)
+
+        assertTrue(Analytics.recentInjury(listOf(InjuryReport(monday.minusWeeks(30), "knee", null)), emptyList(), monday))
+        assertTrue(Analytics.recentInjury(listOf(InjuryReport(monday.minusWeeks(20), "knee", windowStart)), emptyList(), monday))
+        assertTrue(Analytics.recentInjury(emptyList(), listOf(span(SpanKind.INJURED, windowStart.minusDays(9), windowStart)), monday))
+        assertTrue(Analytics.recentInjury(emptyList(), listOf(span(SpanKind.INJURED, monday, monday.plusDays(4))), monday))
+    }
+
+    @Test
+    fun `an injury ended before the 12 weeks, a later one, or a sick or holiday span is no recent injury (AC 150)`() {
+        val dayBefore = monday.minusWeeks(Analytics.RECENT_INJURY_WEEKS).minusDays(1)
+
+        assertFalse(Analytics.recentInjury(listOf(InjuryReport(dayBefore.minusDays(5), "knee", dayBefore)), emptyList(), monday))
+        assertFalse(Analytics.recentInjury(emptyList(), listOf(span(SpanKind.INJURED, dayBefore.minusDays(5), dayBefore)), monday))
+        assertFalse(Analytics.recentInjury(listOf(InjuryReport(monday.plusDays(1), "knee", null)), emptyList(), monday))
+        assertFalse(
+            Analytics.recentInjury(
+                emptyList(),
+                listOf(span(SpanKind.SICK, monday.minusDays(3), monday), span(SpanKind.HOLIDAY, monday.minusDays(9), monday)),
+                monday,
+            ),
         )
     }
 

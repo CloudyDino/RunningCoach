@@ -166,6 +166,9 @@ and chapter) or is marked as the app's own choice.
   the first tier above current volume and never passing it (Daniels ch. 9).
 - **Regain hold**: each level below established volume is held 2 weeks before the next tier.
   app default (no book source)
+- **Injury-prone regime**: regain is disabled after an injury in the last 12 weeks: when an in-app injury report or an
+  injured event covers any of those days, the plan builds from current volume at the build step, and the safe-build
+  warning names the recent injury. app default (no book source)
 - **Build step**: from established volume, or from current volume with nothing to regain, a rise adds at most one
   per-session step per weekly run, and never more than 10 steps (Daniels ch. 13).
 - **Build hold**: each build level is held 4 weeks from the week it was first reached, the longer end of the book's

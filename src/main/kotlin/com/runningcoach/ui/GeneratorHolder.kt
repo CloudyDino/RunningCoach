@@ -14,6 +14,8 @@ import com.runningcoach.data.ManualRaceRecord
 import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSelector
+import com.runningcoach.domain.CalendarSpan
+import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.LOOKBACK_WEEKS
 import com.runningcoach.domain.MARATHON_M
@@ -48,16 +50,19 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
 
-/** The ceiling as the user typed it, in a display unit of [perUnit] metres or seconds. */
-data class TypedCeiling(
+/** A volume as the user typed it, in a display unit of [perUnit] metres or seconds. */
+data class TypedVolume(
     val text: String,
     val perUnit: Double,
 )
 
 /**
- * The generator form for the selected athlete. Dates are `YYYY-MM-DD` text; [ceilingInput] is in the method's volume
- * unit (metres for Daniels, seconds for Singles), and [typedCeiling] is the same value as typed in a display unit;
- * [recentRuns] are the lookback's runs, newest first.
+ * The generator form for the selected athlete. Dates are `YYYY-MM-DD` text; [ceilingInput] and [currentVolumeInput]
+ * are in the method's volume unit (metres for Daniels, seconds for Singles), and [typedCeiling] and
+ * [typedCurrentVolume] are the same values as typed in a display unit; a blank [ceilingInput] stands for the default
+ * ceiling. [currentVolumeEdited] marks a current volume the user typed. [defaultCeiling] is the default for the inputs
+ * last previewed, null once they change; [warning] is the preview's safe-build notice. [recentRuns] are the lookback's
+ * runs, newest first.
  */
 data class GeneratorState(
     val loading: Boolean = false,
@@ -71,7 +76,11 @@ data class GeneratorState(
     val unavailableDays: Set<DayOfWeek> = emptySet(),
     val longRunDay: DayOfWeek = DayOfWeek.SUNDAY,
     val ceilingInput: String = "",
-    val typedCeiling: TypedCeiling? = null,
+    val typedCeiling: TypedVolume? = null,
+    val currentVolumeInput: String = "",
+    val typedCurrentVolume: TypedVolume? = null,
+    val currentVolumeEdited: Boolean = false,
+    val defaultCeiling: Double? = null,
     val hardEffortIds: Set<String> = emptySet(),
     val candidates: List<AnchorCandidate> = emptyList(),
     val recentRuns: List<RunActivity> = emptyList(),
@@ -79,6 +88,7 @@ data class GeneratorState(
     val validation: PlanValidation? = null,
     val fieldErrors: Map<String, String> = emptyMap(),
     val preview: GeneratedPlan? = null,
+    val warning: String? = null,
     val replacePrompt: ReplaceInfo? = null,
     val result: CreateResult? = null,
     val writing: Boolean = false,
@@ -103,8 +113,12 @@ class GeneratorHolder(
             mutableState.update { it.copy(loading = loading, error = text) }
         }
 
-    /** The selected athlete's stored settings and today, as of the last [load]; [today] is null until one completes. */
+    /**
+     * The selected athlete's stored settings, SICK/INJURED/HOLIDAY spans of the last [Analytics.RECENT_INJURY_WEEKS]
+     * weeks and today, as of the last [load]; [today] is null until one completes.
+     */
     private var settings = AthleteSettings()
+    private var spans: List<CalendarSpan> = emptyList()
     private var today: LocalDate? = null
 
     /** Bumped whenever the preview inputs or the athlete change, so a preview computed for older inputs is dropped. */
@@ -145,7 +159,7 @@ class GeneratorHolder(
     /** Ceiling text typed for each athlete and unit, which wins over the stored value, even while blank or invalid. */
     private val ceilingDrafts = mutableMapOf<Pair<String, VolumeUnit>, CeilingDraft>()
 
-    /** Serializes ceiling saves; only the latest edit per athlete and volume unit is written, and only when valid. */
+    /** Serializes ceiling saves; only the latest edit per athlete and volume unit is written, and only when valid or blank. */
     private val ceilingSaves = Mutex()
     private var ceilingEdits = 0L
 
@@ -162,6 +176,7 @@ class GeneratorHolder(
             shownWrite = outcome
             mutableState.update { GeneratorState(writing = it.writing, result = outcome?.result, error = outcome?.error) }
             settings = AthleteSettings()
+            spans = emptyList()
             today = null
             inputVersion++
             pendingReplace = null
@@ -170,21 +185,26 @@ class GeneratorHolder(
     }
 
     /**
-     * Reads the selected athlete's [LOOKBACK_WEEKS] weeks of activities (race and hard-effort runs with their intervals)
-     * and stored settings, then sets the anchor candidates, default anchor, default start date and the ceiling: the
-     * stored value for the method's unit, else the best completed week (AC 82).
+     * Reads the selected athlete's [LOOKBACK_WEEKS] weeks of activities (race and hard-effort runs with their intervals),
+     * calendar spans and stored settings, then sets the anchor candidates, default anchor, default start date, the
+     * ceiling (the draft, else the stored value for the method's unit, else blank for the default) and the current
+     * volume computed from history, unless the user typed one (AC 65).
      */
     fun load(): Job =
         loads.launch {
             val athleteId = session.selectedAthleteId.value
             val day = session.today()
             val stored = readSettings(athleteId)
-            // From the Monday of the oldest week the default ceiling counts, so that week is complete.
+            // From the Monday of the oldest lookback week, so that week is complete.
             val from = mondayOnOrBefore(day).minusWeeks(LOOKBACK_WEEKS.toLong())
             val listed = session.activities(from, day)
             val detailIds = listed.filter { it.race || it.id in stored.hardEffortActivityIds }.map { it.id }.toSet()
             val activities = if (detailIds.isEmpty()) listed else session.activities(from, day, detailIds)
+            // Read further back so a span that started before the window still covers it.
+            val spansFrom = day.minusWeeks(Analytics.RECENT_INJURY_WEEKS)
+            val events = session.events(spansFrom.minusDays(EventSpans.READ_LOOKBACK_DAYS), day)
             settings = stored
+            spans = EventSpans.spans(EventSpans.overlapping(events, spansFrom, day))
             today = day
             val runs = activities.filter { it.type in RUN_TYPES }.sortedByDescending { it.startDateLocal }
             val candidates = candidatesFor(runs, stored, day)
@@ -192,26 +212,33 @@ class GeneratorHolder(
             // The anchors and ceiling may have changed, so an open replace prompt for the old preview is void.
             pendingReplace = null
             mutableState.update {
-                it.copy(
+                val current = if (it.currentVolumeEdited) it else it.withComputedCurrentVolume(it.method, runs, day)
+                current.copy(
                     preview = null,
                     validation = null,
+                    warning = null,
+                    defaultCeiling = null,
                     replacePrompt = null,
                     recentRuns = runs,
                     hardEffortIds = stored.hardEffortActivityIds,
                     candidates = candidates,
                     selectedAnchor = AnchorSelector.defaultAnchor(candidates),
                     startDate = it.startDate.ifBlank { PlanRequestValidator.defaultStartDate(day).toString() },
-                    ceilingInput = ceilingFor(athleteId, it.method, runs, stored, day),
+                    ceilingInput = ceilingFor(athleteId, it.method, stored),
                     typedCeiling = null,
                 )
             }
         }
 
+    /**
+     * Switches the method. The ceiling becomes the new unit's draft or stored value, else blank for that method's
+     * default (AC 74); a typed current volume is kept only while the unit stays the same.
+     */
     fun setMethod(method: MethodId) =
         edit {
-            val day = today
-            val ceiling = if (day == null) "" else ceilingFor(session.selectedAthleteId.value, method, it.recentRuns, settings, day)
-            it.copy(method = method, ceilingInput = ceiling, typedCeiling = null)
+            val sameUnit = methodFor(method).volumeUnit == methodFor(it.method).volumeUnit
+            val current = if (it.currentVolumeEdited && sameUnit) it else it.withComputedCurrentVolume(method, it.recentRuns, today)
+            current.copy(method = method, ceilingInput = ceilingFor(session.selectedAthleteId.value, method, settings), typedCeiling = null)
         }
 
     fun setName(name: String) = edit { it.copy(name = name) }
@@ -233,16 +260,18 @@ class GeneratorHolder(
 
     /**
      * Sets the ceiling text and, when it is a positive number, stores it for the selected athlete in the method's unit
-     * (AC 82); other athletes keep their own. Saves wait [CEILING_SAVE_DELAY_MS] and run one at a time, and a save
-     * superseded by a later valid edit is skipped, so typing writes the file once and the last edit always wins.
+     * (AC 82); other athletes keep their own. Blank text removes the stored value, so the default applies everywhere
+     * (AC 70); other text is kept unsaved. Saves wait [CEILING_SAVE_DELAY_MS] and run one at a time, and a save
+     * superseded by a later edit is skipped, so typing writes the file once and the last edit always wins (AC 71).
      */
     fun setCeiling(input: String): Job {
-        edit { it.copy(ceilingInput = input, typedCeiling = null) }
+        edit(keepDefault = true) { it.copy(ceilingInput = input, typedCeiling = null) }
         val athleteId = session.selectedAthleteId.value
         val unit = methodFor(state.value.method).volumeUnit
         val editId = ++ceilingEdits
         ceilingDrafts[athleteId to unit] = CeilingDraft(input, editId)
-        val value = input.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: return Job().apply { complete() }
+        val value = positiveOrNull(input)
+        if (value == null && input.isNotBlank()) return Job().apply { complete() }
         return scope.launch {
             delay(CEILING_SAVE_DELAY_MS)
             ceilingSaves.withLock {
@@ -265,9 +294,40 @@ class GeneratorHolder(
         text: String,
         perUnit: Double,
     ): Job {
-        val job = setCeiling(text.trim().toDoubleOrNull()?.let { formatDecimal(it * perUnit) } ?: text)
-        mutableState.update { it.copy(typedCeiling = TypedCeiling(text, perUnit)) }
+        val job = setCeiling(inMethodUnit(text, perUnit))
+        mutableState.update { it.copy(typedCeiling = TypedVolume(text, perUnit)) }
         return job
+    }
+
+    /** Fills a blank ceiling field with the default for the form as it stands, when one is computable (AC 69). */
+    fun onCeilingBlur(): Job {
+        val form = state.value
+        val day = today
+        if (form.ceilingInput.isNotBlank() || day == null) return Job().apply { complete() }
+        val request = readForm(form, day).first ?: return Job().apply { complete() }
+        val athleteId = session.selectedAthleteId.value
+        val version = inputVersion
+        return scope.launch {
+            val default = withContext(compute) { PlanRequestValidator.defaultCeiling(request) } ?: return@launch
+            if (version != inputVersion || athleteId != session.selectedAthleteId.value) return@launch
+            mutableState.update { it.withDefaultCeiling(default) }
+        }
+    }
+
+    /**
+     * Sets the current weekly volume from [text] typed in a display unit of [perUnit] metres or seconds; the generator
+     * receives it in place of the computed one (AC 65), and the text is kept as typed for
+     * [GeneratorState.currentVolumeText].
+     */
+    fun setCurrentVolumeIn(
+        text: String,
+        perUnit: Double,
+    ) = edit {
+        it.copy(
+            currentVolumeInput = inMethodUnit(text, perUnit),
+            typedCurrentVolume = TypedVolume(text, perUnit),
+            currentVolumeEdited = true,
+        )
     }
 
     /** Marks or unmarks run [activityId] as a hard effort for the selected athlete, then reloads the anchors. */
@@ -321,56 +381,95 @@ class GeneratorHolder(
                 mutableState.update { it.copy(error = NOT_LOADED_MESSAGE) }
                 return@launch
             }
-            val errors = mutableMapOf<String, String>()
-            if (form.name.isBlank()) errors[FIELD_NAME] = "Enter a plan name."
-            val raceDate = parseIsoDateOrNull(form.raceDate)
-            if (raceDate == null) errors[PlanRequestValidator.FIELD_RACE_DATE] = "Enter the race date as YYYY-MM-DD."
-            val startDate = form.startDate.takeIf { it.isNotBlank() }?.let(::parseIsoDateOrNull)
-            if (form.startDate.isNotBlank() && startDate == null) {
-                errors[PlanRequestValidator.FIELD_START_DATE] = "Enter the start date as YYYY-MM-DD."
-            }
-            val ceiling =
-                form.ceilingInput
-                    .trim()
-                    .takeIf { it.isNotEmpty() }
-                    ?.toDoubleOrNull()
-            if (form.ceilingInput.isNotBlank() && ceiling == null) {
-                errors[PlanRequestValidator.FIELD_VOLUME_CEILING] = "Enter the weekly volume ceiling as a number."
-            }
-            if (raceDate == null || errors.isNotEmpty()) {
-                mutableState.update { it.copy(error = null, fieldErrors = errors, validation = null, preview = null) }
+            val (request, errors) = readForm(form, day)
+            if (request == null || errors.isNotEmpty()) {
+                mutableState.update { it.copy(error = null, fieldErrors = errors, validation = null, preview = null, warning = null) }
                 return@launch
             }
-            val method = methodFor(form.method)
-            val unit = method.volumeUnit
-            val reports = settings.injuryReports.map(DtoMapping::injuryReport)
-            val request =
-                PlanRequest(
-                    name = form.name.trim(),
-                    method = method,
-                    anchor = form.selectedAnchor,
-                    raceDate = raceDate,
-                    raceDistanceM = form.raceDistanceM,
-                    startDate = startDate,
-                    runsPerWeek = form.runsPerWeek,
-                    unavailableDays = form.unavailableDays,
-                    longRunDay = form.longRunDay,
-                    volumeCeiling = ceiling,
-                    today = day,
-                    currentVolume = Analytics.currentVolume(form.recentRuns, day, unit, emptyList(), reports),
-                    establishedVolume = Analytics.establishedVolume(form.recentRuns, day, unit),
-                    recentLongestRun = Analytics.recentLongestRun(form.recentRuns, day, unit),
-                )
-            val (validation, plan) =
+            val outcome =
                 withContext(compute) {
-                    val validation = PlanRequestValidator.validate(request)
-                    validation to (validation as? PlanValidation.Ok)?.let { PlanGenerator.generate(it.spec) }
+                    val default = PlanRequestValidator.defaultCeiling(request)
+                    val validation = PlanRequestValidator.validate(request.copy(volumeCeiling = request.volumeCeiling ?: default))
+                    val plan = (validation as? PlanValidation.Ok)?.let { PlanGenerator.generate(it.spec) }
+                    PreviewOutcome(default, validation, plan, plan?.let(PlanRequestValidator::safeBuildWarning))
                 }
             // The form or the athlete changed while generating: this preview no longer matches them.
             if (version != inputVersion || athleteId != session.selectedAthleteId.value) return@launch
-            val fieldErrors = (validation as? PlanValidation.Invalid)?.errors.orEmpty().associate { it.field to it.message }
-            mutableState.update { it.copy(error = null, fieldErrors = fieldErrors, validation = validation, preview = plan) }
+            val fieldErrors = (outcome.validation as? PlanValidation.Invalid)?.errors.orEmpty().associate { it.field to it.message }
+            mutableState.update { s ->
+                // A blank ceiling generated with the default, so the field shows it (AC 68).
+                val filled = outcome.default?.takeIf { s.ceilingInput.isBlank() }?.let { s.withDefaultCeiling(it) } ?: s
+                filled.copy(
+                    error = null,
+                    fieldErrors = fieldErrors,
+                    validation = outcome.validation,
+                    preview = outcome.plan,
+                    warning = outcome.warning,
+                    defaultCeiling = outcome.default,
+                )
+            }
         }
+
+    /** A preview's result: the default ceiling for its inputs, the validation, the plan when valid and its warning. */
+    private class PreviewOutcome(
+        val default: Double?,
+        val validation: PlanValidation,
+        val plan: GeneratedPlan?,
+        val warning: String?,
+    )
+
+    /**
+     * The request [form] describes as of [day], null when its dates do not parse, and the field errors of text that
+     * does not parse. A blank ceiling leaves the request's ceiling null for the default; a blank current volume also
+     * reports the ceiling as blank, as no default can be computed without it (AC 66).
+     */
+    private fun readForm(
+        form: GeneratorState,
+        day: LocalDate,
+    ): Pair<PlanRequest?, Map<String, String>> {
+        val errors = mutableMapOf<String, String>()
+        if (form.name.isBlank()) errors[FIELD_NAME] = "Enter a plan name."
+        val raceDate = parseIsoDateOrNull(form.raceDate)
+        if (raceDate == null) errors[PlanRequestValidator.FIELD_RACE_DATE] = "Enter the race date as YYYY-MM-DD."
+        val startDate = form.startDate.takeIf { it.isNotBlank() }?.let(::parseIsoDateOrNull)
+        if (form.startDate.isNotBlank() && startDate == null) {
+            errors[PlanRequestValidator.FIELD_START_DATE] = "Enter the start date as YYYY-MM-DD."
+        }
+        val ceiling = positiveOrNull(form.ceilingInput)
+        if (form.ceilingInput.isNotBlank() && ceiling == null) {
+            errors[PlanRequestValidator.FIELD_VOLUME_CEILING] = "Enter the weekly volume ceiling as a positive number."
+        }
+        val currentVolume = positiveOrNull(form.currentVolumeInput)
+        if (form.currentVolumeInput.isNotBlank() && currentVolume == null) {
+            errors[FIELD_CURRENT_VOLUME] = "Enter the current weekly volume as a positive number."
+        } else if (currentVolume == null) {
+            errors[FIELD_CURRENT_VOLUME] = PlanRequestValidator.NO_CURRENT_VOLUME_MESSAGE
+            if (form.ceilingInput.isBlank()) errors[PlanRequestValidator.FIELD_VOLUME_CEILING] = PlanRequestValidator.NO_CEILING_MESSAGE
+        }
+        if (raceDate == null || (form.startDate.isNotBlank() && startDate == null)) return null to errors
+        val method = methodFor(form.method)
+        val unit = method.volumeUnit
+        val request =
+            PlanRequest(
+                name = form.name.trim(),
+                method = method,
+                anchor = form.selectedAnchor,
+                raceDate = raceDate,
+                raceDistanceM = form.raceDistanceM,
+                startDate = startDate,
+                runsPerWeek = form.runsPerWeek,
+                unavailableDays = form.unavailableDays,
+                longRunDay = form.longRunDay,
+                volumeCeiling = ceiling,
+                today = day,
+                currentVolume = currentVolume,
+                currentVolumeEdited = form.currentVolumeEdited,
+                establishedVolume = Analytics.establishedVolume(form.recentRuns, day, unit),
+                recentLongestRun = Analytics.recentLongestRun(form.recentRuns, day, unit),
+                recentInjury = Analytics.recentInjury(settings.injuryReports.map(DtoMapping::injuryReport), spans, day),
+            )
+        return request to errors
+    }
 
     /** Writes the preview to the owner's library only. */
     fun createOnly(): Job = write(CreateMode.CREATE_ONLY, confirmedPlanId = null)
@@ -447,11 +546,26 @@ class GeneratorHolder(
         mutableState.update { it.copy(result = outcome.result, error = outcome.error) }
     }
 
-    /** Applies an input change; any preview no longer matches the inputs, so it is dropped. */
-    private fun edit(transform: (GeneratorState) -> GeneratorState) {
+    /**
+     * Applies an input change; any preview no longer matches the inputs, so it is dropped, and so is the default
+     * ceiling unless [keepDefault] (a ceiling edit, which the default does not depend on).
+     */
+    private fun edit(
+        keepDefault: Boolean = false,
+        transform: (GeneratorState) -> GeneratorState,
+    ) {
         inputVersion++
         shownWrite = null
-        mutableState.update { transform(it).copy(preview = null, validation = null, result = null) }
+        mutableState.update {
+            val next = transform(it)
+            next.copy(
+                preview = null,
+                validation = null,
+                warning = null,
+                result = null,
+                defaultCeiling = next.defaultCeiling.takeIf { keepDefault },
+            )
+        }
     }
 
     private fun candidatesFor(
@@ -461,12 +575,11 @@ class GeneratorHolder(
     ): List<AnchorCandidate> =
         AnchorSelector.candidates(runs, stored.hardEffortActivityIds, stored.manualRaceResults.map(DtoMapping::manualRace), day)
 
+    /** The ceiling text for [method]: the draft typed for its unit, else the stored value, else blank for the default. */
     private fun ceilingFor(
         athleteId: String,
         method: MethodId,
-        runs: List<RunActivity>,
         stored: AthleteSettings,
-        day: LocalDate,
     ): String {
         val unit = methodFor(method).volumeUnit
         ceilingDrafts[athleteId to unit]?.let { return it.input }
@@ -475,7 +588,21 @@ class GeneratorHolder(
                 VolumeUnit.DISTANCE_M -> stored.volumeCeilingMeters
                 VolumeUnit.TIME_SEC -> stored.volumeCeilingSeconds
             }
-        return formatDecimal(storedValue ?: Analytics.defaultVolumeCeiling(runs, day, unit))
+        return storedValue?.let(::formatDecimal).orEmpty()
+    }
+
+    /**
+     * This state with [method]'s current volume computed from [runs] as of [day], not marked as typed (AC 40, 65);
+     * blank before a load or without a run in the weeks it counts.
+     */
+    private fun GeneratorState.withComputedCurrentVolume(
+        method: MethodId,
+        runs: List<RunActivity>,
+        day: LocalDate?,
+    ): GeneratorState {
+        val reports = settings.injuryReports.map(DtoMapping::injuryReport)
+        val volume = day?.let { Analytics.currentVolume(runs, it, methodFor(method).volumeUnit, spans, reports) }
+        return copy(currentVolumeInput = volume?.let(::formatDecimal).orEmpty(), typedCurrentVolume = null, currentVolumeEdited = false)
     }
 
     /** The stored settings for [athleteId]; an unreadable preferences file fails the load. */
@@ -511,6 +638,9 @@ class GeneratorHolder(
         /** [GeneratorState.fieldErrors] key for the plan (folder) name, which the request validator does not check. */
         const val FIELD_NAME = "name"
 
+        /** [GeneratorState.fieldErrors] key for the current weekly volume, which the form reads before validation. */
+        const val FIELD_CURRENT_VOLUME = "currentVolume"
+
         /** How long a ceiling edit waits before it is saved, so a burst of keystrokes is saved once. */
         const val CEILING_SAVE_DELAY_MS = 300L
 
@@ -523,10 +653,42 @@ class GeneratorHolder(
  * The ceiling to show in a display unit of [perUnit] metres or seconds: the text as typed in that unit, else the
  * stored value converted, with one decimal at most.
  */
-fun GeneratorState.ceilingText(perUnit: Double): String =
-    typedCeiling?.takeIf { it.perUnit == perUnit }?.text
-        ?: ceilingInput.trim().toDoubleOrNull()?.let { formatOneDecimal(it / perUnit).removeSuffix(".0") }
-        ?: ceilingInput
+fun GeneratorState.ceilingText(perUnit: Double): String = displayText(ceilingInput, typedCeiling, perUnit)
+
+/** The current weekly volume to show in a display unit of [perUnit] metres or seconds, as [ceilingText] shows the ceiling. */
+fun GeneratorState.currentVolumeText(perUnit: Double): String = displayText(currentVolumeInput, typedCurrentVolume, perUnit)
+
+/**
+ * The ceiling field's help, each volume shown by [volume]: the default and the current volume it builds from
+ * (SPEC AC 64), or what a blank field builds from while the default is unknown.
+ */
+fun GeneratorState.ceilingHelp(volume: (Double) -> String): String {
+    val from = positiveOrNull(currentVolumeInput)?.let { "your current ~${volume(it)}/week" } ?: "your current weekly volume"
+    val lead = defaultCeiling?.let { "Default ${volume(it)}" } ?: "Blank"
+    return "$lead: builds from $from at the books' safe rate"
+}
+
+/** This state with a blank ceiling field showing [default], which is still no stored value. */
+private fun GeneratorState.withDefaultCeiling(default: Double): GeneratorState =
+    copy(ceilingInput = formatDecimal(default), typedCeiling = null, defaultCeiling = default)
+
+private fun displayText(
+    input: String,
+    typed: TypedVolume?,
+    perUnit: Double,
+): String =
+    typed?.takeIf { it.perUnit == perUnit }?.text
+        ?: input.trim().toDoubleOrNull()?.let { formatOneDecimal(it / perUnit).removeSuffix(".0") }
+        ?: input
+
+/** [text] typed in a display unit of [perUnit] metres or seconds, in the method's unit; text that is no number as is. */
+private fun inMethodUnit(
+    text: String,
+    perUnit: Double,
+): String = text.trim().toDoubleOrNull()?.let { formatDecimal(it * perUnit) } ?: text
+
+/** [text] as a positive finite number, or null. */
+private fun positiveOrNull(text: String): Double? = text.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
 
 /** [text] as a `YYYY-MM-DD` date, or null when it is not one. */
 internal fun parseIsoDateOrNull(text: String): LocalDate? =

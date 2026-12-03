@@ -1,5 +1,6 @@
 package com.runningcoach.domain
 
+import com.runningcoach.domain.rules.formatVolume
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.TextStyle
@@ -12,7 +13,8 @@ import kotlin.math.floor
 /**
  * What the user asked for; [startDate] null means the default start, [volumeCeiling] is in the method's unit.
  * [currentVolume], [establishedVolume] and [recentLongestRun] are in the method's unit too (SPEC AC 40, 43, 56);
- * [currentVolumeEdited] marks a current volume the user typed rather than the computed one.
+ * [currentVolumeEdited] marks a current volume the user typed rather than the computed one; [recentInjury]
+ * (`Analytics.recentInjury`) rules out regaining [establishedVolume] (AC 150).
  */
 data class PlanRequest(
     val name: String,
@@ -30,6 +32,7 @@ data class PlanRequest(
     val currentVolumeEdited: Boolean = false,
     val establishedVolume: Double? = null,
     val recentLongestRun: Double? = null,
+    val recentInjury: Boolean = false,
 )
 
 /** A rejected input; [field] is one of the `FIELD_` names on [PlanRequestValidator]. */
@@ -73,6 +76,7 @@ data class PlanSpec(
     val currentVolumeEdited: Boolean = false,
     val establishedVolume: Double? = null,
     val recentLongestRun: Double? = null,
+    val recentInjury: Boolean = false,
 ) {
     /** The Monday on or before [startDate]: intervals.icu dates every plan workout from it (SPEC AC 129). */
     val folderStart: LocalDate get() = mondayOnOrBefore(startDate)
@@ -129,13 +133,75 @@ object PlanRequestValidator {
     ): Int = ChronoUnit.WEEKS.between(mondayOnOrBefore(start), mondayOnOrBefore(raceDate)).toInt() + 1
 
     /**
-     * A missing anchor, ceiling or current volume blocks, and so does a plan no ceiling fits. Otherwise every invalid
-     * field is reported at once; whether the ceiling fits the plan is checked only once every other field is valid,
-     * because the plan must be built to know.
+     * A missing anchor or current volume blocks; then every invalid field is reported at once; then a missing ceiling
+     * blocks, and so does a plan no ceiling fits. Whether the ceiling fits the plan is checked only once every other
+     * field is valid, because the plan must be built to know.
      */
     fun validate(req: PlanRequest): PlanValidation {
+        val ceiling = req.volumeCeiling?.takeIf { it > 0.0 }
+        val spec =
+            when (val checked = check(req, ceiling ?: PlanGenerator.LARGEST_CEILING)) {
+                is PlanValidation.Ok -> checked.spec
+                else -> return checked
+            }
+        if (ceiling == null) return PlanValidation.Blocked(NO_CEILING_MESSAGE)
+        if (PlanGenerator.fitsAt(spec, ceiling)) return PlanValidation.Ok(spec)
+        // Too low a ceiling leaves runs under the method minimum or no room to taper (a marathon on a low ceiling).
+        val minimum = minimumCeiling(spec) ?: return PlanValidation.Blocked(NO_FITTING_CEILING_MESSAGE)
+        val unit = req.method.volumeUnit
+        val forPlan = "for ${req.runsPerWeek} runs a week and this race"
+        val message =
+            if (minimum > ceiling) {
+                "The weekly volume ceiling must be at least ${volumeText(minimum, unit)} $forPlan."
+            } else {
+                // Fitting is not monotone in the ceiling (AC 12), so a ceiling above the minimum may still not fit.
+                val nearest = nearestFittingCeilings(spec, ceiling, minimum).map { volumeText(it, unit) }
+                val fitting = if (nearest.size == 1) "ceiling that fits is" else "ceilings that fit are"
+                "This plan does not fit a weekly volume ceiling of ${volumeText(ceiling, unit)} $forPlan; the nearest " +
+                    "$fitting ${nearest.joinToString(" and ")}."
+            }
+        return PlanValidation.Invalid(listOf(ValidationError(FIELD_VOLUME_CEILING, message)))
+    }
+
+    /**
+     * The ceiling a blank ceiling field stands for: the safe-ramp peak of [req]'s plan (SPEC AC 59). Null while [req]
+     * lacks an anchor or a current volume or has an invalid field, so its plan cannot be built.
+     */
+    fun defaultCeiling(req: PlanRequest): Double? =
+        (check(req, PlanGenerator.LARGEST_CEILING) as? PlanValidation.Ok)?.spec?.let(PlanGenerator::safeRampPeak)
+
+    /**
+     * The non-blocking notice for a [plan] whose ceiling is above what the progression rule reaches in its build weeks
+     * (SPEC AC 60), naming a recent injury as the reason regain is off (AC 150) and, when the per-run guard shortened
+     * a week-1 run, that run and the athlete's longest recent run (AC 61). Null for a ceiling at or below the safe-ramp
+     * peak, or one that only rounds above it (AC 62).
+     */
+    fun safeBuildWarning(plan: GeneratedPlan): String? {
+        val spec = plan.spec
+        val peak = PlanGenerator.safeRampPeak(spec)
+        val method = spec.method
+        if (spec.volumeCeiling <= peak || formatVolume(method, spec.volumeCeiling) == formatVolume(method, peak)) return null
+        val injury = if (spec.recentInjury) " A recent injury rules out a faster regain of your past volume." else ""
+        val perRun =
+            plan.longestWeek1Run
+                ?.let { longest ->
+                    val recent = spec.recentLongestRun?.let { "your longest recent run is ${formatVolume(method, it)}" }
+                    " Your longest week-1 run is ${formatVolume(method, longest)}; ${recent ?: "you have no recent run"}."
+                }.orEmpty()
+        return "Reaching ${formatVolume(method, spec.volumeCeiling)} from ${formatVolume(method, spec.currentVolume)} in " +
+            "${spec.buildWeeks} weeks exceeds the safe build rate; the plan will peak at ${formatVolume(method, peak)}." +
+            injury + perRun
+    }
+
+    /**
+     * [req] as a spec at [ceiling], or why it has none: a missing anchor or current volume, or every invalid field.
+     * Whether the plan fits [ceiling] is left to the caller.
+     */
+    private fun check(
+        req: PlanRequest,
+        ceiling: Double,
+    ): PlanValidation {
         val anchor = req.anchor ?: return PlanValidation.Blocked(NO_ANCHOR_MESSAGE)
-        val ceiling = req.volumeCeiling?.takeIf { it > 0.0 } ?: return PlanValidation.Blocked(NO_CEILING_MESSAGE)
         val currentVolume = req.currentVolume ?: return PlanValidation.Blocked(NO_CURRENT_VOLUME_MESSAGE)
         val start = req.startDate ?: defaultStartDate(req.today)
         val availableDays = DayOfWeek.entries.size - req.unavailableDays.size
@@ -202,7 +268,7 @@ object PlanRequestValidator {
                 }
             }
         if (errors.isNotEmpty()) return PlanValidation.Invalid(errors)
-        val spec =
+        return PlanValidation.Ok(
             PlanSpec(
                 name = req.name,
                 method = req.method,
@@ -219,23 +285,9 @@ object PlanRequestValidator {
                 currentVolumeEdited = req.currentVolumeEdited,
                 establishedVolume = req.establishedVolume,
                 recentLongestRun = req.recentLongestRun,
-            )
-        if (PlanGenerator.fitsAt(spec, ceiling)) return PlanValidation.Ok(spec)
-        // Too low a ceiling leaves runs under the method minimum or no room to taper (a marathon on a low ceiling).
-        val minimum = minimumCeiling(spec) ?: return PlanValidation.Blocked(NO_FITTING_CEILING_MESSAGE)
-        val unit = req.method.volumeUnit
-        val forPlan = "for ${req.runsPerWeek} runs a week and this race"
-        val message =
-            if (minimum > ceiling) {
-                "The weekly volume ceiling must be at least ${volumeText(minimum, unit)} $forPlan."
-            } else {
-                // Fitting is not monotone in the ceiling (AC 12), so a ceiling above the minimum may still not fit.
-                val nearest = nearestFittingCeilings(spec, ceiling, minimum).map { volumeText(it, unit) }
-                val fitting = if (nearest.size == 1) "ceiling that fits is" else "ceilings that fit are"
-                "This plan does not fit a weekly volume ceiling of ${volumeText(ceiling, unit)} $forPlan; the nearest " +
-                    "$fitting ${nearest.joinToString(" and ")}."
-            }
-        return PlanValidation.Invalid(listOf(ValidationError(FIELD_VOLUME_CEILING, message)))
+                recentInjury = req.recentInjury,
+            ),
+        )
     }
 
     /**

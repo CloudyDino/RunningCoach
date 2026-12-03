@@ -66,6 +66,7 @@ class DomainDocTest {
                 "Established volume",
                 "Regain tiers",
                 "Regain hold",
+                "Injury-prone regime",
                 "Build step",
                 "Build hold",
                 "Per-run step",

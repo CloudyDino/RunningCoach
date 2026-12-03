@@ -60,6 +60,8 @@ internal fun PreviewCard(
             Muted("Fill in the form and preview: nothing is written to intervals.icu until you create the plan.", small = false)
             return@Panel
         }
+        // The plan is built either way; the notice says how far below the ceiling it peaks (SPEC AC 60).
+        state.warning?.let { Notice(it, tone = Tone.ATTENTION) }
         PlanPreview(plan)
     }
 }
