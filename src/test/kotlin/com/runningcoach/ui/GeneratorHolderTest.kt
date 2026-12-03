@@ -24,7 +24,7 @@ import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
-import com.runningcoach.ui.components.parseDateInput
+import com.runningcoach.ui.components.DateInputState
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
@@ -1155,8 +1155,9 @@ class GeneratorHolderTest {
             assertFalse(holder.startSelectable(today.minusDays(1)))
             assertTrue(holder.manualRaceSelectable(today))
             assertFalse(holder.manualRaceSelectable(today.plusDays(1)))
-            holder.setStartDate(wednesday)
-            holder.setRaceDate(assertNotNull(parseDateInput(race.toString())))
+            // As the date fields pass them on: the start picked, the race typed and never blurred before Preview.
+            holder.setStartDate(assertNotNull(DateInputState(holder.state.value.startDate).pick(wednesday)))
+            holder.setRaceDate(assertNotNull(DateInputState(holder.state.value.raceDate).type(race.toString(), holder::raceSelectable)))
             assertFalse(holder.raceSelectable(wednesday))
             assertTrue(holder.raceSelectable(wednesday.plusDays(1)))
 

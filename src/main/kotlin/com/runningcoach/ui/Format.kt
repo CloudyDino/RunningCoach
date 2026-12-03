@@ -1,6 +1,8 @@
 package com.runningcoach.ui
 
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.runningcoach.domain.DATE_LOCALE
+import com.runningcoach.domain.DAY_MONTH_YEAR
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MISSING
 import com.runningcoach.domain.RunActivity
@@ -10,7 +12,6 @@ import com.runningcoach.domain.formatMinutes
 import com.runningcoach.domain.formatOneDecimal
 import com.runningcoach.domain.paceSecPerMi
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlin.math.roundToLong
 
 /** The unit distances and paces are shown in. */
@@ -64,22 +65,22 @@ fun Units.volume(
         VolumeUnit.TIME_SEC -> formatMinutes(volume)
     }
 
-/** The date patterns every screen shows dates in. */
+/** The date patterns every screen shows dates in, all in [DATE_LOCALE]; date fields use [formatDisplayDate]. */
 object Dates {
     /** `9 Dec` */
-    val dayMonth: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.UK)
+    val dayMonth: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", DATE_LOCALE)
 
     /** `9 Dec 2026` */
-    val dayMonthYear: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.UK)
+    val dayMonthYear: DateTimeFormatter = DAY_MONTH_YEAR
 
     /** `Wed 9` */
-    val weekdayDay: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d", Locale.UK)
+    val weekdayDay: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d", DATE_LOCALE)
 
     /** `Wed 9 Dec` */
-    val weekdayDayMonth: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK)
+    val weekdayDayMonth: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM", DATE_LOCALE)
 
     /** `December 2026` */
-    val monthYear: DateTimeFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.UK)
+    val monthYear: DateTimeFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", DATE_LOCALE)
 }
 
 /** A run's figures as table cells; a missing figure is [MISSING]. */
