@@ -288,6 +288,25 @@ class PlanRequestValidatorTest {
     }
 
     @Test
+    fun `a ceiling that does not fit names the minimum it fits at, below it or, should one ever fail, above it (MAINT-2)`() {
+        val mile = METERS_PER_MILE
+        val minute = SECONDS_PER_MINUTE.toDouble()
+
+        assertEquals(
+            "The weekly volume ceiling must be at least 21.0 mi for 5 runs a week and this race.",
+            PlanRequestValidator.ceilingMessage(20 * mile, 20.95 * mile, 5, VolumeUnit.DISTANCE_M),
+        )
+        assertEquals(
+            "This plan does not fit a weekly volume ceiling of 30.0 mi for 4 runs a week and this race; it fits at 21.0 mi.",
+            PlanRequestValidator.ceilingMessage(30 * mile, 21 * mile, 4, VolumeUnit.DISTANCE_M),
+        )
+        assertEquals(
+            "The weekly volume ceiling must be at least 116 min for 3 runs a week and this race.",
+            PlanRequestValidator.ceilingMessage(100 * minute, 115.5 * minute, 3, VolumeUnit.TIME_SEC),
+        )
+    }
+
+    @Test
     fun `when only the safe-ramp peak fits, it is the minimum and the plan validates at it (AC 12)`() {
         val mile = ProgressionRule.volumeStep(daniels.volumeUnit)
         val request = PlanFixtures.request(daniels, runsPerWeek = 3, raceDistanceM = MARATHON_M, currentVolume = 29 * mile)
