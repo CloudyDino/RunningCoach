@@ -61,8 +61,9 @@ object PlanFixtures {
         }
 
     /**
-     * A request for an athlete running [miles] a week, with no recent run, at the default ceiling. For a time method a
-     * mile is the method's per-session step: a mile at the anchor's easy pace.
+     * A request for an athlete running [miles] a week, with no recent run, at the default ceiling, starting on
+     * [startDay] of the default start's week (a later weekday opens with a lead-in; the race date stays). For a time
+     * method a mile is the method's per-session step: a mile at the anchor's easy pace.
      */
     fun requestAtMiles(
         method: TrainingMethod,
@@ -70,9 +71,13 @@ object PlanFixtures {
         weeks: Int,
         runsPerWeek: Int,
         raceDistanceM: Double,
+        startDay: DayOfWeek = DayOfWeek.MONDAY,
     ): PlanRequest {
         val mile = ProgressionRule.perSessionStep(method.volumeUnit, method.bands(AnchorSelector.anchorVdot(FIVE_K_ANCHOR)).e.fastSecPerMi)
-        val request = request(method, weeks, runsPerWeek, raceDistanceM = raceDistanceM, ceiling = null, currentVolume = miles * mile)
+        val start = PlanRequestValidator.defaultStartDate(TODAY).with(TemporalAdjusters.nextOrSame(startDay))
+        val request =
+            request(method, weeks, runsPerWeek, raceDistanceM = raceDistanceM, ceiling = null, currentVolume = miles * mile)
+                .copy(startDate = start)
         return request.copy(volumeCeiling = PlanRequestValidator.defaultCeiling(request))
     }
 

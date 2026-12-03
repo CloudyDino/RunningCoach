@@ -12,6 +12,7 @@ import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import kotlin.math.round
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -304,11 +305,27 @@ class PlanGeneratorPropertiesTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("lowVolumeCases")
-    fun `a low current volume generates at the default ceiling with every run at the method minimum`(case: LowVolumeCase) {
-        val request = PlanFixtures.requestAtMiles(case.method, case.miles, case.weeks, case.runsPerWeek, case.raceDistanceM)
+    fun `a low current volume generates at the default ceiling from every start weekday with every run at the method minimum`(
+        case: LowVolumeCase,
+    ) {
+        for (day in DayOfWeek.entries) {
+            try {
+                assertLowVolumePlan(case, day)
+            } catch (e: AssertionError) {
+                throw AssertionError("start $day: ${e.message}", e)
+            }
+        }
+    }
+
+    private fun assertLowVolumePlan(
+        case: LowVolumeCase,
+        day: DayOfWeek,
+    ) {
+        val request = PlanFixtures.requestAtMiles(case.method, case.miles, case.weeks, case.runsPerWeek, case.raceDistanceM, day)
         val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec
         val plan = PlanGenerator.generate(spec)
         val unit = spec.method.volumeUnit
+        val tolerance = ProgressionRule.roundingTolerance(unit) + 1e-6
 
         for (workout in plan.workouts.filter { it.kind == WorkoutKind.EASY || it.kind == WorkoutKind.LONG }) {
             val run = workout.steps.first() as LeafStep
@@ -329,8 +346,99 @@ class PlanGeneratorPropertiesTest {
         if (race.volume <= spec.currentVolume) {
             assertTrue(PlanFixtures.weekStepVolume(plan, spec.weeks - 1, unit) <= spec.volumeCeiling + 1e-6, "race week")
         }
-        val week1 = PlanFixtures.weekStepVolume(plan, 0, unit)
-        assertEquals(spec.currentVolume, week1, ProgressionRule.roundingTolerance(unit) + 1e-6, "week 1")
+        val week1 = PlanFixtures.weekStepVolume(plan, spec.weekIndex(1), unit)
+        assertEquals(spec.currentVolume, week1, tolerance, "week 1")
+        if (spec.leadInWeeks == 1) {
+            // AC 133 by the runs the lead-in keeps, as rule 1 prorates it.
+            val runs = plan.workouts.count { it.weekIndex == 0 }
+            val leadIn = PlanFixtures.weekStepVolume(plan, 0, unit)
+            assertTrue(leadIn <= spec.currentVolume * runs / spec.runsPerWeek + tolerance, "lead-in $leadIn over $runs runs")
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("methods")
+    fun `a lead-in whose long run cannot keep the method minimum keeps no run, and the plan still generates`(method: TrainingMethod) {
+        // 5 mi over 5 runs from a Saturday: the lead-in has only Sunday's long run, a fifth of 5 mi, under a mile.
+        val request = PlanFixtures.requestAtMiles(method, 5, weeks = 12, runsPerWeek = 5, raceDistanceM = FIVE_K_M, DayOfWeek.SATURDAY)
+        val plan = PlanGenerator.generate(assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec)
+
+        assertEquals(1, plan.spec.leadInWeeks)
+        assertEquals(emptyList(), plan.workouts.filter { it.weekIndex == 0 })
+    }
+
+    @Test
+    fun `a low-volume week keeps the most easy runs that each keep the minimum, so 5 mi over 5 runs keeps 4`() {
+        val request = PlanFixtures.requestAtMiles(DanielsMethod(), 5, weeks = 12, runsPerWeek = 5, raceDistanceM = FIVE_K_M)
+        val plan = PlanGenerator.generate(assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec)
+        val week1 = plan.workouts.filter { it.weekIndex == plan.spec.weekIndex(1) }
+
+        // 4.9 mi: five runs cannot each take a mile, four can, with a long run of 30% of the week beside three easy runs.
+        assertEquals(listOf(WorkoutKind.LONG), week1.filter { it.kind != WorkoutKind.EASY }.map { it.kind }, "$week1")
+        assertEquals(3, week1.count { it.kind == WorkoutKind.EASY }, "$week1")
+    }
+
+    @Test
+    fun `a low-volume Singles week too small for every session keeps as many as fit before going easy-only`() {
+        val request = PlanFixtures.requestAtMiles(SinglesMethod(), 9, weeks = 12, runsPerWeek = 5, raceDistanceM = FIVE_K_M)
+        val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec
+        val plan = PlanGenerator.generate(spec)
+        val sessionDays = schedule(spec).qualityDays.size
+        val sessions =
+            (spec.weekIndex(1)..spec.peakWeekIndex).map { week ->
+                plan.workouts.count {
+                    it.weekIndex == week &&
+                        it.kind == WorkoutKind.QUALITY
+                }
+            }
+
+        assertEquals(2, sessionDays)
+        assertTrue(sessions.any { it in 1 until sessionDays }, "sessions by week $sessions")
+        assertTrue(sessions.contains(sessionDays), "sessions by week $sessions")
+    }
+
+    @Test
+    fun `a low-volume Daniels run too short for strides beside the minimum keeps the run and drops the strides`() {
+        val request = PlanFixtures.requestAtMiles(DanielsMethod(), 8, weeks = 12, runsPerWeek = 5, raceDistanceM = FIVE_K_M)
+        val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec
+        val plan = PlanGenerator.generate(spec)
+        val hasStrides = { w: PlannedWorkout -> PlanFixtures.leaves(w).any { it.hasLabel(StepLabels.STRIDES) } }
+        val stridesDay =
+            plan.workouts
+                .filter(hasStrides)
+                .map { it.date.dayOfWeek }
+                .distinct()
+                .single()
+        val stridesRuns =
+            (0 until spec.weeks - 1).mapNotNull { week ->
+                plan.workouts.singleOrNull {
+                    it.weekIndex == week &&
+                        it.date.dayOfWeek == stridesDay
+                }
+            }
+
+        // Week 1 keeps all 5 runs; its strides day runs 1.4 mi, too short to give strides their share beside a mile.
+        val week1 = plan.workouts.filter { it.weekIndex == spec.weekIndex(1) }
+        assertEquals(spec.runsPerWeek, week1.size, "$week1")
+        val bare = week1.single { it.date.dayOfWeek == stridesDay }
+        assertEquals(WorkoutKind.EASY, bare.kind)
+        assertFalse(hasStrides(bare), "$bare")
+        assertTrue(stridesRuns.any(hasStrides), "strides come back as volume grows: $stridesRuns")
+    }
+
+    @Test
+    fun `race week trimmed by its budget keeps the easy days nearest the race, each at the method minimum`() {
+        // 6 mi over 5 runs to a half: race week's budget gives two of its four easy days a mile each.
+        val method = DanielsMethod()
+        val request = PlanFixtures.requestAtMiles(method, 6, weeks = 16, runsPerWeek = 5, raceDistanceM = HALF_MARATHON_M)
+        val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec
+        val plan = PlanGenerator.generate(spec)
+        val easy = plan.workouts.filter { it.weekIndex == spec.weeks - 1 && it.kind == WorkoutKind.EASY }
+        val scheduled = schedule(spec).raceWeekEasyDays
+
+        assertEquals(4, scheduled.size)
+        assertEquals(scheduled.takeLast(2), easy.map { it.date.dayOfWeek }, "$easy")
+        easy.forEach { assertTrue(it.volume >= method.easyRunMinimum - 1e-6, "$it") }
     }
 
     @ParameterizedTest(name = "{0} {1} mi")
@@ -518,17 +626,15 @@ class PlanGeneratorPropertiesTest {
         @JvmStatic
         fun methods(): List<TrainingMethod> = listOf(DanielsMethod(), SinglesMethod())
 
-        /** 5 and 8 mi a week over 3 and 5 runs to a 5K and a half, and a 15 mi week to a marathon. */
+        /** 5 to 9 mi a week over 3 to 5 runs, to every race from a 5K to a marathon, in a 16-week plan. */
         @JvmStatic
         fun lowVolumeCases(): List<LowVolumeCase> =
             methods().flatMap { method ->
-                listOf(5, 8).flatMap { miles ->
-                    listOf(3, 5).flatMap { runs ->
-                        listOf(FIVE_K_M, HALF_MARATHON_M).flatMap { race ->
-                            listOf(12, 16).map { LowVolumeCase(method, miles, runs, race, it) }
-                        }
+                (5..9).flatMap { miles ->
+                    (3..5).flatMap { runs ->
+                        listOf(FIVE_K_M, TEN_K_M, HALF_MARATHON_M, MARATHON_M).map { LowVolumeCase(method, miles, runs, it, 16) }
                     }
-                } + LowVolumeCase(method, 15, 4, MARATHON_M, 16)
+                }
             }
 
         /** Singles' sessions hold a 5 mi week to fewer runs through the peak, so its case is at 8 mi. */

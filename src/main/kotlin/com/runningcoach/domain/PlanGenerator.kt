@@ -152,13 +152,12 @@ internal data class Draft(
 )
 
 /**
- * A built training week. [easyUnits] are its regular easy runs in whole units; [qualityDays] the days that got a
- * session; [runLimit] is the per-run guard it was built under, or null.
+ * A built training week. [qualityDays] are the days that got a session; [runLimit] is the per-run guard it was built
+ * under, or null.
  */
 internal class Week(
     val index: Int,
     val workouts: List<Draft>,
-    val easyUnits: List<Int>,
     val qualityDays: List<DayOfWeek>,
     val runLimit: Double?,
 ) {
@@ -166,14 +165,32 @@ internal class Week(
 }
 
 /**
- * Which days of a training week carry the long run (null: none), the quality sessions and the pre-race shakeouts;
- * [runCap] in whole units caps every run instead of the long-run share of the week (the taper week, the lead-in).
+ * Which days of a week carry the long run (null: none), the quality sessions and the pre-race shakeouts; [runCap] in
+ * whole units caps every run instead of the long-run share of the week (the taper week, the lead-in, race week).
+ * [raceWeekDays] are race week's easy days, in weekday order: a week given them runs only on them and keeps those
+ * nearest the race when it keeps fewer.
  */
 internal data class Roles(
     val long: DayOfWeek?,
     val quality: List<DayOfWeek>,
     val shakeouts: List<DayOfWeek> = emptyList(),
     val runCap: Int? = null,
+    val raceWeekDays: List<DayOfWeek>? = null,
+)
+
+/**
+ * A week's runs in whole units, chosen before any is built: [sessions] on [qualityDays], the [long] run's day and
+ * units (null: none) and each kept [easy] day's units. [spare] units pad the sessions, none past [runCap]. [holds]
+ * when every run keeps the method minimum.
+ */
+private class Shape(
+    val sessions: List<List<StepNode>>,
+    val qualityDays: List<DayOfWeek>,
+    val long: Pair<DayOfWeek, Int>?,
+    val easy: List<Pair<DayOfWeek, Int>>,
+    val spare: Int,
+    val runCap: Int,
+    val holds: Boolean,
 )
 
 /**
@@ -321,14 +338,20 @@ internal class PlanContext(
     /**
      * Week 0 when the plan starts after its folder Monday, else null: easy runs on the schedule's run days from the
      * start date on, a long run only when its day is one of them, no quality session, and full week 1's starting
-     * volume prorated by those days (SPEC AC 132-134). A lead-in is no build week (AC 144), so its runs leave the full
-     * weeks' per-run cap alone and every full week is the same whatever the start weekday (AC 135).
+     * volume prorated by its runs (SPEC AC 132-134), as rule 1 prorates it. A lead-in whose runs cannot all keep the
+     * method minimum keeps fewer, and its volume is prorated again by the runs it keeps, until they all do; it may keep
+     * none. A lead-in is no build week (AC 144), so its runs leave the full weeks' per-run cap alone and every full week
+     * is the same whatever the start weekday (AC 135).
      */
     private fun leadIn(): Week? {
         if (spec.leadInWeeks == 0) return null
-        val runDays = schedule.runDays.count { started(0, it) }
         val roles = Roles(spec.longRunDay.takeIf { started(0, it) }, quality = emptyList(), runCap = limitUnits(perRunLimit(emptyList())))
-        return week(0, target(1, emptyList()) * runDays / spec.runsPerWeek, roles)
+        var runs = schedule.runDays.count { started(0, it) }
+        while (true) {
+            val week = week(0, target(1, emptyList()) * runs / spec.runsPerWeek, roles)
+            if (week.workouts.size >= runs) return week
+            runs = week.workouts.size
+        }
     }
 
     /** Whether [day] of week [weekIndex] falls on or after the plan's start date; only the lead-in has days before it. */
@@ -350,10 +373,9 @@ internal class PlanContext(
         val budget = builder.raceWeekBudget(this, weeks[spec.peakWeekIndex].volume, last.volume, race.volume)
         // No run longer than the last week's longest, so race week reaches its share (AC 55) without lengthening one.
         val runCap = floorUnits((last.workouts.maxOfOrNull { it.volume } ?: 0.0) + FLOOR_SLACK * unit, unit)
-        val budgetUnits = floorUnits(budget, unit).coerceAtLeast(0)
-        // Only as many easy days, those nearest the race, as the budget gives the method minimum each.
-        val raceWeekDays = schedule.raceWeekEasyDays.let { it.takeLast(minOf(it.size, budgetUnits / shakeoutUnits)) }
-        val runs = raceWeekDays.zip(distribute(budgetUnits, raceWeekDays.size).map { minOf(it, runCap) })
+        // Race week's easy days share the budget as a training week's do: as many as keep the method minimum each.
+        val roles = Roles(long = null, quality = emptyList(), runCap = runCap, raceWeekDays = schedule.raceWeekEasyDays)
+        val runs = shape(training.size, budget, roles, limitUnits = null, shakeoutVolume = 0.0).easy
         val kept = if (longRunShareExceeded(last.workouts)) withinShare(runs, race.volume) else runs
         val raceWeek =
             kept.map { (day, units) ->
@@ -363,9 +385,10 @@ internal class PlanContext(
     }
 
     /**
-     * Race week's [runs] (day, units) shortened, longest first, until the longest keeps the long-run share of race
-     * week with the race's [raceVolume]: the taper week took AC 61's exception, so race week may not take a second.
-     * A run that would drop under the method minimum is dropped instead, the one nearest the race first.
+     * Race week's [runs] (day, units, in weekday order) shortened, longest first, until the longest keeps the long-run
+     * share of race week with the race's [raceVolume]: the taper week took AC 61's exception, so race week may not take
+     * a second. A run that would drop under the method minimum is dropped instead, the one furthest from the race
+     * first, so race week keeps the days nearest the race as its budget trim does.
      */
     private fun withinShare(
         runs: List<Pair<DayOfWeek, Int>>,
@@ -380,7 +403,7 @@ internal class PlanContext(
                 val i = kept.indexOfFirst { it.second == longest }
                 kept[i] = kept[i].first to longest - 1
             } else {
-                kept.removeAt(kept.lastIndex)
+                kept.removeAt(0)
             }
         }
         return kept
@@ -408,7 +431,8 @@ internal class PlanContext(
      * Week [index] at about [target]: the long run, the method's sessions and easy runs sharing the rest, no easy
      * run longer than the long run, no run above the method's long-run share in a week of enough runs to be held to it
      * and, with a [runLimit], no run, session included, above it (SPEC AC 56). A target the week's runs cannot hold
-     * under those caps is lowered until they can, so the week comes in under its target.
+     * under those caps is lowered until they can, so the week comes in under its target. Its shakeouts sit outside the
+     * target.
      */
     fun week(
         index: Int,
@@ -416,56 +440,58 @@ internal class PlanContext(
         roles: Roles = Roles(spec.longRunDay, schedule.qualityDays),
         runLimit: Double? = null,
     ): Week {
-        var t = target
-        var kept: Week? = null
-        while (true) {
-            val (week, shakeouts) = assemble(index, t, roles, runLimit)
-            val holds = keepsMinimum(week.workouts)
-            // Lowered past what its runs can each hold at the method minimum, the week stays at the last target they could.
-            if (!holds) kept?.let { return it }
-            val structured = week.volume - shakeouts
-            if (structured >= t - roundingLoss || t <= roundingLoss) return week
-            if (holds) kept = week
-            t = floorUnits(structured, unit) * unit
-        }
-    }
-
-    /**
-     * The week at exactly [target] and the volume of its shakeouts, which sit outside the target. A week whose runs
-     * cannot all keep the method minimum drops easy runs, fewest first, then a quality session before a full week's
-     * long run loses its last easy run ([MIN_NON_QUALITY_RUNS]); with no session left it is easy-only.
-     */
-    private fun assemble(
-        index: Int,
-        target: Double,
-        roles: Roles,
-        runLimit: Double?,
-    ): Pair<Week, Double> {
         val limitUnits = runLimit?.let(::limitUnits)
         val shakeouts =
             roles.shakeouts.map {
                 draft(dateIn(index, it), WorkoutKind.EASY, listOf(builder.easy(shakeoutUnits, bands)), builder.easyNote)
             }
         val shakeoutVolume = shakeouts.sumOf { it.volume }
+        var t = target
+        var kept: Week? = null
+        while (true) {
+            val shape = shape(index, t, roles, limitUnits, shakeoutVolume)
+            // Lowered past what its runs can each hold at the method minimum, the week stays at the last target they could.
+            if (!shape.holds) kept?.let { return it }
+            val week = build(index, shape, shakeouts, runLimit)
+            val structured = week.volume - shakeoutVolume
+            if (structured >= t - roundingLoss || t <= roundingLoss) return week
+            if (shape.holds) kept = week
+            t = floorUnits(structured, unit) * unit
+        }
+    }
+
+    /**
+     * The runs of week [index] at exactly [target], in whole units, and the one place a week drops runs: the most
+     * sessions that fit their caps, then the most easy runs, whose first shape keeps every run at the method minimum.
+     * Easy runs drop first, the kept ones spread furthest from the week's other runs (race week: nearest the race);
+     * then a session drops before a full week's long run loses its last easy run ([MIN_NON_QUALITY_RUNS]), and with no
+     * session left the week is easy-only. A lead-in keeps whatever fits, its long run included, possibly nothing. When
+     * no shape holds, the week with every run, which [fits] then rejects.
+     */
+    private fun shape(
+        index: Int,
+        target: Double,
+        roles: Roles,
+        limitUnits: Int?,
+        shakeoutVolume: Double,
+    ): Shape {
         val shareCap =
             roles.runCap ?: floorUnits(spec.method.longRunMaxShare * (target + shakeoutVolume - roundingLoss), unit).coerceAtLeast(0)
-        val extra = builder.extra(this)
-        // The extra rides inside its run's share, so a run with strides is no longer than any other easy run; a run
-        // that would fall under the method minimum beside it goes without.
-        val extraUnits = extra?.let { ceil(volumeOf(listOf(it.second), volumeUnit) / unit - FLOOR_SLACK).toInt() } ?: 0
-
-        // A full week's long run keeps an easy run beside it; the lead-in keeps whatever fits.
+        val longDays = setOfNotNull(roles.long)
         val minEasy = if (roles.long != null && spec.fullWeekOf(index) != null) MIN_NON_QUALITY_RUNS - 1 else 0
-
-        // The week with [sessions] and each count of its scheduled easy runs from all down to [minEasy], the kept ones
-        // spread furthest from its other runs.
-        fun weeks(sessions: List<List<StepNode>>): Sequence<Week> {
-            val qualityDays = pickSpaced(roles.quality, sessions.size, setOfNotNull(roles.long))
+        // Every session count that fits its caps, most first; none leaves an easy-only week.
+        val sessionCounts =
+            (roles.quality.size downTo 1).asSequence().mapNotNull { sessionsWithin(index, it, target, limitUnits) } +
+                sequenceOf(emptyList())
+        var first: Shape? = null
+        for (sessions in sessionCounts) {
+            val qualityDays = pickSpaced(roles.quality, sessions.size, longDays)
             val scheduled =
-                (schedule.runDays - setOfNotNull(roles.long) - qualityDays.toSet() - roles.shakeouts.toSet()).filter { started(index, it) }
+                roles.raceWeekDays
+                    ?: (schedule.runDays - longDays - qualityDays.toSet() - roles.shakeouts.toSet()).filter { started(index, it) }
             val available = floorUnits(target - sessions.sumOf { volumeOf(it, volumeUnit) }, unit).coerceAtLeast(0)
-            return (scheduled.size downTo minOf(minEasy, scheduled.size)).asSequence().map { easyCount ->
-                val runs = listOfNotNull(roles.long).size + sessions.size + easyCount + shakeouts.size
+            for (easyCount in scheduled.size downTo minOf(minEasy, scheduled.size)) {
+                val runs = longDays.size + sessions.size + easyCount + roles.shakeouts.size
                 // A run cap stands in for the share; without one, a week of too few runs to be held to the share splits
                 // evenly instead.
                 val even = roles.runCap == null && !spec.method.longRunShareBinds(runs)
@@ -475,38 +501,74 @@ internal class PlanContext(
                 val grown = maxOf(floorUnits(LONG_RUN_SHARE * target, unit), ceilDiv(available, easyCount + 1))
                 val long = roles.long?.let { minOf(maxRun, if (even) available / (easyCount + 1) else grown) }
                 val runCap = long ?: maxRun
-                val easyDays = pickSpaced(scheduled, easyCount, setOfNotNull(roles.long) + qualityDays + roles.shakeouts)
                 val easyUnits = distribute((available - (long ?: 0)).coerceAtLeast(0), easyCount).map { minOf(it, runCap) }
+                val holds = (long == null || long >= shakeoutUnits) && easyUnits.all { it >= shakeoutUnits }
+                if (!holds && first != null) continue
+                val easyDays =
+                    roles.raceWeekDays?.takeLast(easyCount)
+                        ?: pickSpaced(scheduled, easyCount, longDays + qualityDays + roles.shakeouts)
                 // What capped easy runs cannot carry lengthens the sessions' warm-up and cool-down, each session still no
                 // longer than the long run; the rest is left unplanned.
                 val spare = available - (long ?: 0) - easyUnits.sum()
-                val extraDay = extra?.first?.takeIf { (easyUnits.getOrNull(easyDays.indexOf(it)) ?: 0) - extraUnits >= shakeoutUnits }
-                val padded =
-                    sessions.zip(distribute(spare, sessions.size)) { steps, units ->
-                        padded(steps, minOf(units, floorUnits(runCap * unit - volumeOf(steps, volumeUnit), unit).coerceAtLeast(0)))
-                    }
-                val longRun = builder.easy(long ?: 0, bands).copy(label = StepLabels.LONG)
-                val workouts =
-                    listOfNotNull(roles.long?.let { draft(dateIn(index, it), WorkoutKind.LONG, listOf(longRun), builder.easyNote) }) +
-                        qualityDays.zip(padded) { day, steps -> draft(dateIn(index, day), WorkoutKind.QUALITY, steps, null) } +
-                        easyDays.zip(easyUnits) { day, units ->
-                            val steps =
-                                if (extra != null && day == extraDay) {
-                                    listOf(builder.easy(units - extraUnits, bands), extra.second)
-                                } else {
-                                    listOf(builder.easy(units, bands))
-                                }
-                            draft(dateIn(index, day), WorkoutKind.EASY, steps, builder.easyNote)
-                        } + shakeouts
-                Week(index, workouts.sortedBy { it.date }, easyUnits, qualityDays, runLimit)
+                val shape =
+                    Shape(
+                        sessions,
+                        qualityDays,
+                        roles.long?.let { it to checkNotNull(long) },
+                        easyDays.zip(easyUnits),
+                        spare,
+                        runCap,
+                        holds,
+                    )
+                if (holds) return shape
+                first = shape
             }
         }
-        // Every session count that fits its caps, most first; none leaves an easy-only week.
-        val sessionCounts =
-            (roles.quality.size downTo 1).asSequence().mapNotNull { sessionsWithin(index, it, target, limitUnits) } +
-                sequenceOf(emptyList())
-        val candidates = sessionCounts.flatMap(::weeks)
-        return (candidates.firstOrNull { keepsMinimum(it.workouts) } ?: candidates.first()) to shakeoutVolume
+        // A lead-in whose long run cannot keep the minimum on its own keeps no run: no other run could be longer.
+        if (minEasy == 0 && roles.long != null) return Shape(emptyList(), emptyList(), null, emptyList(), 0, 0, holds = true)
+        return checkNotNull(first)
+    }
+
+    /**
+     * Week [index] built from [shape], with its [shakeouts]. The method's extra rides inside its run's share, so a run
+     * with strides is no longer than any other easy run; a run that would fall under the method minimum beside it goes
+     * without.
+     */
+    private fun build(
+        index: Int,
+        shape: Shape,
+        shakeouts: List<Draft>,
+        runLimit: Double?,
+    ): Week {
+        val extra = builder.extra(this)
+        val extraUnits = extra?.let { ceil(volumeOf(listOf(it.second), volumeUnit) / unit - FLOOR_SLACK).toInt() } ?: 0
+        val extraDay = extra?.first?.takeIf { day -> shape.easy.any { (d, units) -> d == day && units - extraUnits >= shakeoutUnits } }
+        val padded =
+            shape.sessions.zip(distribute(shape.spare, shape.sessions.size)) { steps, units ->
+                padded(steps, minOf(units, floorUnits(shape.runCap * unit - volumeOf(steps, volumeUnit), unit).coerceAtLeast(0)))
+            }
+        val long =
+            shape.long?.let { (day, units) ->
+                draft(
+                    dateIn(index, day),
+                    WorkoutKind.LONG,
+                    listOf(builder.easy(units, bands).copy(label = StepLabels.LONG)),
+                    builder.easyNote,
+                )
+            }
+        val workouts =
+            listOfNotNull(long) +
+                shape.qualityDays.zip(padded) { day, steps -> draft(dateIn(index, day), WorkoutKind.QUALITY, steps, null) } +
+                shape.easy.map { (day, units) ->
+                    val steps =
+                        if (extra != null && day == extraDay) {
+                            listOf(builder.easy(units - extraUnits, bands), extra.second)
+                        } else {
+                            listOf(builder.easy(units, bands))
+                        }
+                    draft(dateIn(index, day), WorkoutKind.EASY, steps, builder.easyNote)
+                } + shakeouts
+        return Week(index, workouts.sortedBy { it.date }, shape.qualityDays, runLimit)
     }
 
     /**

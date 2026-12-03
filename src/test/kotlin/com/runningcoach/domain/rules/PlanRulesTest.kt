@@ -3,12 +3,16 @@ package com.runningcoach.domain.rules
 import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.AnalysisInput
 import com.runningcoach.domain.DistanceUnit
+import com.runningcoach.domain.FIVE_K_M
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.PlanGenerator
+import com.runningcoach.domain.PlanRequest
+import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanSpec
+import com.runningcoach.domain.PlanValidation
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.ProgressionRule
@@ -40,6 +44,7 @@ import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.StepNode
 import com.runningcoach.domain.Suggestion
+import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.Vdot
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutDoc
@@ -52,6 +57,7 @@ import com.runningcoach.testing.PlanFixtures
 import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.function.ThrowingSupplier
+import java.time.DayOfWeek
 import java.time.Duration
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -428,6 +434,42 @@ class PlanRulesTest {
     }
 
     @Test
+    fun `a generated low-volume plan from every start weekday gives no rule 1, 2 or 5 suggestion (COR-2, TEST-8)`() {
+        for (method in listOf(DANIELS, SINGLES)) {
+            for (miles in listOf(5, 8)) {
+                for (runs in listOf(3, 5)) {
+                    for (race in LOW_VOLUME_RACES) {
+                        for (day in DayOfWeek.entries) {
+                            val request =
+                                PlanFixtures.requestAtMiles(
+                                    method,
+                                    miles,
+                                    weeks = 16,
+                                    runsPerWeek = runs,
+                                    raceDistanceM = race,
+                                    day,
+                                )
+                            assertNoVolumeSuggestions(request, "${method.id} $miles mi runs=$runs $race m from $day")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** Rules 1, 2 and 5 on [request]'s generated plan, judged by the basis it was built from, find nothing. */
+    private fun assertNoVolumeSuggestions(
+        request: PlanRequest,
+        case: String,
+    ) {
+        val spec = (PlanRequestValidator.validate(request) as? PlanValidation.Ok)?.spec ?: error("$case does not validate")
+        val analysis = analysedGenerated(spec).copy(planBasis = spec.basis, raceDate = spec.raceDate)
+        val volumeRules = setOf(RuleIds.rule(1), RuleIds.rule(2), RuleIds.rule(5))
+
+        assertEquals(emptyList(), RulesEngine.analyse(analysis).filter { it.ruleId in volumeRules }.map { it.reason }, case)
+    }
+
+    @Test
     fun `a generated plan is judged by the basis it was built from, not by the athlete's history read since`() {
         // Built from a typed 30 mi a week, regaining an established 60 mi; the athlete's history now shows 20 mi and
         // no established volume, as when a 60 mi block has aged out of the read.
@@ -795,5 +837,10 @@ class PlanRulesTest {
         val off = threshold(t + 3.0).single()
         assertEquals(formatPace(t + 3.0) + "/mi", off.currentValue)
         assertEquals(formatPace(t) + "/mi", off.proposedValue)
+    }
+
+    private companion object {
+        // Races a low-volume athlete's race week holds with easy running around it.
+        val LOW_VOLUME_RACES = listOf(FIVE_K_M, TEN_K_M)
     }
 }
