@@ -1,10 +1,12 @@
 package com.runningcoach.domain
 
+import com.runningcoach.domain.rules.VolumeRules
 import com.runningcoach.testing.PlanFixtures
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
+import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -120,6 +122,72 @@ class WorkoutClassifierTest {
         val report = PlanVerifier.verify(input)
 
         assertTrue(report.passed, "$name: ${report.failing}")
+    }
+
+    @Test
+    fun `a Sunday lead-in long run takes no exception, so accepted edits verify with no rule 2 flag, as on Monday (AC 134)`() {
+        val mondayPlan = PlanFixtures.plan(PlanFixtures.request(method, longRunDay = DayOfWeek.SUNDAY), 1.2)
+        val sundayPlan = PlanGenerator.generate(mondayPlan.spec.copy(startDate = mondayPlan.spec.startDate.plusDays(6)))
+        // The Sunday lead-in is its long run alone: 100 % of its week.
+        assertEquals(listOf(WorkoutKind.LONG), sundayPlan.workouts.filter { it.weekIndex == 0 }.map { it.kind })
+        // Accepted rule-1 trims of full weeks' easy runs, enough that the Monday plan then has the 2 violating full weeks
+        // the allowance exempts; the last trim is the accept under test. Both plans get the same full-week trims.
+        val (mondayFolder, mondayWorkouts) = readBack(mondayPlan)
+        val generated = analysed(mondayFolder, mondayWorkouts, mondayPlan)
+        val trims = listOf(2, 5).take(2 - WorkoutClassifier.longRunShareViolations(generated).size)
+
+        val outcomes =
+            listOf(mondayPlan, sundayPlan).map { plan ->
+                val (folder, workouts) = readBack(plan)
+                val day = plan.spec.startDate.dayOfWeek
+                val pre = trims.dropLast(1).fold(workouts) { edited, week -> trimEasy(plan, edited, week) }
+                val post = trimEasy(plan, pre, trims.last())
+                val preCount = WorkoutClassifier.longRunShareViolations(analysed(folder, pre, plan)).size
+                val scope = VerificationScope.AfterAccept(post.first { it !in pre }.id, preCount, folder.startDate)
+                val start = plan.spec.startDate
+                val input =
+                    VerificationInput(folder, post, post.size, method, null, start, plan.spec.raceDate, null, folder.startDate!!, scope)
+                val edited = analysed(folder, post, plan)
+
+                val report = PlanVerifier.verify(input)
+
+                assertTrue(report.passed, "$day: ${report.failing}")
+                assertEquals(emptyList(), VolumeRules.rule2(RuleFixtures.input(edited, today = folder.startDate!!)), "$day")
+                // Counted from an unknown start, the Sunday lead-in would spend one of the exceptions.
+                val unknownStart = WorkoutClassifier.classify(folder, post, method, plan.spec.raceDate)
+                val violations = WorkoutClassifier.longRunShareViolations(edited)
+                assertEquals(plan.spec.leadInWeeks, WorkoutClassifier.longRunShareViolations(unknownStart).size - violations.size, "$day")
+                violations.map { i -> plan.weeks.single { it.index == i }.fullWeek }
+            }
+
+        assertEquals(2, outcomes.first().size, "${outcomes.first()}")
+        assertEquals(outcomes.first(), outcomes.last())
+    }
+
+    /** [workouts] of [plan] read back from [folder] and classified from the plan's stored start date. */
+    private fun analysed(
+        folder: FolderSnapshot,
+        workouts: List<PlanWorkout>,
+        plan: GeneratedPlan,
+    ) = WorkoutClassifier.classify(folder, workouts, method, plan.spec.raceDate, requestedStartDate = plan.spec.startDate)
+
+    /** [workouts] with full week [fullWeek]'s easy runs of [plan] trimmed to 1 mi each and retitled to match. */
+    private fun trimEasy(
+        plan: GeneratedPlan,
+        workouts: List<PlanWorkout>,
+        fullWeek: Int,
+    ): List<PlanWorkout> {
+        val index = plan.weeks.single { it.fullWeek == fullWeek }.index
+        // readBack numbers workouts from 1 in the plan's day order.
+        val ids =
+            plan.workouts
+                .withIndex()
+                .filter { (_, w) -> w.weekIndex == index && w.kind == WorkoutKind.EASY }
+                .map { it.index + 1L }
+        check(ids.isNotEmpty()) { "full week $fullWeek has no easy run" }
+        val steps = listOf(easy(1.0))
+        val trimmed = PlanWorkout(0, FOLDER_ID, 0, TitleDeriver.derive(WorkoutDoc(steps), null, method.titleStyle), null, WorkoutDoc(steps))
+        return workouts.map { if (it.id in ids) trimmed.copy(id = it.id, day = it.day) else it }
     }
 
     @Test
@@ -286,9 +354,9 @@ class WorkoutClassifierTest {
         private const val VDOT = 50.0
         private const val FOLDER_ID = 77L
 
-        /** [plan] as intervals.icu returns it: ids ascending in day order, steps parsed back unchanged. */
+        /** [plan] as intervals.icu returns it: dated from its folder Monday, ids ascending in day order, steps parsed back unchanged. */
         fun readBack(plan: GeneratedPlan): Pair<FolderSnapshot, List<PlanWorkout>> =
-            FolderSnapshot(FOLDER_ID, plan.spec.name, plan.spec.startDate) to
+            FolderSnapshot(FOLDER_ID, plan.spec.name, plan.spec.folderStart) to
                 plan.workouts.mapIndexed {
                     index,
                     w,
