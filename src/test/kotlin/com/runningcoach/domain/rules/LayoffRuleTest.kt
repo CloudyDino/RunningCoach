@@ -150,6 +150,26 @@ class LayoffRuleTest {
     }
 
     @Test
+    fun `a layoff over 28 days caps return runs at 33, 50 then 75 percent, floored, with no strides (AC 231)`() {
+        // No run from 03-04 through 04-07, 35 days; the window is 04-08 (day 38) to 05-12 (day 72).
+        val today = LocalDate.of(2027, 4, 8)
+        val long = plan((38..80).map { workout(it.toLong(), it, listOf(easyMi(4.0))) })
+
+        val suggestions = analyse(preBreak, today, long).targeted()
+
+        // 20 mi × 0.33 / 4 = 1.65 → 1.6 mi; × 0.50 / 4 = 2.5 mi; × 0.75 / 4 = 3.75 → 3.7 mi.
+        val expected = (38L..49L).associateWith { 1.6 } + (50L..61L).associateWith { 2.5 } + (62L..72L).associateWith { 3.7 }
+        assertEquals(expected.keys, distances(suggestions).keys)
+        distances(suggestions).forEach { (id, distance) -> assertEquals(mi(expected.getValue(id)), distance, 1e-6, "workout $id") }
+        val percents = mapOf(1.6 to "(33% of", 2.5 to "(50% of", 3.7 to "(75% of")
+        suggestions.forEach { s ->
+            val percent = percents.getValue(expected.getValue(checkNotNull(s.targetWorkoutId)))
+            assertTrue(percent in s.reason, s.reason)
+            assertTrue(afterLeaves(s).single().label == StepLabels.EASY, "${afterLeaves(s)}")
+        }
+    }
+
+    @Test
     fun `rule 0 keeps a run's own easy pace when it differs from the plan's usual one`() {
         val today = LocalDate.of(2027, 3, 17)
         val target = checkNotNull(analyse(activities(10, 3), today).targeted().first().targetWorkoutId)

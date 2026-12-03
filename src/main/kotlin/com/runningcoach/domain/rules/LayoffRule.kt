@@ -4,10 +4,10 @@ import com.runningcoach.domain.AnalysisInput
 import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.GoalBeforeLayoff
+import com.runningcoach.domain.GoalMove
 import com.runningcoach.domain.GoalUpdate
-import com.runningcoach.domain.METERS_PER_MILE
+import com.runningcoach.domain.GradedReturn
 import com.runningcoach.domain.RuleIds
-import com.runningcoach.domain.SECONDS_PER_MINUTE
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.VolumeUnit
@@ -18,24 +18,18 @@ import com.runningcoach.domain.formatVolume
 import com.runningcoach.domain.mondayOnOrBefore
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
-import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /** `R/AGENTS.md` §6 rule 0: after six or more days missed, rebuild with easy running before anything else. */
 internal object LayoffRule {
     /** The fewest consecutive missed days that make a layoff. */
-    const val MIN_MISSED_DAYS = 6
+    const val MIN_MISSED_DAYS = GradedReturn.LAYOFF_MIN_DAYS
 
     // Complete weeks before the layoff whose mean sets the return volume.
     private const val PRE_BREAK_WEEKS = 4L
 
-    // Share of pre-break weekly volume in the first half of the return window, then after it.
-    private const val FIRST_HALF_SHARE = 0.50
-    private const val SECOND_HALF_SHARE = 0.75
-
     // The goal slows 1% per full week missed; past four weeks, pick a new race instead.
-    private const val DAYS_PER_WEEK = 7
-    private const val NEW_RACE_AFTER_DAYS = 28
+    private const val NEW_RACE_AFTER_DAYS = GoalMove.NEW_RACE_AFTER_DAYS
 
     private const val PERCENT = 100
 
@@ -43,12 +37,6 @@ internal object LayoffRule {
     private const val KEEP_GOAL = "keep the race goal"
     private const val NEW_RACE = "choose a new race"
     private const val NEW_RACE_ADVICE = "Too much fitness is lost to race the current goal; $NEW_RACE."
-
-    // Daniels runs are capped to a tenth of a mile, Singles runs to a whole minute.
-    private const val TENTH_MILE_M = METERS_PER_MILE / 10
-
-    // Keeps a cap that is a whole unit in exact arithmetic from flooring one unit short.
-    private const val FLOOR_SLACK = 1e-9
 
     private const val CITATION =
         "Daniels' Running Formula ch. 9 (after time off, return at half then three quarters of prior volume; " +
@@ -64,29 +52,29 @@ internal object LayoffRule {
 
     /**
      * Rule 0 for the latest of the [missedStretches] with at least [MIN_MISSED_DAYS] days, the layoff, when its return
-     * window (its length again, from the day after its last) reaches today (AC 38, 42). Every planned run in the window from today becomes one easy
-     * step capped at the pre-break mean week × 50% (first half, rounded up) or 75% per run (AC 39, 40), plus one goal
-     * card when a goal is set (AC 41, 84). Without a complete pre-break week only one advisory is given (AC 43), followed
-     * by the goal card when a goal is set.
+     * window (its length again, from the day after its last) reaches today (AC 38, 42). Every planned run in the window
+     * from today becomes one easy step capped per run by the graded return: the pre-break mean week × 50% then 75% after
+     * up to 28 days, × 33%, 50% then 75% after more (AC 39, 40, AC 231), never with strides, plus one goal card when a
+     * goal is set (AC 41, 84). Without a complete pre-break week only one advisory is given (AC 43), followed by the
+     * goal card when a goal is set.
      */
     fun rule0(input: AnalysisInput): List<RuleDraft> {
         val layoff = missedStretches(input).firstOrNull { it.missedDays >= MIN_MISSED_DAYS } ?: return emptyList()
         val days = layoff.missedDays
-        val windowStart = layoff.last.plusDays(1)
-        val windowEnd = layoff.last.plusDays(days.toLong())
-        if (windowEnd < input.today) return emptyList()
+        val window = GradedReturn.window(layoff.first, layoff.last) ?: return emptyList()
+        if (window.last < input.today) return emptyList()
         val plan = input.plan ?: return listOfNotNull(goalDraft(layoff, input))
         val method = plan.method
         val mean = preBreakMean(input, method, layoff.first) ?: return noBaseline(layoff, input)
-        // A baseline too small to give even the first-half run a whole unit sizes nothing: never propose an empty run.
-        if (floorToUnit(mean * FIRST_HALF_SHARE / input.runsPerWeek, method) <= 0.0) return noBaseline(layoff, input)
-        val firstHalfEnd = windowStart.plusDays((days + 1) / 2 - 1L)
+        // A baseline too small to give even the window's first run a whole unit sizes nothing: never propose an empty run.
+        val firstCap = GradedReturn.cap(window, window.first, mean, input.runsPerWeek, method.volumeUnit) ?: 0.0
+        if (firstCap <= 0.0) return noBaseline(layoff, input)
         val runs =
             plan.workouts
-                .filter { it.date in maxOf(windowStart, input.today)..windowEnd && it.workout.doc != null }
+                .filter { it.date in maxOf(window.first, input.today)..window.last && it.workout.doc != null }
                 .mapNotNull { workout ->
-                    val share = if (workout.date <= firstHalfEnd) FIRST_HALF_SHARE else SECOND_HALF_SHARE
-                    val cap = floorToUnit(mean * share / input.runsPerWeek, method)
+                    val share = GradedReturn.share(window, workout.date) ?: return@mapNotNull null
+                    val cap = GradedReturn.cap(window, workout.date, mean, input.runsPerWeek, method.volumeUnit) ?: return@mapNotNull null
                     // The workout keeps its own easy pace ("pace bands stay as they are"); the plan's only without one.
                     val ownEasy = WorkoutClassifier.labelledPaces(listOf(workout.workout))[Zone.E] ?: plan.paces[Zone.E]
                     val after = listOf(easyLeaf(plan, minOf(workout.volume, cap), ownEasy))
@@ -94,7 +82,7 @@ internal object LayoffRule {
                     RuleDraft(
                         ruleId = RuleIds.rule(0),
                         reason =
-                            "Back from $days missed days: easy running only through $windowEnd, this run at most " +
+                            "Back from $days missed days: easy running only through ${window.last}, this run at most " +
                                 "${formatVolume(method, cap)} (${percent(share)}% of the pre-break ${formatVolume(method, mean)} week " +
                                 "over ${input.runsPerWeek} runs). Pace bands stay as they are.",
                         citation = CITATION,
@@ -164,18 +152,6 @@ internal object LayoffRule {
         } / weeks.size
     }
 
-    private fun floorToUnit(
-        volume: Double,
-        method: TrainingMethod,
-    ): Double {
-        val unit =
-            when (method.volumeUnit) {
-                VolumeUnit.DISTANCE_M -> TENTH_MILE_M
-                VolumeUnit.TIME_SEC -> SECONDS_PER_MINUTE.toDouble()
-            }
-        return floor(volume / unit + FLOOR_SLACK) * unit
-    }
-
     /**
      * The goal card, or null with no goal set: there is no goal to move. It moves the goal 1% per full week missed from the goal before this layoff, rounded half-up to the whole second, and
      * accepting stores it (AC 84); a goal that already allows for the weeks missed, or a layoff past four weeks, leaves
@@ -187,7 +163,7 @@ internal object LayoffRule {
         input: AnalysisInput,
     ): RuleDraft? {
         val goal = input.goalTimeSec ?: return null
-        val weeks = layoff.missedDays / DAYS_PER_WEEK
+        val weeks = GoalMove.weeksAway(layoff.missedDays)
         val weeksMissed = "$weeks full ${if (weeks == 1) "week" else "weeks"} missed"
         val current = "Goal ${formatDuration(goal.toLong())}"
         val detail = "$weeksMissed (${layoff.missedDays} days, ${layoff.first} to ${layoff.last})"
@@ -195,15 +171,13 @@ internal object LayoffRule {
             return goalCard(layoff, "$current, $detail. $NEW_RACE_ADVICE", current, NEW_RACE, goal)
         }
         val before = input.goalBeforeLayoff?.takeIf { it.overlaps(layoff.first, layoff.last) }?.goalSec ?: goal
-        // In Long, so no stored goal, however large, overflows the multiplication.
-        val adjusted = ((before.toLong() * (PERCENT + weeks) + PERCENT / 2) / PERCENT).toInt()
-        if (adjusted == goal) return goalCard(layoff, "$current stays, $detail.", current, KEEP_GOAL, goal)
-        val proposed = formatDuration(adjusted.toLong())
+        val line = GoalMove.line(goal, before, listOf(layoff.missedDays))
+        val adjusted = line.movedSec ?: return goalCard(layoff, "${line.text}, $detail.", current, KEEP_GOAL, goal)
         return goalCard(
             layoff,
-            "$current → $proposed, $detail. Pace bands stay as they are.",
+            "${line.text}, $detail. Pace bands stay as they are.",
             current,
-            proposed,
+            formatDuration(adjusted.toLong()),
             goal,
             SuggestionAction.StoreGoal(GoalUpdate(adjusted, GoalBeforeLayoff(layoff.first, before, layoff.last))),
         )
