@@ -23,7 +23,8 @@ import java.time.YearMonth
  * The owner's plan folders and the selected one on the calendar. [appliedPlanId] is the selected athlete's applied
  * plan; [calendar] is Misaligned for a folder that does not start on a Monday (AC 80). [month] is the month the grid
  * shows and [weeks] its rows, built from the athlete's events and runs around the grid, with the selected folder's
- * workouts supplying zones and volumes. [selected] is the chip whose detail is open.
+ * workouts supplying zones and volumes. [selected] is the chip whose detail is open, or [selectedSpan] the span whose
+ * dates and note are (AC 30); at most one of them is set.
  */
 data class CalendarState(
     val loading: Boolean = false,
@@ -36,6 +37,7 @@ data class CalendarState(
     val month: YearMonth? = null,
     val weeks: List<CalendarWeek> = emptyList(),
     val selected: DayEntry? = null,
+    val selectedSpan: SpanEntry? = null,
 )
 
 /**
@@ -130,10 +132,13 @@ class CalendarHolder(
     }
 
     /** Opens [entry]'s detail. */
-    fun select(entry: DayEntry) = mutableState.update { it.copy(selected = entry) }
+    fun select(entry: DayEntry) = mutableState.update { it.copy(selected = entry, selectedSpan = null) }
+
+    /** Opens [entry]'s span detail. */
+    fun selectSpan(entry: SpanEntry) = mutableState.update { it.copy(selected = null, selectedSpan = entry) }
 
     /** Closes the detail. */
-    fun clearSelection() = mutableState.update { it.copy(selected = null) }
+    fun clearSelection() = mutableState.update { it.copy(selected = null, selectedSpan = null) }
 
     /** Today in the athlete's timezone, read once and kept, so every load can build the grid. */
     private suspend fun today(): LocalDate =
@@ -164,15 +169,17 @@ class CalendarHolder(
         rebuildGrid()
     }
 
-    /** Builds the grid from the reads so far and re-points the open detail at its rebuilt chip, if it is still shown. */
+    /** Builds the grid from the reads so far and re-points the open detail at its rebuilt chip or span, if still shown. */
     private fun rebuildGrid() {
         val st = state.value
         val month = st.month ?: return
         val today = st.today ?: return
         val weeks = MonthGrid.build(month, monthEvents, monthActivities, folderWorkouts, today)
         mutableState.update { s ->
-            val rebuilt = s.selected?.let { sel -> weeks.flatMap { w -> w.days.flatMap { it.entries } }.firstOrNull { it.sameAs(sel) } }
-            s.copy(weeks = weeks, selected = rebuilt ?: s.selected)
+            val days = weeks.flatMap { it.days }
+            val rebuilt = s.selected?.let { sel -> days.flatMap { it.entries }.firstOrNull { it.sameAs(sel) } }
+            val rebuiltSpan = s.selectedSpan?.let { sel -> days.flatMap { it.spans }.firstOrNull { it.span.eventId == sel.span.eventId } }
+            s.copy(weeks = weeks, selected = rebuilt ?: s.selected, selectedSpan = rebuiltSpan ?: s.selectedSpan)
         }
     }
 

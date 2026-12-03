@@ -53,6 +53,14 @@ val SpanKind.displayName: String
             SpanKind.HOLIDAY -> "Holiday"
         }
 
+/** The colour of a [kind] span on the calendar. */
+fun ExtendedColors.span(kind: SpanKind): Color =
+    when (kind) {
+        SpanKind.SICK -> spanSick
+        SpanKind.INJURED -> spanInjured
+        SpanKind.HOLIDAY -> spanHoliday
+    }
+
 /** The colour of [zone] on chips, legends and pace lists. */
 fun ExtendedColors.zone(zone: Zone): Color =
     when (zone) {

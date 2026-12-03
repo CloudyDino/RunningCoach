@@ -291,7 +291,17 @@ class ScreenshotsTest {
 
     private fun dateOf(w: W) = PLAN_START.plusDays(w.day.toLong())
 
-    private fun events() = workouts.map { w -> EventDto(5000L + w.day, "WORKOUT", "${dateOf(w)}T00:00:00", w.name, FOLDER, w.id) }
+    /** The plan's workouts, and an injury from Saturday to Tuesday that crosses a week row and dims its workouts. */
+    private fun events() =
+        workouts.map { w -> EventDto(5000L + w.day, "WORKOUT", "${dateOf(w)}T00:00:00", w.name, FOLDER, w.id) } +
+            EventDto(
+                9001,
+                "INJURED",
+                "${INJURY_START}T00:00:00",
+                "Calf strain",
+                endDateLocal = "${INJURY_START.plusDays(INJURY_DAYS)}T00:00:00",
+                description = "Tight left calf after the long run; physio on Monday.",
+            )
 
     /** Twelve weeks of history before the plan, then the plan's completed workouts (one missed). */
     private fun activities(): List<ActivityDto> {
@@ -367,6 +377,8 @@ class ScreenshotsTest {
         const val PLAN_NAME = "Spring Half"
         const val WEEKS = 16
         val PLAN_START: LocalDate = LocalDate.of(2026, 11, 30)
+        val INJURY_START: LocalDate = LocalDate.of(2026, 12, 12)
+        const val INJURY_DAYS = 4L
 
         /** A frame's length; also the real time each frame waits for intervals.icu fakes answering on other threads. */
         const val FRAME_MS = 16L

@@ -2,11 +2,14 @@ package com.runningcoach.ui
 
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CalendarMapper
+import com.runningcoach.domain.CalendarSpan
+import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.EventState
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RUN_TYPES
 import com.runningcoach.domain.RunActivity
+import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.Zone
@@ -20,7 +23,7 @@ import java.time.temporal.TemporalAdjusters
 
 /**
  * What one calendar chip shows: a planned workout and its outcome, a run with no planned workout, or a calendar event
- * that is not a workout (a note, race marker, holiday or sickness). Only [planned] states count as planned runs.
+ * that is neither a workout nor a span (a note or race marker). Only [planned] states count as planned runs.
  */
 enum class EntryState(
     val planned: Boolean,
@@ -35,7 +38,8 @@ enum class EntryState(
 /**
  * One chip on the month grid. [zone] is the workout's main training zone, null when the workout is unknown;
  * [plannedDistanceM] / [plannedTimeSec] are the workout's volume as the domain estimates it, each present only when
- * the workout states that kind of volume; [activity] is the run that completed it.
+ * the workout states that kind of volume; [activity] is the run that completed it. A planned workout on a day a SICK or
+ * INJURED span covers is [deEmphasised] (AC 28, 29).
  */
 data class DayEntry(
     val date: LocalDate,
@@ -48,17 +52,36 @@ data class DayEntry(
     val event: CalendarEvent?,
     val workout: PlanWorkout?,
     val activity: RunActivity?,
+    val deEmphasised: Boolean = false,
 ) {
     /** Whether [other] is the same workout or run, possibly rebuilt from newer reads. */
     fun sameAs(other: DayEntry): Boolean =
         if (event != null) other.event?.id == event.id else activity != null && other.event == null && other.activity?.id == activity.id
 }
 
+/** A SICK, INJURED or HOLIDAY span on one day it covers, labelled by its category and name, never as a note (AC 25). */
+data class SpanEntry(
+    val span: CalendarSpan,
+) {
+    val label: String get() = listOf(span.kind.displayName, span.name).filter { it.isNotBlank() }.joinToString(" · ")
+
+    /** The span's covered days as the detail shows them: one day, or its first through its last (AC 30). */
+    val dates: String
+        get() =
+            if (span.first == span.last) {
+                span.first.format(Dates.weekdayDayMonth)
+            } else {
+                "${span.first.format(Dates.weekdayDayMonth)} – ${span.last.format(Dates.weekdayDayMonth)}"
+            }
+}
+
+/** One grid day: its chips, and the [spans] covering it, INJURED then SICK then HOLIDAY. */
 data class CalendarDay(
     val date: LocalDate,
     val inMonth: Boolean,
     val isToday: Boolean,
     val entries: List<DayEntry>,
+    val spans: List<SpanEntry> = emptyList(),
 )
 
 /**
@@ -83,6 +106,9 @@ object MonthGrid {
      */
     const val PAIRING_MARGIN_DAYS = 7L
 
+    // Order of the spans on one day.
+    private val SPAN_ORDER = listOf(SpanKind.INJURED, SpanKind.SICK, SpanKind.HOLIDAY)
+
     /** The first Monday on or before [month]'s first day through the last Sunday on or after its last day. */
     fun span(month: YearMonth): Pair<LocalDate, LocalDate> =
         mondayOnOrBefore(month.atDay(1)) to
@@ -94,7 +120,8 @@ object MonthGrid {
 
     /**
      * The week rows of [month]. [events] and [activities] may reach past the grid (see [readSpan]): they pair with each
-     * other across its edges, but only chips and runs dated on the grid are shown and counted.
+     * other across its edges, but only chips and runs dated on the grid are shown and counted. A span shows on every
+     * grid day it covers, however long before the grid it started (AC 24, 26).
      */
     fun build(
         month: YearMonth,
@@ -105,6 +132,7 @@ object MonthGrid {
     ): List<CalendarWeek> {
         val (first, last) = span(month)
         val byDate = entries(events, activities, workouts, today).groupBy { it.date }
+        val spans = EventSpans.spans(events).sortedBy { SPAN_ORDER.indexOf(it.kind) }
         val runDistance =
             activities
                 .filter { it.type in RUN_TYPES }
@@ -116,7 +144,10 @@ object MonthGrid {
                 val days =
                     (0L until DayOfWeek.entries.size).map { offset ->
                         val date = monday.plusDays(offset)
-                        CalendarDay(date, YearMonth.from(date) == month, date == today, byDate[date].orEmpty())
+                        val covering = spans.filter { date in it.first..it.last }
+                        val ill = covering.any { it.kind.illness }
+                        val entries = byDate[date].orEmpty().map { if (ill && it.state.planned) it.copy(deEmphasised = true) else it }
+                        CalendarDay(date, YearMonth.from(date) == month, date == today, entries, covering.map(::SpanEntry))
                     }
                 val scheduled = days.flatMap { it.entries }.filter { it.state.planned }
                 CalendarWeek(
@@ -132,8 +163,9 @@ object MonthGrid {
     }
 
     /**
-     * One chip per event: a WORKOUT in its [CalendarMapper.eventStatuses] state, any other category as a NOTE; plus
-     * one UNPLANNED chip per run paired with none of [events].
+     * One chip per event that is not a span: a WORKOUT in its [CalendarMapper.eventStatuses] state, any other category
+     * as a NOTE on its start date, a race marker among them (AC 27); plus one UNPLANNED chip per run paired with none of
+     * [events].
      */
     fun entries(
         events: List<CalendarEvent>,
@@ -142,8 +174,9 @@ object MonthGrid {
         today: LocalDate,
     ): List<DayEntry> {
         val pairedIds = events.map { it.id }.toSet()
+        val spanIds = EventSpans.spans(events).map { it.eventId }.toSet()
         val planned =
-            CalendarMapper.eventStatuses(events, activities, today).map { status ->
+            CalendarMapper.eventStatuses(events.filter { it.id !in spanIds }, activities, today).map { status ->
                 val event = status.event
                 val workout = event.planWorkoutId?.let(workouts::get)
                 val leaves = workout?.doc?.leaves().orEmpty()

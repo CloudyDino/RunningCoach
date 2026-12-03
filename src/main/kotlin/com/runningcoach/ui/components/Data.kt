@@ -185,7 +185,8 @@ fun ZoneDot(
 /** How a [WorkoutChip] is drawn: tinted with a check (done), outlined (planned), or dashed and struck through (missed). */
 enum class ChipLook { DONE, PLANNED, MISSED }
 
-private val ChipShape = RoundedCornerShape(7.dp)
+private val ChipCorner = 7.dp
+private val ChipShape = RoundedCornerShape(ChipCorner)
 private val ChipPaddingH = 7.dp
 private val ChipPaddingV = 4.dp
 private val ChipDot = 7.dp
@@ -262,6 +263,41 @@ fun WorkoutChip(
             }
         }
     }
+}
+
+// A span's tint, stronger than a done chip's so a bar reads behind the chips of its days.
+private const val SPAN_TINT_ALPHA = 0.24f
+
+/**
+ * One day's piece of a multi-day span bar tinted in [color]: its corners are rounded only where the span [starts] or
+ * [ends], so the pieces of one span read as one bar; [label] names it on the pieces that carry it.
+ */
+@Composable
+fun SpanBar(
+    label: String?,
+    color: Color,
+    starts: Boolean,
+    ends: Boolean,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    onClick: (() -> Unit)? = null,
+) {
+    val start = if (starts) ChipCorner else 0.dp
+    val end = if (ends) ChipCorner else 0.dp
+    val shape = RoundedCornerShape(topStart = start, bottomStart = start, topEnd = end, bottomEnd = end)
+    Text(
+        label.orEmpty(),
+        modifier
+            .clip(shape)
+            .background(color.copy(alpha = SPAN_TINT_ALPHA))
+            .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = ChipPaddingH, vertical = ChipPaddingV),
+        style = MaterialTheme.typography.chipTitle,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 /** How a [DataTable] cell is drawn. */

@@ -25,6 +25,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -47,6 +48,7 @@ import com.runningcoach.ui.components.LegendItem
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Notice
 import com.runningcoach.ui.components.Panel
+import com.runningcoach.ui.components.SpanBar
 import com.runningcoach.ui.components.TableColumn
 import com.runningcoach.ui.components.Tag
 import com.runningcoach.ui.components.ThinBar
@@ -68,6 +70,9 @@ private val WeekColumnWidth = 116.dp
 /** How far below the page top the overlaid detail opens, clear of the header. */
 private val DrawerTop = 72.dp
 
+/** How strongly a planned workout on a sick or injured day shows (AC 28). */
+private const val DE_EMPHASISED_ALPHA = 0.4f
+
 /** The zones the legend explains, in order. */
 private val LEGEND_ZONES = listOf(Zone.E, Zone.M, Zone.T, Zone.I, Zone.R, Zone.STRIDE)
 
@@ -76,6 +81,7 @@ private val LEGEND_ZONES = listOf(Zone.E, Zone.M, Zone.T, Zone.I, Zone.R, Zone.S
 fun CalendarScreen(holder: CalendarHolder) {
     val state by holder.state.collectAsState()
     val selected = state.selected
+    val selectedSpan = state.selectedSpan
     val width = LocalWindowWidth.current
     // From the Wide width the detail docks beside the grid; below it, it overlays the grid.
     val docked = width >= Breakpoints.Wide
@@ -107,24 +113,26 @@ fun CalendarScreen(holder: CalendarHolder) {
             state.error?.let { ErrorText(it) }
             (state.calendar as? FolderCalendar.Misaligned)?.let { Notice(it.error, tone = Tone.ATTENTION) }
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.section)) {
-                MonthGridView(state.weeks, selected, Modifier.weight(1f), holder::select)
+                MonthGridView(state.weeks, selected, selectedSpan, Modifier.weight(1f), holder::select, holder::selectSpan)
                 if (docked) {
                     Box(Modifier.width(DrawerWidth)) {
-                        selected?.let { WorkoutDetail(it, holder::clearSelection) } ?: Panel(Modifier.fillMaxWidth()) {
-                            Cap("Workout")
-                            Muted("Select a workout to see its steps and how it went.", small = false)
+                        if (selected == null && selectedSpan == null) {
+                            Panel(Modifier.fillMaxWidth()) {
+                                Cap("Workout")
+                                Muted("Select a workout to see its steps and how it went.", small = false)
+                            }
+                        } else {
+                            Detail(selected, selectedSpan, holder::clearSelection)
                         }
                     }
                 }
             }
             if (state.weeks.isEmpty() && !state.loading) Muted("Nothing on the calendar for this month.")
         }
-        if (!docked) {
-            selected?.let { entry ->
-                Box(Modifier.align(Alignment.TopEnd).padding(top = DrawerTop, end = pagePadding()).width(DrawerWidth)) {
-                    Surface(shape = MaterialTheme.shapes.large, shadowElevation = 16.dp, color = MaterialTheme.colorScheme.surface) {
-                        WorkoutDetail(entry, holder::clearSelection)
-                    }
+        if (!docked && (selected != null || selectedSpan != null)) {
+            Box(Modifier.align(Alignment.TopEnd).padding(top = DrawerTop, end = pagePadding()).width(DrawerWidth)) {
+                Surface(shape = MaterialTheme.shapes.large, shadowElevation = 16.dp, color = MaterialTheme.colorScheme.surface) {
+                    Detail(selected, selectedSpan, holder::clearSelection)
                 }
             }
         }
@@ -143,12 +151,28 @@ private fun Legend(showStates: Boolean) {
     }
 }
 
+/** The open span's detail, else the open workout's. */
+@Composable
+private fun Detail(
+    selected: DayEntry?,
+    selectedSpan: SpanEntry?,
+    onClose: () -> Unit,
+) {
+    if (selectedSpan != null) {
+        SpanDetail(selectedSpan, onClose)
+    } else if (selected != null) {
+        WorkoutDetail(selected, onClose)
+    }
+}
+
 @Composable
 private fun MonthGridView(
     weeks: List<CalendarWeek>,
     selected: DayEntry?,
+    selectedSpan: SpanEntry?,
     modifier: Modifier,
     onSelect: (DayEntry) -> Unit,
+    onSelectSpan: (SpanEntry) -> Unit,
 ) {
     val width = LocalWindowWidth.current
     // Below the Medium width the week column becomes a strip above each week; below Compact chips show their title only.
@@ -178,7 +202,7 @@ private fun MonthGridView(
             }
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
                 week.days.forEach { day ->
-                    DayCell(day, selected, compact, Modifier.weight(1f).fillMaxHeight(), onSelect)
+                    DayCell(day, selected, selectedSpan, compact, Modifier.weight(1f).fillMaxHeight(), onSelect, onSelectSpan)
                 }
                 if (!strips) WeekSummary(week, Modifier.width(WeekColumnWidth).fillMaxHeight())
             }
@@ -191,9 +215,11 @@ private fun MonthGridView(
 private fun DayCell(
     day: CalendarDay,
     selected: DayEntry?,
+    selectedSpan: SpanEntry?,
     compact: Boolean,
     modifier: Modifier,
     onSelect: (DayEntry) -> Unit,
+    onSelectSpan: (SpanEntry) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val background =
@@ -228,8 +254,27 @@ private fun DayCell(
                     },
             )
         }
+        day.spans.forEach { entry ->
+            val span = entry.span
+            SpanBar(
+                // Named where it starts and at the start of each week row it continues into.
+                entry.label.takeIf { day.date == span.first || day.date.dayOfWeek == DayOfWeek.MONDAY },
+                ext.span(span.kind),
+                starts = day.date == span.first,
+                ends = day.date == span.last,
+                modifier = Modifier.fillMaxWidth(),
+                selected = span.eventId == selectedSpan?.span?.eventId,
+                onClick = { onSelectSpan(entry) },
+            )
+        }
         day.entries.forEach { entry ->
-            EntryChip(entry, Modifier.fillMaxWidth(), compact = compact, selected = entry == selected, onClick = { onSelect(entry) })
+            EntryChip(
+                entry,
+                Modifier.fillMaxWidth().alpha(if (entry.deEmphasised) DE_EMPHASISED_ALPHA else 1f),
+                compact = compact,
+                selected = entry == selected,
+                onClick = { onSelect(entry) },
+            )
         }
     }
 }
@@ -334,6 +379,26 @@ private fun WorkoutDetail(
             )
         }
         if (entry.state == EntryState.MISSED) Muted("Not completed by the end of its day.")
+    }
+}
+
+/** A span's category, name, covered days and note (AC 30). */
+@Composable
+private fun SpanDetail(
+    entry: SpanEntry,
+    onClose: () -> Unit,
+) {
+    val span = entry.span
+    Panel(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                Cap(span.kind.displayName, color = ext.span(span.kind))
+                Text(span.name.ifBlank { span.kind.displayName }, style = MaterialTheme.typography.detailTitle)
+            }
+            IconAction(AppIcons.Close, "Close", onClose, bordered = false)
+        }
+        Text(entry.dates, style = DataStyles.table)
+        span.note?.takeIf { it.isNotBlank() }?.let { Text(it.trim(), style = MaterialTheme.typography.bodyMedium) }
     }
 }
 

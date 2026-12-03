@@ -445,8 +445,53 @@ class CalendarHolderTest {
             session.close()
         }
 
+    @Test
+    fun `selecting a span opens its first and last covered day and its note (AC 30)`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":8}""")
+            ownerFolders()
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/events",
+                body =
+                    """
+                    [{"id":601,"category":"INJURED","start_date_local":"2027-02-24T00:00:00",
+                      "end_date_local":"2027-03-04T00:00:00","name":"Calf strain","description":"Physio on Friday"},
+                     {"id":602,"category":"WORKOUT","start_date_local":"2027-03-02T00:00:00","plan_workout_id":81}]
+                    """.trimIndent(),
+            )
+            val session = session()
+            val holder = CalendarHolder(session, backgroundScope)
+            holder.refresh().join()
+            val spans = holder.state.value.spans()
+
+            holder.selectSpan(spans.first())
+            holder.refresh().join()
+
+            val state = holder.state.value
+            val open = assertNotNull(state.selectedSpan)
+            assertEquals(LocalDate.of(2027, 2, 24), open.span.first)
+            assertEquals(LocalDate.of(2027, 3, 3), open.span.last)
+            assertEquals("Physio on Friday", open.span.note)
+            assertEquals("Wed 24 Feb – Wed 3 Mar", open.dates)
+            // The grid shows the span's visible days, 1 to 3 March, and dims the workout on one of them.
+            assertEquals(3, spans.size)
+            val workout = state.entries().single()
+            assertTrue(workout.deEmphasised)
+
+            holder.select(workout)
+            assertNull(holder.state.value.selectedSpan)
+            holder.clearSelection()
+            assertNull(holder.state.value.selected)
+            session.close()
+        }
+
     /** Every chip on the grid. */
     private fun CalendarState.entries() = weeks.flatMap { w -> w.days.flatMap { it.entries } }
+
+    /** Every span piece on the grid. */
+    private fun CalendarState.spans() = weeks.flatMap { w -> w.days.flatMap { it.spans } }
 
     private companion object {
         const val OWNER = "i900001"

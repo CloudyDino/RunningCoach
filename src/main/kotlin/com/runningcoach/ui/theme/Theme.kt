@@ -47,11 +47,15 @@ data class ExtendedColors(
     val zoneStride: Color,
     val zoneRest: Color,
     val race: Color,
+    /** Calendar spans by category: a SICK, INJURED or HOLIDAY event across the days it covers. */
+    val spanSick: Color,
+    val spanInjured: Color,
+    val spanHoliday: Color,
     /** Text drawn on a data or athlete colour, such as avatar initials. */
     val onData: Color,
 )
 
-private val DarkExtended =
+internal val DarkExtended =
     ExtendedColors(
         faint = Color(0xFF8A8AA6),
         sidebar = Color(0xFF14142A),
@@ -73,10 +77,13 @@ private val DarkExtended =
         zoneStride = Color(0xFFA598FF),
         zoneRest = Color(0xFF6E6E8C),
         race = Color(0xFFFF79C6),
+        spanSick = Color(0xFF60A5FA),
+        spanInjured = Color(0xFFFF8A9A),
+        spanHoliday = Color(0xFF2DD4BF),
         onData = Color(0xFF0F0F1A),
     )
 
-private val LightExtended =
+internal val LightExtended =
     ExtendedColors(
         faint = Color(0xFF6B6B8A),
         sidebar = Color(0xFFF8F8FC),
@@ -98,6 +105,9 @@ private val LightExtended =
         zoneStride = Color(0xFF7287FD),
         zoneRest = Color(0xFF9CA0B0),
         race = Color(0xFFEA76CB),
+        spanSick = Color(0xFF1E66F5),
+        spanInjured = Color(0xFFE64553),
+        spanHoliday = Color(0xFF179299),
         onData = Color(0xFF0F0F1A),
     )
 

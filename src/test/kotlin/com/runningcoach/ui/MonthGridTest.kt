@@ -1,16 +1,21 @@
 package com.runningcoach.ui
 
 import com.runningcoach.domain.CalendarEvent
+import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RepeatBlock
 import com.runningcoach.domain.RunActivity
+import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.Zone
+import com.runningcoach.testing.RepoFiles
+import com.runningcoach.ui.theme.DarkExtended
+import com.runningcoach.ui.theme.LightExtended
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -226,6 +231,132 @@ class MonthGridTest {
                 WorkoutDoc(listOf(leaf("easy", 6000.0), RepeatBlock(6, listOf(leaf("strides", durationSec = 20))))),
             )
         assertEquals(Zone.E, WorkoutClassifier.mainZone(strides.doc!!.steps))
+    }
+
+    private fun spanEvent(
+        id: Long,
+        category: String,
+        first: LocalDate,
+        last: LocalDate,
+        name: String = "Event $id",
+    ) = CalendarEvent(id, category, first, name, null, null, lastDate = last, description = "note $id")
+
+    private val december = YearMonth.of(2026, 12)
+
+    /** The days of [weeks] carrying span event [id]. */
+    private fun daysWith(
+        weeks: List<CalendarWeek>,
+        id: Long,
+    ) = weeks.flatMap { it.days }.filter { day -> day.spans.any { it.span.eventId == id } }.map { it.date }
+
+    private fun dates(
+        first: LocalDate,
+        last: LocalDate,
+    ) = generateSequence(first) { it.plusDays(1) }.takeWhile { it <= last }.toList()
+
+    @Test
+    fun `a span shows on every covered day inside a week row, across rows and across a month boundary (AC 24)`() {
+        val inRow = spanEvent(30, "SICK", LocalDate.of(2026, 12, 2), LocalDate.of(2026, 12, 4))
+        val acrossRows = spanEvent(31, "INJURED", LocalDate.of(2026, 12, 12), LocalDate.of(2026, 12, 15))
+        val acrossMonths = spanEvent(32, "HOLIDAY", LocalDate.of(2026, 11, 26), LocalDate.of(2027, 1, 2))
+        val weeks = MonthGrid.build(december, listOf(inRow, acrossRows, acrossMonths), emptyList(), emptyMap(), today)
+
+        assertEquals(dates(inRow.date, inRow.lastDate), daysWith(weeks, 30))
+        assertEquals(dates(acrossRows.date, acrossRows.lastDate), daysWith(weeks, 31))
+        // The grid runs 30 Nov to 3 Jan, so it shows the holiday from its first visible day to its last day.
+        assertEquals(dates(LocalDate.of(2026, 11, 30), acrossMonths.lastDate), daysWith(weeks, 32))
+        val january = MonthGrid.build(YearMonth.of(2027, 1), listOf(acrossMonths), emptyList(), emptyMap(), today)
+        assertEquals(dates(LocalDate.of(2026, 12, 28), acrossMonths.lastDate), daysWith(january, 32))
+    }
+
+    @Test
+    fun `span entries are labelled by category with the event name, never as a calendar note (AC 25)`() {
+        val day = LocalDate.of(2026, 12, 3)
+        val events =
+            listOf(
+                spanEvent(40, "HOLIDAY", day, day, "Lisbon"),
+                spanEvent(41, "SICK", day, day.plusDays(1), "Flu"),
+                spanEvent(42, "INJURED", day.minusDays(1), day, "Calf strain"),
+            )
+        val weeks = MonthGrid.build(december, events, emptyList(), emptyMap(), today)
+        val onDay = weeks.flatMap { it.days }.single { it.date == day }
+
+        // One entry each, INJURED then SICK then HOLIDAY.
+        assertEquals(listOf("Injured · Calf strain", "Sick · Flu", "Holiday · Lisbon"), onDay.spans.map { it.label })
+        assertTrue(weeks.flatMap { it.days }.all { d -> d.spans.none { "Calendar note" in it.label } })
+        // No span event is a note chip.
+        assertTrue(weeks.flatMap { w -> w.days.flatMap { it.entries } }.isEmpty())
+        assertEquals("Injured", SpanEntry(CalendarSpan(42, SpanKind.INJURED, day, day, "", null)).label)
+    }
+
+    @Test
+    fun `a span that started 120 days before the grid and still runs shows on every visible day (AC 26)`() {
+        val (first, last) = MonthGrid.span(december)
+        val long = spanEvent(50, "INJURED", first.minusDays(120), last.plusDays(10))
+        val weeks = MonthGrid.build(december, listOf(long), emptyList(), emptyMap(), today)
+
+        assertEquals(dates(first, last), daysWith(weeks, 50))
+    }
+
+    @Test
+    fun `notes and other categories give one chip on their start date and races give race chips (AC 27)`() {
+        val start = LocalDate.of(2026, 12, 7)
+        val events =
+            listOf(
+                spanEvent(60, "NOTE", start, start.plusDays(3), "Physio week"),
+                spanEvent(61, "SEASON_START", start, start.plusDays(1), "Winter base"),
+                CalendarEvent(62, "RACE_A", start.plusDays(5), "Half", null, null),
+                CalendarEvent(63, "RACE_B", start.plusDays(6), "10K", null, null),
+                CalendarEvent(64, "RACE_C", start.plusDays(7), "Parkrun", null, null),
+            )
+        val entries =
+            MonthGrid
+                .build(december, events, emptyList(), emptyMap(), today)
+                .flatMap { w -> w.days.flatMap { it.entries } }
+
+        assertEquals(listOf(start, start), entries.filter { it.event?.id in setOf(60L, 61L) }.map { it.date })
+        assertTrue(entries.filter { it.event?.id in setOf(60L, 61L) }.all { it.state == EntryState.NOTE && !it.race })
+        assertEquals(listOf(62L, 63L, 64L), entries.filter { it.race }.map { it.event?.id })
+    }
+
+    @Test
+    fun `a planned workout on a sick or injured day is de-emphasised, on a holiday-only day it is not (AC 28, 29)`() {
+        val injuredDay = LocalDate.of(2026, 12, 10)
+        val sickDay = LocalDate.of(2026, 12, 11)
+        val holidayDay = LocalDate.of(2026, 12, 12)
+        val plainDay = LocalDate.of(2026, 12, 13)
+        val events =
+            listOf(
+                event(70, injuredDay, easy.id),
+                event(71, sickDay, easy.id),
+                event(72, holidayDay, easy.id),
+                event(73, plainDay, easy.id),
+                spanEvent(74, "INJURED", injuredDay, injuredDay),
+                spanEvent(75, "SICK", sickDay, sickDay),
+                spanEvent(76, "HOLIDAY", holidayDay, holidayDay),
+            )
+        val entries =
+            MonthGrid
+                .build(december, events, emptyList(), mapOf(easy.id to easy), today)
+                .flatMap { w -> w.days.flatMap { it.entries } }
+                .associateBy { it.event?.id }
+
+        assertEquals(EntryState.PLANNED, entries.getValue(70).state)
+        assertTrue(entries.getValue(70).deEmphasised)
+        assertTrue(entries.getValue(71).deEmphasised)
+        assertEquals(false, entries.getValue(72).deEmphasised)
+        assertEquals(false, entries.getValue(73).deEmphasised)
+    }
+
+    @Test
+    fun `SICK, INJURED and HOLIDAY have distinct theme roles that DESIGN md documents (AC 31)`() {
+        val design = RepoFiles.read("docs/DESIGN.md")
+        listOf("spanSick", "spanInjured", "spanHoliday").forEach { assertTrue("`$it`" in design, "DESIGN.md names $it") }
+        for (colors in listOf(DarkExtended, LightExtended)) {
+            val roles = SpanKind.entries.map { colors.span(it) }
+            assertEquals(roles.size, roles.toSet().size)
+            assertEquals(listOf(colors.spanSick, colors.spanInjured, colors.spanHoliday), roles)
+        }
     }
 
     private companion object {
