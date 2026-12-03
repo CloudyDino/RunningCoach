@@ -220,7 +220,7 @@ class GeneratorHolderTest {
             assertEquals(peak, plan.spec.volumeCeiling)
             assertEquals("  ", state.ceilingInput)
             assertEquals(peak, state.defaultCeiling)
-            assertEquals("Default ${entryText(peak, METERS_PER_MILE)}", state.ceilingHint(METERS_PER_MILE))
+            assertEquals(entryText(peak, METERS_PER_MILE), state.ceilingHint(METERS_PER_MILE))
             assertEquals(peak, plan.weeks.maxOf { it.volume }, METERS_PER_MILE)
             assertTrue(state.fieldErrors.isEmpty(), "${state.fieldErrors}")
             assertDefaultNotSaved(holder)
@@ -957,7 +957,7 @@ class GeneratorHolderTest {
 
             val default = assertNotNull(holder.state.value.defaultCeiling)
             assertEquals("", holder.state.value.ceilingText(METERS_PER_MILE))
-            assertEquals("Default ${entryText(default, METERS_PER_MILE)}", holder.state.value.ceilingHint(METERS_PER_MILE))
+            assertEquals(entryText(default, METERS_PER_MILE), holder.state.value.ceilingHint(METERS_PER_MILE))
             holder.previewNow().join()
             val plan = assertNotNull(holder.state.value.preview, "${holder.state.value.validation} ${holder.state.value.fieldErrors}")
             assertEquals(PlanGenerator.safeRampPeak(plan.spec), plan.spec.volumeCeiling)
@@ -970,7 +970,7 @@ class GeneratorHolderTest {
             assertEquals("", holder.state.value.ceilingText(METERS_PER_MILE))
             // The hint is the 4-run plan's default, the peak its preview builds to.
             val fourRuns = assertNotNull(holder.state.value.defaultCeiling)
-            assertEquals("Default ${entryText(fourRuns, METERS_PER_MILE)}", holder.state.value.ceilingHint(METERS_PER_MILE))
+            assertEquals(entryText(fourRuns, METERS_PER_MILE), holder.state.value.ceilingHint(METERS_PER_MILE))
             holder.previewNow().join()
             val fourRunPlan = assertNotNull(holder.state.value.preview).spec
             assertEquals(4, fourRunPlan.runsPerWeek)
@@ -1024,8 +1024,8 @@ class GeneratorHolderTest {
             testScheduler.runCurrent()
 
             val miles = holder.state.value
-            assertEquals("Default 20", miles.currentVolumeHint(METERS_PER_MILE))
-            assertEquals("Default ${entryText(assertNotNull(miles.defaultCeiling), METERS_PER_MILE)}", miles.ceilingHint(METERS_PER_MILE))
+            assertEquals("20", miles.currentVolumeHint(METERS_PER_MILE))
+            assertEquals(entryText(assertNotNull(miles.defaultCeiling), METERS_PER_MILE), miles.ceilingHint(METERS_PER_MILE))
             assertFalse("mi" in assertNotNull(miles.ceilingHint(METERS_PER_MILE)))
 
             holder.setMethod(MethodId.SINGLES)
@@ -1033,12 +1033,12 @@ class GeneratorHolderTest {
 
             // 20 mi of runs at 9:00/mi is 180 min, in the minutes the Singles field takes, not "3 h".
             val minutes = holder.state.value
-            assertEquals("Default 180", minutes.currentVolumeHint(SECONDS_PER_MINUTE.toDouble()))
+            assertEquals("180", minutes.currentVolumeHint(SECONDS_PER_MINUTE.toDouble()))
             val ceilingHint = assertNotNull(minutes.ceilingHint(SECONDS_PER_MINUTE.toDouble()))
-            assertTrue(Regex("""Default \d+(\.\d)?""").matches(ceilingHint), ceilingHint)
+            assertTrue(Regex("""\d+(\.\d)?""").matches(ceilingHint), ceilingHint)
             assertEquals(
                 assertNotNull(minutes.defaultCeiling) / SECONDS_PER_MINUTE,
-                ceilingHint.removePrefix("Default ").toDouble(),
+                ceilingHint.toDouble(),
                 0.05,
             )
             session.close()
@@ -1064,7 +1064,7 @@ class GeneratorHolderTest {
 
             val default = assertNotNull(holder.state.value.defaultCeiling)
             assertNotNull(holder.state.value.selectedAnchor)
-            assertEquals("Default ${entryText(default, METERS_PER_MILE)}", holder.state.value.ceilingHint(METERS_PER_MILE))
+            assertEquals(entryText(default, METERS_PER_MILE), holder.state.value.ceilingHint(METERS_PER_MILE))
             holder.previewNow().join()
             assertEquals(PlanGenerator.safeRampPeak(assertNotNull(holder.state.value.preview).spec), default)
             session.close()
@@ -1238,12 +1238,12 @@ class GeneratorHolderTest {
 
             holder.load().join()
 
-            assertEquals("Default 20", holder.state.value.currentVolumeHint(METERS_PER_MILE))
+            assertEquals("20", holder.state.value.currentVolumeHint(METERS_PER_MILE))
             // Uncovered, the empty week counts: 3 weeks of 20 mi over 4.
             session.select(COACHED)
             testScheduler.runCurrent()
             val coached = holder.state.first { it.recentRuns.isNotEmpty() && !it.loading }
-            assertEquals("Default 15", coached.currentVolumeHint(METERS_PER_MILE))
+            assertEquals("15", coached.currentVolumeHint(METERS_PER_MILE))
             session.close()
         }
 
@@ -1291,7 +1291,7 @@ class GeneratorHolderTest {
 
             assertNull(state.error)
             assertEquals(GeneratorHolder.CALENDAR_UNREAD_NOTE, state.calendarNote)
-            assertEquals("Default 20", state.currentVolumeHint(METERS_PER_MILE))
+            assertEquals("20", state.currentVolumeHint(METERS_PER_MILE))
             assertNotNull(state.preview, "${state.validation} ${state.fieldErrors}")
             session.close()
         }
@@ -1324,9 +1324,9 @@ class GeneratorHolderTest {
             assertEquals(20 * METERS_PER_MILE, assertNotNull(holder.state.value.currentVolumeValue), 1e-6)
             // The field stays blank, the computed volume its hint.
             assertEquals("", holder.state.value.currentVolumeText(METERS_PER_MILE))
-            assertEquals("Default 20", holder.state.value.currentVolumeHint(METERS_PER_MILE))
+            assertEquals("20", holder.state.value.currentVolumeHint(METERS_PER_MILE))
             holder.load().join()
-            assertEquals("Default 20", holder.state.value.currentVolumeHint(METERS_PER_MILE))
+            assertEquals("20", holder.state.value.currentVolumeHint(METERS_PER_MILE))
             assertEquals("", holder.state.value.currentVolumeText(METERS_PER_MILE))
             val state = holder.previewThreeRuns("")
             assertNull(state.fieldErrors[GeneratorHolder.FIELD_CURRENT_VOLUME])

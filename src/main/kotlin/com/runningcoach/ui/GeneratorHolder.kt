@@ -832,9 +832,9 @@ fun GeneratorState.ceilingText(perUnit: Double): String = ceiling.display(perUni
 
 /**
  * The blank ceiling field's hint, the default it stands for as the field takes it in a display unit of [perUnit] metres
- * or seconds, its unit left to the field's suffix (`Default 20`); null while the default is unknown.
+ * or seconds, its unit left to the field's suffix and its meaning to the help below (`20`); null while the default is unknown.
  */
-fun GeneratorState.ceilingHint(perUnit: Double): String? = defaultCeiling?.let { "Default ${entryText(it, perUnit)}" }
+fun GeneratorState.ceilingHint(perUnit: Double): String? = defaultCeiling?.let { entryText(it, perUnit) }
 
 /** The current volume to show in a display unit of [perUnit] metres or seconds ([VolumeInput.display]); blank for the computed one. */
 fun GeneratorState.currentVolumeText(perUnit: Double): String = currentVolume.display(perUnit)
@@ -844,7 +844,7 @@ fun GeneratorState.currentVolumeText(perUnit: Double): String = currentVolume.di
  * one, or once a volume is typed.
  */
 fun GeneratorState.currentVolumeHint(perUnit: Double): String? =
-    computedCurrentVolume?.takeIf { currentVolume.text.isBlank() }?.let { "Default ${entryText(it, perUnit)}" }
+    computedCurrentVolume?.takeIf { currentVolume.text.isBlank() }?.let { entryText(it, perUnit) }
 
 /**
  * The ceiling field's help, each volume shown by [volume]: the default and the current volume it builds from
