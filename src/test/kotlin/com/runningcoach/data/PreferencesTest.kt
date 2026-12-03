@@ -110,19 +110,6 @@ class PreferencesTest {
     }
 
     @Test
-    fun `a plan record's chosen Thursday start round-trips and a record without one loads with none (AC 136)`() {
-        val thursday =
-            PlanRecord(folderId = 720, ownerId = "i900001", athleteId = "i900002", method = "DANIELS", requestedStartDate = "2026-01-08")
-        val legacy = PlanRecord(folderId = 721, ownerId = "i900001", athleteId = "i900002", method = "DANIELS")
-        PreferencesStore(file).save(AppPreferences(plans = mapOf("720" to thursday, "721" to legacy)))
-
-        val plans = PreferencesStore(file).load().plans
-
-        assertEquals("2026-01-08", plans.getValue("720").requestedStartDate)
-        assertEquals(null, plans.getValue("721").requestedStartDate)
-    }
-
-    @Test
     fun `a stored origin is always written and read back as stored, whatever the record's other fields`() {
         val generated = PlanRecord(folderId = 710, ownerId = "i900001", athleteId = "i900002", method = "DANIELS")
         val external =

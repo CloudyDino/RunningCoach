@@ -4,13 +4,14 @@ import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.TrainingPlanDto
 import com.runningcoach.data.WorkoutUpdateDto
-import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.RulesEngine
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.VerificationScope
 import com.runningcoach.domain.WorkoutSnapshot
 import kotlinx.coroutines.withContext
+import java.time.DayOfWeek
+import java.time.LocalDate
 
 sealed interface AcceptResult {
     /** The edit was written and the folder read back passed every check; [written] lists each changed object (AC 102). */
@@ -55,9 +56,10 @@ class AcceptService(
     /**
      * Writes [suggestion]'s edit for [athleteId] (the athlete [ctx] was analysed for) under its write lock: the workout
      * PUT under the owner with the suggestion's after text, then, for the applied plan, the apply PUT with the pre-edit
-     * plan id and the folder's start unless another was applied meanwhile (AC 97, 99), then the read-back. Events are
-     * never written (AC 98); the first failed request stops the sequence. Advisory or past-dated: NotWritable (AC 104);
-     * inputs changed since [ctx]'s analysis: Stale. Nothing is written in either case.
+     * plan id and applied start date unless another was applied meanwhile (AC 97, 99), then the read-back. Events are
+     * never written (AC 98); the first failed request stops the sequence. Advisory, past-dated, or the applied plan with
+     * no Monday applied start to re-apply it from: NotWritable (AC 104); inputs changed since [ctx]'s analysis: Stale.
+     * Nothing is written in any of these cases.
      */
     suspend fun accept(
         suggestion: Suggestion,
@@ -103,6 +105,17 @@ class AcceptService(
         val prefs = withContext(session.services.ioDispatcher) { session.services.prefs.load() }
         val settings = (prefs.athletes[athleteId] ?: AthleteSettings()).forAccept()
         if (settings != ctx.analysedSettings || prefs.plans[ctx.folderId.toString()] != ctx.analysedRecord) return AcceptResult.Stale
+        // The applied plan is re-applied from the start it is applied at, so the edit never moves its calendar; without
+        // a Monday applied start there is no start to re-apply it from that is not a guess (docs/DOMAIN.md).
+        val appliedStart =
+            if (pre.trainingPlanId == ctx.folderId) {
+                pre.trainingPlanStartDate
+                    ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                    ?.takeIf { it.dayOfWeek == DayOfWeek.MONDAY }
+                    ?: return AcceptResult.NotWritable(noMondayAppliedStartReason(pre.trainingPlanStartDate))
+            } else {
+                null
+            }
 
         val workoutCall = "PUT /athlete/$ownerId/workouts/$workoutId"
         val workout = WrittenObject(WrittenObject.WORKOUT, workoutId.toString())
@@ -114,22 +127,23 @@ class AcceptService(
         val written = mutableListOf(workout)
         // Once the workout is written, every later failure is reported with it rather than thrown past it.
         return try {
-            afterWorkoutPut(ctx, workoutId, athleteId, pre, folder, written)
+            afterWorkoutPut(ctx, workoutId, athleteId, pre, appliedStart, written)
         } catch (e: IntervalsApiException) {
             val call = "${e.method} ${e.path}"
             AcceptResult.Failure(call, written.toList(), "$call failed after the workout was written (${e.message}).")
         }
     }
 
+    /** The re-apply, when [appliedStart], the applied plan's start, is set, then the read-back. */
     private suspend fun afterWorkoutPut(
         ctx: AcceptContext,
         workoutId: Long,
         athleteId: String,
         pre: TrainingPlanDto,
-        folder: FolderSnapshot,
+        appliedStart: LocalDate?,
         written: MutableList<WrittenObject>,
     ): AcceptResult {
-        if (pre.trainingPlanId == ctx.folderId) {
+        if (appliedStart != null) {
             val applyCall = "PUT /athlete/$athleteId/training-plan"
             // Another client may have applied a different plan since the pre-edit read; re-applying would undo it.
             val current = session.trainingPlan(athleteId)
@@ -137,12 +151,8 @@ class AcceptService(
                 val message = "$applyCall was not sent (the applied plan changed during the edit)."
                 return AcceptResult.Failure(applyCall, written.toList(), message)
             }
-            // The folder Monday dates every workout (folder start + day), so the plan is re-applied from it (SPEC AC 141).
-            val startDate =
-                folder.startDate
-                    ?: return AcceptResult.Failure(applyCall, written.toList(), "$applyCall was not sent (the plan has no start date).")
             try {
-                session.client.applyTrainingPlan(athleteId, ctx.folderId, startDate)
+                session.client.applyTrainingPlan(athleteId, ctx.folderId, appliedStart)
             } catch (e: IntervalsApiException) {
                 return failure(applyCall, written.toList(), WrittenObject(WrittenObject.TRAINING_PLAN, athleteId), e)
             }
@@ -182,5 +192,12 @@ class AcceptService(
     companion object {
         /** [AcceptResult.NotWritable.reason] for a workout dated before today, or undated (AC 104). */
         const val PAST_WORKOUT_REASON = "workout is dated before today"
+
+        /** [AcceptResult.NotWritable.reason] for the applied plan when its applied start, [applied], is missing or not a Monday. */
+        fun noMondayAppliedStartReason(applied: String?): String {
+            val start = if (applied == null) "has no start date" else "starts on $applied, not a Monday"
+            return "the applied plan $start, so re-applying it after the edit could move its workouts; apply it from a " +
+                "Monday in intervals.icu, then analyse again"
+        }
     }
 }

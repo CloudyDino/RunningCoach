@@ -11,6 +11,7 @@ import com.runningcoach.data.WorkoutDocDto
 import com.runningcoach.domain.CheckNames
 import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.DanielsMethod
+import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RulesEngine
@@ -67,7 +68,7 @@ class AcceptServiceTest {
     /** A stateful stand-in for the owner's folder [FOLDER_ID] and the coached athlete's applied plan. */
     private inner class Intervals(
         var appliedPlanId: Long? = FOLDER_ID,
-        val appliedStart: String = FOLDER_START.toString(),
+        val appliedStart: String? = FOLDER_START.toString(),
         private val failWorkoutPut: Boolean = false,
         var workoutDay: Int = WORKOUT_DAY,
         private val workoutDoc: WorkoutDocDto = doc,
@@ -78,6 +79,7 @@ class AcceptServiceTest {
         var otherWorkoutDay = 0
         var unreadablePut = false
         var failEvents = false
+        var servedEvents = true
         var putStarted = CompletableDeferred<Unit>()
         var releasePut: CompletableDeferred<Unit>? = null
         val verifyStarted = CompletableDeferred<Unit>()
@@ -85,7 +87,8 @@ class AcceptServiceTest {
 
         init {
             server.on(HttpMethod.Get, "/athlete/$COACHED/training-plan") {
-                respondJson("""{"training_plan_id":$appliedPlanId,"training_plan_start_date":"$appliedStart","timezone":"UTC"}""")
+                val start = appliedStart?.let { "\"$it\"" } ?: "null"
+                respondJson("""{"training_plan_id":$appliedPlanId,"training_plan_start_date":$start,"timezone":"UTC"}""")
             }
             server.on(HttpMethod.Get, "/athlete/$OWNER/folders") {
                 releaseVerify?.let {
@@ -113,6 +116,7 @@ class AcceptServiceTest {
             server.on(HttpMethod.Put, "/athlete/$COACHED/training-plan") { respondJson(server.requests.last().body) }
             server.on(HttpMethod.Get, "/athlete/$COACHED/events") {
                 if (failEvents) return@on respondJson("{}", HttpStatusCode.BadRequest)
+                if (!servedEvents) return@on respondJson("[]")
                 respondJson(
                     """[{"id":$EVENT_ID,"category":"WORKOUT","start_date_local":"${workoutDate}T00:00:00","name":"$workoutName",""" +
                         """"plan_folder_id":$FOLDER_ID,"plan_workout_id":$WORKOUT_ID}""" +
@@ -198,9 +202,9 @@ class AcceptServiceTest {
     ) = server.requests.indexOfFirst { it.method == method && it.path == path }
 
     @Test
-    fun `AC 97 accept puts the workout under the owner then re-applies the coached plan with its id from the folder Monday`() =
+    fun `AC 97 accept puts the workout under the owner then re-applies the coached plan with the pre-edit GET values`() =
         runTest {
-            // The folder Monday dates every workout, so an applied start that drifted from it is re-aligned (SPEC AC 141).
+            // Applied in intervals.icu a week after its folder start: re-applied there, so no workout moves (docs/DOMAIN.md).
             Intervals(appliedStart = LATER_MONDAY)
 
             service().accept(suggestion(), context)
@@ -212,13 +216,32 @@ class AcceptServiceTest {
             assertTrue(workoutPut < planPut, "${server.requests}")
             val body = Json.parseToJsonElement(server.requests[planPut].body).jsonObject
             assertEquals(FOLDER_ID.toString(), body["training_plan_id"]!!.jsonPrimitive.content)
-            assertEquals(FOLDER_START.toString(), body["training_plan_start_date"]!!.jsonPrimitive.content)
+            assertEquals(LATER_MONDAY, body["training_plan_start_date"]!!.jsonPrimitive.content)
         }
+
+    @Test
+    fun `accept on the applied plan with no applied start date is not writable and sends no write`() =
+        runTest { assertNoReapplyGuess(applied = null) }
+
+    @Test
+    fun `accept on the applied plan applied from a day other than Monday is not writable and sends no write`() =
+        runTest { assertNoReapplyGuess(applied = FOLDER_START.plusDays(2).toString()) }
+
+    /** An accept on the plan applied from [applied] refuses to guess a start to re-apply it from, before any write. */
+    private suspend fun assertNoReapplyGuess(applied: String?) {
+        Intervals(appliedStart = applied)
+
+        val result = service().accept(suggestion(), context)
+
+        assertEquals(AcceptResult.NotWritable(AcceptService.noMondayAppliedStartReason(applied)), result)
+        assertTrue(server.writes().isEmpty(), "${server.writes()}")
+    }
 
     @Test
     fun `AC 141 accept on a plan started on a Wednesday dates the edit from the folder Monday and re-applies from it`() =
         runTest {
-            Intervals()
+            // The app applied the plan it created from its folder Monday (PlanWriter), so that is its applied start.
+            Intervals(appliedStart = FOLDER_START.toString())
             val wednesday = FOLDER_START.plusDays(2)
             val record =
                 PlanRecord(
@@ -229,10 +252,18 @@ class AcceptServiceTest {
                     requestedStartDate = wednesday.toString(),
                 )
             PreferencesStore(dir.resolve("preferences.json")).update { it.copy(plans = mapOf(FOLDER_ID.toString() to record)) }
-            // The edit's target date is the folder Monday + its day, the Thursday after the Wednesday start.
-            assertEquals(FOLDER_START.plusDays(WORKOUT_DAY.toLong()), suggestion().targetDate)
+            // The analysis dates the edit's workout as the classifier reads it with the stored Wednesday start.
+            val folder = FolderSnapshot(FOLDER_ID, "Spring block", FOLDER_START)
+            val targetDate =
+                WorkoutClassifier
+                    .classify(folder, analysed(), method, null, requestedStartDate = wednesday)
+                    .workouts
+                    .single()
+                    .date
+            assertEquals(FOLDER_START.plusDays(WORKOUT_DAY.toLong()), targetDate)
 
-            val result = assertIs<AcceptResult.Success>(service().accept(suggestion(), context.copy(analysedRecord = record)))
+            val edit = suggestion().copy(targetDate = targetDate)
+            val result = assertIs<AcceptResult.Success>(service().accept(edit, context.copy(analysedRecord = record)))
 
             val body = Json.parseToJsonElement(server.requests[indexOf("PUT", "/athlete/$COACHED/training-plan")].body).jsonObject
             assertEquals(FOLDER_START.toString(), body["training_plan_start_date"]!!.jsonPrimitive.content)
@@ -244,6 +275,59 @@ class AcceptServiceTest {
                 "${result.report}",
             )
         }
+
+    @Test
+    fun `AC 137 an accept's read-back fails start alignment when the stored start date is not in the folder's first week`() =
+        runTest {
+            Intervals()
+            val record = record(requestedStartDate = FOLDER_START.plusDays(9).toString())
+            PreferencesStore(dir.resolve("preferences.json")).update { it.copy(plans = mapOf(FOLDER_ID.toString() to record)) }
+
+            val result = assertIs<AcceptResult.VerificationFailed>(service().accept(suggestion(), context.copy(analysedRecord = record)))
+
+            assertEquals(listOf(CheckNames.START_ALIGNMENT), result.failingChecks, "${result.report}")
+            val alignment = result.report.checks.single { it.name == CheckNames.START_ALIGNMENT }
+            assertTrue(FOLDER_START.plusDays(9).toString() in alignment.detail, alignment.detail)
+        }
+
+    @Test
+    fun `AC 136 an accept's read-back of a plan with no stored start date aligns it on its folder Monday`() =
+        runTest {
+            Intervals()
+            val record = record(requestedStartDate = null)
+            PreferencesStore(dir.resolve("preferences.json")).update { it.copy(plans = mapOf(FOLDER_ID.toString() to record)) }
+
+            val result = assertIs<AcceptResult.Success>(service().accept(suggestion(), context.copy(analysedRecord = record)))
+
+            val alignment = result.report.checks.single { it.name == CheckNames.START_ALIGNMENT }
+            assertEquals(CheckStatus.PASS, alignment.status, alignment.detail)
+        }
+
+    @Test
+    fun `AC 138 an accept's read-back does not report a plan day before the stored start date missing from the calendar`() =
+        runTest {
+            // The calendar has no event for the edited workout's day, which falls before the stored Friday start.
+            Intervals().servedEvents = false
+            val friday = FOLDER_START.plusDays(4)
+            check(workoutDate < friday)
+            val record = record(requestedStartDate = friday.toString())
+            PreferencesStore(dir.resolve("preferences.json")).update { it.copy(plans = mapOf(FOLDER_ID.toString() to record)) }
+
+            val result = assertIs<AcceptResult.Success>(service().accept(suggestion(), context.copy(analysedRecord = record)))
+
+            val calendar = result.report.checks.single { it.name == CheckNames.CALENDAR }
+            assertEquals(CheckStatus.PASS, calendar.status, calendar.detail)
+        }
+
+    /** The app's own record of folder [FOLDER_ID], with [requestedStartDate] as its stored start date. */
+    private fun record(requestedStartDate: String?) =
+        PlanRecord(
+            folderId = FOLDER_ID,
+            ownerId = OWNER,
+            athleteId = COACHED,
+            method = MethodId.DANIELS.name,
+            requestedStartDate = requestedStartDate,
+        )
 
     @Test
     fun `AC 98 accept sends no write to any events path`() =

@@ -600,7 +600,10 @@ class PlanWriterTest {
             it.path == "/athlete/$OWNER/training-plan" || it.path == "/athlete/$OWNER/events"
         }
 
-    /** The checks the [Intervals] fake can satisfy pass, so the verifier got the plan's own count and start date. */
+    /**
+     * The checks the [Intervals] fake can satisfy pass, so the verifier got the plan's own workout count; a start date
+     * that never reaches the verifier passes start alignment too, which AcceptServiceTest's AC 137 case catches.
+     */
     private fun assertWrittenChecksPass(result: CreateResult.Success) {
         val byName = result.report.checks.associateBy { it.name }
         listOf(CheckNames.WORKOUT_COUNT, CheckNames.START_ALIGNMENT, CheckNames.ID_ORDER).forEach {

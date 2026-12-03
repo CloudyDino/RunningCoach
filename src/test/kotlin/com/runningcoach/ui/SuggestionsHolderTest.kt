@@ -82,7 +82,8 @@ class SuggestionsHolderTest {
             if (failPlanRead) {
                 respondJson("{}", HttpStatusCode.BadRequest)
             } else {
-                respondJson("""{"training_plan_id":$FOLDER_ID,"timezone":"UTC"}""")
+                // Applied from its folder Monday, as intervals.icu reports a plan the app applied; Accept re-applies from it.
+                respondJson("""{"training_plan_id":$FOLDER_ID,"training_plan_start_date":"$folderStart","timezone":"UTC"}""")
             }
         }
         server.onJson(
@@ -407,7 +408,7 @@ class SuggestionsHolderTest {
 
             holder.accept(edit(today)).join()
 
-            // This fake serves no plan start date or calendar event, so only the structural checks may fail.
+            // This fake serves no calendar event, so only that structural check may fail.
             val report =
                 when (val result = holder.state.value.result) {
                     is AcceptResult.Success -> result.report
@@ -417,7 +418,7 @@ class SuggestionsHolderTest {
             val byName = report.checks.associate { it.name to it.status }
             assertEquals(CheckStatus.INFO, byName[CheckNames.TITLE], "$report")
             assertEquals(CheckStatus.INFO, byName[CheckNames.PACE_TARGET], "$report")
-            assertEquals(setOf(CheckNames.START_ALIGNMENT, CheckNames.CALENDAR), report.failing.map { it.name }.toSet(), "$report")
+            assertEquals(setOf(CheckNames.CALENDAR), report.failing.map { it.name }.toSet(), "$report")
         }
 
     @Test

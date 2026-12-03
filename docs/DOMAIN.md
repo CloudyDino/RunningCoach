@@ -202,6 +202,14 @@ Test: [ProgressionTest.kt](/src/test/kotlin/com/runningcoach/domain/ProgressionT
 A plan workout's `day` counts from the folder's start date, so day 0 is the start date itself. A folder that does not
 start on a Monday cannot be laid out in weeks and is reported instead of being guessed at.
 
+Decision: intervals.icu places an applied plan's workouts from its `training_plan_start_date`, which the athlete may
+have chosen in intervals.icu, not from the folder start. An Accept on the applied plan therefore re-applies it from
+the `training_plan_start_date` it is applied at, read from `GET /training-plan`, so an edit never moves the athlete's
+calendar. The app applies the plans it creates from their folder Monday, so for them the two are the same date. When
+the applied start is missing or not a Monday, the Accept is refused before anything is written rather than guessing
+a start. See [AcceptService.kt](/src/main/kotlin/com/runningcoach/app/AcceptService.kt) and
+[AcceptServiceTest.kt](/src/test/kotlin/com/runningcoach/app/AcceptServiceTest.kt).
+
 Source: [Calendar.kt](/src/main/kotlin/com/runningcoach/domain/Calendar.kt)
 Test: [CalendarTest.kt](/src/test/kotlin/com/runningcoach/domain/CalendarTest.kt)
 
