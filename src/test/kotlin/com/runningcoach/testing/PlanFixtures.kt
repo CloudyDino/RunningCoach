@@ -38,20 +38,21 @@ object PlanFixtures {
     /** A ceiling every fixture plan fits under, in either unit. */
     const val GENEROUS_CEILING = PlanGenerator.LARGEST_CEILING
 
-    // A marathon-capable athlete's current week and recent longest run, so every grid case (3-7 runs, 10K to
-    // marathon) has a fitting ceiling.
+    // A marathon-capable athlete, so every grid case (3-7 runs, 10K to marathon) has a fitting ceiling.
     private const val CURRENT_MILES = 60
     private const val LONGEST_MILES = 18
     private const val CURRENT_MINUTES = 420
     private const val LONGEST_MINUTES = 120
 
-    private fun currentVolume(method: TrainingMethod): Double =
+    /** A marathon-capable athlete's current weekly volume in [method]'s unit. */
+    fun athleteVolume(method: TrainingMethod): Double =
         when (method.volumeUnit) {
             VolumeUnit.DISTANCE_M -> CURRENT_MILES * METERS_PER_MILE
             VolumeUnit.TIME_SEC -> CURRENT_MINUTES * SECONDS_PER_MINUTE.toDouble()
         }
 
-    private fun recentLongestRun(method: TrainingMethod): Double =
+    /** That athlete's recent longest run in [method]'s unit. */
+    fun athleteLongestRun(method: TrainingMethod): Double =
         when (method.volumeUnit) {
             VolumeUnit.DISTANCE_M -> LONGEST_MILES * METERS_PER_MILE
             VolumeUnit.TIME_SEC -> LONGEST_MINUTES * SECONDS_PER_MINUTE.toDouble()
@@ -68,8 +69,8 @@ object PlanFixtures {
         raceDay: DayOfWeek = DayOfWeek.SATURDAY,
         ceiling: Double? = GENEROUS_CEILING,
         anchor: AnchorCandidate? = FIVE_K_ANCHOR,
-        currentVolume: Double? = currentVolume(method),
-        recentLongestRun: Double? = recentLongestRun(method),
+        currentVolume: Double? = GENEROUS_CEILING,
+        recentLongestRun: Double? = null,
     ): PlanRequest {
         val start = PlanRequestValidator.defaultStartDate(TODAY)
         return PlanRequest(

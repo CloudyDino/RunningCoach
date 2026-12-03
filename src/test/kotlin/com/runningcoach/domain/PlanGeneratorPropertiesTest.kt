@@ -44,6 +44,8 @@ class PlanGeneratorPropertiesTest {
                 longRunDay = case.longRunDay,
                 raceDistanceM = case.raceDistanceM,
                 raceDay = case.raceDay,
+                currentVolume = PlanFixtures.athleteVolume(case.method),
+                recentLongestRun = PlanFixtures.athleteLongestRun(case.method),
             )
         val current = checkNotNull(request.currentVolume)
         val plan = PlanFixtures.planAt(request, minOf(case.ceiling * current, PlanFixtures.GENEROUS_CEILING))
