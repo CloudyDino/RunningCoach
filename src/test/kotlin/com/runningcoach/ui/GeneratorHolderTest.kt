@@ -7,6 +7,9 @@ import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.CreateResult
 import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.VerificationRunner
+import com.runningcoach.data.AppPreferences
+import com.runningcoach.data.AthleteSettings
+import com.runningcoach.data.AwayPeriodRecord
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.AnchorCandidate
@@ -1320,6 +1323,23 @@ class GeneratorHolderTest {
             testScheduler.runCurrent()
             val coached = holder.state.first { it.recentRuns.isNotEmpty() && !it.loading }
             assertEquals("15", coached.currentVolumeHint(METERS_PER_MILE))
+            session.close()
+        }
+
+    @Test
+    fun `AC 15 a Limited away period in the preferences leaves its run week out of the computed current volume`() =
+        runTest {
+            // 20 mi weeks but the second-last, which has no runs: 15 mi a week over the four.
+            steadyAthlete(OWNER, weeklyRuns = 4, runMiles = 5.0, emptyWeek = 2)
+            val runWeek = mondayOnOrBefore(today).minusWeeks(1)
+            val limited = AwayPeriodRecord("${runWeek.plusDays(2)}", "${runWeek.plusDays(3)}", "LIMITED", maxMinutes = 30)
+            store.save(AppPreferences(athletes = mapOf(OWNER to AthleteSettings(awayPeriods = listOf(limited)))))
+            val (session, holder) = holder()
+
+            holder.load().join()
+
+            // The three other weeks: 20, 0 and 20 mi.
+            assertEquals(40.0 / 3 * METERS_PER_MILE, assertNotNull(holder.state.value.computedCurrentVolume), 1e-6)
             session.close()
         }
 

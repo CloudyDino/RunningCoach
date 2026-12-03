@@ -187,6 +187,7 @@ private fun Shell(
     val dashboard = remember { DashboardHolder(session, sessionScope, analysis) }
     val summaries = remember { AthleteSummariesHolder(session, sessionScope, suggestions.pendingWritable) }
     val calendar = remember { CalendarHolder(session, sessionScope) }
+    val awayPeriods = remember { AwayPeriodsHolder(session, sessionScope).also { it.load() } }
     val generator =
         remember {
             val writer = PlanWriter(session, VerificationRunner(session))
@@ -210,7 +211,7 @@ private fun Shell(
                 AppTab.CALENDAR -> CalendarScreen(calendar)
                 AppTab.GENERATE -> GeneratorScreen(generator, connect)
                 AppTab.SUGGESTIONS -> SuggestionsScreen(suggestions)
-                AppTab.SETTINGS -> SettingsScreen(connect, display)
+                AppTab.SETTINGS -> SettingsScreen(connect, display, awayPeriods)
             }
         }
     }

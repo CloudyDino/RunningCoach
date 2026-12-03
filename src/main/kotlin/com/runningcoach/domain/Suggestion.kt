@@ -123,7 +123,7 @@ data class AnalysisInput(
     val rejectedFingerprints: Set<String>,
     /** False for a plan built outside the app (`WorkoutClassifier.isFullyLabelled`); every edit to it is then advisory. */
     val fullyLabelled: Boolean = true,
-    /** SICK, INJURED and HOLIDAY spans overlapping [activitiesFrom] onwards. */
+    /** SICK, INJURED and HOLIDAY spans overlapping [activitiesFrom] onwards, and the athlete's away periods. */
     val calendarSpans: List<CalendarSpan> = emptyList(),
     /** The athlete's progression basis as of [today] (`Analytics.volumeBasis`). */
     val athleteBasis: ProgressionBasis = ProgressionBasis(),

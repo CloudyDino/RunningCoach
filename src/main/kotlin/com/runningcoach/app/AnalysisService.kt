@@ -152,8 +152,9 @@ class AnalysisService(
         val eventsTo = today.plusDays(ANALYSIS_EVENTS_AHEAD_DAYS)
         val read = session.eventsWithLookback(eventsFrom, eventsTo)
         val events = EventSpans.overlapping(read, eventsFrom, eventsTo)
+        val awaySpans = DtoMapping.awaySpans(settings.awayPeriods)
         // Rule 0 counts SICK and INJURED days back to the activity window's start, so its spans reach that far.
-        val calendarSpans = EventSpans.spans(EventSpans.overlapping(read, from, eventsTo))
+        val calendarSpans = EventSpans.spans(EventSpans.overlapping(read, from, eventsTo)) + awaySpans
         val athlete = session.athlete()
 
         // Current fitness, only for advice about the athlete (the threshold pace setting); the plan is read by its labels.
@@ -179,7 +180,7 @@ class AnalysisService(
         // Spans of the whole read, so those before the analysis window still cover the weeks current volume counts.
         // Established volume looks back further than the lookback.
         val history = (listed + session.activitiesBefore(from, today)).filter { it.type in RUN_TYPES }
-        val athleteBasis = Analytics.volumeBasis(history, today, unit, injuryReports, EventSpans.spans(read))
+        val athleteBasis = Analytics.volumeBasis(history, today, unit, injuryReports, EventSpans.spans(read) + awaySpans)
         // A generated plan is judged by the basis it was built from, not by history read since.
         val planBasis = record?.takeUnless { it.external }?.basis?.let(DtoMapping::progressionBasis)
         val suggestions =

@@ -275,8 +275,7 @@ class SuggestionsHolder(
     private fun athleteUpdate(
         athleteId: String,
         transform: (AthleteSettings) -> AthleteSettings,
-    ): (AppPreferences) -> AppPreferences =
-        { p -> p.copy(athletes = p.athletes + (athleteId to transform(p.athletes[athleteId] ?: AthleteSettings()))) }
+    ): (AppPreferences) -> AppPreferences = { it.withAthlete(athleteId, transform) }
 
     /** Runs [block], turning a preferences-file failure into a [LoadException] the load reports. */
     private suspend fun <T> prefsOrLoadException(block: suspend () -> T): T =

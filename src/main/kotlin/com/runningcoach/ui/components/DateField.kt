@@ -1,6 +1,8 @@
 package com.runningcoach.ui.components
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -24,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.runningcoach.domain.formatDisplayDate
 import com.runningcoach.domain.parseDisplayDate
+import com.runningcoach.ui.theme.Spacing
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -171,6 +174,27 @@ fun DateField(
             },
             onDismiss = { picking = false },
         )
+    }
+}
+
+/**
+ * A first and a last day under one [label], side by side as two [DateField]s taking any date, with one shared [error]
+ * under both.
+ */
+@Composable
+fun DateRangeField(
+    label: String,
+    first: LocalDate?,
+    last: LocalDate?,
+    onFirst: (LocalDate) -> Unit,
+    onLast: (LocalDate) -> Unit,
+    error: String? = null,
+) {
+    Labelled(label, error = error) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+            DateField("First day", first, onFirst, { true }, Modifier.weight(1f))
+            DateField("Last day", last, onLast, { true }, Modifier.weight(1f))
+        }
     }
 }
 

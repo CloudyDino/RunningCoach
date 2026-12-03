@@ -3,6 +3,7 @@ package com.runningcoach.app
 import com.runningcoach.data.ActivityDetailDto
 import com.runningcoach.data.ActivityDto
 import com.runningcoach.data.AthleteDto
+import com.runningcoach.data.AwayPeriodRecord
 import com.runningcoach.data.EventDto
 import com.runningcoach.data.FolderDto
 import com.runningcoach.data.GoalBeforeLayoffRecord
@@ -18,6 +19,7 @@ import com.runningcoach.domain.ActivityInterval
 import com.runningcoach.domain.Availabilities
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CalendarEvent
+import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.FolderSnapshot
@@ -32,6 +34,8 @@ import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.RepeatBlock
 import com.runningcoach.domain.RunActivity
+import com.runningcoach.domain.SECONDS_PER_MINUTE
+import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.StepNode
 import com.runningcoach.domain.WeekdayAvailability
@@ -183,6 +187,27 @@ object DtoMapping {
 
     fun injuryReport(r: InjuryReportRecord): InjuryReport =
         InjuryReport(LocalDate.parse(r.startDate), r.note, r.resolvedOn?.let(LocalDate::parse))
+
+    /**
+     * The athlete's away [periods] as AWAY spans, sorted by first then last day, each with a negative id no
+     * intervals.icu event has; a Limited period's max minutes become its cap.
+     */
+    fun awaySpans(periods: List<AwayPeriodRecord>): List<CalendarSpan> =
+        periods
+            .map { Triple(LocalDate.parse(it.first), LocalDate.parse(it.last), it) }
+            .sortedWith(compareBy({ it.first }, { it.second }))
+            .mapIndexed { i, (first, last, period) ->
+                CalendarSpan(
+                    eventId = -(i + 1L),
+                    kind = SpanKind.AWAY,
+                    first = first,
+                    last = last,
+                    name = "",
+                    note = period.note,
+                    availability = Availabilities.parse(period.availability),
+                    capSec = period.maxMinutes?.let { it * SECONDS_PER_MINUTE },
+                )
+            }
 
     private fun node(step: StepDto): StepNode =
         if (step.reps != null) RepeatBlock(step.reps, step.steps.orEmpty().map(::leaf)) else leaf(step)

@@ -309,7 +309,7 @@ class GeneratorHolder(
                 } catch (e: IntervalsApiException) {
                     null
                 }
-            val spans = events?.let(EventSpans::spans).orEmpty()
+            val spans = events?.let(EventSpans::spans).orEmpty() + DtoMapping.awaySpans(stored.awayPeriods)
             val reports = stored.injuryReports.map(DtoMapping::injuryReport)
             val historyRuns = history.filter { it.type in RUN_TYPES }
             settings = stored
@@ -803,9 +803,8 @@ class GeneratorHolder(
             try {
                 session.services.prefsIo("use") { store ->
                     store
-                        .update { p ->
-                            p.copy(athletes = p.athletes + (athleteId to transform(p.athletes[athleteId] ?: AthleteSettings())))
-                        }.athletes
+                        .update { it.withAthlete(athleteId, transform) }
+                        .athletes
                         .getValue(athleteId)
                 }
             } catch (e: PreferencesException) {

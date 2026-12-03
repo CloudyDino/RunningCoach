@@ -10,6 +10,9 @@ import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.descriptors.StructureKind
 import kotlinx.serialization.descriptors.elementDescriptors
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
@@ -96,6 +99,68 @@ class PreferencesTest {
 
         assertEquals(listOf("i900002", "i900003", "i900004"), updated.coachedAthleteIds)
         assertEquals(updated, PreferencesStore(file).load())
+    }
+
+    @Test
+    fun `an away period's dates, availability, max minutes and note load back as saved (AC 1)`() {
+        val periods =
+            listOf(
+                AwayPeriodRecord("2027-03-10", "2027-03-12", "LIMITED", maxMinutes = 45, note = "Conference"),
+                AwayPeriodRecord("2027-04-01", "2027-04-01"),
+            )
+        PreferencesStore(file).save(AppPreferences(athletes = mapOf("i900002" to AthleteSettings(awayPeriods = periods))))
+
+        assertEquals(
+            periods,
+            PreferencesStore(file)
+                .load()
+                .athletes
+                .getValue("i900002")
+                .awayPeriods,
+        )
+        assertEquals("UNAVAILABLE", periods.last().availability)
+    }
+
+    @Test
+    fun `a file written before away periods loads with none, and saving it again keeps every field it had (AC 7)`() {
+        Files.createDirectories(file.parent)
+        val legacy =
+            """
+            {"ownerAthleteId": "i900001", "coachedAthleteIds": ["i900002"],
+             "athletes": {"i900002": {"volumeCeilingMeters": 80000.0, "hardEffortActivityIds": ["a17"],
+                                      "injuryReports": [{"startDate": "2026-02-10", "note": "Sore calf"}],
+                                      "rejectedFingerprints": ["rule-3:abc123"]}},
+             "plans": {"700": {"folderId": 700, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS",
+                               "requestedStartDate": "2026-01-05", "goalTimeSec": 3151, "origin": "GENERATED"}},
+             "athleteNames": {"i900002": "Sam"},
+             "display": {"units": "KILOMETRES", "theme": "DARK"}}
+            """.trimIndent()
+        file.writeText(legacy)
+
+        val loaded = PreferencesStore(file).load()
+        PreferencesStore(file).save(loaded)
+
+        val settings = loaded.athletes.getValue("i900002")
+        assertEquals(emptyList(), settings.awayPeriods)
+        assertEquals(80_000.0, settings.volumeCeilingMeters)
+        assertEquals(setOf("rule-3:abc123"), settings.rejectedFingerprints)
+        assertEquals(3_151, loaded.plans.getValue("700").goalTimeSec)
+        assertEquals(DisplayPrefs("KILOMETRES", "DARK"), loaded.display)
+        assertEquals(loaded, PreferencesStore(file).load())
+        assertContainsAll(Json.parseToJsonElement(legacy), Json.parseToJsonElement(file.readText()), "")
+    }
+
+    /** Every field of [expected], at any depth, is in [actual] with the same value. */
+    private fun assertContainsAll(
+        expected: JsonElement,
+        actual: JsonElement?,
+        path: String,
+    ) {
+        if (expected is JsonObject && actual is JsonObject) {
+            expected.forEach { (key, value) -> assertContainsAll(value, actual[key], "$path.$key") }
+        } else {
+            assertEquals(expected, actual, path)
+        }
     }
 
     @Test

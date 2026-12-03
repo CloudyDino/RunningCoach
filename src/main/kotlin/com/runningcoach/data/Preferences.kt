@@ -34,7 +34,13 @@ data class AppPreferences(
     /** Athlete display names from `GET /athlete/{id}`, keyed by athlete id; a cache, refreshed on every connect. */
     val athleteNames: Map<String, String> = emptyMap(),
     val display: DisplayPrefs = DisplayPrefs(),
-)
+) {
+    /** These preferences with [transform] applied to [athleteId]'s settings, the defaults when none are stored. */
+    fun withAthlete(
+        athleteId: String,
+        transform: (AthleteSettings) -> AthleteSettings,
+    ): AppPreferences = copy(athletes = athletes + (athleteId to transform(athletes[athleteId] ?: AthleteSettings())))
+}
 
 /** How the app shows itself; [units] is `MILES` or `KILOMETRES`, [theme] is `SYSTEM`, `LIGHT` or `DARK`. */
 @Serializable
@@ -52,6 +58,20 @@ data class AthleteSettings(
     val manualRaceResults: List<ManualRaceRecord> = emptyList(),
     val injuryReports: List<InjuryReportRecord> = emptyList(),
     val rejectedFingerprints: Set<String> = emptySet(),
+    val awayPeriods: List<AwayPeriodRecord> = emptyList(),
+)
+
+/**
+ * Days the athlete is away or limited, kept in the app only: [first] through [last] (`YYYY-MM-DD`), [availability]
+ * `UNAVAILABLE`, `LIMITED` or `NORMAL`, [maxMinutes] a Limited day's cap, and an optional [note].
+ */
+@Serializable
+data class AwayPeriodRecord(
+    val first: String,
+    val last: String,
+    val availability: String = "UNAVAILABLE",
+    val maxMinutes: Int? = null,
+    val note: String? = null,
 )
 
 /** A race result entered by hand; [date] is `YYYY-MM-DD`. */

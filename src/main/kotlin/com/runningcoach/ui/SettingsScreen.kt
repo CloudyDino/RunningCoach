@@ -41,11 +41,15 @@ import com.runningcoach.ui.theme.ext
 import com.runningcoach.ui.theme.sectionTitle
 import java.nio.file.Path
 
-/** Account (replace key, log out), coached athletes (add, remove), display (units, theme), the AI placeholder and about. */
+/**
+ * Account (replace key, log out), coached athletes (add, remove), the selected athlete's away periods when [awayPeriods]
+ * is given, display (units, theme), the AI placeholder and about.
+ */
 @Composable
 fun SettingsScreen(
     connect: ConnectHolder,
     display: DisplayHolder,
+    awayPeriods: AwayPeriodsHolder? = null,
 ) {
     val state by connect.state.collectAsState()
     val displayState by display.state.collectAsState()
@@ -81,6 +85,12 @@ fun SettingsScreen(
             AddAthlete(connect, state, ids)
         }
         Hairline()
+        awayPeriods?.let { holder ->
+            Section("Away periods", "Dates the selected athlete is away or limited; plans and suggestions follow them.", stacked) {
+                AwayPeriodsSection(holder)
+            }
+            Hairline()
+        }
         Section("Display", null, stacked) {
             Labelled("Units") {
                 Segmented(Units.entries, displayState.units, { if (it == Units.MILES) "Miles" else "Kilometres" }, display::setUnits)

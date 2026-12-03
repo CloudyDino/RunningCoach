@@ -1,6 +1,7 @@
 package com.runningcoach.app
 
 import com.runningcoach.data.AthleteDto
+import com.runningcoach.data.AwayPeriodRecord
 import com.runningcoach.data.EventDto
 import com.runningcoach.data.GoalBeforeLayoffRecord
 import com.runningcoach.data.IntervalsJson
@@ -15,6 +16,7 @@ import com.runningcoach.domain.GoalBeforeLayoff
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.RepeatBlock
+import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.StepNode
@@ -248,5 +250,24 @@ class DtoMappingTest {
                 athlete(""","training_availability":[{"day_of_week":0,"training_availability":"UNAVAILABLE"}]"""),
             ),
         )
+    }
+
+    @Test
+    fun `away periods become AWAY spans sorted by first then last day, with negative ids and minutes as a cap`() {
+        val periods =
+            listOf(
+                AwayPeriodRecord("2027-04-05", "2027-04-09", "LIMITED", maxMinutes = 30, note = "Course"),
+                AwayPeriodRecord("2027-03-10", "2027-03-12"),
+                AwayPeriodRecord("2027-03-10", "2027-03-11", "NORMAL"),
+            )
+
+        val spans = DtoMapping.awaySpans(periods)
+
+        assertEquals(listOf(-1L, -2L, -3L), spans.map { it.eventId })
+        assertTrue(spans.all { it.kind == SpanKind.AWAY && it.name == "" })
+        assertEquals(listOf(Availability.NORMAL, Availability.UNAVAILABLE, Availability.LIMITED), spans.map { it.availability })
+        assertEquals(listOf(LocalDate.of(2027, 3, 11), LocalDate.of(2027, 3, 12), LocalDate.of(2027, 4, 9)), spans.map { it.last })
+        assertEquals(listOf(null, null, 1800), spans.map { it.capSec })
+        assertEquals("Course", spans.last().note)
     }
 }
