@@ -34,13 +34,16 @@ import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.ProgressionRule
+import com.runningcoach.domain.RealignOption
 import com.runningcoach.domain.RealignProposal
 import com.runningcoach.domain.Realigner
 import com.runningcoach.domain.RepeatBlock
 import com.runningcoach.domain.Revisable
 import com.runningcoach.domain.RevisionNames
 import com.runningcoach.domain.RevisionOp
+import com.runningcoach.domain.Rule
 import com.runningcoach.domain.RuleIds
+import com.runningcoach.domain.RulesEngine
 import com.runningcoach.domain.StepAmount
 import com.runningcoach.domain.StepNode
 import com.runningcoach.domain.Suggestion
@@ -76,7 +79,9 @@ import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Path
 import java.time.Clock
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.ZoneOffset
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -97,10 +102,13 @@ class RevisionServiceTest {
 
     private val server = FakeIntervalsServer()
     private val method = DanielsMethod()
-    private val plan: GeneratedPlan =
+    private val racePlan: GeneratedPlan =
         PlanFixtures.generate(
             PlanFixtures.athleteRequest(method, ceilingFactor = RISING_CEILING, downWeekEvery = method.defaultDownWeekEvery),
         )
+
+    // The applied plan, by default the Race plan; [useBasePlan] makes it a Base plan from the same Monday.
+    private var plan: GeneratedPlan = racePlan
     private val start = plan.spec.folderStart
     private var today: LocalDate = start.plusWeeks(3).plusDays(2)
     private val tomorrow: LocalDate get() = today.plusDays(1)
@@ -110,17 +118,56 @@ class RevisionServiceTest {
 
     // Days of the plan the athlete did not run; none by default.
     private var missed: DateStretch? = null
-    private val clock: Clock get() = Clock.fixed(today.atStartOfDay(ZoneOffset.UTC).toInstant(), ZoneOffset.UTC)
+
+    // Further days of the plan the athlete rested; none by default.
+    private var rested: Set<LocalDate> = emptySet()
+
+    // The app clock reads [today] as it is when read, so a test may move the day on (past midnight) mid-test.
+    private val clock: Clock =
+        object : Clock() {
+            override fun getZone(): ZoneId = ZoneOffset.UTC
+
+            override fun withZone(zone: ZoneId): Clock = this
+
+            override fun instant(): Instant = today.atStartOfDay(ZoneOffset.UTC).toInstant()
+        }
     private val store by lazy { PreferencesStore(dir.resolve("preferences.json")) }
 
-    private val replacedRecord: PlanRecord =
-        DtoMapping.planRecord(plan, OLD_ID, OWNER, OWNER).copy(goalTimeSec = GOAL_50_00)
+    private var replacedRecord: PlanRecord = recordOf(plan)
 
     /** The generated plan's workouts as intervals.icu holds them in the replaced folder, with the docs it parsed. */
-    private val oldWorkouts: List<WorkoutDto> =
+    private var oldWorkouts: List<WorkoutDto> = workoutsOf(plan)
+
+    private fun recordOf(plan: GeneratedPlan): PlanRecord = DtoMapping.planRecord(plan, OLD_ID, OWNER, OWNER).copy(goalTimeSec = GOAL_50_00)
+
+    private fun workoutsOf(plan: GeneratedPlan): List<WorkoutDto> =
         plan.workouts.mapIndexed { i, w ->
             WorkoutDto(OLD_WORKOUT_BASE + i, OLD_ID, w.day, w.name, w.description, "Run", WorkoutDocDto(steps = w.steps.map(::stepDto)))
         }
+
+    /**
+     * Makes the applied plan a 12-week Daniels Base plan of the same athlete from the Race plan's Monday, by the same
+     * request values, so Realign offers Shift later after a layoff (SPEC AC 141). Call it before [Library].
+     */
+    private fun useBasePlan() {
+        val race = racePlan.spec
+        plan =
+            PlanFixtures.generate(
+                PlanFixtures
+                    .request(
+                        method,
+                        planType = PlanType.BASE,
+                        baseWeeks = BASE_WEEKS,
+                        currentVolume = race.currentVolume,
+                        ceiling = race.volumeCeiling,
+                        recentLongestRun = race.recentLongestRun,
+                        downWeekEvery = method.defaultDownWeekEvery,
+                    ).copy(startDate = race.startDate),
+            )
+        check(plan.spec.folderStart == start)
+        replacedRecord = recordOf(plan)
+        oldWorkouts = workoutsOf(plan)
+    }
 
     /** A stateful stand-in for the owner's library, applied plan, calendar and history. */
     private inner class Library {
@@ -266,7 +313,7 @@ class RevisionServiceTest {
         val firstWeek = plan.workouts.filter { it.weekIndex == 0 }
         val before = (1..HISTORY_WEEKS).flatMap { w -> firstWeek.map { it.date.minusWeeks(w.toLong()) to it.volume } }
         val planned =
-            plan.workouts.filter { it.date <= today && missed?.let { m -> it.date in m.first..m.last } != true }.map {
+            plan.workouts.filter { it.date <= today && missed?.let { m -> it.date in m.first..m.last } != true && it.date !in rested }.map {
                 it.date to
                     it.volume
             }
@@ -1170,37 +1217,135 @@ class RevisionServiceTest {
             assertEquals(emptyList(), unwanted.map { "${it.ruleId}: ${it.reason}" })
         }
 
+    /** Today on Wednesday of week 7, after 29 days missed from Monday of week 3 through Monday of week 7, a trip ahead. */
+    private fun longLayoff() {
+        today = start.plusWeeks(7).plusDays(2)
+        missed = DateStretch(start.plusWeeks(3), start.plusWeeks(7))
+        awayFirst = start.plusWeeks(11).plusDays(1)
+        awayLast = awayFirst.plusDays(2)
+    }
+
     @Test
-    fun `AC 139 Accept stores a moved race date in the new record, and the replaced record keeps its own`() =
+    fun `AC 145, 222 after more than 28 days off Shift later is gated as the analysis of its record judges it, and Rebuild is written`() =
+        runTest {
+            useBasePlan()
+            Library()
+            longLayoff()
+            storePrefs()
+            storeAnchor()
+            val revisions = revisions()
+            val before = analyse()
+            val ctx = checkNotNull(before.accept)
+            assertNull(checkNotNull(ctx.athleteBasis).currentVolume, "the layoff fills every week current volume counts")
+            val input = checkNotNull(before.realignableInput)
+            val shift = before.realignCard().proposal
+            assertEquals(RealignOption.SHIFT_LATER, shift.option)
+            // Judged by the basis its record stores, the graded return's first third of the pre-break weeks (COR-1, COR-4).
+            assertNotNull(shift.basis.currentVolume)
+            val record = RevisionService.shiftedRecord(replacedRecord, shift, REVISED_ID, OWNER, OWNER)
+            val written =
+                input.copy(
+                    plan = checkNotNull(shift.shifted),
+                    planIntent = DtoMapping.planIntent(record),
+                    planBasis = record.basis?.let(DtoMapping::progressionBasis),
+                )
+            val rule1 = RulesEngine.analyse(written).filter { it.ruleId == RuleIds.rule(1) }
+            assertEquals(rule1.isNotEmpty(), checkNotNull(Rule.R1.checkName) in shift.failingChecks, "${rule1.map { it.reason }}")
+            assertEquals(shift.failingChecks.isEmpty(), shift.acceptable)
+            if (!shift.acceptable) {
+                assertEquals(
+                    CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, RevisionService.FAILS_CHECKS),
+                    revisions.acceptRealign(shift, ctx, OWNER, replaceConfirmed = true, confirmedPlanId = OLD_ID),
+                )
+                assertTrue(server.writes().isEmpty(), "${server.writes()}")
+            }
+
+            // Rebuilt from this week instead, from the same basis, it is written, and the next analysis cuts nothing.
+            val rebuild = Realigner.propose(input, option = RealignOption.REBUILD)
+            assertTrue(rebuild.acceptable, "${rebuild.failingChecks}")
+            assertIs<CreateResult.Success>(realigned(revisions, before, rebuild).second)
+            val after = analyse()
+
+            assertEquals(REVISED_ID, after.folderId)
+            assertEquals(emptyList(), after.suggestions.filter { it.ruleId in volumeRules }.map { it.reason })
+        }
+
+    @Test
+    fun `AC 235 the morning after a Realign Accept, rested on the Accept day, no rule 0 run card, goal move or Realign card returns`() =
         runTest {
             Library()
             layoff()
             storePrefs()
             storeAnchor()
             val revisions = revisions()
+            val before = analyse()
+            assertIs<CreateResult.Success>(realigned(revisions, before).second)
+            val accepted = today
+
+            // The realigned plan starts tomorrow; the athlete rests on the Accept day, as it plans.
+            rested = setOf(accepted)
+            today = accepted.plusDays(1)
+            val after = analyse()
+
+            assertEquals(REVISED_ID, after.folderId)
+            val rule0 = after.suggestions.filter { it.ruleId == RuleIds.rule(0) }
+            assertEquals(emptyList(), rule0.filter { it.targetWorkoutId != null }.map { it.reason })
+            assertTrue(rule0.none { it.action is SuggestionAction.StoreGoal }, "${rule0.map { it.reason }}")
+            assertTrue(after.suggestions.none { it.ruleId == RuleIds.REALIGN }, "${after.suggestions.map { it.reason }}")
+        }
+
+    @Test
+    fun `AC 148 a Realign Accept with no goal move keeps the replaced record's goal and goal before a layoff`() =
+        runTest {
+            Library()
+            // No layoff and no time away: nothing moves the goal.
+            val goalBefore = GoalBeforeLayoffRecord("${start.minusWeeks(4)}", GOAL_50_00 - 30, "${start.minusWeeks(3)}")
+            storePrefs(replacedRecord.copy(goalBeforeLayoff = goalBefore), periods = emptyList())
+            storeAnchor()
+            val revisions = revisions()
             val context = analyse()
-            val race = checkNotNull(plan.spec.raceDate).plusWeeks(2)
-            val moved = Realigner.propose(checkNotNull(context.realign), raceDate = race)
-            assertEquals(race, moved.plan?.spec?.raceDate)
+            val proposal = Realigner.propose(checkNotNull(context.realignableInput))
+            assertNull(proposal.goal)
 
-            assertIs<CreateResult.Success>(realigned(revisions, context, moved).second)
+            assertIs<CreateResult.Success>(realigned(revisions, context, proposal).second)
 
-            assertEquals(
-                "$race",
-                store
-                    .load()
-                    .plans
-                    .getValue("$REVISED_ID")
-                    .raceDate,
-            )
-            assertEquals(
-                replacedRecord.raceDate,
-                store
-                    .load()
-                    .plans
-                    .getValue("$OLD_ID")
-                    .raceDate,
-            )
+            val record = store.load().plans.getValue("$REVISED_ID")
+            assertEquals(GOAL_50_00, record.goalTimeSec)
+            assertEquals(goalBefore, record.goalBeforeLayoff)
+        }
+
+    @Test
+    fun `AC 133 a folder that is not applied, or another athlete's, gets no Realign card, and its Realign Accept writes nothing`() =
+        runTest {
+            val library = Library()
+            layoff()
+            library.folders += FolderDto(SPARE_ID, "Other plan", "PLAN", "${start}T00:00:00")
+            storePrefs()
+            storeAnchor()
+            val revisions = revisions()
+            val applied = analyse()
+            val proposal = known(applied.realignCard().proposal)
+
+            library.applied = SPARE_ID
+            val notApplied = AnalysisService(session).analyse(OLD_ID, null)
+            assertTrue(notApplied.suggestions.none { it.ruleId == RuleIds.REALIGN })
+            assertNull(notApplied.realignableInput)
+            val refused = CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, PlanWriter.NOT_APPLIED)
+            assertEquals(refused, revisions.acceptRealign(proposal, checkNotNull(notApplied.accept), OWNER, false))
+            assertEquals(refused, revisions.acceptRealign(proposal, checkNotNull(notApplied.accept), OWNER, true, SPARE_ID))
+
+            library.applied = OLD_ID
+            for (record in listOf(replacedRecord.copy(athleteId = "i900072"), replacedRecord.copy(ownerId = "i900072"))) {
+                storePrefs(record)
+                val other = analyse()
+                assertTrue(other.suggestions.none { it.ruleId == RuleIds.REALIGN })
+                assertNull(other.realignableInput)
+                assertEquals(
+                    CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, RevisionService.OTHER_ATHLETE),
+                    revisions.acceptRealign(proposal, checkNotNull(other.accept), OWNER, true, OLD_ID),
+                )
+            }
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
         }
 
     /** The Realign card's holder on the Plan screen and in Suggestions (SPEC AC 77, 139, 226, 227). */
@@ -1383,6 +1528,8 @@ class RevisionServiceTest {
         const val REVISED_WORKOUT_BASE = 6200L
         const val EVENT_BASE = 90000L
         const val HISTORY_WEEKS = 6L
+        const val BASE_WEEKS = 12
+        const val LIMITED_MINUTES = 40
 
         // A ceiling over the athlete's volume, so the plan's weeks rise with its levels.
         const val RISING_CEILING = 1.4

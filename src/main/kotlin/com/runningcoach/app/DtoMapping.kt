@@ -32,6 +32,7 @@ import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.GoalBeforeLayoff
+import com.runningcoach.domain.GoalUpdate
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
@@ -247,24 +248,43 @@ object DtoMapping {
             basis = progressionBasisRecord(spec.basis),
             goalTimeSec = spec.goalTimeSec,
             origin = PlanOrigin.GENERATED,
-            planType = spec.goal.type.name,
             downWeekEvery = spec.downWeekEvery,
+            runDays = schedule(spec).runDays.map { it.name },
+            longRunDay = spec.longRunDay.name,
+            revisedFrom = revisedFrom,
+            postRaceVolume = spec.currentVolume.takeIf { spec.goal is PlanGoal.PostRace },
+        ).withIntent(intent, spec.availability.limitedSpans())
+    }
+
+    /**
+     * This record storing [intent], [planIntent]'s inverse (SPEC AC 185, 224): its plan type, down weeks, the volumes
+     * and longest runs of the weeks they replaced, its away stretches and the [limitedSpans] its limited stretches are,
+     * each with its cap, its limited weekdays, run caps, levels and realigned layoff.
+     */
+    fun PlanRecord.withIntent(
+        intent: PlanIntent,
+        limitedSpans: List<Pair<DateStretch, Int?>>,
+    ): PlanRecord =
+        copy(
+            planType = intent.planType.name,
             downWeekIndexes = intent.downWeekIndexes.sorted(),
             replacedLongestRuns = intent.replacedLongestRuns,
             replacedVolumes = intent.replacedVolumes,
             stretches =
-                spec.availability.awayStretches().map { stretchRecord(it, Availability.UNAVAILABLE, null) } +
-                    spec.availability.limitedSpans().map { (dates, capSec) -> stretchRecord(dates, Availability.LIMITED, capSec) },
-            limitedWeekdays = spec.limitedWeekdays.mapKeys { it.key.name },
+                intent.awayStretches.map { stretchRecord(it, Availability.UNAVAILABLE, null) } +
+                    limitedSpans.map { (dates, capSec) -> stretchRecord(dates, Availability.LIMITED, capSec) },
+            limitedWeekdays = intent.limitedWeekdays.mapKeys { it.key.name },
             runCaps = intent.runCaps?.mapKeys { it.key.toString() },
-            runDays = schedule(spec).runDays.map { it.name },
-            longRunDay = spec.longRunDay.name,
             levels = intent.levels?.let(::weekLevelsRecord),
-            revisedFrom = revisedFrom,
             realignedLayoff = intent.realignedLayoff?.let(::dateRangeRecord),
-            postRaceVolume = spec.currentVolume.takeIf { spec.goal is PlanGoal.PostRace },
         )
-    }
+
+    /**
+     * This record with the goal [update] moves, its goal before the layoff the goal before the stretches it moved for
+     * (SPEC AC 215, 148); without one, the goal it stores already.
+     */
+    fun PlanRecord.withGoal(update: GoalUpdate?): PlanRecord =
+        if (update == null) this else copy(goalTimeSec = update.goalSec, goalBeforeLayoff = goalBeforeLayoffRecord(update.from))
 
     /**
      * The intent [record] stores (SPEC AC 185–187): every field as [planRecord] wrote it, its limited spans merged back

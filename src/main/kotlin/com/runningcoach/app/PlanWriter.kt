@@ -5,6 +5,7 @@ import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.TrainingPlanDto
 import com.runningcoach.data.WorkoutCreateDto
+import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.FolderWorkout
 import com.runningcoach.domain.GeneratedPlan
@@ -89,6 +90,25 @@ data class FolderToWrite(
                 record = record,
             )
         }
+
+        /**
+         * The workouts [plan] holds as a folder to write, a realigned plan's shifted workouts (SPEC AC 146): from its folder's
+         * Monday, requested from its requested start, verified against [raceDate], storing [record] once created.
+         */
+        fun of(
+            plan: AnalysedPlan,
+            raceDate: LocalDate?,
+            record: (folderId: Long) -> PlanRecord,
+        ): FolderToWrite =
+            FolderToWrite(
+                name = plan.folder.name,
+                folderStart = checkNotNull(plan.folder.startDate) { "A plan to write starts on a Monday" },
+                startDate = checkNotNull(plan.requestedStartDate) { "A plan to write has its requested start" },
+                workouts = plan.workouts.map { FolderWorkout(it.workout.day, it.date, it.workout.name, it.workout.description.orEmpty()) },
+                method = plan.method,
+                raceDate = raceDate,
+                record = record,
+            )
     }
 }
 

@@ -130,7 +130,7 @@ class RealignHolder(
         return loads.launch {
             val analysed = analysis.analyse(null, null)
             if (athleteId != session.selectedAthleteId.value) return@launch
-            if (analysed.realign == null) {
+            if (analysed.realignableInput == null) {
                 mutableState.update { it.copy(open = false, enabled = false, error = DISABLED_TOOLTIP) }
                 return@launch
             }
@@ -146,7 +146,7 @@ class RealignHolder(
         analysed: AnalysisContext,
         suggestion: Suggestion?,
     ): Job {
-        if (analysed.realign == null) return completedJob()
+        if (analysed.realignableInput == null) return completedJob()
         mutableState.update { it.copy(open = true, result = null, replacePrompt = null) }
         pending = null
         val automatic = (suggestion?.action as? SuggestionAction.Realign)?.proposal
@@ -220,7 +220,7 @@ class RealignHolder(
         cardFingerprint: String?,
         proposal: (AnalysisInput) -> RealignProposal,
     ) {
-        val input = checkNotNull(analysed.realign)
+        val input = checkNotNull(analysed.realignableInput)
         val proposed = withContext(compute) { proposal(input) }
         context = analysed
         fingerprint = cardFingerprint ?: proposed.layoff?.let(Realigner::fingerprint)

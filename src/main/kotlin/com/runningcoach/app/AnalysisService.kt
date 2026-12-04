@@ -22,6 +22,7 @@ import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.RUN_TYPES
 import com.runningcoach.domain.RealignInput
+import com.runningcoach.domain.Realigner
 import com.runningcoach.domain.Revisable
 import com.runningcoach.domain.RulesEngine
 import com.runningcoach.domain.RunActivity
@@ -69,8 +70,9 @@ fun AthleteSettings.forAccept(): AthleteSettings = copy(rejectedFingerprints = e
  * One analysis of [folderId] (null when none) among the owner's [folders]. [accept] is null with no folder or an unknown
  * method; without [fullyLabelled] (`WorkoutClassifier.isFullyLabelled`) every suggestion is advisory. [record] is the
  * folder's stored record, whose goal the plan view shows and edits; null for a folder the app has none for, which
- * therefore has nowhere to keep a goal. [today] is the athlete's today the analysis ran on. [realign] is what the
- * analysis read, from which the Realign card realigns the plan (SPEC AC 133, 139), when the plan can be realigned.
+ * therefore has nowhere to keep a goal. [today] is the athlete's today the analysis ran on. [realignableInput] is what
+ * the analysis read, from which the Realign card realigns the plan (SPEC AC 133, 139), set only when the plan can be
+ * realigned ([Realigner.realignable]).
  */
 data class AnalysisContext(
     val folders: List<FolderSnapshot>,
@@ -82,7 +84,7 @@ data class AnalysisContext(
     val activeInjury: InjuryReport?,
     val record: PlanRecord? = null,
     val today: LocalDate,
-    val realign: AnalysisInput? = null,
+    val realignableInput: AnalysisInput? = null,
 )
 
 /**
@@ -130,20 +132,55 @@ val PlanRecord.methodId: MethodId? get() = MethodId.entries.firstOrNull { it.nam
 
 /**
  * What this record says its plan was built from, for realigning it (SPEC AC 133); null for a plan that is not realigned:
- * one not built here, a Post-race plan, or one recorded before its run days were.
+ * one not built here, a Post-race plan, a Race plan without its race, or one recorded before its run days were, which
+ * therefore offers no Realign action anywhere.
  */
 val PlanRecord.realignInput: RealignInput?
     get() {
         if (external || planType == PlanType.POST_RACE.name) return null
         val days = runDays ?: return null
         val longRun = longRunDay ?: return null
-        return RealignInput(
-            raceDistanceMeters.takeIf { goalRaceDate != null },
-            days.map(DayOfWeek::valueOf).toSet(),
-            DayOfWeek.valueOf(longRun),
-            peakCeiling,
-            downWeekEvery,
-        )
+        val race = raceDistanceMeters.takeIf { goalRaceDate != null }
+        if (planType == PlanType.RACE.name && race == null) return null
+        return RealignInput(race, days.map(DayOfWeek::valueOf).toSet(), DayOfWeek.valueOf(longRun), peakCeiling, downWeekEvery)
+    }
+
+/**
+ * What the Realign card realigns the plan [generated] records from, for [athleteId] under [ownerId] (SPEC AC 133, 226,
+ * 227): its [realignInput], when [Realigner.realignable] says the plan, [applied] or not, is realigned for them; else null.
+ * The analysis, and so the automatic card and an Away card's Realign action, and the Plan screen's action all ask it.
+ */
+internal fun realignInput(
+    generated: PlanRecord?,
+    applied: Boolean,
+    athleteId: String,
+    ownerId: String,
+): RealignInput? =
+    generated?.realignInput?.takeIf {
+        Realigner.realignable(DtoMapping.planIntent(generated).planType, revisable(generated, applied, athleteId, ownerId))
+    }
+
+/** Whether this record names [athleteId] and [ownerId], those its plan was built here for (SPEC AC 61). */
+fun PlanRecord.builtFor(
+    athleteId: String,
+    ownerId: String,
+): Boolean = this.athleteId == athleteId && this.ownerId == ownerId
+
+/**
+ * Whether the plan [generated] records, built here, may be revised or realigned for [athleteId] under [ownerId]: only
+ * the athlete's [applied] plan, built for them (SPEC AC 61).
+ */
+internal fun revisable(
+    generated: PlanRecord?,
+    applied: Boolean,
+    athleteId: String,
+    ownerId: String,
+): Revisable =
+    when {
+        generated == null -> Revisable.NOT_BUILT_HERE
+        !applied -> Revisable.NOT_APPLIED
+        !generated.builtFor(athleteId, ownerId) -> Revisable.OTHER_ATHLETE
+        else -> Revisable.YES
     }
 
 /** The method a plan with this record is read under: the one it names, else Daniels, also with no record. */
@@ -217,13 +254,7 @@ class AnalysisService(
         val planBasis = generated?.basis?.let(DtoMapping::progressionBasis)
         val planIntent = generated?.let(DtoMapping::planIntent) ?: PlanIntent.NONE
         // A revision replaces the athlete's applied plan, so only that plan, built here for them, is revised (SPEC AC 61).
-        val revisable =
-            when {
-                generated == null -> Revisable.NOT_BUILT_HERE
-                !applied -> Revisable.NOT_APPLIED
-                generated.athleteId != athleteId || generated.ownerId != session.ownerId -> Revisable.OTHER_ATHLETE
-                else -> Revisable.YES
-            }
+        val revisable = revisable(generated, applied, athleteId, session.ownerId)
         val input =
             AnalysisInput(
                 today = today,
@@ -252,7 +283,7 @@ class AnalysisService(
                 planIntent = planIntent,
                 revisable = revisable,
                 // Only the applied plan built here for this athlete is realigned, as only it is revised.
-                realignInput = generated?.realignInput?.takeIf { revisable == Revisable.YES },
+                realignInput = realignInput(generated, applied, athleteId, session.ownerId),
             )
         val suggestions = RulesEngine.analyse(input)
         val accept =
@@ -284,8 +315,20 @@ class AnalysisService(
             activeInjury = activeInjury,
             record = record,
             today = today,
-            realign = input.takeIf { it.realignInput != null },
+            realignableInput = input.takeIf { it.realignInput != null },
         )
+    }
+
+    /**
+     * Whether the selected athlete [athleteId]'s applied plan can be realigned, as an analysis of it finds ([realignInput]):
+     * built here for them, of type Race, Base or Maintenance, with its run days recorded (SPEC AC 226, 227). Throws
+     * [PreferencesException] when the preferences file cannot be read.
+     */
+    suspend fun realignable(athleteId: String): Boolean {
+        val applied = session.trainingPlan(athleteId).trainingPlanId ?: return false
+        val prefs = session.services.prefsIo("read") { it.load() }
+        val generated = prefs.plans[applied.toString()]?.takeUnless { it.external }
+        return realignInput(generated, applied = true, athleteId, session.ownerId) != null
     }
 
     /**
