@@ -50,10 +50,15 @@ data class AwayPeriodsState(
     val error: String? = null,
 )
 
-/** Settings → Away periods: lists, adds, edits and deletes the selected athlete's away periods in the preferences. */
+/**
+ * Settings → Away periods: lists, adds, edits and deletes the selected athlete's away periods in the preferences.
+ * [onChanged] runs after each stored change for the athlete still selected, so the plan builder and the analysis, which
+ * read the periods on other tabs, follow them (AC 15, 16).
+ */
 class AwayPeriodsHolder(
     private val session: AthleteSession,
     private val scope: CoroutineScope,
+    private val onChanged: () -> Unit = {},
 ) {
     private val mutableState = MutableStateFlow(AwayPeriodsState())
     val state: StateFlow<AwayPeriodsState> = mutableState.asStateFlow()
@@ -170,6 +175,7 @@ class AwayPeriodsHolder(
                     }
                 if (athleteId == session.selectedAthleteId.value) {
                     mutableState.update { it.copy(rows = rows(saved), draft = null, fieldErrors = emptyMap(), error = null) }
+                    onChanged()
                 }
             }.also { write = it }
     }

@@ -45,14 +45,15 @@ class AwayPeriodsHolderTest {
 
     private fun mar(day: Int) = LocalDate.of(2027, 3, day)
 
-    /** A holder for the owner, with [periods] stored for each athlete, loaded on the test scheduler. */
+    /** A holder for the owner, with [periods] stored for each athlete and [onChanged], loaded on the test scheduler. */
     private suspend fun TestScope.holder(
         periods: Map<String, List<AwayPeriodRecord>> = emptyMap(),
+        onChanged: () -> Unit = {},
     ): Pair<AthleteSession, AwayPeriodsHolder> {
         if (periods.isNotEmpty()) store.save(AppPreferences(athletes = periods.mapValues { AthleteSettings(awayPeriods = it.value) }))
         val services = AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler))
         val session = AthleteSession(testClient(server), OWNER, listOf(OWNER, COACHED), services)
-        val holder = AwayPeriodsHolder(session, backgroundScope)
+        val holder = AwayPeriodsHolder(session, backgroundScope, onChanged)
         testScheduler.runCurrent()
         holder.load().join()
         return session to holder
@@ -297,6 +298,39 @@ class AwayPeriodsHolderTest {
                     .map { it.dates to it.span.note },
             )
             assertNull(holder.state.value.draft)
+            session.close()
+        }
+
+    @Test
+    fun `each stored save or delete tells the other consumers, and nothing that writes nothing does`() =
+        runTest {
+            var changes = 0
+            val (session, holder) = holder(onChanged = { changes++ })
+
+            holder.startAdd()
+            holder.fill(mar(12), mar(10))
+            holder.save().join()
+            holder.cancel()
+            holder.delete().join()
+            assertEquals(0, changes)
+
+            holder.startAdd()
+            holder.fill(mar(10), mar(12))
+            holder.save().join()
+            assertEquals(1, changes)
+            holder.startEdit(
+                holder.state.value.rows
+                    .single(),
+            )
+            holder.delete().join()
+            assertEquals(2, changes)
+            // A write that fails changes nothing the others read.
+            Files.delete(file)
+            Files.createDirectories(file)
+            holder.startAdd()
+            holder.fill(mar(10), mar(12))
+            holder.save().join()
+            assertEquals(2, changes)
             session.close()
         }
 

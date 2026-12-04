@@ -19,6 +19,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,6 +77,8 @@ private const val EXTERNAL_PLAN_TEXT =
 @Composable
 fun SuggestionsScreen(holder: SuggestionsHolder) {
     val state by holder.state.collectAsState()
+    // An analysis whose inputs changed on another tab runs again as soon as it is shown.
+    LaunchedEffect(state.stale) { holder.analyseIfStale() }
     val context = state.context
     val count = context?.suggestions?.size
     Page(

@@ -80,6 +80,8 @@ fun DashboardScreen(
 ) {
     val state by holder.state.collectAsState()
     val suggestionsState by suggestions.state.collectAsState()
+    // The suggestions preview's analysis runs again as soon as it is shown after its inputs changed on another tab.
+    LaunchedEffect(suggestionsState.stale) { suggestions.analyseIfStale() }
     val names by connect.state.collectAsState()
     val session = names.session
     val selected = session?.selectedAthleteId?.collectAsState()?.value

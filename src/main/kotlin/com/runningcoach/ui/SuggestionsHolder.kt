@@ -39,7 +39,7 @@ data class PendingThreshold(
 /**
  * The selected athlete's last analysis, last Accept or threshold write outcome, and whether a write for them is in
  * flight (AC 101); [confirming] is the threshold write awaiting the user's confirmation. [analysedAt] is when the shown
- * analysis finished, on the app clock.
+ * analysis finished, on the app clock. [stale] marks an analysis whose inputs changed on another tab since it began.
  */
 data class SuggestionsState(
     val loading: Boolean = false,
@@ -50,6 +50,7 @@ data class SuggestionsState(
     val writing: Boolean = false,
     val confirming: PendingThreshold? = null,
     val analysedAt: LocalTime? = null,
+    val stale: Boolean = false,
 )
 
 /**
@@ -86,6 +87,15 @@ class SuggestionsHolder(
 
     /** Analyses the selected folder, by default the applied plan, dropping any analysis in progress. */
     fun analyse(): Job = analyseWith(methodOverride = null)
+
+    /**
+     * Marks the analysis out of date after its inputs changed on another tab (an away period saved or deleted), so a
+     * screen showing it analyses again at once, and one shown later when it opens ([analyseIfStale]).
+     */
+    fun markStale() = mutableState.update { it.copy(stale = true) }
+
+    /** Analyses again when the analysis is [SuggestionsState.stale]; otherwise does nothing. */
+    fun analyseIfStale(): Job = if (state.value.stale) analyse() else completedJob()
 
     /** Analyses folder [id] instead. */
     fun selectFolder(id: Long): Job {
@@ -235,8 +245,10 @@ class SuggestionsHolder(
         return updatePrefsThenAnalyse { p -> p.plans[key]?.let { p.copy(plans = p.plans + (key to transform(it))) } ?: p }
     }
 
-    private fun analyseWith(methodOverride: MethodId?): Job =
-        loads.launch {
+    private fun analyseWith(methodOverride: MethodId?): Job {
+        // This analysis reads the inputs as they are now, so a change marked before it is covered.
+        mutableState.update { it.copy(stale = false) }
+        return loads.launch {
             // Until this analysis succeeds, the previous one's cards belong to another folder or to the plan before a write.
             mutableState.update { it.withoutActions() }
             val athleteId = session.selectedAthleteId.value
@@ -245,6 +257,7 @@ class SuggestionsHolder(
             mutableState.update { it.copy(context = context, selectedFolderId = context.folderId, analysedAt = at) }
             countWritable(athleteId, context)
         }
+    }
 
     private fun countWritable(
         athleteId: String,

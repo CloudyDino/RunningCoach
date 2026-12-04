@@ -10,6 +10,7 @@ import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.DtoMapping
 import com.runningcoach.app.VerificationRunner
 import com.runningcoach.data.AthleteSettings
+import com.runningcoach.data.AwayPeriodRecord
 import com.runningcoach.data.GoalBeforeLayoffRecord
 import com.runningcoach.data.InjuryReportRecord
 import com.runningcoach.data.IntervalsJson
@@ -22,6 +23,7 @@ import com.runningcoach.data.ProgressionBasisRecord
 import com.runningcoach.data.StepDto
 import com.runningcoach.data.WorkoutDocDto
 import com.runningcoach.domain.AnchorSelector
+import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CheckNames
 import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.DanielsMethod
@@ -808,6 +810,57 @@ class SuggestionsHolderTest {
             assertTrue(rule1Cuts(externalRecord, 11500).isNotEmpty())
             eventsJson = holiday
             assertEquals(emptyList(), rule1Cuts(externalRecord, 11500).map { it.reason })
+        }
+
+    /** A Limited away period stored for the athlete over the history's empty second-last week, as Settings stores it. */
+    private val limitedOverEmptyWeek =
+        AwayPeriodRecord("${folderStart.minusWeeks(2).plusDays(1)}", "${folderStart.minusWeeks(2).plusDays(2)}", "LIMITED", 30)
+
+    @Test
+    fun `AC 15 rule 1 measures the first week's rise from a current volume that leaves out a week under a stored away period`() =
+        runTest {
+            history(emptyWeek = 2)
+
+            // 23 km: within 20 km plus 2 runs' steps, past 15 km plus them.
+            assertTrue(rule1Cuts(externalRecord, 11500).isNotEmpty())
+            PreferencesStore(prefsFile).update { p -> p.withAthlete(ATHLETE) { it.copy(awayPeriods = listOf(limitedOverEmptyWeek)) } }
+            assertEquals(emptyList(), rule1Cuts(externalRecord, 11500).map { it.reason })
+        }
+
+    @Test
+    fun `saving an away period marks the analysis stale, and analysing it when shown follows the period`() =
+        runTest {
+            history(emptyWeek = 2)
+            assertTrue(rule1Cuts(externalRecord, 11500).isNotEmpty())
+            val holder = holder()
+            holder.analyse().join()
+            val before = holder.state.value.context
+            // Wired as the app wires them.
+            val away = AwayPeriodsHolder(lastSession, backgroundScope, holder::markStale)
+            testScheduler.runCurrent()
+            away.load().join()
+            assertFalse(holder.state.value.stale)
+
+            away.startAdd()
+            away.setFirst(LocalDate.parse(limitedOverEmptyWeek.first))
+            away.setLast(LocalDate.parse(limitedOverEmptyWeek.last))
+            away.setAvailability(Availability.LIMITED)
+            away.save().join()
+
+            // Nothing is read until the analysis is shown.
+            assertTrue(holder.state.value.stale)
+            assertEquals(before, holder.state.value.context)
+            holder.analyseIfStale().join()
+            assertFalse(holder.state.value.stale)
+            val cuts =
+                assertNotNull(holder.state.value.context).suggestions.filter {
+                    it.ruleId == RuleIds.rule(1) && it.targetWorkoutId != null
+                }
+            assertEquals(emptyList(), cuts.map { it.reason })
+            // An analysis that is not stale is not run again.
+            val requests = server.requests.size
+            holder.analyseIfStale().join()
+            assertEquals(requests, server.requests.size)
         }
 
     @Test

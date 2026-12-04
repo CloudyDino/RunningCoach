@@ -14,6 +14,7 @@ import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSource
+import com.runningcoach.domain.Availability
 import com.runningcoach.domain.FIVE_K_M
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.LOOKBACK_WEEKS
@@ -1342,6 +1343,45 @@ class GeneratorHolderTest {
             assertEquals(40.0 / 3 * METERS_PER_MILE, assertNotNull(holder.state.value.computedCurrentVolume), 1e-6)
             session.close()
         }
+
+    @Test
+    fun `AC 15 saving or deleting an away period in Settings refreshes the plan builder's inputs with no manual reload`() =
+        runTest {
+            // 20 mi weeks but the second-last, which has no runs: 15 mi a week over the four.
+            steadyAthlete(OWNER, weeklyRuns = 4, runMiles = 5.0, emptyWeek = 2)
+            val (session, holder) = holder()
+            holder.load().join()
+            assertEquals(15.0 * METERS_PER_MILE, assertNotNull(holder.state.value.computedCurrentVolume), 1e-6)
+            // Wired as the app wires them.
+            val away = AwayPeriodsHolder(session, backgroundScope) { holder.load() }
+            testScheduler.runCurrent()
+            away.load().join()
+            val runWeek = mondayOnOrBefore(today).minusWeeks(1)
+
+            away.startAdd()
+            away.setFirst(runWeek.plusDays(2))
+            away.setLast(runWeek.plusDays(3))
+            away.setAvailability(Availability.LIMITED)
+            away.save().join()
+
+            // The three other weeks: 20, 0 and 20 mi.
+            assertEquals(40.0 / 3 * METERS_PER_MILE, assertNotNull(holder.reloaded().computedCurrentVolume), 1e-6)
+
+            away.startEdit(
+                away.state.value.rows
+                    .single(),
+            )
+            away.delete().join()
+
+            assertEquals(15.0 * METERS_PER_MILE, assertNotNull(holder.reloaded().computedCurrentVolume), 1e-6)
+            session.close()
+        }
+
+    /** The state once the load the last step started has finished: it starts on the test scheduler, then waits for the fake server. */
+    private suspend fun GeneratorHolder.reloaded(): GeneratorState {
+        state.first { it.loading }
+        return state.first { !it.loading }
+    }
 
     @Test
     fun `AC 59 AC 68 a blank ceiling's default follows the inputs, so a later preview builds with the new default`() =
