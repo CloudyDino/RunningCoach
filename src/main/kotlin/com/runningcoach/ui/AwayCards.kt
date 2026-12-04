@@ -18,7 +18,7 @@ import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.Spacing
 
 // Column weights of the diff's date, Now and Proposed columns.
-private const val DATE_WEIGHT = 1f
+private const val DATE_WEIGHT = 1.5f
 private const val TITLE_WEIGHT = 2f
 
 /**
