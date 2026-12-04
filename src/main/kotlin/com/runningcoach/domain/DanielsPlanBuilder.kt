@@ -6,7 +6,9 @@ import kotlin.math.min
 /**
  * Daniels distance-based weeks, the structure of `R/scripts/build_feb_direct_plan.py` without its athlete numbers:
  * base, R, I and T phases in that order; volume rising along the progression rule to a peak 3 weeks before race week, then descending;
- * one quality session a week sized to the per-session caps; strides on one easy run as the second stimulus.
+ * one quality session a week sized to the per-session caps; strides on one easy run as the second stimulus. A Base plan
+ * adds hill sprints and keeps its T sessions to its later weeks; a Maintenance plan alternates T and R weeks (Daniels'
+ * Running Formula ch. 13).
  */
 internal object DanielsPlanBuilder : MethodPlanBuilder {
     /** Training phase of a Daniels week, in plan order. */
@@ -21,6 +23,11 @@ internal object DanielsPlanBuilder : MethodPlanBuilder {
     private const val STRIDE_REPS = 6
     private const val STRIDE_SEC = 20
     private const val WALK_BACK_SEC = 60
+    private const val HILL_SPRINT_SEC = 8
+    private const val HILL_WALK_BACK_SEC = 90
+
+    // A Base plan's strides start in full week 2 (SPEC AC 114).
+    private const val FIRST_BASE_STRIDES_WEEK = 2
     private const val WARM_UP_M = METERS_PER_MILE
     private val TENTH_MILE: Double = ProgressionRule.roundingUnit(VolumeUnit.DISTANCE_M)
 
@@ -60,14 +67,24 @@ internal object DanielsPlanBuilder : MethodPlanBuilder {
         count: Int,
         target: Double,
     ): List<List<StepNode>>? {
-        val session = SESSIONS[phases(plan.spec.fullWeeks - 1)[fullWeek - 1]]
+        val session =
+            when (plan.spec.planType) {
+                PlanType.RACE -> SESSIONS[phases(plan.spec.fullWeeks - 1)[fullWeek - 1]]
+                PlanType.BASE -> SESSIONS[Phase.T]?.takeIf { plan.baseQualityWeek(fullWeek) }
+                // T in weeks 1 and 3 of each 4-week block, R in weeks 2 and 4 (SPEC AC 120).
+                PlanType.MAINTENANCE -> SESSIONS[if (fullWeek % 2 == 1) Phase.T else Phase.R]
+            }
         if (session == null) return emptyList()
         val steps = quality(session, plan, target) ?: return null
         return List(count) { steps }
     }
 
-    /** Strides on the easy run spaced furthest from the long run and the quality day. */
-    override fun extra(plan: PlanContext): Pair<DayOfWeek, StepNode> {
+    /** Strides on the easy run spaced furthest from the long run and the quality day; a Base plan's from full week 2. */
+    override fun extra(
+        plan: PlanContext,
+        fullWeek: Int?,
+    ): Pair<DayOfWeek, StepNode>? {
+        if (plan.spec.planType == PlanType.BASE && (fullWeek ?: 0) < FIRST_BASE_STRIDES_WEEK) return null
         val schedule = plan.schedule
         val fixed = setOf(plan.spec.longRunDay) + schedule.qualityDays
         return pickSpaced(schedule.runDays - fixed, 1, fixed).single() to strides(plan.bands)
@@ -142,6 +159,19 @@ internal object DanielsPlanBuilder : MethodPlanBuilder {
         seconds: Int,
         bands: MethodBands,
     ) = LeafStep(StepLabels.JOG, seconds, null, null, bands.rest, StepIntensity.REST)
+
+    /** [reps] 8 s hill sprints at the R band, each with a 90 s walk back down (SPEC AC 115). */
+    override fun hillSprints(
+        reps: Int,
+        bands: MethodBands,
+    ): StepNode =
+        RepeatBlock(
+            reps,
+            listOf(
+                LeafStep(StepLabels.HILL_SPRINTS, HILL_SPRINT_SEC, null, null, checkNotNull(bands.r), StepIntensity.ACTIVE),
+                LeafStep(StepLabels.WALK_BACK, HILL_WALK_BACK_SEC, null, null, bands.rest, StepIntensity.REST),
+            ),
+        )
 
     private fun strides(bands: MethodBands) =
         RepeatBlock(

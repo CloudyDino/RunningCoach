@@ -19,8 +19,9 @@ object DownWeeks {
     private const val MIN_RUNS = 2
 
     /**
-     * The full weeks m × (N + 1), m ≥ 1, through B − 2 that [spec] may make down weeks (SPEC AC 88, 89); none with down
-     * weeks Off or in a plan of 8 weeks or fewer (AC 90). The lead-in never counts toward N.
+     * The full weeks m × (N + 1), m ≥ 1, through B − 2 that [spec] may make down weeks (SPEC AC 88, 89), F − 2 in a Base
+     * plan, whose every full week builds; none with down weeks Off, in a plan of 8 weeks or fewer (AC 90) or in a
+     * Maintenance plan, which builds no week. The lead-in never counts toward N.
      */
     fun candidates(spec: PlanSpec): List<Int> {
         val every = spec.downWeekEvery ?: return emptyList()

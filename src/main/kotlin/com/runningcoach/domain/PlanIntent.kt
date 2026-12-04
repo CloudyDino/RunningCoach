@@ -4,10 +4,11 @@ import java.time.LocalDate
 
 /**
  * What a plan meant its weeks to be, so the rules and checks judge it by that rather than by its bare volumes (SPEC
- * AC 178–184): its down weeks (week indexes from the folder start), and the away stretches and dated limited stretches
- * it was built around.
+ * AC 178–184): its type, its down weeks (week indexes from the folder start), and the away stretches and dated limited
+ * stretches it was built around.
  */
 data class PlanIntent(
+    val planType: PlanType = PlanType.RACE,
     val downWeekIndexes: Set<Int> = emptySet(),
     val awayStretches: List<DateStretch> = emptyList(),
     val limitedStretches: List<DateStretch> = emptyList(),

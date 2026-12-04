@@ -16,6 +16,7 @@ import com.runningcoach.domain.PlanGenerator
 import com.runningcoach.domain.PlanRequest
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanSpec
+import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanValidation
 import com.runningcoach.domain.PlanVerifier
 import com.runningcoach.domain.PlannedWorkout
@@ -88,7 +89,10 @@ object PlanFixtures {
         return request.copy(volumeCeiling = PlanRequestValidator.defaultCeiling(request))
     }
 
-    /** A request whose race falls on [raceDay] of week [weeks] from the default start. */
+    /**
+     * A request whose race falls on [raceDay] of week [weeks] from the default start; a [planType] other than RACE has no
+     * race date and runs [baseWeeks] (Base) or the Maintenance weeks instead.
+     */
     fun request(
         method: TrainingMethod,
         weeks: Int = 12,
@@ -104,13 +108,15 @@ object PlanFixtures {
         downWeekEvery: Int? = null,
         availability: PlanAvailability = PlanAvailability.NONE,
         limitedWeekdays: Map<DayOfWeek, Int?> = emptyMap(),
+        planType: PlanType = PlanType.RACE,
+        baseWeeks: Int? = null,
     ): PlanRequest {
         val start = PlanRequestValidator.defaultStartDate(TODAY)
         return PlanRequest(
             name = "Test Runner plan",
             method = method,
             anchor = anchor,
-            raceDate = start.plusWeeks(weeks - 1L).with(TemporalAdjusters.nextOrSame(raceDay)),
+            raceDate = start.plusWeeks(weeks - 1L).with(TemporalAdjusters.nextOrSame(raceDay)).takeIf { planType == PlanType.RACE },
             raceDistanceM = raceDistanceM,
             startDate = null,
             runsPerWeek = runsPerWeek,
@@ -123,6 +129,8 @@ object PlanFixtures {
             downWeekEvery = downWeekEvery,
             availability = availability,
             limitedWeekdays = limitedWeekdays,
+            planType = planType,
+            baseWeeks = baseWeeks,
         )
     }
 

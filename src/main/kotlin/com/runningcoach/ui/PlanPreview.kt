@@ -65,7 +65,7 @@ internal fun PreviewCard(
     Panel(Modifier.fillMaxWidth()) {
         PanelHeader(
             "Preview",
-            plan?.let { "${it.spec.startDate.format(Dates.dayMonthYear)} – ${it.spec.raceDate.format(Dates.dayMonthYear)}" },
+            plan?.let { "${it.spec.startDate.format(Dates.dayMonthYear)} – ${it.spec.endDate.format(Dates.dayMonthYear)}" },
         )
         (state.validation as? PlanValidation.Blocked)?.let { Notice(it.message, tone = Tone.DANGER) }
         if (plan == null) {
@@ -167,7 +167,7 @@ private fun WeekPeek(
             Muted(leadIn)
             return@Column
         }
-        DayOfWeek.entries.map(monday::with).filter { it in spec.startDate..spec.raceDate }.forEach { date ->
+        DayOfWeek.entries.map(monday::with).filter { it in spec.startDate..spec.endDate }.forEach { date ->
             Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(Spacing.l)) {
                 Cap(date.format(Dates.weekdayDay), Modifier.width(PeekDayWidth).padding(top = Spacing.xs))
                 val day = workouts.filter { it.date == date }

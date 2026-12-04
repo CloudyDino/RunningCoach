@@ -15,13 +15,14 @@ import kotlin.math.ceil
  * (`Analytics.recentInjury`) rules out regaining [establishedVolume] (AC 150). [goalTimeSec] is the optional race goal,
  * which only the plan's record keeps (SPEC AC 83). [downWeekEvery] is the down-week interval N, null for Off (AC 87).
  * [availability] is each plan date's resolved availability (SPEC AC 24); [limitedWeekdays] are the run pattern's LIMITED
- * weekdays, each with its cap in seconds or null for none (AC 58).
+ * weekdays, each with its cap in seconds or null for none (AC 58). A [planType] other than RACE needs no [raceDate] or
+ * race distance; a Base plan runs [baseWeeks] full weeks, [PlanRequestValidator.DEFAULT_BASE_WEEKS] when null (SPEC AC 110).
  */
 data class PlanRequest(
     val name: String,
     val method: TrainingMethod,
     val anchor: AnchorCandidate?,
-    val raceDate: LocalDate,
+    val raceDate: LocalDate?,
     val raceDistanceM: Double,
     val startDate: LocalDate?,
     val runsPerWeek: Int,
@@ -38,6 +39,8 @@ data class PlanRequest(
     val downWeekEvery: Int? = null,
     val availability: PlanAvailability = PlanAvailability.NONE,
     val limitedWeekdays: Map<DayOfWeek, Int?> = emptyMap(),
+    val planType: PlanType = PlanType.RACE,
+    val baseWeeks: Int? = null,
 )
 
 /** A rejected input; [field] is one of the `FIELD_` names on [PlanRequestValidator]. */
@@ -62,15 +65,16 @@ sealed interface PlanValidation {
 }
 
 /**
- * A validated request: [startDate] is the athlete's first day, [weeks] counts from [folderStart] through race week,
- * [anchorVdot] sets every band. The volume inputs, the goal, the down-week interval, the availability and the limited
- * weekdays are [PlanRequest]'s.
+ * A validated request: [startDate] is the athlete's first day, [weeks] counts from [folderStart] through race week, or
+ * through the last full week of a plan without a race, which has no [raceDate]; [anchorVdot] sets every band. The volume
+ * inputs, the goal, the down-week interval, the availability, the limited weekdays and the plan type are
+ * [PlanRequest]'s.
  */
 data class PlanSpec(
     val name: String,
     val method: TrainingMethod,
     val startDate: LocalDate,
-    val raceDate: LocalDate,
+    val raceDate: LocalDate?,
     val raceDistanceM: Double,
     val weeks: Int,
     val runsPerWeek: Int,
@@ -87,6 +91,7 @@ data class PlanSpec(
     val downWeekEvery: Int? = null,
     val availability: PlanAvailability = PlanAvailability.NONE,
     val limitedWeekdays: Map<DayOfWeek, Int?> = emptyMap(),
+    val planType: PlanType = PlanType.RACE,
 ) {
     /** The Monday on or before [startDate]: intervals.icu dates every plan workout from it (SPEC AC 129). */
     val folderStart: LocalDate get() = mondayOnOrBefore(startDate)
@@ -97,8 +102,20 @@ data class PlanSpec(
     /** Full weeks F, race week included. */
     val fullWeeks: Int get() = weeks - leadInWeeks
 
-    /** Build weeks B = F − 3, ending at the peak week before the taper weeks and race week (SPEC AC 53, 144). */
-    val buildWeeks: Int get() = (fullWeeks - 1 - TAPER_SHARES.size).coerceAtLeast(0)
+    /**
+     * Build weeks B: F − 3 for a race plan, ending at the peak week before the taper weeks and race week (SPEC AC 53,
+     * 144); every full week of a Base plan, building to its target (AC 111); none in a Maintenance plan (AC 118).
+     */
+    val buildWeeks: Int
+        get() =
+            when (planType) {
+                PlanType.RACE -> (fullWeeks - 1 - TAPER_SHARES.size).coerceAtLeast(0)
+                PlanType.BASE -> fullWeeks
+                PlanType.MAINTENANCE -> 0
+            }
+
+    /** The plan's last day: race day, or the Sunday of the last full week of a plan without a race. */
+    val endDate: LocalDate get() = raceDate ?: folderStart.plusWeeks(weeks.toLong()).minusDays(1)
 
     /** The week index, in weeks from [folderStart], of full week [fullWeek] (week 1 is the first). */
     fun weekIndex(fullWeek: Int): Int = leadInWeeks + fullWeek - 1
@@ -152,6 +169,7 @@ object PlanRequestValidator {
     const val FIELD_VOLUME_CEILING = "volumeCeiling"
     const val FIELD_ANCHOR = "anchor"
     const val FIELD_DOWN_WEEKS = "downWeeks"
+    const val FIELD_WEEKS = "weeks"
 
     const val NO_ANCHOR_MESSAGE =
         "Mark an activity as a hard effort or enter a recent race result, so the plan has a fitness anchor."
@@ -164,6 +182,13 @@ object PlanRequestValidator {
 
     /** The weeks a plan may run, as [planWeeks] counts them (SPEC "Generator input limits and constraints"). */
     val PLAN_WEEKS = 6..30
+
+    /** The full weeks a Base plan may run (SPEC AC 110), and its default (app default, no book source). */
+    val BASE_WEEKS = 6..30
+    const val DEFAULT_BASE_WEEKS = 10
+
+    /** The full weeks of a Maintenance plan: four 4-week blocks (SPEC AC 118). */
+    const val MAINTENANCE_WEEKS = 16
 
     /** The down-week intervals a plan may have; null is Off (SPEC AC 86). */
     val DOWN_WEEK_INTERVALS = setOf(3, 4, 5)
@@ -267,7 +292,15 @@ object PlanRequestValidator {
         val currentVolume = req.currentVolume ?: return PlanValidation.Blocked(NO_CURRENT_VOLUME_MESSAGE)
         val start = req.startDate ?: defaultStartDate(req.today)
         val availableDays = DayOfWeek.entries.size - req.unavailableDays.size
-        val weeks = planWeeks(start, req.raceDate)
+        val race = req.planType == PlanType.RACE
+        val leadIn = if (start == mondayOnOrBefore(start)) 0 else 1
+        val baseWeeks = req.baseWeeks ?: DEFAULT_BASE_WEEKS
+        val weeks =
+            when (req.planType) {
+                PlanType.RACE -> req.raceDate?.let { planWeeks(start, it) }
+                PlanType.BASE -> leadIn + baseWeeks
+                PlanType.MAINTENANCE -> leadIn + MAINTENANCE_WEEKS
+            }
         val anchorVdot = AnchorSelector.anchorVdot(anchor)
         val errors =
             buildList {
@@ -289,7 +322,9 @@ object PlanRequestValidator {
                 if (start.isBefore(req.today)) {
                     add(ValidationError(FIELD_START_DATE, "The start date $start is before today (${req.today})."))
                 }
-                if (weeks !in PLAN_WEEKS) {
+                if (race && weeks == null) {
+                    add(ValidationError(FIELD_RACE_DATE, "Choose a race date."))
+                } else if (race && weeks !in PLAN_WEEKS) {
                     add(
                         ValidationError(
                             FIELD_RACE_DATE,
@@ -298,7 +333,11 @@ object PlanRequestValidator {
                         ),
                     )
                 }
-                if (!req.raceDistanceM.isFinite() || req.raceDistanceM !in RACE_DISTANCE_M) {
+                if (req.planType == PlanType.BASE && baseWeeks !in BASE_WEEKS) {
+                    add(ValidationError(FIELD_WEEKS, "Choose ${BASE_WEEKS.first} to ${BASE_WEEKS.last} weeks."))
+                }
+                // A plan without a race needs no race distance (SPEC AC 110).
+                if (race && (!req.raceDistanceM.isFinite() || req.raceDistanceM !in RACE_DISTANCE_M)) {
                     add(
                         ValidationError(
                             FIELD_RACE_DISTANCE,
@@ -306,7 +345,7 @@ object PlanRequestValidator {
                                 "${formatDecimal(RACE_DISTANCE_M.endInclusive)} m, not ${req.raceDistanceM} m.",
                         ),
                     )
-                } else if (Vdot.raceTimeSecOrNull(anchorVdot, req.raceDistanceM) == null) {
+                } else if (race && Vdot.raceTimeSecOrNull(anchorVdot, req.raceDistanceM) == null) {
                     add(ValidationError(FIELD_RACE_DISTANCE, "The fitness anchor predicts no race time over ${req.raceDistanceM} m."))
                 } else if (req.method.bandRaceDistancesM.any { Vdot.raceTimeSecOrNull(anchorVdot, it) == null }) {
                     // Generation would throw on the first band whose race distance the anchor cannot pace.
@@ -320,7 +359,8 @@ object PlanRequestValidator {
                 if ((req.volumeCeiling ?: 0.0) > PlanGenerator.LARGEST_CEILING) {
                     add(ValidationError(FIELD_VOLUME_CEILING, "The weekly volume ceiling is too large to build a plan for."))
                 }
-                if (req.downWeekEvery != null && req.downWeekEvery !in DOWN_WEEK_INTERVALS) {
+                // A Maintenance plan has no down weeks, so it ignores the setting (SPEC AC 118).
+                if (req.planType != PlanType.MAINTENANCE && req.downWeekEvery != null && req.downWeekEvery !in DOWN_WEEK_INTERVALS) {
                     add(ValidationError(FIELD_DOWN_WEEKS, DOWN_WEEKS_MESSAGE))
                 }
                 if (req.longRunDay in req.unavailableDays) {
@@ -338,9 +378,9 @@ object PlanRequestValidator {
                 name = req.name,
                 method = req.method,
                 startDate = start,
-                raceDate = req.raceDate,
+                raceDate = req.raceDate.takeIf { race },
                 raceDistanceM = req.raceDistanceM,
-                weeks = weeks,
+                weeks = checkNotNull(weeks),
                 runsPerWeek = req.runsPerWeek,
                 unavailableDays = req.unavailableDays,
                 longRunDay = req.longRunDay,
@@ -352,9 +392,10 @@ object PlanRequestValidator {
                 recentLongestRun = req.recentLongestRun,
                 recentInjury = req.recentInjury,
                 goalTimeSec = req.goalTimeSec,
-                downWeekEvery = req.downWeekEvery,
+                downWeekEvery = req.downWeekEvery.takeIf { req.planType != PlanType.MAINTENANCE },
                 availability = req.availability,
                 limitedWeekdays = req.limitedWeekdays,
+                planType = req.planType,
             ),
         )
     }

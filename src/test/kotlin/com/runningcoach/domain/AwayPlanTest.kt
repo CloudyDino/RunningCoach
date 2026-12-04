@@ -178,7 +178,7 @@ class AwayPlanTest {
         val daysBefore = { w: PlannedWorkout -> ChronoUnit.DAYS.between(w.date, plan.spec.raceDate) }
 
         assertEquals(10, f1)
-        assertEquals(MONDAY, plan.spec.raceDate.dayOfWeek)
+        assertEquals(MONDAY, checkNotNull(plan.spec.raceDate).dayOfWeek)
         assertTrue(plan.workouts.filter { it.kind == WorkoutKind.LONG }.all { daysBefore(it) >= method.longRunMinDaysBeforeRace })
         assertTrue(plan.workouts.filter { it.kind == WorkoutKind.QUALITY }.all { daysBefore(it) >= method.qualityMinDaysBeforeRace })
         AwayChecks.assertAwayPlan(plan, noAway)
@@ -250,7 +250,7 @@ class AwayPlanTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("methods")
     fun `an away period over the whole plan but race day leaves only the race, unchanged (AC 25, 40, 208)`(method: TrainingMethod) {
-        val raceDate = spec(request(method)).raceDate
+        val raceDate = checkNotNull(spec(request(method)).raceDate)
         val away = PlanFixtures.away(day(0, MONDAY)..raceDate.plusDays(1))
         val (plan, noAway) = plans(request(method, availability = away))
 

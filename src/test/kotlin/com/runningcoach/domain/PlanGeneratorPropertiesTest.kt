@@ -172,7 +172,7 @@ class PlanGeneratorPropertiesTest {
                 recentLongestRun = PlanFixtures.athleteLongestRun(case.method),
                 ceiling = minOf(case.ceiling * current, PlanFixtures.GENEROUS_CEILING),
             )
-        val stretches = AWAY_STRETCHES.getValue(case.stretch)(case.weeks, plain.raceDate)
+        val stretches = AWAY_STRETCHES.getValue(case.stretch)(case.weeks, checkNotNull(plain.raceDate))
         val request = plain.copy(availability = PlanFixtures.away(*stretches.toTypedArray()))
         val base = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request), "AC 48").spec
 
@@ -715,7 +715,7 @@ class PlanGeneratorPropertiesTest {
                 recentLongestRun = PlanFixtures.athleteLongestRun(method),
             )
         val plan = PlanFixtures.planAt(request, PlanFixtures.GENEROUS_CEILING)
-        val sharpener = plan.workouts.single { it.date == plan.spec.raceDate.minusDays(2) }
+        val sharpener = plan.workouts.single { it.date == checkNotNull(plan.spec.raceDate).minusDays(2) }
 
         assertEquals(WorkoutKind.QUALITY, sharpener.kind, "Singles sharpener: $sharpener")
         plan.workouts.filter { it.kind == WorkoutKind.QUALITY }.forEach {

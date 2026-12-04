@@ -29,7 +29,7 @@ class ReturnLimitedPlanTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("methods")
     fun `a limited or normal race day keeps the race unchanged (AC 28)`(method: TrainingMethod) {
-        val raceDate = spec(request(method)).raceDate
+        val raceDate = checkNotNull(spec(request(method)).raceDate)
         for (availability in listOf(Availability.LIMITED, Availability.NORMAL)) {
             val (plan, plain) =
                 plans(

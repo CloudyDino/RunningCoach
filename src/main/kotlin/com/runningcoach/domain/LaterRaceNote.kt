@@ -21,8 +21,10 @@ data class LaterRaceNote(
             spec: PlanSpec,
             windows: List<ReturnWindow>,
         ): LaterRaceNote? {
+            // A plan without a race never shows the note (SPEC AC 49).
+            val raceDate = spec.raceDate ?: return null
             val peakMonday = spec.folderStart.plusWeeks(spec.peakWeekIndex.toLong())
-            val raceMonday = mondayOnOrBefore(spec.raceDate)
+            val raceMonday = mondayOnOrBefore(raceDate)
             val lastDay =
                 windows
                     .filter { it.last >= peakMonday && it.first < raceMonday.plusWeeks(1) }
@@ -30,7 +32,7 @@ data class LaterRaceNote(
             // The race keeps its distance from its peak week, which must start after the return's last day.
             val weeksFromPeak = ChronoUnit.WEEKS.between(peakMonday, raceMonday)
             val earliestRaceMonday = mondayOnOrBefore(lastDay).plusWeeks(1 + weeksFromPeak)
-            return LaterRaceNote(earliestRaceMonday.with(TemporalAdjusters.nextOrSame(spec.raceDate.dayOfWeek)))
+            return LaterRaceNote(earliestRaceMonday.with(TemporalAdjusters.nextOrSame(raceDate.dayOfWeek)))
         }
     }
 }

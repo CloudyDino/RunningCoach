@@ -37,16 +37,22 @@ internal object SinglesPlanBuilder : MethodPlanBuilder {
     override val roundingUnit: Double = ProgressionRule.roundingUnit(VolumeUnit.TIME_SEC)
     override val easyNote = EASY_NOTE
 
-    /** The week's sessions in rotation, sharing [SUB_T_SHARE] of [target] as rep time; null when a rep does not fit. */
+    /**
+     * The week's sessions in rotation, sharing [SUB_T_SHARE] of [target] as rep time; null when a rep does not fit. A
+     * Base plan holds one, only in its quality weeks (SPEC AC 116); a Maintenance plan as many as a race plan's build
+     * week (AC 121).
+     */
     override fun sessions(
         plan: PlanContext,
         fullWeek: Int,
         count: Int,
         target: Double,
     ): List<List<StepNode>>? {
-        val repBudgetSec = minOf(plan.spec.method.thresholdMaxSecPerSession, (SUB_T_SHARE * target / count).toInt())
+        if (plan.spec.planType == PlanType.BASE && !plan.baseQualityWeek(fullWeek)) return emptyList()
+        val held = if (plan.spec.planType == PlanType.BASE) 1 else count
+        val repBudgetSec = minOf(plan.spec.method.thresholdMaxSecPerSession, (SUB_T_SHARE * target / held).toInt())
         val rotationStart = (fullWeek - 1) * plan.schedule.qualityDays.size
-        val sessions = List(count) { j -> subT(ROTATION[(rotationStart + j) % ROTATION.size], repBudgetSec, plan.bands) }
+        val sessions = List(held) { j -> subT(ROTATION[(rotationStart + j) % ROTATION.size], repBudgetSec, plan.bands) }
         return if (sessions.any { it == null }) null else sessions.filterNotNull()
     }
 

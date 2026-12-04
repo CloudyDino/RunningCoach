@@ -110,7 +110,7 @@ class PlanRequestValidatorTest {
 
         assertEquals(wednesday, spec.startDate)
         assertEquals(monday, spec.folderStart)
-        assertEquals(PlanRequestValidator.planWeeks(monday, request.raceDate), spec.weeks)
+        assertEquals(PlanRequestValidator.planWeeks(monday, checkNotNull(request.raceDate)), spec.weeks)
     }
 
     @Test

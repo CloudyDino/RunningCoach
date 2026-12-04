@@ -52,8 +52,8 @@ object AwayChecks {
         val schedule = schedule(spec)
         val availability = spec.availability
         val unavailable = availability.days.filterValues { it.availability == Availability.UNAVAILABLE }.keys
-        val awayDates = unavailable - spec.raceDate
-        val datedLimited = availability.days.filterValues { it.availability == Availability.LIMITED }.keys - spec.raceDate
+        val awayDates = unavailable - setOfNotNull(spec.raceDate)
+        val datedLimited = availability.days.filterValues { it.availability == Availability.LIMITED }.keys - setOfNotNull(spec.raceDate)
         val windows =
             PlanIntent(awayStretches = stretchesOf(unavailable) + availability.earlierStretches).returnWindows(spec.startDate)
         val inWindow = { date: LocalDate -> windows.any { it.covers(date) } }

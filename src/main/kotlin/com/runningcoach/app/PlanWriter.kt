@@ -177,7 +177,7 @@ class PlanWriter(
                 ownerId = ownerId,
                 athleteId = athleteId,
                 method = spec.method.id.name,
-                raceDate = spec.raceDate.toString(),
+                raceDate = spec.raceDate?.toString(),
                 raceDistanceMeters = spec.raceDistanceM,
                 requestedStartDate = spec.startDate.toString(),
                 runsPerWeek = spec.runsPerWeek,
