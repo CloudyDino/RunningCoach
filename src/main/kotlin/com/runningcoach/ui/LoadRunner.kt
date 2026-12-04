@@ -4,36 +4,46 @@ import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.PreferencesException
 import com.runningcoach.data.IntervalsApiException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 
 /**
  * Runs one load at a time in [scope]: a new load cancels the one in progress; [setStatus] tracks loading and the error
- * an intervals.icu, preferences-file or other [LoadException] failure reports.
+ * an intervals.icu, preferences-file or other [LoadException] failure reports. Only the current load reports, so a load
+ * superseded meanwhile, the original of a follow-up load it started itself included, never clears its successor's status.
  */
 internal class LoadRunner(
     private val scope: CoroutineScope,
     private val setStatus: (loading: Boolean, error: String?) -> Unit,
 ) {
+    @Volatile
     private var current: Job? = null
 
     fun launch(load: suspend () -> Unit): Job {
         current?.cancel()
-        return scope
-            .launch {
-                setStatus(true, null)
+        // Started once it is current, so even a load that runs at once reports as the current one.
+        val job =
+            scope.launch(start = CoroutineStart.LAZY) {
+                val self = coroutineContext.job
+                val report = { loading: Boolean, error: String? -> if (current === self) setStatus(loading, error) }
+                report(true, null)
                 try {
                     load()
-                    setStatus(false, null)
+                    report(false, null)
                 } catch (e: IntervalsApiException) {
-                    setStatus(false, e.message)
+                    report(false, e.message)
                 } catch (e: LoadException) {
-                    setStatus(false, e.message)
+                    report(false, e.message)
                 } catch (e: PreferencesException) {
-                    setStatus(false, e.message)
+                    report(false, e.message)
                 }
-            }.also { current = it }
+            }
+        current = job
+        job.start()
+        return job
     }
 
     /** Cancels the load in progress, if any, leaving the status as it was. */

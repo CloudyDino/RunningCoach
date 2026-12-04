@@ -18,6 +18,7 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -48,16 +49,20 @@ internal class GeneratorTestbed(
     /** A 12-week plan's race day: the Saturday of the default start's 12th week. */
     val raceDate: LocalDate = start.plusWeeks(RACE_WEEKS - 1L).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
 
-    /** A holder whose coroutines and preference I/O run on [scope]'s scheduler, and generation there too unless on [compute]. */
+    /**
+     * A holder whose coroutines and preference I/O run on [scope]'s scheduler, and generation there too unless on
+     * [compute]; its own coroutines in [holderScope], by default [scope]'s background scope.
+     */
     fun holder(
         scope: TestScope,
         compute: CoroutineDispatcher? = null,
+        holderScope: CoroutineScope = scope.backgroundScope,
     ): Pair<AthleteSession, GeneratorHolder> {
         val dispatcher = StandardTestDispatcher(scope.testScheduler)
         val services = AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, dispatcher)
         val session = AthleteSession(testClient(server), OWNER, listOf(OWNER, COACHED), services)
         val holder =
-            GeneratorHolder(session, PlanWriter(session, VerificationRunner(session)), scope.backgroundScope, compute ?: dispatcher)
+            GeneratorHolder(session, PlanWriter(session, VerificationRunner(session)), holderScope, compute ?: dispatcher)
         // Starts the athlete-change and write-lock collectors before the test acts.
         scope.testScheduler.runCurrent()
         return session to holder

@@ -19,9 +19,14 @@ import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.formatDuration
+import com.runningcoach.testing.respondJson
 import com.runningcoach.ui.GeneratorTestbed.Companion.COACHED
 import com.runningcoach.ui.GeneratorTestbed.Companion.OWNER
 import com.runningcoach.ui.GeneratorTestbed.Companion.event
+import io.ktor.http.HttpMethod
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -30,6 +35,7 @@ import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.time.DayOfWeek.THURSDAY
 import java.time.LocalDate
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -38,6 +44,14 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.measureTime
+
+/** Runs each dispatched coroutine at once on the dispatching thread. */
+private object DirectDispatcher : CoroutineDispatcher() {
+    override fun dispatch(
+        context: CoroutineContext,
+        block: Runnable,
+    ) = block.run()
+}
 
 /** The plan builder's plan types, Down weeks select, availability input and notes, asserted on the holder (SPEC §3, §1). */
 class GeneratorPlanTypesTest {
@@ -146,6 +160,47 @@ class GeneratorPlanTypesTest {
             // A plan inside the read window starts no load.
             holder.setRaceDate(race.minusWeeks(2))
             testScheduler.runCurrent()
+            assertFalse(holder.state.value.loading)
+            session.close()
+        }
+
+    @Test
+    fun `AC 24 the read a load starts again through race day keeps loading shown until it lands, whatever the dispatcher`() =
+        runTest {
+            val race = LocalDate.of(2027, 10, 23)
+            // The first calendar read waits until the race moves past it; the read again waits until the test looks.
+            val first = CompletableDeferred<Unit>()
+            val firstReached = CompletableDeferred<Unit>()
+            val again = CompletableDeferred<Unit>()
+            val reached = CompletableDeferred<Unit>()
+            bed.server.on(HttpMethod.Get, "/athlete/$OWNER/events") {
+                firstReached.complete(Unit)
+                first.await()
+                respondJson("[]")
+            }
+            bed.server.on(HttpMethod.Get, "/athlete/$OWNER/events") {
+                reached.complete(Unit)
+                again.await()
+                respondJson("[]")
+            }
+            bed.athlete(OWNER)
+            // The holder's loads run where they are dispatched, at once: a load launched from inside another then starts
+            // before that one finishes, as on a multi-threaded dispatcher.
+            val direct = CoroutineScope(backgroundScope.coroutineContext + DirectDispatcher)
+            val (session, holder) = bed.holder(this, holderScope = direct)
+
+            val load = holder.load()
+            firstReached.await()
+            holder.setStartDate(LocalDate.of(2027, 4, 5))
+            bed.fillRace(holder)
+            holder.setRaceDate(race)
+            first.complete(Unit)
+            load.join()
+            reached.await()
+
+            assertTrue(holder.state.value.loading, "the read again through $race is in flight")
+            again.complete(Unit)
+            holder.reloaded()
             assertFalse(holder.state.value.loading)
             session.close()
         }
