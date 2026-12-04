@@ -244,6 +244,7 @@ class ScreenshotsTest {
     /**
      * An actionable Away card on a plan built here (SPEC AC 62, 214): a week's away period, its diff, the goal line and
      * what Accept writes and leaves in intervals.icu (Manual check M2), below the advisory card of the calendar's injury.
+     * Wide, the diff has a Date, Now and Proposed column; below the Medium width each row stacks Now above Proposed.
      */
     @Test
     fun `render an actionable Away card`() {
@@ -259,20 +260,26 @@ class ScreenshotsTest {
                 runsPerWeek = 5,
                 goalTimeSec = HALF_GOAL_SEC,
             )
-        var shown = false
-        render(
-            "dark-1440-suggestions-away",
-            1440,
-            AWAY_CARD_HEIGHT,
-            "DARK",
-            AppTab.SUGGESTIONS,
-            ownerSettings = AthleteSettings(awayPeriods = listOf(AwayPeriodRecord("$AWAY_FIRST", "${AWAY_FIRST.plusDays(6)}"))),
-            plans = mapOf("$FOLDER" to record),
-            inspect = { scene ->
-                shown = scene.has("Away 21 Dec – 27 Dec") && scene.nodes().any { n -> n.labels().any { OLD_WORKOUTS_STAY in it } }
-            },
-        )
-        assertTrue(shown)
+        for ((width, stacked) in listOf(1440 to false, 720 to true)) {
+            var shown = false
+            var columns = false
+            render(
+                "dark-$width-suggestions-away",
+                width,
+                AWAY_CARD_HEIGHT,
+                "DARK",
+                AppTab.SUGGESTIONS,
+                ownerSettings = AthleteSettings(awayPeriods = listOf(AwayPeriodRecord("$AWAY_FIRST", "${AWAY_FIRST.plusDays(6)}"))),
+                plans = mapOf("$FOLDER" to record),
+                inspect = { scene ->
+                    shown = scene.has("Away 21 Dec – 27 Dec") && scene.nodes().any { n -> n.labels().any { OLD_WORKOUTS_STAY in it } }
+                    columns = scene.has("Date")
+                },
+            )
+            assertTrue(shown, "$width")
+            // The Date column's header, or none with each row stacked.
+            assertEquals(!stacked, columns, "$width")
+        }
     }
 
     /** The log-out confirmation below the account row (SPEC AC 122); SettingsLayoutTest checks its placement on every run. */
@@ -521,7 +528,7 @@ class ScreenshotsTest {
         val easy = mi(4.0)
         val long = mi(10.0 + w * 0.3)
         return listOf(
-            W(w, 1, "Easy $easy mi + strides", listOf(easyStep(easy), strides()), "${easyText(easy)}\n- 6x 20s strides", easy),
+            W(w, 1, "Easy $easy mi + strides", listOf(easyStep(easy), strides()), "${easyText(easy)}\n\n$STRIDES_TEXT", easy),
             if (down) easyRun(w, 2, mi(4.0)) else W(w, 2, "2 × 15 min T", tempoSteps(), TEMPO_TEXT, mi(7.0)),
             easyRun(w, 3, easy),
             if (down) easyRun(w, 5, mi(5.0)) else W(w, 5, "5 × 1000 m I", intervalSteps(), INTERVAL_TEXT, mi(6.5)),
@@ -553,7 +560,11 @@ class ScreenshotsTest {
     private fun strides() =
         StepDto(
             reps = 6,
-            steps = listOf(StepDto(text = "strides", duration = 20.0), StepDto(text = "walk back", duration = 60.0, intensity = "rest")),
+            steps =
+                listOf(
+                    StepDto(text = "strides", duration = 20.0),
+                    StepDto(text = "walk back", duration = 60.0, intensity = "rest", pace = pace(REST_FAST, REST_SLOW)),
+                ),
         )
 
     private fun warmUpAndCoolDown(work: StepDto) =
@@ -570,7 +581,7 @@ class ScreenshotsTest {
                 steps =
                     listOf(
                         StepDto(text = "T", duration = 900.0, pace = pace(425.0, 435.0)),
-                        StepDto(text = "jog", duration = 180.0, intensity = "rest"),
+                        StepDto(text = "jog", duration = 180.0, intensity = "rest", pace = pace(REST_FAST, REST_SLOW)),
                     ),
             ),
         )
@@ -582,7 +593,7 @@ class ScreenshotsTest {
                 steps =
                     listOf(
                         StepDto(text = "I", distance = 1000.0, pace = pace(388.0, 394.0)),
-                        StepDto(text = "jog", duration = 180.0, intensity = "rest"),
+                        StepDto(text = "jog", duration = 180.0, intensity = "rest", pace = pace(REST_FAST, REST_SLOW)),
                     ),
             ),
         )
@@ -664,11 +675,15 @@ class ScreenshotsTest {
     }
 
     private companion object {
+        // Recoveries walked or jogged at 15:00-20:00/mi, as generated plans write them, so every step can be written.
+        const val REST_FAST = 900.0
+        const val REST_SLOW = 1200.0
+        const val STRIDES_TEXT = "6x\n- 20s strides\n- 60s 15:00-20:00/mi Pace walk back"
         const val TEMPO_TEXT =
-            "- 2mi 8:50-9:40/mi Pace warm up\n2x\n- 15m 7:05-7:15/mi Pace T\n- 3m jog\n" +
+            "- 2mi 8:50-9:40/mi Pace warm up\n\n2x\n- 15m 7:05-7:15/mi Pace T\n- 3m 15:00-20:00/mi Pace jog\n\n" +
                 "- 1.5mi 8:50-9:40/mi Pace cool down"
         const val INTERVAL_TEXT =
-            "- 2mi 8:50-9:40/mi Pace warm up\n5x\n- 1km 6:28-6:34/mi Pace I\n- 3m jog\n" +
+            "- 2mi 8:50-9:40/mi Pace warm up\n\n5x\n- 1km 6:28-6:34/mi Pace I\n- 3m 15:00-20:00/mi Pace jog\n\n" +
                 "- 1.5mi 8:50-9:40/mi Pace cool down"
         const val OWNER = "i100001"
         const val COACHED_A = "i100002"

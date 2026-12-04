@@ -131,7 +131,7 @@ fun SuggestionsScreen(holder: SuggestionsHolder) {
         }
     }
     state.confirming?.let { ThresholdConfirm(it, holder) }
-    state.replacePrompt?.let { RevisionReplaceDialog(it, holder) }
+    state.replacePrompt?.let { ReplacePlanDialog(it, REVISION_REPLACES, { holder.confirmReplace() }, holder::declineReplace) }
 }
 
 /** Shown while the folder's method is unknown: its suggestions cannot be accepted until one is chosen (AC 63). */

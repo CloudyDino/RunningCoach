@@ -80,7 +80,7 @@ class SuggestionCardTextTest {
             "\"Spring 10K\" is applied, with 12 of its workouts on the calendar from today. The revised plan is applied in its " +
                 "place from tomorrow. The current plan's workouts from tomorrow on stay in intervals.icu; clear them there, as " +
                 "RunningCoach never deletes anything.",
-            revisionReplaceText(ReplaceInfo(7, "Spring 10K", 12)),
+            replacePlanText(ReplaceInfo(7, "Spring 10K", 12), REVISION_REPLACES),
         )
     }
 

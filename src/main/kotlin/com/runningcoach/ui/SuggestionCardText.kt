@@ -1,6 +1,5 @@
 package com.runningcoach.ui
 
-import com.runningcoach.app.ReplaceInfo
 import com.runningcoach.app.shortReason
 import com.runningcoach.domain.DATE_LOCALE
 import com.runningcoach.domain.DAY_MONTH
@@ -152,7 +151,5 @@ internal fun awayCardNotes(s: Suggestion): List<String> =
                 .takeIf { s.writable },
         )
 
-/** The replace prompt for a revised plan, naming the applied plan [info] it replaces (SPEC AC 69). */
-internal fun revisionReplaceText(info: ReplaceInfo): String =
-    "\"${info.currentPlanName}\" is applied, with ${info.futureWorkoutEventCount} of its workouts on the calendar from today. " +
-        "The revised plan is applied in its place from tomorrow. $OLD_WORKOUTS_STAY"
+/** What applying a revised plan does to the applied one, in its replace prompt (SPEC AC 69, Manual check M2). */
+internal const val REVISION_REPLACES = "The revised plan is applied in its place from tomorrow. $OLD_WORKOUTS_STAY"

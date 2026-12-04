@@ -16,7 +16,6 @@ import com.runningcoach.domain.LOOKBACK_WEEKS
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
 import com.runningcoach.ui.components.ButtonKind
-import com.runningcoach.ui.components.ConfirmDialog
 import com.runningcoach.ui.components.ErrorText
 import com.runningcoach.ui.components.Hairline
 import com.runningcoach.ui.components.IconAction
@@ -57,17 +56,7 @@ fun GeneratorScreen(
             }
         })
     }
-    state.replacePrompt?.let { info ->
-        ConfirmDialog(
-            "Replace the applied plan?",
-            "\"${info.currentPlanName}\" is applied, with ${info.futureWorkoutEventCount} of its workouts on the calendar " +
-                "from today. Applying the new plan replaces it.",
-            "Replace",
-            { holder.confirmReplace() },
-            holder::declineReplace,
-            confirmKind = ButtonKind.DANGER_FILLED,
-        )
-    }
+    state.replacePrompt?.let { info -> ReplacePlanDialog(info, NEW_PLAN_REPLACES, { holder.confirmReplace() }, holder::declineReplace) }
 }
 
 @Composable
