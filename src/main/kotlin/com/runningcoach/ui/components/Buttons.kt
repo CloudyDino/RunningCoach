@@ -45,6 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
@@ -75,7 +76,7 @@ fun AppButton(
             Icon(icon, null, Modifier.size(IconSize.inline))
             Spacer(Modifier.width(Spacing.m))
         }
-        Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
     val shape = MaterialTheme.shapes.small
     val padding = PaddingValues(horizontal = Spacing.xl)
@@ -159,7 +160,7 @@ fun IconAction(
                     } else {
                         Modifier
                     },
-                ).clickable(enabled = enabled, onClick = onClick),
+                ).clickable(enabled = enabled, role = Role.Button, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, tooltip, Modifier.size(17.dp), tint = if (enabled) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.5f))
@@ -223,13 +224,21 @@ fun SelectButton(
             .clip(shape)
             .background(colors.surface)
             .border(1.dp, if (expanded || hovered) colors.primary else colors.outline, shape)
-            .clickable(interaction, null, enabled = enabled, onClick = onClick)
+            .clickable(interaction, null, enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(contentPadding),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(if (leading != null) Spacing.ml else Spacing.m),
     ) {
         leading?.invoke()
-        prefix?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, maxLines = 1) }
+        prefix?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         Column(Modifier.weight(1f, fill = fillWidth)) {
             Text(
                 value,

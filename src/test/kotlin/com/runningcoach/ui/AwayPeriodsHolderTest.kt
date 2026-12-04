@@ -327,10 +327,10 @@ class AwayPeriodsHolderTest {
 
             assertEquals(
                 listOf(
-                    Triple("10 Mar 2027 – 11 Mar 2027", "Available", null),
-                    Triple("10 Mar 2027 – 12 Mar 2027", "Unavailable", "Trip"),
-                    Triple("5 Apr 2027 – 9 Apr 2027", "Limited · ≤ 30 min", null),
-                    Triple("5 Apr 2027 – 9 Apr 2027", "Limited", null),
+                    Triple("Wed 10 Mar 2027 – Thu 11 Mar 2027", "Available", null),
+                    Triple("Wed 10 Mar 2027 – Fri 12 Mar 2027", "Unavailable", "Trip"),
+                    Triple("Mon 5 Apr 2027 – Fri 9 Apr 2027", "Limited · ≤ 30 min", null),
+                    Triple("Mon 5 Apr 2027 – Fri 9 Apr 2027", "Limited", null),
                 ),
                 rows.map { Triple(it.dates, it.label, it.span.note) },
             )
@@ -341,7 +341,7 @@ class AwayPeriodsHolderTest {
             testScheduler.runCurrent()
             testScheduler.advanceUntilIdle()
             assertEquals(
-                listOf("10 Mar 2027 – 12 Mar 2027" to "Trip"),
+                listOf("Wed 10 Mar 2027 – Fri 12 Mar 2027" to "Trip"),
                 holder.state.value.rows
                     .map { it.dates to it.span.note },
             )

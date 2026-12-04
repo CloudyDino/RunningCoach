@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -72,11 +73,13 @@ import com.runningcoach.ui.ChipWorkout
 import com.runningcoach.ui.ConnectionFooter
 import com.runningcoach.ui.CreateResultView
 import com.runningcoach.ui.DayChange
+import com.runningcoach.ui.KeyPress
 import com.runningcoach.ui.OLD_WORKOUTS_DELETED
 import com.runningcoach.ui.PlanPreview
 import com.runningcoach.ui.REALIGN_REPLACES
 import com.runningcoach.ui.ReplaceReview
 import com.runningcoach.ui.ReplaceReviewSheet
+import com.runningcoach.ui.ShortcutRouter
 import com.runningcoach.ui.components.AppMenu
 import com.runningcoach.ui.components.Inset
 import com.runningcoach.ui.components.Muted
@@ -226,24 +229,52 @@ class ScreenshotsTest {
     }
 
     /**
-     * The plan form once its auto preview has run (SPEC AC 114): with no Preview button, the blank race date and plan
-     * name say so under their fields. The other captures settle before that preview's delay is up; this one settles
-     * until the preview has said so.
+     * The plan form once its auto preview has run (SPEC AC 114): with no Preview button and nothing touched yet, no field
+     * shows an error; the preview card's checklist says the race date is still needed, and so does the line by its
+     * disabled Create buttons. The other captures settle before that preview's delay is up; this one settles until the
+     * preview has said so.
      */
     @Test
     fun `render the plan form after its auto preview`() {
-        val told = { scene: ImageComposeScene -> scene.has(PlanRequestValidator.RACE_DATE_MISSING) && scene.has("Enter a plan name.") }
+        val told = { scene: ImageComposeScene -> scene.has("Add a race date to create the plan.") }
         var shown = false
-        render(
-            "dark-1440-generate-auto-preview",
-            1440,
-            960,
-            "DARK",
-            AppTab.GENERATE,
-            until = told,
-            inspect = { shown = told(it) },
-        )
-        assertTrue(shown)
+        var quiet = false
+        for (theme in listOf("DARK", "LIGHT")) {
+            render(
+                "${theme.lowercase()}-1440-generate-auto-preview",
+                1440,
+                960,
+                theme,
+                AppTab.GENERATE,
+                until = told,
+                inspect = {
+                    shown = told(it)
+                    quiet = !it.has(PlanRequestValidator.RACE_DATE_MISSING) && !it.has("Enter a plan name.")
+                },
+            )
+            assertTrue(shown)
+            assertTrue(quiet)
+        }
+    }
+
+    /** ⌘/ opens the keyboard shortcut list over the page, and the header shows its hint (DESIGN "Keyboard shortcuts"). */
+    @Test
+    fun `render the keyboard shortcut list`() {
+        for (theme in listOf("DARK", "LIGHT")) {
+            val router = ShortcutRouter()
+            var open = false
+            render(
+                "${theme.lowercase()}-1440-shortcuts",
+                1440,
+                960,
+                theme,
+                AppTab.GENERATE,
+                shortcuts = router,
+                steps = listOf { router.press(KeyPress(Key.Slash, command = true)) },
+                inspect = { open = it.has("Keyboard shortcuts") && it.has("Refresh this page") },
+            )
+            assertTrue(open)
+        }
     }
 
     /**
@@ -435,6 +466,27 @@ class ScreenshotsTest {
                 assertTrue(grouped, "$theme $width")
             }
         }
+        // J twice focuses the second row, and A opens its card to review; nothing is written.
+        val router = ShortcutRouter()
+        var reviewing = false
+        render(
+            "dark-1440-suggestions-keys",
+            1440,
+            AWAY_CARD_HEIGHT,
+            "DARK",
+            AppTab.SUGGESTIONS,
+            ownerSettings = anchored.copy(awayPeriods = listOf(AwayPeriodRecord("$AWAY_FIRST", "${AWAY_FIRST.plusDays(6)}"))),
+            plans = mapOf("$FOLDER" to realignable),
+            shortcuts = router,
+            steps =
+                listOf(
+                    { router.press(KeyPress(Key.J)) },
+                    { router.press(KeyPress(Key.J)) },
+                    { router.press(KeyPress(Key.A)) },
+                ),
+            inspect = { reviewing = it.has("Copy for AI") },
+        )
+        assertTrue(reviewing)
         for ((name, width, theme) in listOf(Triple("light-1440", 1440, "LIGHT"), Triple("dark-720", 720, "DARK"))) {
             var charted = false
             render(
@@ -710,6 +762,7 @@ class ScreenshotsTest {
         ownerSettings: AthleteSettings = AthleteSettings(),
         plans: Map<String, PlanRecord> = emptyMap(),
         events: List<EventDto> = emptyList(),
+        shortcuts: ShortcutRouter? = null,
         steps: List<(ImageComposeScene) -> Unit> = emptyList(),
         until: (ImageComposeScene) -> Boolean = { true },
         inspect: (ImageComposeScene) -> Unit = {},
@@ -744,7 +797,7 @@ class ScreenshotsTest {
                     {},
                     coroutineContext[ContinuationInterceptor] as CoroutineDispatcher,
                 )
-            val scene = ImageComposeScene(width, height, Density(1f), coroutineContext) { App(services, tab) }
+            val scene = ImageComposeScene(width, height, Density(1f), coroutineContext) { App(services, tab, shortcuts) }
             try {
                 var image: Image = scene.render()
                 var frame = 0L

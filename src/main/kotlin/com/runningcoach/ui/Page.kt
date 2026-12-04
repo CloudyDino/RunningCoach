@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.theme.Spacing
@@ -32,7 +33,7 @@ fun pagePadding(): Dp = if (LocalWindowWidth.current < Breakpoints.Expanded) Spa
 
 /**
  * A scrolling page: title, muted [context] (the athlete) and [contextDetail] (such as the plan), [titleActions] right
- * after them and right-aligned [actions], a thin loading line, then [content] in a column. [footer] stays pinned below
+ * after them and right-aligned [actions] after the shortcuts hint, a thin loading line, then [content] in a column. [footer] stays pinned below
  * the scroll area.
  */
 @Composable
@@ -87,7 +88,7 @@ private fun PageHeader(
         ) {
             // The context shows at every width: the athlete stays whole, and the detail after it shortens first.
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.l)) {
-                Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1)
+                Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (context.isNotEmpty()) {
                     Row(Modifier.weight(1f, fill = false)) {
                         Muted(context.first(), small = false, maxLines = 1)
@@ -104,8 +105,10 @@ private fun PageHeader(
                 Modifier.weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.m, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
-                content = actions,
-            )
+            ) {
+                ShortcutHint()
+                actions()
+            }
         }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
     }

@@ -121,6 +121,9 @@ internal fun goalTimeError(text: String): String? =
  * Base plan's [downWeekEvery] (null: Off), and a Post-race plan's race run [postRaceDistanceM] and race day
  * [postRaceDate]; switching keeps every other type's fields. [raceDayNote] says that an away span covers race day
  * (AC 26, 27, 211), and [handOff] offers the plan after a recovery that is ending (AC 130).
+ *
+ * [fieldErrors] holds every field's error as the form stands; the form shows only [shownErrors]: those of the fields the
+ * user has left ([visited]), and all of them once they have pressed Create ([submitted]) (DESIGN "Forms").
  */
 data class GeneratorState(
     val loading: Boolean = false,
@@ -163,7 +166,12 @@ data class GeneratorState(
     val handOff: HandOffNotice? = null,
     val readinessNote: ReadinessNote? = null,
     val prefillHelp: Map<Prefill, String> = emptyMap(),
+    val visited: Set<String> = emptySet(),
+    val submitted: Boolean = false,
 ) {
+    /** The errors the form shows: none before the user has left a field or pressed Create (DESIGN "Forms"). */
+    val shownErrors: Map<String, String> get() = if (submitted) fieldErrors else fieldErrors.filterKeys { it in visited }
+
     /** The ceiling text in the method's unit. */
     val ceilingInput: String get() = ceiling.text
 
@@ -446,7 +454,16 @@ class GeneratorHolder(
     fun setPlanType(type: PlanType) = touch(Prefill.PLAN_TYPE) { it.copy(planType = type, handOff = null) }
 
     /** Picks the down-week interval, null for Off; method switches and reloads then keep it (SPEC AC 84, 85). */
-    fun setDownWeeks(every: Int?) = touch(Prefill.DOWN_WEEKS) { it.copy(downWeekEvery = every) }
+    fun setDownWeeks(every: Int?) {
+        leave(PlanRequestValidator.FIELD_DOWN_WEEKS)
+        touch(Prefill.DOWN_WEEKS) { it.copy(downWeekEvery = every) }
+    }
+
+    /**
+     * Marks [field] (a `FIELD_` key) as left by the user, so its error shows from now on (DESIGN "Forms"). Text fields
+     * call this as they lose focus; pickers, steppers and toggles are left as soon as they are set.
+     */
+    fun leave(field: String) = mutableState.update { if (field in it.visited) it else it.copy(visited = it.visited + field) }
 
     /** Sets a Base plan's full weeks as typed; blank stands for [PlanRequestValidator.DEFAULT_BASE_WEEKS]. */
     fun setBaseWeeks(text: String) = edit { it.copy(baseWeeks = text) }
@@ -455,7 +472,10 @@ class GeneratorHolder(
     fun setPostRaceDistance(distanceM: Double) = edit { it.copy(postRaceDistanceM = distanceM) }
 
     /** Sets a Post-race plan's race day; the start date becomes the later of the day after it and tomorrow (SPEC AC 108). */
-    fun setPostRaceDate(date: LocalDate) = edit { it.copy(postRaceDate = date, startDate = dayAfter(date, it.today ?: date)) }
+    fun setPostRaceDate(date: LocalDate) {
+        leave(PlanRequestValidator.FIELD_RACE_DAY)
+        edit { it.copy(postRaceDate = date, startDate = dayAfter(date, it.today ?: date)) }
+    }
 
     /**
      * Takes the [GeneratorState.handOff] after a recovery as a [type] plan, Maintenance or Base building (SPEC AC 130):
@@ -477,7 +497,10 @@ class GeneratorHolder(
     /** Sets the plan (folder) name, which the default ceiling does not depend on. */
     fun setName(name: String) = touch(Prefill.NAME, keepDefault = true) { it.copy(name = name) }
 
-    fun setRaceDate(date: LocalDate) = touch(Prefill.RACE_DATE) { it.copy(raceDate = date) }
+    fun setRaceDate(date: LocalDate) {
+        leave(PlanRequestValidator.FIELD_RACE_DATE)
+        touch(Prefill.RACE_DATE) { it.copy(raceDate = date) }
+    }
 
     /**
      * Picks the race distance and stores it as the selected athlete's choice, with the upcoming calendar race's id at
@@ -485,6 +508,7 @@ class GeneratorHolder(
      * reading the calendar, that race is not known yet: the load stores the choice once it is.
      */
     fun setRaceDistance(distanceM: Double): Job {
+        leave(PlanRequestValidator.FIELD_RACE_DISTANCE)
         touch(Prefill.RACE_DISTANCE) { it.copy(raceDistanceM = distanceM) }
         val athleteId = session.selectedAthleteId.value
         if (!inputsCurrent || loaded.today == null) {
@@ -502,9 +526,12 @@ class GeneratorHolder(
     ): Job = scope.launch { updateSettings(athleteId) { it.copy(raceDistanceChoice = RaceDistanceChoiceRecord(distanceM, eventId)) } }
 
     /** Sets the athlete's first day, which may be any weekday (SPEC AC 98); the race date stays as chosen. */
-    fun setStartDate(date: LocalDate) = edit { it.copy(startDate = date) }
+    fun setStartDate(date: LocalDate) {
+        leave(PlanRequestValidator.FIELD_START_DATE)
+        edit { it.copy(startDate = date) }
+    }
 
-    fun setRunsPerWeek(runs: Int) = touch(Prefill.RUN_PATTERN) { it.copy(runsPerWeek = runs) }
+    fun setRunsPerWeek(runs: Int) = setRunPattern { it.copy(runsPerWeek = runs) }
 
     /**
      * Sets the goal as typed: blank text clears it, so the plan has no goal; either way no later change re-prefills it
@@ -517,7 +544,7 @@ class GeneratorHolder(
 
     /** Makes [day] available or unavailable; a limited day becomes unavailable, and available again with no limit (SPEC AC 59). */
     fun toggleUnavailableDay(day: DayOfWeek) =
-        touch(Prefill.RUN_PATTERN) {
+        setRunPattern {
             it.copy(
                 unavailableDays = if (day in it.unavailableDays) it.unavailableDays - day else it.unavailableDays + day,
                 limitedWeekdays = it.limitedWeekdays - day,
@@ -525,7 +552,14 @@ class GeneratorHolder(
         }
 
     /** Sets the long-run day; a limited weekday chosen for it loses its limit (SPEC AC 59). */
-    fun setLongRunDay(day: DayOfWeek) = touch(Prefill.RUN_PATTERN) { it.copy(longRunDay = day, limitedWeekdays = it.limitedWeekdays - day) }
+    fun setLongRunDay(day: DayOfWeek) = setRunPattern { it.copy(longRunDay = day, limitedWeekdays = it.limitedWeekdays - day) }
+
+    /** An edit to the run pattern, whose runs per week, days and long-run day are checked together, so all are left. */
+    private fun setRunPattern(transform: (GeneratorState) -> GeneratorState) {
+        leave(PlanRequestValidator.FIELD_RUNS_PER_WEEK)
+        leave(PlanRequestValidator.FIELD_LONG_RUN_DAY)
+        touch(Prefill.RUN_PATTERN, transform = transform)
+    }
 
     fun selectAnchor(anchor: AnchorCandidate) = edit { it.copy(selectedAnchor = anchor) }
 
@@ -736,11 +770,20 @@ class GeneratorHolder(
         val checks: List<CheckRow>,
     )
 
-    /** Writes the preview to the owner's library only. */
-    fun createOnly(): Job = write(CreateMode.CREATE_ONLY)
+    /** Writes the preview to the owner's library only; every field's error shows from now on. */
+    fun createOnly(): Job = submit(CreateMode.CREATE_ONLY)
 
-    /** Writes the preview and applies it; an applied plan first raises [GeneratorState.replacePrompt] (AC 89). */
-    fun createAndApply(): Job = write(CreateMode.CREATE_AND_APPLY)
+    /**
+     * Writes the preview and applies it; an applied plan first raises [GeneratorState.replacePrompt] (AC 89). Every
+     * field's error shows from now on.
+     */
+    fun createAndApply(): Job = submit(CreateMode.CREATE_AND_APPLY)
+
+    /** Pressing Create: the form shows every error ([GeneratorState.submitted]), then the preview is written in [mode]. */
+    private fun submit(mode: CreateMode): Job {
+        mutableState.update { it.copy(submitted = true) }
+        return write(mode)
+    }
 
     /**
      * Accepts replacing the applied plan and runs "Create and apply" again for the plan the prompt was raised for; does

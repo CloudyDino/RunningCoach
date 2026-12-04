@@ -198,6 +198,7 @@ internal fun ReadinessCard(
                     style = DataStyles.table,
                     textAlign = TextAlign.End,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     color = if (row.worse) ext.attentionText else MaterialTheme.colorScheme.onSurface,
                 )
             }

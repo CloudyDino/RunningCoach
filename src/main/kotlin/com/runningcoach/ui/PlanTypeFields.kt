@@ -43,10 +43,17 @@ internal fun PlanTypeFields(
     state: GeneratorState,
     holder: GeneratorHolder,
 ) {
-    val errors = state.fieldErrors
+    val errors = state.shownErrors
     val units = LocalUnits.current
     val name: @Composable () -> Unit = {
-        Field("Plan name", state.name, holder::setName, help = state.prefillHelp[Prefill.NAME], error = errors[GeneratorHolder.FIELD_NAME])
+        Field(
+            "Plan name",
+            state.name,
+            holder::setName,
+            help = state.prefillHelp[Prefill.NAME],
+            error = errors[GeneratorHolder.FIELD_NAME],
+            onBlur = { holder.leave(GeneratorHolder.FIELD_NAME) },
+        )
     }
     val start: @Composable () -> Unit = {
         DateField(
@@ -56,6 +63,7 @@ internal fun PlanTypeFields(
             holder::startSelectable,
             error = errors[PlanRequestValidator.FIELD_START_DATE],
             help = state.weeksHelp().takeIf { state.planType == PlanType.RACE },
+            onBlur = { holder.leave(PlanRequestValidator.FIELD_START_DATE) },
         )
     }
     when (state.planType) {
@@ -83,6 +91,7 @@ internal fun PlanTypeFields(
                     holder::raceSelectable,
                     error = errors[PlanRequestValidator.FIELD_RACE_DATE],
                     help = state.prefillHelp[Prefill.RACE_DATE],
+                    onBlur = { holder.leave(PlanRequestValidator.FIELD_RACE_DATE) },
                 )
             }
         }
@@ -95,6 +104,7 @@ internal fun PlanTypeFields(
                     placeholder = "${PlanRequestValidator.DEFAULT_BASE_WEEKS}",
                     help = "${PlanRequestValidator.BASE_WEEKS.first} to ${PlanRequestValidator.BASE_WEEKS.last} full weeks",
                     error = errors[PlanRequestValidator.FIELD_WEEKS],
+                    onBlur = { holder.leave(PlanRequestValidator.FIELD_WEEKS) },
                 )
             }
             FieldRow(start) {}
@@ -119,6 +129,7 @@ internal fun PlanTypeFields(
                     holder::setPostRaceDate,
                     holder::manualRaceSelectable,
                     error = errors[PlanRequestValidator.FIELD_RACE_DAY],
+                    onBlur = { holder.leave(PlanRequestValidator.FIELD_RACE_DAY) },
                 )
             }, start)
         }
@@ -144,7 +155,8 @@ internal fun LongRunRow(
                     holder::setGoalTime,
                     placeholder = RACE_TIME_PLACEHOLDER,
                     help = state.prefillHelp[Prefill.GOAL] ?: "Optional; a layoff moves it, never the paces",
-                    error = state.fieldErrors[GeneratorHolder.FIELD_GOAL_TIME],
+                    error = state.shownErrors[GeneratorHolder.FIELD_GOAL_TIME],
+                    onBlur = { holder.leave(GeneratorHolder.FIELD_GOAL_TIME) },
                 )
             }
             FieldRow({ DownWeeksSelect(state, holder) }) {}
@@ -167,7 +179,7 @@ private fun DownWeeksSelect(
     state: GeneratorState,
     holder: GeneratorHolder,
 ) {
-    Labelled("Down weeks", error = state.fieldErrors[PlanRequestValidator.FIELD_DOWN_WEEKS]) {
+    Labelled("Down weeks", error = state.shownErrors[PlanRequestValidator.FIELD_DOWN_WEEKS]) {
         Dropdown(DOWN_WEEK_OPTIONS, state.downWeekEvery, {
             it?.let { n ->
                 "Every $n weeks"

@@ -78,7 +78,7 @@ fun Inset(
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .border(1.dp, ext.hairline, shape)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
             .padding(horizontal = Spacing.xl, vertical = Spacing.inset),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.ml),
@@ -119,7 +119,14 @@ fun Cap(
     text: String,
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-) = Text(text.uppercase(), modifier = modifier, style = MaterialTheme.typography.labelSmall, color = color, maxLines = 1)
+) = Text(
+    text.uppercase(),
+    modifier = modifier,
+    style = MaterialTheme.typography.labelSmall,
+    color = color,
+    maxLines = 1,
+    overflow = TextOverflow.Ellipsis,
+)
 
 @Composable
 fun Muted(
@@ -332,6 +339,7 @@ fun Kbd(key: String) {
         style = DataStyles.small,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
     )
 }
 
@@ -364,7 +372,7 @@ fun FilterPill(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Text("$count", style = DataStyles.small, color = colors.onSurfaceVariant, maxLines = 1)
+        Text("$count", style = DataStyles.small, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

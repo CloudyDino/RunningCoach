@@ -1,5 +1,6 @@
 package com.runningcoach.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,20 +16,26 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -47,6 +54,7 @@ import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.ThresholdBasis
+import com.runningcoach.domain.formatDisplayDate
 import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.parseGoalTime
 import com.runningcoach.ui.components.AppButton
@@ -246,11 +254,44 @@ private fun TriageList(
             ?.size ?: 0
     var filter by remember { mutableStateOf<TriageFilter>(TriageFilter.ToReview) }
     var opened by remember { mutableStateOf(emptySet<String>()) }
+    var openBatches by remember { mutableStateOf(emptySet<String>()) }
+    var focused by remember { mutableStateOf<String?>(null) }
     val rows =
-        RowActions(writing, holder, onRealign, opened) { s ->
+        RowActions(writing, holder, onRealign, opened, focused) { s ->
             opened =
                 if (s.fingerprint in opened) opened - s.fingerprint else opened + s.fingerprint
         }
+    val shown = visibleGroups(sorted.copy(groups = groups), filter)
+    val informationShown = information.isNotEmpty() && filter == TriageFilter.Information
+    // The rows J and K move through, in the order they show: each group's (an open batch's trims included), then the
+    // listed advisory ones.
+    val order =
+        shown.flatMap { group ->
+            val batch = trimBatch(group)
+            val trims = batch?.suggestions?.takeIf { group.kind in openBatches }.orEmpty()
+            trims + group.suggestions.filterNot { batch != null && it in batch.suggestions }
+        } + information.takeIf { informationShown }.orEmpty()
+    val onKey by rememberUpdatedState { shortcut: Shortcut ->
+        val ids = order.map { it.fingerprint }
+        when (shortcut) {
+            Shortcut.NextRow -> focused = stepRow(ids, focused, 1)
+            Shortcut.PreviousRow -> focused = stepRow(ids, focused, -1)
+            // A opens the card to review; only its own Accept writes, after showing what it changes.
+            Shortcut.ReviewRow -> focused?.takeIf { it in ids }?.let { opened = opened + it }
+            Shortcut.RejectRow ->
+                order.firstOrNull { it.fingerprint == focused }?.let { target ->
+                    focused = rowAfterRemoving(ids, target.fingerprint)
+                    holder.reject(target)
+                }
+            else -> Unit
+        }
+        true
+    }
+    val shortcuts = LocalShortcuts.current
+    DisposableEffect(shortcuts) {
+        shortcuts?.screen = { onKey(it) }
+        onDispose { shortcuts?.screen = null }
+    }
     if (suggestions.isEmpty()) {
         realign(true)
         Panel(Modifier.fillMaxWidth()) {
@@ -274,14 +315,17 @@ private fun TriageList(
         }
     }
     realign(filter == TriageFilter.ToReview || filter == TriageFilter.Kind(REALIGN_KIND))
-    val shown = visibleGroups(sorted.copy(groups = groups), filter)
     if (filter == TriageFilter.ToReview && sorted.toReview == 0) {
         Muted("Nothing to accept for this plan; what the analysis found is under For information.", small = false)
     }
     shown.forEach { group ->
         GroupCard(group.title, group.suggestions.size) {
             val batch = trimBatch(group)
-            batch?.let { TrimBatchRow(it, rows) }
+            batch?.let {
+                TrimBatchRow(it, rows, group.kind in openBatches) {
+                    openBatches = if (group.kind in openBatches) openBatches - group.kind else openBatches + group.kind
+                }
+            }
             val rest = group.suggestions.filterNot { batch != null && it in batch.suggestions }
             rest.forEachIndexed { i, s ->
                 if (i > 0 || batch != null) Hairline()
@@ -298,13 +342,15 @@ private fun TriageList(
 
 /**
  * What every row of the list shares: whether a write is in flight ([writing]), the [holder] its Accept and Reject call,
- * the Away card's [onRealign], which rows are [opened] and how one is opened or closed ([toggle]).
+ * the Away card's [onRealign], which rows are [opened], which one J and K have [focused], and how one is opened or
+ * closed ([toggle]).
  */
 private class RowActions(
     val writing: Boolean,
     val holder: SuggestionsHolder,
     val onRealign: () -> Unit,
     val opened: Set<String>,
+    val focused: String?,
     val toggle: (Suggestion) -> Unit,
 )
 
@@ -340,14 +386,15 @@ private fun InformationGroup(
 
 /**
  * Several volume trims as one row ([trimBatchTitle]): the first trim's chips, how many more, and Review, which lists
- * each trim to accept on its own ([TRIM_BATCH_NOTE]).
+ * each trim to accept on its own ([TRIM_BATCH_NOTE]) while [open]; [onToggle] opens or closes it.
  */
 @Composable
 private fun TrimBatchRow(
     batch: TrimBatch,
     rows: RowActions,
+    open: Boolean,
+    onToggle: () -> Unit,
 ) {
-    var open by remember { mutableStateOf(false) }
     val first = batch.suggestions.first()
     val neutral = ext.zoneE
     Column {
@@ -374,7 +421,7 @@ private fun TrimBatchRow(
                     Muted("+${batch.runs - 1} more")
                 }
             }
-            AppButton(if (open) "Hide" else "Review", { open = !open })
+            AppButton(if (open) "Hide" else "Review", onToggle)
         }
         if (open) {
             batch.suggestions.forEach { s ->
@@ -384,6 +431,9 @@ private fun TrimBatchRow(
         }
     }
 }
+
+/** How strongly the row J and K focused is tinted with the primary colour. */
+private const val FOCUSED_TINT_ALPHA = 0.08f
 
 /** A row's title column is at least this many section gaps wide before the row wraps. */
 private const val ROW_TITLE_MIN = 14
@@ -399,7 +449,15 @@ private fun SuggestionRow(
     groupReason: String? = null,
 ) {
     val open = s.fingerprint in rows.opened
-    Column {
+    val focused = s.fingerprint == rows.focused
+    val view = remember { BringIntoViewRequester() }
+    LaunchedEffect(focused) { if (focused) view.bringIntoView() }
+    Column(
+        Modifier
+            .bringIntoViewRequester(view)
+            .then(if (focused) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = FOCUSED_TINT_ALPHA)) else Modifier)
+            .semantics { selected = focused },
+    ) {
         FlowRow(
             Modifier.fillMaxWidth().padding(horizontal = Spacing.section, vertical = Spacing.l),
             horizontalArrangement = Arrangement.spacedBy(Spacing.l),
@@ -499,7 +557,11 @@ private fun InjuryRow(
     var note by remember { mutableStateOf("") }
     if (!reporting) {
         if (active != null) {
-            Notice("Injury or illness since ${active.startDate}: ${active.note}", tone = Tone.ATTENTION, icon = AppIcons.Heart) {
+            Notice(
+                "Injury or illness since ${formatDisplayDate(active.startDate)}: ${active.note}",
+                tone = Tone.ATTENTION,
+                icon = AppIcons.Heart,
+            ) {
                 AppButton("Mark resolved", { setReporting(true) })
             }
         }

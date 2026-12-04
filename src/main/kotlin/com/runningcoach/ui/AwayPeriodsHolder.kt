@@ -210,9 +210,9 @@ class AwayPeriodsHolder(
 
         private fun dates(span: CalendarSpan): String =
             if (span.first == span.last) {
-                span.first.format(Dates.dayMonthYear)
+                span.first.format(Dates.weekdayDayMonthYear)
             } else {
-                "${span.first.format(Dates.dayMonthYear)} – ${span.last.format(Dates.dayMonthYear)}"
+                "${span.first.format(Dates.weekdayDayMonthYear)} – ${span.last.format(Dates.weekdayDayMonthYear)}"
             }
 
         /** The availability, with a Limited period's cap in minutes. */

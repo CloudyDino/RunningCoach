@@ -153,8 +153,44 @@ internal object GeneratorDefaults {
                 downWeekEvery = if (Prefill.DOWN_WEEKS in touched) form.downWeekEvery else method.defaultDownWeekEvery,
                 computedCurrentVolume = loaded.bases[method.volumeUnit]?.currentVolume,
             )
-        return withGoal(withNotes(next, loaded), loaded, touched)
+        return withDefaultName(withGoal(withNotes(next, loaded), loaded, touched), touched)
     }
+
+    /**
+     * [form] with an untouched plan name that is blank, or still the one this fills in, set to [defaultName] with its
+     * help line (DESIGN "Forms"); a name the calendar or the user set is kept, and so is a blank one the user cleared.
+     */
+    internal fun withDefaultName(
+        form: GeneratorState,
+        touched: Set<Prefill>,
+    ): GeneratorState {
+        if (Prefill.NAME in touched || (form.name.isNotBlank() && !form.autoNamed)) return form
+        val name = defaultName(form)
+        return when {
+            name != null -> form.copy(name = name).withHelp(Prefill.NAME, nameHelp(form.planType))
+            form.autoNamed -> form.copy(name = "").withHelp(Prefill.NAME, null)
+            else -> form
+        }
+    }
+
+    /**
+     * The plan name the form fills in: a Race plan's distance and race month, `Half marathon · Mar 2027`; another plan's
+     * type and start month, `Base building · Dec 2026`; null while that date is unset.
+     */
+    fun defaultName(form: GeneratorState): String? =
+        when (form.planType) {
+            PlanType.RACE -> form.raceDate?.let { "${raceDistanceName(form.raceDistanceM)} · ${it.format(Dates.shortMonthYear)}" }
+            else -> form.startDate?.let { "${form.planType.displayName} · ${it.format(Dates.shortMonthYear)}" }
+        }
+
+    /** The default name's help line for [type]. */
+    fun nameHelp(type: PlanType): String = if (type == PlanType.RACE) NAME_FROM_RACE_HELP else NAME_FROM_START_HELP
+
+    /** Under a plan name filled in from a race. */
+    const val NAME_FROM_RACE_HELP = "Fills in from the race; edit if you like"
+
+    /** Under a plan name filled in from the plan type and its start. */
+    const val NAME_FROM_START_HELP = "Fills in from the start; edit if you like"
 
     /**
      * [form]'s run pattern while untouched (SPEC AC 54–57): from the athlete's weekday availability when one is LIMITED or
@@ -233,7 +269,7 @@ internal object GeneratorDefaults {
         if (upcoming != null && Prefill.RACE_DATE !in touched) {
             next = next.copy(raceDate = upcoming.date).withHelp(Prefill.RACE_DATE, GeneratorHolder.CALENDAR_HELP)
         }
-        if (upcoming != null && Prefill.NAME !in touched && form.name.isBlank()) {
+        if (upcoming != null && Prefill.NAME !in touched && (form.name.isBlank() || form.autoNamed)) {
             next = next.copy(name = upcoming.name).withHelp(Prefill.NAME, GeneratorHolder.CALENDAR_HELP)
         }
         return next
@@ -406,6 +442,10 @@ internal object GeneratorDefaults {
     /** The first day calendar events are read from for a load on [day]: as far back as a recent injury counts. */
     fun eventsFrom(day: LocalDate): LocalDate = day.minusWeeks(Analytics.RECENT_INJURY_WEEKS)
 }
+
+/** Whether the plan name is the one [GeneratorDefaults.withDefaultName] filled in, which follows the form until edited. */
+internal val GeneratorState.autoNamed: Boolean
+    get() = prefillHelp[Prefill.NAME].let { it == GeneratorDefaults.NAME_FROM_RACE_HELP || it == GeneratorDefaults.NAME_FROM_START_HELP }
 
 /** This form with [field]'s help line [text], or none. */
 internal fun GeneratorState.withHelp(

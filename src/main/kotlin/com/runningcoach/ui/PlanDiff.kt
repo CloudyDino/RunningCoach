@@ -8,6 +8,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import com.runningcoach.app.REMOVED_WORKOUT
 import com.runningcoach.domain.PlanDiffLine
 import com.runningcoach.ui.components.ChipSpec
@@ -87,7 +88,13 @@ internal fun PlanDiffChips(
                     }
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
-                        Text(line.label, Modifier.weight(LABEL_WEIGHT), style = DataStyles.table, maxLines = 1)
+                        Text(
+                            line.label,
+                            Modifier.weight(LABEL_WEIGHT),
+                            style = DataStyles.table,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                         change(Modifier.weight(2 * TITLE_WEIGHT))
                     }
                 }

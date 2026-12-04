@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
@@ -37,12 +38,19 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -62,8 +70,10 @@ import com.runningcoach.ui.components.AppMenu
 import com.runningcoach.ui.components.Avatar
 import com.runningcoach.ui.components.ExpandChevron
 import com.runningcoach.ui.components.Hairline
+import com.runningcoach.ui.components.LocalTextFocus
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.SelectButton
+import com.runningcoach.ui.components.TextFocus
 import com.runningcoach.ui.components.WithTooltip
 import com.runningcoach.ui.components.athleteColor
 import com.runningcoach.ui.components.firstName
@@ -71,6 +81,7 @@ import com.runningcoach.ui.components.topGlow
 import com.runningcoach.ui.theme.ExtendedColors
 import com.runningcoach.ui.theme.Motion
 import com.runningcoach.ui.theme.RunningCoachTheme
+import com.runningcoach.ui.theme.ShortcutSize
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.badge
 import com.runningcoach.ui.theme.brand
@@ -106,12 +117,14 @@ private val RailWidth = 64.dp
 
 /**
  * The root composable: a neutral launch screen while the stored connection is checked, then Connect or the app shell
- * opened on [initialTab].
+ * opened on [initialTab]. The window passes every key to [shortcuts], which the shell handles (DESIGN "Keyboard
+ * shortcuts"); without it the shell listens for keys itself.
  */
 @Composable
 fun App(
     services: AppServices,
     initialTab: AppTab = AppTab.DASHBOARD,
+    shortcuts: ShortcutRouter? = null,
 ) {
     val scope = rememberCoroutineScope()
     val connect = remember { ConnectHolder(services, scope).also { it.restore() } }
@@ -129,7 +142,7 @@ fun App(
                                 // Outside key(session), so a key replace keeps the page; a logout leaves this branch, so a
                                 // reconnect opens on initialTab again.
                                 var tab by remember { mutableStateOf(initialTab) }
-                                key(session) { Shell(session, connect, display, tab) { tab = it } }
+                                key(session) { Shell(session, connect, display, tab, shortcuts) { tab = it } }
                             }
                             connectState.starting -> LaunchScreen()
                             else -> ConnectScreen(connect)
@@ -170,8 +183,9 @@ fun Brand(
 }
 
 /**
- * The connected app: sidebar (or rail) and the [tab] page. A new session gets fresh holders on the session's own
- * scope, which logging out or replacing the key cancels, and waits for, before it closes the session's client.
+ * The connected app: sidebar (or rail) and the [tab] page, with the keyboard shortcuts ([router]) and their list. A new
+ * session gets fresh holders on the session's own scope, which logging out or replacing the key cancels, and waits for,
+ * before it closes the session's client.
  */
 @Composable
 private fun Shell(
@@ -179,6 +193,7 @@ private fun Shell(
     connect: ConnectHolder,
     display: DisplayHolder,
     tab: AppTab,
+    router: ShortcutRouter?,
     onTab: (AppTab) -> Unit,
 ) {
     val sessionScope = remember { connect.sessionScope(session) }
@@ -223,16 +238,62 @@ private fun Shell(
             .collectAsState()
             .value
             .nameOf(session.selectedAthleteId.collectAsState().value)
-    Row(Modifier.fillMaxSize()) {
-        Sidebar(session, connect, summaries, tab, onTab, rail, suggestionCount)
-        VerticalDivider(color = MaterialTheme.colorScheme.outline)
-        Box(Modifier.weight(1f).fillMaxHeight()) {
-            when (tab) {
-                AppTab.DASHBOARD -> DashboardScreen(dashboard, suggestions, connect, onTab)
-                AppTab.CALENDAR -> CalendarScreen(calendar, athleteName)
-                AppTab.GENERATE -> GeneratorScreen(generator, connect, realign)
-                AppTab.SUGGESTIONS -> SuggestionsScreen(suggestions, realign, athleteName) { onTab(AppTab.CALENDAR) }
-                AppTab.SETTINGS -> SettingsScreen(connect, display, awayPeriods)
+    val shortcuts = remember { ShortcutState() }
+    val textFocus = remember { TextFocus() }
+    val run: (Shortcut) -> Boolean = { shortcut ->
+        when (shortcut) {
+            is Shortcut.Go -> onTab(shortcut.tab)
+            Shortcut.Refresh ->
+                when (tab) {
+                    AppTab.DASHBOARD -> dashboard.refresh()
+                    AppTab.CALENDAR -> calendar.refresh()
+                    AppTab.GENERATE -> generator.load()
+                    AppTab.SUGGESTIONS -> suggestions.analyse()
+                    AppTab.SETTINGS -> {
+                        connect.refreshNames()
+                        awayPeriods.load()
+                    }
+                }
+            Shortcut.ToggleHelp -> shortcuts.helpOpen = !shortcuts.helpOpen
+            Shortcut.Close -> if (shortcuts.helpOpen) shortcuts.helpOpen = false else calendar.clearSelection()
+            Shortcut.PreviousMonth -> calendar.stepMonth(-1)
+            Shortcut.NextMonth -> calendar.stepMonth(1)
+            Shortcut.Today -> calendar.showToday()
+            Shortcut.NextRow, Shortcut.PreviousRow, Shortcut.ReviewRow, Shortcut.RejectRow -> shortcuts.screen?.invoke(shortcut)
+        }
+        true
+    }
+    val handle by rememberUpdatedState { press: KeyPress ->
+        shortcutFor(press, tab, textFocus.focused, shortcuts.helpOpen)?.let(run) ?: false
+    }
+    DisposableEffect(router) {
+        router?.handler = { handle(it) }
+        onDispose { router?.handler = null }
+    }
+    val keys =
+        if (router == null) {
+            Modifier.onPreviewKeyEvent { it.type == KeyEventType.KeyDown && handle(it.toPress()) }
+        } else {
+            Modifier
+        }
+    CompositionLocalProvider(LocalShortcuts provides shortcuts, LocalTextFocus provides textFocus) {
+        Row(Modifier.fillMaxSize().then(keys)) {
+            Sidebar(session, connect, summaries, tab, onTab, rail, suggestionCount)
+            VerticalDivider(color = MaterialTheme.colorScheme.outline)
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                when (tab) {
+                    AppTab.DASHBOARD -> DashboardScreen(dashboard, suggestions, connect, onTab)
+                    AppTab.CALENDAR -> CalendarScreen(calendar, athleteName)
+                    AppTab.GENERATE -> GeneratorScreen(generator, connect, realign)
+                    AppTab.SUGGESTIONS -> SuggestionsScreen(suggestions, realign, athleteName) { onTab(AppTab.CALENDAR) }
+                    AppTab.SETTINGS -> SettingsScreen(connect, display, awayPeriods)
+                }
+                if (shortcuts.helpOpen) {
+                    ShortcutList(
+                        Modifier.align(Alignment.TopEnd).padding(top = ShortcutSize.listTop, end = pagePadding()),
+                        onClose = { shortcuts.helpOpen = false },
+                    )
+                }
             }
         }
     }
@@ -344,7 +405,8 @@ private fun NavItem(
                 .then(if (rail) Modifier.size(44.dp) else Modifier.fillMaxWidth().height(40.dp))
                 .clip(MaterialTheme.shapes.small)
                 .background(background)
-                .clickable(interaction, null, onClick = onClick)
+                .clickable(interaction, null, role = Role.Tab, onClick = onClick)
+                .semantics { this.selected = selected }
                 .padding(horizontal = if (rail) 0.dp else Spacing.ml),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = if (rail) Arrangement.Center else Arrangement.spacedBy(Spacing.l),
@@ -370,6 +432,8 @@ private fun NavItem(
                     Modifier.weight(1f),
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal),
                     color = content,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 if (count > 0) {
                     Text(
@@ -417,7 +481,7 @@ fun AthleteSwitcher(
                     .clip(MaterialTheme.shapes.medium)
                     .background(colors.surface)
                     .border(1.dp, if (expanded) colors.primary else colors.outline, MaterialTheme.shapes.medium)
-                    .clickable { open() }
+                    .clickable(role = Role.Button, onClickLabel = "Switch athlete") { open() }
                     .padding(horizontal = Spacing.xs, vertical = Spacing.s),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {

@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDecoration
@@ -304,7 +305,7 @@ private fun Modifier.chipFrame(
     clip(shape)
         .then(fill)
         .then(if (selected) Modifier.border(SelectedBorder, selectedColor, shape) else Modifier)
-        .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+        .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
         .padding(horizontal = ChipPaddingH, vertical = ChipPaddingV)
 
 /**
@@ -363,7 +364,15 @@ fun WorkoutChip(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            meta?.let { Text(it, style = DataStyles.small, color = colors.onSurfaceVariant, maxLines = 1) }
+            meta?.let {
+                Text(
+                    it,
+                    style = DataStyles.small,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             warning()
         } else {
             Column(Modifier.weight(1f)) {
@@ -568,7 +577,7 @@ fun DataTable(
                     .fillMaxWidth()
                     .background(if (hovered) colors.surfaceVariant.copy(alpha = ROW_HOVER_ALPHA) else Color.Transparent)
                     .hoverable(hover)
-                    .then(if (onRowClick != null) Modifier.clickable { onRowClick(r) } else Modifier)
+                    .then(if (onRowClick != null) Modifier.clickable(role = Role.Button) { onRowClick(r) } else Modifier)
                     .padding(vertical = if (leading != null) 0.dp else rowPadding),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(columnGap),

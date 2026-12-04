@@ -37,7 +37,8 @@ plan adjustments that you can accept or reject.
   injured and holiday days, and other plans' workouts stay, as do the old plan's folder and its workouts in your
   library. When the athlete's time zone is unknown to intervals.icu nothing is deleted, and the prompt says so.
 - **Race distance and readiness**: the race date, name and distance prefill from your next goal race on the
-  intervals.icu calendar. A distance you pick is remembered until a different calendar race appears, and with neither
+  intervals.icu calendar; without one, the plan name fills in from the race distance and month ("Half marathon · Mar
+  2027"). A distance you pick is remembered until a different calendar race appears, and with neither
   the form suggests the longest distance your recent training supports. When your training or the weeks to the race
   fall short of what the books suggest, a note says so and proposes a shorter race or a later date; it never blocks
   the plan.
@@ -47,6 +48,11 @@ plan adjustments that you can accept or reject.
   kind (Realign, Away, Volume and the rest), and only the ones you can accept are counted; advisory ones sit under
   **For information**. Replacing a plan first shows a review of what is added and deleted, and a write ends with a
   receipt and **View in Calendar**.
+
+- **Keyboard shortcuts** (⌘ on macOS, Ctrl elsewhere): ⌘1–⌘5 open Dashboard, Calendar, Plan, Suggestions and
+  Settings; ⌘R refreshes the page; ←, → and T step the calendar a month or to today, and Esc closes its drawer; J and
+  K move through Suggestions, A opens the focused one for review and R rejects it. ⌘/ lists them all. Single-letter
+  keys do nothing while you are typing in a field.
 
 How the app reasons, and the book or app default behind each rule, is in [docs/DOMAIN.md](docs/DOMAIN.md).
 

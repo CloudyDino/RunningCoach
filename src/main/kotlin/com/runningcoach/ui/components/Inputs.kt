@@ -26,27 +26,54 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.takeOrElse
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.runningcoach.ui.theme.IconSize
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.control
 import com.runningcoach.ui.theme.ext
+
+/**
+ * How many text inputs have focus, so app-wide single-key shortcuts stay quiet while the user types (DESIGN "Keyboard
+ * shortcuts").
+ */
+class TextFocus {
+    private var count = 0
+
+    val focused: Boolean get() = count > 0
+
+    internal fun enter() {
+        count++
+    }
+
+    internal fun leave() {
+        count = (count - 1).coerceAtLeast(0)
+    }
+}
+
+/** The shell's [TextFocus], which every [Input] reports to. */
+val LocalTextFocus = staticCompositionLocalOf { TextFocus() }
 
 /** A labelled single-line input: label above, 38 dp field, help or error below; [onBlur] runs when it loses focus. */
 @Composable
@@ -85,6 +112,11 @@ fun Input(
     val colors = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    val textFocus = LocalTextFocus.current
+    DisposableEffect(focused, textFocus) {
+        if (focused) textFocus.enter()
+        onDispose { if (focused) textFocus.leave() }
+    }
     val blur by rememberUpdatedState(onBlur)
     LaunchedEffect(interaction) {
         interaction.interactions.collect { if (it is FocusInteraction.Unfocus) blur?.invoke() }
@@ -118,7 +150,13 @@ fun Input(
             ) {
                 Box(Modifier.weight(1f)) {
                     if (value.isEmpty() && placeholder != null) {
-                        Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = ext.faint, maxLines = 1)
+                        Text(
+                            placeholder,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = ext.faint,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                     inner()
                 }
@@ -127,7 +165,7 @@ fun Input(
                     Icon(
                         if (reveal) AppIcons.EyeOff else AppIcons.Eye,
                         if (reveal) "Hide" else "Show",
-                        Modifier.size(18.dp).clip(CircleShape).clickable { reveal = !reveal },
+                        Modifier.size(18.dp).clip(CircleShape).clickable(role = Role.Button) { reveal = !reveal },
                         tint = colors.onSurfaceVariant,
                     )
                 }
@@ -267,7 +305,8 @@ fun <T> Segmented(
                 Modifier
                     .clip(RoundedCornerShape(7.dp))
                     .background(if (on) colors.surfaceVariant else Color.Transparent)
-                    .clickable(enabled = active && !on) { onSelect(option) }
+                    .clickable(enabled = active && !on, role = Role.Tab) { onSelect(option) }
+                    .semantics { this.selected = on }
                     .padding(horizontal = Spacing.l, vertical = Spacing.s),
             ) {
                 Text(
@@ -302,7 +341,8 @@ fun OptionCard(
             .clip(MaterialTheme.shapes.medium)
             .background(if (selected) colors.primaryContainer else Color.Transparent)
             .border(1.dp, if (selected) colors.primary else colors.outline, MaterialTheme.shapes.medium)
-            .clickable(onClick = onClick)
+            .clickable(role = Role.RadioButton, onClick = onClick)
+            .semantics { this.selected = selected }
             .padding(horizontal = Spacing.l, vertical = Spacing.ml),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.ml),

@@ -100,7 +100,8 @@ class ThemeTokenScanTest {
 
         /**
          * The Away periods section, plan-type fields, Down weeks select, plan notes, the Away and Realign cards, the
-         * suggestions triage and Realign chart data, and the Dashboard's season, readiness and suggestions summary data.
+         * suggestions triage and Realign chart data, the Dashboard's season, readiness and suggestions summary data, and
+         * the plan builder's preview checklist.
          */
         val NEW_UI_FILES =
             listOf(
@@ -114,6 +115,7 @@ class ThemeTokenScanTest {
                 "Season.kt",
                 "DashboardReadiness.kt",
                 "SuggestionSummary.kt",
+                "PreviewChecklist.kt",
             )
 
         /**
@@ -152,6 +154,8 @@ class ThemeTokenScanTest {
                     "SuggestionsHolder.kt",
                     "SuggestionsScreen.kt",
                     "WriteResults.kt",
+                    "Shortcuts.kt",
+                    "ShortcutViews.kt",
                     "components/Data.kt",
                     "components/Strips.kt",
                 )

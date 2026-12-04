@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.runningcoach.domain.formatDisplayDate
 import com.runningcoach.domain.parseDisplayDate
@@ -29,9 +30,9 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.Locale
 
-/** The typed form an empty date field asks for. */
-private const val DATE_PLACEHOLDER = "YYYY-MM-DD"
-internal const val INVALID_DATE_MESSAGE = "Enter the date as YYYY-MM-DD, or pick it from the calendar."
+/** What an empty date field says; the picker or a typed date such as `Mon 14 Dec 2026` fills it. */
+internal const val DATE_PLACEHOLDER = "Choose a date"
+internal const val INVALID_DATE_MESSAGE = "Enter a date such as Mon 14 Dec 2026, or pick it from the calendar."
 internal const val UNAVAILABLE_DATE_MESSAGE = "This date can't be chosen here; the calendar shows the dates that can."
 
 /** What typed text does to a date field's state. */
@@ -87,6 +88,13 @@ internal class DateInputState(
     var error by mutableStateOf<String?>(null)
         private set
 
+    /** Whether the user has left the field since typing in it: until then a typed error is not shown (DESIGN "Forms"). */
+    var left by mutableStateOf(false)
+        private set
+
+    /** [error] once the user has left the field; none while they are still typing their first date. */
+    val shownError: String? get() = error.takeIf { left }
+
     /** The user typed [typed]; returns the date the state should take, or null to leave it. */
     fun type(
         typed: String,
@@ -109,6 +117,7 @@ internal class DateInputState(
 
     /** On blur or Enter, text with no error, blank text included, shows the state's date in the display form. */
     fun settle() {
+        left = true
         if (error == null) text = shownText(value)
     }
 
@@ -127,7 +136,7 @@ internal class DateInputState(
  * A labelled date input showing [value] as `Tue 1 Dec 2026` (SPEC AC 95). Each keystroke that makes an ISO date or the
  * shown form passes that date to [onChange] (AC 94); text that is no date, or a date [selectable] refuses, shows an
  * error and never reaches [onChange]; blank text changes nothing. The calendar icon opens a picker offering only the
- * dates [selectable] allows (AC 93, 96, 97).
+ * dates [selectable] allows (AC 93, 96, 97). A typed error shows once the user leaves the field, and [onBlur] runs then.
  */
 @Composable
 fun DateField(
@@ -138,24 +147,29 @@ fun DateField(
     modifier: Modifier = Modifier,
     error: String? = null,
     help: String? = null,
+    onBlur: (() -> Unit)? = null,
 ) {
     val input = remember { DateInputState(value) }
     LaunchedEffect(value) { input.sync(value) }
     var picking by remember { mutableStateOf(false) }
-    Labelled(label, modifier, error = input.error ?: error, help = help) {
+    val shown = input.shownError ?: error
+    Labelled(label, modifier, error = shown, help = help) {
         Input(
             input.text,
             { typed -> input.type(typed, selectable)?.let(onChange) },
             Modifier.fillMaxWidth(),
             placeholder = DATE_PLACEHOLDER,
-            isError = input.error != null || error != null,
+            isError = shown != null,
             onSubmit = input::settle,
-            onBlur = input::settle,
+            onBlur = {
+                input.settle()
+                onBlur?.invoke()
+            },
             trailing = {
                 Icon(
                     AppIcons.Calendar,
                     "Pick a date",
-                    Modifier.size(18.dp).clip(CircleShape).clickable { picking = true },
+                    Modifier.size(18.dp).clip(CircleShape).clickable(role = Role.Button) { picking = true },
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             },

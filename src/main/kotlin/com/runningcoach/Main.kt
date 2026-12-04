@@ -13,6 +13,7 @@ import com.runningcoach.data.KeyringSecretStore
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.data.defaultAppDataDir
 import com.runningcoach.ui.App
+import com.runningcoach.ui.ShortcutRouter
 import io.ktor.client.engine.cio.CIO
 import kotlinx.coroutines.delay
 import java.awt.Dimension
@@ -36,15 +37,17 @@ fun main() {
             { System.err.println(it) },
         )
     setDockIcon()
+    val shortcuts = ShortcutRouter()
     application {
         Window(
             onCloseRequest = ::exitApplication,
+            onPreviewKeyEvent = shortcuts::onKeyEvent,
             title = AppInfo.NAME,
             icon = painterResource("app_icon.svg"),
             state = rememberWindowState(size = DpSize(1280.dp, 860.dp)),
         ) {
             LaunchedEffect(Unit) { window.minimumSize = Dimension(MIN_WIDTH, MIN_HEIGHT) }
-            App(services)
+            App(services, shortcuts = shortcuts)
         }
     }
 }

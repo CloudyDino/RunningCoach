@@ -90,3 +90,21 @@ object StripSize {
     val rangeValue = 72.dp
     val badge = 34.dp
 }
+
+/** The plan form's controls: the height of an input, and the width of a runs-per-week stepper's − and + buttons. */
+object FormSize {
+    val control = 38.dp
+    val stepperButton = 34.dp
+}
+
+/** The plan builder's empty preview: the round mark before each checklist line. */
+object ChecklistSize {
+    val mark = 18.dp
+}
+
+/** The keyboard shortcut list: its width, its keys' column, and how far below the page top it opens, clear of the header. */
+object ShortcutSize {
+    val listWidth = 340.dp
+    val keyColumn = 76.dp
+    val listTop = 72.dp
+}

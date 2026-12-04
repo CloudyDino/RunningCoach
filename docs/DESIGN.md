@@ -45,7 +45,64 @@ literals: `Spacing` for every padding and gap, `IconSize.inline` for an icon set
 chart bar with no volume, `TriageSize` the fixed sizes of the suggestions list and its review sheet (the keyboard
 hint's corner, the sheet's width and shadow, the week and day label columns), and `StripSize` the Dashboard's strips
 (the workout profile, the season ribbon and its marker, a readiness range bar and its columns, the verdict badge). The
-season strip's countdown is set in `Typography.countdown`.
+season strip's countdown is set in `Typography.countdown`. `FormSize` holds the plan form's input height and stepper
+buttons, `ChecklistSize` the empty preview's checklist marks, and `ShortcutSize` the keyboard shortcut list.
+
+## Dates
+
+One format wherever a full date is shown: `Mon 14 Dec 2026` (`formatDisplayDate`, `Dates.weekdayDayMonthYear`), in date
+fields, the empty preview's checklist, the injury banner ("since Mon 7 Dec 2026") and away-period rows. Shorter forms
+are for tight spots where the year is plain: `14 Dec` in charts, chips and tables, `Wed 9` in a week, `Mar 2027` in a
+default plan name. Every date field takes the picker or a typed date (`Mon 14 Dec 2026`, or ISO), and an empty one says
+"Choose a date"; no field asks for `YYYY-MM-DD`.
+
+## Forms
+
+- **Errors wait until a field is left.** A fresh form shows no red: a field's error shows once the user has left it
+  (focus lost; pickers, steppers and toggles as soon as they are set) or once they press Create, which shows them all.
+  The holder keeps every error (`fieldErrors`) and the form shows `shownErrors`, from its `visited` fields and
+  `submitted`; a date field's own typing error waits for blur the same way.
+- **Prefilled values say where they came from** in the help line under the field. A blank plan name fills in from the
+  race ("Half marathon · Mar 2027", "Fills in from the race; edit if you like") or, for other plan types, from the type
+  and start ("Base building · Dec 2026"); a calendar race's name wins, and an edit is kept.
+- **Disabled buttons say why**: a muted reason beside them ("Add a race date to create the plan.") or a tooltip (Realign).
+
+## Plan builder
+
+The form sits on the left and the Preview card on the right (stacked below the Expanded width); there is no bottom bar.
+Until the plan can be built the Preview teaches: "The preview builds as soon as the plan has what it needs. Nothing is
+written to intervals.icu until you create it.", then a checklist of what the plan has (`✓ Method: Daniels`,
+`✓ Fitness anchor: Half marathon 1:38:20, 18 Oct`) and what it still needs (`· Race date — still needed`), from
+`previewChecklist` (PreviewChecklist.kt). Create only and the primary Create and apply sit in the card with a muted line
+before them, why they are disabled (`createBlockedReason`) or, when enabled, that Create and apply also puts the plan on
+the athlete's calendar: at the card's foot while it is empty, and right under its header once a built preview makes the
+card tall, so they stay in reach without scrolling. Creating over an applied plan still goes through the review sheet.
+
+## Keyboard shortcuts
+
+The window passes every key to the shell (`ShortcutRouter`), and `shortcutFor` (Shortcuts.kt) maps it to an action;
+the composables only dispatch. ⌘ on macOS, Ctrl elsewhere.
+
+| Keys | Action |
+|---|---|
+| ⌘1–⌘5 | Dashboard, Calendar, Plan, Suggestions, Settings |
+| ⌘R | Refresh the current page |
+| ⌘/ | Show or hide the "Keyboard shortcuts" list |
+| ← → T | Calendar: previous month, next month, today |
+| Esc | Close the shortcut list, else the calendar's drawer |
+| J K | Suggestions: focus the next or previous row (tinted, scrolled into view) |
+| A | Suggestions: open the focused row's card to review it; only its own Accept writes |
+| R | Suggestions: reject the focused row |
+
+Single keys never fire while a text field has focus (`TextFocus`, which every `Input` reports to) or with a modifier
+held. Each page header shows a "⌘ / shortcuts" hint from the Medium width, which opens the list too.
+
+## Accessibility
+
+Every custom clickable states its role (`Role.Button`, `Role.Tab` for the sidebar, filter pills and segmented options,
+`Role.RadioButton` for option cards, `Role.Checkbox` for day toggles) and its selection; an icon-only one has a content
+description. Every single-line text ellipsizes (`maxLines = 1` with `TextOverflow.Ellipsis`). Users see plain names,
+never rule codes such as "§6 rule 1"; the citation inside an opened suggestion card is the one place a source is named.
 
 ## Suggestions
 

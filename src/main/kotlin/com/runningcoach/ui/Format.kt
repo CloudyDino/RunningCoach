@@ -116,6 +116,9 @@ object Dates {
 
     /** `December 2026` */
     val monthYear: DateTimeFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", DATE_LOCALE)
+
+    /** `Dec 2026` */
+    val shortMonthYear: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM yyyy", DATE_LOCALE)
 }
 
 /** A run's figures as table cells; a missing figure is [MISSING]. */

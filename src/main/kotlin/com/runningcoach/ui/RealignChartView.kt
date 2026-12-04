@@ -152,6 +152,7 @@ internal fun RealignWorkoutText(chart: RealignChart) {
                     style = DataStyles.small,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Column(Modifier.weight(1f)) {
                     Text(workout.chip.title, style = MaterialTheme.typography.bodyMedium)

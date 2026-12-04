@@ -1,6 +1,9 @@
 package com.runningcoach.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -8,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -18,7 +22,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.PlanPhaseName
@@ -49,19 +58,30 @@ import com.runningcoach.ui.components.PanelHeader
 import com.runningcoach.ui.components.Tag
 import com.runningcoach.ui.components.Tone
 import com.runningcoach.ui.components.WorkoutChip
+import com.runningcoach.ui.theme.ChecklistSize
 import com.runningcoach.ui.theme.IconSize
 import com.runningcoach.ui.theme.Spacing
+import com.runningcoach.ui.theme.Strokes
 import com.runningcoach.ui.theme.ext
 import java.time.DayOfWeek
 import kotlin.math.roundToLong
 
-/** The preview card, built as the form is filled in (SPEC AC 114), then the preview's Checks card (SPEC AC 115). */
+/**
+ * The preview card, built as the form is filled in (SPEC AC 114), then the preview's Checks card (SPEC AC 115). Until the
+ * plan can be built it teaches: what it has and what it still needs ([previewChecklist]). Create only and Create and
+ * apply sit in the card, with why they are disabled beside them ([createBlockedReason]): at its foot while it is short,
+ * and under its header once a built preview makes it tall, so they stay in reach.
+ */
 @Composable
 internal fun PreviewCard(
     state: GeneratorState,
     holder: GeneratorHolder,
+    athleteName: String?,
 ) {
     val plan = state.preview
+    val units = LocalUnits.current
+    val checklist = previewChecklist(state) { distanceLabel(it, units) }
+    val actions = @Composable { CreateActions(state, holder, createBlockedReason(state, checklist), athleteName) }
     Panel(Modifier.fillMaxWidth()) {
         PanelHeader(
             "Preview",
@@ -69,19 +89,95 @@ internal fun PreviewCard(
         )
         (state.validation as? PlanValidation.Blocked)?.let { Notice(it.message, tone = Tone.DANGER) }
         if (plan == null) {
-            Muted(
-                "The preview builds as you fill in the form; nothing is written to intervals.icu until you create the plan.",
-                small = false,
+            Text(
+                "The preview builds as soon as the plan has what it needs. Nothing is written to intervals.icu until you create it.",
+                style = MaterialTheme.typography.bodyMedium,
             )
+            Checklist(checklist)
+            Hairline()
+            actions()
             return@Panel
         }
+        actions()
+        Hairline()
         // The plan is built either way; the notice says how far below the ceiling it peaks (SPEC AC 60).
-        val units = LocalUnits.current
         state.warning?.let { warning -> Notice(warning.message { units.volume(plan.spec.method.volumeUnit, it) }, tone = Tone.ATTENTION) }
         PlanPreview(plan, state.selectedWeek, holder::selectWeek)
     }
     if (state.checks.isNotEmpty()) ChecksCard(state.checks)
 }
+
+/**
+ * Create only and the primary Create and apply, with a muted line before them: [reason] while they are disabled, else
+ * what Create and apply adds to [athleteName]'s calendar. The create and apply logic and its replace review are the
+ * holder's, unchanged.
+ */
+@Composable
+private fun CreateActions(
+    state: GeneratorState,
+    holder: GeneratorHolder,
+    reason: String?,
+    athleteName: String?,
+) {
+    FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+        verticalArrangement = Arrangement.spacedBy(Spacing.m),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Muted(reason ?: "\"Create and apply\" also puts it on ${athleteName ?: "the athlete"}'s calendar.", Modifier.weight(1f))
+        AppButton("Create only", { holder.createOnly() }, enabled = state.canWrite)
+        AppButton(
+            "Create and apply",
+            { holder.createAndApply() },
+            kind = ButtonKind.PRIMARY,
+            enabled = state.canWrite,
+            busy = state.writing,
+        )
+    }
+}
+
+/** The empty preview's checklist: a ticked mark and `Label: value` for each item done, a dot and "still needed" for the rest. */
+@Composable
+private fun Checklist(items: List<ChecklistItem>) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
+        items.forEach { item ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                ChecklistMark(item.done)
+                val value = item.value
+                if (value != null) {
+                    Text("${item.label}: $value", style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    Text(
+                        buildAnnotatedString {
+                            withStyle(SpanStyle(fontWeight = FontWeight.Medium)) { append(item.label) }
+                            append(" — still needed")
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** A checklist line's round mark: a check on the success tint when done, else a dot in a faint ring. */
+@Composable
+private fun ChecklistMark(done: Boolean) {
+    val modifier = Modifier.size(ChecklistSize.mark).clip(CircleShape)
+    if (done) {
+        Box(modifier.background(ext.success.copy(alpha = CHECK_TINT_ALPHA)), contentAlignment = Alignment.Center) {
+            Icon(AppIcons.Check, "Done", Modifier.size(IconSize.small), tint = ext.successText)
+        }
+    } else {
+        Box(modifier.border(Strokes.hairline, ext.faint, CircleShape), contentAlignment = Alignment.Center) {
+            Text("·", style = MaterialTheme.typography.labelSmall, color = ext.faint)
+        }
+    }
+}
+
+/** How strongly a done checklist mark is tinted with the success colour. */
+private const val CHECK_TINT_ALPHA = 0.18f
 
 /**
  * The plan's figures, its weekly volume against the ceiling with [selectedWeek]'s bar outlined, and a peek at that

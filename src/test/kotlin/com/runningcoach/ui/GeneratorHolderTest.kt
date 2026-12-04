@@ -13,11 +13,13 @@ import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.FIVE_K_M
 import com.runningcoach.domain.GeneratedPlan
+import com.runningcoach.domain.HALF_MARATHON_M
 import com.runningcoach.domain.LOOKBACK_WEEKS
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanGenerator
 import com.runningcoach.domain.PlanRequestValidator
+import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.Rule
 import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.RunActivity
@@ -1792,6 +1794,58 @@ class GeneratorHolderTest {
             val state = holder.state.value
             assertNull(state.preview)
             assertEquals(setOf(PlanRequestValidator.FIELD_VOLUME_CEILING), state.fieldErrors.keys)
+            session.close()
+        }
+
+    @Test
+    fun `a fresh form shows no errors until a field is left, and Create shows them all`() =
+        runTest {
+            ownerActivities()
+            val (session, holder) = holder()
+            holder.load().join()
+            awaitAutoPreview()
+
+            val fresh = holder.state.value
+            assertEquals(setOf(PlanRequestValidator.FIELD_RACE_DATE, GeneratorHolder.FIELD_NAME), fresh.fieldErrors.keys)
+            assertEquals(emptyMap(), fresh.shownErrors)
+
+            holder.leave(GeneratorHolder.FIELD_NAME)
+            assertEquals(mapOf(GeneratorHolder.FIELD_NAME to "Enter a plan name."), holder.state.value.shownErrors)
+
+            holder.createOnly().join()
+            val submitted = holder.state.value
+            assertTrue(submitted.submitted)
+            assertEquals(submitted.fieldErrors, submitted.shownErrors)
+            assertEquals(PlanRequestValidator.RACE_DATE_MISSING, submitted.shownErrors[PlanRequestValidator.FIELD_RACE_DATE])
+            assertTrue(bed.server.writes().isEmpty())
+            session.close()
+        }
+
+    @Test
+    fun `the plan name fills in from the race and the start until the user edits it`() =
+        runTest {
+            ownerActivities()
+            val (session, holder) = holder()
+            holder.load().join()
+            assertEquals("", holder.state.value.name)
+
+            val race = PlanRequestValidator.defaultStartDate(today).plusWeeks(12).with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY))
+            holder.setRaceDistance(HALF_MARATHON_M)
+            holder.setRaceDate(race)
+            val month = race.format(Dates.shortMonthYear)
+            assertEquals("Half marathon · $month", holder.state.value.name)
+            assertEquals(GeneratorDefaults.NAME_FROM_RACE_HELP, holder.state.value.prefillHelp[Prefill.NAME])
+            holder.setRaceDistance(TEN_K_M)
+            assertEquals("10K · $month", holder.state.value.name)
+
+            holder.setPlanType(PlanType.BASE)
+            val start = assertNotNull(holder.state.value.startDate).format(Dates.shortMonthYear)
+            assertEquals("Base building · $start", holder.state.value.name)
+
+            holder.setName("My base")
+            holder.setPlanType(PlanType.RACE)
+            assertEquals("My base", holder.state.value.name)
+            assertNull(holder.state.value.prefillHelp[Prefill.NAME])
             session.close()
         }
 

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.MaterialTheme
@@ -24,6 +25,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -62,13 +66,14 @@ import com.runningcoach.ui.components.TableColumn
 import com.runningcoach.ui.components.WithTooltip
 import com.runningcoach.ui.components.withCurrentDate
 import com.runningcoach.ui.theme.DataStyles
+import com.runningcoach.ui.theme.FormSize
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.ext
 import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlin.math.roundToLong
 
-private val RACE_DISTANCE_LABELS =
+internal val RACE_DISTANCE_LABELS =
     mapOf(
         METERS_PER_MILE to "Mile",
         FIVE_K_M to "5K",
@@ -90,7 +95,7 @@ internal fun FormCard(
     state: GeneratorState,
     holder: GeneratorHolder,
 ) {
-    val errors = state.fieldErrors
+    val errors = state.shownErrors
     val units = LocalUnits.current
     Panel(Modifier.fillMaxWidth(), spacing = Spacing.xl) {
         PlanTypeSelector(state, holder)
@@ -162,19 +167,26 @@ private fun Stepper(
             .background(colors.background),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StepperButton("−", value > min) { onChange(value - 1) }
+        StepperButton("−", "Fewer runs per week", value > min) { onChange(value - 1) }
         Text("$value", Modifier.width(28.dp), style = DataStyles.control, textAlign = TextAlign.Center)
-        StepperButton("+", value < max) { onChange(value + 1) }
+        StepperButton("+", "More runs per week", value < max) { onChange(value + 1) }
     }
 }
 
 @Composable
 private fun StepperButton(
     text: String,
+    description: String,
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    Box(Modifier.size(34.dp, 38.dp).clickable(enabled = enabled, onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(
+        Modifier
+            .size(FormSize.stepperButton, FormSize.control)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
         Text(text, style = MaterialTheme.typography.titleMedium, color = if (enabled) MaterialTheme.colorScheme.onSurface else ext.faint)
     }
 }
@@ -217,7 +229,8 @@ private fun DayToggleBox(
             .clip(MaterialTheme.shapes.small)
             .background(fill)
             .border(1.dp, if (available) colors.primary else colors.outline, MaterialTheme.shapes.small)
-            .clickable(onClick = onClick),
+            .toggleable(available, role = Role.Checkbox, onValueChange = { onClick() })
+            .semantics { contentDescription = "${dayName(day)} available" },
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -257,7 +270,8 @@ private fun VolumeFields(
                 placeholder = state.currentVolumeHint(perUnit),
                 suffix = suffix,
                 help = "Blank for your mean of the last ${Analytics.CURRENT_VOLUME_WEEKS} completed weeks",
-                error = state.fieldErrors[GeneratorHolder.FIELD_CURRENT_VOLUME],
+                error = state.shownErrors[GeneratorHolder.FIELD_CURRENT_VOLUME],
+                onBlur = { holder.leave(GeneratorHolder.FIELD_CURRENT_VOLUME) },
             )
         },
         {
@@ -270,7 +284,8 @@ private fun VolumeFields(
                     placeholder = state.ceilingHint(perUnit),
                     suffix = suffix,
                     help = state.ceilingHelp { units.volume(unit, it) },
-                    error = state.fieldErrors[PlanRequestValidator.FIELD_VOLUME_CEILING],
+                    error = state.shownErrors[PlanRequestValidator.FIELD_VOLUME_CEILING],
+                    onBlur = { holder.leave(PlanRequestValidator.FIELD_VOLUME_CEILING) },
                 )
             }
         },
@@ -366,6 +381,9 @@ private fun HardEfforts(
         )
     }
 }
+
+/** A standard race distance by name, `Half marathon`; "Race" for any other, which the race picker never offers. */
+internal fun raceDistanceName(distanceM: Double): String = RACE_DISTANCE_LABELS[distanceM] ?: "Race"
 
 /** A standard race distance by name, any other distance in [units]. */
 internal fun distanceLabel(
