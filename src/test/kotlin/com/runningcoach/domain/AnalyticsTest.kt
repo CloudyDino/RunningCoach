@@ -307,6 +307,26 @@ class AnalyticsTest {
         assertNull(Analytics.recentLongestRun(emptyList(), volumeToday, VolumeUnit.DISTANCE_M))
     }
 
+    @Test
+    fun `readiness reads the longest counted run of the last 8 completed weeks and the weeks holding a run (AC 153)`() {
+        // Today's week starts 8 weeks after [monday], so the window is weeks 0..7; week 5 holds no run.
+        val today = monday.plusWeeks(Analytics.READINESS_LONGEST_RUN_WEEKS).plusDays(2)
+        val history =
+            (0L..7L).filter { it != 5L }.map { activity(monday.plusWeeks(it), 8000.0 + it, 2400) } +
+                activity(monday.plusDays(1), 20000.0, 6000) +
+                activity(monday.plusWeeks(6), 30000.0, 9000, "Ride") +
+                activity(monday.minusDays(1), 40000.0, 12000) +
+                activity(today, 50000.0, 15000)
+
+        assertEquals(20000.0, Analytics.longestRun(history, today, Analytics.READINESS_LONGEST_RUN_WEEKS, VolumeUnit.DISTANCE_M))
+        assertEquals(6000.0, Analytics.longestRun(history, today, Analytics.READINESS_LONGEST_RUN_WEEKS, VolumeUnit.TIME_SEC))
+        // The per-run guard's 4 weeks are unchanged: week 1's 20 km run is outside them.
+        assertEquals(8007.0, Analytics.recentLongestRun(history, today, VolumeUnit.DISTANCE_M))
+        assertEquals(7, Analytics.weeksWithRuns(history, today, Analytics.READINESS_LONGEST_RUN_WEEKS))
+        assertEquals(3, Analytics.weeksWithRuns(history, today, 4L))
+        assertEquals(0, Analytics.weeksWithRuns(emptyList(), today, 26L))
+    }
+
     // A Wednesday whose week starts 8 weeks after [monday], so the pattern window is weeks 0..7 from [monday].
     private val patternToday = monday.plusWeeks(Analytics.RUN_PATTERN_WEEKS).plusDays(2)
 

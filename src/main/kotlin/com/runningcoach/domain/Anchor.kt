@@ -114,11 +114,12 @@ object AnchorSelector {
         )
     }
 
+    /** The standard race distance within 5% of [distanceM], or null when none is (SPEC AC 151). */
+    fun standardDistance(distanceM: Double): Double? = STANDARD_DISTANCES_M.firstOrNull { abs(distanceM - it) <= NORMALISE_TOLERANCE * it }
+
     /** Rescales an effort within 5% of a standard race distance to that distance (`t_norm = t_raw × standard / actual`). */
     fun normalise(c: AnchorCandidate): AnchorCandidate {
-        val standard =
-            STANDARD_DISTANCES_M.firstOrNull { abs(c.distanceM - it) <= NORMALISE_TOLERANCE * it }
-                ?: return c
+        val standard = standardDistance(c.distanceM) ?: return c
         return c.copy(distanceM = standard, timeSec = c.timeSec * standard / c.distanceM)
     }
 

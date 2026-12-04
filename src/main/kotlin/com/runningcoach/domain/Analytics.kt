@@ -30,6 +30,9 @@ object Analytics {
     /** Completed weeks current volume and the recent longest run are taken from (AC 40, 56). */
     const val CURRENT_VOLUME_WEEKS = 4L
 
+    /** Completed weeks race readiness takes the longest run from (SPEC AC 153): app default (no book source). */
+    const val READINESS_LONGEST_RUN_WEEKS = 8L
+
     /** Completed weeks established volume is looked for in (AC 43); a caller reads this much history for it. */
     const val ESTABLISHED_LOOKBACK_WEEKS = 52L
     private const val ESTABLISHED_RUN_WEEKS = 3
@@ -178,9 +181,21 @@ object Analytics {
         activities: List<RunActivity>,
         today: LocalDate,
         unit: VolumeUnit,
+    ): Double? = longestRun(activities, today, CURRENT_VOLUME_WEEKS, unit)
+
+    /**
+     * The longest single counted run in [unit] (distance or moving time) of the [weeks] completed weeks before [today]'s
+     * week, or null when there is none: over [CURRENT_VOLUME_WEEKS] for the per-run guard, [READINESS_LONGEST_RUN_WEEKS]
+     * for race readiness (SPEC AC 153).
+     */
+    fun longestRun(
+        activities: List<RunActivity>,
+        today: LocalDate,
+        weeks: Long,
+        unit: VolumeUnit,
     ): Double? {
         val currentWeek = mondayOnOrBefore(today)
-        val from = currentWeek.minusWeeks(CURRENT_VOLUME_WEEKS)
+        val from = currentWeek.minusWeeks(weeks)
         return activities
             .filter { countsForVolume(it) && it.startDateLocal.toLocalDate().let { day -> day >= from && day < currentWeek } }
             .mapNotNull {
@@ -189,6 +204,16 @@ object Analytics {
                     VolumeUnit.TIME_SEC -> it.movingTimeSec?.toDouble()
                 }
             }.maxOrNull()
+    }
+
+    /** How many of the [weeks] completed weeks before [today]'s week hold a counted run (SPEC AC 153, 155). */
+    fun weeksWithRuns(
+        activities: List<RunActivity>,
+        today: LocalDate,
+        weeks: Long,
+    ): Int {
+        val currentWeek = mondayOnOrBefore(today)
+        return weeklyVolumes(activities, currentWeek.minusWeeks(weeks), currentWeek.minusWeeks(1)).count { it.runCount > 0 }
     }
 
     /**
