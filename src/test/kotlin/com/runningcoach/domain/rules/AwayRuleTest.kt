@@ -43,6 +43,7 @@ import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.WORKOUT_ADVISORY_NOTICE
 import com.runningcoach.domain.WorkoutClassifier
+import com.runningcoach.domain.WorkoutEncoder
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.formatDisplayDate
@@ -52,6 +53,7 @@ import org.junit.jupiter.api.Test
 import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -207,6 +209,20 @@ class AwayRuleTest {
         )
         val athleteBasis = analyse(steady, spans, on = START) { it.copy(athleteBasis = basis(16.0)) }
         assertEquals(planBasis.away().single().changes(), athleteBasis.away().single().changes())
+    }
+
+    @Test
+    fun `an Away card whose return edit cannot be written as text is advisory, as a single edit would be (AC 65, 75)`() {
+        // 5 days, Wednesday 03-10 to Sunday 03-14; the window's Tuesday session is turned into one easy step.
+        val spans = listOf(away(date(9), date(13)))
+        val built = { description: String? ->
+            plan(steady.workouts.map { it.workout } + workout(999, 15, session(3, tRep())).copy(description = description))
+        }
+        val writable = { p: AnalysedPlan -> analyse(p, spans) { it.copy(generated = true) }.away().single().writable }
+
+        assertFalse(writable(built(null)), "a workout with steps but no text has no text to edit")
+        val withText = built(WorkoutEncoder.encode(session(3, tRep())))
+        assertTrue(writable(withText))
     }
 
     @Test

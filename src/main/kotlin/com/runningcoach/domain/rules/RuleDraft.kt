@@ -37,7 +37,7 @@ import kotlin.math.roundToInt
  * come from one action; [comparedValues] are the inputs the rule compared, part of the fingerprint. An untargeted draft
  * states its [action], if any (a targeted one is a `WorkoutEdit`); [threshold] is the threshold card's basis. [change]
  * names the edit made when it is not the rule's usual one ([Rule.change]). [planDiff] and [notes] are a plan revision's
- * rows and lines.
+ * rows and lines, and [encodable] is false when a workout the revision changes cannot be written, which leaves it advisory.
  */
 internal data class RuleDraft(
     val ruleId: String,
@@ -54,6 +54,7 @@ internal data class RuleDraft(
     val change: ProposedChange? = null,
     val planDiff: List<PlanDiffLine> = emptyList(),
     val notes: List<String> = emptyList(),
+    val encodable: Boolean = true,
 )
 
 // Below this share of their size left, easy steps are cut away entirely.

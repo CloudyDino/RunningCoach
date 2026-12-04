@@ -11,6 +11,18 @@ import com.runningcoach.domain.rules.runningVolume
 import java.time.LocalDate
 
 /**
+ * A workout edit as `RulesEngine.editedWorkout` builds it: its [name], the [text] a card shows, the workout's own
+ * description edited line by line ([preview], null without one), and the text Accept writes ([written]), null when the
+ * edit cannot be written and so is advisory.
+ */
+internal class EditedWorkout(
+    val name: String,
+    val text: String,
+    val preview: String?,
+    val written: String?,
+)
+
+/**
  * The `R/AGENTS.md` §6 rules engine: reads a plan, activities and wellness and proposes edits, never writing. The
  * same input always gives the same suggestions in the same order (AC 28).
  */
@@ -116,49 +128,31 @@ object RulesEngine {
         val afterSteps = draft.afterSteps
         val before = target?.let { snapshot(it.workout) }
         val readBack = target?.workout?.doc?.steps
-        // The read-back steps carry no unit, so the proposed workout is the workout's own description edited line by
-        // line, each line keeping its unit, and unchanged lines and steps the encoder cannot write copied as they are
-        // (SPEC AC 119); a workout with steps but no description has no text to keep.
-        val description = target?.workout?.description
-        val previewText =
-            if (readBack != null && afterSteps != null && !description.isNullOrBlank()) {
-                WorkoutTextEditor.edit(description, readBack, afterSteps)
+        val method = input.plan?.method
+        val edit =
+            if (target != null && afterSteps != null) {
+                editedWorkout(target, afterSteps, checkNotNull(method) { "A targeted draft comes from the analysed plan" })
             } else {
                 null
             }
-        // Accept writes the edit, so both the workout read and the proposed steps must encode (AC 62, 63); any other
-        // edit is advisory (AC 8). The incomplete-step marker of [stepsText] is thus only ever previewed, never
-        // written (AC 10).
-        val edited =
-            previewText?.takeIf { target?.fullyEncodable == true && WorkoutClassifier.isFullyEncodable(WorkoutDoc(afterSteps.orEmpty())) }
+        val previewText = edit?.preview
+        val edited = edit?.written
         // What the fingerprint hashes: the written edit, else the proposed steps with each unwritable step marked, never
         // the preview, so how an advisory edit is shown can change without bringing back a rejected card (AC 65, 66).
-        val stableText = if (target != null && afterSteps != null) edited ?: stepsText(afterSteps) else ""
-        val method = input.plan?.method
-        val after =
-            if (target != null && afterSteps != null) {
-                checkNotNull(method) { "A targeted draft comes from the analysed plan" }
-                // A description that cannot be edited still gets a preview of the proposed steps; it is never written.
-                val text = previewText ?: stepsText(afterSteps)
-                // The workout keeps its own name (an external builder's title included) unless the edit changes its title.
-                val derived = TitleDeriver.derive(WorkoutDoc(afterSteps), null, method.titleStyle)
-                val readBackTitle = readBack?.let { TitleDeriver.derive(WorkoutDoc(it), null, method.titleStyle) }
-                val name = if (derived == readBackTitle) target.workout.name else derived
-                WorkoutSnapshot(name, afterSteps, text)
-            } else {
-                null
-            }
+        val stableText = if (afterSteps != null && edit != null) edited ?: stepsText(afterSteps) else ""
+        val after = edit?.let { WorkoutSnapshot(it.name, afterSteps, it.text) }
         val panes = if (before != null && after != null) shownPanes(before, after, readBack, previewText) else null
         val action = draft.action ?: target?.let { SuggestionAction.WorkoutEdit }
         // An edit is only as sound as the zones it was built from, which only a fully labelled plan states. A goal
-        // update or a threshold write touches no workout, so it needs neither. A revision is only written for a plan
-        // built here (SPEC AC 75).
+        // update or a threshold write touches no workout, so it needs neither. A revision is only written for the applied
+        // plan built here, for the athlete its record names, and only when every workout it changes can be written
+        // (SPEC AC 61, 75).
         val writable =
             when (action) {
                 null -> false
                 SuggestionAction.WorkoutEdit -> edited != null && input.methodKnown && input.fullyLabelled
                 is SuggestionAction.StoreGoal, is SuggestionAction.WriteThreshold -> true
-                is SuggestionAction.ReviseForAway -> input.methodKnown && input.fullyLabelled && input.generated
+                is SuggestionAction.ReviseForAway -> input.methodKnown && input.fullyLabelled && input.generated && draft.encodable
             }
         return Suggestion(
             ruleId = draft.ruleId,
@@ -224,6 +218,32 @@ object RulesEngine {
                 else -> description.orEmpty()
             }
         return WorkoutSnapshot(workout.name, steps, text)
+    }
+
+    /**
+     * [target] edited to [afterSteps] as Accept writes it. The read-back steps carry no unit, so the proposed workout is
+     * the workout's own description edited line by line, each line keeping its unit, and unchanged lines and steps the
+     * encoder cannot write copied as they are ([EditedWorkout.preview], SPEC AC 119); a workout with steps but no
+     * description has no text to keep. Accept writes the edit, so both the workout read and the proposed steps must
+     * encode ([EditedWorkout.written], AC 62, 63); any other edit is advisory (AC 8), and the incomplete-step marker of
+     * [stepsText] is only ever previewed, never written (AC 10). The workout keeps its own name (an external builder's
+     * title included) unless the edit changes its title.
+     */
+    internal fun editedWorkout(
+        target: ClassifiedWorkout,
+        afterSteps: List<StepNode>,
+        method: TrainingMethod,
+    ): EditedWorkout {
+        val readBack = target.workout.doc?.steps
+        val description = target.workout.description
+        val preview =
+            if (readBack != null && !description.isNullOrBlank()) WorkoutTextEditor.edit(description, readBack, afterSteps) else null
+        val written = preview?.takeIf { target.fullyEncodable && WorkoutClassifier.isFullyEncodable(WorkoutDoc(afterSteps)) }
+        val derived = TitleDeriver.derive(WorkoutDoc(afterSteps), null, method.titleStyle)
+        val readBackTitle = readBack?.let { TitleDeriver.derive(WorkoutDoc(it), null, method.titleStyle) }
+        val name = if (derived == readBackTitle) target.workout.name else derived
+        // A description that cannot be edited still gets a preview of the proposed steps; it is never written.
+        return EditedWorkout(name, preview ?: stepsText(afterSteps), preview, written)
     }
 
     /**

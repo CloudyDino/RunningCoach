@@ -42,4 +42,19 @@ object GoalMove {
         val moved = movedSec(beforeSec, weeks)
         return if (moved == goalSec) GoalLine("$goal stays", null) else GoalLine("$goal → ${formatDuration(moved.toLong())}", moved)
     }
+
+    /**
+     * The line for [goalSec] after the stretch [stretch] (SPEC AC 214, 84), and the update it stores when it moves the
+     * goal: moved from the goal before the layoff [stored] names when that layoff shares a day with [stretch], so the same
+     * days never move the goal twice however the stretch's first or last day has shifted, else from [goalSec].
+     */
+    fun forStretch(
+        goalSec: Int,
+        stored: GoalBeforeLayoff?,
+        stretch: DateStretch,
+    ): Pair<GoalLine, GoalUpdate?> {
+        val before = stored?.takeIf { it.overlaps(stretch.first, stretch.last) }?.goalSec ?: goalSec
+        val line = line(goalSec, before, listOf(stretch.days))
+        return line to line.movedSec?.let { GoalUpdate(it, GoalBeforeLayoff(stretch.first, before, stretch.last)) }
+    }
 }

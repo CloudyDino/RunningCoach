@@ -125,10 +125,8 @@ internal class HeldDays(
      * replaced, as it does for the per-run guard (the week with down weeks Off). The plan's current volume when there is
      * none.
      */
-    private fun vPre(window: ReturnWindow): Double {
-        val before = weekIndexFrom(spec.folderStart, window.stretch.first)
-        return volumes.filterKeys { it < before && it !in heldWeeks }.maxByOrNull { it.key }?.value ?: spec.currentVolume
-    }
+    private fun vPre(window: ReturnWindow): Double =
+        GradedReturn.vPre(volumes, weekIndexFrom(spec.folderStart, window.stretch.first), heldWeeks) ?: spec.currentVolume
 
     companion object {
         /** What [volume] over [days] run days keeps with [away] of them away: n − k of n (SPEC AC 29). */

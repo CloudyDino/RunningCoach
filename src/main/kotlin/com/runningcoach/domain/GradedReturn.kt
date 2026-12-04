@@ -97,6 +97,17 @@ object GradedReturn {
         volumeUnit: VolumeUnit,
     ): Double = ProgressionRule.floorToUnit(vPre * share / runsPerWeek, volumeUnit)
 
+    /**
+     * V_pre for a stretch beginning in week [stretchWeek] (SPEC AC 35): the volume, in [volumes] by week index, of the last
+     * week before it that is not one of the [heldWeeks]; null with none, for the caller's fallback. The generator, the
+     * Away card and realignment each pass their own week volumes, a down week's standing for the week it replaced.
+     */
+    fun vPre(
+        volumes: Map<Int, Double>,
+        stretchWeek: Int,
+        heldWeeks: Set<Int>,
+    ): Double? = volumes.filterKeys { it < stretchWeek && it !in heldWeeks }.maxByOrNull { it.key }?.value
+
     /** Whether a run on [date] may carry strides: only in the last third of a thirds window. */
     fun stridesAllowed(
         window: ReturnWindow,

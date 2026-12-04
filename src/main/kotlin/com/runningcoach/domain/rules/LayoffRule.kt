@@ -3,9 +3,7 @@ package com.runningcoach.domain.rules
 import com.runningcoach.domain.AnalysisInput
 import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.DateStretch
-import com.runningcoach.domain.GoalBeforeLayoff
 import com.runningcoach.domain.GoalMove
-import com.runningcoach.domain.GoalUpdate
 import com.runningcoach.domain.GradedReturn
 import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.SuggestionAction
@@ -152,16 +150,15 @@ internal object LayoffRule {
         if (layoff.days > GoalMove.NEW_RACE_AFTER_DAYS) {
             return goalCard(layoff, "$current, $detail. $NEW_RACE_ADVICE", current, NEW_RACE, goal)
         }
-        val before = input.goalBeforeLayoff?.takeIf { it.overlaps(layoff.first, layoff.last) }?.goalSec ?: goal
-        val line = GoalMove.line(goal, before, listOf(layoff.days))
-        val adjusted = line.movedSec ?: return goalCard(layoff, "${line.text}, $detail.", current, KEEP_GOAL, goal)
+        val (line, update) = GoalMove.forStretch(goal, input.goalBeforeLayoff, layoff)
+        if (update == null) return goalCard(layoff, "${line.text}, $detail.", current, KEEP_GOAL, goal)
         return goalCard(
             layoff,
             "${line.text}, $detail. Pace bands stay as they are.",
             current,
-            formatDuration(adjusted.toLong()),
+            formatDuration(update.goalSec.toLong()),
             goal,
-            SuggestionAction.StoreGoal(GoalUpdate(adjusted, GoalBeforeLayoff(layoff.first, before, layoff.last))),
+            SuggestionAction.StoreGoal(update),
         )
     }
 
