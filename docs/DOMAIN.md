@@ -600,7 +600,9 @@ calendar is read again and only events the prompt counted that still match are d
 exceed the count shown. Each is deleted on its own with `DELETE /athlete/{id}/events/{eventId}`, never with its
 `others` or `notBefore` options, which reach other events added with it, nor with the bulk or date-range deletes. A
 failed delete stops the deletions, and the new plan stays applied; the result says how many were left to remove in
-intervals.icu.
+intervals.icu. "Tomorrow" is judged only in the athlete's own `timezone` from `/training-plan`, never the computer's:
+when it is missing or names no known zone, the prompt counts nothing and says the old workouts won't be deleted, and
+nothing is deleted.
 
 Source: [PlanWriter.kt](/src/main/kotlin/com/runningcoach/app/PlanWriter.kt)
 Test: [PlanWriterTest.kt](/src/test/kotlin/com/runningcoach/app/PlanWriterTest.kt)

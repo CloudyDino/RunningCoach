@@ -21,13 +21,14 @@ enum class CreateMode { CREATE_ONLY, CREATE_AND_APPLY }
 
 /**
  * The plan applying a new one would replace, and how many of its planned workouts, dated [deleteFrom] (tomorrow) or
- * later, the replace deletes from the calendar (AC 89, 91).
+ * later, the replace deletes from the calendar (AC 89, 91). [deleteFrom] is null, and nothing is counted or deleted,
+ * when the athlete's time zone is unknown.
  */
 data class ReplaceInfo(
     val currentPlanId: Long,
     val currentPlanName: String,
     val futureWorkoutEventCount: Int,
-    val deleteFrom: LocalDate,
+    val deleteFrom: LocalDate?,
 )
 
 sealed interface CreateResult {
@@ -235,10 +236,12 @@ class PlanWriter(
         // A revision replaces the plan it revises and no other, so that plan must still be the athlete's applied one.
         if (folder.revises != null && applied != folder.revises) return CreateResult.Failure(PREFLIGHT_CALL, NOT_APPLIED)
         if (applying && applied != null && applied != confirmedPlanId) {
-            val replaced = replacedWorkouts(athleteId, applied, today)
+            // What is deleted is judged in the athlete's own zone only; without it nothing is counted or deleted.
+            val deleteToday = session.athleteToday(planDto)
+            val replaced = deleteToday?.let { replacedWorkouts(athleteId, applied, it) }.orEmpty()
             prompts[athleteId] = Prompted(applied, replaced.mapTo(HashSet()) { it.id })
             val name = planDto.trainingPlan?.name ?: "plan $applied"
-            return CreateResult.NeedsReplaceConfirmation(ReplaceInfo(applied, name, replaced.size, today.plusDays(1)))
+            return CreateResult.NeedsReplaceConfirmation(ReplaceInfo(applied, name, replaced.size, deleteToday?.plusDays(1)))
         }
         // So a revision is only ever written once the user confirmed it in place of that plan (SPEC AC 69).
         check(folder.revises == null || (applying && confirmedPlanId == folder.revises)) { "A revision is written only once confirmed" }
@@ -344,7 +347,8 @@ class PlanWriter(
     /**
      * Deletes, once [athleteId]'s confirmed replace of the plan [planId] is applied, its workouts that the prompt
      * announced and that are still [replacedWorkouts] of it as read now, stopping at the first failed delete; returns how
-     * many were left then, or null. The prompt is spent, whichever plan it named.
+     * many were left then, or null. Without the athlete's own time zone nothing is deleted ([TIMEZONE_UNKNOWN]). The
+     * prompt is spent, whichever plan it named.
      */
     private suspend fun deleteReplaced(
         athleteId: String,
@@ -357,10 +361,11 @@ class PlanWriter(
                 ?.takeIf { it.planId == planId }
                 ?.eventIds
                 .orEmpty()
+        val today = session.athleteToday(planDto) ?: return TIMEZONE_UNKNOWN
         if (announced.isEmpty()) return null
         val doomed =
             try {
-                replacedWorkouts(athleteId, planId, session.today(planDto)).map { it.id }.filter { it in announced }
+                replacedWorkouts(athleteId, planId, today).map { it.id }.filter { it in announced }
             } catch (e: IntervalsApiException) {
                 return notDeleted(announced.size, announced.size)
             }
@@ -380,6 +385,10 @@ class PlanWriter(
 
         /** [CreateResult.Failure.message] when a revised plan's original is not the athlete's applied plan (SPEC AC 61, 69). */
         const val NOT_APPLIED = "the plan is not the athlete's applied plan, so it is not revised; analyse the applied plan"
+
+        /** [CreateResult.Success.deleteFailure] when the athlete's time zone is missing or invalid, so nothing was deleted. */
+        const val TIMEZONE_UNKNOWN =
+            "Old workouts weren't deleted because the athlete's time zone is unknown; remove them in intervals.icu."
 
         /** The last sentence of a failure message once a folder was created (AC 93). */
         const val PARTIAL_FOLDER_NOTICE = "The partial folder remains in intervals.icu."

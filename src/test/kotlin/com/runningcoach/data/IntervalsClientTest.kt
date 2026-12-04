@@ -96,14 +96,24 @@ class IntervalsClientTest {
     @Test
     fun `a DELETE is retried on a retryable status`() =
         runTest {
-            server.onJson(HttpMethod.Delete, "/athlete/$ATHLETE/workouts/42", HttpStatusCode.ServiceUnavailable, "{}")
-            server.onJson(HttpMethod.Delete, "/athlete/$ATHLETE/workouts/42", body = "{}")
+            server.onJson(HttpMethod.Delete, "/athlete/$ATHLETE/events/42", HttpStatusCode.ServiceUnavailable, "{}")
+            server.onJson(HttpMethod.Delete, "/athlete/$ATHLETE/events/42", body = "{}")
 
-            val body = client.executeIdempotent(HttpMethod.Delete, "/athlete/$ATHLETE/workouts/42", emptyMap(), null)
+            client.deleteEvent(ATHLETE, 42)
 
-            assertEquals("{}", body)
             assertEquals(listOf("DELETE", "DELETE"), server.requests.map { it.method })
             assertEquals(listOf(2000L), delays)
+        }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["DELETE", "POST", "PATCH"])
+    fun `the generic sender refuses every method but GET and PUT and sends nothing`(method: String) =
+        runTest {
+            assertFailsWith<IllegalArgumentException> {
+                client.executeIdempotent(HttpMethod.parse(method), "/athlete/$ATHLETE/events/42", emptyMap(), null)
+            }
+
+            assertTrue(server.requests.isEmpty())
         }
 
     @Test
@@ -123,12 +133,21 @@ class IntervalsClientTest {
     @ValueSource(strings = ["GET", "PUT", "DELETE"])
     fun `five failures raise an error naming method, path and last status and send no sixth request`(method: String) =
         runTest {
-            val path = "/athlete/$ATHLETE/workouts/42"
+            // A DELETE goes through the client's one removal, which deletes an event.
+            val delete = method == "DELETE"
+            val path = if (delete) "/athlete/$ATHLETE/events/42" else "/athlete/$ATHLETE/workouts/42"
             server.onJson(HttpMethod.parse(method), path, HttpStatusCode.ServiceUnavailable, "{}")
 
             val error =
                 assertFailsWith<IntervalsApiException> {
-                    client.executeIdempotent(HttpMethod.parse(method), path, emptyMap(), null)
+                    if (delete) {
+                        client.deleteEvent(
+                            ATHLETE,
+                            42,
+                        )
+                    } else {
+                        client.executeIdempotent(HttpMethod.parse(method), path, emptyMap(), null)
+                    }
                 }
 
             assertEquals(IntervalsClient.MAX_ATTEMPTS, server.requests.size)

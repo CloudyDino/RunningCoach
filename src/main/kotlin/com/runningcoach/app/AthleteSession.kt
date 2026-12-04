@@ -31,17 +31,17 @@ const val FUTURE_EVENT_YEARS = 10L
 fun todayFor(
     timezone: String?,
     clock: Clock,
-): LocalDate {
-    val zone =
-        timezone?.let {
-            try {
-                ZoneId.of(it)
-            } catch (e: DateTimeException) {
-                null
-            }
-        } ?: clock.zone
-    return LocalDate.now(clock.withZone(zone))
-}
+): LocalDate = LocalDate.now(clock.withZone(zoneOf(timezone) ?: clock.zone))
+
+/** [timezone] as a zone, null when it is absent or names no zone this JVM knows. */
+fun zoneOf(timezone: String?): ZoneId? =
+    timezone?.let {
+        try {
+            ZoneId.of(it)
+        } catch (e: DateTimeException) {
+            null
+        }
+    }
 
 /**
  * One connected intervals.icu account. Athlete-scoped reads go to the [selectedAthleteId] (AC 77); folders and
@@ -103,6 +103,12 @@ class AthleteSession(
 
     /** Today in [plan]'s timezone, for a caller that already holds the selected athlete's plan (AC 79). */
     fun today(plan: TrainingPlanDto): LocalDate = todayFor(plan.timezone, services.clock)
+
+    /**
+     * Today in [plan]'s timezone, null when it is absent or invalid, never the computer's: what a delete is judged by, so
+     * a coach in another zone never takes the athlete's today for tomorrow (REQUEST 13).
+     */
+    fun athleteToday(plan: TrainingPlanDto): LocalDate? = zoneOf(plan.timezone)?.let { LocalDate.now(services.clock.withZone(it)) }
 
     /** The selected athlete's profile. */
     suspend fun athlete(): AthleteDto = client.getAthlete(selected.value)

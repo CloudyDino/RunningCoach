@@ -143,6 +143,12 @@ class SuggestionCardTextTest {
                 "deleted from intervals.icu.",
             replacePlanText(ReplaceInfo(7, "Spring 10K", 0, LocalDate.of(2027, 3, 11)), NEW_PLAN_REPLACES),
         )
+        // SEC-1: without the athlete's time zone nothing is counted, so the prompt says the old workouts stay.
+        assertEquals(
+            "\"Spring 10K\" is applied. Applying the new plan replaces it. Old workouts won't be deleted because the " +
+                "athlete's time zone is unknown; remove them in intervals.icu.",
+            replacePlanText(ReplaceInfo(7, "Spring 10K", 0, null), NEW_PLAN_REPLACES),
+        )
     }
 
     @Test

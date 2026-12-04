@@ -32,7 +32,8 @@ plan adjustments that you can accept or reject.
   Realign card, asks first and says how many of the old plan's planned workouts will be deleted. Once the new plan is
   applied, those workouts from tomorrow on are deleted from intervals.icu. That is the only thing RunningCoach ever
   deletes: today's and earlier workouts, completed activities, races, notes, sick, injured and holiday days, and other
-  plans' workouts stay, as do the old plan's folder and its workouts in your library.
+  plans' workouts stay, as do the old plan's folder and its workouts in your library. When the athlete's time zone
+  is unknown to intervals.icu nothing is deleted, and the prompt says so.
 - **Race distance and readiness**: the race date, name and distance prefill from your next goal race on the
   intervals.icu calendar. A distance you pick is remembered until a different calendar race appears, and with neither
   the form suggests the longest distance your recent training supports. When your training or the weeks to the race

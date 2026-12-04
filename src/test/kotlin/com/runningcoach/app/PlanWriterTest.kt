@@ -33,6 +33,9 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.NullSource
+import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Path
 import java.time.Clock
 import java.time.DayOfWeek
@@ -64,6 +67,7 @@ class PlanWriterTest {
         private val failingWorkoutDay: Int? = null,
         private val failApply: Boolean = false,
         private val failingDelete: Long? = null,
+        var timezone: String? = "UTC",
     ) {
         val folders = existingFolders.mapIndexed { i, name -> """{"id":${i + 1},"name":"$name"}""" }.toMutableList()
         val workouts = mutableListOf<String>()
@@ -100,7 +104,8 @@ class PlanWriterTest {
             server.on(HttpMethod.Get, "/athlete/$COACHED/training-plan") {
                 val start = appliedStart?.let { ""","training_plan_start_date":"$it"""" }.orEmpty()
                 val embedded = appliedPlanJson?.let { ""","training_plan":$it""" }.orEmpty()
-                respondJson("""{"training_plan_id":$appliedPlanId,"timezone":"UTC"$start$embedded}""")
+                val zone = timezone?.let { ""","timezone":"$it"""" }.orEmpty()
+                respondJson("""{"training_plan_id":$appliedPlanId$zone$start$embedded}""")
             }
             server.on(HttpMethod.Put, "/athlete/$COACHED/training-plan") {
                 if (failApply) return@on respondJson("{}", HttpStatusCode.ServiceUnavailable)
@@ -367,6 +372,40 @@ class PlanWriterTest {
             // The failing delete is retried as the one event it names, and nothing after it is sent.
             val deletes = server.writes().filter { it.method == "DELETE" }.map { it.path.substringAfterLast('/') }
             assertEquals(listOf("1") + List(IntervalsClient.MAX_ATTEMPTS) { "2" }, deletes)
+        }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = ["Mars/Olympus_Mons", ""])
+    fun `SEC-1 without the athlete's own time zone a replace counts, deletes and sends no DELETE, and says why`(zone: String?) =
+        runTest {
+            val events = listOf(1L, 2L).map { event(it, today.plusDays(it), APPLIED_ID) }.joinToString(",", "[", "]")
+            val intervals = Intervals(appliedPlanId = APPLIED_ID, events = events, timezone = zone)
+            val writer = writer()
+
+            val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY, false))
+            assertEquals(ReplaceInfo(APPLIED_ID, "plan $APPLIED_ID", 0, null), prompt.info)
+            val result = assertIs<CreateResult.Success>(writer.create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = true))
+
+            assertEquals(PlanWriter.TIMEZONE_UNKNOWN, result.deleteFailure)
+            assertEquals(FOLDER_ID, intervals.appliedPlanId)
+            assertTrue(server.requests.none { it.method == "DELETE" }, "${server.writes()}")
+        }
+
+    @Test
+    fun `SEC-1 a time zone lost between the prompt and the write deletes nothing the prompt counted`() =
+        runTest {
+            val events = listOf(1L, 2L).map { event(it, today.plusDays(it), APPLIED_ID) }.joinToString(",", "[", "]")
+            val intervals = Intervals(appliedPlanId = APPLIED_ID, events = events)
+            val writer = writer()
+            val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY, false))
+            assertEquals(2, prompt.info.futureWorkoutEventCount)
+
+            intervals.timezone = "Not/AZone"
+            val result = assertIs<CreateResult.Success>(writer.create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = true))
+
+            assertEquals(PlanWriter.TIMEZONE_UNKNOWN, result.deleteFailure)
+            assertTrue(server.requests.none { it.method == "DELETE" }, "${server.writes()}")
         }
 
     @Test

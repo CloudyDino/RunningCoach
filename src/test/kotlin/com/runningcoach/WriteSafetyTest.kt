@@ -85,7 +85,29 @@ class WriteSafetyTest {
     private val writeCall = Regex("""\.(""" + writeCalls.joinToString("|") + """)\(""")
     private val writeMethod = Regex("""HttpMethod\.(""" + "Po" + "st|Pu" + "t|Del" + "ete" + """)\b""")
     private val removal = Regex("DEL" + "ETE|HttpMethod\\.Del" + "ete")
-    private val removalCall = Regex("""\.del""" + """eteEvent\(""")
+    private val removalCall = Regex("""(\.|::)del""" + """eteEvent\b""")
+
+    // Anything that can name or send a removal: the DELETE method however spelled, a method parsed or built from a
+    // string, and any reference to the client's one removal.
+    private val removalReference =
+        Regex(
+            "HttpMethod\\.Del" + "ete\\b|HttpMethod\\.par" + "se\\(|HttpMethod\\(|\"DEL" + "ETE\"|\\bdel" + "eteEvent\\b",
+        )
+
+    /** The code lines of [files] matching [pattern] as `path: line`, comments left out since they send nothing. */
+    private fun codeLines(
+        files: Map<String, String>,
+        pattern: Regex,
+    ): List<String> =
+        files.flatMap { (path, text) ->
+            text
+                .lines()
+                .map { it.trim() }
+                .filterNot { it.startsWith("*") || it.startsWith("/*") || it.startsWith("//") }
+                .filter { pattern.containsMatchIn(it) }
+                .map { "$path: $it" }
+        }
+
     private val clockUse = Regex("""LocalDate\.now|\bClock\b""")
     private val domainForbiddenImport =
         Regex("""^import\s+(io\.ktor|androidx\.compose|org\.jetbrains\.compose|com\.runningcoach\.data)\b""")
@@ -190,7 +212,7 @@ class WriteSafetyTest {
     }
 
     @Test
-    fun `REQUEST 13 the one removal the client sends deletes one event by id, called once, by PlanWriter after the apply`() {
+    fun `REQUEST 13 the one removal the client sends deletes one event by id, called once, from PlanWriter's deleteReplaced`() {
         val client = sources("data").getValue("data/IntervalsClient.kt")
         val delete = "delete" + "Event"
 
@@ -198,7 +220,6 @@ class WriteSafetyTest {
         // No query, so none of the endpoint's options that also delete the events added with it.
         assertTrue("\"/athlete/\${segment(athleteId)}/events/\$eventId\", emptyMap(), null" in clientBodies(client).getValue(delete))
         val all = sources()
-        assertEquals(setOf("app/PlanWriter.kt"), matching(all, removalCall))
         val writer = all.getValue("app/PlanWriter.kt")
         val call =
             removalCall
@@ -207,8 +228,70 @@ class WriteSafetyTest {
                 .range.first
         val replace = writer.indexOf("private suspend fun deleteReplaced(")
         assertTrue(replace in 0 until call && call < writer.lastIndexOf("companion object"), "the delete is only in deleteReplaced")
-        assertTrue(writer.indexOf("apply" + "TrainingPlan(") < writer.indexOf("deleteReplaced(athleteId"), "deleting follows the apply")
     }
+
+    @Test
+    fun `REQUEST 13 nothing in src main names a removal but deleteEvent's definition and PlanWriter's one call`() {
+        val client = sources("data").getValue("data/IntervalsClient.kt")
+        val delete = "delete" + "Event"
+        val sent =
+            clientBodies(client)
+                .getValue(delete)
+                .lines()
+                .single { "HttpMethod." in it }
+                .trim()
+
+        assertEquals(
+            listOf(
+                "app/PlanWriter.kt: session.client.$delete(athleteId, id)",
+                "data/IntervalsClient.kt: suspend fun $delete(",
+                "data/IntervalsClient.kt: $sent",
+            ).sorted(),
+            codeLines(sources(), removalReference).sorted(),
+        )
+    }
+
+    @Test
+    fun `REQUEST 13 a confirmed replace sends its deletes only after the apply, each of one event by id with no query`() =
+        runTest {
+            var appliedId = APPLIED_ID
+            val tomorrow = today.plusDays(1)
+            val events =
+                listOf(1L to tomorrow, 2L to today.plusDays(4)).joinToString(",", "[", "]") { (id, date) ->
+                    """{"id":$id,"category":"WORKOUT","start_date_local":"${date}T00:00:00","name":"Run","plan_folder_id":$APPLIED_ID}"""
+                }
+            server.on(HttpMethod.Get, "/athlete/$OWNER/training-plan") {
+                respondJson("""{"training_plan_id":$appliedId,"timezone":"UTC"}""")
+            }
+            server.on(HttpMethod.Get, "/athlete/$OWNER/folders") {
+                val folder = """{"id":$CREATED_FOLDER_ID,"name":"${plan.spec.name}","start_date_local":"${plan.spec.startDate}T00:00:00"}"""
+                respondJson(if (server.writes().isEmpty()) "[]" else "[$folder]")
+            }
+            server.onJson(HttpMethod.Post, "/athlete/$OWNER/folders", body = """{"id":$CREATED_FOLDER_ID,"name":"${plan.spec.name}"}""")
+            var nextWorkoutId = FIRST_WORKOUT_ID
+            server.on(HttpMethod.Post, "/athlete/$OWNER/workouts") { respondJson("""{"id":${nextWorkoutId++}}""") }
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", body = "[]")
+            server.on(HttpMethod.Put, "/athlete/$OWNER/training-plan") {
+                appliedId = CREATED_FOLDER_ID
+                respondJson(server.requests.last().body)
+            }
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = events)
+            server.onJson(HttpMethod.Delete, "/athlete/$OWNER/events/\\d+", body = "{}")
+            val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services())
+            val writer = PlanWriter(session, VerificationRunner(session))
+
+            assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = false))
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+            assertIs<CreateResult.Success>(writer.create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = true))
+
+            val writes = server.writes()
+            val apply = writes.indexOfFirst { it.method == "PUT" && it.path == "/athlete/$OWNER/training-plan" }
+            val deletes = writes.withIndex().filter { it.value.method == "DELETE" }
+            assertEquals(listOf("/athlete/$OWNER/events/1", "/athlete/$OWNER/events/2"), deletes.map { it.value.path })
+            assertTrue(apply >= 0 && deletes.all { it.index > apply }, "${writes.map { "${it.method} ${it.path}" }}")
+            assertTrue(deletes.all { it.value.query.isEmpty() && it.value.body.isEmpty() })
+            session.close()
+        }
 
     @Test
     fun `AC 115 no app source contains the removal method name`() {
@@ -245,6 +328,17 @@ class WriteSafetyTest {
         assertEquals(setOf("updateAthlete", "addNote"), clientWriteMethods(newWrite + read + newPost + helper))
         assertTrue(writeMethod.containsMatchIn("HttpMethod." + "Put"))
         assertTrue(removal.containsMatchIn("HttpMethod." + "Delete"))
+        // However the method is spelled, and however the removal is referenced.
+        listOf(
+            "HttpMethod." + "Delete",
+            "HttpMethod." + "parse(m)",
+            "HttpMethod(\"PURGE\")",
+            "send(\"DEL" + "ETE\")",
+            "val f = client::" + "delete" + "Event",
+            "client." + "delete" + "Event(a, 1)",
+        ).forEach { assertTrue(removalReference.containsMatchIn(it), it) }
+        assertTrue(removalCall.containsMatchIn("run(client::" + "delete" + "Event)"))
+        assertTrue(codeLines(mapOf("x.kt" to " * [del" + "eteEvent] in a comment"), removalReference).isEmpty())
         assertTrue(clockUse.containsMatchIn("LocalDate." + "now()"))
         assertTrue(domainForbiddenImport.containsMatchIn("import com.runningcoach." + "data.PlanRecord"))
         assertTrue(dataForbiddenImport.containsMatchIn("import com.runningcoach." + "domain.Zone"))
