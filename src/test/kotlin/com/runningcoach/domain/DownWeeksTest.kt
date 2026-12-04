@@ -2,6 +2,7 @@ package com.runningcoach.domain
 
 import com.runningcoach.testing.DownWeekChecks
 import com.runningcoach.testing.PlanFixtures
+import com.runningcoach.testing.PlanFixtures.spec
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -30,8 +31,6 @@ class DownWeeksTest {
             ceiling = minOf(ceilingFactor * PlanFixtures.athleteVolume(method), PlanFixtures.GENEROUS_CEILING),
             downWeekEvery = every,
         )
-
-    private fun spec(request: PlanRequest): PlanSpec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec
 
     private fun withOff(spec: PlanSpec): Pair<GeneratedPlan, GeneratedPlan> =
         PlanGenerator.generate(spec) to PlanGenerator.generate(spec.copy(downWeekEvery = null))
@@ -81,7 +80,7 @@ class DownWeeksTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("methods")
+    @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
     fun `a plan of 8 weeks or fewer has no down week from any start weekday (AC 90)`(method: TrainingMethod) {
         for (weeks in 6..8) {
             PlanFixtures.forEachStartWeekday(spec(request(method, weeks, every = 3))) { spec ->
@@ -143,7 +142,7 @@ class DownWeeksTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("methods")
+    @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
     fun `a guard-bound ramp guards the weeks after a down week by the week it replaced, with no rule 1 flag (AC 95, 99, 178)`(
         method: TrainingMethod,
     ) {
@@ -213,11 +212,8 @@ class DownWeeksTest {
 
     companion object {
         @JvmStatic
-        fun methods(): List<TrainingMethod> = listOf(DanielsMethod(), SinglesMethod())
-
-        @JvmStatic
         fun isolationCases(): List<Arguments> =
-            methods().flatMap { method -> listOf(1.0, PlanFixtures.GENEROUS_CEILING).map { Arguments.of(method, it) } }
+            PlanFixtures.methods().flatMap { method -> listOf(1.0, PlanFixtures.GENEROUS_CEILING).map { Arguments.of(method, it) } }
 
         @JvmStatic
         fun placements(): List<Arguments> =

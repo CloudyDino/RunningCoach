@@ -3,6 +3,7 @@ package com.runningcoach.domain
 import com.runningcoach.testing.AwayChecks
 import com.runningcoach.testing.DownWeekChecks
 import com.runningcoach.testing.PlanFixtures
+import com.runningcoach.testing.PlanFixtures.day
 import com.runningcoach.testing.PostRaceChecks
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -702,7 +703,7 @@ class PlanGeneratorPropertiesTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("methods")
+    @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
     fun `a Saturday-start lead-in keeps its one long run when a run's share of week 1 reaches the minimum (RR-1)`(method: TrainingMethod) {
         // 5 mi over 5 runs from a Saturday: the lead-in has only Sunday's long run. Its share of 5 mi is a mile, the
         // Daniels minimum, so it keeps it; Singles' 50 min share 10 min a run, under its 20 min minimum, so keeps none.
@@ -722,7 +723,7 @@ class PlanGeneratorPropertiesTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("methods")
+    @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
     fun `a lead-in keeps as many runs as its share holds at the minimum, from every start weekday (RR-1)`(method: TrainingMethod) {
         // Lead-in runs by start weekday, Tuesday to Sunday. The run days are Sunday's long run and, over 5 runs, Monday,
         // Tuesday, Wednesday and Friday; over 3 runs, Tuesday and Thursday. A run's share of 8 mi over 3 runs
@@ -772,7 +773,7 @@ class PlanGeneratorPropertiesTest {
 
     @Test
     fun `a low-volume lead-in is empty only when a run's share of week 1 is under the method minimum (RR-1)`() {
-        for (method in methods()) {
+        for (method in PlanFixtures.methods()) {
             val unit = ProgressionRule.roundingUnit(method.volumeUnit)
             for (miles in 5..9) {
                 for (runs in 3..5) {
@@ -931,7 +932,7 @@ class PlanGeneratorPropertiesTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("methods")
+    @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
     fun `a ceiling above the safe-ramp peak changes no week of the plan (AC 54, 55)`(method: TrainingMethod) {
         val current = PlanFixtures.athleteVolume(method)
         val longest = PlanFixtures.athleteLongestRun(method)
@@ -1063,13 +1064,6 @@ class PlanGeneratorPropertiesTest {
         // Saturday is unavailable in the second day set, so a Saturday race lands on an unavailable weekday (AC 57).
         private val RACE_DAYS = listOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY, DayOfWeek.MONDAY, DayOfWeek.TUESDAY)
 
-        /** [day] of week [week] from the default start's Monday. */
-        private fun day(
-            week: Int,
-            day: DayOfWeek,
-        ): LocalDate =
-            PlanRequestValidator.defaultStartDate(PlanFixtures.TODAY).plusWeeks(week.toLong()).with(TemporalAdjusters.nextOrSame(day))
-
         private fun days(
             first: LocalDate,
             count: Long,
@@ -1124,13 +1118,10 @@ class PlanGeneratorPropertiesTest {
         @JvmStatic
         fun raceDays(): List<DayOfWeek> = DayOfWeek.entries
 
-        @JvmStatic
-        fun methods(): List<TrainingMethod> = listOf(DanielsMethod(), SinglesMethod())
-
         /** 5 to 9 mi a week over 3 to 5 runs, to every race from a 5K to a marathon, in a 16-week plan. */
         @JvmStatic
         fun lowVolumeCases(): List<LowVolumeCase> =
-            methods().flatMap { method ->
+            PlanFixtures.methods().flatMap { method ->
                 (5..9).flatMap { miles ->
                     (3..5).flatMap { runs ->
                         listOf(FIVE_K_M, TEN_K_M, HALF_MARATHON_M, MARATHON_M).map { LowVolumeCase(method, miles, runs, it, 16) }
@@ -1145,7 +1136,7 @@ class PlanGeneratorPropertiesTest {
         @JvmStatic
         fun downWeekGrid(): List<DownWeekCase> {
             var index = 0
-            return methods().flatMap { method ->
+            return PlanFixtures.methods().flatMap { method ->
                 listOf(3, 4, 5, null).flatMap { every ->
                     listOf(3, 5, 7).flatMap { runs ->
                         listOf(9, 12, 18, 30).flatMap { weeks ->
@@ -1167,7 +1158,7 @@ class PlanGeneratorPropertiesTest {
         fun awayGrid(): List<AwayCase> {
             var index = 0
             val race =
-                methods().flatMap { method ->
+                PlanFixtures.methods().flatMap { method ->
                     listOf(3, 5).flatMap { runs ->
                         listOf(12, 18).flatMap { weeks ->
                             AWAY_STRETCHES.keys.map {
@@ -1186,7 +1177,7 @@ class PlanGeneratorPropertiesTest {
                     }
                 }
             val nonRace =
-                methods().flatMap { method ->
+                PlanFixtures.methods().flatMap { method ->
                     listOf(3, 5).flatMap { runs ->
                         listOf(PlanType.BASE, PlanType.MAINTENANCE, PlanType.POST_RACE).flatMap { type ->
                             NON_RACE_STRETCHES.map {
@@ -1212,7 +1203,7 @@ class PlanGeneratorPropertiesTest {
          */
         @JvmStatic
         fun planTypeGrid(): List<PlanTypeCase> =
-            methods().flatMap { method ->
+            PlanFixtures.methods().flatMap { method ->
                 listOf(3, 5, 7).flatMap { runs ->
                     listOf(6, 10, 30).map { PlanTypeCase(method, runs, PlanType.BASE, baseWeeks = it) } +
                         PlanTypeCase(method, runs, PlanType.MAINTENANCE) +
@@ -1223,7 +1214,7 @@ class PlanGeneratorPropertiesTest {
         /** The limited axis (SPEC AC 197). */
         @JvmStatic
         fun limitedGrid(): List<LimitedCase> =
-            methods().flatMap { method ->
+            PlanFixtures.methods().flatMap { method ->
                 listOf(3, 5).flatMap { runs ->
                     listOf(12, 18).flatMap { weeks -> LIMITS.keys.map { LimitedCase(method, runs, weeks, it) } }
                 }

@@ -109,7 +109,7 @@ class GenerateNeverThrowsTest {
             }
         val type = PlanType.entries[random.nextInt(PlanType.entries.size)]
         val weeks = random.nextInt(6, 21)
-        val start = START.with(TemporalAdjusters.nextOrSame(DayOfWeek.entries[random.nextInt(DayOfWeek.entries.size)]))
+        val start = PlanFixtures.START.with(TemporalAdjusters.nextOrSame(DayOfWeek.entries[random.nextInt(DayOfWeek.entries.size)]))
         val base =
             if (type == PlanType.POST_RACE) {
                 PlanFixtures.postRaceRequest(method, RACES[random.nextInt(RACES.size)], start = start, runsPerWeek = runs)
@@ -129,7 +129,7 @@ class GenerateNeverThrowsTest {
             }
         val days = mutableMapOf<LocalDate, DayAvailability>()
         repeat(random.nextInt(0, 3)) {
-            val first = START.plusDays(random.nextLong(0, weeks * 7L))
+            val first = PlanFixtures.START.plusDays(random.nextLong(0, weeks * 7L))
             val length = random.nextLong(1, 36)
             val limited = random.nextInt(4) == 0
             val day = if (limited) DayAvailability(Availability.LIMITED, cap(random)) else DayAvailability(Availability.UNAVAILABLE)
@@ -183,7 +183,6 @@ class GenerateNeverThrowsTest {
         private const val SAMPLES = 4000
         private const val MAX_DRAWS = 40_000
         private const val MAX_REPORTED = 10
-        private val START: LocalDate = PlanRequestValidator.defaultStartDate(PlanFixtures.TODAY)
         private val RACES = listOf(FIVE_K_M, TEN_K_M, HALF_MARATHON_M, MARATHON_M)
     }
 }

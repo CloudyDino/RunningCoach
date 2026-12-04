@@ -18,12 +18,10 @@ import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.hasLabel
 import com.runningcoach.domain.schedule
-import com.runningcoach.domain.stretchesOf
 import com.runningcoach.domain.volume
 import com.runningcoach.domain.weekIndexFrom
 import java.time.DayOfWeek
 import java.time.LocalDate
-import java.time.temporal.TemporalAdjusters
 import kotlin.math.abs
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -57,13 +55,12 @@ object AwayChecks {
         val unavailable = availability.days.filterValues { it.availability == Availability.UNAVAILABLE }.keys
         val awayDates = unavailable - setOfNotNull(spec.raceDate)
         val datedLimited = availability.days.filterValues { it.availability == Availability.LIMITED }.keys - setOfNotNull(spec.raceDate)
-        val windows =
-            PlanIntent(awayStretches = stretchesOf(unavailable) + availability.earlierStretches).returnWindows(spec.startDate)
+        val windows = PlanIntent(awayStretches = availability.awayStretches()).returnWindows(spec.startDate)
         val inWindow = { date: LocalDate -> windows.any { it.covers(date) } }
         val limited = { date: LocalDate -> date in datedLimited || (date != spec.raceDate && date.dayOfWeek in spec.limitedWeekdays) }
         val blocked = { date: LocalDate -> date in awayDates || limited(date) || inWindow(date) }
         val raceWeek = spec.weeks - 1
-        val datesOf = { week: Int -> DayOfWeek.entries.map { dateIn(plan, week, it) } }
+        val datesOf = { week: Int -> DayOfWeek.entries.map { PlanFixtures.day(week, it, spec.folderStart) } }
         // A week built around time away, which AC 39 holds and AC 182 leaves out; a weekday-limited date is none (AC 233).
         val held = { week: Int -> datesOf(week).any { it in awayDates || it in datedLimited || inWindow(it) } }
         val others = { p: GeneratedPlan, week: Int -> p.workouts.filter { it.weekIndex == week && it.kind != WorkoutKind.RACE } }
@@ -102,7 +99,7 @@ object AwayChecks {
 
         for (week in spec.leadInWeeks..raceWeek) {
             val days = if (raced && week == raceWeek) schedule.raceWeekEasyDays else schedule.runDays
-            val away = days.filter { dateIn(plan, week, it) in awayDates }
+            val away = days.filter { PlanFixtures.day(week, it, spec.folderStart) in awayDates }
             if (away.isNotEmpty()) {
                 val bound = volume(others(target(week), week)) * (days.size - away.size) / days.size
                 assertTrue(volume(others(plan, week)) <= bound + EPSILON, "AC 29, 209 week $week ${volume(others(plan, week))} over $bound")
@@ -124,6 +121,32 @@ object AwayChecks {
             }
         }
 
+        // AC 53: a full week whose held days are dated limited days only keeps its target less what their caps take;
+        // a cap under the method minimum takes the whole run (AC 52).
+        for (week in spec.leadInWeeks until raceWeek) {
+            val dates = datesOf(week)
+            val limitedDates = dates.filter { it in datedLimited }
+            if (limitedDates.isEmpty() || dates.any { it in awayDates || inWindow(it) }) continue
+            val removed =
+                limitedDates.sumOf { date ->
+                    val run =
+                        noAway.workouts.filter { it.date == date && it.kind != WorkoutKind.RACE }.sumOf {
+                            PlanFixtures.stepVolume(
+                                it,
+                                unit,
+                            )
+                        }
+                    val capSec = listOfNotNull(availability.at(date).capSec, spec.limitedWeekdays[date.dayOfWeek]).minOrNull()
+                    val cap =
+                        capSec
+                            ?.let { ProgressionRule.capVolume(it, unit, plan.bands.e.slowSecPerMi) }
+                            ?.let { if (it < method.easyRunMinimum - EPSILON) 0.0 else it }
+                    (run - (cap ?: run)).coerceAtLeast(0.0)
+                }
+            val kept = volume(others(target(week), week)) - removed - ProgressionRule.roundingTolerance(unit)
+            assertTrue(volume(others(plan, week)) >= kept - EPSILON, "AC 53 week $week ${volume(others(plan, week))} under $kept")
+        }
+
         // AC 182: the weeks not held stay under the unscaled peak, and the taper ones fall strictly.
         val peak = spec.peakWeekIndex
         if (spec.planType == PlanType.RACE) {
@@ -140,10 +163,10 @@ object AwayChecks {
             assertTrue(!blocked(workout.date), "AC 41, 42, 50 ${workout.kind} on a held day: $workout")
         }
         for (long in plan.workouts.filter { it.kind == WorkoutKind.LONG && it.weekIndex >= spec.leadInWeeks }) {
-            val ownDay = dateIn(plan, long.weekIndex, spec.longRunDay)
+            val ownDay = PlanFixtures.day(long.weekIndex, spec.longRunDay, spec.folderStart)
             if (long.date == ownDay) continue
             assertTrue(blocked(ownDay), "AC 41 long run moved off an open day: $long")
-            val open = schedule.runDays.filterNot { blocked(dateIn(plan, long.weekIndex, it)) }
+            val open = schedule.runDays.filterNot { blocked(PlanFixtures.day(long.weekIndex, it, spec.folderStart)) }
             val nearest = open.minWith(compareBy({ abs(it.value - spec.longRunDay.value) }, { it.value }))
             assertEquals(nearest, long.date.dayOfWeek, "AC 41 nearest open day in week ${long.weekIndex}")
         }
@@ -254,7 +277,7 @@ object AwayChecks {
         val unit = spec.method.volumeUnit
         val guards = PlanFixtures.perRunGuards(plan)
         for (week in spec.leadInWeeks until spec.weeks - 1) {
-            val dates = DayOfWeek.entries.map { dateIn(plan, week, it) }
+            val dates = DayOfWeek.entries.map { PlanFixtures.day(week, it, spec.folderStart) }
             val covering = windows.filter { w -> dates.any(w::covers) }
             if (!held(week) || covering.any { it.kind != ReturnKind.EASY_ONLY }) continue
             if (dates.any { it in awayDates || it in datedLimited || it.dayOfWeek in spec.limitedWeekdays }) continue
@@ -287,13 +310,4 @@ object AwayChecks {
         noAway: GeneratedPlan,
     ): Pair<GeneratedPlan, GeneratedPlan> =
         PlanGenerator.generate(plan.spec.copy(downWeekEvery = null)) to PlanGenerator.generate(noAway.spec.copy(downWeekEvery = null))
-
-    private fun dateIn(
-        plan: GeneratedPlan,
-        week: Int,
-        day: DayOfWeek,
-    ): LocalDate =
-        plan.spec.folderStart
-            .plusWeeks(week.toLong())
-            .with(TemporalAdjusters.nextOrSame(day))
 }

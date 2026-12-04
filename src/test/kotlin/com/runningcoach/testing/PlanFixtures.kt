@@ -27,6 +27,7 @@ import com.runningcoach.domain.PostRaceInput
 import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.RulesEngine
 import com.runningcoach.domain.SECONDS_PER_MINUTE
+import com.runningcoach.domain.SinglesMethod
 import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.Suggestion
@@ -48,6 +49,7 @@ import java.time.temporal.TemporalAdjusters
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 
 /** Synthetic plan requests and plan measurements shared by the generator tests. */
 object PlanFixtures {
@@ -61,6 +63,20 @@ object PlanFixtures {
 
     /** A ceiling every fixture plan fits under, in either unit. */
     const val GENEROUS_CEILING = PlanGenerator.LARGEST_CEILING
+
+    /** The default start: the Monday after [TODAY]. */
+    val START: LocalDate = PlanRequestValidator.defaultStartDate(TODAY)
+
+    /** Both methods, for `@MethodSource("com.runningcoach.testing.PlanFixtures#methods")`. */
+    @JvmStatic
+    fun methods(): List<TrainingMethod> = listOf(DanielsMethod(), SinglesMethod())
+
+    /** [day] of week [week] from [monday], the default start's Monday unless given. */
+    fun day(
+        week: Int,
+        day: DayOfWeek,
+        monday: LocalDate = START,
+    ): LocalDate = monday.plusWeeks(week.toLong()).with(TemporalAdjusters.nextOrSame(day))
 
     // A marathon-capable athlete, so every grid case (3-7 runs, 10K to marathon) has a fitting ceiling.
     private const val CURRENT_MILES = 60
@@ -170,6 +186,56 @@ object PlanFixtures {
             postRace = PostRaceInput(raceDate, raceDistanceM, athleteVolume(method)),
         ).copy(startDate = start)
 
+    /**
+     * The marathon-capable athlete's request: [runs] a week on the weekdays not [unavailable], [weeks] weeks to a race on
+     * [raceDay], the ceiling [ceilingFactor] × their volume (capped at [GENEROUS_CEILING]), down weeks every
+     * [downWeekEvery] or Off, and the given [availability] and [limitedWeekdays].
+     */
+    fun athleteRequest(
+        method: TrainingMethod,
+        runs: Int = 5,
+        weeks: Int = 12,
+        ceilingFactor: Double = 1.0,
+        downWeekEvery: Int? = null,
+        availability: PlanAvailability = PlanAvailability.NONE,
+        limitedWeekdays: Map<DayOfWeek, Int?> = emptyMap(),
+        unavailable: Set<DayOfWeek> = emptySet(),
+        raceDay: DayOfWeek = DayOfWeek.SATURDAY,
+        longRunDay: DayOfWeek = DayOfWeek.SUNDAY,
+    ): PlanRequest =
+        request(
+            method,
+            weeks = weeks,
+            runsPerWeek = runs,
+            unavailableDays = unavailable,
+            longRunDay = longRunDay,
+            raceDay = raceDay,
+            currentVolume = athleteVolume(method),
+            recentLongestRun = athleteLongestRun(method),
+            ceiling = minOf(ceilingFactor * athleteVolume(method), GENEROUS_CEILING),
+            downWeekEvery = downWeekEvery,
+            availability = availability,
+            limitedWeekdays = limitedWeekdays,
+        )
+
+    /** [request]'s validated spec; the request must validate Ok. */
+    fun spec(request: PlanRequest): PlanSpec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request), "$request").spec
+
+    /** The plan for [request] and the plan for the same spec without its availability. */
+    fun plans(request: PlanRequest): Pair<GeneratedPlan, GeneratedPlan> {
+        val spec = spec(request)
+        return PlanGenerator.generate(spec) to PlanGenerator.generate(spec.copy(availability = PlanAvailability.NONE))
+    }
+
+    /**
+     * [block] on [request]'s spec started on each weekday of the default start's week, validated as the builder would,
+     * as a plan without a race needs: its weeks depend on its lead-in.
+     */
+    fun forEachValidatedStartWeekday(
+        request: PlanRequest,
+        block: (PlanSpec) -> Unit,
+    ) = DayOfWeek.entries.forEach { block(spec(request.copy(startDate = day(0, it)))) }
+
     /** Every date of [ranges] at [availability], with [capSec] for a LIMITED day. */
     fun away(
         vararg ranges: ClosedRange<LocalDate>,
@@ -196,14 +262,14 @@ object PlanFixtures {
         edited: Boolean = false,
         established: Double? = null,
     ): PlanSpec =
-        okSpec(
+        spec(
             request(method, weeks = weeks, runsPerWeek = runs, ceiling = ceiling, currentVolume = current, recentLongestRun = longest)
                 .copy(currentVolumeEdited = edited, establishedVolume = established),
         )
 
     /** [request]'s minimum ceiling on the validator's grid; the request must have one. */
     fun minimumCeiling(request: PlanRequest): Double =
-        checkNotNull(PlanRequestValidator.minimumCeiling(okSpec(request.copy(volumeCeiling = GENEROUS_CEILING)))) {
+        checkNotNull(PlanRequestValidator.minimumCeiling(spec(request.copy(volumeCeiling = GENEROUS_CEILING)))) {
             "No ceiling fits $request"
         }
 
@@ -223,19 +289,13 @@ object PlanFixtures {
     fun plan(
         request: PlanRequest,
         ceilingFactor: Double,
-    ): GeneratedPlan = PlanGenerator.generate(okSpec(request.copy(volumeCeiling = minimumCeiling(request) * ceilingFactor)))
+    ): GeneratedPlan = PlanGenerator.generate(spec(request.copy(volumeCeiling = minimumCeiling(request) * ceilingFactor)))
 
     /** The plan for [request] at the absolute weekly [ceiling]. */
     fun planAt(
         request: PlanRequest,
         ceiling: Double,
-    ): GeneratedPlan = PlanGenerator.generate(okSpec(request.copy(volumeCeiling = ceiling)))
-
-    private fun okSpec(request: PlanRequest) =
-        when (val v = PlanRequestValidator.validate(request)) {
-            is PlanValidation.Ok -> v.spec
-            else -> error("Expected a valid request, got $v")
-        }
+    ): GeneratedPlan = PlanGenerator.generate(spec(request.copy(volumeCeiling = ceiling)))
 
     /**
      * A generated leaf's zone as [WorkoutClassifier.leafZone] reads it back; null when the leaf has no pace or a pace

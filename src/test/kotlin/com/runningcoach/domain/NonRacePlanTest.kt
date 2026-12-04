@@ -2,11 +2,11 @@ package com.runningcoach.domain
 
 import com.runningcoach.testing.DownWeekChecks
 import com.runningcoach.testing.PlanFixtures
+import com.runningcoach.testing.PlanFixtures.spec
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
-import java.time.DayOfWeek
 import java.time.DayOfWeek.MONDAY
 import java.time.DayOfWeek.TUESDAY
 import java.time.temporal.TemporalAdjusters
@@ -19,9 +19,9 @@ import kotlin.test.assertTrue
 /** Base building and Maintenance plans (SPEC AC 110–121), measured from their steps. */
 class NonRacePlanTest {
     @ParameterizedTest(name = "{0}")
-    @MethodSource("methods")
+    @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
     fun `a Base plan is the lead-in plus N full weeks, all BASE, with no taper or race (AC 111)`(method: TrainingMethod) {
-        forEachStartWeekday(base(method)) { spec ->
+        PlanFixtures.forEachValidatedStartWeekday(base(method)) { spec ->
             val plan = PlanGenerator.generate(spec)
 
             assertEquals(spec.leadInWeeks + BASE_WEEKS, plan.weeks.size, "${spec.startDate}")
@@ -67,7 +67,7 @@ class NonRacePlanTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("methods")
+    @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
     fun `a Base plan held at a ceiling under its levels never falls into its quality weeks (AC 112)`(method: TrainingMethod) {
         // 4 runs from a third of the athlete's volume to a ceiling under it: every week from the first T week holds at the
         // ceiling, its session and hill run landing under the plain easy runs they replace unless the plan rebuilds.
@@ -161,7 +161,7 @@ class NonRacePlanTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("methods")
+    @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
     fun `Base down weeks fall every N full weeks through F - 2, none in a plan of 8 weeks or fewer (AC 88, 90)`(method: TrainingMethod) {
         // N full weeks and the start weekday: a Tuesday start adds the lead-in, which AC 90 counts.
         val cases = listOf(6, 8, 9, 12).map { it to MONDAY } + listOf(7 to TUESDAY, 8 to TUESDAY)
@@ -179,7 +179,7 @@ class NonRacePlanTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("methods")
+    @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
     fun `a Maintenance plan is the lead-in plus 16 weeks at its target, all BASE, with no down week (AC 118, 119)`(method: TrainingMethod) {
         val request = maintenance(method, ceiling = null).copy(downWeekEvery = 3)
         val target = PlanRequestValidator.defaultCeiling(request)
@@ -189,7 +189,7 @@ class NonRacePlanTest {
         // A ceiling above the current volume still holds the plan there; one below it holds the plan at the ceiling.
         val ceilings = listOf(2 * checkNotNull(target), BELOW_CURRENT * target)
         for (ceiling in ceilings) {
-            forEachStartWeekday(request.copy(volumeCeiling = ceiling)) { spec ->
+            PlanFixtures.forEachValidatedStartWeekday(request.copy(volumeCeiling = ceiling)) { spec ->
                 val plan = PlanGenerator.generate(spec)
                 val guards = PlanFixtures.perRunGuards(plan)
 
@@ -211,7 +211,7 @@ class NonRacePlanTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("methods")
+    @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
     fun `a Maintenance or Post-race plan gets no safe-build notice whatever its ceiling, a Base plan above its peak does (AC 60, 119)`(
         method: TrainingMethod,
     ) {
@@ -243,7 +243,7 @@ class NonRacePlanTest {
     @Test
     fun `a Daniels Maintenance plan holds one session a week, T in weeks 1 and 3 of each block and R in 2 and 4, and strides (AC 120)`() {
         val method = DanielsMethod()
-        forEachStartWeekday(maintenance(method)) { spec -> assertMaintenanceRotation(PlanGenerator.generate(spec)) }
+        PlanFixtures.forEachValidatedStartWeekday(maintenance(method)) { spec -> assertMaintenanceRotation(PlanGenerator.generate(spec)) }
     }
 
     /** AC 120 on a Daniels Maintenance [plan]: its blocks run from full week 1, whatever its lead-in. */
@@ -342,17 +342,6 @@ class NonRacePlanTest {
             planType = PlanType.MAINTENANCE,
         )
 
-    private fun spec(request: PlanRequest): PlanSpec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec
-
-    /** [block] on [request]'s spec started on each weekday of the default start's week, validated as the builder would. */
-    private fun forEachStartWeekday(
-        request: PlanRequest,
-        block: (PlanSpec) -> Unit,
-    ) = DayOfWeek.entries.forEach { day ->
-        val start = PlanRequestValidator.defaultStartDate(PlanFixtures.TODAY).with(TemporalAdjusters.nextOrSame(day))
-        block(spec(request.copy(startDate = start)))
-    }
-
     private fun reps(run: PlannedWorkout): Int =
         run.steps
             .filterIsInstance<RepeatBlock>()
@@ -375,12 +364,9 @@ class NonRacePlanTest {
         private const val CEILING_BOUND = 0.25
         private const val ABOVE_CURRENT = 1.3
 
-        @JvmStatic
-        fun methods(): List<TrainingMethod> = listOf(DanielsMethod(), SinglesMethod())
-
         /** Both methods at N = 6, 10 and 30 full weeks, so a regression in B moves the default target (AC 113). */
         @JvmStatic
-        fun methodsAndBaseWeeks(): List<Arguments> = methods().flatMap { m -> listOf(6, 10, 30).map { Arguments.of(m, it) } }
+        fun methodsAndBaseWeeks(): List<Arguments> = PlanFixtures.methods().flatMap { m -> listOf(6, 10, 30).map { Arguments.of(m, it) } }
 
         /**
          * N, the down weeks every 3 and the T-session weeks of a Daniels Base plan (SPEC AC 116): N = 10 is the AC's

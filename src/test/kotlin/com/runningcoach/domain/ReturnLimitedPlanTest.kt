@@ -2,10 +2,14 @@ package com.runningcoach.domain
 
 import com.runningcoach.testing.AwayChecks
 import com.runningcoach.testing.PlanFixtures
+import com.runningcoach.testing.PlanFixtures.athleteRequest
+import com.runningcoach.testing.PlanFixtures.day
+import com.runningcoach.testing.PlanFixtures.plans
+import com.runningcoach.testing.PlanFixtures.spec
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
-import java.time.DayOfWeek
 import java.time.DayOfWeek.FRIDAY
 import java.time.DayOfWeek.MONDAY
 import java.time.DayOfWeek.SATURDAY
@@ -27,13 +31,16 @@ import kotlin.test.assertTrue
  */
 class ReturnLimitedPlanTest {
     @ParameterizedTest(name = "{0}")
-    @MethodSource("methods")
+    @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
     fun `a limited or normal race day keeps the race unchanged (AC 28)`(method: TrainingMethod) {
-        val raceDate = checkNotNull(spec(request(method)).raceDate)
+        val raceDate = checkNotNull(spec(athleteRequest(method)).raceDate)
         for (availability in listOf(Availability.LIMITED, Availability.NORMAL)) {
             val (plan, plain) =
                 plans(
-                    request(method, availability = PlanFixtures.away(raceDate..raceDate, availability = availability, capSec = HALF_HOUR)),
+                    athleteRequest(
+                        method,
+                        availability = PlanFixtures.away(raceDate..raceDate, availability = availability, capSec = HALF_HOUR),
+                    ),
                 )
             val race = { p: GeneratedPlan -> p.workouts.single { it.kind == WorkoutKind.RACE } }
 
@@ -46,7 +53,7 @@ class ReturnLimitedPlanTest {
     fun `back-to-back periods form one 7-day stretch whose return window runs 17-23 Mar (AC 30)`() {
         val first = LocalDate.of(2027, 3, 10)..LocalDate.of(2027, 3, 12)
         val second = LocalDate.of(2027, 3, 13)..LocalDate.of(2027, 3, 16)
-        val (plan, plain) = plans(request(DanielsMethod(), availability = PlanFixtures.away(first, second)))
+        val (plan, plain) = plans(athleteRequest(DanielsMethod(), availability = PlanFixtures.away(first, second)))
 
         assertEquals(listOf(DateStretch(first.start, second.endInclusive)), plan.intent.awayStretches)
         val window = plan.intent.returnWindows(plan.spec.startDate).single()
@@ -57,9 +64,9 @@ class ReturnLimitedPlanTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("methods")
+    @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
     fun `a 2-day stretch adds no return window, so the week after it is as without it (AC 31)`(method: TrainingMethod) {
-        val (plan, plain) = plans(request(method, availability = PlanFixtures.away(day(3, TUESDAY)..day(3, WEDNESDAY))))
+        val (plan, plain) = plans(athleteRequest(method, availability = PlanFixtures.away(day(3, TUESDAY)..day(3, WEDNESDAY))))
 
         assertEquals(emptyList(), plan.intent.returnWindows(plan.spec.startDate))
         assertEquals(week(plain, 4), week(plan, 4))
@@ -67,10 +74,10 @@ class ReturnLimitedPlanTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("methods")
+    @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
     fun `the window after a 4-day stretch runs easy only, its session moved off it (AC 32, 42)`(method: TrainingMethod) {
         // Thursday to Sunday of week 3: the window runs Monday to Thursday of week 4.
-        val (plan, plain) = plans(request(method, availability = PlanFixtures.away(day(3, THURSDAY)..day(3, SUNDAY))))
+        val (plan, plain) = plans(athleteRequest(method, availability = PlanFixtures.away(day(3, THURSDAY)..day(3, SUNDAY))))
         val window = assertNotNull(plan.intent.returnWindows(plan.spec.startDate).singleOrNull())
         val inWindow = { p: GeneratedPlan -> p.workouts.filter { window.covers(it.date) } }
 
@@ -84,12 +91,12 @@ class ReturnLimitedPlanTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("methods")
+    @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
     fun `the window after a 10-day stretch caps its runs at halves of the clean week before it (AC 33, 35, 36)`(method: TrainingMethod) {
         // Monday of week 5 to Wednesday of week 6; week 4 is the last clean week, above the current volume on the ramp.
         val (plan, plain) =
             plans(
-                request(
+                athleteRequest(
                     method,
                     ceilingFactor = UNCAPPED,
                     availability =
@@ -107,10 +114,10 @@ class ReturnLimitedPlanTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("methods")
+    @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
     fun `the window after a 35-day stretch caps its runs in thirds, with Daniels strides only in the last (AC 34)`(method: TrainingMethod) {
         val away = PlanFixtures.away(day(1, MONDAY)..day(5, SUNDAY))
-        val (plan, plain) = plans(request(method, weeks = 18, ceilingFactor = UNCAPPED, availability = away))
+        val (plan, plain) = plans(athleteRequest(method, weeks = 18, ceilingFactor = UNCAPPED, availability = away))
         val window = plan.intent.returnWindows(plan.spec.startDate).single()
 
         assertEquals(ReturnKind.THIRDS, window.kind)
@@ -124,11 +131,11 @@ class ReturnLimitedPlanTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("methods")
+    @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
     fun `a down week right before the stretch stands for the week it replaced in V_pre (AC 35, 96)`(method: TrainingMethod) {
         // Full week 5 (index 4) away; full week 4, the clean week before it, is a down week.
         val away = PlanFixtures.away(day(4, MONDAY)..day(4, SUNDAY))
-        val (plan, plain) = plans(request(method, weeks = 18, ceilingFactor = UNCAPPED, downWeekEvery = 3, availability = away))
+        val (plan, plain) = plans(athleteRequest(method, weeks = 18, ceilingFactor = UNCAPPED, downWeekEvery = 3, availability = away))
         val off = PlanGenerator.generate(plan.spec.copy(downWeekEvery = null))
         val unit = method.volumeUnit
         val vPre = PlanFixtures.weekStepVolume(off, 3, unit)
@@ -141,11 +148,11 @@ class ReturnLimitedPlanTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("methods")
+    @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
     fun `with no clean full week before the stretch, V_pre is the current volume (AC 35)`(method: TrainingMethod) {
         val (plan, plain) =
             plans(
-                request(method, ceilingFactor = UNCAPPED, availability = PlanFixtures.away(day(0, MONDAY)..day(0, SUNDAY))),
+                athleteRequest(method, ceilingFactor = UNCAPPED, availability = PlanFixtures.away(day(0, MONDAY)..day(0, SUNDAY))),
             )
 
         assertCaps(plan, plan.intent.returnWindows(plan.spec.startDate).single(), plan.spec.currentVolume, listOf(0.50, 0.75))
@@ -153,14 +160,14 @@ class ReturnLimitedPlanTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("methods")
+    @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
     fun `V_pre skips a week holding a limited day for the clean week before it (AC 35)`(method: TrainingMethod) {
         // Week 4, the first above the current volume on the ramp, holds the limited day; week 3 is the clean week.
         val limitedTuesday = PlanFixtures.away(day(4, TUESDAY)..day(4, TUESDAY), availability = Availability.LIMITED)
         val away = PlanFixtures.away(day(5, MONDAY)..day(5, SUNDAY))
         val (plan, plain) =
             plans(
-                request(method, ceilingFactor = UNCAPPED, availability = PlanAvailability(limitedTuesday.days + away.days)),
+                athleteRequest(method, ceilingFactor = UNCAPPED, availability = PlanAvailability(limitedTuesday.days + away.days)),
             )
         val unit = method.volumeUnit
         val vPre = PlanFixtures.weekStepVolume(plan, 3, unit)
@@ -171,14 +178,17 @@ class ReturnLimitedPlanTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("methods")
+    @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
     fun `a day in two return windows takes the lower cap, and the later stretch starts its own window (AC 37)`(method: TrainingMethod) {
         // A 30-day stretch from week 1; a 6-day one on its window's days 21-26, whose own window's days 1-3 (50%) fall
         // on the first window's days 27-29 (75%).
         val first = day(1, MONDAY)..day(1, MONDAY).plusDays(29)
         val firstWindow = ReturnWindow(DateStretch(first.start, first.endInclusive))
         val second = firstWindow.first.plusDays(20)..firstWindow.first.plusDays(25)
-        val (plan, plain) = plans(request(method, weeks = 18, ceilingFactor = UNCAPPED, availability = PlanFixtures.away(first, second)))
+        val (plan, plain) =
+            plans(
+                athleteRequest(method, weeks = 18, ceilingFactor = UNCAPPED, availability = PlanFixtures.away(first, second)),
+            )
         val windows = plan.intent.returnWindows(plan.spec.startDate)
         val vPre = PlanFixtures.weekStepVolume(plan, 0, method.volumeUnit)
         val overlap = (26L..28L).map { firstWindow.first.plusDays(it) }
@@ -193,10 +203,10 @@ class ReturnLimitedPlanTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("methods")
+    @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
     fun `a 10-day run of limited days adds no return window and holds its weeks (AC 38, 96)`(method: TrainingMethod) {
         val limited = PlanFixtures.away(day(2, MONDAY)..day(3, WEDNESDAY), availability = Availability.LIMITED)
-        val (plan, plain) = plans(request(method, availability = limited))
+        val (plan, plain) = plans(athleteRequest(method, availability = limited))
 
         assertEquals(emptyList(), plan.intent.returnWindows(plan.spec.startDate))
         assertEquals(listOf(DateStretch(day(2, MONDAY), day(3, WEDNESDAY))), plan.intent.limitedStretches)
@@ -209,7 +219,7 @@ class ReturnLimitedPlanTest {
     @Test
     fun `a 35-day stretch ending 2 May before a 5 Jun race gives the later-race note for 3 Jul (AC 46, 47)`() {
         val away = PlanFixtures.away(LocalDate.of(2027, 3, 29)..LocalDate.of(2027, 5, 2))
-        val request = request(DanielsMethod(), weeks = 13, availability = away)
+        val request = athleteRequest(DanielsMethod(), weeks = 13, availability = away)
         val (plan, plain) = plans(request)
 
         assertEquals(LocalDate.of(2027, 6, 5), request.raceDate)
@@ -231,17 +241,27 @@ class ReturnLimitedPlanTest {
 
     @Test
     fun `a return window ending before the peak week gives no later-race note (AC 46)`() {
-        val (plan, plain) = plans(request(DanielsMethod(), weeks = 18, availability = PlanFixtures.away(day(2, MONDAY)..day(3, SUNDAY))))
+        val (plan, plain) =
+            plans(
+                athleteRequest(
+                    DanielsMethod(),
+                    weeks = 18,
+                    availability =
+                        PlanFixtures.away(
+                            day(2, MONDAY)..day(3, SUNDAY),
+                        ),
+                ),
+            )
 
         assertNull(plan.laterRaceNote)
         AwayChecks.assertAwayPlan(plan, plain)
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("methods")
+    @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
     fun `a 60-day period from full week 2 of an 18-week race plan validates Ok and generates (AC 48)`(method: TrainingMethod) {
         val away = PlanFixtures.away(day(1, MONDAY)..day(1, MONDAY).plusDays(59))
-        val (plan, plain) = plans(request(method, weeks = 18, availability = away))
+        val (plan, plain) = plans(athleteRequest(method, weeks = 18, availability = away))
 
         assertNotNull(plan.laterRaceNote)
         AwayChecks.assertAwayPlan(plan, plain)
@@ -279,10 +299,10 @@ class ReturnLimitedPlanTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("methods")
+    @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
     fun `a limited week runs one easy step a day within its cap, with no long run or session (AC 50, 51)`(method: TrainingMethod) {
         val limited = PlanFixtures.away(day(4, MONDAY)..day(4, SUNDAY), availability = Availability.LIMITED, capSec = THREE_QUARTER_HOUR)
-        val (plan, plain) = plans(request(method, availability = limited))
+        val (plan, plain) = plans(athleteRequest(method, availability = limited))
         val cap = ProgressionRule.capVolume(THREE_QUARTER_HOUR, method.volumeUnit, plan.bands.e.slowSecPerMi)
         val week = week(plan, 4)
 
@@ -297,39 +317,54 @@ class ReturnLimitedPlanTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("methods")
+    @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
     fun `a limited day capped under the method minimum holds no run (AC 52)`(method: TrainingMethod) {
-        val runDay = schedule(spec(request(method))).runDays.first { it != SUNDAY }
+        val runDay = schedule(spec(athleteRequest(method))).runDays.first { it != SUNDAY }
         val limited = PlanFixtures.away(day(4, runDay)..day(4, runDay), availability = Availability.LIMITED, capSec = TEN_MINUTES)
-        val (plan, plain) = plans(request(method, availability = limited))
+        val (plan, plain) = plans(athleteRequest(method, availability = limited))
 
         assertTrue(plain.workouts.any { it.date == day(4, runDay) })
         assertTrue(plan.workouts.none { it.date == day(4, runDay) })
         AwayChecks.assertAwayPlan(plan, plain)
     }
 
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("methods")
-    fun `uncapped limited days keep their week's unscaled volume (AC 53)`(method: TrainingMethod) {
-        val runDays = schedule(spec(request(method))).runDays.filter { it != SUNDAY }.take(2)
-        val limited = PlanAvailability(runDays.associate { day(4, it) to DayAvailability(Availability.LIMITED) })
-        val (plan, plain) = plans(request(method, availability = limited))
+    @ParameterizedTest(name = "{0} cap {1}")
+    @MethodSource("methodsAndCaps")
+    fun `limited days keep their week's unscaled volume less what their caps take (AC 53)`(
+        method: TrainingMethod,
+        capSec: Int?,
+    ) {
+        val runDays = schedule(spec(athleteRequest(method))).runDays.filter { it != SUNDAY }.take(2)
+        val limited = PlanAvailability(runDays.associate { day(4, it) to DayAvailability(Availability.LIMITED, capSec) })
+        val (plan, plain) = plans(athleteRequest(method, availability = limited))
         val unit = method.volumeUnit
+        val cap = capSec?.let { ProgressionRule.capVolume(it, unit, plan.bands.e.slowSecPerMi) } ?: Double.POSITIVE_INFINITY
+        val removed =
+            runDays.sumOf { day ->
+                week(plain, 4)
+                    .filter { it.date == day(4, day) }
+                    .sumOf {
+                        PlanFixtures.stepVolume(it, unit) -
+                            cap
+                    }.coerceAtLeast(0.0)
+            }
         val volume = PlanFixtures.weekStepVolume(plan, 4, unit)
-        val unscaled = PlanFixtures.weekStepVolume(plain, 4, unit)
+        val kept = PlanFixtures.weekStepVolume(plain, 4, unit) - removed
 
-        assertTrue(volume >= unscaled - ProgressionRule.roundingTolerance(unit) - EPSILON, "$volume under $unscaled")
+        assertEquals(capSec != null, removed > 0.0, "the caps bind")
+        assertTrue(volume >= kept - ProgressionRule.roundingTolerance(unit) - EPSILON, "$volume under $kept")
         AwayChecks.assertAwayPlan(plan, plain)
     }
 
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("methods")
+    @ParameterizedTest(name = "{0} dated {1} s")
+    @MethodSource("methodsAndDatedCaps")
     fun `a limited Thursday holds one capped easy run each week, the smaller cap where a span also covers it (AC 13, 58, 233)`(
         method: TrainingMethod,
+        datedSec: Int,
     ) {
-        val dated = PlanFixtures.away(day(5, THURSDAY)..day(5, THURSDAY), availability = Availability.LIMITED, capSec = TWENTY_FIVE_MINUTES)
+        val dated = PlanFixtures.away(day(5, THURSDAY)..day(5, THURSDAY), availability = Availability.LIMITED, capSec = datedSec)
         val request =
-            request(
+            athleteRequest(
                 method,
                 downWeekEvery = method.defaultDownWeekEvery,
                 availability = dated,
@@ -346,8 +381,9 @@ class ReturnLimitedPlanTest {
         assertTrue(thursdays.isNotEmpty())
         thursdays.forEach {
             assertEquals(WorkoutKind.EASY, it.kind, "$it")
-            val cap = capOf(if (it.date == day(5, THURSDAY)) TWENTY_FIVE_MINUTES else HALF_HOUR)
-            assertTrue(PlanFixtures.stepVolume(it, method.volumeUnit) <= cap + EPSILON, "$it over $cap")
+            // The smaller of the dated span's cap and the weekday's binds, whichever it is (AC 13).
+            val cap = capOf(if (it.date == day(5, THURSDAY)) minOf(datedSec, HALF_HOUR) else HALF_HOUR)
+            assertEquals(cap, PlanFixtures.stepVolume(it, method.volumeUnit), EPSILON, "$it at $cap")
         }
         // Only the dated span's week is held; the limited weekday holds none and moves no down week.
         assertEquals(setOf(5), plan.intent.heldWeekIndexes(plan.spec.folderStart, plan.spec.startDate))
@@ -356,11 +392,23 @@ class ReturnLimitedPlanTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("methods")
+    @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
+    fun `a limited weekday capped under the method minimum holds no run in any week (AC 52, 58)`(method: TrainingMethod) {
+        val request = athleteRequest(method, limitedWeekdays = mapOf(THURSDAY to TEN_MINUTES))
+        val plan = PlanGenerator.generate(spec(request))
+        val unlimited = PlanGenerator.generate(spec(request.copy(limitedWeekdays = emptyMap())))
+
+        assertTrue(unlimited.workouts.any { it.date.dayOfWeek == THURSDAY }, "the plan without the limit runs on Thursdays")
+        assertTrue(plan.workouts.none { it.date.dayOfWeek == THURSDAY }, "${plan.workouts.filter { it.date.dayOfWeek == THURSDAY }}")
+        AwayChecks.assertAwayPlan(plan, PlanGenerator.generate(plan.spec.copy(availability = PlanAvailability.NONE)))
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
     fun `a 3-run week keeps its capped limited Thursday and its session, lengthening no other run (AC 42, 50, 53, 58)`(
         method: TrainingMethod,
     ) {
-        val request = request(method, runs = 3, limitedWeekdays = mapOf(THURSDAY to HALF_HOUR))
+        val request = athleteRequest(method, runs = 3, limitedWeekdays = mapOf(THURSDAY to HALF_HOUR))
         val plan = PlanGenerator.generate(spec(request))
         val off = PlanGenerator.generate(spec(request.copy(limitedWeekdays = emptyMap())))
         val cap = ProgressionRule.capVolume(HALF_HOUR, method.volumeUnit, plan.bands.e.slowSecPerMi)
@@ -381,7 +429,7 @@ class ReturnLimitedPlanTest {
     fun `limited Monday and Tuesday in a 5-run week keep their capped runs, the session and the rest of the week (AC 50, 53)`() {
         val method = DanielsMethod()
         val limited = PlanFixtures.away(day(4, MONDAY)..day(4, TUESDAY), availability = Availability.LIMITED, capSec = HALF_HOUR)
-        val (plan, plain) = plans(request(method, availability = limited))
+        val (plan, plain) = plans(athleteRequest(method, availability = limited))
         val unit = method.volumeUnit
         val cap = ProgressionRule.capVolume(HALF_HOUR, unit, plan.bands.e.slowSecPerMi)
         val capped = listOf(day(4, MONDAY), day(4, TUESDAY))
@@ -410,7 +458,7 @@ class ReturnLimitedPlanTest {
                     day(4, THURSDAY) to DayAvailability(Availability.LIMITED, TWO_AND_A_HALF_HOURS),
                 ),
             )
-        val (plan, plain) = plans(request(method, runs = 3, availability = week4))
+        val (plan, plain) = plans(athleteRequest(method, runs = 3, availability = week4))
         val cap = ProgressionRule.capVolume(TWO_AND_A_HALF_HOURS, method.volumeUnit, plan.bands.e.slowSecPerMi)
         val runs = week(plan, 4)
 
@@ -425,13 +473,26 @@ class ReturnLimitedPlanTest {
     @Test
     fun `no down week falls in or right after a week holding a limited day (AC 96)`() {
         val limited = PlanFixtures.away(day(3, TUESDAY)..day(3, TUESDAY), availability = Availability.LIMITED)
-        val plan = PlanGenerator.generate(spec(request(DanielsMethod(), weeks = 18, downWeekEvery = 3, availability = limited)))
+        val plan = PlanGenerator.generate(spec(athleteRequest(DanielsMethod(), weeks = 18, downWeekEvery = 3, availability = limited)))
 
         assertEquals(listOf(8, 12), plan.weeks.filter { it.downWeek }.map { it.fullWeek })
     }
 
+    @Test
+    fun `no down week falls right after a week holding only return-window days (AC 96)`() {
+        // Thursday to Sunday of full week 2 away: its easy-only window holds Monday to Thursday of full week 3 and nothing else.
+        val away = PlanFixtures.away(day(1, THURSDAY)..day(1, SUNDAY))
+        val (plan, plain) = plans(athleteRequest(DanielsMethod(), weeks = 18, downWeekEvery = 3, availability = away))
+        val window = plan.intent.returnWindows(plan.spec.startDate).single()
+
+        assertEquals(day(2, MONDAY) to day(2, THURSDAY), window.first to window.last)
+        assertEquals(listOf(4, 8, 12), plain.weeks.filter { it.downWeek }.map { it.fullWeek }, "candidate 4 is a down week without it")
+        assertEquals(listOf(8, 12), plan.weeks.filter { it.downWeek }.map { it.fullWeek })
+        AwayChecks.assertAwayPlan(plan, plain)
+    }
+
     @ParameterizedTest(name = "{0}")
-    @MethodSource("methods")
+    @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
     fun `a stretch in a Tuesday-start lead-in adds a window only at 6 days or when it runs into full week 1 (AC 213)`(
         method: TrainingMethod,
     ) {
@@ -442,7 +503,7 @@ class ReturnLimitedPlanTest {
                 day(0, FRIDAY)..day(1, TUESDAY) to ReturnKind.EASY_ONLY,
             )
         for ((stretch, kind) in cases) {
-            val base = spec(request(method, availability = PlanFixtures.away(stretch)))
+            val base = spec(athleteRequest(method, availability = PlanFixtures.away(stretch)))
             val spec = base.copy(startDate = base.startDate.with(TemporalAdjusters.nextOrSame(TUESDAY)))
             val plan = PlanGenerator.generate(spec)
             val plain = PlanGenerator.generate(spec.copy(availability = PlanAvailability.NONE))
@@ -461,8 +522,10 @@ class ReturnLimitedPlanTest {
     }
 
     /**
-     * Every run in [window] at most its share of [vPre] ÷ runs per week, and the largest run in the window's first part
-     * exactly at its cap, so that cap, from that V_pre, is the one that binds.
+     * Every run in [window] at most its share of [vPre] ÷ runs per week; the largest run in the window's first part
+     * exactly at its cap, so that cap, from that V_pre, is the one that binds; and the largest run of every later part
+     * above the part before's cap, so each later tier lifts its runs past the one before (AC 33, 34). A later tier's own
+     * cap may sit above what the week's other bounds (the per-run guard) leave its runs.
      */
     private fun assertCaps(
         plan: GeneratedPlan,
@@ -479,8 +542,14 @@ class ReturnLimitedPlanTest {
         for ((share, inPart) in byShare) {
             inPart.forEach { assertTrue(PlanFixtures.stepVolume(it, unit) <= cap(share) + EPSILON, "$it over ${cap(share)}") }
         }
-        val first = shares.first()
-        assertEquals(cap(first), byShare.getValue(first).maxOf { PlanFixtures.stepVolume(it, unit) }, EPSILON, "the $first cap binds")
+        val largest = { share: Double -> byShare.getValue(share).maxOf { PlanFixtures.stepVolume(it, unit) } }
+        assertEquals(cap(shares.first()), largest(shares.first()), EPSILON, "the ${shares.first()} cap binds")
+        shares.zipWithNext().forEach { (earlier, later) ->
+            assertTrue(
+                largest(later) > cap(earlier) + EPSILON,
+                "the $later part's runs ${largest(later)} pass the $earlier cap ${cap(earlier)}",
+            )
+        }
     }
 
     /** Each of [weeks] holds as many sessions in [plan] as in [off], the same plan without its limits. */
@@ -517,35 +586,6 @@ class ReturnLimitedPlanTest {
         }
     }
 
-    private fun request(
-        method: TrainingMethod,
-        runs: Int = 5,
-        weeks: Int = 12,
-        ceilingFactor: Double = 1.0,
-        downWeekEvery: Int? = null,
-        availability: PlanAvailability = PlanAvailability.NONE,
-        limitedWeekdays: Map<DayOfWeek, Int?> = emptyMap(),
-    ): PlanRequest =
-        PlanFixtures.request(
-            method,
-            weeks = weeks,
-            runsPerWeek = runs,
-            currentVolume = PlanFixtures.athleteVolume(method),
-            recentLongestRun = PlanFixtures.athleteLongestRun(method),
-            ceiling = minOf(ceilingFactor * PlanFixtures.athleteVolume(method), PlanFixtures.GENEROUS_CEILING),
-            downWeekEvery = downWeekEvery,
-            availability = availability,
-            limitedWeekdays = limitedWeekdays,
-        )
-
-    private fun spec(request: PlanRequest): PlanSpec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec
-
-    /** The plan for [request] and the same spec without its availability. */
-    private fun plans(request: PlanRequest): Pair<GeneratedPlan, GeneratedPlan> {
-        val spec = spec(request)
-        return PlanGenerator.generate(spec) to PlanGenerator.generate(spec.copy(availability = PlanAvailability.NONE))
-    }
-
     private fun week(
         plan: GeneratedPlan,
         index: Int,
@@ -559,15 +599,16 @@ class ReturnLimitedPlanTest {
         private const val HALF_HOUR = 1800
         private const val THREE_QUARTER_HOUR = 2700
         private const val TWO_AND_A_HALF_HOURS = 9000
-        private val START: LocalDate = PlanRequestValidator.defaultStartDate(PlanFixtures.TODAY)
+        private const val THIRTY_FIVE_MINUTES = 2100
 
-        /** [day] of week [week] from the default start's Monday. */
-        private fun day(
-            week: Int,
-            day: DayOfWeek,
-        ): LocalDate = START.plusWeeks(week.toLong()).with(TemporalAdjusters.nextOrSame(day))
-
+        /** Both methods with limited days uncapped and capped at half an hour (SPEC AC 53). */
         @JvmStatic
-        fun methods(): List<TrainingMethod> = listOf(DanielsMethod(), SinglesMethod())
+        fun methodsAndCaps(): List<Arguments> =
+            PlanFixtures.methods().flatMap { method -> listOf(null, HALF_HOUR).map { Arguments.of(method, it) } }
+
+        /** Both methods with a dated limited Thursday capped above and under the weekday's half hour (SPEC AC 13). */
+        @JvmStatic
+        fun methodsAndDatedCaps(): List<Arguments> =
+            PlanFixtures.methods().flatMap { method -> listOf(THIRTY_FIVE_MINUTES, TWENTY_FIVE_MINUTES).map { Arguments.of(method, it) } }
     }
 }
