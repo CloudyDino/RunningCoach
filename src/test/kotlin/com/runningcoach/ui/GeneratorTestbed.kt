@@ -16,9 +16,11 @@ import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Clock
 import java.time.DayOfWeek
@@ -27,15 +29,16 @@ import java.time.ZoneOffset
 import java.time.temporal.TemporalAdjusters
 
 /**
- * The plan builder's holder on a [FakeIntervalsServer] and a temporary preferences file, with synthetic athletes, for
- * the holder-level tests of plan types, defaults and the goal prefill.
+ * The plan builder's holder on a [FakeIntervalsServer] and a preferences file of its own in [dir], with synthetic
+ * athletes, for every holder-level test of the plan builder. A scenario that needs another server or preferences file
+ * builds another testbed in a directory of its own.
  */
 internal class GeneratorTestbed(
     dir: Path,
 ) {
     val server = FakeIntervalsServer()
     val today: LocalDate = PlanFixtures.TODAY
-    val store = PreferencesStore(dir.resolve("preferences.json"))
+    val store = PreferencesStore(Files.createDirectories(dir).resolve("preferences.json"))
     private val clock = Clock.fixed(today.atStartOfDay(ZoneOffset.UTC).toInstant(), ZoneOffset.UTC)
 
     /** The default start, the Monday after [today]. */
@@ -44,12 +47,16 @@ internal class GeneratorTestbed(
     /** A 12-week plan's race day: the Saturday of the default start's 12th week. */
     val raceDate: LocalDate = start.plusWeeks(RACE_WEEKS - 1L).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
 
-    /** A holder whose coroutines, generation and preference I/O all run on [scope]'s scheduler. */
-    fun holder(scope: TestScope): Pair<AthleteSession, GeneratorHolder> {
+    /** A holder whose coroutines and preference I/O run on [scope]'s scheduler, and generation there too unless on [compute]. */
+    fun holder(
+        scope: TestScope,
+        compute: CoroutineDispatcher? = null,
+    ): Pair<AthleteSession, GeneratorHolder> {
         val dispatcher = StandardTestDispatcher(scope.testScheduler)
         val services = AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, dispatcher)
         val session = AthleteSession(testClient(server), OWNER, listOf(OWNER, COACHED), services)
-        val holder = GeneratorHolder(session, PlanWriter(session, VerificationRunner(session)), scope.backgroundScope, dispatcher)
+        val holder =
+            GeneratorHolder(session, PlanWriter(session, VerificationRunner(session)), scope.backgroundScope, compute ?: dispatcher)
         // Starts the athlete-change and write-lock collectors before the test acts.
         scope.testScheduler.runCurrent()
         return session to holder

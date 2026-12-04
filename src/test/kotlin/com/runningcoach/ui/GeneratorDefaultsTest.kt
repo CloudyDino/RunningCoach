@@ -92,8 +92,8 @@ class GeneratorDefaultsTest {
             assertEquals(listOf(3, thursdayOn, DayOfWeek.WEDNESDAY), listOf(capped.runsPerWeek, capped.unavailableDays, capped.longRunDay))
             session.close()
 
-            // A testbed of its own, so the fake serves this profile.
-            val closed = GeneratorTestbed(dir)
+            // A testbed of its own, so the fake serves this profile and no preferences are shared.
+            val closed = GeneratorTestbed(dir.resolve("closed"))
             closed.athlete(OWNER, profile = profile(*DayOfWeek.entries.map { it to "UNAVAILABLE" }.toTypedArray()))
             val (closedSession, closedHolder) = closed.holder(this)
             closedHolder.load().join()
@@ -118,7 +118,7 @@ class GeneratorDefaultsTest {
             assertEquals(THURSDAY, recent.longRunDay)
             session.close()
 
-            val normal = GeneratorTestbed(dir)
+            val normal = GeneratorTestbed(dir.resolve("normal"))
             normal.athlete(OWNER, profile = profile(TUESDAY to "NORMAL"))
             val (normalSession, normalHolder) = normal.holder(this)
             normalHolder.load().join()
@@ -184,7 +184,7 @@ class GeneratorDefaultsTest {
             assertNull(suggested.raceDate)
             session.close()
 
-            val withRace = GeneratorTestbed(dir)
+            val withRace = GeneratorTestbed(dir.resolve("withRace"))
             withRace.athlete(OWNER, events = "[${race(CALENDAR_ID, bed.raceDate, "City 10K", TEN_K_M)}]")
             val (calendar, calendarHolder) = withRace.holder(this)
             calendarHolder.load().join()

@@ -2,16 +2,12 @@ package com.runningcoach.ui
 
 import androidx.compose.runtime.mutableStateOf
 import com.runningcoach.app.AnalysisService
-import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.CreateResult
-import com.runningcoach.app.PlanWriter
-import com.runningcoach.app.VerificationRunner
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.AwayPeriodRecord
 import com.runningcoach.data.PlanRecord
-import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.Availability
@@ -30,11 +26,10 @@ import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.formatOneDecimal
 import com.runningcoach.domain.mondayOnOrBefore
-import com.runningcoach.testing.FakeIntervalsServer
-import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.respondJson
-import com.runningcoach.testing.testClient
+import com.runningcoach.ui.GeneratorTestbed.Companion.COACHED
+import com.runningcoach.ui.GeneratorTestbed.Companion.OWNER
 import com.runningcoach.ui.components.DateInputState
 import com.runningcoach.ui.components.UNAVAILABLE_DATE_MESSAGE
 import com.runningcoach.ui.components.withCurrentDate
@@ -46,7 +41,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -56,10 +50,8 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import java.nio.file.Path
-import java.time.Clock
 import java.time.DayOfWeek
 import java.time.LocalDate
-import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import kotlin.coroutines.CoroutineContext
@@ -74,33 +66,26 @@ class GeneratorHolderTest {
     @TempDir
     lateinit var dir: Path
 
-    private val server = FakeIntervalsServer()
-    private val today = PlanFixtures.TODAY
-    private val clock = Clock.fixed(today.atStartOfDay(ZoneOffset.UTC).toInstant(), ZoneOffset.UTC)
-    private val store by lazy { PreferencesStore(dir.resolve("preferences.json")) }
+    private val bed by lazy { GeneratorTestbed(dir) }
+    private val today get() = bed.today
 
     /** A distance-plan volume as the form shows it in miles. */
     private val miles: (Double) -> String = { Units.MILES.volume(VolumeUnit.DISTANCE_M, it) }
 
-    /** A holder whose coroutines, generation and preference I/O all run on the test scheduler. */
-    private fun TestScope.holder(compute: CoroutineDispatcher? = null): Pair<AthleteSession, GeneratorHolder> {
-        val testDispatcher = StandardTestDispatcher(testScheduler)
-        val services = AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, testDispatcher)
-        val session = AthleteSession(testClient(server), OWNER, listOf(OWNER, COACHED), services)
-        val writer = PlanWriter(session, VerificationRunner(session))
-        val holder = GeneratorHolder(session, writer, backgroundScope, compute ?: testDispatcher)
-        // Starts the athlete-change and write-lock collectors before the test acts.
-        testScheduler.runCurrent()
-        return session to holder
-    }
+    /** The testbed's holder, generating on [compute] when given. */
+    private fun TestScope.holder(compute: CoroutineDispatcher? = null): Pair<AthleteSession, GeneratorHolder> = bed.holder(this, compute)
 
     /**
      * The owner's lookback: the 4 completed weeks before today's hold 20, 20, 15 and 23 km (10 + 8 km + a 5 km race),
      * a current volume a 5-run Daniels plan can start from; the current week's run never counts.
      */
     private fun ownerActivities(appliedPlanId: Long? = null) {
-        server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":$appliedPlanId,"timezone":"UTC"}""")
-        server.onJson(
+        bed.server.onJson(
+            HttpMethod.Get,
+            "/athlete/$OWNER/training-plan",
+            body = """{"training_plan_id":$appliedPlanId,"timezone":"UTC"}""",
+        )
+        bed.server.onJson(
             HttpMethod.Get,
             "/athlete/$OWNER/activities",
             body =
@@ -114,18 +99,18 @@ class GeneratorHolderTest {
                  {"id":"a7","start_date_local":"2027-02-02T07:00:00","type":"Run","distance":20000,"moving_time":6000}]
                 """.trimIndent(),
         )
-        server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities/.+", body = """[{"id":"a4","icu_intervals":[]}]""")
-        server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
+        bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities/.+", body = """[{"id":"a4","icu_intervals":[]}]""")
+        bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
     }
 
     private fun coachedActivities() {
-        server.onJson(HttpMethod.Get, "/athlete/$COACHED/training-plan", body = """{"timezone":"UTC"}""")
-        server.onJson(
+        bed.server.onJson(HttpMethod.Get, "/athlete/$COACHED/training-plan", body = """{"timezone":"UTC"}""")
+        bed.server.onJson(
             HttpMethod.Get,
             "/athlete/$COACHED/activities",
             body = """[{"id":"b1","start_date_local":"2027-02-23T07:00:00","type":"Run","distance":12000,"moving_time":4000}]""",
         )
-        server.onJson(HttpMethod.Get, "/athlete/$COACHED/events", body = "[]")
+        bed.server.onJson(HttpMethod.Get, "/athlete/$COACHED/events", body = "[]")
     }
 
     /** Fills a valid 12-week 10K request on top of the loaded anchors and ceiling. */
@@ -151,7 +136,7 @@ class GeneratorHolderTest {
             assertNull(state.error)
             assertEquals(AnchorSource.RACE, state.selectedAnchor?.source)
             assertNotNull(state.preview, "${state.validation} ${state.fieldErrors}")
-            assertTrue(server.writes().isEmpty())
+            assertTrue(bed.server.writes().isEmpty())
             session.close()
         }
 
@@ -251,7 +236,7 @@ class GeneratorHolderTest {
             add.join()
 
             val recorded =
-                store
+                bed.store
                     .load()
                     .athletes
                     .getValue(OWNER)
@@ -276,7 +261,7 @@ class GeneratorHolderTest {
             holder.createOnly().join()
             holder.createAndApply().join()
 
-            assertTrue(server.writes().isEmpty())
+            assertTrue(bed.server.writes().isEmpty())
             session.close()
         }
 
@@ -312,7 +297,12 @@ class GeneratorHolderTest {
     private suspend fun TestScope.assertDefaultNotSaved(holder: GeneratorHolder) {
         testScheduler.advanceTimeBy(GeneratorHolder.CEILING_SAVE_DELAY_MS + 1)
         testScheduler.runCurrent()
-        assertNull(store.load().athletes[OWNER]?.volumeCeilingMeters)
+        assertNull(
+            bed.store
+                .load()
+                .athletes[OWNER]
+                ?.volumeCeilingMeters,
+        )
         holder.load().join()
         assertTrue(
             holder.state.value.ceilingInput
@@ -331,7 +321,7 @@ class GeneratorHolderTest {
 
             holder.setCeiling("30000").join()
 
-            val athletes = store.load().athletes
+            val athletes = bed.store.load().athletes
             assertEquals(30000.0, athletes[OWNER]?.volumeCeilingMeters)
             assertNull(athletes[COACHED])
             session.select(COACHED)
@@ -354,7 +344,13 @@ class GeneratorHolderTest {
             holder.setCeilingIn("20.0", Units.MILES.metres).join()
 
             assertEquals("32186.88", holder.state.value.ceilingInput)
-            assertEquals(32186.88, store.load().athletes[OWNER]?.volumeCeilingMeters)
+            assertEquals(
+                32186.88,
+                bed.store
+                    .load()
+                    .athletes[OWNER]
+                    ?.volumeCeilingMeters,
+            )
             assertEquals("20.0", holder.state.value.ceilingText(Units.MILES.metres))
             // Another unit shows the stored value converted, not the miles text.
             assertEquals("32.2", holder.state.value.ceilingText(Units.KILOMETRES.metres))
@@ -369,8 +365,8 @@ class GeneratorHolderTest {
     fun `AC 90 declining the replace prompt sends no POST, PUT or DELETE`() =
         runTest {
             ownerActivities(appliedPlanId = APPLIED_ID)
-            server.onJson(HttpMethod.Get, "/athlete/$OWNER/folders", body = "[]")
-            server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
+            bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/folders", body = "[]")
+            bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
             val (session, holder) = holder()
             holder.load().join()
             holder.fillValidForm()
@@ -383,13 +379,13 @@ class GeneratorHolderTest {
                 holder.state.value.replacePrompt
                     ?.currentPlanId,
             )
-            val requestsAtPrompt = server.requests.size
+            val requestsAtPrompt = bed.server.requests.size
             holder.declineReplace()
 
             assertNull(holder.state.value.replacePrompt)
             assertNull(holder.state.value.result)
-            assertEquals(requestsAtPrompt, server.requests.size)
-            assertTrue(server.writes().isEmpty())
+            assertEquals(requestsAtPrompt, bed.server.requests.size)
+            assertTrue(bed.server.writes().isEmpty())
             session.close()
         }
 
@@ -397,15 +393,21 @@ class GeneratorHolderTest {
     private fun ownerWrites() {
         val folders = mutableListOf<String>()
         var nextWorkoutId = WORKOUT_ID_BASE
-        server.on(HttpMethod.Get, "/athlete/$OWNER/folders") { respondJson(folders.joinToString(",", "[", "]")) }
-        server.on(HttpMethod.Post, "/athlete/$OWNER/folders") {
+        bed.server.on(HttpMethod.Get, "/athlete/$OWNER/folders") { respondJson(folders.joinToString(",", "[", "]")) }
+        bed.server.on(HttpMethod.Post, "/athlete/$OWNER/folders") {
             folders += """{"id":$FOLDER_ID,"name":"Spring 10K"}"""
             respondJson("""{"id":$FOLDER_ID,"name":"Spring 10K"}""")
         }
-        server.on(HttpMethod.Post, "/athlete/$OWNER/workouts") { respondJson("""{"id":${nextWorkoutId++}}""") }
-        server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", body = "[]")
-        server.on(HttpMethod.Put, "/athlete/$OWNER/training-plan") { respondJson(server.requests.last().body) }
-        server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
+        bed.server.on(HttpMethod.Post, "/athlete/$OWNER/workouts") { respondJson("""{"id":${nextWorkoutId++}}""") }
+        bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", body = "[]")
+        bed.server.on(HttpMethod.Put, "/athlete/$OWNER/training-plan") {
+            respondJson(
+                bed.server.requests
+                    .last()
+                    .body,
+            )
+        }
+        bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
     }
 
     /** Loads the owner, fills a valid form and previews it. */
@@ -431,8 +433,14 @@ class GeneratorHolderTest {
             assertNull(state.error)
             val result = assertIs<CreateResult.Success>(state.result)
             assertFalse(result.applied)
-            assertEquals("POST" to "/athlete/$OWNER/folders", server.writes().first().let { it.method to it.path })
-            assertTrue(server.writes().none { it.method == "PUT" })
+            assertEquals(
+                "POST" to "/athlete/$OWNER/folders",
+                bed.server
+                    .writes()
+                    .first()
+                    .let { it.method to it.path },
+            )
+            assertTrue(bed.server.writes().none { it.method == "PUT" })
             session.close()
         }
 
@@ -458,7 +466,7 @@ class GeneratorHolderTest {
             assertIs<CreateResult.Success>(holder.state.value.result, "${holder.state.value}")
             assertEquals(
                 3750,
-                store
+                bed.store
                     .load()
                     .plans
                     .getValue(FOLDER_ID.toString())
@@ -499,7 +507,7 @@ class GeneratorHolderTest {
                     ?.spec
                     ?.goalTimeSec,
             )
-            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+            assertTrue(bed.server.writes().isEmpty(), "${bed.server.writes()}")
             session.close()
         }
 
@@ -512,15 +520,21 @@ class GeneratorHolderTest {
             holder.previewValidPlan()
             holder.createAndApply().join()
             assertNotNull(holder.state.value.replacePrompt)
-            assertTrue(server.writes().isEmpty())
+            assertTrue(bed.server.writes().isEmpty())
 
             holder.confirmReplace().join()
 
             val state = holder.state.value
             assertNull(state.replacePrompt)
             assertTrue(assertIs<CreateResult.Success>(state.result).applied)
-            assertEquals("PUT" to "/athlete/$OWNER/training-plan", server.writes().last().let { it.method to it.path })
-            assertTrue(server.requests.none { it.method == "DELETE" })
+            assertEquals(
+                "PUT" to "/athlete/$OWNER/training-plan",
+                bed.server
+                    .writes()
+                    .last()
+                    .let { it.method to it.path },
+            )
+            assertTrue(bed.server.requests.none { it.method == "DELETE" })
             session.close()
         }
 
@@ -547,7 +561,10 @@ class GeneratorHolderTest {
             holder.load().join()
 
             val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-            val oldest = server.requests.first { it.path == "/athlete/$OWNER/activities" }.query["oldest"]
+            val oldest =
+                bed.server.requests
+                    .first { it.path == "/athlete/$OWNER/activities" }
+                    .query["oldest"]
             assertEquals(monday.minus(LOOKBACK_WEEKS.toLong(), ChronoUnit.WEEKS).toString(), oldest)
             session.close()
         }
@@ -593,11 +610,11 @@ class GeneratorHolderTest {
             ownerActivities(appliedPlanId = APPLIED_ID)
             coachedActivities()
             lateinit var current: AthleteSession
-            server.on(HttpMethod.Get, "/athlete/$OWNER/folders") {
+            bed.server.on(HttpMethod.Get, "/athlete/$OWNER/folders") {
                 current.select(COACHED)
                 respondJson("[]")
             }
-            server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
+            bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
             val (session, holder) = holder()
             current = session
             holder.previewValidPlan()
@@ -626,7 +643,7 @@ class GeneratorHolderTest {
             session.select(COACHED)
             holder.confirmReplace().join()
 
-            assertTrue(server.writes().isEmpty())
+            assertTrue(bed.server.writes().isEmpty())
             session.close()
         }
 
@@ -644,7 +661,13 @@ class GeneratorHolderTest {
             write.join()
             testScheduler.runCurrent()
 
-            assertEquals(listOf("/athlete/$OWNER/training-plan"), server.writes().filter { it.method == "PUT" }.map { it.path })
+            assertEquals(
+                listOf("/athlete/$OWNER/training-plan"),
+                bed.server
+                    .writes()
+                    .filter { it.method == "PUT" }
+                    .map { it.path },
+            )
             assertNull(holder.state.value.result)
             session.select(OWNER)
             testScheduler.runCurrent()
@@ -665,7 +688,11 @@ class GeneratorHolderTest {
             daniels.join()
             singles.join()
 
-            val stored = store.load().athletes.getValue(OWNER)
+            val stored =
+                bed.store
+                    .load()
+                    .athletes
+                    .getValue(OWNER)
             assertEquals(30000.0, stored.volumeCeilingMeters)
             assertEquals(9000.0, stored.volumeCeilingSeconds)
             session.close()
@@ -676,13 +703,13 @@ class GeneratorHolderTest {
         runTest {
             ownerActivities()
             val folders = mutableListOf<String>()
-            server.on(HttpMethod.Get, "/athlete/$OWNER/folders") { respondJson(folders.joinToString(",", "[", "]")) }
-            server.on(HttpMethod.Post, "/athlete/$OWNER/folders") {
+            bed.server.on(HttpMethod.Get, "/athlete/$OWNER/folders") { respondJson(folders.joinToString(",", "[", "]")) }
+            bed.server.on(HttpMethod.Post, "/athlete/$OWNER/folders") {
                 folders += """{"id":$FOLDER_ID,"name":"Spring 10K"}"""
                 respondJson("""{"id":$FOLDER_ID,"name":"Spring 10K"}""")
             }
-            server.onJson(HttpMethod.Post, "/athlete/$OWNER/workouts", body = """{"id":$WORKOUT_ID_BASE}""")
-            server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", HttpStatusCode.BadRequest, "{}")
+            bed.server.onJson(HttpMethod.Post, "/athlete/$OWNER/workouts", body = """{"id":$WORKOUT_ID_BASE}""")
+            bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", HttpStatusCode.BadRequest, "{}")
             val (session, holder) = holder()
             holder.previewValidPlan()
 
@@ -697,7 +724,7 @@ class GeneratorHolderTest {
     /** Holds the write's pre-write folder check until the returned gate completes. */
     private fun gateFolderCheck(): CompletableDeferred<Unit> {
         val gate = CompletableDeferred<Unit>()
-        server.on(HttpMethod.Get, "/athlete/$OWNER/folders") {
+        bed.server.on(HttpMethod.Get, "/athlete/$OWNER/folders") {
             gate.await()
             respondJson("[]")
         }
@@ -734,10 +761,10 @@ class GeneratorHolderTest {
             ownerActivities()
             coachedActivities()
             val gate = gateFolderCheck()
-            server.onJson(HttpMethod.Get, "/athlete/$OWNER/folders", body = """[{"id":$FOLDER_ID,"name":"Spring 10K"}]""")
-            server.onJson(HttpMethod.Post, "/athlete/$OWNER/folders", body = """{"id":$FOLDER_ID,"name":"Spring 10K"}""")
-            server.onJson(HttpMethod.Post, "/athlete/$OWNER/workouts", body = """{"id":$WORKOUT_ID_BASE}""")
-            server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", HttpStatusCode.BadRequest, "{}")
+            bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/folders", body = """[{"id":$FOLDER_ID,"name":"Spring 10K"}]""")
+            bed.server.onJson(HttpMethod.Post, "/athlete/$OWNER/folders", body = """{"id":$FOLDER_ID,"name":"Spring 10K"}""")
+            bed.server.onJson(HttpMethod.Post, "/athlete/$OWNER/workouts", body = """{"id":$WORKOUT_ID_BASE}""")
+            bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", HttpStatusCode.BadRequest, "{}")
             val (session, holder) = holder()
             holder.previewValidPlan()
 
@@ -780,7 +807,7 @@ class GeneratorHolderTest {
 
             assertNull(holder.state.value.replacePrompt)
             holder.confirmReplace().join()
-            assertTrue(server.writes().isEmpty())
+            assertTrue(bed.server.writes().isEmpty())
             session.close()
         }
 
@@ -814,7 +841,7 @@ class GeneratorHolderTest {
 
             assertNull(holder.state.value.replacePrompt)
             holder.confirmReplace().join()
-            assertTrue(server.writes().isEmpty())
+            assertTrue(bed.server.writes().isEmpty())
             session.close()
         }
 
@@ -825,7 +852,13 @@ class GeneratorHolderTest {
             val (session, holder) = holder()
             holder.load().join()
             holder.setCeiling("30000").join()
-            assertEquals(30000.0, store.load().athletes[OWNER]?.volumeCeilingMeters)
+            assertEquals(
+                30000.0,
+                bed.store
+                    .load()
+                    .athletes[OWNER]
+                    ?.volumeCeilingMeters,
+            )
 
             val typed = holder.setCeiling("32000")
             val cleared = holder.setCeiling("")
@@ -835,11 +868,21 @@ class GeneratorHolderTest {
             cleared.join()
 
             assertEquals("", holder.state.value.ceilingInput)
-            assertNull(store.load().athletes[OWNER]?.volumeCeilingMeters)
+            assertNull(
+                bed.store
+                    .load()
+                    .athletes[OWNER]
+                    ?.volumeCeilingMeters,
+            )
             // Whitespace is blank too, so it removes a stored override (AC 70).
             holder.setCeiling("30000").join()
             holder.setCeiling("   ").join()
-            assertNull(store.load().athletes[OWNER]?.volumeCeilingMeters)
+            assertNull(
+                bed.store
+                    .load()
+                    .athletes[OWNER]
+                    ?.volumeCeilingMeters,
+            )
             session.close()
         }
 
@@ -876,16 +919,16 @@ class GeneratorHolderTest {
             monday to
                 """{"id":"race","start_date_local":"${monday}T09:00:00","type":"Run","distance":5000,"moving_time":1500,""" +
                 """"elapsed_time":1500,"race":true}"""
-        server.onJson(HttpMethod.Get, "/athlete/$athleteId/training-plan", body = """{"timezone":"UTC"}""")
-        server.on(HttpMethod.Get, "/athlete/$athleteId/activities") { request ->
+        bed.server.onJson(HttpMethod.Get, "/athlete/$athleteId/training-plan", body = """{"timezone":"UTC"}""")
+        bed.server.on(HttpMethod.Get, "/athlete/$athleteId/activities") { request ->
             val range = LocalDate.parse(request.url.parameters["oldest"])..LocalDate.parse(request.url.parameters["newest"])
             respondJson((runs + race).filter { it.first in range }.joinToString(",", "[", "]") { it.second })
         }
-        server.onJson(HttpMethod.Get, "/athlete/$athleteId/activities/.+", body = """[{"id":"race","icu_intervals":[]}]""")
+        bed.server.onJson(HttpMethod.Get, "/athlete/$athleteId/activities/.+", body = """[{"id":"race","icu_intervals":[]}]""")
         if (events == null) {
-            server.onJson(HttpMethod.Get, "/athlete/$athleteId/events", status = HttpStatusCode.BadRequest, body = "{}")
+            bed.server.onJson(HttpMethod.Get, "/athlete/$athleteId/events", status = HttpStatusCode.BadRequest, body = "{}")
         } else {
-            server.onJson(HttpMethod.Get, "/athlete/$athleteId/events", body = events)
+            bed.server.onJson(HttpMethod.Get, "/athlete/$athleteId/events", body = events)
         }
     }
 
@@ -1264,13 +1307,13 @@ class GeneratorHolderTest {
         runTest {
             ownerActivities(appliedPlanId = APPLIED_ID)
             val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-            server.onJson(
+            bed.server.onJson(
                 HttpMethod.Get,
                 "/athlete/$OWNER/folders",
                 body = """[{"id":$APPLIED_ID,"name":"Spring block","start_date_local":"${monday}T00:00:00"}]""",
             )
             // A 22 km week from today: an 8 km easy run and a 14 km long run.
-            server.onJson(
+            bed.server.onJson(
                 HttpMethod.Get,
                 "/athlete/$OWNER/workouts",
                 body =
@@ -1280,21 +1323,27 @@ class GeneratorHolderTest {
                             """"workout_doc":{"steps":[{"text":"$name","distance":$metres}]}}"""
                     },
             )
-            server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
-            server.onJson(HttpMethod.Get, "/athlete/$OWNER", body = """{"id":"$OWNER"}""")
-            store.update {
+            bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
+            bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER", body = """{"id":"$OWNER"}""")
+            bed.store.update {
                 val record = PlanRecord(APPLIED_ID, OWNER, OWNER, MethodId.DANIELS.name, peakCeiling = RECORD_PEAK_M)
                 it.copy(plans = mapOf("$APPLIED_ID" to record))
             }
             val (session, holder) = holder()
             holder.load().join()
             holder.setCeiling("10000").join()
-            assertEquals(10000.0, store.load().athletes[OWNER]?.volumeCeilingMeters)
+            assertEquals(
+                10000.0,
+                bed.store
+                    .load()
+                    .athletes[OWNER]
+                    ?.volumeCeilingMeters,
+            )
 
             holder.setCeiling("").join()
 
             assertNull(
-                store
+                bed.store
                     .load()
                     .athletes
                     .getValue(OWNER)
@@ -1334,7 +1383,7 @@ class GeneratorHolderTest {
             steadyAthlete(OWNER, weeklyRuns = 4, runMiles = 5.0, emptyWeek = 2)
             val runWeek = mondayOnOrBefore(today).minusWeeks(1)
             val limited = AwayPeriodRecord("${runWeek.plusDays(2)}", "${runWeek.plusDays(3)}", "LIMITED", maxMinutes = 30)
-            store.save(AppPreferences(athletes = mapOf(OWNER to AthleteSettings(awayPeriods = listOf(limited)))))
+            bed.store.save(AppPreferences(athletes = mapOf(OWNER to AthleteSettings(awayPeriods = listOf(limited)))))
             val (session, holder) = holder()
 
             holder.load().join()
@@ -1377,12 +1426,6 @@ class GeneratorHolderTest {
             session.close()
         }
 
-    /** The state once the load the last step started has finished: it starts on the test scheduler, then waits for the fake server. */
-    private suspend fun GeneratorHolder.reloaded(): GeneratorState {
-        state.first { it.loading }
-        return state.first { !it.loading }
-    }
-
     @Test
     fun `an away-period save voids the preview and replace prompt while the reload runs and after it fails (RR-1)`() =
         runTest {
@@ -1395,7 +1438,7 @@ class GeneratorHolderTest {
             assertNotNull(holder.state.value.preview)
             // The reload's first activity read answers; its second is held, then fails.
             val gate = CompletableDeferred<Unit>()
-            server.on(HttpMethod.Get, "/athlete/$OWNER/activities") {
+            bed.server.on(HttpMethod.Get, "/athlete/$OWNER/activities") {
                 gate.await()
                 respondJson("{}", HttpStatusCode.BadRequest)
             }
@@ -1413,7 +1456,7 @@ class GeneratorHolderTest {
             assertFalse(loading.canWrite)
             holder.createOnly().join()
             holder.confirmReplace().join()
-            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+            assertTrue(bed.server.writes().isEmpty(), "${bed.server.writes()}")
 
             gate.complete(Unit)
             val failed = holder.state.first { !it.loading }
@@ -1424,7 +1467,7 @@ class GeneratorHolderTest {
 
             assertNull(holder.state.value.preview)
             assertFalse(holder.state.value.canWrite)
-            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+            assertTrue(bed.server.writes().isEmpty(), "${bed.server.writes()}")
             session.close()
         }
 
@@ -1796,7 +1839,7 @@ class GeneratorHolderTest {
             assertFalse(state.canWrite)
             holder.createOnly().join()
             holder.createAndApply().join()
-            assertTrue(server.writes().isEmpty())
+            assertTrue(bed.server.writes().isEmpty())
             assertNull(holder.state.value.result)
 
             holder.setName("Spring 10K")
@@ -1857,8 +1900,6 @@ class GeneratorHolderTest {
     private fun formatVolumeMiles(metres: Double): String = "${formatOneDecimal(metres / METERS_PER_MILE)} mi"
 
     private companion object {
-        const val OWNER = "i900001"
-        const val COACHED = "i900002"
         const val APPLIED_ID = 55L
         const val FOLDER_ID = 4200L
         const val WORKOUT_ID_BASE = 9000L
