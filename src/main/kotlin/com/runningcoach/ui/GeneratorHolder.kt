@@ -7,26 +7,40 @@ import com.runningcoach.app.DtoMapping
 import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.PreferencesException
 import com.runningcoach.app.ReplaceInfo
+import com.runningcoach.app.methodId
 import com.runningcoach.app.prefsIo
+import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.ManualRaceRecord
+import com.runningcoach.data.PlanRecord
 import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSelector
+import com.runningcoach.domain.Availabilities
+import com.runningcoach.domain.Availability
+import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.EventSpans
+import com.runningcoach.domain.FIVE_K_M
 import com.runningcoach.domain.GeneratedPlan
+import com.runningcoach.domain.GradedReturn
+import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.LOOKBACK_WEEKS
 import com.runningcoach.domain.MARATHON_M
 import com.runningcoach.domain.MAX_GOAL_TIME_SEC
 import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.PlanAvailability
 import com.runningcoach.domain.PlanGenerator
 import com.runningcoach.domain.PlanGoalInput
+import com.runningcoach.domain.PlanNotes
 import com.runningcoach.domain.PlanRequest
 import com.runningcoach.domain.PlanRequestValidator
+import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanValidation
+import com.runningcoach.domain.PostRace
 import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.RUN_TYPES
+import com.runningcoach.domain.RecoveryRace
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.SafeBuildWarning
 import com.runningcoach.domain.VolumeUnit
@@ -37,6 +51,7 @@ import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.parseGoalTime
 import com.runningcoach.domain.parseRaceTime
+import com.runningcoach.domain.stretchesOf
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -55,6 +70,7 @@ import java.io.IOException
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
+import kotlin.math.abs
 
 /** A volume as the user typed it, in a display unit of [perUnit] metres or seconds. */
 data class TypedVolume(
@@ -113,6 +129,12 @@ internal fun goalTimeError(text: String): String? =
  * [calendarNote] says when calendar events could not be read. [recentRuns] are the lookback's runs, newest first, as
  * of [today], the last load's date (null until a load completes). [runPatternInferred] is true while [runsPerWeek],
  * [unavailableDays] and [longRunDay] are as the athlete's recent runs set them (`Analytics.recentRunPattern`).
+ *
+ * [planType] picks the plan's fields (SPEC AC 104–109): a Base plan's [baseWeeks] (blank for the default), a Race or
+ * Base plan's [downWeekEvery] (null: Off), and a Post-race plan's race run [postRaceDistanceM] and race day
+ * [postRaceDate]; switching keeps every other type's fields. [planTypeHelp] says why Post-race recovery was preselected
+ * (AC 129), [raceDayNote] that an away span covers race day (AC 26, 27, 211), and [handOff] offers the plan after a
+ * recovery that is ending (AC 130).
  */
 data class GeneratorState(
     val loading: Boolean = false,
@@ -146,6 +168,14 @@ data class GeneratorState(
     val replacePrompt: ReplaceInfo? = null,
     val result: CreateResult? = null,
     val writing: Boolean = false,
+    val planType: PlanType = PlanType.RACE,
+    val baseWeeks: String = "",
+    val downWeekEvery: Int? = methodFor(MethodId.DANIELS).defaultDownWeekEvery,
+    val postRaceDistanceM: Double = FIVE_K_M,
+    val postRaceDate: LocalDate? = null,
+    val planTypeHelp: String? = null,
+    val raceDayNote: String? = null,
+    val handOff: HandOffNotice? = null,
 ) {
     /** The ceiling text in the method's unit. */
     val ceilingInput: String get() = ceiling.text
@@ -175,6 +205,17 @@ data class GeneratorState(
         HardEffortRows(shown, recentRuns.size - shown.size)
     }
 }
+
+/**
+ * The plan after a Post-race plan's recovery, whose [lastRecoveryDay] is near (SPEC AC 130): it starts on [startDate],
+ * with that plan's [method], and Base building builds to its [vRace], in that method's unit (null: none recorded).
+ */
+data class HandOffNotice(
+    val lastRecoveryDay: LocalDate,
+    val startDate: LocalDate,
+    val vRace: Double?,
+    val method: MethodId,
+)
 
 /** The hard-efforts list's rows when collapsed, [shown], and how many runs that leaves out, [hidden]. */
 data class HardEffortRows(
@@ -208,8 +249,21 @@ class GeneratorHolder(
     private var settings = AthleteSettings()
     private var bases: Map<VolumeUnit, ProgressionBasis> = emptyMap()
 
+    /**
+     * As of the last [load]: the calendar and away spans from [eventsFrom] on, the counted runs and the in-app injury
+     * reports they were read with, and the applied plan's record (null: none, or none stored).
+     */
+    private var spans: List<CalendarSpan> = emptyList()
+    private var historyRuns: List<RunActivity> = emptyList()
+    private var reports: List<InjuryReport> = emptyList()
+    private var appliedRecord: PlanRecord? = null
+
     /** Whether runs per week, the available days or the long-run day was set since the athlete was selected. */
     private var runPatternEdited = false
+
+    /** Whether the plan type, or the Down weeks select, was set since the athlete was selected (SPEC AC 85, 129). */
+    private var planTypeEdited = false
+    private var downWeeksEdited = false
 
     /** Bumped whenever the preview inputs or the athlete change, so a preview computed for older inputs is dropped. */
     private var inputVersion = 0L
@@ -283,7 +337,13 @@ class GeneratorHolder(
             mutableState.update { GeneratorState(writing = it.writing, result = outcome?.result, error = outcome?.error) }
             settings = AthleteSettings()
             bases = emptyMap()
+            spans = emptyList()
+            historyRuns = emptyList()
+            reports = emptyList()
+            appliedRecord = null
             runPatternEdited = false
+            planTypeEdited = false
+            downWeeksEdited = false
             inputVersion++
             pendingReplace = null
             load()
@@ -292,12 +352,14 @@ class GeneratorHolder(
 
     /**
      * Reads the selected athlete's [LOOKBACK_WEEKS] weeks of activities (race and hard-effort runs with their intervals),
-     * [Analytics.ESTABLISHED_LOOKBACK_WEEKS] weeks of run history for the progression basis, calendar spans and stored
-     * settings, then sets the anchor candidates, default anchor, default start date, the ceiling (the draft, else the
+     * [Analytics.ESTABLISHED_LOOKBACK_WEEKS] weeks of run history for the progression basis, calendar spans from
+     * [eventsFrom] through the longest plan from the default start, stored settings and the applied plan's record, then sets the anchor candidates, default anchor, default start date, the ceiling (the draft, else the
      * stored value for the method's unit, else blank for the default) and the computed current volume a blank current
      * volume field stands for (AC 65). Runs per week, the available days and the long-run day follow the athlete's
      * recent runs ([Analytics.recentRunPattern]) until the user sets one of them; too little history keeps them as they
-     * are. Calendar events that cannot be read leave the spans out, with a note. The preview then rebuilds on its own
+     * are. Calendar events that cannot be read leave the spans out, with a note. While the plan type is untouched, a Race
+     * plan whose race has just passed preselects Post-race recovery (SPEC AC 129) and an ending recovery offers its
+     * hand-off (AC 130). The preview then rebuilds on its own
      * ([schedulePreview]). The preview and any replace prompt are dropped as the load starts, as they were built from
      * the inputs it replaces (an away period just saved, say), and none is built again until a load succeeds.
      */
@@ -309,8 +371,11 @@ class GeneratorHolder(
         mutableState.update { it.copy(preview = null, validation = null, warning = null, checks = emptyList(), replacePrompt = null) }
         return loads.launch {
             val athleteId = session.selectedAthleteId.value
-            val day = session.today()
-            val stored = readSettings(athleteId)
+            val planDto = session.trainingPlan()
+            val day = session.today(planDto)
+            val prefs = readPrefs()
+            val stored = prefs.settings(athleteId)
+            val applied = planDto.trainingPlanId?.let { prefs.plans[it.toString()] }
             // From the Monday of the oldest lookback week, so that week is complete.
             val from = mondayOnOrBefore(day).minusWeeks(LOOKBACK_WEEKS.toLong())
             val listed = session.activities(from, day)
@@ -319,13 +384,14 @@ class GeneratorHolder(
             val activities = if (detailIds.isEmpty()) listed else session.activities(from, day, detailIds)
             val events =
                 try {
-                    session.eventsOverlapping(day.minusWeeks(Analytics.RECENT_INJURY_WEEKS), day)
+                    session.eventsOverlapping(eventsFrom(day), PlanRequestValidator.defaultStartDate(day).plusWeeks(EVENTS_AHEAD_WEEKS))
                 } catch (e: IntervalsApiException) {
                     null
                 }
-            val spans = events?.let(EventSpans::spans).orEmpty() + DtoMapping.awaySpans(stored.awayPeriods)
-            val reports = stored.injuryReports.map(DtoMapping::injuryReport)
-            val historyRuns = history.filter { it.type in RUN_TYPES }
+            spans = events?.let(EventSpans::spans).orEmpty() + DtoMapping.awaySpans(stored.awayPeriods)
+            reports = stored.injuryReports.map(DtoMapping::injuryReport)
+            historyRuns = history.filter { it.type in RUN_TYPES }
+            appliedRecord = applied
             settings = stored
             bases = VolumeUnit.entries.associateWith { Analytics.volumeBasis(historyRuns, day, it, reports, spans) }
             val pattern = Analytics.recentRunPattern(historyRuns, day, spans)
@@ -336,27 +402,38 @@ class GeneratorHolder(
             pendingReplace = null
             mutableState.update {
                 val inferred = pattern?.takeUnless { runPatternEdited }
-                it.copy(
-                    runsPerWeek = inferred?.runsPerWeek ?: it.runsPerWeek,
-                    unavailableDays = inferred?.let { p -> DayOfWeek.entries.toSet() - p.runDays } ?: it.unavailableDays,
-                    longRunDay = inferred?.longRunDay ?: it.longRunDay,
-                    runPatternInferred = inferred != null || it.runPatternInferred,
-                    computedCurrentVolume = computedCurrentVolume(it.method),
-                    calendarNote = if (events == null) CALENDAR_UNREAD_NOTE else null,
-                    preview = null,
-                    validation = null,
-                    warning = null,
-                    checks = emptyList(),
-                    defaultCeiling = null,
-                    replacePrompt = null,
-                    recentRuns = runs,
-                    today = day,
-                    hardEffortIds = stored.hardEffortActivityIds,
-                    candidates = candidates,
-                    selectedAnchor = AnchorSelector.defaultAnchor(candidates, day),
-                    startDate = it.startDate ?: PlanRequestValidator.defaultStartDate(day),
-                    ceiling = VolumeInput(ceilingFor(athleteId, it.method, stored)),
-                )
+                // A pick, or an offer already taken, is never overridden by the offer.
+                val passed = if (planTypeEdited || it.planType != PlanType.RACE) null else passedRace(applied, day)
+                val loaded =
+                    it.copy(
+                        runsPerWeek = inferred?.runsPerWeek ?: it.runsPerWeek,
+                        unavailableDays = inferred?.let { p -> DayOfWeek.entries.toSet() - p.runDays } ?: it.unavailableDays,
+                        longRunDay = inferred?.longRunDay ?: it.longRunDay,
+                        runPatternInferred = inferred != null || it.runPatternInferred,
+                        computedCurrentVolume = computedCurrentVolume(it.method),
+                        calendarNote = if (events == null) CALENDAR_UNREAD_NOTE else null,
+                        preview = null,
+                        validation = null,
+                        warning = null,
+                        checks = emptyList(),
+                        defaultCeiling = null,
+                        replacePrompt = null,
+                        recentRuns = runs,
+                        today = day,
+                        hardEffortIds = stored.hardEffortActivityIds,
+                        candidates = candidates,
+                        selectedAnchor = AnchorSelector.defaultAnchor(candidates, day),
+                        startDate =
+                            passed?.let { race -> dayAfter(race.raceDate, day) } ?: it.startDate
+                                ?: PlanRequestValidator.defaultStartDate(day),
+                        ceiling = VolumeInput(ceilingFor(athleteId, it.method, stored)),
+                        planType = if (passed != null) PlanType.POST_RACE else it.planType,
+                        postRaceDate = passed?.raceDate ?: it.postRaceDate,
+                        postRaceDistanceM = passed?.raceDistanceM ?: it.postRaceDistanceM,
+                        planTypeHelp = passed?.let { race -> PlanNotes.racePassed(race.raceDate) } ?: it.planTypeHelp,
+                        handOff = handOffFor(applied, day).takeUnless { planTypeEdited },
+                    )
+                withNotes(loaded)
             }
             inputsCurrent = true
             refreshDefaultCeiling()
@@ -366,18 +443,57 @@ class GeneratorHolder(
 
     /**
      * Switches the method. The ceiling becomes the new unit's draft or stored value, else blank for that method's
-     * default (AC 74); a typed current volume is kept only while the unit stays the same.
+     * default (AC 74); a typed current volume is kept only while the unit stays the same. Down weeks follow the method's
+     * default until the user picks one (SPEC AC 85).
      */
-    fun setMethod(method: MethodId) =
-        edit {
-            val sameUnit = methodFor(method).volumeUnit == methodFor(it.method).volumeUnit
-            it.copy(
-                method = method,
-                currentVolume = if (sameUnit) it.currentVolume else VolumeInput(),
-                computedCurrentVolume = computedCurrentVolume(method),
-                ceiling = VolumeInput(ceilingFor(session.selectedAthleteId.value, method, settings)),
-            )
-        }
+    fun setMethod(method: MethodId) = edit { withMethod(it, method) }
+
+    private fun withMethod(
+        form: GeneratorState,
+        method: MethodId,
+    ): GeneratorState {
+        val sameUnit = methodFor(method).volumeUnit == methodFor(form.method).volumeUnit
+        return form.copy(
+            method = method,
+            currentVolume = if (sameUnit) form.currentVolume else VolumeInput(),
+            computedCurrentVolume = computedCurrentVolume(method),
+            ceiling = VolumeInput(ceilingFor(session.selectedAthleteId.value, method, settings)),
+            downWeekEvery = if (downWeeksEdited) form.downWeekEvery else methodFor(method).defaultDownWeekEvery,
+        )
+    }
+
+    /** Picks the plan type; every other type's fields stay as they are, to show again on switching back (SPEC AC 109). */
+    fun setPlanType(type: PlanType) {
+        planTypeEdited = true
+        edit { it.copy(planType = type, handOff = null) }
+    }
+
+    /** Picks the down-week interval, null for Off; method switches and reloads then keep it (SPEC AC 84, 85). */
+    fun setDownWeeks(every: Int?) {
+        downWeeksEdited = true
+        edit { it.copy(downWeekEvery = every) }
+    }
+
+    /** Sets a Base plan's full weeks as typed; blank stands for [PlanRequestValidator.DEFAULT_BASE_WEEKS]. */
+    fun setBaseWeeks(text: String) = edit { it.copy(baseWeeks = text) }
+
+    /** Sets a Post-race plan's race run. */
+    fun setPostRaceDistance(distanceM: Double) = edit { it.copy(postRaceDistanceM = distanceM) }
+
+    /** Sets a Post-race plan's race day; the start date becomes the later of the day after it and tomorrow (SPEC AC 108). */
+    fun setPostRaceDate(date: LocalDate) = edit { it.copy(postRaceDate = date, startDate = dayAfter(date, it.today ?: date)) }
+
+    /**
+     * Takes the [GeneratorState.handOff] after a recovery as a [type] plan, Maintenance or Base building (SPEC AC 130):
+     * from its start date and with its method; Base building also builds to its V_race, set as the ceiling is typed.
+     */
+    fun handOff(type: PlanType): Job {
+        val notice = state.value.handOff ?: return completedJob()
+        planTypeEdited = true
+        edit { withMethod(it, notice.method).copy(planType = type, startDate = notice.startDate, handOff = null) }
+        val vRace = notice.vRace
+        return if (type == PlanType.BASE && vRace != null) setCeiling(formatDecimal(vRace)) else completedJob()
+    }
 
     /** Sets the plan (folder) name, which the default ceiling does not depend on. */
     fun setName(name: String) = edit(keepDefault = true) { it.copy(name = name) }
@@ -610,18 +726,29 @@ class GeneratorHolder(
     )
 
     /**
-     * The request [form] describes as of [day], null without a race date, and the field errors of text that does not
-     * parse and of a missing race date; the plan name is not read, as it does not shape the plan. A blank ceiling leaves the request's ceiling null, so the default is computed for the inputs as they stand;
-     * a blank current volume also reports a blank ceiling, as no default can be computed without it (AC 66).
+     * The request [form] describes as of [day], null for a Race plan without a race date or a Post-race plan without a
+     * race day, and the field errors of text that does not parse and of a missing race date or race day; the plan name is not read, as it does not shape the plan, nor
+     * are the fields [form]'s plan type does not show. A blank ceiling leaves the request's ceiling null, so the default
+     * is computed for the inputs as they stand; a blank current volume also reports a blank ceiling, as no default can
+     * be computed without it (AC 66). A Post-race plan builds from V_race instead, which its validation asks for. The
+     * request carries the availability of the plan's dates (SPEC AC 24).
      */
     private fun readForm(
         form: GeneratorState,
         day: LocalDate,
     ): Pair<PlanRequest?, Map<String, String>> {
         val errors = mutableMapOf<String, String>()
+        val type = form.planType
+        val race = type == PlanType.RACE
         val raceDate = form.raceDate
-        if (raceDate == null) errors[PlanRequestValidator.FIELD_RACE_DATE] = "Choose the race date."
-        goalTimeError(form.goalTime)?.let { errors[FIELD_GOAL_TIME] = it }
+        if (race && raceDate == null) errors[PlanRequestValidator.FIELD_RACE_DATE] = "Choose the race date."
+        val postRace = type == PlanType.POST_RACE
+        if (postRace && form.postRaceDate == null) errors[PlanRequestValidator.FIELD_RACE_DAY] = "Choose the race day."
+        if (race) goalTimeError(form.goalTime)?.let { errors[FIELD_GOAL_TIME] = it }
+        val baseWeeks =
+            form.baseWeeks.trim().takeIf { type == PlanType.BASE && it.isNotEmpty() }?.let { text ->
+                text.toIntOrNull().also { if (it == null) errors[PlanRequestValidator.FIELD_WEEKS] = "Enter the weeks as a whole number." }
+            } ?: PlanRequestValidator.DEFAULT_BASE_WEEKS
 
         fun number(
             input: VolumeInput,
@@ -635,22 +762,25 @@ class GeneratorHolder(
                     errors[field] = "Enter the $name as a positive number."
                 }
             }
-        val ceiling = number(form.ceiling, PlanRequestValidator.FIELD_VOLUME_CEILING, "weekly volume ceiling")
+        val ceiling = if (postRace) null else number(form.ceiling, PlanRequestValidator.FIELD_VOLUME_CEILING, "weekly volume ceiling")
         number(form.currentVolume, FIELD_CURRENT_VOLUME, "current weekly volume")
         val currentVolume = form.currentVolumeValue
-        if (form.currentVolume.text.isBlank() && currentVolume == null) {
+        if (!postRace && form.currentVolume.text.isBlank() && currentVolume == null) {
             errors[FIELD_CURRENT_VOLUME] = PlanRequestValidator.NO_CURRENT_VOLUME_MESSAGE
             if (form.ceiling.text.isBlank()) errors[PlanRequestValidator.FIELD_VOLUME_CEILING] = PlanRequestValidator.NO_CEILING_MESSAGE
         }
-        if (raceDate == null) return null to errors
+        if ((race && raceDate == null) || (postRace && form.postRaceDate == null)) return null to errors
         val method = methodFor(form.method)
         val basis = bases[method.volumeUnit] ?: ProgressionBasis()
+        val recovered = form.postRaceDate?.let { RecoveryRace(it, form.postRaceDistanceM) }
+        val vRace = recovered?.let { vRace(it.raceDate, method.volumeUnit) }
+        val goal = PlanGoalInput.of(type, raceDate, form.raceDistanceM, baseWeeks, recovered, vRace)
         val request =
             PlanRequest(
                 name = form.name.trim(),
                 method = method,
                 anchor = form.selectedAnchor,
-                goal = PlanGoalInput.Race(raceDate, form.raceDistanceM),
+                goal = goal,
                 startDate = form.startDate,
                 runsPerWeek = form.runsPerWeek,
                 unavailableDays = form.unavailableDays,
@@ -662,9 +792,79 @@ class GeneratorHolder(
                 establishedVolume = basis.establishedVolume,
                 recentLongestRun = basis.recentLongestRun,
                 recentInjury = basis.recentInjury,
-                goalTimeSec = parseGoalTime(form.goalTime),
+                goalTimeSec = if (race) parseGoalTime(form.goalTime) else null,
+                downWeekEvery = form.downWeekEvery.takeIf { type.hasDownWeeks },
+                availability = availability(goal, form.startDate ?: PlanRequestValidator.defaultStartDate(day), day),
             )
         return request to errors
+    }
+
+    /**
+     * The availability of [goal]'s plan dates from [start] through its last day, resolved from the spans of the last
+     * load, and the away stretches of 3 days or more ending before [start] whose return window reaches it, each at its
+     * full length (SPEC AC 24); none while the plan's last day is still to be chosen.
+     */
+    private fun availability(
+        goal: PlanGoalInput,
+        start: LocalDate,
+        day: LocalDate,
+    ): PlanAvailability {
+        val last = goal.lastDay(start) ?: return PlanAvailability.NONE
+        val before = Availabilities.resolveRange(spans, eventsFrom(day), start.minusDays(1))
+        val earlier =
+            stretchesOf(before.filterValues { it.availability == Availability.UNAVAILABLE }.keys)
+                .filter { stretch -> GradedReturn.window(stretch)?.let { it.last >= start } == true }
+        return PlanAvailability(Availabilities.resolveRange(spans, start, last), earlier)
+    }
+
+    /**
+     * V_race in [unit] (SPEC AC 127): the current volume as of race day [raceDate] from the runs of the last load, else
+     * the applied Race plan's current volume when it is in [unit]; null without either.
+     */
+    private fun vRace(
+        raceDate: LocalDate,
+        unit: VolumeUnit,
+    ): Double? =
+        Analytics.currentVolume(historyRuns, raceDate, unit, spans, reports)
+            ?: appliedRecord
+                ?.takeIf { it.planType == PlanType.RACE.name && it.methodId?.let(::methodFor)?.volumeUnit == unit }
+                ?.basis
+                ?.currentVolume
+
+    /** [form] with its race-day note: the first UNAVAILABLE span covering a Race plan's race date (SPEC AC 26, 27, 211). */
+    private fun withNotes(form: GeneratorState): GeneratorState {
+        val raceDate = form.raceDate.takeIf { form.planType == PlanType.RACE }
+        val span =
+            raceDate?.let { date ->
+                EventSpans.covering(spans, date).firstOrNull {
+                    it.effectiveAvailability ==
+                        Availability.UNAVAILABLE
+                }
+            }
+        return form.copy(raceDayNote = span?.let(PlanNotes::raceDayInside))
+    }
+
+    /** The applied plan's race when the plan is a Race plan whose race passed 1 to L − 1 days before [day] (SPEC AC 129). */
+    private fun passedRace(
+        record: PlanRecord?,
+        day: LocalDate,
+    ): RecoveryRace? {
+        if (record?.planType != PlanType.RACE.name) return null
+        val raceDate = record.raceDate?.let(LocalDate::parse) ?: return null
+        val race = RecoveryRace(raceDate, record.raceDistanceMeters ?: FIVE_K_M)
+        return race.takeIf { ChronoUnit.DAYS.between(raceDate, day) in 1 until PostRace.recoveryDays(race.raceDistanceM) }
+    }
+
+    /** The hand-off when the applied plan is a Post-race plan whose last recovery day is within [HAND_OFF_DAYS] of [day] (SPEC AC 130). */
+    private fun handOffFor(
+        record: PlanRecord?,
+        day: LocalDate,
+    ): HandOffNotice? {
+        if (record?.planType != PlanType.POST_RACE.name) return null
+        val raceDate = record.raceDate?.let(LocalDate::parse) ?: return null
+        val last = PostRace.lastRecoveryDay(raceDate, record.raceDistanceMeters ?: FIVE_K_M)
+        if (abs(ChronoUnit.DAYS.between(last, day)) > HAND_OFF_DAYS) return null
+        return HandOffNotice(last, dayAfter(last, day), record.postRaceVolume, record.methodId ?: state.value.method)
     }
 
     /** Writes the preview to the owner's library only. */
@@ -761,7 +961,7 @@ class GeneratorHolder(
         inputVersion++
         shownWrite = null
         mutableState.update {
-            val next = transform(it)
+            val next = withNotes(transform(it))
             next.copy(
                 preview = null,
                 validation = null,
@@ -807,9 +1007,8 @@ class GeneratorHolder(
     /** [method]'s current volume computed from history (AC 40, 65); null before a load or without a run in the weeks it counts. */
     private fun computedCurrentVolume(method: MethodId): Double? = bases[methodFor(method).volumeUnit]?.currentVolume
 
-    /** The stored settings for [athleteId]; an unreadable preferences file fails the load. */
-    private suspend fun readSettings(athleteId: String): AthleteSettings =
-        session.services.prefsIo("read") { it.load().settings(athleteId) }
+    /** The stored preferences; an unreadable preferences file fails the load. */
+    private suspend fun readPrefs(): AppPreferences = session.services.prefsIo("read") { it.load() }
 
     /** Stores [transform] of [athleteId]'s settings; false after reporting why the preferences file could not be written. */
     private suspend fun updateSettings(
@@ -845,6 +1044,12 @@ class GeneratorHolder(
 
         /** How long the preview waits after an input change, so a burst of keystrokes previews once (SPEC AC 114). */
         const val AUTO_PREVIEW_DELAY_MS = 400L
+
+        /** How far past the default start calendar events are read: the longest plan, plus a lead-in week (SPEC AC 24). */
+        private val EVENTS_AHEAD_WEEKS = PlanRequestValidator.PLAN_WEEKS.last + 1L
+
+        /** How many days either side of a recovery's last day its hand-off shows (SPEC AC 130). */
+        private const val HAND_OFF_DAYS = 7L
 
         /** How many weeks back the hard-efforts list shows every run (SPEC AC 113). */
         const val HARD_EFFORT_RECENT_WEEKS = 6L
@@ -908,6 +1113,15 @@ fun GeneratorState.weeksHelp(): String? {
     val leadInDays = ChronoUnit.DAYS.between(start, mondayOnOrBefore(start).plusWeeks(1))
     return "${countOf(weeks - 1L, "week")} + ${countOf(leadInDays, "day")}"
 }
+
+/** The first day calendar events are read from for a load on [day]: as far back as a recent injury counts. */
+private fun eventsFrom(day: LocalDate): LocalDate = day.minusWeeks(Analytics.RECENT_INJURY_WEEKS)
+
+/** The later of the day after [date] and tomorrow, [today] being today: where a plan after [date] may start. */
+private fun dayAfter(
+    date: LocalDate,
+    today: LocalDate,
+): LocalDate = maxOf(date, today).plusDays(1)
 
 /** [n] [unit]s, or `1 [unit]`. */
 private fun countOf(

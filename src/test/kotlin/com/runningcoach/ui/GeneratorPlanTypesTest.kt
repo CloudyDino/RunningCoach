@@ -1,0 +1,361 @@
+package com.runningcoach.ui
+
+import com.runningcoach.data.AppPreferences
+import com.runningcoach.data.AthleteSettings
+import com.runningcoach.data.AwayPeriodRecord
+import com.runningcoach.data.PlanRecord
+import com.runningcoach.domain.Availability
+import com.runningcoach.domain.DateStretch
+import com.runningcoach.domain.DayAvailability
+import com.runningcoach.domain.FIVE_K_M
+import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.PlanGoal
+import com.runningcoach.domain.PlanRequestValidator
+import com.runningcoach.domain.PlanType
+import com.runningcoach.domain.TEN_K_M
+import com.runningcoach.domain.WorkoutKind
+import com.runningcoach.ui.GeneratorTestbed.Companion.COACHED
+import com.runningcoach.ui.GeneratorTestbed.Companion.OWNER
+import com.runningcoach.ui.GeneratorTestbed.Companion.event
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
+import java.time.LocalDate
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** The plan builder's plan types, Down weeks select, availability input and notes, asserted on the holder (SPEC §3, §1). */
+class GeneratorPlanTypesTest {
+    @TempDir
+    lateinit var dir: Path
+
+    private val bed by lazy { GeneratorTestbed(dir) }
+
+    private fun dates(
+        first: LocalDate,
+        last: LocalDate,
+        day: DayAvailability,
+    ): Map<LocalDate, DayAvailability> = generateSequence(first) { it.plusDays(1) }.takeWhile { it <= last }.associateWith { day }
+
+    private fun awayPeriods(vararg periods: AwayPeriodRecord) =
+        bed.store.save(AppPreferences(athletes = mapOf(OWNER to AthleteSettings(awayPeriods = periods.toList()))))
+
+    @Test
+    fun `AC 24 the request holds every plan date's resolved availability from prefs and future events, and earlier stretches`() =
+        runTest {
+            val away = bed.start.plusWeeks(3)
+            val sick = bed.start.plusWeeks(6)
+            // Ten days away up to the day before the start: its return window reaches into the plan.
+            val earlier = DateStretch(bed.start.minusDays(10), bed.start.minusDays(1))
+            awayPeriods(
+                AwayPeriodRecord("$away", "${away.plusDays(2)}"),
+                AwayPeriodRecord("${earlier.first}", "${earlier.last}"),
+            )
+            val events = "[${event(1, "SICK", sick, sick.plusDays(1), availability = "LIMITED", capSec = CAP_SEC)}]"
+            bed.athlete(OWNER, events = events)
+            val (session, holder) = bed.holder(this)
+
+            holder.load().join()
+            bed.fillRace(holder)
+            holder.previewNow().join()
+
+            val availability = assertNotNull(holder.state.value.preview, "${holder.state.value.fieldErrors}").spec.availability
+            assertEquals(
+                dates(away, away.plusDays(2), DayAvailability(Availability.UNAVAILABLE)) +
+                    dates(sick, sick.plusDays(1), DayAvailability(Availability.LIMITED, CAP_SEC)),
+                availability.days,
+            )
+            assertEquals(listOf(earlier), availability.earlierStretches)
+            assertNull(holder.state.value.calendarNote)
+            session.close()
+        }
+
+    @Test
+    fun `AC 24 unreadable calendar events leave the prefs periods alone, with the calendar note`() =
+        runTest {
+            val away = bed.start.plusWeeks(3)
+            awayPeriods(AwayPeriodRecord("$away", "$away"))
+            bed.athlete(OWNER, events = null)
+            val (session, holder) = bed.holder(this)
+
+            holder.load().join()
+            bed.fillRace(holder)
+            holder.previewNow().join()
+
+            val preview = assertNotNull(holder.state.value.preview)
+            assertEquals(mapOf(away to DayAvailability(Availability.UNAVAILABLE)), preview.spec.availability.days)
+            assertEquals(GeneratorHolder.CALENDAR_UNREAD_NOTE, holder.state.value.calendarNote)
+            session.close()
+        }
+
+    @Test
+    fun `AC 26 a prefs away period over race day validates, keeps the race and notes it without blocking Create`() =
+        runTest {
+            awayPeriods(AwayPeriodRecord("${bed.raceDate.minusDays(2)}", "${bed.raceDate.plusDays(1)}"))
+            bed.athlete(OWNER)
+            val (session, holder) = bed.holder(this)
+
+            holder.load().join()
+            bed.fillRace(holder)
+            holder.previewNow().join()
+
+            val state = holder.state.value
+            val plan = assertNotNull(state.preview, "${state.validation}")
+            assertEquals(bed.raceDate, plan.workouts.single { it.kind == WorkoutKind.RACE }.date)
+            assertTrue(plan.workouts.none { it.date in bed.raceDate.minusDays(2)..bed.raceDate.plusDays(1) && it.kind != WorkoutKind.RACE })
+            assertEquals("Race day is inside your away period (27 May – 30 May); the race stays on race day.", state.raceDayNote)
+            assertEquals(emptyMap(), state.fieldErrors)
+            assertTrue(state.canWrite)
+            session.close()
+        }
+
+    @Test
+    fun `AC 27 and 211 a HOLIDAY event without availability over race day is named in the note, with Create enabled`() =
+        runTest {
+            val trip = event(7, "HOLIDAY", bed.raceDate.minusDays(1), bed.raceDate.plusDays(1), name = "Race trip")
+            bed.athlete(OWNER, events = "[$trip]")
+            val (session, holder) = bed.holder(this)
+
+            holder.load().join()
+            bed.fillRace(holder)
+            holder.previewNow().join()
+
+            val state = holder.state.value
+            val plan = assertNotNull(state.preview, "${state.validation}")
+            assertEquals(bed.raceDate, plan.workouts.single { it.kind == WorkoutKind.RACE }.date)
+            assertEquals("Race day is inside Race trip (28 May – 30 May); the race stays on race day.", state.raceDayNote)
+            assertTrue(state.canWrite)
+            // Base and Maintenance plans have no race day to note.
+            holder.setPlanType(PlanType.BASE)
+            assertNull(holder.state.value.raceDayNote)
+            session.close()
+        }
+
+    @Test
+    fun `AC 84 and 85 Down weeks default to the method's, follow method switches until picked, and reset with the athlete`() =
+        runTest {
+            bed.athlete(OWNER)
+            bed.athlete(COACHED)
+            val (session, holder) = bed.holder(this)
+            holder.load().join()
+
+            assertEquals(DANIELS_DOWN, holder.state.value.downWeekEvery)
+            holder.setMethod(MethodId.SINGLES)
+            assertEquals(SINGLES_DOWN, holder.state.value.downWeekEvery)
+            holder.setDownWeeks(PICKED_DOWN)
+            holder.setMethod(MethodId.DANIELS)
+            assertEquals(PICKED_DOWN, holder.state.value.downWeekEvery)
+            holder.load().join()
+            assertEquals(PICKED_DOWN, holder.state.value.downWeekEvery)
+            bed.fillRace(holder)
+            holder.previewNow().join()
+            assertEquals(PICKED_DOWN, assertNotNull(holder.state.value.preview).spec.downWeekEvery)
+            // Off goes to the request as null; Maintenance sends none but keeps the pick for Race and Base.
+            holder.setDownWeeks(null)
+            holder.previewNow().join()
+            assertNull(assertNotNull(holder.state.value.preview).spec.downWeekEvery)
+            holder.setDownWeeks(PICKED_DOWN)
+            holder.setPlanType(PlanType.MAINTENANCE)
+            holder.previewNow().join()
+            assertNull(assertNotNull(holder.state.value.preview, "${holder.state.value.validation}").spec.downWeekEvery)
+            holder.setPlanType(PlanType.BASE)
+            holder.previewNow().join()
+            assertEquals(PICKED_DOWN, assertNotNull(holder.state.value.preview).spec.downWeekEvery)
+
+            session.select(COACHED)
+            testScheduler.runCurrent()
+            val coached = holder.state.first { it.today != null && !it.loading }
+            assertEquals(DANIELS_DOWN, coached.downWeekEvery)
+            holder.setMethod(MethodId.SINGLES)
+            assertEquals(SINGLES_DOWN, holder.state.value.downWeekEvery)
+            session.close()
+        }
+
+    @Test
+    fun `AC 104 to 109 the four plan types build their own goals and switching keeps every other field`() =
+        runTest {
+            bed.athlete(OWNER)
+            val (session, holder) = bed.holder(this)
+            holder.load().join()
+            assertEquals(listOf("Race", "Base building", "Maintenance", "Post-race recovery"), PlanType.entries.map { it.displayName })
+            assertEquals(PlanType.RACE, holder.state.value.planType)
+            bed.fillRace(holder)
+            holder.setRunsPerWeek(RUNS)
+            val kept = holder.state.value
+
+            holder.setPlanType(PlanType.BASE)
+            holder.previewNow().join()
+            assertEquals(PlanGoal.Base(PlanRequestValidator.DEFAULT_BASE_WEEKS), assertNotNull(holder.state.value.preview).spec.goal)
+            holder.setBaseWeeks("12")
+            holder.previewNow().join()
+            assertEquals(PlanGoal.Base(BASE_WEEKS), assertNotNull(holder.state.value.preview).spec.goal)
+            holder.setBaseWeeks("31")
+            holder.previewNow().join()
+            assertEquals("Choose 6 to 30 weeks.", holder.state.value.fieldErrors[PlanRequestValidator.FIELD_WEEKS])
+            holder.setBaseWeeks("ten")
+            holder.previewNow().join()
+            assertEquals("Enter the weeks as a whole number.", holder.state.value.fieldErrors[PlanRequestValidator.FIELD_WEEKS])
+            assertEquals("Target weekly volume", ceilingLabel(PlanType.BASE))
+
+            holder.setPlanType(PlanType.MAINTENANCE)
+            holder.previewNow().join()
+            assertEquals(PlanGoal.Maintenance, assertNotNull(holder.state.value.preview).spec.goal)
+
+            holder.setPlanType(PlanType.POST_RACE)
+            holder.previewNow().join()
+            assertNotNull(holder.state.value.fieldErrors[PlanRequestValidator.FIELD_RACE_DAY])
+            assertNull(ceilingLabel(PlanType.POST_RACE))
+
+            holder.setPlanType(PlanType.RACE)
+            holder.previewNow().join()
+            val back = holder.state.value
+            assertEquals(PlanGoal.Race(bed.raceDate, TEN_K_M), assertNotNull(back.preview).spec.goal)
+            assertEquals(
+                listOf(kept.name, kept.method, kept.startDate, kept.runsPerWeek, kept.unavailableDays, kept.longRunDay, kept.ceiling),
+                listOf(back.name, back.method, back.startDate, back.runsPerWeek, back.unavailableDays, back.longRunDay, back.ceiling),
+            )
+            assertEquals(kept.selectedAnchor, back.selectedAnchor)
+            session.close()
+        }
+
+    @Test
+    fun `AC 108 and 110 a Post-race race day starts the plan the next day or tomorrow, and a start past recovery is an error`() =
+        runTest {
+            bed.athlete(OWNER)
+            val (session, holder) = bed.holder(this)
+            holder.load().join()
+            holder.setName("Recovery")
+            holder.setPlanType(PlanType.POST_RACE)
+            holder.setPostRaceDistance(TEN_K_M)
+
+            holder.setPostRaceDate(bed.today.minusDays(2))
+            holder.previewNow().join()
+            val recovery = assertNotNull(holder.state.value.preview, "${holder.state.value.validation}")
+            assertEquals(bed.today.plusDays(1), recovery.spec.startDate)
+            assertIs<PlanGoal.PostRace>(recovery.spec.goal)
+
+            // Ten days after a 10K, whose recovery is 7 days, recovery is over.
+            holder.setPostRaceDate(bed.today.minusDays(TOO_LATE_DAYS))
+            holder.previewNow().join()
+            assertEquals(PlanRequestValidator.RECOVERY_OVER_MESSAGE, holder.state.value.fieldErrors[PlanRequestValidator.FIELD_START_DATE])
+            session.close()
+        }
+
+    private fun appliedRecord(
+        planType: PlanType,
+        raceDate: LocalDate,
+        distanceM: Double?,
+        postRaceVolume: Double? = null,
+        method: MethodId = MethodId.DANIELS,
+    ) = bed.store.save(
+        AppPreferences(
+            plans =
+                mapOf(
+                    "$APPLIED_ID" to
+                        PlanRecord(
+                            APPLIED_ID,
+                            OWNER,
+                            OWNER,
+                            method.name,
+                            raceDate = "$raceDate",
+                            raceDistanceMeters = distanceM,
+                            requestedStartDate = "${raceDate.minusWeeks(RACE_PLAN_WEEKS)}",
+                            planType = planType.name,
+                            postRaceVolume = postRaceVolume,
+                        ),
+                ),
+        ),
+    )
+
+    @Test
+    fun `AC 129 a 10K 6 days ago preselects Post-race recovery with its race, and 7 days ago does not`() =
+        runTest {
+            appliedRecord(PlanType.RACE, bed.today.minusDays(OFFER_DAYS), TEN_K_M)
+            bed.athlete(OWNER, appliedPlanId = APPLIED_ID)
+            val (session, holder) = bed.holder(this)
+
+            holder.load().join()
+
+            val offered = holder.state.value
+            assertEquals(PlanType.POST_RACE, offered.planType)
+            assertEquals(bed.today.minusDays(OFFER_DAYS) to TEN_K_M, offered.postRaceDate to offered.postRaceDistanceM)
+            assertEquals("Your race on 25 Feb has passed", offered.planTypeHelp)
+            assertEquals(bed.today.plusDays(1), offered.startDate)
+            holder.previewNow().join()
+            assertIs<PlanGoal.PostRace>(assertNotNull(holder.state.value.preview, "${holder.state.value.validation}").spec.goal)
+
+            appliedRecord(PlanType.RACE, bed.today.minusDays(OFFER_DAYS + 1L), TEN_K_M)
+            val (later, laterHolder) = bed.holder(this)
+            laterHolder.load().join()
+            assertEquals(PlanType.RACE, laterHolder.state.value.planType)
+            later.close()
+            session.close()
+        }
+
+    @Test
+    fun `AC 129 a passed race without a distance recovers as a 5K, and a plan type picked first stays through reloads`() =
+        runTest {
+            appliedRecord(PlanType.RACE, bed.today.minusDays(OFFER_DAYS), null)
+            bed.athlete(OWNER, appliedPlanId = APPLIED_ID)
+            val (session, holder) = bed.holder(this)
+
+            holder.load().join()
+            assertEquals(PlanType.POST_RACE to FIVE_K_M, holder.state.value.planType to holder.state.value.postRaceDistanceM)
+
+            holder.setPlanType(PlanType.MAINTENANCE)
+            holder.load().join()
+            assertEquals(PlanType.MAINTENANCE, holder.state.value.planType)
+            session.close()
+        }
+
+    @Test
+    fun `AC 130 an ending recovery offers Maintenance from after it, or Base building to its V_race`() =
+        runTest {
+            // A 10K 10 days ago: its recovery ended 3 days ago, so the next plan starts tomorrow.
+            appliedRecord(PlanType.POST_RACE, bed.today.minusDays(TOO_LATE_DAYS), TEN_K_M, postRaceVolume = V_RACE_M)
+            bed.athlete(OWNER, appliedPlanId = APPLIED_ID)
+            val (session, holder) = bed.holder(this)
+            holder.load().join()
+
+            val notice = assertNotNull(holder.state.value.handOff)
+            assertEquals(HandOffNotice(bed.today.minusDays(3), bed.today.plusDays(1), V_RACE_M, MethodId.DANIELS), notice)
+            holder.handOff(PlanType.MAINTENANCE).join()
+            assertEquals(PlanType.MAINTENANCE to bed.today.plusDays(1), holder.state.value.planType to holder.state.value.startDate)
+            assertNull(holder.state.value.handOff)
+
+            val (base, baseHolder) = bed.holder(this)
+            baseHolder.load().join()
+            baseHolder.handOff(PlanType.BASE)
+            val handed = baseHolder.state.value
+            assertEquals(PlanType.BASE to bed.today.plusDays(1), handed.planType to handed.startDate)
+            assertEquals(V_RACE_M, handed.ceiling.number)
+            base.close()
+
+            // A recovery that ended 8 days ago offers nothing.
+            appliedRecord(PlanType.POST_RACE, bed.today.minusDays(TOO_LATE_DAYS + 5L), TEN_K_M, postRaceVolume = V_RACE_M)
+            val (stale, staleHolder) = bed.holder(this)
+            staleHolder.load().join()
+            assertNull(staleHolder.state.value.handOff)
+            stale.close()
+            session.close()
+        }
+
+    private companion object {
+        const val CAP_SEC = 1800
+        const val DANIELS_DOWN = 3
+        const val SINGLES_DOWN = 4
+        const val PICKED_DOWN = 5
+        const val RUNS = 4
+        const val BASE_WEEKS = 12
+        const val APPLIED_ID = 700L
+        const val RACE_PLAN_WEEKS = 12L
+        const val OFFER_DAYS = 6L
+        const val TOO_LATE_DAYS = 10L
+        const val V_RACE_M = 40_000.0
+    }
+}

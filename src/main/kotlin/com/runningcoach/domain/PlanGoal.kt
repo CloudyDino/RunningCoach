@@ -44,6 +44,21 @@ sealed interface PlanGoal {
 sealed interface PlanGoalInput {
     val type: PlanType
 
+    /**
+     * The plan's last day when it starts on [startDate], as its validated spec's `PlanSpec.endDate`: the race day, the
+     * Sunday of the last full week, or the last recovery day; null while the race date or race day is still to be chosen.
+     */
+    fun lastDay(startDate: LocalDate): LocalDate? {
+        val folderStart = mondayOnOrBefore(startDate)
+        val leadIn = leadInWeeks(folderStart, startDate)
+        return when (this) {
+            is Race -> date
+            is Base -> folderStart.plusWeeks(leadIn + weeks.toLong()).minusDays(1)
+            Maintenance -> folderStart.plusWeeks(leadIn + PlanRequestValidator.MAINTENANCE_WEEKS.toLong()).minusDays(1)
+            is PostRace -> race?.lastRecoveryDay
+        }
+    }
+
     data class Race(
         val date: LocalDate?,
         val distanceM: Double,

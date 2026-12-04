@@ -2,6 +2,7 @@ package com.runningcoach.ui
 
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.runningcoach.domain.DATE_LOCALE
+import com.runningcoach.domain.DAY_MONTH
 import com.runningcoach.domain.DAY_MONTH_YEAR
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MISSING
@@ -68,7 +69,7 @@ fun Units.volume(
 /** The date patterns every screen shows dates in, all in [DATE_LOCALE]; date fields use [formatDisplayDate]. */
 object Dates {
     /** `9 Dec` */
-    val dayMonth: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", DATE_LOCALE)
+    val dayMonth: DateTimeFormatter = DAY_MONTH
 
     /** `9 Dec 2026` */
     val dayMonthYear: DateTimeFormatter = DAY_MONTH_YEAR

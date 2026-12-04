@@ -58,7 +58,6 @@ import com.runningcoach.ui.components.Labelled
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.OptionCard
 import com.runningcoach.ui.components.Panel
-import com.runningcoach.ui.components.Segmented
 import com.runningcoach.ui.components.TableColumn
 import com.runningcoach.ui.components.withCurrentDate
 import com.runningcoach.ui.theme.DataStyles
@@ -78,23 +77,13 @@ private val RACE_DISTANCE_LABELS =
         MARATHON_M to "Marathon",
     )
 
-/** What a plan builds toward; only a race plan exists so far, the others show as coming. */
-private enum class PlanGoal(
-    val label: String,
-) {
-    RACE("Race"),
-    BASE("Base · soon"),
-    MAINTENANCE("Maintenance · soon"),
-    POST_RACE("Post-race · soon"),
-}
-
 private val METHOD_DETAILS =
     mapOf(
         MethodId.DANIELS to "Phased build, E/M/T/I/R paces, distance-based",
         MethodId.SINGLES to "Sub-threshold most days, time-based",
     )
 
-/** The plan form: goal, method, race, dates, days, ceiling, fitness anchor and hard efforts. */
+/** The plan form: plan type, method, the type's fields, days, ceiling, notes, fitness anchor and hard efforts. */
 @Composable
 internal fun FormCard(
     state: GeneratorState,
@@ -103,9 +92,7 @@ internal fun FormCard(
     val errors = state.fieldErrors
     val units = LocalUnits.current
     Panel(Modifier.fillMaxWidth(), spacing = Spacing.xl) {
-        Labelled("Goal") {
-            Segmented(PlanGoal.entries, PlanGoal.RACE, PlanGoal::label, {}, enabled = { it == PlanGoal.RACE })
-        }
+        PlanTypeSelector(state, holder)
         Labelled("Method") {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
                 MethodId.entries.forEach { method ->
@@ -113,42 +100,8 @@ internal fun FormCard(
                 }
             }
         }
-        // Rows and tab order: Plan name, Race distance, then Start date, Race date (SPEC AC 127).
-        FieldRow(
-            { Field("Plan name", state.name, holder::setName, error = errors[GeneratorHolder.FIELD_NAME]) },
-            {
-                Labelled("Race distance", error = errors[PlanRequestValidator.FIELD_RACE_DISTANCE]) {
-                    Dropdown(
-                        AnchorSelector.STANDARD_DISTANCES_M,
-                        state.raceDistanceM,
-                        { distanceLabel(it, units) },
-                        holder::setRaceDistance,
-                        fillWidth = true,
-                    )
-                }
-            },
-        )
-        FieldRow(
-            {
-                DateField(
-                    "Start date",
-                    state.startDate,
-                    holder::setStartDate,
-                    holder::startSelectable,
-                    error = errors[PlanRequestValidator.FIELD_START_DATE],
-                    help = state.weeksHelp(),
-                )
-            },
-            {
-                DateField(
-                    "Race date",
-                    state.raceDate,
-                    holder::setRaceDate,
-                    holder::raceSelectable,
-                    error = errors[PlanRequestValidator.FIELD_RACE_DATE],
-                )
-            },
-        )
+        PlanTypeFields(state, holder)
+        PlanNoticeRows(state, holder)
         val patternHelp = GeneratorHolder.RUN_PATTERN_HELP.takeIf { state.runPatternInferred }
         Labelled("Runs per week and available days", error = errors[PlanRequestValidator.FIELD_RUNS_PER_WEEK], help = patternHelp) {
             FlowRow(
@@ -162,23 +115,11 @@ internal fun FormCard(
                 }
             }
         }
-        FieldRow(
-            {
-                Labelled("Long run day", error = errors[PlanRequestValidator.FIELD_LONG_RUN_DAY], help = patternHelp) {
-                    Dropdown(DayOfWeek.entries, state.longRunDay, ::dayName, holder::setLongRunDay, fillWidth = true)
-                }
-            },
-            {
-                Field(
-                    "Goal time",
-                    state.goalTime,
-                    holder::setGoalTime,
-                    placeholder = RACE_TIME_PLACEHOLDER,
-                    help = "Optional; a layoff moves it, never the paces",
-                    error = errors[GeneratorHolder.FIELD_GOAL_TIME],
-                )
-            },
-        )
+        LongRunRow(state, holder) {
+            Labelled("Long run day", error = errors[PlanRequestValidator.FIELD_LONG_RUN_DAY], help = patternHelp) {
+                Dropdown(DayOfWeek.entries, state.longRunDay, ::dayName, holder::setLongRunDay, fillWidth = true)
+            }
+        }
         VolumeFields(state, holder)
         Hairline()
         Text("Fitness anchor", style = MaterialTheme.typography.titleSmall)
@@ -278,6 +219,7 @@ private fun VolumeFields(
     val distance = unit == VolumeUnit.DISTANCE_M
     val perUnit = if (distance) units.metres else SECONDS_PER_MINUTE.toDouble()
     val suffix = if (distance) units.distanceLabel else "min"
+    val ceilingLabel = ceilingLabel(state.planType)
     FieldRow(
         {
             Field(
@@ -291,15 +233,18 @@ private fun VolumeFields(
             )
         },
         {
-            Field(
-                "Weekly ceiling",
-                state.ceilingText(perUnit),
-                { holder.setCeilingIn(it, perUnit) },
-                placeholder = state.ceilingHint(perUnit),
-                suffix = suffix,
-                help = state.ceilingHelp { units.volume(unit, it) },
-                error = state.fieldErrors[PlanRequestValidator.FIELD_VOLUME_CEILING],
-            )
+            // A Post-race plan builds from V_race and has no ceiling (SPEC AC 108).
+            if (ceilingLabel != null) {
+                Field(
+                    ceilingLabel,
+                    state.ceilingText(perUnit),
+                    { holder.setCeilingIn(it, perUnit) },
+                    placeholder = state.ceilingHint(perUnit),
+                    suffix = suffix,
+                    help = ceilingHelp(state.planType, state.ceilingHelp { units.volume(unit, it) }),
+                    error = state.fieldErrors[PlanRequestValidator.FIELD_VOLUME_CEILING],
+                )
+            }
         },
     )
     state.calendarNote?.let { Muted(it) }

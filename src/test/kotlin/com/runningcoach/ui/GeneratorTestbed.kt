@@ -1,0 +1,154 @@
+package com.runningcoach.ui
+
+import com.runningcoach.app.AppServices
+import com.runningcoach.app.AthleteSession
+import com.runningcoach.app.PlanWriter
+import com.runningcoach.app.VerificationRunner
+import com.runningcoach.data.PreferencesStore
+import com.runningcoach.domain.METERS_PER_MILE
+import com.runningcoach.domain.PlanRequestValidator
+import com.runningcoach.domain.TEN_K_M
+import com.runningcoach.domain.mondayOnOrBefore
+import com.runningcoach.testing.FakeIntervalsServer
+import com.runningcoach.testing.InMemorySecretStore
+import com.runningcoach.testing.PlanFixtures
+import com.runningcoach.testing.respondJson
+import com.runningcoach.testing.testClient
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import java.nio.file.Path
+import java.time.Clock
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.temporal.TemporalAdjusters
+
+/**
+ * The plan builder's holder on a [FakeIntervalsServer] and a temporary preferences file, with synthetic athletes, for
+ * the holder-level tests of plan types, defaults and the goal prefill.
+ */
+internal class GeneratorTestbed(
+    dir: Path,
+) {
+    val server = FakeIntervalsServer()
+    val today: LocalDate = PlanFixtures.TODAY
+    val store = PreferencesStore(dir.resolve("preferences.json"))
+    private val clock = Clock.fixed(today.atStartOfDay(ZoneOffset.UTC).toInstant(), ZoneOffset.UTC)
+
+    /** The default start, the Monday after [today]. */
+    val start: LocalDate = PlanRequestValidator.defaultStartDate(today)
+
+    /** A 12-week plan's race day: the Saturday of the default start's 12th week. */
+    val raceDate: LocalDate = start.plusWeeks(RACE_WEEKS - 1L).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
+
+    /** A holder whose coroutines, generation and preference I/O all run on [scope]'s scheduler. */
+    fun holder(scope: TestScope): Pair<AthleteSession, GeneratorHolder> {
+        val dispatcher = StandardTestDispatcher(scope.testScheduler)
+        val services = AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, dispatcher)
+        val session = AthleteSession(testClient(server), OWNER, listOf(OWNER, COACHED), services)
+        val holder = GeneratorHolder(session, PlanWriter(session, VerificationRunner(session)), scope.backgroundScope, dispatcher)
+        // Starts the athlete-change and write-lock collectors before the test acts.
+        scope.testScheduler.runCurrent()
+        return session to holder
+    }
+
+    /**
+     * Serves [athleteId]'s reads: [weeks] completed weeks before today's of [weeklyRuns] runs a week of [runMiles], Monday
+     * on, the week's last run [longRunMiles] when given; a 25:00 5K race this Monday, the anchor; [events] (null: the read
+     * fails); its [profile] (null: the read fails); and [appliedPlanId] applied.
+     */
+    fun athlete(
+        athleteId: String,
+        weeklyRuns: Int = 4,
+        runMiles: Double = 5.0,
+        weeks: Int = 8,
+        longRunMiles: Double? = null,
+        events: String? = "[]",
+        profile: String? = null,
+        appliedPlanId: Long? = null,
+    ) {
+        val monday = mondayOnOrBefore(today)
+
+        fun run(
+            id: String,
+            day: LocalDate,
+            miles: Double,
+        ) = day to
+            """{"id":"$id","start_date_local":"${day}T07:00:00","type":"Run","distance":${miles * METERS_PER_MILE},""" +
+            """"moving_time":${(miles * EASY_SEC_PER_MILE).toInt()}}"""
+        val runs =
+            (1..weeks).flatMap { week ->
+                (0 until weeklyRuns).map { i ->
+                    val miles = if (i == weeklyRuns - 1) longRunMiles ?: runMiles else runMiles
+                    run("r$week-$i", monday.minusWeeks(week.toLong()).plusDays(i.toLong()), miles)
+                }
+            }
+        val race =
+            monday to
+                """{"id":"race","start_date_local":"${monday}T09:00:00","type":"Run","distance":5000,"moving_time":1500,""" +
+                """"elapsed_time":1500,"race":true}"""
+        server.onJson(
+            HttpMethod.Get,
+            "/athlete/$athleteId/training-plan",
+            body = """{"training_plan_id":$appliedPlanId,"timezone":"UTC"}""",
+        )
+        server.on(HttpMethod.Get, "/athlete/$athleteId/activities") { request ->
+            val range = LocalDate.parse(request.url.parameters["oldest"])..LocalDate.parse(request.url.parameters["newest"])
+            respondJson((runs + race).filter { it.first in range }.joinToString(",", "[", "]") { it.second })
+        }
+        server.onJson(HttpMethod.Get, "/athlete/$athleteId/activities/.+", body = """[{"id":"race","icu_intervals":[]}]""")
+        if (events == null) {
+            server.onJson(HttpMethod.Get, "/athlete/$athleteId/events", status = HttpStatusCode.BadRequest, body = "{}")
+        } else {
+            server.onJson(HttpMethod.Get, "/athlete/$athleteId/events", body = events)
+        }
+        if (profile != null) server.onJson(HttpMethod.Get, "/athlete/$athleteId", body = profile)
+    }
+
+    /** Names the plan and sets a 12-week 10K race on [raceDate], at a ceiling every such plan fits under. */
+    fun fillRace(
+        holder: GeneratorHolder,
+        distanceM: Double = TEN_K_M,
+    ) {
+        holder.setName("Spring race")
+        holder.setRaceDate(raceDate)
+        holder.setRaceDistance(distanceM)
+        holder.setCeiling("${PlanFixtures.GENEROUS_CEILING}")
+    }
+
+    companion object {
+        const val OWNER = "i900061"
+        const val COACHED = "i900062"
+        const val EASY_SEC_PER_MILE = 540.0
+        private const val RACE_WEEKS = 12
+
+        /**
+         * A calendar event's JSON: [category] from [first] through [last], its exclusive end the day after, with its
+         * [availability] and cap in seconds when given and any [extra] fields.
+         */
+        fun event(
+            id: Long,
+            category: String,
+            first: LocalDate,
+            last: LocalDate = first,
+            name: String = category.lowercase(),
+            availability: String? = null,
+            capSec: Int? = null,
+            extra: String = "",
+        ): String =
+            """{"id":$id,"category":"$category","start_date_local":"${first}T00:00:00","end_date_local":"${last.plusDays(1)}T00:00:00",""" +
+                """"name":"$name"""" +
+                (availability?.let { ""","training_availability":"$it"""" } ?: "") +
+                (capSec?.let { ""","max_training_time":$it""" } ?: "") +
+                extra + "}"
+    }
+}
+
+/** The state once the load the last step started has finished: it starts on the test scheduler, then waits for the server. */
+internal suspend fun GeneratorHolder.reloaded(): GeneratorState {
+    state.first { it.loading }
+    return state.first { !it.loading }
+}

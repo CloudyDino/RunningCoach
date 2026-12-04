@@ -97,6 +97,9 @@ val DATE_LOCALE: Locale = Locale.ENGLISH
 
 private const val DAY_MONTH_YEAR_PATTERN = "d MMM yyyy"
 
+/** `9 Dec` */
+val DAY_MONTH: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", DATE_LOCALE)
+
 /** `9 Dec 2026` */
 val DAY_MONTH_YEAR: DateTimeFormatter = DateTimeFormatter.ofPattern(DAY_MONTH_YEAR_PATTERN, DATE_LOCALE)
 

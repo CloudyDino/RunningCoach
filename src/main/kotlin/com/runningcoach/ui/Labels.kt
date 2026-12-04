@@ -3,6 +3,7 @@ package com.runningcoach.ui
 import androidx.compose.ui.graphics.Color
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.Zone
 import com.runningcoach.ui.theme.ExtendedColors
@@ -43,6 +44,16 @@ val MethodId.displayName: String
         when (this) {
             MethodId.DANIELS -> "Daniels"
             MethodId.SINGLES -> "Norwegian Singles"
+        }
+
+/** The plan type's name on the plan builder's selector (SPEC AC 104). */
+val PlanType.displayName: String
+    get() =
+        when (this) {
+            PlanType.RACE -> "Race"
+            PlanType.BASE -> "Base building"
+            PlanType.MAINTENANCE -> "Maintenance"
+            PlanType.POST_RACE -> "Post-race recovery"
         }
 
 /** The span category's name as every screen shows it. */
