@@ -2,7 +2,6 @@ package com.runningcoach.domain
 
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
-import kotlin.math.floor
 
 /** How the days after an away stretch or a layoff are run (SPEC D4, D5). */
 enum class ReturnKind { NONE, EASY_ONLY, HALVES, THIRDS }
@@ -44,12 +43,6 @@ object GradedReturn {
     private const val HALVES = 2
     private const val THIRDS = 3
 
-    // Daniels runs are capped to a tenth of a mile, Singles runs to a whole minute.
-    private const val TENTHS_PER_MILE = 10
-
-    // Keeps a cap that is a whole unit in exact arithmetic from flooring one unit short.
-    private const val FLOOR_SLACK = 1e-9
-
     fun kind(stretchDays: Int): ReturnKind =
         when {
             stretchDays < EASY_ONLY_MIN_DAYS -> ReturnKind.NONE
@@ -84,22 +77,10 @@ object GradedReturn {
         }
     }
 
-    /** The unit a return run is capped in: 0.1 mi, or a whole minute. */
-    fun unit(volumeUnit: VolumeUnit): Double =
-        when (volumeUnit) {
-            VolumeUnit.DISTANCE_M -> METERS_PER_MILE / TENTHS_PER_MILE
-            VolumeUnit.TIME_SEC -> SECONDS_PER_MINUTE.toDouble()
-        }
-
-    fun floorToUnit(
-        volume: Double,
-        volumeUnit: VolumeUnit,
-    ): Double {
-        val unit = unit(volumeUnit)
-        return floor(volume / unit + FLOOR_SLACK) * unit
-    }
-
-    /** The most a run on [date] may be: [vPre] × its [share] ÷ [runsPerWeek], floored to the [unit]; null with no share. */
+    /**
+     * The most a run on [date] may be: [vPre] × its [share] ÷ [runsPerWeek], floored to the unit
+     * ([ProgressionRule.floorToUnit]); null with no share.
+     */
     fun cap(
         window: ReturnWindow,
         date: LocalDate,
@@ -108,13 +89,13 @@ object GradedReturn {
         volumeUnit: VolumeUnit,
     ): Double? = share(window, date)?.let { cap(it, vPre, runsPerWeek, volumeUnit) }
 
-    /** The most a run with [share] of the pre-break week may be: [vPre] × [share] ÷ [runsPerWeek], floored to the [unit]. */
+    /** The most a run with [share] of the pre-break week may be: [vPre] × [share] ÷ [runsPerWeek], floored to the unit. */
     fun cap(
         share: Double,
         vPre: Double,
         runsPerWeek: Int,
         volumeUnit: VolumeUnit,
-    ): Double = floorToUnit(vPre * share / runsPerWeek, volumeUnit)
+    ): Double = ProgressionRule.floorToUnit(vPre * share / runsPerWeek, volumeUnit)
 
     /** Whether a run on [date] may carry strides: only in the last third of a thirds window. */
     fun stridesAllowed(

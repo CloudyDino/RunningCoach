@@ -1,6 +1,5 @@
 package com.runningcoach.testing
 
-import com.runningcoach.domain.Availabilities
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CheckNames
 import com.runningcoach.domain.CheckStatus
@@ -228,7 +227,7 @@ object AwayChecks {
         val method = spec.method
         for ((date, runs) in plan.workouts.filter { limited(it.date) }.groupBy { it.date }) {
             val capSec = listOfNotNull(spec.availability.at(date).capSec, spec.limitedWeekdays[date.dayOfWeek]).minOrNull()
-            val cap = capSec?.let { Availabilities.capVolume(it, method.volumeUnit, plan.bands.e.slowSecPerMi) }
+            val cap = capSec?.let { ProgressionRule.capVolume(it, method.volumeUnit, plan.bands.e.slowSecPerMi) }
             val run = runs.single()
             assertTrue(cap == null || cap >= method.easyRunMinimum - EPSILON, "AC 52 a run on $date capped at $cap: $run")
             assertEquals(WorkoutKind.EASY, run.kind, "AC 50 $run")

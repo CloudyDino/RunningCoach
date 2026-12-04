@@ -1,5 +1,6 @@
 package com.runningcoach.domain
 
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /**
@@ -51,6 +52,9 @@ object ProgressionRule {
 
     private const val TENTHS_PER_MILE = 10
 
+    // Keeps a cap that is a whole unit in exact arithmetic from flooring one unit short.
+    private const val CAP_FLOOR_SLACK = 1e-9
+
     /** Whole amount every generated run is sized in: a tenth of a mile for distance, a minute for time. */
     fun roundingUnit(unit: VolumeUnit): Double =
         when (unit) {
@@ -66,6 +70,32 @@ object ProgressionRule {
      * week (3 runs of at least a minute each), so a real one-step rise is never inside it.
      */
     fun roundingTolerance(unit: VolumeUnit): Double = ROUNDING_LOSS_UNITS * roundingUnit(unit)
+
+    /**
+     * [volume] floored to [roundingUnit] in [unit], the floor a rule that caps a run to the unit takes (SPEC AC 33, 34,
+     * 51, 124): a cap that is a whole unit in exact arithmetic stays it, not one unit short.
+     */
+    fun floorToUnit(
+        volume: Double,
+        unit: VolumeUnit,
+    ): Double {
+        val whole = roundingUnit(unit)
+        return floor(volume / whole + CAP_FLOOR_SLACK) * whole
+    }
+
+    /**
+     * A limited day's [capSec] as the most a run that day may be, in [unit] (SPEC AC 51): whole minutes, floored, or
+     * the distance at [eSlowSecPerMi], the slow edge of the plan's E band, floored to 0.1 mi.
+     */
+    fun capVolume(
+        capSec: Int,
+        unit: VolumeUnit,
+        eSlowSecPerMi: Double,
+    ): Double =
+        when (unit) {
+            VolumeUnit.TIME_SEC -> floorToUnit(capSec.toDouble(), unit)
+            VolumeUnit.DISTANCE_M -> floorToUnit(capSec / eSlowSecPerMi * METERS_PER_MILE, unit)
+        }
 
     /** The unit's rounding step: one mile for distance, one minute for time. */
     fun volumeStep(unit: VolumeUnit): Double =

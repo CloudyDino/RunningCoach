@@ -54,20 +54,6 @@ object Availabilities {
         capSec: Int?,
     ): DayAvailability = DayAvailability(availability, capSec.takeIf { availability == Availability.LIMITED })
 
-    /**
-     * A limited day's [capSec] as the most a run that day may be, in [volumeUnit] (SPEC AC 51): whole minutes, floored,
-     * or the distance at [eSlowSecPerMi], the slow edge of the plan's E band, floored to 0.1 mi.
-     */
-    fun capVolume(
-        capSec: Int,
-        volumeUnit: VolumeUnit,
-        eSlowSecPerMi: Double,
-    ): Double =
-        when (volumeUnit) {
-            VolumeUnit.TIME_SEC -> GradedReturn.floorToUnit(capSec.toDouble(), volumeUnit)
-            VolumeUnit.DISTANCE_M -> GradedReturn.floorToUnit(capSec / eSlowSecPerMi * METERS_PER_MILE, volumeUnit)
-        }
-
     /** Each date from [from] through [to] whose [resolve]d availability is not NORMAL. */
     fun resolveRange(
         spans: List<CalendarSpan>,
