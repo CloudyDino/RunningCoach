@@ -313,18 +313,48 @@ class ReturnLimitedPlanTest {
         AwayChecks.assertAwayPlan(plan, PlanGenerator.generate(plan.spec.copy(availability = PlanAvailability.NONE)))
     }
 
-    @Test
-    fun `a 3-run week leaves out a capped limited Thursday when the long-run share would hold it far lower (AC 50, 53)`() {
-        val method = DanielsMethod()
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("methods")
+    fun `a 3-run week keeps its capped limited Thursday and its session, lengthening no other run (AC 42, 50, 53, 58)`(
+        method: TrainingMethod,
+    ) {
         val request = request(method, runs = 3, limitedWeekdays = mapOf(THURSDAY to HALF_HOUR))
         val plan = PlanGenerator.generate(spec(request))
+        val off = PlanGenerator.generate(spec(request.copy(limitedWeekdays = emptyMap())))
         val cap = Availabilities.capVolume(HALF_HOUR, method.volumeUnit, plan.bands.e.slowSecPerMi)
+        val build = plan.spec.leadInWeeks..plan.spec.peakWeekIndex
 
         assertEquals(listOf(TUESDAY, THURSDAY, SUNDAY), schedule(plan.spec).runDays)
-        // Three runs with one at the cap stay under cap / (1 − 2 × 35%), so two runs keep more of each week.
-        (1 until plan.spec.weeks - 1).forEach { assertTrue(plan.weekVolume(it) > cap / 0.3, "week $it ${plan.weekVolume(it)}") }
-        assertTrue(plan.workouts.none { it.date.dayOfWeek == THURSDAY }, "${plan.workouts.filter { it.date.dayOfWeek == THURSDAY }}")
+        for (week in build) {
+            val thursday = week(plan, week).single { it.date.dayOfWeek == THURSDAY }
+            assertEquals(WorkoutKind.EASY, thursday.kind, "week $week $thursday")
+            assertTrue(PlanFixtures.stepVolume(thursday, method.volumeUnit) <= cap + EPSILON, "week $week $thursday over $cap")
+        }
+        assertSessionsKept(plan, off, build)
+        assertNoRunLengthened(plan, off, build) { it.dayOfWeek == THURSDAY }
         PlanFixtures.assertIntentHolds(plan)
+    }
+
+    @Test
+    fun `limited Monday and Tuesday in a 5-run week keep their capped runs, the session and the rest of the week (AC 50, 53)`() {
+        val method = DanielsMethod()
+        val limited = PlanFixtures.away(day(4, MONDAY)..day(4, TUESDAY), availability = Availability.LIMITED, capSec = HALF_HOUR)
+        val (plan, plain) = plans(request(method, availability = limited))
+        val unit = method.volumeUnit
+        val cap = Availabilities.capVolume(HALF_HOUR, unit, plan.bands.e.slowSecPerMi)
+        val capped = listOf(day(4, MONDAY), day(4, TUESDAY))
+
+        capped.forEach { date ->
+            assertEquals(cap, PlanFixtures.stepVolume(week(plan, 4).single { it.date == date }, unit), EPSILON, "the cap binds on $date")
+        }
+        assertSessionsKept(plan, plain, listOf(4))
+        assertNoRunLengthened(plan, plain, listOf(4)) { it in capped }
+        // AC 53: only the caps take volume.
+        val removed = capped.sumOf { date -> PlanFixtures.stepVolume(week(plain, 4).single { it.date == date }, unit) - cap }
+        val volume = PlanFixtures.weekStepVolume(plan, 4, unit)
+        val kept = PlanFixtures.weekStepVolume(plain, 4, unit) - removed
+        assertTrue(volume >= kept - ProgressionRule.roundingTolerance(unit) - EPSILON, "AC 53 week 4 $volume under $kept")
+        AwayChecks.assertAwayPlan(plan, plain)
     }
 
     @Test
@@ -409,6 +439,40 @@ class ReturnLimitedPlanTest {
         }
         val first = shares.first()
         assertEquals(cap(first), byShare.getValue(first).maxOf { PlanFixtures.stepVolume(it, unit) }, EPSILON, "the $first cap binds")
+    }
+
+    /** Each of [weeks] holds as many sessions in [plan] as in [off], the same plan without its limits. */
+    private fun assertSessionsKept(
+        plan: GeneratedPlan,
+        off: GeneratedPlan,
+        weeks: Iterable<Int>,
+    ) = weeks.forEach { week ->
+        val sessions = { p: GeneratedPlan -> week(p, week).count { it.kind == WorkoutKind.QUALITY } }
+        assertEquals(sessions(off), sessions(plan), "week $week keeps its sessions")
+    }
+
+    /**
+     * No easy or long run of [weeks] off a [limited] day is longer than [off]'s run that day plus its share of what the
+     * limited days lost against [off], and none above the long-run share of [off]'s week (SPEC AC 42, 50, 53).
+     */
+    private fun assertNoRunLengthened(
+        plan: GeneratedPlan,
+        off: GeneratedPlan,
+        weeks: Iterable<Int>,
+        limited: (LocalDate) -> Boolean,
+    ) {
+        val unit = plan.spec.method.volumeUnit
+        val on = { p: GeneratedPlan, date: LocalDate -> p.workouts.filter { it.date == date }.sumOf { PlanFixtures.stepVolume(it, unit) } }
+        for (week in weeks) {
+            val runs = week(plan, week).filter { !limited(it.date) && (it.kind == WorkoutKind.EASY || it.kind == WorkoutKind.LONG) }
+            val lost = week(off, week).map { it.date }.filter(limited).sumOf { (on(off, it) - on(plan, it)).coerceAtLeast(0.0) }
+            val share = plan.spec.method.longRunMaxShare * PlanFixtures.weekStepVolume(off, week, unit)
+            val others = week(plan, week).count { !limited(it.date) }
+            for (run in runs) {
+                val bound = minOf(on(off, run.date) + lost / others, share)
+                assertTrue(PlanFixtures.stepVolume(run, unit) <= bound + EPSILON, "week $week $run over $bound")
+            }
+        }
     }
 
     private fun request(
