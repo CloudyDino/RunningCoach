@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import com.runningcoach.app.REMOVED_WORKOUT
 import com.runningcoach.domain.PlanDiffLine
 import com.runningcoach.domain.Suggestion
+import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.Inset
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.theme.DataStyles
@@ -20,24 +21,42 @@ private const val DATE_WEIGHT = 1.5f
 private const val TITLE_WEIGHT = 2f
 
 /**
- * An Away card's plan diff (SPEC AC 62): each workout it changes with its date, its title now and what it becomes, a
- * removal marked in the error colour; in three columns, or below the Medium width each row stacked, Now above Proposed
- * (DESIGN "Window sizes"); then its notes ([awayCardNotes]), such as its goal line (AC 214).
+ * An Away card's plan diff (SPEC AC 62): each workout it changes with its date ([PlanDiff]); then its notes
+ * ([awayCardNotes]), such as its goal line (AC 214) and the later-race note, and, when [onRealign] is set, the Realign
+ * action that opens the Realign card instead (AC 77).
  */
 @Composable
-internal fun AwayCardBody(suggestion: Suggestion) {
+internal fun AwayCardBody(
+    suggestion: Suggestion,
+    onRealign: (() -> Unit)? = null,
+) {
+    PlanDiff(suggestion.planDiff, "Date")
+    awayCardNotes(suggestion).forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+    onRealign?.let { AppButton("Realign", it) }
+}
+
+/**
+ * A plan diff, an Away card's by workout or a Realign card's by week (SPEC AC 62, 144): each row's [label] (its column
+ * headed [labelHeader]), what it is now and what it becomes, a removal marked in the error colour; in three columns, or
+ * below the Medium width each row stacked, Now above Proposed (DESIGN "Window sizes").
+ */
+@Composable
+internal fun PlanDiff(
+    lines: List<PlanDiffLine>,
+    labelHeader: String,
+) {
     val stacked = LocalWindowWidth.current < Breakpoints.Medium
     Inset {
         Column(verticalArrangement = Arrangement.spacedBy(if (stacked) Spacing.s else Spacing.xs)) {
             if (stacked) {
-                suggestion.planDiff.forEach { StackedRow(it) }
+                lines.forEach { StackedRow(it) }
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
-                    Muted("Date", Modifier.weight(DATE_WEIGHT))
+                    Muted(labelHeader, Modifier.weight(DATE_WEIGHT))
                     Muted("Now", Modifier.weight(TITLE_WEIGHT))
                     Muted("Proposed", Modifier.weight(TITLE_WEIGHT))
                 }
-                suggestion.planDiff.forEach { line ->
+                lines.forEach { line ->
                     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
                         Text(line.label, Modifier.weight(DATE_WEIGHT), style = DataStyles.table)
                         Text(line.now, Modifier.weight(TITLE_WEIGHT), style = DataStyles.table)
@@ -47,10 +66,9 @@ internal fun AwayCardBody(suggestion: Suggestion) {
             }
         }
     }
-    awayCardNotes(suggestion).forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
 }
 
-/** One diff row at a narrow width: its date, then its title now above what it becomes. */
+/** One diff row at a narrow width: its label, then what it is now above what it becomes. */
 @Composable
 private fun StackedRow(line: PlanDiffLine) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {

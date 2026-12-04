@@ -7,6 +7,7 @@ import com.runningcoach.data.EventDto
 import com.runningcoach.data.FolderDto
 import com.runningcoach.data.GoalBeforeLayoffRecord
 import com.runningcoach.data.IntervalsJson
+import com.runningcoach.data.ManualRaceRecord
 import com.runningcoach.data.PaceTargetDto
 import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
@@ -19,17 +20,22 @@ import com.runningcoach.data.WorkoutCreateDto
 import com.runningcoach.data.WorkoutDocDto
 import com.runningcoach.data.WorkoutDto
 import com.runningcoach.data.WorkoutUpdateDto
+import com.runningcoach.domain.CheckNames
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.DateStretch
+import com.runningcoach.domain.FIVE_K_M
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.FolderWorkout
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.PlanRevision
+import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.ProgressionRule
+import com.runningcoach.domain.RealignProposal
+import com.runningcoach.domain.Realigner
 import com.runningcoach.domain.RepeatBlock
 import com.runningcoach.domain.Revisable
 import com.runningcoach.domain.RevisionNames
@@ -48,7 +54,10 @@ import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
+import com.runningcoach.ui.RealignHolder
+import com.runningcoach.ui.RealignState
 import com.runningcoach.ui.SuggestionsHolder
+import com.runningcoach.ui.awayCardNotes
 import io.ktor.http.HttpMethod
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -58,6 +67,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
@@ -96,6 +106,9 @@ class RevisionServiceTest {
     private val revisedStart: LocalDate get() = mondayOnOrBefore(tomorrow)
     private var awayFirst: LocalDate = start.plusWeeks(5)
     private var awayLast: LocalDate = awayFirst.plusDays(13)
+
+    // Days of the plan the athlete did not run; none by default.
+    private var missed: DateStretch? = null
     private val clock: Clock get() = Clock.fixed(today.atStartOfDay(ZoneOffset.UTC).toInstant(), ZoneOffset.UTC)
     private val store by lazy { PreferencesStore(dir.resolve("preferences.json")) }
 
@@ -207,12 +220,17 @@ class RevisionServiceTest {
 
     private inline fun <reified T> json(value: T): String = IntervalsJson.encodeToString(value)
 
+    /** The docs intervals.icu parses from workout texts a realigned plan generated anew, by text ([known]). */
+    private val knownDocs = mutableMapOf<String, WorkoutDocDto>()
+
     /**
-     * The doc intervals.icu parses from a posted [description]: a replaced folder's workout text as it was, or a single
-     * easy step `- <label> <miles>mi <fast>/mi-<slow>/mi Pace intensity=active`, the only text a revision writes anew.
+     * The doc intervals.icu parses from a posted [description]: a replaced folder's workout text as it was, a realigned
+     * plan's text as generated ([knownDocs]), or a single easy step `- <label> <miles>mi <fast>/mi-<slow>/mi Pace
+     * intensity=active`, the only text a revision writes anew.
      */
     private fun parsed(description: String): WorkoutDocDto {
         oldWorkouts.firstOrNull { it.description == description }?.let { return checkNotNull(it.workoutDoc) }
+        knownDocs[description]?.let { return it }
         val step = description.lines().single { it.startsWith("- ") }
         val match = checkNotNull(SINGLE_STEP.matchEntire(step)) { step }
         val (label, miles, fast, slow) = match.destructured
@@ -240,13 +258,17 @@ class RevisionServiceTest {
         }
 
     /**
-     * Every workout of the plan through today run as planned, at 9:00/mi, after six weeks before it each running the
-     * plan's first week again.
+     * Every workout of the plan through today run as planned, but on the [missed] days, at 9:00/mi, after six weeks
+     * before it each running the plan's first week again.
      */
     private fun history(): List<ActivityDto> {
         val firstWeek = plan.workouts.filter { it.weekIndex == 0 }
         val before = (1..HISTORY_WEEKS).flatMap { w -> firstWeek.map { it.date.minusWeeks(w.toLong()) to it.volume } }
-        val planned = plan.workouts.filter { it.date <= today }.map { it.date to it.volume }
+        val planned =
+            plan.workouts.filter { it.date <= today && missed?.let { m -> it.date in m.first..m.last } != true }.map {
+                it.date to
+                    it.volume
+            }
         return (before + planned).mapIndexed { i, (date, metres) ->
             val seconds = (metres / METERS_PER_MILE * EASY_PACE_SEC).toInt()
             ActivityDto("a$i", "${date}T07:00:00", "Run", metres, seconds, seconds)
@@ -951,6 +973,363 @@ class RevisionServiceTest {
             assertTrue(server.writes().isEmpty(), "${server.writes()}")
         }
 
+    /**
+     * Today on Wednesday of week 4, after a 10-day layoff from Friday of week 2 through Monday of week 4, with a 3-day
+     * trip ahead in week 9, which the realigned plan is built around.
+     */
+    private fun layoff() {
+        today = start.plusWeeks(4).plusDays(2)
+        missed = DateStretch(start.plusWeeks(2).plusDays(4), start.plusWeeks(4))
+        awayFirst = start.plusWeeks(9).plusDays(1)
+        awayLast = awayFirst.plusDays(2)
+    }
+
+    /** A 25:00 5K entered by hand a week ago: the fitness anchor a realigned plan is paced from (SPEC AC 134). */
+    private fun storeAnchor() =
+        store.update {
+            it.withAthlete(
+                OWNER,
+            ) { s -> s.copy(manualRaceResults = listOf(ManualRaceRecord("${today.minusWeeks(1)}", FIVE_K_M, FIVE_K_SEC))) }
+        }
+
+    private fun AnalysisContext.realignCard(): Suggestion = suggestions.single { it.ruleId == RuleIds.REALIGN }
+
+    private val Suggestion.proposal: RealignProposal get() = (action as SuggestionAction.Realign).proposal
+
+    /** [proposal] with the docs intervals.icu parses from its generated workout texts registered. */
+    private fun known(proposal: RealignProposal): RealignProposal {
+        proposal.plan?.workouts?.forEach { knownDocs[it.description] = WorkoutDocDto(steps = it.steps.map(::stepDto)) }
+        return proposal
+    }
+
+    /** Accepts [proposal] of [context]: the replace prompt, then the confirmed write. */
+    private suspend fun realigned(
+        revisions: RevisionService,
+        context: AnalysisContext,
+        proposal: RealignProposal = context.realignCard().proposal,
+    ): Pair<CreateResult.NeedsReplaceConfirmation, CreateResult> {
+        val ctx = checkNotNull(context.accept)
+        known(proposal)
+        val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(revisions.acceptRealign(proposal, ctx, OWNER, false))
+        return prompt to revisions.acceptRealign(proposal, ctx, OWNER, true, prompt.info.currentPlanId)
+    }
+
+    @Test
+    fun `AC 146, 71, 225 Realign Accept writes exactly the proposed workouts in a realigned folder, nothing deleted or rewritten`() =
+        runTest {
+            val library = Library()
+            layoff()
+            storePrefs()
+            storeAnchor()
+            val revisions = revisions()
+            val context = analyse()
+            val card = context.realignCard()
+            assertTrue(card.writable, "${card.proposal.failingChecks} ${card.proposal.notes}")
+            val proposed = checkNotNull(card.proposal.plan)
+
+            val prompt = revisions.acceptRealign(card.proposal, checkNotNull(context.accept), OWNER, replaceConfirmed = false)
+            assertEquals(OLD_ID, assertIs<CreateResult.NeedsReplaceConfirmation>(prompt).info.currentPlanId)
+            assertTrue(server.writes().isEmpty(), "nothing before the prompt is confirmed: ${server.writes()}")
+
+            val success = assertIs<CreateResult.Success>(realigned(revisions, context).second)
+
+            assertTrue(success.report.passed, "${success.report}")
+            val writes = server.writes()
+            assertEquals(
+                listOf("POST /athlete/$OWNER/folders") + List(proposed.workouts.size) { "POST /athlete/$OWNER/workouts" } +
+                    "PUT /athlete/$OWNER/training-plan",
+                writes.map { "${it.method} ${it.path}" },
+                "no DELETE and no PUT to the replaced folder or its workouts",
+            )
+            val folderBody = Json.parseToJsonElement(writes.first().body).jsonObject
+            assertEquals("$NAME (realigned $today)", folderBody.getValue("name").jsonPrimitive.content)
+            assertEquals("${revisedStart}T00:00:00", folderBody.getValue("start_date_local").jsonPrimitive.content)
+            val written = library.workouts.filter { it.folderId == REVISED_ID }
+            assertEquals(
+                proposed.workouts.map { Triple(it.date, it.name, it.description) },
+                written.map { Triple(revisedStart.plusDays(checkNotNull(it.day).toLong()), it.name, it.description) },
+            )
+            assertTrue(written.all { revisedStart.plusDays(checkNotNull(it.day).toLong()) > today }, "AC 225")
+            assertEquals(oldWorkouts, library.workouts.filter { it.folderId == OLD_ID })
+            assertEquals(NAME, library.folders.single { it.id == OLD_ID }.name)
+            assertEquals(replacedRecord, store.load().plans.getValue("$OLD_ID"))
+        }
+
+    @Test
+    fun `AC 146 a taken realigned name gets the first free number, and a proposal failing its checks writes nothing`() =
+        runTest {
+            val library = Library()
+            layoff()
+            library.folders += FolderDto(TAKEN_ID, "$NAME (realigned $today)", "PLAN", "${start}T00:00:00")
+            storePrefs()
+            storeAnchor()
+            val revisions = revisions()
+            val context = analyse()
+            val proposal = context.realignCard().proposal
+            val failing = proposal.copy(failingChecks = listOf(CheckNames.LONG_RUN))
+
+            assertEquals(
+                CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, RevisionService.FAILS_CHECKS),
+                revisions.acceptRealign(failing, checkNotNull(context.accept), OWNER, replaceConfirmed = true, confirmedPlanId = OLD_ID),
+            )
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+
+            assertIs<CreateResult.Success>(realigned(revisions, context).second)
+            assertEquals("$NAME (realigned $today) 2", library.folders.single { it.id == REVISED_ID }.name)
+        }
+
+    @Test
+    fun `AC 224, 148 the record is the proposed plan's own, with the replaced goal moved by the card`() =
+        runTest {
+            Library()
+            layoff()
+            storePrefs()
+            storeAnchor()
+            val revisions = revisions()
+            val context = analyse()
+            val proposal = context.realignCard().proposal
+            val proposed = checkNotNull(proposal.plan)
+            val layoff = checkNotNull(proposal.layoff)
+            assertIs<CreateResult.Success>(realigned(revisions, context).second)
+
+            val record = store.load().plans.getValue("$REVISED_ID")
+            val goal = assertNotNull(proposal.goal, "${proposal.notes}")
+            assertEquals(
+                DtoMapping.planRecord(proposed, REVISED_ID, OWNER, OWNER, revisedFrom = OLD_ID).copy(
+                    goalTimeSec = goal.goalSec,
+                    goalBeforeLayoff = DtoMapping.goalBeforeLayoffRecord(goal.from),
+                ),
+                record,
+            )
+            assertEquals(PlanOrigin.GENERATED, record.origin)
+            assertEquals("$tomorrow", record.requestedStartDate)
+            assertEquals(OLD_ID, record.revisedFrom)
+            assertEquals(DtoMapping.dateRangeRecord(layoff), record.realignedLayoff)
+            assertEquals(replacedRecord.raceDate, record.raceDate)
+            assertEquals(GoalBeforeLayoffRecord("${layoff.first}", GOAL_50_00, "${layoff.last}"), record.goalBeforeLayoff)
+            assertEquals(
+                DtoMapping.progressionBasisRecord(checkNotNull(checkNotNull(context.accept).athleteBasis)),
+                record.basis,
+                "the basis as of today",
+            )
+            // The stretches it was generated around: the layoff and the trip ahead.
+            val stretches = record.stretches.map { DtoMapping.stretch(it) }
+            assertTrue(stretches.any { it.first <= layoff.first && it.last >= layoff.last }, "$stretches")
+            assertTrue(DateStretch(awayFirst, awayLast) in stretches, "$stretches")
+        }
+
+    @Test
+    fun `AC 222 analysing the realigned plan right after gives no Away, Realign, rule 0 run, or rule 1, 2 or 5 card`() =
+        runTest {
+            Library()
+            layoff()
+            storePrefs()
+            storeAnchor()
+            val revisions = revisions()
+            val before = analyse()
+            assertTrue(before.suggestions.any { it.ruleId == RuleIds.rule(0) && it.targetWorkoutId != null }, "the fixture has a layoff")
+            assertIs<CreateResult.Success>(realigned(revisions, before).second)
+
+            val after = analyse()
+
+            assertEquals(REVISED_ID, after.folderId)
+            val unwanted =
+                after.suggestions.filter {
+                    it.ruleId in volumeRules + RuleIds.AWAY + RuleIds.REALIGN ||
+                        (it.ruleId == RuleIds.rule(0) && it.targetWorkoutId != null)
+                }
+            assertEquals(emptyList(), unwanted.map { "${it.ruleId}: ${it.reason}" })
+        }
+
+    @Test
+    fun `AC 139 Accept stores a moved race date in the new record, and the replaced record keeps its own`() =
+        runTest {
+            Library()
+            layoff()
+            storePrefs()
+            storeAnchor()
+            val revisions = revisions()
+            val context = analyse()
+            val race = checkNotNull(plan.spec.raceDate).plusWeeks(2)
+            val moved = Realigner.propose(checkNotNull(context.realign), raceDate = race)
+            assertEquals(race, moved.plan?.spec?.raceDate)
+
+            assertIs<CreateResult.Success>(realigned(revisions, context, moved).second)
+
+            assertEquals(
+                "$race",
+                store
+                    .load()
+                    .plans
+                    .getValue("$REVISED_ID")
+                    .raceDate,
+            )
+            assertEquals(
+                replacedRecord.raceDate,
+                store
+                    .load()
+                    .plans
+                    .getValue("$OLD_ID")
+                    .raceDate,
+            )
+        }
+
+    /** The Realign card's holder on the Plan screen and in Suggestions (SPEC AC 77, 139, 226, 227). */
+    @Nested
+    inner class RealignHolderTest {
+        private fun TestScope.realignHolder(athletes: List<String> = listOf(OWNER)): RealignHolder {
+            session = AthleteSession(testClient(server), OWNER, athletes, services())
+            val writer = PlanWriter(session, VerificationRunner(session))
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            return RealignHolder(session, AnalysisService(session), RevisionService(session, writer), backgroundScope, dispatcher)
+        }
+
+        @ParameterizedTest
+        @EnumSource(value = PlanType::class, names = ["RACE", "BASE", "MAINTENANCE"])
+        fun `AC 226 the Realign action is enabled and opens the card for a Race, Base or Maintenance plan built here`(type: PlanType) =
+            runTest {
+                Library()
+                storePrefs(replacedRecord.copy(planType = type.name))
+                storeAnchor()
+                val holder = realignHolder()
+
+                holder.refresh().join()
+                assertTrue(holder.state.value.enabled, "${holder.state.value}")
+                holder.open().join()
+                testScheduler.advanceUntilIdle()
+
+                val state = holder.state.value
+                assertTrue(state.open, "$state")
+                val proposal = assertNotNull(state.proposal, "${state.error}")
+                assertEquals(type.hasRace, proposal.raceDate != null)
+                assertTrue(proposal.diff.isNotEmpty())
+                assertTrue(server.writes().isEmpty())
+            }
+
+        @Test
+        fun `AC 227 the action is disabled, with its tooltip, with no applied plan, a Post-race plan or one not built here`() =
+            runTest {
+                assertEquals("Realign works on Race, Base building and Maintenance plans built here.", RealignHolder.DISABLED_TOOLTIP)
+                val library = Library()
+                val holder = realignHolder()
+                val enabled =
+                    suspend {
+                        holder.refresh().join()
+                        holder.state.value.enabled
+                    }
+                storePrefs(replacedRecord.copy(planType = PlanType.POST_RACE.name))
+                storeAnchor()
+                assertFalse(enabled())
+                storePrefs(replacedRecord.copy(origin = PlanOrigin.EXTERNAL))
+                storeAnchor()
+                assertFalse(enabled())
+                storePrefs()
+                storeAnchor()
+                assertTrue(enabled())
+                library.applied = null
+                assertFalse(enabled())
+            }
+
+        @Test
+        fun `AC 139 a moved race date regenerates the card, and Accept stores it once the prompt is confirmed`() =
+            runTest {
+                Library()
+                layoff()
+                storePrefs()
+                storeAnchor()
+                val holder = realignHolder()
+                holder.open().join()
+                testScheduler.advanceUntilIdle()
+                val race = checkNotNull(plan.spec.raceDate).plusWeeks(2)
+
+                holder.setRaceDate(race).join()
+                testScheduler.advanceUntilIdle()
+
+                val proposal = assertNotNull(holder.state.value.proposal)
+                assertEquals(race, proposal.raceDate)
+                assertEquals(race, proposal.plan?.spec?.raceDate)
+                known(proposal)
+                holder.accept().join()
+                assertEquals(
+                    OLD_ID,
+                    holder.state.value.replacePrompt
+                        ?.currentPlanId,
+                )
+                assertTrue(server.writes().isEmpty())
+                testScheduler.runCurrent()
+                holder.confirmReplace().join()
+
+                assertIs<CreateResult.Success>(holder.state.value.result)
+                assertEquals(
+                    "$race",
+                    store
+                        .load()
+                        .plans
+                        .getValue("$REVISED_ID")
+                        .raceDate,
+                )
+                assertEquals(replacedRecord, store.load().plans.getValue("$OLD_ID"))
+            }
+
+        @Test
+        fun `AC 77 an Away card running into the taper carries the later-race note, and its Realign action opens the card`() =
+            runTest {
+                Library()
+                storePrefs()
+                storeAnchor()
+                val suggestions = holder()
+                suggestions.analyse().join()
+                val context = assertNotNull(suggestions.state.value.context)
+                val away = context.away().revise
+                val note = assertNotNull(away.laterRace, "the 14-day trip's window runs into the peak week")
+                assertTrue(away.realignOffered)
+                assertTrue(note.message() in awayCardNotes(context.away()), "${awayCardNotes(context.away())}")
+                val realign =
+                    RealignHolder(
+                        session,
+                        AnalysisService(session),
+                        RevisionService(session, PlanWriter(session, VerificationRunner(session))),
+                        backgroundScope,
+                        StandardTestDispatcher(testScheduler),
+                    )
+
+                realign.show(context, null).join()
+                testScheduler.advanceUntilIdle()
+
+                val proposal = assertNotNull(realign.state.value.proposal)
+                assertTrue(realign.state.value.open)
+                assertEquals(plan.spec.raceDate, proposal.raceDate, "the race date, editable on the card")
+            }
+
+        @Test
+        fun `rejecting the automatic card stores its fingerprint, so the next analysis omits it, and an athlete switch closes the card`() =
+            runTest {
+                Library()
+                layoff()
+                storePrefs()
+                storeAnchor()
+                val holder = realignHolder(listOf(OWNER, COACHED))
+                val context = analyse()
+                val card = context.realignCard()
+                holder.show(context, card).join()
+                testScheduler.advanceUntilIdle()
+                assertEquals(card.proposal, holder.state.value.proposal)
+
+                holder.reject().join()
+
+                assertFalse(holder.state.value.open)
+                assertTrue(card.fingerprint in store.load().settings(OWNER).rejectedFingerprints)
+                assertTrue(analyse().suggestions.none { it.ruleId == RuleIds.REALIGN })
+
+                holder.open().join()
+                testScheduler.advanceUntilIdle()
+                assertNotNull(holder.state.value.proposal, "on request it still shows")
+                session.select(COACHED)
+                testScheduler.runCurrent()
+                assertEquals(RealignState(writing = false), holder.state.value.copy(enabled = false, error = null))
+            }
+    }
+
     private fun TestScope.holder(athletes: List<String> = listOf(OWNER)): SuggestionsHolder {
         session = AthleteSession(testClient(server), OWNER, athletes, services())
         val writer = PlanWriter(session, VerificationRunner(session))
@@ -987,6 +1366,8 @@ class RevisionServiceTest {
         // 50:00 moved 2% for a 14-day stretch.
         const val GOAL_50_00 = 3000
         const val GOAL_51_00 = 3060
+
+        const val FIVE_K_SEC = 1500.0
 
         val SINGLE_STEP = Regex("""- (\S+) ([\d.]+)mi (\d+:\d+)/mi-(\d+:\d+)/mi Pace intensity=active""")
     }

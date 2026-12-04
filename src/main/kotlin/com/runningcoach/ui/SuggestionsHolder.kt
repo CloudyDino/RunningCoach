@@ -168,6 +168,7 @@ class SuggestionsHolder(
                 val ctx = state.value.context?.accept
                 if (ctx == null || state.value.writing) completedJob() else revise(session.selectedAthleteId.value, s, ctx, null)
             }
+            // A Realign card is accepted on its own card, which [RealignHolder] writes.
             is SuggestionAction.Realign -> completedJob()
         }
 

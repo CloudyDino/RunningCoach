@@ -261,7 +261,7 @@ object DtoMapping {
             longRunDay = spec.longRunDay.name,
             levels = intent.levels?.let(::weekLevelsRecord),
             revisedFrom = revisedFrom,
-            realignedLayoff = intent.realignedLayoff?.let { DateRangeRecord(it.first.toString(), it.last.toString()) },
+            realignedLayoff = intent.realignedLayoff?.let(::dateRangeRecord),
             postRaceVolume = spec.currentVolume.takeIf { spec.goal is PlanGoal.PostRace },
         )
     }
@@ -288,6 +288,9 @@ object DtoMapping {
             realignedLayoff = record.realignedLayoff?.let { DateStretch(LocalDate.parse(it.first), LocalDate.parse(it.last)) },
         )
     }
+
+    /** [dates] as a record stores a realigned plan's layoff. */
+    fun dateRangeRecord(dates: DateStretch): DateRangeRecord = DateRangeRecord(dates.first.toString(), dates.last.toString())
 
     /** [levels] as a record stores them. */
     fun weekLevelsRecord(levels: WeekLevels): WeekLevelsRecord =

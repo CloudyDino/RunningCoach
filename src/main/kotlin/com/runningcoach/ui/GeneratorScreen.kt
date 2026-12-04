@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -21,15 +22,23 @@ import com.runningcoach.ui.components.Hairline
 import com.runningcoach.ui.components.IconAction
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Split
+import com.runningcoach.ui.components.WithTooltip
 import com.runningcoach.ui.theme.Spacing
 
-/** The plan generator: form and anchors on the left, the read-only preview on the right, write actions pinned below. */
+/**
+ * The plan generator: form and anchors on the left, the read-only preview on the right, write actions pinned below. Its
+ * Realign action opens [realign]'s card above them, while the applied plan can be realigned (SPEC AC 226, 227).
+ */
 @Composable
 fun GeneratorScreen(
     holder: GeneratorHolder,
     connect: ConnectHolder,
+    realign: RealignHolder? = null,
 ) {
     val state by holder.state.collectAsState()
+    val realigning = realign?.state?.collectAsState()?.value
+    // A plan this screen applies may be the one to realign.
+    LaunchedEffect(realign, state.result) { realign?.refresh() }
     val names by connect.state.collectAsState()
     val athlete =
         names.session
@@ -44,11 +53,13 @@ fun GeneratorScreen(
         loading = state.loading,
         actions = {
             Muted("Uses $LOOKBACK_WEEKS weeks of history")
+            if (realign != null && realigning != null) RealignAction(realign, realigning)
             IconAction(AppIcons.Refresh, "Reload athlete data", { holder.load() }, enabled = !state.loading)
         },
         footer = { WriteBar(state, holder, athlete?.let(names::nameOf)) },
     ) {
         state.error?.let { ErrorText(it) }
+        if (realign != null && realigning != null && (realigning.open || realigning.result != null)) RealignCard(realign)
         Split(stack, 5f, 6f, { FormCard(state, holder) }, {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.section)) {
                 PreviewCard(state, holder)
@@ -85,4 +96,14 @@ private fun WriteBar(
             AppButton("Create and apply", { holder.createAndApply() }, kind = ButtonKind.PRIMARY, enabled = canWrite, busy = state.writing)
         }
     }
+}
+
+/** The Realign action, disabled with its tooltip while the applied plan cannot be realigned (SPEC AC 226, 227). */
+@Composable
+private fun RealignAction(
+    realign: RealignHolder,
+    state: RealignState,
+) {
+    val button = @Composable { AppButton("Realign", { realign.open() }, enabled = state.enabled && !state.loading) }
+    if (state.enabled) button() else WithTooltip(RealignHolder.DISABLED_TOOLTIP, button)
 }

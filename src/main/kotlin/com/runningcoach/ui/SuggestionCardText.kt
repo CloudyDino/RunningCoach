@@ -4,6 +4,8 @@ import com.runningcoach.app.shortReason
 import com.runningcoach.domain.DATE_LOCALE
 import com.runningcoach.domain.DAY_MONTH
 import com.runningcoach.domain.ProposedChange
+import com.runningcoach.domain.RealignOption
+import com.runningcoach.domain.RealignProposal
 import com.runningcoach.domain.Rule
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
@@ -141,15 +143,43 @@ private fun pace(
 ): String = secPerMi?.let(units::pace) ?: "not set"
 
 /**
- * The lines under an Away card's diff: its own [Suggestion.notes], such as its goal line, then, when it can be accepted,
- * what accepting writes and what it leaves in intervals.icu (SPEC AC 69, 71).
+ * The lines under an Away card's diff: its own [Suggestion.notes], such as its goal line, and its later-race note with
+ * the earliest race date (SPEC AC 77), then, when it can be accepted, what accepting writes and what it leaves in
+ * intervals.icu (SPEC AC 69, 71).
  */
 internal fun awayCardNotes(s: Suggestion): List<String> =
     s.notes +
         listOfNotNull(
+            (s.action as? SuggestionAction.ReviseForAway)?.laterRace?.message(),
             "Accepting writes a revised copy of this plan from tomorrow and applies it in place of the current one. $OLD_WORKOUTS_STAY"
                 .takeIf { s.writable },
         )
 
 /** What applying a revised plan does to the applied one, in its replace prompt (SPEC AC 69, Manual check M2). */
 internal const val REVISION_REPLACES = "The revised plan is applied in its place from tomorrow. $OLD_WORKOUTS_STAY"
+
+/**
+ * The lines under a Realign card's diff: its [RealignProposal.notes], then, when it can be accepted, what accepting
+ * writes and what it leaves in intervals.icu, else the checks it fails by name (SPEC AC 145, 146).
+ */
+internal fun realignCardNotes(proposal: RealignProposal): List<String> =
+    proposal.notes +
+        when {
+            proposal.acceptable ->
+                listOf("Accepting writes the realigned plan from tomorrow and applies it in place of the current one. $OLD_WORKOUTS_STAY")
+            proposal.failingChecks.isNotEmpty() ->
+                listOf(
+                    "Accept is disabled: the realigned plan fails ${proposal.failingChecks.joinToString("; ")}.",
+                )
+            else -> emptyList()
+        }
+
+/** What applying a realigned plan does to the applied one, in its replace prompt (SPEC AC 146, Manual check M2). */
+internal const val REALIGN_REPLACES = "The realigned plan is applied in its place from tomorrow. $OLD_WORKOUTS_STAY"
+
+/** How the Realign card names [option] (SPEC AC 141). */
+internal fun realignOptionLabel(option: RealignOption): String =
+    when (option) {
+        RealignOption.SHIFT_LATER -> "Shift later"
+        RealignOption.REBUILD -> "Rebuild from this week"
+    }

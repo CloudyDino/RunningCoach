@@ -43,6 +43,7 @@ import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.Suggestion
+import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.ThresholdBasis
 import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.parseGoalTime
@@ -73,10 +74,22 @@ private const val EXTERNAL_PLAN_TEXT =
     "This plan wasn't built by RunningCoach, or intervals.icu could not read some of its workouts (a paced step has no " +
         "zone label, or a workout has no steps), so its zones and volume are uncertain and its suggestions are advisory only."
 
-/** The suggestions page: folder and method choice, injury reports, suggestion cards with Accept/Reject, and the last result. */
+/**
+ * The suggestions page: folder and method choice, injury reports, suggestion cards with Accept/Reject, and the last
+ * result. The Realign card, automatic or opened from an Away card, is [realign]'s (SPEC AC 77, 133).
+ */
 @Composable
-fun SuggestionsScreen(holder: SuggestionsHolder) {
+fun SuggestionsScreen(
+    holder: SuggestionsHolder,
+    realign: RealignHolder? = null,
+) {
     val state by holder.state.collectAsState()
+    val realignOpen =
+        realign
+            ?.state
+            ?.collectAsState()
+            ?.value
+            ?.let { it.open || it.result != null } == true
     // An analysis whose inputs changed on another tab runs again as soon as it is shown.
     LaunchedEffect(state.stale) { holder.analyseIfStale() }
     val context = state.context
@@ -118,6 +131,7 @@ fun SuggestionsScreen(holder: SuggestionsHolder) {
         InjuryPanel(context?.activeInjury, holder)
         state.result?.let { AcceptResultView(it) }
         state.revision?.let { CreateResultView(it) }
+        if (realign != null && realignOpen) RealignCard(realign)
         if (context != null && !state.loading) {
             if (context.suggestions.isEmpty()) {
                 Panel(Modifier.fillMaxWidth()) {
@@ -126,7 +140,14 @@ fun SuggestionsScreen(holder: SuggestionsHolder) {
                 }
             }
             context.suggestions.forEach { suggestion ->
-                SuggestionCard(suggestion, canAccept = suggestion.writable && !state.writing, holder)
+                if (realign != null && suggestion.action is SuggestionAction.Realign) {
+                    // The automatic card is the Realign card, with its race date or options, gate and write.
+                    LaunchedEffect(suggestion.fingerprint) { realign.show(context, suggestion) }
+                } else {
+                    val offered = (suggestion.action as? SuggestionAction.ReviseForAway)?.realignOffered == true
+                    val onRealign: (() -> Unit)? = realign?.takeIf { offered }?.let { { it.show(context, null) } }
+                    SuggestionCard(suggestion, canAccept = suggestion.writable && !state.writing, holder, onRealign)
+                }
             }
         }
     }
@@ -251,6 +272,7 @@ private fun SuggestionCard(
     suggestion: Suggestion,
     canAccept: Boolean,
     holder: SuggestionsHolder,
+    onRealign: (() -> Unit)?,
 ) {
     val clipboard = LocalClipboardManager.current
     Panel(Modifier.fillMaxWidth()) {
@@ -270,7 +292,7 @@ private fun SuggestionCard(
             // The title already shows the setting and the anchor's T pace, in the display unit.
             ThresholdBasisView(threshold)
         } else if (suggestion.planDiff.isNotEmpty()) {
-            AwayCardBody(suggestion)
+            AwayCardBody(suggestion, onRealign)
         } else if (suggestion.before != null && suggestion.after != null) {
             DiffView(suggestion)
         } else if (suggestion.currentValue != null || suggestion.proposedValue != null) {

@@ -9,9 +9,11 @@ import com.runningcoach.domain.CalendarMapper
 import com.runningcoach.domain.FolderCalendar
 import com.runningcoach.domain.FolderWorkout
 import com.runningcoach.domain.GradedReturn
+import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanRevision
 import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.ProgressionRule
+import com.runningcoach.domain.RealignProposal
 import com.runningcoach.domain.RevisionNames
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
@@ -24,9 +26,9 @@ import com.runningcoach.domain.weekIndexFrom
 import java.time.LocalDate
 
 /**
- * Writes the plans an Away card revises (SPEC AC 69–72, 215, 219, 225): the applied plan's workouts after today with the
- * card's changes, in a new folder applied through [PlanWriter]'s replace prompt, with a fresh record. Nothing that exists
- * in intervals.icu is written to, and nothing is removed (AC 71).
+ * Writes the plans an Away card revises (SPEC AC 69–72, 215, 219, 225) and those a Realign card proposes (AC 146, 224):
+ * in a new folder applied through [PlanWriter]'s replace prompt, with a fresh record. Nothing that exists in
+ * intervals.icu is written to, and nothing is removed (AC 71).
  */
 class RevisionService(
     private val session: AthleteSession,
@@ -103,6 +105,63 @@ class RevisionService(
         return writer.write(revision, CreateMode.CREATE_AND_APPLY, replaceConfirmed, confirmedPlanId, athleteId)
     }
 
+    /**
+     * Writes [proposal], a Realign card's plan for the folder [ctx] analysed, for [athleteId]: exactly its workouts, in a
+     * folder named for today's realignment from the Monday on or before tomorrow, applied in place of the current plan
+     * once [replaceConfirmed] for [confirmedPlanId] (SPEC AC 146, 225). Its record is the proposed plan's own, with the
+     * replaced record's goal unless the card moved it (AC 148, 224). The write is refused as [acceptAway]'s is, and for a
+     * proposal that fails its checks (AC 145).
+     */
+    suspend fun acceptRealign(
+        proposal: RealignProposal,
+        ctx: AcceptContext,
+        athleteId: String,
+        replaceConfirmed: Boolean,
+        confirmedPlanId: Long? = null,
+    ): CreateResult {
+        if (!proposal.acceptable) return failure(FAILS_CHECKS)
+        val replaced = checkNotNull(ctx.analysedRecord) { "a realigned plan's record is the one it replaces" }
+        val folders = session.ownerFolders()
+        val folder = folders.firstOrNull { it.id == ctx.folderId } ?: return failure(CHANGED)
+        val today = session.today(session.trainingPlan(athleteId))
+        val name = RevisionNames.name(folder.name, REALIGNED, today, folders.map { it.name }.toSet())
+        val ownerId = session.ownerId
+        val goal = proposal.goal
+        val withGoal = { record: PlanRecord ->
+            record.copy(
+                goalTimeSec = goal?.goalSec ?: replaced.goalTimeSec,
+                goalBeforeLayoff = goal?.from?.let(DtoMapping::goalBeforeLayoffRecord) ?: replaced.goalBeforeLayoff,
+            )
+        }
+        val plan = proposal.plan
+        val written =
+            if (plan != null) {
+                FolderToWrite.of(plan) { withGoal(DtoMapping.planRecord(plan, it, ownerId, athleteId, revisedFrom = replaced.folderId)) }
+            } else {
+                val shifted = checkNotNull(proposal.shifted) { "an acceptable proposal has a plan" }
+                val start = checkNotNull(shifted.requestedStartDate)
+                FolderToWrite(
+                    name = name,
+                    folderStart = checkNotNull(shifted.folder.startDate),
+                    startDate = start,
+                    workouts =
+                        shifted.workouts.map {
+                            FolderWorkout(
+                                it.workout.day,
+                                it.date,
+                                it.workout.name,
+                                it.workout.description.orEmpty(),
+                            )
+                        },
+                    method = ctx.method,
+                    raceDate = null,
+                    record = { withGoal(shiftedRecord(replaced, proposal.intent, it, start, ctx.athleteBasis, athleteId, ownerId)) },
+                )
+            }
+        val revision = written.copy(name = name, revises = ctx.folderId, preflight = { unchanged(ctx, athleteId) })
+        return writer.write(revision, CreateMode.CREATE_AND_APPLY, replaceConfirmed, confirmedPlanId, athleteId)
+    }
+
     /** Why [ctx]'s folder may not be revised for [athleteId] now: changed since the analysis, or another athlete's plan. */
     private suspend fun unchanged(
         ctx: AcceptContext,
@@ -115,6 +174,12 @@ class RevisionService(
     companion object {
         /** The verb in a revised folder's name (SPEC AC 70). */
         const val REVISED = "revised"
+
+        /** The verb in a realigned folder's name (SPEC AC 146). */
+        const val REALIGNED = "realigned"
+
+        /** [CreateResult.Failure.message] for a realigned plan that fails its checks (SPEC AC 145). */
+        const val FAILS_CHECKS = "the realigned plan fails its checks"
 
         /** [CreateResult.Failure.message] when the plan, its settings or its record changed since the analysis. */
         const val CHANGED = "the plan changed since the analysis; it is being analysed again"
@@ -177,6 +242,39 @@ class RevisionService(
                 revisedFrom = replaced.folderId,
             )
         }
+
+        /**
+         * The fresh record of the folder [folderId] holding [replaced]'s workouts moved later, requested from [start],
+         * judged by their [intent] (SPEC AC 142, 224): the plan description copied, the athlete's [basis] as of today, the
+         * intent's down weeks, levels and the away and limited stretches it was shifted around, its realigned layoff, and
+         * the replaced folder as its origin. It names [athleteId] and [ownerId].
+         */
+        internal fun shiftedRecord(
+            replaced: PlanRecord,
+            intent: PlanIntent,
+            folderId: Long,
+            start: LocalDate,
+            basis: ProgressionBasis?,
+            athleteId: String,
+            ownerId: String,
+        ): PlanRecord =
+            replaced.copy(
+                folderId = folderId,
+                ownerId = ownerId,
+                athleteId = athleteId,
+                requestedStartDate = start.toString(),
+                basis = basis?.let(DtoMapping::progressionBasisRecord),
+                downWeekIndexes = intent.downWeekIndexes.sorted(),
+                replacedLongestRuns = intent.replacedLongestRuns,
+                replacedVolumes = intent.replacedVolumes,
+                stretches =
+                    intent.awayStretches.map { DtoMapping.stretchRecord(it, Availability.UNAVAILABLE) } +
+                        intent.limitedStretches.map { DtoMapping.stretchRecord(it, Availability.LIMITED) },
+                runCaps = null,
+                levels = intent.levels?.let(DtoMapping::weekLevelsRecord),
+                revisedFrom = replaced.folderId,
+                realignedLayoff = intent.realignedLayoff?.let(DtoMapping::dateRangeRecord),
+            )
 
         /** Whether [stretch], or an away stretch's return window, shares a day with [first] through [last]. */
         private fun touches(

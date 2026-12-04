@@ -181,12 +181,14 @@ private fun Shell(
     val sessionScope = remember { connect.sessionScope(session) }
     val analysis = remember { AnalysisService(session) }
     val writer = remember { PlanWriter(session, VerificationRunner(session)) }
+    val revisions = remember { RevisionService(session, writer) }
     val suggestions =
         remember {
             val accept = AcceptService(session, VerificationRunner(session))
-            val revisions = RevisionService(session, writer)
             SuggestionsHolder(session, analysis, accept, sessionScope, revisions = revisions).also { it.analyse() }
         }
+    // A realigned plan, or a rejected Realign card, changes what the analysis finds.
+    val realign = remember { RealignHolder(session, analysis, revisions, sessionScope, Dispatchers.Default) { suggestions.analyse() } }
     val dashboard = remember { DashboardHolder(session, sessionScope, analysis) }
     val summaries = remember { AthleteSummariesHolder(session, sessionScope, suggestions.pendingWritable) }
     val calendar = remember { CalendarHolder(session, sessionScope) }
@@ -217,8 +219,8 @@ private fun Shell(
             when (tab) {
                 AppTab.DASHBOARD -> DashboardScreen(dashboard, suggestions, connect, onTab)
                 AppTab.CALENDAR -> CalendarScreen(calendar)
-                AppTab.GENERATE -> GeneratorScreen(generator, connect)
-                AppTab.SUGGESTIONS -> SuggestionsScreen(suggestions)
+                AppTab.GENERATE -> GeneratorScreen(generator, connect, realign)
+                AppTab.SUGGESTIONS -> SuggestionsScreen(suggestions, realign)
                 AppTab.SETTINGS -> SettingsScreen(connect, display, awayPeriods)
             }
         }

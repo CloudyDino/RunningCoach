@@ -282,6 +282,72 @@ class ScreenshotsTest {
         }
     }
 
+    /** The applied half-marathon plan's record as the plan builder writes it, so it can be realigned (SPEC AC 226). */
+    private val realignable =
+        PlanRecord(
+            FOLDER,
+            OWNER,
+            OWNER,
+            "DANIELS",
+            raceDate = "${PLAN_START.plusWeeks(WEEKS.toLong()).minusDays(1)}",
+            raceDistanceMeters = HALF_MARATHON_M,
+            requestedStartDate = "$PLAN_START",
+            runsPerWeek = 5,
+            peakCeiling = REALIGN_CEILING_MILES * METERS_PER_MILE,
+            goalTimeSec = HALF_GOAL_SEC,
+            runDays = listOf("TUESDAY", "WEDNESDAY", "THURSDAY", "SATURDAY", "SUNDAY"),
+            longRunDay = "SUNDAY",
+        )
+
+    /** The anchor a realigned plan is paced from: a 10K entered by hand. */
+    private val anchored =
+        AthleteSettings(manualRaceResults = listOf(ManualRaceRecord("${today.minusWeeks(3)}", TEN_K_M, MANUAL_TEN_K_SEC)))
+
+    /**
+     * The Plan screen's Realign action and the Realign card it opens (SPEC AC 134, 144, 226): the race date to edit, the
+     * week-by-week diff, the notes and Accept.
+     */
+    @Test
+    fun `render the Plan screen's Realign action and its card`() {
+        var shown = false
+        render(
+            "dark-1440-generate-realign",
+            1440,
+            REALIGN_HEIGHT,
+            "DARK",
+            AppTab.GENERATE,
+            ownerSettings = anchored,
+            plans = mapOf("$FOLDER" to realignable),
+            steps = listOf { it.click(it.bounds("Realign").center) },
+            until = { it.has("Realign the plan") && it.has("Week of") },
+            inspect = { shown = it.has("Race date") && it.has("Week of") && it.has("Accept") },
+        )
+        assertTrue(shown)
+    }
+
+    /**
+     * The Realign card in Suggestions, opened from an Away card whose return runs into the taper (SPEC AC 77): the Away
+     * card's later-race note and Realign action, then the card.
+     */
+    @Test
+    fun `render the Realign card opened from an Away card`() {
+        var shown = false
+        render(
+            "dark-1440-suggestions-realign",
+            1440,
+            REALIGN_HEIGHT,
+            "DARK",
+            AppTab.SUGGESTIONS,
+            ownerSettings =
+                anchored.copy(awayPeriods = listOf(AwayPeriodRecord("$TAPER_AWAY_FIRST", "${TAPER_AWAY_FIRST.plusDays(9)}"))),
+            plans = mapOf("$FOLDER" to realignable),
+            steps = listOf { it.click(it.bounds("Realign").center) },
+            until = { it.has("Realign the plan") && it.has("Week of") },
+            inspect = { shown = it.has("Race date") && it.nodes().any { n -> n.labels().any { "consider a later race" in it } } },
+        )
+        assertTrue(shown)
+    }
+
     /** The log-out confirmation below the account row (SPEC AC 122); SettingsLayoutTest checks its placement on every run. */
     @Test
     fun `render the settings log-out confirmation below the account row`() {
@@ -696,6 +762,13 @@ class ScreenshotsTest {
         val INJURY_START: LocalDate = LocalDate.of(2026, 12, 12)
         const val INJURY_DAYS = 4L
         val AWAY_FIRST: LocalDate = LocalDate.of(2026, 12, 21)
+
+        // Away ten days from the Monday the half's peak week follows, so the return runs into its peak and taper.
+        val TAPER_AWAY_FIRST: LocalDate = LocalDate.of(2027, 2, 15)
+
+        // The realigned half's ceiling, and a capture tall enough for its card and diff.
+        const val REALIGN_CEILING_MILES = 40
+        const val REALIGN_HEIGHT = 2000
 
         // A 1:45:00 half-marathon goal; tall enough for the injury's card and the away period's below it.
         const val HALF_GOAL_SEC = 6300

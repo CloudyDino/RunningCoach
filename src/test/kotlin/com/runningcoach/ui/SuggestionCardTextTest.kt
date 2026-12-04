@@ -3,16 +3,23 @@ package com.runningcoach.ui
 import com.runningcoach.app.ReplaceInfo
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSource
+import com.runningcoach.domain.CheckNames
+import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.DateStretch
 import com.runningcoach.domain.GoalBeforeLayoff
 import com.runningcoach.domain.GoalUpdate
+import com.runningcoach.domain.LaterRaceNote
 import com.runningcoach.domain.PaceBand
+import com.runningcoach.domain.RealignOption
+import com.runningcoach.domain.RealignProposal
+import com.runningcoach.domain.Realigner
 import com.runningcoach.domain.Revisable
 import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.ThresholdBasis
 import com.runningcoach.domain.WORKOUT_ADVISORY_NOTICE
+import com.runningcoach.testing.PlanFixtures
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import kotlin.test.assertEquals
@@ -50,6 +57,22 @@ class SuggestionCardTextTest {
             emptyList(),
             null,
         )
+    private val realign: RealignProposal by lazy {
+        val plan = PlanFixtures.generate(PlanFixtures.athleteRequest(DanielsMethod()))
+        RealignProposal(
+            plan = plan,
+            shifted = null,
+            intent = plan.intent,
+            diff = emptyList(),
+            failingChecks = emptyList(),
+            options = emptyList(),
+            option = null,
+            raceDate = plan.spec.raceDate,
+            notes = listOf("Goal 50:00 → 50:30"),
+            goal = null,
+            layoff = null,
+        )
+    }
     private val write = SuggestionAction.WriteThreshold(7, 589.0, AnchorCandidate(AnchorSource.RACE, day, 5000.0, 1200.0, "r1"), 562.0)
 
     @Test
@@ -61,6 +84,42 @@ class SuggestionCardTextTest {
         assertEquals(CardButton.ACCEPT, cardButton(card(SuggestionAction.StoreGoal(GoalUpdate(3151, GoalBeforeLayoff(day, 3120))))))
         assertEquals(CardButton.ACCEPT, cardButton(card(SuggestionAction.WriteThreshold(7, 589.0, anchor, 562.0))))
         assertEquals(CardButton.ACCEPT, cardButton(card(revise)))
+        assertEquals(CardButton.ACCEPT, cardButton(card(SuggestionAction.Realign(realign))))
+    }
+
+    @Test
+    fun `an Away card running into the taper says so with its earliest race date (SPEC AC 77)`() {
+        val note = LaterRaceNote(LocalDate.of(2027, 6, 5))
+
+        assertEquals(
+            listOf("Your return from time away runs into the peak and taper; consider a later race, on or after Sat 5 Jun 2027."),
+            awayCardNotes(card(revise.copy(laterRace = note, realignOffered = true))),
+        )
+    }
+
+    @Test
+    fun `a Realign card says what Accept writes and leaves, else the checks it fails by name, and its replace prompt (SPEC AC 145, 146)`() {
+        assertEquals(
+            listOf(
+                "Goal 50:00 → 50:30",
+                "Accepting writes the realigned plan from tomorrow and applies it in place of the current one. The current " +
+                    "plan's workouts from tomorrow on stay in intervals.icu; clear them there, as RunningCoach never deletes anything.",
+            ),
+            realignCardNotes(realign),
+        )
+        val failing = realign.copy(failingChecks = listOf(CheckNames.LONG_RUN, "Long run within its share of each week"))
+        assertEquals(
+            listOf("Goal 50:00 → 50:30", "Accept is disabled: the realigned plan fails long-run; Long run within its share of each week."),
+            realignCardNotes(failing),
+        )
+        assertEquals(listOf(Realigner.TOO_CLOSE), realignCardNotes(realign.copy(plan = null, notes = listOf(Realigner.TOO_CLOSE))))
+        assertEquals(
+            "\"Spring 10K\" is applied, with 12 of its workouts on the calendar from today. The realigned plan is applied in " +
+                "its place from tomorrow. The current plan's workouts from tomorrow on stay in intervals.icu; clear them there, " +
+                "as RunningCoach never deletes anything.",
+            replacePlanText(ReplaceInfo(7, "Spring 10K", 12), REALIGN_REPLACES),
+        )
+        assertEquals(listOf("Shift later", "Rebuild from this week"), RealignOption.entries.map(::realignOptionLabel))
     }
 
     @Test

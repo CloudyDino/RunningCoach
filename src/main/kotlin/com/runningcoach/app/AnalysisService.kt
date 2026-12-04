@@ -69,7 +69,8 @@ fun AthleteSettings.forAccept(): AthleteSettings = copy(rejectedFingerprints = e
  * One analysis of [folderId] (null when none) among the owner's [folders]. [accept] is null with no folder or an unknown
  * method; without [fullyLabelled] (`WorkoutClassifier.isFullyLabelled`) every suggestion is advisory. [record] is the
  * folder's stored record, whose goal the plan view shows and edits; null for a folder the app has none for, which
- * therefore has nowhere to keep a goal. [today] is the athlete's today the analysis ran on.
+ * therefore has nowhere to keep a goal. [today] is the athlete's today the analysis ran on. [realign] is what the
+ * analysis read, from which the Realign card realigns the plan (SPEC AC 133, 139), when the plan can be realigned.
  */
 data class AnalysisContext(
     val folders: List<FolderSnapshot>,
@@ -81,6 +82,7 @@ data class AnalysisContext(
     val activeInjury: InjuryReport?,
     val record: PlanRecord? = null,
     val today: LocalDate,
+    val realign: AnalysisInput? = null,
 )
 
 /**
@@ -222,38 +224,37 @@ class AnalysisService(
                 generated.athleteId != athleteId || generated.ownerId != session.ownerId -> Revisable.OTHER_ATHLETE
                 else -> Revisable.YES
             }
-        val suggestions =
-            RulesEngine.analyse(
-                AnalysisInput(
-                    today = today,
-                    plan = plan,
-                    methodKnown = methodId != null,
-                    runsPerWeek = runsPerWeek,
-                    volumeCeiling = ceiling,
-                    activities = activities,
-                    activitiesFrom = from,
-                    wellness = wellness,
-                    injuryReports = injuryReports,
-                    anchorVdot = currentVdot,
-                    thresholdPaceSetting = DtoMapping.thresholdPaceSecPerMi(athlete),
-                    raceDate = raceDate,
-                    completedWorkouts = completed,
-                    rejectedFingerprints = settings.rejectedFingerprints,
-                    fullyLabelled = fullyLabelled,
-                    calendarSpans = calendarSpans,
-                    athleteBasis = athleteBasis,
-                    planBasis = planBasis,
-                    goalTimeSec = record?.goalTimeSec,
-                    goalBeforeLayoff = record?.goalBeforeLayoff?.let(DtoMapping::goalBeforeLayoff),
-                    anchor = anchor,
-                    anchorName = anchor?.activityId?.let { id -> runs.firstOrNull { it.id == id }?.name },
-                    thresholdSettingsId = DtoMapping.runSportSettings(athlete)?.id,
-                    planIntent = planIntent,
-                    revisable = revisable,
-                    // Only the applied plan built here for this athlete is realigned, as only it is revised.
-                    realignInput = generated?.realignInput?.takeIf { revisable == Revisable.YES },
-                ),
+        val input =
+            AnalysisInput(
+                today = today,
+                plan = plan,
+                methodKnown = methodId != null,
+                runsPerWeek = runsPerWeek,
+                volumeCeiling = ceiling,
+                activities = activities,
+                activitiesFrom = from,
+                wellness = wellness,
+                injuryReports = injuryReports,
+                anchorVdot = currentVdot,
+                thresholdPaceSetting = DtoMapping.thresholdPaceSecPerMi(athlete),
+                raceDate = raceDate,
+                completedWorkouts = completed,
+                rejectedFingerprints = settings.rejectedFingerprints,
+                fullyLabelled = fullyLabelled,
+                calendarSpans = calendarSpans,
+                athleteBasis = athleteBasis,
+                planBasis = planBasis,
+                goalTimeSec = record?.goalTimeSec,
+                goalBeforeLayoff = record?.goalBeforeLayoff?.let(DtoMapping::goalBeforeLayoff),
+                anchor = anchor,
+                anchorName = anchor?.activityId?.let { id -> runs.firstOrNull { it.id == id }?.name },
+                thresholdSettingsId = DtoMapping.runSportSettings(athlete)?.id,
+                planIntent = planIntent,
+                revisable = revisable,
+                // Only the applied plan built here for this athlete is realigned, as only it is revised.
+                realignInput = generated?.realignInput?.takeIf { revisable == Revisable.YES },
             )
+        val suggestions = RulesEngine.analyse(input)
         val accept =
             if (folder == null || plan == null || methodId == null) {
                 null
@@ -283,6 +284,7 @@ class AnalysisService(
             activeInjury = activeInjury,
             record = record,
             today = today,
+            realign = input.takeIf { it.realignInput != null },
         )
     }
 
