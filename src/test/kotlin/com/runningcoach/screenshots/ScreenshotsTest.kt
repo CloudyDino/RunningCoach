@@ -45,6 +45,7 @@ import com.runningcoach.data.WorkoutDto
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.HALF_MARATHON_M
 import com.runningcoach.domain.METERS_PER_MILE
+import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
@@ -205,7 +206,7 @@ class ScreenshotsTest {
             "DARK",
             AppTab.GENERATE,
             steps = listOf { Thread.sleep(GeneratorHolder.AUTO_PREVIEW_DELAY_MS + FRAME_MS * 4) },
-            inspect = { told = it.has("Choose the race date.") && it.has("Enter a plan name.") },
+            inspect = { told = it.has(PlanRequestValidator.RACE_DATE_MISSING) && it.has("Enter a plan name.") },
         )
         assertTrue(told)
     }

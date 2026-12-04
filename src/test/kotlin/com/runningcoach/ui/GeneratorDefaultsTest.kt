@@ -72,7 +72,7 @@ class GeneratorDefaultsTest {
             assertEquals(mapOf(THURSDAY to LIMIT_SEC), state.limitedWeekdays)
             assertEquals(RECENT_RUNS, state.runsPerWeek)
             assertEquals(SUNDAY, state.longRunDay, "the recent long-run day is limited, so the last open weekday")
-            assertEquals(GeneratorHolder.AVAILABILITY_HELP, state.runPatternHelp)
+            assertEquals(GeneratorHolder.AVAILABILITY_HELP, state.prefillHelp[Prefill.RUN_PATTERN])
             assertEquals("Limited ≤ 45 min", state.limitedLabel(THURSDAY))
             assertNull(state.limitedLabel(MONDAY))
             bed.fillRace(holder)
@@ -113,7 +113,7 @@ class GeneratorDefaultsTest {
             val (session, holder) = bed.holder(this)
             holder.load().join()
             val recent = holder.state.value
-            assertEquals(GeneratorHolder.RUN_PATTERN_HELP, recent.runPatternHelp)
+            assertEquals(GeneratorHolder.RUN_PATTERN_HELP, recent.prefillHelp[Prefill.RUN_PATTERN])
             assertEquals(emptyMap(), recent.limitedWeekdays)
             assertEquals(THURSDAY, recent.longRunDay)
             session.close()
@@ -124,7 +124,14 @@ class GeneratorDefaultsTest {
             normalHolder.load().join()
             assertEquals(
                 listOf(recent.runsPerWeek, recent.unavailableDays, recent.longRunDay, GeneratorHolder.RUN_PATTERN_HELP),
-                normalHolder.state.value.let { listOf(it.runsPerWeek, it.unavailableDays, it.longRunDay, it.runPatternHelp) },
+                normalHolder.state.value.let {
+                    listOf(
+                        it.runsPerWeek,
+                        it.unavailableDays,
+                        it.longRunDay,
+                        it.prefillHelp[Prefill.RUN_PATTERN],
+                    )
+                },
             )
             normalSession.close()
         }
@@ -143,7 +150,7 @@ class GeneratorDefaultsTest {
             holder.toggleUnavailableDay(THURSDAY)
             assertTrue(THURSDAY !in holder.state.value.unavailableDays)
             assertNull(holder.state.value.limitedLabel(THURSDAY))
-            assertNull(holder.state.value.runPatternHelp)
+            assertNull(holder.state.value.prefillHelp[Prefill.RUN_PATTERN])
 
             holder.load().join()
             assertEquals(setOf(TUESDAY), holder.state.value.unavailableDays)
@@ -173,7 +180,7 @@ class GeneratorDefaultsTest {
             holder.load().join()
             val suggested = holder.state.value
             assertEquals(FIVE_K_M, suggested.raceDistanceM, "20 mi a week with a 5 mi long run")
-            assertNull(suggested.raceDistanceHelp)
+            assertNull(suggested.prefillHelp[Prefill.RACE_DISTANCE])
             assertNull(suggested.raceDate)
             session.close()
 
@@ -185,7 +192,7 @@ class GeneratorDefaultsTest {
             assertEquals(listOf(TEN_K_M, bed.raceDate, "City 10K"), listOf(state.raceDistanceM, state.raceDate, state.name))
             assertEquals(
                 List(3) { GeneratorHolder.CALENDAR_HELP },
-                listOf(state.raceDistanceHelp, state.raceDateHelp, state.nameHelp),
+                listOf(state.prefillHelp[Prefill.RACE_DISTANCE], state.prefillHelp[Prefill.RACE_DATE], state.prefillHelp[Prefill.NAME]),
             )
             calendar.close()
         }
@@ -241,7 +248,7 @@ class GeneratorDefaultsTest {
 
             val state = holder.state.value
             assertEquals(listOf(HALF_MARATHON_M, newRace), listOf(state.raceDistanceM, state.raceDate))
-            assertEquals(GeneratorHolder.CALENDAR_HELP, state.raceDistanceHelp)
+            assertEquals(GeneratorHolder.CALENDAR_HELP, state.prefillHelp[Prefill.RACE_DISTANCE])
             session.close()
         }
 
@@ -278,7 +285,7 @@ class GeneratorDefaultsTest {
             load.join()
 
             assertEquals(TEN_K_M, holder.state.value.raceDistanceM)
-            assertNull(holder.state.value.raceDistanceHelp)
+            assertNull(holder.state.value.prefillHelp[Prefill.RACE_DISTANCE])
             assertEquals(bed.raceDate, holder.state.value.raceDate, "the untouched date still comes from the calendar")
             session.close()
         }

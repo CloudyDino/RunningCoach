@@ -171,7 +171,7 @@ class GeneratorHolderTest {
 
             val loaded = holder.state.value
             assertEquals(Triple(3, ownerRunDays, DayOfWeek.TUESDAY), loaded.runPattern())
-            assertTrue(loaded.runPatternInferred)
+            assertEquals(GeneratorHolder.RUN_PATTERN_HELP, loaded.prefillHelp[Prefill.RUN_PATTERN])
             holder.fillValidForm()
             holder.previewNow().join()
             val spec = assertNotNull(holder.state.value.preview, "${holder.state.value.fieldErrors}").spec
@@ -195,7 +195,7 @@ class GeneratorHolderTest {
 
             val coached = holder.state.first { it.recentRuns.isNotEmpty() }
             assertEquals(Triple(5, DayOfWeek.entries.toSet(), DayOfWeek.SUNDAY), coached.runPattern())
-            assertFalse(coached.runPatternInferred)
+            assertNull(coached.prefillHelp[Prefill.RUN_PATTERN])
             session.close()
         }
 
@@ -214,7 +214,7 @@ class GeneratorHolderTest {
 
             val edited = holder.state.value
             assertEquals(Triple(6, ownerRunDays + DayOfWeek.MONDAY, DayOfWeek.SATURDAY), edited.runPattern())
-            assertFalse(edited.runPatternInferred)
+            assertNull(edited.prefillHelp[Prefill.RUN_PATTERN])
             session.select(COACHED)
             testScheduler.runCurrent()
             assertEquals(
@@ -225,7 +225,7 @@ class GeneratorHolderTest {
             testScheduler.runCurrent()
             val again = holder.state.first { it.recentRuns.isNotEmpty() }
             assertEquals(Triple(3, ownerRunDays, DayOfWeek.TUESDAY), again.runPattern())
-            assertTrue(again.runPatternInferred)
+            assertEquals(GeneratorHolder.RUN_PATTERN_HELP, again.prefillHelp[Prefill.RUN_PATTERN])
             session.close()
         }
 
@@ -1637,7 +1637,11 @@ class GeneratorHolderTest {
 
             val state = holder.state.value
             assertNull(state.raceDate)
-            assertEquals("Choose the race date.", state.fieldErrors[PlanRequestValidator.FIELD_RACE_DATE], "${state.fieldErrors}")
+            assertEquals(
+                PlanRequestValidator.RACE_DATE_MISSING,
+                state.fieldErrors[PlanRequestValidator.FIELD_RACE_DATE],
+                "${state.fieldErrors}",
+            )
             assertNull(state.preview)
             assertNull(state.weeksHelp())
             session.close()
@@ -1734,7 +1738,7 @@ class GeneratorHolderTest {
             assertNull(holder.state.value.preview)
             assertEquals(
                 mapOf(
-                    PlanRequestValidator.FIELD_RACE_DATE to "Choose the race date.",
+                    PlanRequestValidator.FIELD_RACE_DATE to PlanRequestValidator.RACE_DATE_MISSING,
                     GeneratorHolder.FIELD_NAME to "Enter a plan name.",
                 ),
                 holder.state.value.fieldErrors,

@@ -13,9 +13,14 @@ import com.runningcoach.ui.components.Segmented
 /** The Down weeks select's options, every interval then Off (SPEC AC 84). */
 private val DOWN_WEEK_OPTIONS: List<Int?> = PlanRequestValidator.DOWN_WEEK_INTERVALS.sorted() + null
 
-/** A Maintenance plan's ceiling help: its fixed length, and how to go on (SPEC AC 107). */
-private val MAINTENANCE_HELP =
-    "${PlanRequestValidator.MAINTENANCE_WEEKS} weeks in four 4-week blocks; rebuild it to extend"
+/** The words for the block counts a plan's help line names. */
+private val COUNT_WORDS = listOf("one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
+
+/** A Maintenance plan's ceiling help: its fixed length in its blocks, and how to go on (SPEC AC 107). */
+internal val MAINTENANCE_HELP =
+    PlanRequestValidator.run {
+        "$MAINTENANCE_WEEKS weeks in ${COUNT_WORDS[MAINTENANCE_BLOCKS - 1]} $MAINTENANCE_BLOCK_WEEKS-week blocks; rebuild it to extend"
+    }
 
 /** The plan-type selector at the top of the form, with why a type was preselected under it (SPEC AC 104, 129). */
 @Composable
@@ -23,7 +28,7 @@ internal fun PlanTypeSelector(
     state: GeneratorState,
     holder: GeneratorHolder,
 ) {
-    Labelled("Plan type", help = state.planTypeHelp.takeIf { state.planType == PlanType.POST_RACE }) {
+    Labelled("Plan type", help = state.prefillHelp[Prefill.PLAN_TYPE]) {
         Segmented(PlanType.entries, state.planType, { it.displayName }, holder::setPlanType)
     }
 }
@@ -41,7 +46,7 @@ internal fun PlanTypeFields(
     val errors = state.fieldErrors
     val units = LocalUnits.current
     val name: @Composable () -> Unit = {
-        Field("Plan name", state.name, holder::setName, help = state.nameHelp, error = errors[GeneratorHolder.FIELD_NAME])
+        Field("Plan name", state.name, holder::setName, help = state.prefillHelp[Prefill.NAME], error = errors[GeneratorHolder.FIELD_NAME])
     }
     val start: @Composable () -> Unit = {
         DateField(
@@ -56,7 +61,11 @@ internal fun PlanTypeFields(
     when (state.planType) {
         PlanType.RACE -> {
             FieldRow(name) {
-                Labelled("Race distance", error = errors[PlanRequestValidator.FIELD_RACE_DISTANCE], help = state.raceDistanceHelp) {
+                Labelled(
+                    "Race distance",
+                    error = errors[PlanRequestValidator.FIELD_RACE_DISTANCE],
+                    help = state.prefillHelp[Prefill.RACE_DISTANCE],
+                ) {
                     Dropdown(
                         AnchorSelector.STANDARD_DISTANCES_M,
                         state.raceDistanceM,
@@ -73,7 +82,7 @@ internal fun PlanTypeFields(
                     holder::setRaceDate,
                     holder::raceSelectable,
                     error = errors[PlanRequestValidator.FIELD_RACE_DATE],
-                    help = state.raceDateHelp,
+                    help = state.prefillHelp[Prefill.RACE_DATE],
                 )
             }
         }
@@ -134,7 +143,7 @@ internal fun LongRunRow(
                     state.goalTime,
                     holder::setGoalTime,
                     placeholder = RACE_TIME_PLACEHOLDER,
-                    help = state.goalHelp ?: "Optional; a layoff moves it, never the paces",
+                    help = state.prefillHelp[Prefill.GOAL] ?: "Optional; a layoff moves it, never the paces",
                     error = state.fieldErrors[GeneratorHolder.FIELD_GOAL_TIME],
                 )
             }
@@ -152,12 +161,6 @@ internal fun ceilingLabel(type: PlanType): String? =
         PlanType.BASE -> "Target weekly volume"
         PlanType.POST_RACE -> null
     }
-
-/** The ceiling field's help for [type]: [default], else the Maintenance plan's length (SPEC AC 107). */
-internal fun ceilingHelp(
-    type: PlanType,
-    default: String,
-): String = if (type == PlanType.MAINTENANCE) MAINTENANCE_HELP else default
 
 @Composable
 private fun DownWeeksSelect(

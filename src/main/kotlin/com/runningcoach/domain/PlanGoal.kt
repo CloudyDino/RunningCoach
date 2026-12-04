@@ -10,6 +10,31 @@ import java.time.LocalDate
 sealed interface PlanGoal {
     val type: PlanType
 
+    /**
+     * The plan's weeks when it starts on [start], counted from the Monday on or before it as a spec counts them: through
+     * race week or the last recovery day's week, else the lead-in plus a Base plan's weeks or a Maintenance plan's.
+     */
+    fun weeks(start: LocalDate): Int {
+        val leadIn = leadInWeeks(mondayOnOrBefore(start), start)
+        return when (this) {
+            is Race -> PlanRequestValidator.planWeeks(start, date)
+            is Base -> leadIn + this.weeks
+            Maintenance -> leadIn + PlanRequestValidator.MAINTENANCE_WEEKS
+            is PostRace -> PlanRequestValidator.planWeeks(start, race.lastRecoveryDay)
+        }
+    }
+
+    /**
+     * The plan's last day when it starts on [start]: race day, a Post-race plan's last recovery day (AC 128), or the
+     * Sunday of the last of [weeks] for a plan without a race.
+     */
+    fun lastDay(start: LocalDate): LocalDate =
+        when (this) {
+            is Race -> date
+            is PostRace -> race.lastRecoveryDay
+            is Base, Maintenance -> mondayOnOrBefore(start).plusWeeks(weeks(start).toLong()).minusDays(1)
+        }
+
     data class Race(
         val date: LocalDate,
         val distanceM: Double,
@@ -44,20 +69,14 @@ sealed interface PlanGoal {
 sealed interface PlanGoalInput {
     val type: PlanType
 
-    /**
-     * The plan's last day when it starts on [startDate], as its validated spec's `PlanSpec.endDate`: the race day, the
-     * Sunday of the last full week, or the last recovery day; null while the race date or race day is still to be chosen.
-     */
-    fun lastDay(startDate: LocalDate): LocalDate? {
-        val folderStart = mondayOnOrBefore(startDate)
-        val leadIn = leadInWeeks(folderStart, startDate)
-        return when (this) {
-            is Race -> date
-            is Base -> folderStart.plusWeeks(leadIn + weeks.toLong()).minusDays(1)
-            Maintenance -> folderStart.plusWeeks(leadIn + PlanRequestValidator.MAINTENANCE_WEEKS.toLong()).minusDays(1)
-            is PostRace -> race?.lastRecoveryDay
+    /** The goal this input validates to; null while its race date or race day is still to be chosen. */
+    fun goal(): PlanGoal? =
+        when (this) {
+            is Race -> date?.let { PlanGoal.Race(it, distanceM) }
+            is Base -> PlanGoal.Base(weeks)
+            Maintenance -> PlanGoal.Maintenance
+            is PostRace -> race?.let(PlanGoal::PostRace)
         }
-    }
 
     data class Race(
         val date: LocalDate?,
@@ -93,9 +112,9 @@ sealed interface PlanGoalInput {
             type: PlanType,
             raceDate: LocalDate?,
             raceDistanceM: Double,
-            baseWeeks: Int = PlanRequestValidator.DEFAULT_BASE_WEEKS,
-            postRace: RecoveryRace? = null,
-            vRace: Double? = null,
+            baseWeeks: Int,
+            postRace: RecoveryRace?,
+            vRace: Double?,
         ): PlanGoalInput =
             when (type) {
                 PlanType.RACE -> Race(raceDate, raceDistanceM)

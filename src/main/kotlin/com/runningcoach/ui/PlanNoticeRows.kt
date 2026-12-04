@@ -3,6 +3,7 @@ package com.runningcoach.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
+import com.runningcoach.domain.PlanNotes
 import com.runningcoach.domain.PlanType
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.ButtonKind
@@ -21,7 +22,7 @@ internal fun PlanNoticeRows(
     holder: GeneratorHolder,
 ) {
     state.handOff?.let { notice ->
-        Notice("Your recovery runs to ${notice.lastRecoveryDay.format(Dates.dayMonth)}. Continue with a new plan from then.") {
+        Notice(PlanNotes.handOff(notice.lastRecoveryDay)) {
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
                 AppButton(PlanType.MAINTENANCE.displayName, { holder.handOff(PlanType.MAINTENANCE) }, kind = ButtonKind.PRIMARY)
                 AppButton(PlanType.BASE.displayName, { holder.handOff(PlanType.BASE) })

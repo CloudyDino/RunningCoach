@@ -1,0 +1,408 @@
+package com.runningcoach.ui
+
+import com.runningcoach.app.DtoMapping
+import com.runningcoach.app.methodId
+import com.runningcoach.data.AthleteSettings
+import com.runningcoach.data.PlanRecord
+import com.runningcoach.domain.Analytics
+import com.runningcoach.domain.AnchorSelector
+import com.runningcoach.domain.Availabilities
+import com.runningcoach.domain.Availability
+import com.runningcoach.domain.CalendarEvent
+import com.runningcoach.domain.CalendarSpan
+import com.runningcoach.domain.DAYS_PER_WEEK
+import com.runningcoach.domain.DayAvailability
+import com.runningcoach.domain.EventSpans
+import com.runningcoach.domain.FIVE_K_M
+import com.runningcoach.domain.GoalPrediction
+import com.runningcoach.domain.GradedReturn
+import com.runningcoach.domain.InjuryReport
+import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.PlanAvailability
+import com.runningcoach.domain.PlanGoalInput
+import com.runningcoach.domain.PlanNotes
+import com.runningcoach.domain.PlanRequestValidator
+import com.runningcoach.domain.PlanType
+import com.runningcoach.domain.PostRace
+import com.runningcoach.domain.ProgressionBasis
+import com.runningcoach.domain.RUN_TYPES
+import com.runningcoach.domain.RaceReadiness
+import com.runningcoach.domain.ReadinessSignals
+import com.runningcoach.domain.RecoveryRace
+import com.runningcoach.domain.RunActivity
+import com.runningcoach.domain.RunPattern
+import com.runningcoach.domain.UpcomingRace
+import com.runningcoach.domain.VolumeUnit
+import com.runningcoach.domain.formatDuration
+import com.runningcoach.domain.label
+import com.runningcoach.domain.methodFor
+import com.runningcoach.domain.stretchesOf
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+import kotlin.math.abs
+
+/**
+ * A field the plan builder prefills while the user has not set it since the athlete was selected (SPEC AC 189): the run
+ * pattern with its available and limited days, the plan type, Down weeks, the race distance, race date, plan name and
+ * goal time. Setting one marks it touched, and a later load or edit leaves it as set.
+ */
+enum class Prefill { RUN_PATTERN, PLAN_TYPE, DOWN_WEEKS, RACE_DISTANCE, RACE_DATE, NAME, GOAL }
+
+/**
+ * What a load read for the selected athlete as of [today] (null: nothing read yet): their stored [settings]; the
+ * progression basis in each volume unit ([bases], `Analytics.volumeBasis`); the calendar and away [spans] from
+ * [eventsFrom] on; the counted [historyRuns] and in-app injury [reports]; the applied plan's
+ * [appliedRecord] (null: none, or none stored); the [upcomingRace] (SPEC AC 150); the [readiness] signals (AC 153); the
+ * intervals.icu [weekdays] availability (null: unread) and the recent run [pattern].
+ */
+data class LoadedInputs(
+    val today: LocalDate? = null,
+    val settings: AthleteSettings = AthleteSettings(),
+    val bases: Map<VolumeUnit, ProgressionBasis> = emptyMap(),
+    val spans: List<CalendarSpan> = emptyList(),
+    val historyRuns: List<RunActivity> = emptyList(),
+    val reports: List<InjuryReport> = emptyList(),
+    val appliedRecord: PlanRecord? = null,
+    val upcomingRace: CalendarEvent? = null,
+    val readiness: ReadinessSignals? = null,
+    val weekdays: Map<DayOfWeek, DayAvailability>? = null,
+    val pattern: RunPattern? = null,
+) {
+    companion object {
+        val EMPTY = LoadedInputs()
+
+        /**
+         * A load's inputs on [today] from what it read: [settings], the [history] runs, the calendar [events] (null: they
+         * could not be read), the [appliedRecord] and the [weekdays] availability.
+         */
+        fun of(
+            today: LocalDate,
+            settings: AthleteSettings,
+            history: List<RunActivity>,
+            events: List<CalendarEvent>?,
+            appliedRecord: PlanRecord?,
+            weekdays: Map<DayOfWeek, DayAvailability>?,
+        ): LoadedInputs {
+            val spans = events?.let(EventSpans::spans).orEmpty() + DtoMapping.awaySpans(settings.awayPeriods)
+            val runs = history.filter { it.type in RUN_TYPES }
+            val reports = settings.injuryReports.map(DtoMapping::injuryReport)
+            val bases = VolumeUnit.entries.associateWith { Analytics.volumeBasis(runs, today, it, reports, spans) }
+            val pattern = Analytics.recentRunPattern(runs, today, spans)
+            val readiness =
+                ReadinessSignals(
+                    weeklyDistanceM = bases[VolumeUnit.DISTANCE_M]?.currentVolume,
+                    longestRunM = Analytics.longestRun(runs, today, Analytics.READINESS_LONGEST_RUN_WEEKS, VolumeUnit.DISTANCE_M),
+                    runsPerWeek = pattern?.runsPerWeek,
+                    weeklyTimeSec = bases[VolumeUnit.TIME_SEC]?.currentVolume,
+                    weeksWithRuns = Analytics.weeksWithRuns(runs, today, RaceReadiness.HISTORY_WEEKS.toLong()),
+                )
+            return LoadedInputs(
+                today = today,
+                settings = settings,
+                bases = bases,
+                spans = spans,
+                historyRuns = runs,
+                reports = reports,
+                appliedRecord = appliedRecord,
+                upcomingRace = UpcomingRace.find(events.orEmpty(), today),
+                readiness = readiness,
+                weekdays = weekdays,
+                pattern = pattern,
+            )
+        }
+    }
+}
+
+/**
+ * The plan builder's defaults (SPEC AC 54–57, 85, 129, 130, 149–152, 159–161, 167–177, 189, 217): every prefilled
+ * field's value and help line, and the notes, for a form, the inputs a load read and the fields the user has touched.
+ */
+internal object GeneratorDefaults {
+    /** How many days either side of a recovery's last day its hand-off shows (SPEC AC 130). */
+    const val HAND_OFF_DAYS = 7L
+
+    /**
+     * [form] as a load leaves it (SPEC AC 54–57, 129, 130, 149–152): each untouched field the [loaded] inputs prefill set
+     * from them, with its help line, the start date defaulted, then [refresh]ed.
+     */
+    fun apply(
+        form: GeneratorState,
+        loaded: LoadedInputs,
+        touched: Set<Prefill>,
+    ): GeneratorState {
+        val day = loaded.today ?: return refresh(form, loaded, touched)
+        val prefilled = withPlanTypeOffer(withRaceFields(withRunPattern(form, loaded, touched), loaded, touched), loaded, touched, day)
+        return refresh(prefilled, loaded, touched)
+    }
+
+    /**
+     * [form] as every edit leaves it: untouched Down weeks at the method's default (SPEC AC 85), the method's current
+     * volume computed from history (AC 40, 65), the Race plan's notes and its untouched goal.
+     */
+    fun refresh(
+        form: GeneratorState,
+        loaded: LoadedInputs,
+        touched: Set<Prefill>,
+    ): GeneratorState {
+        val method = methodFor(form.method)
+        val next =
+            form.copy(
+                downWeekEvery = if (Prefill.DOWN_WEEKS in touched) form.downWeekEvery else method.defaultDownWeekEvery,
+                computedCurrentVolume = loaded.bases[method.volumeUnit]?.currentVolume,
+            )
+        return withGoal(withNotes(next, loaded), loaded, touched)
+    }
+
+    /**
+     * [form]'s run pattern while untouched (SPEC AC 54–57): from the athlete's weekday availability when one is LIMITED or
+     * UNAVAILABLE ([fromAvailability]), else from the recent run pattern, else as it is.
+     */
+    internal fun withRunPattern(
+        form: GeneratorState,
+        loaded: LoadedInputs,
+        touched: Set<Prefill>,
+    ): GeneratorState {
+        val weekdays = loaded.weekdays
+        val pattern = loaded.pattern
+        return when {
+            Prefill.RUN_PATTERN in touched -> form
+            weekdays != null && weekdays.values.any { it.availability != Availability.NORMAL } -> fromAvailability(form, weekdays, pattern)
+            pattern != null ->
+                form
+                    .copy(
+                        runsPerWeek = pattern.runsPerWeek,
+                        unavailableDays = DayOfWeek.entries.toSet() - pattern.runDays,
+                        longRunDay = pattern.longRunDay,
+                        limitedWeekdays = emptyMap(),
+                    ).withHelp(Prefill.RUN_PATTERN, GeneratorHolder.RUN_PATTERN_HELP)
+            else -> form
+        }
+    }
+
+    /**
+     * [form]'s run pattern from the athlete's [weekdays] (SPEC AC 54–56): every weekday not UNAVAILABLE available, the
+     * LIMITED ones limited with their caps; the recent [pattern]'s runs a week, else the form's, at most the available
+     * days; its long-run day when available and not limited, else the last such weekday, else the form's, whose error
+     * then shows.
+     */
+    private fun fromAvailability(
+        form: GeneratorState,
+        weekdays: Map<DayOfWeek, DayAvailability>,
+        pattern: RunPattern?,
+    ): GeneratorState {
+        val available = DayOfWeek.entries.filter { weekdays.getValue(it).availability != Availability.UNAVAILABLE }
+        val limited =
+            available
+                .filter { weekdays.getValue(it).availability == Availability.LIMITED }
+                .associateWith { weekdays.getValue(it).capSec }
+        val open = available - limited.keys
+        val runs = pattern?.runsPerWeek ?: form.runsPerWeek
+        return form
+            .copy(
+                runsPerWeek = if (available.isEmpty()) runs else minOf(runs, available.size),
+                unavailableDays = DayOfWeek.entries.toSet() - available.toSet(),
+                limitedWeekdays = limited,
+                longRunDay = pattern?.longRunDay?.takeIf { it in open } ?: open.lastOrNull() ?: form.longRunDay,
+            ).withHelp(Prefill.RUN_PATTERN, GeneratorHolder.AVAILABILITY_HELP)
+    }
+
+    /**
+     * [form] with the untouched race fields set (SPEC AC 149–152): the upcoming calendar race's date, and its name while
+     * the name is blank; the race distance from the calendar race when it is not the one the remembered choice was made
+     * under, else the choice, else the readiness suggestion (AC 156). Each field the calendar set says so.
+     */
+    internal fun withRaceFields(
+        form: GeneratorState,
+        loaded: LoadedInputs,
+        touched: Set<Prefill>,
+    ): GeneratorState {
+        val signals = loaded.readiness ?: return form
+        val upcoming = loaded.upcomingRace
+        val choice = loaded.settings.raceDistanceChoice
+        var next = form
+        if (Prefill.RACE_DISTANCE !in touched) {
+            val calendar = upcoming?.takeIf { choice == null || it.id != choice.eventId }?.let(UpcomingRace::distanceM)
+            next =
+                next
+                    .copy(raceDistanceM = calendar ?: choice?.distanceMeters ?: RaceReadiness.suggest(signals, form.method))
+                    .withHelp(Prefill.RACE_DISTANCE, GeneratorHolder.CALENDAR_HELP.takeIf { calendar != null })
+        }
+        if (upcoming != null && Prefill.RACE_DATE !in touched) {
+            next = next.copy(raceDate = upcoming.date).withHelp(Prefill.RACE_DATE, GeneratorHolder.CALENDAR_HELP)
+        }
+        if (upcoming != null && Prefill.NAME !in touched && form.name.isBlank()) {
+            next = next.copy(name = upcoming.name).withHelp(Prefill.NAME, GeneratorHolder.CALENDAR_HELP)
+        }
+        return next
+    }
+
+    /**
+     * [form] with the plan type's offers while it is untouched: Post-race recovery preselected from the day after a Race
+     * plan's race that has just passed (SPEC AC 129), and the hand-off after an ending recovery (AC 130); the start date
+     * defaulted to the Monday after [day] when not yet set.
+     */
+    internal fun withPlanTypeOffer(
+        form: GeneratorState,
+        loaded: LoadedInputs,
+        touched: Set<Prefill>,
+        day: LocalDate,
+    ): GeneratorState {
+        val untouched = Prefill.PLAN_TYPE !in touched
+        // A pick, or an offer already taken, is never overridden by the offer.
+        val passed = passedRace(loaded.appliedRecord, day).takeIf { untouched && form.planType == PlanType.RACE }
+        val offered =
+            passed?.let { race ->
+                form
+                    .copy(
+                        planType = PlanType.POST_RACE,
+                        postRaceDate = race.raceDate,
+                        postRaceDistanceM = race.raceDistanceM,
+                        startDate = dayAfter(race.raceDate, day),
+                    ).withHelp(Prefill.PLAN_TYPE, PlanNotes.racePassed(race.raceDate))
+            } ?: form
+        return offered.copy(
+            startDate = offered.startDate ?: PlanRequestValidator.defaultStartDate(day),
+            handOff = handOffFor(loaded.appliedRecord, day, form.method).takeIf { untouched },
+        )
+    }
+
+    /** The applied plan's race when the plan is a Race plan whose race passed 1 to L − 1 days before [day] (SPEC AC 129). */
+    private fun passedRace(
+        record: PlanRecord?,
+        day: LocalDate,
+    ): RecoveryRace? {
+        if (record?.planType != PlanType.RACE.name) return null
+        val raceDate = record.raceDate?.let(LocalDate::parse) ?: return null
+        val race = RecoveryRace(raceDate, record.raceDistanceMeters ?: FIVE_K_M)
+        return race.takeIf { ChronoUnit.DAYS.between(raceDate, day) in 1 until PostRace.recoveryDays(race.raceDistanceM) }
+    }
+
+    /**
+     * The hand-off when the applied plan is a Post-race plan whose last recovery day is within [HAND_OFF_DAYS] of [day]
+     * (SPEC AC 130), with that plan's method, else [method].
+     */
+    private fun handOffFor(
+        record: PlanRecord?,
+        day: LocalDate,
+        method: MethodId,
+    ): HandOffNotice? {
+        if (record?.planType != PlanType.POST_RACE.name) return null
+        val raceDate = record.raceDate?.let(LocalDate::parse) ?: return null
+        val last = PostRace.lastRecoveryDay(raceDate, record.raceDistanceMeters ?: FIVE_K_M)
+        if (abs(ChronoUnit.DAYS.between(last, day)) > HAND_OFF_DAYS) return null
+        return HandOffNotice(last, dayAfter(last, day), record.postRaceVolume, record.methodId ?: method)
+    }
+
+    /**
+     * [form] with a Race plan's notes, neither of which blocks the preview or Create: the race-day note, from the first
+     * UNAVAILABLE span covering the race date (SPEC AC 26, 27, 211), and the readiness note for its race distance, dates
+     * and the [loaded] signals (AC 159–161).
+     */
+    internal fun withNotes(
+        form: GeneratorState,
+        loaded: LoadedInputs,
+    ): GeneratorState {
+        if (form.planType != PlanType.RACE) return form.copy(raceDayNote = null, readinessNote = null)
+        val span =
+            form.raceDate?.let { date ->
+                EventSpans.covering(loaded.spans, date).firstOrNull { it.effectiveAvailability == Availability.UNAVAILABLE }
+            }
+        val signals = loaded.readiness
+        val start = form.startDate
+        return form.copy(
+            raceDayNote = span?.let(PlanNotes::raceDayInside),
+            readinessNote =
+                if (signals != null && start != null) {
+                    RaceReadiness.note(form.raceDistanceM, signals, form.method, start, form.raceDate)
+                } else {
+                    null
+                },
+        )
+    }
+
+    /**
+     * [form] with an untouched Race goal prefilled (SPEC AC 167–175, 217): the time the anchor's VDOT plus the expected
+     * gain over the full weeks to the race predicts at the race distance ([GoalPrediction.predict]), slowed 1% per full
+     * week of each away stretch of 6 days or more before race day, with the help line naming each part; blank with no
+     * help without an anchor or a time the tables can give. A touched goal, and a plan without a race, keep theirs.
+     */
+    internal fun withGoal(
+        form: GeneratorState,
+        loaded: LoadedInputs,
+        touched: Set<Prefill>,
+    ): GeneratorState {
+        if (Prefill.GOAL in touched || form.planType != PlanType.RACE) return form
+        val anchor = form.selectedAnchor
+        val start = form.startDate
+        val blank = form.copy(goalTime = "").withHelp(Prefill.GOAL, null)
+        if (anchor == null || start == null || form.today == null) return blank
+        val raceDate = form.raceDate?.takeIf { it > start }
+        val fullWeeks = raceDate?.let { PlanRequestValidator.fullWeeks(start, it) }
+        val vdot = AnchorSelector.anchorVdot(anchor)
+        val predicted = GoalPrediction.predict(vdot, form.raceDistanceM, fullWeeks) ?: return blank
+        val weeksAway =
+            raceDate
+                ?.let { availability(PlanGoalInput.Race(it, form.raceDistanceM), start, loaded).awayStretches() }
+                .orEmpty()
+                .filter { it.days >= GradedReturn.LAYOFF_MIN_DAYS && it.first < raceDate }
+                .sumOf { it.days / DAYS_PER_WEEK }
+        val name = anchor.activityId?.let { id -> form.recentRuns.firstOrNull { it.id == id }?.name } ?: anchor.source.label
+        return form
+            .copy(goalTime = formatDuration(GoalPrediction.withAway(predicted.timeSec, weeksAway).toLong()))
+            .withHelp(Prefill.GOAL, PlanNotes.goalHelp(vdot, name, anchor.date, fullWeeks, predicted.gain, weeksAway))
+    }
+
+    /**
+     * The availability of [goal]'s plan dates from [start] through its last day, resolved from the [loaded] spans (SPEC
+     * AC 24), and the away stretches of 3 days or more ending before [start] whose return window reaches it, each at its
+     * full length; none while the plan's last day is still to be chosen.
+     */
+    fun availability(
+        goal: PlanGoalInput,
+        start: LocalDate,
+        loaded: LoadedInputs,
+    ): PlanAvailability {
+        val day = loaded.today ?: return PlanAvailability.NONE
+        val last = goal.goal()?.lastDay(start) ?: return PlanAvailability.NONE
+        val before = Availabilities.resolveRange(loaded.spans, eventsFrom(day), start.minusDays(1))
+        val earlier =
+            stretchesOf(before.filterValues { it.availability == Availability.UNAVAILABLE }.keys)
+                .filter { stretch -> GradedReturn.window(stretch)?.let { it.last >= start } == true }
+        return PlanAvailability(Availabilities.resolveRange(loaded.spans, start, last), earlier)
+    }
+
+    /**
+     * V_race in [unit] (SPEC AC 127): the current volume as of race day [raceDate] from the [loaded] runs, else the
+     * applied Race plan's current volume when it is in [unit]; null without either.
+     */
+    fun vRace(
+        raceDate: LocalDate,
+        unit: VolumeUnit,
+        loaded: LoadedInputs,
+    ): Double? =
+        Analytics.currentVolume(loaded.historyRuns, raceDate, unit, loaded.spans, loaded.reports)
+            ?: loaded.appliedRecord
+                ?.takeIf { it.planType == PlanType.RACE.name && it.methodId?.let(::methodFor)?.volumeUnit == unit }
+                ?.basis
+                ?.currentVolume
+
+    /** The last day a load on [day] reads calendar events through: the longest plan from the default start (SPEC AC 24). */
+    fun eventsThrough(day: LocalDate): LocalDate =
+        PlanRequestValidator.defaultStartDate(day).plusWeeks(PlanRequestValidator.LONGEST_PLAN_WEEKS.toLong())
+
+    /** The first day calendar events are read from for a load on [day]: as far back as a recent injury counts. */
+    fun eventsFrom(day: LocalDate): LocalDate = day.minusWeeks(Analytics.RECENT_INJURY_WEEKS)
+}
+
+/** This form with [field]'s help line [text], or none. */
+internal fun GeneratorState.withHelp(
+    field: Prefill,
+    text: String?,
+): GeneratorState = copy(prefillHelp = if (text == null) prefillHelp - field else prefillHelp + (field to text))
+
+/** The later of the day after [date] and tomorrow, [today] being today: where a plan after [date] may start. */
+internal fun dayAfter(
+    date: LocalDate,
+    today: LocalDate,
+): LocalDate = maxOf(date, today).plusDays(1)

@@ -81,14 +81,13 @@ class GoalPrefillTest {
             val loaded = holder.state.value
             assertEquals(anchorDate, loaded.selectedAnchor?.date)
             assertEquals(predicted(loaded, null), loaded.goalTime, "no race date: no gain")
-            assertEquals(help(loaded), loaded.goalHelp)
+            assertEquals(help(loaded), loaded.prefillHelp[Prefill.GOAL])
 
             bed.fillRace(holder)
             val race = holder.state.value
             assertEquals(FULL_WEEKS, PlanRequestValidator.fullWeeks(bed.start, bed.raceDate))
             assertEquals(predicted(race, FULL_WEEKS), race.goalTime)
-            assertEquals("${help(race)} + expected gain over 12 weeks (+1 VDOT)", race.goalHelp)
-            assertEquals(GoalDraft.UNTOUCHED, race.goalDraft)
+            assertEquals("${help(race)} + expected gain over 12 weeks (+1 VDOT)", race.prefillHelp[Prefill.GOAL])
             holder.previewNow().join()
             val spec = assertNotNull(holder.state.value.preview).spec
             assertEquals(GoalPrediction.predict(race.vdot(), TEN_K_M, FULL_WEEKS)?.timeSec, spec.goalTimeSec)
@@ -117,7 +116,9 @@ class GoalPrefillTest {
             val manual = holder.state.value
             assertEquals(predicted(manual, FULL_WEEKS - 1), manual.goalTime)
             assertTrue(
-                assertNotNull(manual.goalHelp).startsWith("Predicted from VDOT ${formatOneDecimal(manual.vdot())} (Entered by hand, "),
+                assertNotNull(
+                    manual.prefillHelp[Prefill.GOAL],
+                ).startsWith("Predicted from VDOT ${formatOneDecimal(manual.vdot())} (Entered by hand, "),
             )
             session.close()
         }
@@ -136,8 +137,8 @@ class GoalPrefillTest {
             holder.load().join()
 
             val state = holder.state.value
-            assertEquals(TYPED to GoalDraft.EDITED, state.goalTime to state.goalDraft)
-            assertNull(state.goalHelp)
+            assertEquals(TYPED, state.goalTime)
+            assertNull(state.prefillHelp[Prefill.GOAL])
             session.close()
         }
 
@@ -156,7 +157,7 @@ class GoalPrefillTest {
             holder.previewNow().join()
 
             val state = holder.state.value
-            assertEquals("" to GoalDraft.CLEARED, state.goalTime to state.goalDraft)
+            assertEquals("" to null, state.goalTime to state.prefillHelp[Prefill.GOAL])
             val plan = assertNotNull(state.preview)
             assertNull(plan.spec.goalTimeSec)
             assertNull(DtoMapping.planRecord(plan, FOLDER_ID, OWNER, OWNER).goalTimeSec)
@@ -171,7 +172,7 @@ class GoalPrefillTest {
             holder.load().join()
             bed.fillRace(holder)
             assertNull(holder.state.value.selectedAnchor)
-            assertEquals("" to null, holder.state.value.goalTime to holder.state.value.goalHelp)
+            assertEquals("" to null, holder.state.value.goalTime to holder.state.value.prefillHelp[Prefill.GOAL])
 
             // A 3:21 mile resolves at its own VDOT, but not 2 VDOT faster, over 16 weeks.
             holder.addManualRace(bed.today.minusDays(3), METERS_PER_MILE, FAST_MILE_SEC).join()
@@ -179,7 +180,7 @@ class GoalPrefillTest {
             holder.setRaceDate(bed.raceDate.plusWeeks(4))
             val beyond = holder.state.value
             assertNotNull(GoalPrediction.predict(beyond.vdot(), METERS_PER_MILE, null), "the fixture resolves without a gain")
-            assertEquals("" to null, beyond.goalTime to beyond.goalHelp)
+            assertEquals("" to null, beyond.goalTime to beyond.prefillHelp[Prefill.GOAL])
             session.close()
         }
 
@@ -217,14 +218,14 @@ class GoalPrefillTest {
             holder.setGoalTime(TYPED)
 
             val coached = select(holder, COACHED, session)
-            assertEquals(GoalDraft.UNTOUCHED, coached.goalDraft)
+            assertEquals(help(coached), coached.prefillHelp[Prefill.GOAL], "untouched, so prefilled")
             assertEquals(predicted(coached, null), coached.goalTime, "an athlete with no draft is prefilled")
             holder.setGoalTime("")
 
             val owner = select(holder, OWNER, session)
-            assertEquals(TYPED to GoalDraft.EDITED, owner.goalTime to owner.goalDraft)
+            assertEquals(TYPED to null, owner.goalTime to owner.prefillHelp[Prefill.GOAL])
             val back = select(holder, COACHED, session)
-            assertEquals("" to GoalDraft.CLEARED, back.goalTime to back.goalDraft)
+            assertEquals("" to null, back.goalTime to back.prefillHelp[Prefill.GOAL])
             val prefs = dir.resolve("preferences.json")
             assertFalse(Files.exists(prefs) && TYPED in prefs.readText(), "no goal draft in prefs")
             session.close()
@@ -271,7 +272,7 @@ class GoalPrefillTest {
                 ),
                 fields(again),
             )
-            assertEquals(GeneratorHolder.CALENDAR_HELP, again.nameHelp)
+            assertEquals(GeneratorHolder.CALENDAR_HELP, again.prefillHelp[Prefill.NAME])
             session.close()
         }
 
@@ -313,7 +314,7 @@ class GoalPrefillTest {
 
             val state = holder.state.value
             assertEquals(predicted(state, FULL_WEEKS, weeksAway = 2), state.goalTime)
-            assertTrue(assertNotNull(state.goalHelp).endsWith(" − 2 weeks away (+2%)"), state.goalHelp)
+            assertTrue(assertNotNull(state.prefillHelp[Prefill.GOAL]).endsWith(" − 2 weeks away (+2%)"), state.prefillHelp[Prefill.GOAL])
             // The AC's fixture: a predicted 50:00 is 51:00 after 2 weeks away.
             assertEquals("51:00", formatDuration(GoalPrediction.withAway(FIFTY_MINUTES, 2).toLong()))
             session.close()

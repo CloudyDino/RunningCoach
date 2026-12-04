@@ -284,7 +284,7 @@ class GeneratorPlanTypesTest {
             val offered = holder.state.value
             assertEquals(PlanType.POST_RACE, offered.planType)
             assertEquals(bed.today.minusDays(OFFER_DAYS) to TEN_K_M, offered.postRaceDate to offered.postRaceDistanceM)
-            assertEquals("Your race on 25 Feb has passed", offered.planTypeHelp)
+            assertEquals("Your race on 25 Feb has passed", offered.prefillHelp[Prefill.PLAN_TYPE])
             assertEquals(bed.today.plusDays(1), offered.startDate)
             holder.previewNow().join()
             assertIs<PlanGoal.PostRace>(assertNotNull(holder.state.value.preview, "${holder.state.value.validation}").spec.goal)

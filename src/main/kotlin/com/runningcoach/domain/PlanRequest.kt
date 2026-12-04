@@ -107,13 +107,7 @@ data class PlanSpec(
      * The plan's last day: race day, a Post-race plan's last recovery day (AC 128), or the Sunday of the last full week of
      * any other plan without a race.
      */
-    val endDate: LocalDate
-        get() =
-            when (goal) {
-                is PlanGoal.Race -> goal.date
-                is PlanGoal.PostRace -> goal.race.lastRecoveryDay
-                is PlanGoal.Base, PlanGoal.Maintenance -> folderStart.plusWeeks(weeks.toLong()).minusDays(1)
-            }
+    val endDate: LocalDate get() = goal.lastDay(startDate)
 
     /** The week index, in weeks from [folderStart], of full week [fullWeek] (week 1 is the first). */
     fun weekIndex(fullWeek: Int): Int = leadInWeeks + fullWeek - 1
@@ -170,6 +164,10 @@ object PlanRequestValidator {
     const val FIELD_WEEKS = "weeks"
     const val FIELD_RACE_DAY = "raceDay"
 
+    /** The race-date and race-day errors while each is still to be chosen; the form reports them before validating. */
+    const val RACE_DATE_MISSING = "Choose a race date."
+    const val RACE_DAY_MISSING = "Choose a race day."
+
     /** A Post-race plan's start-date error once its recovery has ended (SPEC AC 110). */
     const val RECOVERY_OVER_MESSAGE = "Recovery from this race is over"
 
@@ -189,8 +187,18 @@ object PlanRequestValidator {
     val BASE_WEEKS = 6..30
     const val DEFAULT_BASE_WEEKS = 10
 
-    /** The full weeks of a Maintenance plan: four 4-week blocks (SPEC AC 118). */
-    const val MAINTENANCE_WEEKS = 16
+    /** The weeks field's error for a number outside [BASE_WEEKS]. */
+    val BASE_WEEKS_MESSAGE = "Choose ${BASE_WEEKS.first} to ${BASE_WEEKS.last} weeks."
+
+    /** A Maintenance plan's blocks and their weeks (SPEC AC 107, 118). */
+    const val MAINTENANCE_BLOCKS = 4
+    const val MAINTENANCE_BLOCK_WEEKS = 4
+
+    /** The full weeks of a Maintenance plan: [MAINTENANCE_BLOCKS] blocks of [MAINTENANCE_BLOCK_WEEKS] (SPEC AC 118). */
+    const val MAINTENANCE_WEEKS = MAINTENANCE_BLOCKS * MAINTENANCE_BLOCK_WEEKS
+
+    /** The most weeks any plan runs, [planWeeks] counting a Base plan's lead-in week. */
+    val LONGEST_PLAN_WEEKS = maxOf(PLAN_WEEKS.last, BASE_WEEKS.last + 1)
 
     /** The down-week intervals a plan may have; null is Off (SPEC AC 86). */
     val DOWN_WEEK_INTERVALS = setOf(3, 4, 5)
@@ -321,23 +329,9 @@ object PlanRequestValidator {
         val race = req.goal as? PlanGoalInput.Race
         // Maintenance and Post-race plans have no down weeks, so they ignore the setting (SPEC AC 118, 126).
         val downWeeks = req.goal.type.hasDownWeeks
-        val leadIn = leadInWeeks(mondayOnOrBefore(start), start)
         // Null while a race date or race day is still to be chosen.
-        val goal =
-            when (val input = req.goal) {
-                is PlanGoalInput.Race -> input.date?.let { PlanGoal.Race(it, input.distanceM) }
-                is PlanGoalInput.Base -> PlanGoal.Base(input.weeks)
-                PlanGoalInput.Maintenance -> PlanGoal.Maintenance
-                is PlanGoalInput.PostRace -> input.race?.let(PlanGoal::PostRace)
-            }
-        val weeks =
-            when (goal) {
-                is PlanGoal.Race -> planWeeks(start, goal.date)
-                is PlanGoal.Base -> leadIn + goal.weeks
-                PlanGoal.Maintenance -> leadIn + MAINTENANCE_WEEKS
-                is PlanGoal.PostRace -> planWeeks(start, goal.race.lastRecoveryDay)
-                null -> null
-            }
+        val goal = req.goal.goal()
+        val weeks = goal?.weeks(start)
         val anchorVdot = AnchorSelector.anchorVdot(anchor)
         val errors =
             buildList {
@@ -360,7 +354,7 @@ object PlanRequestValidator {
                     add(ValidationError(FIELD_START_DATE, "The start date $start is before today (${req.today})."))
                 }
                 if (race != null && weeks == null) {
-                    add(ValidationError(FIELD_RACE_DATE, "Choose a race date."))
+                    add(ValidationError(FIELD_RACE_DATE, RACE_DATE_MISSING))
                 } else if (race != null && weeks !in PLAN_WEEKS) {
                     add(
                         ValidationError(
@@ -373,11 +367,11 @@ object PlanRequestValidator {
                 when (val input = req.goal) {
                     is PlanGoalInput.Base ->
                         if (input.weeks !in BASE_WEEKS) {
-                            add(ValidationError(FIELD_WEEKS, "Choose ${BASE_WEEKS.first} to ${BASE_WEEKS.last} weeks."))
+                            add(ValidationError(FIELD_WEEKS, BASE_WEEKS_MESSAGE))
                         }
                     is PlanGoalInput.PostRace ->
                         when {
-                            input.race == null -> add(ValidationError(FIELD_RACE_DAY, "Choose a race day."))
+                            input.race == null -> add(ValidationError(FIELD_RACE_DAY, RACE_DAY_MISSING))
                             input.race.raceDate > start -> add(ValidationError(FIELD_RACE_DAY, "The race day is after the start date."))
                             start > input.race.lastRecoveryDay -> add(ValidationError(FIELD_START_DATE, RECOVERY_OVER_MESSAGE))
                         }

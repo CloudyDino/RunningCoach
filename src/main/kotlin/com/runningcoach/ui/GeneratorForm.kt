@@ -103,7 +103,7 @@ internal fun FormCard(
         }
         PlanTypeFields(state, holder)
         PlanNoticeRows(state, holder)
-        val patternHelp = state.runPatternHelp
+        val patternHelp = state.prefillHelp[Prefill.RUN_PATTERN]
         Labelled("Runs per week and available days", error = errors[PlanRequestValidator.FIELD_RUNS_PER_WEEK], help = patternHelp) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.l),
@@ -179,16 +179,19 @@ private fun StepperButton(
     }
 }
 
-/** A weekday's available toggle; a [limited] one, its label the tooltip, is marked by a quieter fill (SPEC AC 60). */
+/**
+ * A weekday's available toggle; a limited one, with its [limitedLabel] as the tooltip, is marked by a quieter fill (SPEC
+ * AC 60).
+ */
 @Composable
 private fun DayToggle(
     day: DayOfWeek,
     available: Boolean,
-    limited: String?,
+    limitedLabel: String?,
     onClick: () -> Unit,
 ) {
-    if (limited != null) {
-        WithTooltip(limited) { DayToggleBox(day, available, limited = true, onClick) }
+    if (limitedLabel != null) {
+        WithTooltip(limitedLabel) { DayToggleBox(day, available, limited = true, onClick) }
     } else {
         DayToggleBox(day, available, limited = false, onClick)
     }
@@ -266,7 +269,7 @@ private fun VolumeFields(
                     { holder.setCeilingIn(it, perUnit) },
                     placeholder = state.ceilingHint(perUnit),
                     suffix = suffix,
-                    help = ceilingHelp(state.planType, state.ceilingHelp { units.volume(unit, it) }),
+                    help = state.ceilingHelp { units.volume(unit, it) },
                     error = state.fieldErrors[PlanRequestValidator.FIELD_VOLUME_CEILING],
                 )
             }
