@@ -11,8 +11,8 @@ import com.runningcoach.app.CreateResult
 import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.VerificationRunner
 import com.runningcoach.data.ApplyPlanDto
+import com.runningcoach.data.EventDto
 import com.runningcoach.data.FolderCreateDto
-import com.runningcoach.data.IntervalsJson
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.data.SportSettingsUpdateDto
 import com.runningcoach.data.WorkoutCreateDto
@@ -39,6 +39,7 @@ import io.ktor.http.HttpMethod
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
@@ -140,25 +141,36 @@ class WriteSafetyTest {
     @Test
     fun `AC 14 (2a-features) no body the client sends and no client source carries a training availability field`() {
         val client = sources("data").getValue("data/IntervalsClient.kt")
-        // Every write body, each field set, as sent; the client may send no other body type.
+        // Every write body's schema, the types it holds included, so a field counts whatever value a caller gives it; the
+        // client may send no other body type.
         val bodies =
             listOf(
-                FolderCreateDto::class to
-                    IntervalsJson.encodeToString(
-                        FolderCreateDto("PLAN", "Spring 10K", "2027-03-01T00:00:00", listOf("Run"), listOf("PACE")),
-                    ),
-                WorkoutCreateDto::class to IntervalsJson.encodeToString(WorkoutCreateDto(1, "Run", 3, "Easy 5.0 mi", "- Easy 5mi")),
-                WorkoutUpdateDto::class to IntervalsJson.encodeToString(WorkoutUpdateDto("Easy 4.0 mi", "- Easy 4mi")),
-                ApplyPlanDto::class to IntervalsJson.encodeToString(ApplyPlanDto(1, "2027-03-01")),
-                SportSettingsUpdateDto::class to IntervalsJson.encodeToString(SportSettingsUpdateDto(3.5)),
+                FolderCreateDto::class to FolderCreateDto.serializer().descriptor,
+                WorkoutCreateDto::class to WorkoutCreateDto.serializer().descriptor,
+                WorkoutUpdateDto::class to WorkoutUpdateDto.serializer().descriptor,
+                ApplyPlanDto::class to ApplyPlanDto.serializer().descriptor,
+                SportSettingsUpdateDto::class to SportSettingsUpdateDto.serializer().descriptor,
             )
         val sent = Regex("""body: (\w+Dto)\b|\b(\w+Dto)\(""").findAll(client).map { it.groupValues.drop(1).first(String::isNotEmpty) }
         assertEquals(bodies.map { it.first.simpleName }.toSet(), sent.toSet())
-        val json = bodies.map { it.second }
+        val fields = bodies.flatMap { serialNames(it.second) }.toSet()
+        // The walk does find the fields where a DTO has them.
+        assertTrue(AVAILABILITY_FIELDS.all { it in serialNames(EventDto.serializer().descriptor) })
 
         for (field in AVAILABILITY_FIELDS) {
-            assertTrue(json.none { field in it }, "$field in $json")
+            assertTrue(field !in fields, "$field in a write body: $fields")
             assertTrue(field !in client, "$field in the client")
+        }
+    }
+
+    /** Every element name of [descriptor] and of the types it holds, at any depth. */
+    private fun serialNames(
+        descriptor: SerialDescriptor,
+        seen: MutableSet<String> = mutableSetOf(),
+    ): List<String> {
+        if (!seen.add(descriptor.serialName)) return emptyList()
+        return (0 until descriptor.elementsCount).flatMap { i ->
+            listOf(descriptor.getElementName(i)) + serialNames(descriptor.getElementDescriptor(i), seen)
         }
     }
 

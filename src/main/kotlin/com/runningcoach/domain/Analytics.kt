@@ -165,7 +165,7 @@ object Analytics {
         val injuries =
             reports.map { it.startDate to (it.resolvedOn ?: today) } +
                 spans
-                    .filter { it.kind == SpanKind.INJURED && it.effectiveAvailability != Availability.NORMAL }
+                    .filter { it.kind == SpanKind.INJURED && it.restricts }
                     .map { it.first to it.last }
         return injuries.any { (first, last) -> first <= today && last >= from }
     }
@@ -235,7 +235,7 @@ object Analytics {
     private fun restricted(
         spans: List<CalendarSpan>,
         weekStart: LocalDate,
-    ): Boolean = spans.any { it.effectiveAvailability != Availability.NORMAL && overlapsWeek(it.first, it.last, weekStart) }
+    ): Boolean = spans.any { it.restricts && overlapsWeek(it.first, it.last, weekStart) }
 
     /** Whether [first] through [last] shares a day with the Monday–Sunday week from [weekStart]. */
     private fun overlapsWeek(

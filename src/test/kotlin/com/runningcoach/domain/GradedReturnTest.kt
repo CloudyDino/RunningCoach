@@ -12,7 +12,7 @@ class GradedReturnTest {
     private val first = LocalDate.of(2027, 3, 1)
 
     /** The window after a [days]-day stretch from [first]. */
-    private fun window(days: Int) = assertNotNull(GradedReturn.window(first, first.plusDays(days - 1L)))
+    private fun window(days: Int) = assertNotNull(GradedReturn.window(DateStretch(first, first.plusDays(days - 1L))))
 
     /** Each day of the window after a [days]-day stretch with its share. */
     private fun shares(days: Int): List<Double?> {
@@ -37,7 +37,7 @@ class GradedReturnTest {
             ),
             kinds,
         )
-        assertNull(GradedReturn.window(first, first.plusDays(1)))
+        assertNull(GradedReturn.window(DateStretch(first, first.plusDays(1))))
         assertEquals(ReturnKind.EASY_ONLY, window(3).kind)
     }
 
@@ -45,7 +45,7 @@ class GradedReturnTest {
     fun `the window is as long as the stretch, from the day after it`() {
         val window = window(7)
 
-        assertEquals(7, window.stretchDays)
+        assertEquals(7, window.stretch.days)
         assertEquals(first.plusDays(7), window.first)
         assertEquals(first.plusDays(13), window.last)
         assertEquals(1, window.dayNumber(window.first))

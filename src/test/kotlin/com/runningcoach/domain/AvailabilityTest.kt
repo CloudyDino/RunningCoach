@@ -3,6 +3,7 @@ package com.runningcoach.domain
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class AvailabilityTest {
     private val monday = LocalDate.of(2027, 3, 1)
@@ -90,6 +91,20 @@ class AvailabilityTest {
             ),
             Availabilities.resolveRange(spans, monday, monday.plusDays(10)),
         )
+    }
+
+    @Test
+    fun `only an UNAVAILABLE SICK or INJURED span stops training, and any LIMITED or UNAVAILABLE span restricts (AC 15, 17)`() {
+        for (kind in SpanKind.entries) {
+            for (availability in Availability.entries) {
+                val span = span(availability, kind = kind)
+
+                assertEquals(kind.illness && availability == Availability.UNAVAILABLE, span.stopsTraining, "$kind $availability")
+                assertEquals(availability != Availability.NORMAL, span.restricts, "$kind $availability")
+            }
+        }
+        // A LIMITED illness with no running sport is unavailable.
+        assertTrue(span(Availability.LIMITED, sports = listOf("Ride"), kind = SpanKind.SICK).stopsTraining)
     }
 
     @Test

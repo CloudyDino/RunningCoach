@@ -7,15 +7,13 @@ import kotlin.math.floor
 /** How the days after an away stretch or a layoff are run (SPEC D4, D5). */
 enum class ReturnKind { NONE, EASY_ONLY, HALVES, THIRDS }
 
-/** The return window after a stretch [stretchFirst] through [stretchLast]: as many days as the stretch, from the day after. */
+/** The return window after [stretch]: as many days as the stretch, from the day after it. */
 data class ReturnWindow(
-    val stretchFirst: LocalDate,
-    val stretchLast: LocalDate,
+    val stretch: DateStretch,
 ) {
-    val stretchDays: Int get() = ChronoUnit.DAYS.between(stretchFirst, stretchLast).toInt() + 1
-    val kind: ReturnKind get() = GradedReturn.kind(stretchDays)
-    val first: LocalDate get() = stretchLast.plusDays(1)
-    val last: LocalDate get() = stretchLast.plusDays(stretchDays.toLong())
+    val kind: ReturnKind get() = GradedReturn.kind(stretch.days)
+    val first: LocalDate get() = stretch.last.plusDays(1)
+    val last: LocalDate get() = stretch.last.plusDays(stretch.days.toLong())
 
     fun covers(date: LocalDate): Boolean = date in first..last
 
@@ -60,11 +58,8 @@ object GradedReturn {
             else -> ReturnKind.THIRDS
         }
 
-    /** The return window after [first] through [last]; null for a stretch too short to have one (1–2 days). */
-    fun window(
-        first: LocalDate,
-        last: LocalDate,
-    ): ReturnWindow? = ReturnWindow(first, last).takeIf { it.kind != ReturnKind.NONE }
+    /** The return window after [stretch]; null for a stretch too short to have one (1–2 days). */
+    fun window(stretch: DateStretch): ReturnWindow? = ReturnWindow(stretch).takeIf { it.kind != ReturnKind.NONE }
 
     /**
      * The share of the pre-break week a run on [date] may take: halves split at day ⌈d/2⌉, thirds at ⌈d/3⌉ and ⌈2d/3⌉.
@@ -76,14 +71,14 @@ object GradedReturn {
     ): Double? {
         if (!window.covers(date)) return null
         val day = window.dayNumber(date)
-        val d = window.stretchDays
+        val d = window.stretch.days
         return when (window.kind) {
             ReturnKind.NONE, ReturnKind.EASY_ONLY -> null
-            ReturnKind.HALVES -> if (day <= ceilDiv(d, HALVES)) HALF_SHARE else THREE_QUARTER_SHARE
+            ReturnKind.HALVES -> if (day <= Math.ceilDiv(d, HALVES)) HALF_SHARE else THREE_QUARTER_SHARE
             ReturnKind.THIRDS ->
                 when {
-                    day <= ceilDiv(d, THIRDS) -> THIRD_SHARE
-                    day <= ceilDiv(2 * d, THIRDS) -> HALF_SHARE
+                    day <= Math.ceilDiv(d, THIRDS) -> THIRD_SHARE
+                    day <= Math.ceilDiv(2 * d, THIRDS) -> HALF_SHARE
                     else -> THREE_QUARTER_SHARE
                 }
         }
@@ -111,16 +106,19 @@ object GradedReturn {
         vPre: Double,
         runsPerWeek: Int,
         volumeUnit: VolumeUnit,
-    ): Double? = share(window, date)?.let { floorToUnit(vPre * it / runsPerWeek, volumeUnit) }
+    ): Double? = share(window, date)?.let { cap(it, vPre, runsPerWeek, volumeUnit) }
+
+    /** The most a run with [share] of the pre-break week may be: [vPre] × [share] ÷ [runsPerWeek], floored to the [unit]. */
+    fun cap(
+        share: Double,
+        vPre: Double,
+        runsPerWeek: Int,
+        volumeUnit: VolumeUnit,
+    ): Double = floorToUnit(vPre * share / runsPerWeek, volumeUnit)
 
     /** Whether a run on [date] may carry strides: only in the last third of a thirds window. */
     fun stridesAllowed(
         window: ReturnWindow,
         date: LocalDate,
     ): Boolean = window.kind == ReturnKind.THIRDS && share(window, date) == THREE_QUARTER_SHARE
-
-    private fun ceilDiv(
-        a: Int,
-        b: Int,
-    ): Int = (a + b - 1) / b
 }

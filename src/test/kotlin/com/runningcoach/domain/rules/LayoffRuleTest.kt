@@ -402,7 +402,7 @@ class LayoffRuleTest {
     ): Int {
         val today = LocalDate.of(2026, 12, 1)
         val input = input(null, today).copy(activities = runDays.map { run(it) }, activitiesFrom = activitiesFrom, calendarSpans = spans)
-        return LayoffRule.missedStretches(input).firstOrNull()?.missedDays ?: 0
+        return LayoffRule.missedStretches(input).firstOrNull()?.days ?: 0
     }
 
     private fun nov(day: Int) = LocalDate.of(2026, 11, day)
@@ -457,6 +457,12 @@ class LayoffRuleTest {
             }
             assertEquals(4, missedDays(everyDay, listOf(span(kind, nov(24), nov(27), Availability.UNAVAILABLE))))
         }
+        // An away period is no illness, so even an UNAVAILABLE one misses no day where runs exist (AC 38).
+        assertEquals(0, missedDays(everyDay, listOf(span(SpanKind.AWAY, nov(24), nov(27), Availability.UNAVAILABLE))))
+        assertEquals(11, missedDays(noRunsFrom20th, listOf(span(SpanKind.AWAY, nov(24), nov(27), Availability.UNAVAILABLE))))
+        // A LIMITED illness span with no running sport is unavailable, so its days are missed, run or not (AC 12).
+        val rideOnly = CalendarSpan(70, SpanKind.SICK, nov(24), nov(27), "Flu", null, Availability.LIMITED, canTrainSports = listOf("Ride"))
+        assertEquals(4, missedDays(everyDay, listOf(rideOnly)))
     }
 
     @Test
@@ -480,7 +486,7 @@ class LayoffRuleTest {
                 activitiesFrom = LocalDate.of(2026, 6, 1),
                 calendarSpans = sickDay,
             )
-        assertEquals(listOf(1, 6), LayoffRule.missedStretches(input).map { it.missedDays })
+        assertEquals(listOf(1, 6), LayoffRule.missedStretches(input).map { it.days })
     }
 
     @Test

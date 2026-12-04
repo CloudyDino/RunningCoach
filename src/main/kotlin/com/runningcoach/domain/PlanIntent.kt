@@ -16,7 +16,8 @@ data class AwayStretch(
     val capSec: Int? = null,
     val vPre: Double? = null,
 ) {
-    val days: Int get() = ChronoUnit.DAYS.between(first, last).toInt() + 1
+    /** [first] through [last], for the day count and the return window. */
+    val dates: DateStretch get() = DateStretch(first, last)
 }
 
 /**
@@ -41,8 +42,8 @@ data class PlanIntent(
     fun returnWindows(startDate: LocalDate?): List<ReturnWindow> =
         awayStretches
             .filter { it.availability == Availability.UNAVAILABLE }
-            .filterNot { startDate != null && inLeadIn(it, startDate) && it.days < GradedReturn.LAYOFF_MIN_DAYS }
-            .mapNotNull { GradedReturn.window(it.first, it.last) }
+            .filterNot { startDate != null && inLeadIn(it, startDate) && it.dates.days < GradedReturn.LAYOFF_MIN_DAYS }
+            .mapNotNull { GradedReturn.window(it.dates) }
 
     /**
      * The week indexes, from [folderStart], the rules leave out of their week-to-week comparisons (SPEC AC 180–182): each

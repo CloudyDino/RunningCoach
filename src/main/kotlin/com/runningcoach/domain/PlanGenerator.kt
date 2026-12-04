@@ -107,7 +107,7 @@ object PlanGenerator {
         val awayStretches =
             spec.availability.awayStretches().filter { stretch ->
                 (stretch.last >= spec.startDate && stretch.first <= spec.raceDate) ||
-                    GradedReturn.window(stretch.first, stretch.last)?.let { it.last >= spec.startDate } == true
+                    GradedReturn.window(stretch.dates)?.let { it.last >= spec.startDate } == true
             }
         val intent =
             PlanIntent(
@@ -653,7 +653,7 @@ internal class PlanContext(
                 val cap = if (even) available else shareCap
                 val maxRun = limitUnits?.let { minOf(cap, it) } ?: cap
                 // The long run grows past its share only as far as the easy runs need to stay under it.
-                val grown = maxOf(floorUnits(LONG_RUN_SHARE * target, unit), ceilDiv(available, easyCount + 1))
+                val grown = maxOf(floorUnits(LONG_RUN_SHARE * target, unit), Math.ceilDiv(available, easyCount + 1))
                 val long = roles.long?.let { minOf(maxRun, roles.longCap ?: maxRun, if (even) available / (easyCount + 1) else grown) }
                 val runCap = long ?: maxRun
                 val easyUnits = distribute((available - (long ?: 0)).coerceAtLeast(0), easyCount).map { minOf(it, runCap) }
@@ -939,11 +939,6 @@ internal fun floorUnits(
     value: Double,
     unit: Double,
 ): Int = floor(value / unit - FLOOR_SLACK).toInt()
-
-private fun ceilDiv(
-    units: Int,
-    count: Int,
-): Int = (units + count - 1) / count
 
 /** [units] split over [count] runs as evenly as whole units allow, spare units to the earliest runs. */
 internal fun distribute(

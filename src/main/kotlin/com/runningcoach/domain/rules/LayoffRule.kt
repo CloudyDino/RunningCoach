@@ -2,7 +2,7 @@ package com.runningcoach.domain.rules
 
 import com.runningcoach.domain.AnalysisInput
 import com.runningcoach.domain.Analytics
-import com.runningcoach.domain.Availability
+import com.runningcoach.domain.DateStretch
 import com.runningcoach.domain.GoalBeforeLayoff
 import com.runningcoach.domain.GoalMove
 import com.runningcoach.domain.GoalUpdate
@@ -17,19 +17,12 @@ import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.formatVolume
 import com.runningcoach.domain.mondayOnOrBefore
 import java.time.LocalDate
-import java.time.temporal.ChronoUnit
 import kotlin.math.roundToInt
 
 /** `R/AGENTS.md` §6 rule 0: after six or more days missed, rebuild with easy running before anything else. */
 internal object LayoffRule {
-    /** The fewest consecutive missed days that make a layoff. */
-    const val MIN_MISSED_DAYS = GradedReturn.LAYOFF_MIN_DAYS
-
     // Complete weeks before the layoff whose mean sets the return volume.
     private const val PRE_BREAK_WEEKS = 4L
-
-    // The goal slows 1% per full week missed; past four weeks, pick a new race instead.
-    private const val NEW_RACE_AFTER_DAYS = GoalMove.NEW_RACE_AFTER_DAYS
 
     private const val PERCENT = 100
 
@@ -42,39 +35,35 @@ internal object LayoffRule {
         "Daniels' Running Formula ch. 9 (after time off, return at half then three quarters of prior volume; " +
             "a week off costs little fitness, so move the goal rather than the paces)"
 
-    /** A layoff: [missedDays] consecutive missed days, [first] through [last]. */
-    internal data class Layoff(
-        val first: LocalDate,
-        val last: LocalDate,
-    ) {
-        val missedDays: Int get() = ChronoUnit.DAYS.between(first, last).toInt() + 1
-    }
-
     /**
-     * Rule 0 for the latest of the [missedStretches] with at least [MIN_MISSED_DAYS] days, the layoff, when its return
-     * window (its length again, from the day after its last) reaches today (AC 38, 42). Every planned run in the window
+     * Rule 0 for the latest of the [missedStretches] with at least [GradedReturn.LAYOFF_MIN_DAYS] days, the layoff, when
+     * its return window (its length again, from the day after its last) reaches today (AC 38, 42). Every planned run in the window
      * from today becomes one easy step capped per run by the graded return: the pre-break mean week × 50% then 75% after
      * up to 28 days, × 33%, 50% then 75% after more (AC 39, 40, AC 231), never with strides, plus one goal card when a
      * goal is set (AC 41, 84). Without a complete pre-break week only one advisory is given (AC 43), followed by the
      * goal card when a goal is set.
      */
     fun rule0(input: AnalysisInput): List<RuleDraft> {
-        val layoff = missedStretches(input).firstOrNull { it.missedDays >= MIN_MISSED_DAYS } ?: return emptyList()
-        val days = layoff.missedDays
-        val window = GradedReturn.window(layoff.first, layoff.last) ?: return emptyList()
+        val layoff = missedStretches(input).firstOrNull { it.days >= GradedReturn.LAYOFF_MIN_DAYS } ?: return emptyList()
+        val days = layoff.days
+        // A layoff is long enough for a halves or thirds window, so every day of the window has a share.
+        val window = checkNotNull(GradedReturn.window(layoff))
         if (window.last < input.today) return emptyList()
         val plan = input.plan ?: return listOfNotNull(goalDraft(layoff, input))
         val method = plan.method
         val mean = preBreakMean(input, method, layoff.first) ?: return noBaseline(layoff, input)
+
+        fun shareOn(date: LocalDate) = checkNotNull(GradedReturn.share(window, date))
+
+        fun capFor(share: Double) = GradedReturn.cap(share, mean, input.runsPerWeek, method.volumeUnit)
         // A baseline too small to give even the window's first run a whole unit sizes nothing: never propose an empty run.
-        val firstCap = GradedReturn.cap(window, window.first, mean, input.runsPerWeek, method.volumeUnit) ?: 0.0
-        if (firstCap <= 0.0) return noBaseline(layoff, input)
+        if (capFor(shareOn(window.first)) <= 0.0) return noBaseline(layoff, input)
         val runs =
             plan.workouts
                 .filter { it.date in maxOf(window.first, input.today)..window.last && it.workout.doc != null }
                 .mapNotNull { workout ->
-                    val share = GradedReturn.share(window, workout.date) ?: return@mapNotNull null
-                    val cap = GradedReturn.cap(window, workout.date, mean, input.runsPerWeek, method.volumeUnit) ?: return@mapNotNull null
+                    val share = shareOn(workout.date)
+                    val cap = capFor(share)
                     // The workout keeps its own easy pace ("pace bands stay as they are"); the plan's only without one.
                     val ownEasy = WorkoutClassifier.labelledPaces(listOf(workout.workout))[Zone.E] ?: plan.paces[Zone.E]
                     val after = listOf(easyLeaf(plan, minOf(workout.volume, cap), ownEasy))
@@ -104,7 +93,7 @@ internal object LayoffRule {
      * layoff. A stretch reaching the window start has no run before
      * it on record, so it is only kept when a span covers that first day (the span began before the window).
      */
-    internal fun missedStretches(input: AnalysisInput): List<Layoff> {
+    internal fun missedStretches(input: AnalysisInput): List<DateStretch> {
         val yesterday = input.today.minusDays(1)
         val runDays =
             input.activities
@@ -113,22 +102,22 @@ internal object LayoffRule {
                 .toSet()
         val illDays =
             input.calendarSpans
-                .filter { it.kind.illness && it.effectiveAvailability == Availability.UNAVAILABLE }
+                .filter { it.stopsTraining }
                 .flatMap { it.days(input.activitiesFrom, yesterday) }
                 .toSet()
-        val stretches = mutableListOf<Layoff>()
+        val stretches = mutableListOf<DateStretch>()
         var last: LocalDate? = null
         var day = yesterday
         while (day >= input.activitiesFrom) {
             if (day !in runDays || day in illDays) {
                 last = last ?: day
             } else if (last != null) {
-                stretches += Layoff(day.plusDays(1), last)
+                stretches += DateStretch(day.plusDays(1), last)
                 last = null
             }
             day = day.minusDays(1)
         }
-        if (last != null && input.activitiesFrom in illDays) stretches += Layoff(input.activitiesFrom, last)
+        if (last != null && input.activitiesFrom in illDays) stretches += DateStretch(input.activitiesFrom, last)
         return stretches
     }
 
@@ -159,19 +148,19 @@ internal object LayoffRule {
      * this one, so the same days never move the goal twice, however this layoff's first or last day has shifted since.
      */
     private fun goalDraft(
-        layoff: Layoff,
+        layoff: DateStretch,
         input: AnalysisInput,
     ): RuleDraft? {
         val goal = input.goalTimeSec ?: return null
-        val weeks = GoalMove.weeksAway(layoff.missedDays)
+        val weeks = GoalMove.weeksAway(layoff.days)
         val weeksMissed = "$weeks full ${if (weeks == 1) "week" else "weeks"} missed"
         val current = "Goal ${formatDuration(goal.toLong())}"
-        val detail = "$weeksMissed (${layoff.missedDays} days, ${layoff.first} to ${layoff.last})"
-        if (layoff.missedDays > NEW_RACE_AFTER_DAYS) {
+        val detail = "$weeksMissed (${layoff.days} days, ${layoff.first} to ${layoff.last})"
+        if (layoff.days > GoalMove.NEW_RACE_AFTER_DAYS) {
             return goalCard(layoff, "$current, $detail. $NEW_RACE_ADVICE", current, NEW_RACE, goal)
         }
         val before = input.goalBeforeLayoff?.takeIf { it.overlaps(layoff.first, layoff.last) }?.goalSec ?: goal
-        val line = GoalMove.line(goal, before, listOf(layoff.missedDays))
+        val line = GoalMove.line(goal, before, listOf(layoff.days))
         val adjusted = line.movedSec ?: return goalCard(layoff, "${line.text}, $detail.", current, KEEP_GOAL, goal)
         return goalCard(
             layoff,
@@ -185,7 +174,7 @@ internal object LayoffRule {
 
     /** A goal card for [layoff]; the [goal] it compared is part of its fingerprint. */
     private fun goalCard(
-        layoff: Layoff,
+        layoff: DateStretch,
         reason: String,
         current: String,
         proposed: String,
@@ -201,28 +190,28 @@ internal object LayoffRule {
             currentValue = current,
             proposedValue = proposed,
             groupKey = null,
-            comparedValues = listOf(layoff.first.toString(), layoff.missedDays.toString(), goal.toString()),
+            comparedValues = listOf(layoff.first.toString(), layoff.days.toString(), goal.toString()),
             action = action,
         )
 
     /** The advisory for a layoff with no pre-break week to size the return from (AC 43), then the goal card when a goal is set. */
     private fun noBaseline(
-        layoff: Layoff,
+        layoff: DateStretch,
         input: AnalysisInput,
     ): List<RuleDraft> {
         val advisory =
             RuleDraft(
                 ruleId = RuleIds.rule(0),
                 reason =
-                    "${layoff.missedDays} days missed (${layoff.first} to ${layoff.last}), but no complete week of running " +
-                        "before them to size the return from: run easy only for the next ${layoff.missedDays} days and build gradually.",
+                    "${layoff.days} days missed (${layoff.first} to ${layoff.last}), but no complete week of running " +
+                        "before them to size the return from: run easy only for the next ${layoff.days} days and build gradually.",
                 citation = CITATION,
                 target = null,
                 afterSteps = null,
-                currentValue = "${layoff.missedDays} missed days, no pre-break week on record",
-                proposedValue = "easy running only for ${layoff.missedDays} days",
+                currentValue = "${layoff.days} missed days, no pre-break week on record",
+                proposedValue = "easy running only for ${layoff.days} days",
                 groupKey = null,
-                comparedValues = listOf(layoff.first.toString(), layoff.missedDays.toString()),
+                comparedValues = listOf(layoff.first.toString(), layoff.days.toString()),
             )
         return listOfNotNull(advisory, goalDraft(layoff, input))
     }

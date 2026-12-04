@@ -65,7 +65,7 @@ class CalendarTest {
     ) = CalendarEvent(id, category, first, "Away", null, null, lastDate = last, description = "note $id")
 
     @Test
-    fun `holidays gives one away period per HOLIDAY event and illness excludes holidays (AC 37)`() {
+    fun `spans give one HOLIDAY span per HOLIDAY event, and holidays are no illness (AC 37)`() {
         val events =
             listOf(
                 span(1, SpanKind.HOLIDAY.name, monday, monday.plusDays(4)),
@@ -75,8 +75,8 @@ class CalendarTest {
                 event(5, monday),
             )
 
-        val holidays = EventSpans.holidays(events)
-        val illness = EventSpans.illness(events)
+        val holidays = EventSpans.spans(events).filter { it.kind == SpanKind.HOLIDAY }
+        val illness = EventSpans.spans(events).filter { it.kind.illness }
 
         assertEquals(
             listOf(

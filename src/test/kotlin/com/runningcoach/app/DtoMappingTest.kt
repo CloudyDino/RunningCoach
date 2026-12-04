@@ -123,7 +123,7 @@ class DtoMappingTest {
                 EventDto(8, "HOLIDAY", "2026-12-21T00:00:00", "Lisbon", endDateLocal = "2027-01-02T00:00:00", description = "No running"),
             )
 
-        val span = EventSpans.holidays(listOf(event)).single()
+        val span = EventSpans.spans(listOf(event)).single()
 
         assertEquals(LocalDate.of(2027, 1, 1), span.last)
         assertEquals("No running", span.note)

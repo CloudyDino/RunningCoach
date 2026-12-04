@@ -97,8 +97,7 @@ object RulesEngine {
     private fun calendarReports(input: AnalysisInput): List<InjuryReport> =
         input.calendarSpans
             .filter { span ->
-                span.kind.illness &&
-                    span.effectiveAvailability == Availability.UNAVAILABLE &&
+                span.stopsTraining &&
                     span.covers(input.today) &&
                     input.injuryReports.none { it.active && span.covers(it.startDate) }
             }.map { InjuryReport(it.first, it.name, resolvedOn = null, fromCalendar = true) }

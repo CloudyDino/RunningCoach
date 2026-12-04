@@ -21,14 +21,14 @@ class PlanIntentTest {
         val sixDays = away(tuesday, tuesday.plusDays(5))
         val fiveDays = away(tuesday.plusDays(1), tuesday.plusDays(5))
 
-        assertEquals(listOf(ReturnWindow(sixDays.first, sixDays.last)), PlanIntent(awayStretches = listOf(sixDays)).returnWindows(tuesday))
+        assertEquals(listOf(ReturnWindow(sixDays.dates)), PlanIntent(awayStretches = listOf(sixDays)).returnWindows(tuesday))
         assertEquals(emptyList(), PlanIntent(awayStretches = listOf(fiveDays)).returnWindows(tuesday))
         // From a Monday start there is no lead-in, and without a start date none is known.
         assertEquals(
-            listOf(ReturnWindow(fiveDays.first, fiveDays.last)),
+            listOf(ReturnWindow(fiveDays.dates)),
             PlanIntent(awayStretches = listOf(fiveDays)).returnWindows(monday),
         )
-        assertEquals(listOf(ReturnWindow(fiveDays.first, fiveDays.last)), PlanIntent(awayStretches = listOf(fiveDays)).returnWindows(null))
+        assertEquals(listOf(ReturnWindow(fiveDays.dates)), PlanIntent(awayStretches = listOf(fiveDays)).returnWindows(null))
     }
 
     @Test
@@ -39,8 +39,8 @@ class PlanIntentTest {
 
         val windows = PlanIntent(awayStretches = listOf(intoWeek1, twoDays, limited)).returnWindows(tuesday)
 
-        assertEquals(listOf(ReturnWindow(intoWeek1.first, intoWeek1.last)), windows)
-        assertEquals(4, windows.single().stretchDays)
+        assertEquals(listOf(ReturnWindow(intoWeek1.dates)), windows)
+        assertEquals(4, windows.single().stretch.days)
     }
 
     @Test

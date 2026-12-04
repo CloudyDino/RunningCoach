@@ -143,10 +143,10 @@ class AnalyticsTest {
         assertEquals(22.0, current(listOf(span(SpanKind.HOLIDAY, zeroWeek, zeroWeek.plusDays(2), Availability.UNAVAILABLE))), 1e-9)
         // A LIMITED span over the first run week leaves it out, run or not.
         assertEquals(46.0 / 3, current(listOf(span(SpanKind.AWAY, monday.plusDays(3), monday.plusDays(3), Availability.LIMITED))), 1e-9)
-        // A LIMITED span with no running sport is unavailable.
+        // Only a LIMITED span is narrowed by its sports: a NORMAL one naming no running sport keeps its zero week.
         val rideOnly =
-            CalendarSpan(2, SpanKind.HOLIDAY, monday, monday, "Ride", null, Availability.LIMITED, canTrainSports = listOf("Ride"))
-        assertEquals(46.0 / 3, current(listOf(rideOnly)), 1e-9)
+            CalendarSpan(2, SpanKind.HOLIDAY, zeroWeek, zeroWeek, "Ride", null, Availability.NORMAL, canTrainSports = listOf("Ride"))
+        assertEquals(16.5, current(listOf(rideOnly)), 1e-9)
     }
 
     @ParameterizedTest(name = "{0}")

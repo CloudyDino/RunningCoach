@@ -14,6 +14,8 @@ import com.runningcoach.domain.RuleFixtures.session
 import com.runningcoach.domain.RuleFixtures.tRep
 import com.runningcoach.domain.RuleFixtures.workout
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 import java.time.LocalDate
 import kotlin.math.roundToInt
 import kotlin.test.assertEquals
@@ -277,11 +279,12 @@ class RulesEngineTest {
         assertTrue(plain.any { it.ruleId != RuleIds.rule(8) })
     }
 
-    @Test
-    fun `a HOLIDAY span covering today gives no rule 8 (§0b AC 38)`() {
-        val holiday = listOf(span(SpanKind.HOLIDAY, START.minusDays(2), START.plusDays(3)))
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(SpanKind::class, names = ["HOLIDAY", "AWAY"])
+    fun `an UNAVAILABLE HOLIDAY span or away period covering today gives no rule 8 and changes nothing (§0b AC 38)`(kind: SpanKind) {
+        val away = listOf(span(kind, START.minusDays(2), START.plusDays(3)))
 
-        assertEquals(RulesEngine.analyse(mixedInput()), RulesEngine.analyse(mixedInput().copy(calendarSpans = holiday)))
+        assertEquals(RulesEngine.analyse(mixedInput()), RulesEngine.analyse(mixedInput().copy(calendarSpans = away)))
     }
 
     @Test

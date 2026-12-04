@@ -186,6 +186,7 @@ class DashboardHolder(
                     start to entries.filter { it.date.inWeekOf(start) }.sumOf { it.plannedDistanceM ?: 0.0 }
                 },
             paces = WorkoutClassifier.labelledPaces(workouts),
+            // Any SICK or INJURED span is named, whatever its availability: the headline says what the calendar holds.
             activeSpan = EventSpans.covering(EventSpans.spans(events), today).firstOrNull { it.kind.illness },
             planWeek =
                 trainingPlan.trainingPlanStartDate?.let { start ->

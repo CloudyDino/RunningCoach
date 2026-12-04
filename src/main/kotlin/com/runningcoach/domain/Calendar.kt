@@ -2,6 +2,7 @@ package com.runningcoach.domain
 
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 
 /**
@@ -9,6 +10,14 @@ import java.time.temporal.TemporalAdjusters
  * a plan starting on [date] from (SPEC AC 129).
  */
 fun mondayOnOrBefore(date: LocalDate): LocalDate = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+
+/** The days [first] through [last] inclusive: an away stretch, a layoff, or what a return window follows. */
+data class DateStretch(
+    val first: LocalDate,
+    val last: LocalDate,
+) {
+    val days: Int get() = ChronoUnit.DAYS.between(first, last).toInt() + 1
+}
 
 /**
  * A calendar event covering [date] through [lastDate] inclusive; plan events carry the folder and workout they were
@@ -38,8 +47,9 @@ data class CalendarEvent(
 }
 
 /**
- * A multi-day calendar category; an [illness] span stops training, a holiday only takes the athlete away. AWAY is an
- * away period kept in the app's preferences, never an intervals.icu category.
+ * A multi-day calendar category; an [illness] span is SICK or INJURED, and whether it stops training is its
+ * availability ([CalendarSpan.stopsTraining]). AWAY is an away period kept in the app's preferences, never an
+ * intervals.icu category.
  */
 enum class SpanKind(
     val illness: Boolean,
@@ -67,6 +77,12 @@ data class CalendarSpan(
 ) {
     /** [availability] as it applies to running (AC 12). */
     val effectiveAvailability: Availability get() = Availabilities.effective(availability, canTrainSports)
+
+    /** Whether the span is an illness that stops training: SICK or INJURED and UNAVAILABLE (AC 17, 18). */
+    val stopsTraining: Boolean get() = kind.illness && effectiveAvailability == Availability.UNAVAILABLE
+
+    /** Whether the span restricts training on its days: LIMITED or UNAVAILABLE (AC 15, 16, 19). */
+    val restricts: Boolean get() = effectiveAvailability != Availability.NORMAL
 
     /** How notes name the span: an away period has no event name. */
     val noteName: String get() = if (kind == SpanKind.AWAY) AWAY_NOTE_NAME else name
@@ -120,12 +136,6 @@ object EventSpans {
         val midnight = end.drop(DATE_LENGTH).none { it in '1'..'9' }
         return maxOf(if (midnight) endDate.minusDays(1) else endDate, start)
     }
-
-    /** One span per SICK or INJURED event. */
-    fun illness(events: List<CalendarEvent>): List<CalendarSpan> = spans(events).filter { it.kind.illness }
-
-    /** One away period per HOLIDAY event (AC 37). */
-    fun holidays(events: List<CalendarEvent>): List<CalendarSpan> = spans(events).filter { it.kind == SpanKind.HOLIDAY }
 
     /** [events] whose covered range overlaps [from] through [to] inclusive (AC 148). */
     fun overlapping(
