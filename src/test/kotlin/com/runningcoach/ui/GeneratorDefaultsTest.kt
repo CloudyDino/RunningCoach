@@ -19,6 +19,7 @@ import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.ui.GeneratorTestbed.Companion.COACHED
 import com.runningcoach.ui.GeneratorTestbed.Companion.OWNER
 import com.runningcoach.ui.GeneratorTestbed.Companion.event
+import io.ktor.http.HttpMethod
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -271,6 +272,45 @@ class GeneratorDefaultsTest {
             laterHolder.load().join()
             assertEquals(MARATHON_M, laterHolder.state.value.raceDistanceM)
             later.close()
+            session.close()
+        }
+
+    @Test
+    fun `AC 162 a distance picked while the first load reads the calendar is remembered under the race that load finds`() =
+        runTest {
+            val half = "[${race(CALENDAR_ID, bed.raceDate, "Harbour half", HALF_MARATHON_M)}]"
+            val held = bed.holdEvents(OWNER, half)
+            bed.athlete(OWNER, events = half)
+            // The third read finds a race no pick was made under.
+            val newRace = race(NEW_CALENDAR_ID, bed.raceDate.plusWeeks(2), "Lake half", HALF_MARATHON_M)
+            bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[$newRace]")
+            val (session, holder) = bed.holder(this)
+
+            val loaded = holder.loadAround(held) { holder.setRaceDistance(TEN_K_M) }
+            // The load stores the pick in the background once it knows the race.
+            testScheduler.runCurrent()
+
+            assertEquals(TEN_K_M to null, loaded.raceDistanceM to loaded.prefillHelp[Prefill.RACE_DISTANCE])
+            assertEquals(
+                RaceDistanceChoiceRecord(TEN_K_M, CALENDAR_ID),
+                bed.store
+                    .load()
+                    .settings(OWNER)
+                    .raceDistanceChoice,
+            )
+            // The next session, the same race upcoming: the remembered 10K wins (AC 163).
+            val (later, laterHolder) = bed.holder(this)
+            laterHolder.load().join()
+            assertEquals(TEN_K_M to null, laterHolder.state.value.let { it.raceDistanceM to it.prefillHelp[Prefill.RACE_DISTANCE] })
+            later.close()
+            // A new race re-suggests (AC 164).
+            val (next, nextHolder) = bed.holder(this)
+            nextHolder.load().join()
+            assertEquals(
+                HALF_MARATHON_M to GeneratorHolder.CALENDAR_HELP,
+                nextHolder.state.value.let { it.raceDistanceM to it.prefillHelp[Prefill.RACE_DISTANCE] },
+            )
+            next.close()
             session.close()
         }
 

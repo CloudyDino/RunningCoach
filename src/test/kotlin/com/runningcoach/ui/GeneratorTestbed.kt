@@ -16,6 +16,7 @@ import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -118,6 +119,29 @@ internal class GeneratorTestbed(
         if (profile != null) server.onJson(HttpMethod.Get, "/athlete/$athleteId", body = profile)
     }
 
+    /** A calendar read held open: [reading] completes once a load has sent it, and it is answered once [release] completes. */
+    class HeldRead {
+        val reading = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+    }
+
+    /**
+     * Holds [athleteId]'s next events read until released, then answers [body]. Register it before [athlete], whose
+     * events then answer every later read.
+     */
+    fun holdEvents(
+        athleteId: String,
+        body: String,
+    ): HeldRead {
+        val held = HeldRead()
+        server.on(HttpMethod.Get, "/athlete/$athleteId/events") {
+            held.reading.complete(Unit)
+            held.release.await()
+            respondJson(body)
+        }
+        return held
+    }
+
     /** Names the plan and sets a 12-week 10K race on [raceDate], at a ceiling every such plan fits under. */
     fun fillRace(
         holder: GeneratorHolder,
@@ -156,6 +180,22 @@ internal class GeneratorTestbed(
                 (capSec?.let { ""","max_training_time":$it""" } ?: "") +
                 extra + "}"
     }
+}
+
+/**
+ * Runs a load whose calendar read [held] holds, making [edit] while that read is in flight, after the load has read the
+ * preferences and activities and before it writes the form; returns the state once the load has finished.
+ */
+internal suspend fun GeneratorHolder.loadAround(
+    held: GeneratorTestbed.HeldRead,
+    edit: () -> Unit,
+): GeneratorState {
+    val load = load()
+    held.reading.await()
+    edit()
+    held.release.complete(Unit)
+    load.join()
+    return state.value
 }
 
 /** The state once the load the last step started has finished: it starts on the test scheduler, then waits for the server. */

@@ -241,6 +241,12 @@ class GeneratorHolder(
      */
     private val touched = mutableSetOf<Prefill>()
 
+    /**
+     * A race distance picked while a load was reading the calendar, with its athlete: stored once that load knows the
+     * upcoming race the pick was made under (SPEC AC 162).
+     */
+    private var pendingChoice: Pair<String, Double>? = null
+
     /** Bumped whenever the preview inputs or the athlete change, so a preview computed for older inputs is dropped. */
     private var inputVersion = 0L
 
@@ -320,6 +326,9 @@ class GeneratorHolder(
             mutableState.update {
                 GeneratorState(writing = it.writing, result = outcome?.result, error = outcome?.error, goalTime = goal.orEmpty())
             }
+            // A pick still waiting for its load is stored as made: under no calendar race.
+            pendingChoice?.takeIf { it.first != selected }?.let { (athleteId, distanceM) -> storeChoice(athleteId, distanceM, null) }
+            pendingChoice = null
             loaded = LoadedInputs.EMPTY
             touched.clear()
             if (goal != null) touched += Prefill.GOAL
@@ -392,6 +401,11 @@ class GeneratorHolder(
                     )
                 GeneratorDefaults.apply(form, inputs, touched)
             }
+            // A distance picked while this load read the calendar was picked under the race it found (SPEC AC 162).
+            pendingChoice?.takeIf { it.first == athleteId }?.let { (_, distanceM) ->
+                storeChoice(athleteId, distanceM, inputs.upcomingRace?.id)
+            }
+            pendingChoice = null
             inputsCurrent = true
             refreshDefaultCeiling()
             schedulePreview()
@@ -452,14 +466,25 @@ class GeneratorHolder(
 
     /**
      * Picks the race distance and stores it as the selected athlete's choice, with the upcoming calendar race's id at
-     * this moment (SPEC AC 162), so later loads keep it until another calendar race appears (AC 149).
+     * this moment (SPEC AC 162), so later loads keep it until another calendar race appears (AC 149). While a load is
+     * reading the calendar, that race is not known yet: the load stores the choice once it is.
      */
     fun setRaceDistance(distanceM: Double): Job {
         touch(Prefill.RACE_DISTANCE) { it.copy(raceDistanceM = distanceM) }
         val athleteId = session.selectedAthleteId.value
-        val choice = RaceDistanceChoiceRecord(distanceM, loaded.upcomingRace?.id)
-        return scope.launch { updateSettings(athleteId) { it.copy(raceDistanceChoice = choice) } }
+        if (!inputsCurrent || loaded.today == null) {
+            pendingChoice = athleteId to distanceM
+            return completedJob()
+        }
+        return storeChoice(athleteId, distanceM, loaded.upcomingRace?.id)
     }
+
+    /** Stores [distanceM] as [athleteId]'s race-distance choice, made under the calendar race [eventId] (null: none). */
+    private fun storeChoice(
+        athleteId: String,
+        distanceM: Double,
+        eventId: Long?,
+    ): Job = scope.launch { updateSettings(athleteId) { it.copy(raceDistanceChoice = RaceDistanceChoiceRecord(distanceM, eventId)) } }
 
     /** Sets the athlete's first day, which may be any weekday (SPEC AC 98); the race date stays as chosen. */
     fun setStartDate(date: LocalDate) = edit { it.copy(startDate = date) }
