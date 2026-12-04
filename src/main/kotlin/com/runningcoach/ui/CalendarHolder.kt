@@ -5,6 +5,8 @@ import com.runningcoach.app.DtoMapping
 import com.runningcoach.app.PreferencesException
 import com.runningcoach.app.methodId
 import com.runningcoach.app.prefsIo
+import com.runningcoach.data.AppPreferences
+import com.runningcoach.data.AwayPeriodRecord
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CalendarMapper
 import com.runningcoach.domain.CalendarSpan
@@ -14,6 +16,7 @@ import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RunActivity
+import com.runningcoach.domain.SpanKind
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,7 +34,8 @@ import java.time.YearMonth
  * shows and [weeks] its rows, built from the athlete's events and runs around the grid, with the selected folder's
  * workouts supplying zones and volumes. [selection] is the chip or span whose detail is open (AC 30); [dismissed] is set
  * when the user closed the detail, until they choose a chip or span or change the month or plan. [methods] is the
- * training method each folder's stored record names, which the plan picker shows (CA-6).
+ * training method each folder's stored record names, which the plan picker shows (CA-6). [awayUnreadable] is set while
+ * the preferences could not be read, so the grid shows without the athlete's away periods.
  */
 data class CalendarState(
     val loading: Boolean = false,
@@ -46,6 +50,7 @@ data class CalendarState(
     val weeks: List<CalendarWeek> = emptyList(),
     val selection: CalendarSelection? = null,
     val dismissed: Boolean = false,
+    val awayUnreadable: Boolean = false,
 ) {
     /** The chip whose detail is open, if the selection is a chip. */
     val selected: DayEntry? get() = (selection as? CalendarSelection.Entry)?.entry
@@ -85,12 +90,13 @@ class CalendarHolder(
     private val mutableState = MutableStateFlow(CalendarState())
     val state: StateFlow<CalendarState> = mutableState.asStateFlow()
 
-    private enum class Kind { REFRESH, FOLDER, MONTH }
+    private enum class Kind { REFRESH, FOLDER, MONTH, AWAY }
 
     private val statuses = mutableMapOf<Kind, Pair<Boolean, String?>>()
     private val refreshes = runner(Kind.REFRESH)
     private val folderLoads = runner(Kind.FOLDER)
     private val monthLoads = runner(Kind.MONTH)
+    private val awayLoads = runner(Kind.AWAY)
     private var monthEvents: List<CalendarEvent> = emptyList()
     private var monthActivities: List<RunActivity> = emptyList()
     private var awaySpans: List<CalendarSpan> = emptyList()
@@ -100,7 +106,7 @@ class CalendarHolder(
         refresh()
         session.onAthleteChange(scope) {
             // The owner's folders and their methods stay; nothing of the previous athlete is shown under the new selection.
-            listOf(refreshes, folderLoads, monthLoads).forEach(LoadRunner::cancel)
+            listOf(refreshes, folderLoads, monthLoads, awayLoads).forEach(LoadRunner::cancel)
             statuses.clear()
             mutableState.update { CalendarState(folders = it.folders, methods = it.methods, month = it.month) }
             monthEvents = emptyList()
@@ -119,23 +125,17 @@ class CalendarHolder(
     }
 
     /**
-     * Reloads folders and the applied plan, the selected folder's workouts and the month on the grid; keeps the selected
-     * folder while it exists, else selects the applied plan.
+     * Reloads folders and the applied plan, the plan records and the athlete's away periods, the selected folder's
+     * workouts and the month on the grid; keeps the selected folder while it exists, else selects the applied plan.
      */
     fun refresh(): Job =
         refreshes.launch {
             val plan = session.trainingPlan()
             val folders = session.ownerFolders()
-            val records =
-                try {
-                    session.services
-                        .prefsIo("read") { it.load() }
-                        .plans.values
-                } catch (e: PreferencesException) {
-                    // The records only label the plan picker; the calendar shows without them.
-                    session.services.logger("Calendar plan records unreadable: ${e.message}")
-                    emptyList()
-                }
+            val athleteId = session.selectedAthleteId.value
+            val prefs = readPrefs()
+            val records = prefs?.plans?.values.orEmpty()
+            applyAway(prefs?.settings(athleteId)?.awayPeriods)
             val appliedPlanId = plan.trainingPlanId
             val selected = state.value.selectedFolderId?.takeIf { id -> folders.any { it.id == id } } ?: appliedPlanId
             val today = session.today(plan)
@@ -152,6 +152,34 @@ class CalendarHolder(
             loadCalendar(selected)
             monthLoads.launch { loadMonth() }.join()
         }
+
+    /**
+     * Reads the selected athlete's away periods again and rebuilds the grid with them, after a change in Settings; the
+     * month's events and runs are kept.
+     */
+    fun reloadAwayPeriods(): Job =
+        awayLoads.launch {
+            val athleteId = session.selectedAthleteId.value
+            val prefs = readPrefs()
+            if (athleteId != session.selectedAthleteId.value) return@launch
+            applyAway(prefs?.settings(athleteId)?.awayPeriods)
+            rebuildGrid()
+        }
+
+    /** The stored preferences, null when they cannot be read: the calendar then shows without records or away periods. */
+    private suspend fun readPrefs(): AppPreferences? =
+        try {
+            session.services.prefsIo("read") { it.load() }
+        } catch (e: PreferencesException) {
+            session.services.logger("Calendar preferences unreadable: ${e.message}")
+            null
+        }
+
+    /** Keeps [periods] as the grid's away spans; null, the preferences unread, shows none and says so ([CalendarState.awayUnreadable]). */
+    private fun applyAway(periods: List<AwayPeriodRecord>?) {
+        awaySpans = DtoMapping.awaySpans(periods.orEmpty())
+        mutableState.update { it.copy(awayUnreadable = periods == null) }
+    }
 
     /** Shows [month] on the grid, reading its events and runs. */
     fun showMonth(month: YearMonth): Job {
@@ -193,19 +221,10 @@ class CalendarHolder(
     private suspend fun today(): LocalDate =
         state.value.today ?: session.today().also { today -> mutableState.update { it.copy(today = it.today ?: today) } }
 
-    /** Reads the events and runs around the month on the grid now, and the athlete's away periods, and builds it. */
+    /** Reads the events and runs around the month on the grid now and builds it, with the away periods last read. */
     private suspend fun loadMonth() {
         val month = state.value.month ?: return
         val today = today()
-        val athleteId = session.selectedAthleteId.value
-        val away =
-            try {
-                session.services.prefsIo("read") { it.load().settings(athleteId).awayPeriods }
-            } catch (e: PreferencesException) {
-                // The away periods only shade the grid; the calendar shows without them.
-                session.services.logger("Calendar away periods unreadable: ${e.message}")
-                emptyList()
-            }
         val (from, to) = MonthGrid.readSpan(month)
         // The read span's own events, and in a read of their own those that began up to a year before the grid and may
         // still cover it (AC 148).
@@ -215,7 +234,6 @@ class CalendarHolder(
         if (state.value.month != month) return
         monthEvents = events
         monthActivities = activities
-        awaySpans = DtoMapping.awaySpans(away)
         rebuildGrid()
     }
 
@@ -229,7 +247,10 @@ class CalendarHolder(
         rebuildGrid()
     }
 
-    /** Builds the grid from the reads so far and re-points the open detail at its rebuilt chip or span, if still shown. */
+    /**
+     * Builds the grid from the reads so far and re-points the open detail at its rebuilt chip or span, if still shown.
+     * An away period's detail follows the period by its stable id, off the grid too, and closes once it is deleted.
+     */
     private fun rebuildGrid() {
         val st = state.value
         val month = st.month ?: return
@@ -237,15 +258,22 @@ class CalendarHolder(
         val weeks = MonthGrid.build(month, monthEvents, monthActivities, folderWorkouts, today, awaySpans)
         mutableState.update { s ->
             val days = weeks.flatMap { it.days }
-            val rebuilt =
+            val selection =
                 when (val sel = s.selection) {
                     is CalendarSelection.Entry ->
-                        days.flatMap { it.entries }.firstOrNull { it.sameAs(sel.entry) }?.let(CalendarSelection::Entry)
-                    is CalendarSelection.Span ->
-                        days.flatMap { it.spans }.firstOrNull { it.span.eventId == sel.entry.span.eventId }?.let(CalendarSelection::Span)
+                        days.flatMap { it.entries }.firstOrNull { it.sameAs(sel.entry) }?.let(CalendarSelection::Entry) ?: sel
+                    is CalendarSelection.Span -> {
+                        val id = sel.entry.span.eventId
+                        days.flatMap { it.spans }.firstOrNull { it.span.eventId == id }?.let(CalendarSelection::Span)
+                            ?: if (sel.entry.span.kind == SpanKind.AWAY) {
+                                awaySpans.firstOrNull { it.eventId == id }?.let { CalendarSelection.Span(sel.entry.copy(span = it)) }
+                            } else {
+                                sel
+                            }
+                    }
                     null -> null
                 }
-            s.copy(weeks = weeks, selection = rebuilt ?: s.selection)
+            s.copy(weeks = weeks, selection = selection)
         }
     }
 

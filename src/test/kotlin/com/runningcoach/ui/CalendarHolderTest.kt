@@ -7,8 +7,10 @@ import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.AwayPeriodRecord
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
+import com.runningcoach.domain.Availability
 import com.runningcoach.domain.FolderCalendar
 import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.SpanKind
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.respondJson
@@ -28,6 +30,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneOffset
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -603,24 +606,166 @@ class CalendarHolderTest {
         }
 
     @Test
-    fun `the selected athlete's prefs away periods reach the grid (AC 21)`() =
+    fun `only the selected athlete's prefs away periods reach the grid, and an athlete switch swaps them (AC 21)`() =
         runTest {
-            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":8}""")
+            listOf(OWNER to 8, COACHED to 9).forEach { (id, plan) ->
+                server.onJson(HttpMethod.Get, "/athlete/$id/training-plan", body = """{"training_plan_id":$plan}""")
+                server.onJson(HttpMethod.Get, "/athlete/$id/activities", body = "[]")
+                server.onJson(HttpMethod.Get, "/athlete/$id/events", body = "[]")
+            }
             ownerFolders()
-            server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
-            server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
-            val away = AwayPeriodRecord("2027-03-08", "2027-03-10", "LIMITED", maxMinutes = 30, note = "Conference")
-            PreferencesStore(dir.resolve("preferences.json"))
-                .save(AppPreferences(athletes = mapOf(OWNER to AthleteSettings(awayPeriods = listOf(away)))))
-            val session = session()
+            val conference = AwayPeriodRecord("2027-03-08", "2027-03-10", "LIMITED", maxMinutes = 30, note = "Conference")
+            val camp = AwayPeriodRecord("2027-03-15", "2027-03-16", note = "Camp")
+            PreferencesStore(dir.resolve("preferences.json")).save(
+                AppPreferences(
+                    athletes =
+                        mapOf(
+                            OWNER to AthleteSettings(awayPeriods = listOf(conference)),
+                            COACHED to AthleteSettings(awayPeriods = listOf(camp)),
+                        ),
+                ),
+            )
+            val session = session(COACHED)
             val holder = CalendarHolder(session, backgroundScope)
 
             holder.refresh().join()
 
             val spans = holder.state.value.spans()
             assertEquals((8..10).map { LocalDate.of(2027, 3, it) }, spans.map { it.date })
-            assertEquals(setOf("Away · Conference · Limited ≤ 30 min"), spans.map { it.label }.toSet())
+            val span = spans.map { it.span }.distinct().single()
+            assertEquals(SpanKind.AWAY, span.kind)
+            assertEquals(Availability.LIMITED, span.effectiveAvailability)
+            assertEquals(1800, span.capSec)
+            assertEquals("Conference", span.note)
+            assertEquals(LocalDate.of(2027, 3, 8) to LocalDate.of(2027, 3, 10), span.first to span.last)
             assertTrue(spans.all { it.hatched })
+
+            session.select(COACHED)
+            val coached = holder.state.first { s -> s.appliedPlanId == 9L && !s.loading && s.spans().isNotEmpty() }
+            assertEquals(setOf("Camp"), coached.spans().map { it.span.note }.toSet())
+            assertEquals((15..16).map { LocalDate.of(2027, 3, it) }, coached.spans().map { it.date })
+
+            session.select(OWNER)
+            val owner = holder.state.first { s -> s.appliedPlanId == 8L && !s.loading && s.spans().isNotEmpty() }
+            assertEquals(setOf("Conference"), owner.spans().map { it.span.note }.toSet())
+            session.close()
+        }
+
+    @Test
+    fun `an open away period's detail follows it after an earlier period is deleted, and closes once it is deleted itself`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":8}""")
+            ownerFolders()
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
+            val store = PreferencesStore(dir.resolve("preferences.json"))
+            val periods =
+                listOf("A" to 8, "B" to 15, "C" to 22).map { (note, day) ->
+                    AwayPeriodRecord("2027-03-%02d".format(day), "2027-03-%02d".format(day), note = note)
+                }
+            store.save(AppPreferences(athletes = mapOf(OWNER to AthleteSettings(awayPeriods = periods))))
+            val session = session()
+            val holder = CalendarHolder(session, backgroundScope)
+            holder.refresh().join()
+            holder.select(
+                CalendarSelection.Span(
+                    holder.state.value
+                        .spans()
+                        .single { it.span.note == "B" },
+                ),
+            )
+
+            store.updateAthlete(OWNER) { it.copy(awayPeriods = it.awayPeriods.drop(1)) }
+            holder.reloadAwayPeriods().join()
+
+            val followed = assertIs<CalendarSelection.Span>(holder.state.value.selection)
+            assertEquals("B", followed.entry.span.note)
+            assertEquals(
+                listOf("B", "C"),
+                holder.state.value
+                    .spans()
+                    .map { it.span.note },
+            )
+
+            store.updateAthlete(OWNER) { it.copy(awayPeriods = it.awayPeriods.filter { p -> p.note != "B" }) }
+            holder.reloadAwayPeriods().join()
+
+            assertNull(holder.state.value.selection)
+            session.close()
+        }
+
+    @Test
+    fun `away periods are read once per refresh, kept across month steps and reloaded alone after a change, without intervals-icu`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":8}""")
+            ownerFolders()
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
+            val store = PreferencesStore(dir.resolve("preferences.json"))
+
+            fun storeAway(note: String) =
+                store.save(
+                    AppPreferences(
+                        athletes =
+                            mapOf(
+                                OWNER to AthleteSettings(awayPeriods = listOf(AwayPeriodRecord("2027-03-08", "2027-03-08", note = note))),
+                            ),
+                    ),
+                )
+            storeAway("First")
+            val session = session()
+            val holder = CalendarHolder(session, backgroundScope)
+            holder.refresh().join()
+
+            // A month step reads the month's events and runs, not the preferences.
+            storeAway("Second")
+            holder.stepMonth(1).join()
+            holder.stepMonth(-1).join()
+            assertEquals(
+                listOf("First"),
+                holder.state.value
+                    .spans()
+                    .map { it.span.note },
+            )
+
+            val requests = server.requests.size
+            holder.reloadAwayPeriods().join()
+
+            assertEquals(
+                listOf("Second"),
+                holder.state.value
+                    .spans()
+                    .map { it.span.note },
+            )
+            assertEquals(requests, server.requests.size)
+            session.close()
+        }
+
+    @Test
+    fun `unreadable preferences show the grid with a note that away periods are missing, until they read again`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":8}""")
+            ownerFolders()
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
+            val file = dir.resolve("preferences.json")
+            Files.writeString(file, "not json")
+            val session = session()
+            val holder = CalendarHolder(session, backgroundScope)
+
+            holder.refresh().join()
+
+            assertTrue(holder.state.value.awayUnreadable)
+            assertNull(holder.state.value.error)
+            assertTrue(
+                holder.state.value.weeks
+                    .isNotEmpty(),
+            )
+
+            PreferencesStore(file).save(AppPreferences())
+            holder.reloadAwayPeriods().join()
+
+            assertFalse(holder.state.value.awayUnreadable)
             session.close()
         }
 

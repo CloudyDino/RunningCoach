@@ -143,7 +143,14 @@ class AwayPeriodsHolder(
                 note = draft.note.trim().ifEmpty { null },
             )
         val index = draft.index
-        return store { periods -> if (index == null) periods + record else periods.mapIndexed { i, p -> if (i == index) record else p } }
+        // An added period gets a fresh id and an edited one keeps its own, so the calendar's open detail follows it.
+        return store { periods ->
+            if (index == null) {
+                periods + record.copy(id = AwayPeriodRecord.newId())
+            } else {
+                periods.mapIndexed { i, p -> if (i == index) record.copy(id = p.stableId(i)) else p }
+            }
+        }
     }
 
     /** Deletes the period the form edits, and only that one (AC 3). */

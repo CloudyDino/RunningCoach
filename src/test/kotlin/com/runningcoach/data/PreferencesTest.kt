@@ -116,13 +116,66 @@ class PreferencesTest {
                 .load()
                 .athletes
                 .getValue("i900002")
-                .awayPeriods,
+                .awayPeriods
+                .map { it.copy(id = null) },
         )
         // A stored period without an availability key, or any optional key, loads as Unavailable with no cap or note.
         file.writeText("""{"athletes": {"i900002": {"awayPeriods": [{"first": "2027-04-01", "last": "2027-04-02"}]}}}""")
         assertEquals(
             listOf(AwayPeriodRecord("2027-04-01", "2027-04-02", "UNAVAILABLE", maxMinutes = null, note = null)),
-            PreferencesStore(file).load().settings("i900002").awayPeriods,
+            PreferencesStore(file)
+                .load()
+                .settings("i900002")
+                .awayPeriods
+                .map { it.copy(id = null) },
+        )
+    }
+
+    @Test
+    fun `away periods stored without ids get one on every load, the same each time, which the next write stores`() {
+        Files.createDirectories(file.parent)
+        file.writeText(
+            """{"athletes": {"i900002": {"awayPeriods": [
+                {"first": "2027-04-01", "last": "2027-04-02"}, {"first": "2027-05-01", "last": "2027-05-02"}]}}}""",
+        )
+        val store = PreferencesStore(file)
+        val ids =
+            store
+                .load()
+                .settings("i900002")
+                .awayPeriods
+                .map { it.id }
+
+        assertTrue(ids.all { it != null })
+        assertEquals(2, ids.toSet().size)
+        assertEquals(
+            ids,
+            store
+                .load()
+                .settings("i900002")
+                .awayPeriods
+                .map { it.id },
+        )
+        // Deleting the first period keeps the second's id, and the write stores it.
+        store.updateAthlete("i900002") { it.copy(awayPeriods = it.awayPeriods.drop(1)) }
+        assertEquals(
+            ids.drop(1),
+            store
+                .load()
+                .settings("i900002")
+                .awayPeriods
+                .map { it.id },
+        )
+        assertTrue(ids[1]!! in file.readText())
+        // A stored id is kept as it is.
+        file.writeText("""{"athletes": {"i900002": {"awayPeriods": [{"first": "2027-04-01", "last": "2027-04-02", "id": "kept"}]}}}""")
+        assertEquals(
+            listOf("kept"),
+            store
+                .load()
+                .settings("i900002")
+                .awayPeriods
+                .map { it.id },
         )
     }
 

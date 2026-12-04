@@ -59,12 +59,60 @@ class AwayPeriodsHolderTest {
         return session to holder
     }
 
-    private fun stored(athleteId: String) =
+    /** [athleteId]'s stored away periods, without the stable ids the store gives them (see the stable-id test). */
+    private fun stored(athleteId: String) = storedWithIds(athleteId).map { it.copy(id = null) }
+
+    private fun storedWithIds(athleteId: String) =
         store
             .load()
             .athletes[athleteId]
             ?.awayPeriods
             .orEmpty()
+
+    @Test
+    fun `every period keeps its stored id through edits and other periods' adds and deletes, and an added one gets a new id`() =
+        runTest {
+            val (session, holder) = holder(mapOf(OWNER to listOf(trip, course)))
+            val (tripId, courseId) = storedWithIds(OWNER).map { assertNotNull(it.id) }
+
+            fun spanIds() =
+                holder.state.value.rows
+                    .associate { it.span.note to it.span.eventId }
+            val courseSpanId =
+                holder.state.value.rows
+                    .single { it.index == 1 }
+                    .span.eventId
+
+            holder.startAdd()
+            holder.fill(mar(20), mar(20), note = "Added")
+            holder.save().join()
+            val addedId = assertNotNull(storedWithIds(OWNER)[2].id)
+            assertEquals(3, setOf(tripId, courseId, addedId).size)
+
+            holder.startEdit(
+                holder.state.value.rows
+                    .single { it.index == 1 },
+            )
+            holder.setMaxMinutes("40")
+            holder.save().join()
+            assertEquals(listOf(tripId, courseId, addedId), storedWithIds(OWNER).map { it.id })
+
+            val before = spanIds()
+            holder.startEdit(
+                holder.state.value.rows
+                    .single { it.index == 0 },
+            )
+            holder.delete().join()
+            assertEquals(listOf(courseId, addedId), storedWithIds(OWNER).map { it.id })
+            assertEquals(before - "Trip", spanIds())
+            assertEquals(
+                courseSpanId,
+                holder.state.value.rows
+                    .single { it.index == 0 }
+                    .span.eventId,
+            )
+            session.close()
+        }
 
     /** [athleteId]'s stored away periods as the file holds them. */
     private fun storedJson(athleteId: String): List<JsonElement> =

@@ -15,6 +15,7 @@ import kotlinx.serialization.json.JsonTransformingSerializer
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.util.UUID
 
 private val PreferencesJson =
     Json {
@@ -37,6 +38,22 @@ data class AppPreferences(
 ) {
     /** [athleteId]'s stored settings, the defaults when none are stored. */
     fun settings(athleteId: String): AthleteSettings = athletes[athleteId] ?: AthleteSettings()
+
+    /**
+     * These preferences with an [AwayPeriodRecord.id] on every away period: a period stored before ids were keeps the
+     * one [AwayPeriodRecord.stableId] derives, so every load agrees until a write stores it.
+     */
+    fun withAwayPeriodIds(): AppPreferences =
+        if (athletes.values.all { s -> s.awayPeriods.all { it.id != null } }) {
+            this
+        } else {
+            copy(
+                athletes =
+                    athletes.mapValues { (_, s) ->
+                        s.copy(awayPeriods = s.awayPeriods.mapIndexed { i, p -> p.copy(id = p.stableId(i)) })
+                    },
+            )
+        }
 
     /** These preferences with [transform] applied to [athleteId]'s [settings]. */
     fun withAthlete(
@@ -77,7 +94,9 @@ data class RaceDistanceChoiceRecord(
 
 /**
  * Days the athlete is away or limited, kept in the app only: [first] through [last] (`YYYY-MM-DD`), [availability]
- * `UNAVAILABLE`, `LIMITED` or `NORMAL`, [maxMinutes] a Limited day's cap, and an optional [note].
+ * `UNAVAILABLE`, `LIMITED` or `NORMAL`, [maxMinutes] a Limited day's cap, and an optional [note]. [id] stays the
+ * period's through edits and other periods' deletes; the store gives one to every period it loads or saves, so it is
+ * null only in a record not yet stored or stored before ids were.
  */
 @Serializable
 data class AwayPeriodRecord(
@@ -86,7 +105,20 @@ data class AwayPeriodRecord(
     val availability: String = "UNAVAILABLE",
     val maxMinutes: Int? = null,
     val note: String? = null,
-)
+    val id: String? = null,
+) {
+    /**
+     * [id], or for a record without one, an id derived from its place [index] in the stored list and its fields: the
+     * same on every load of an unchanged file, and stored by the next write ([AppPreferences.withAwayPeriodIds]).
+     */
+    fun stableId(index: Int): String =
+        id ?: UUID.nameUUIDFromBytes("away-period:$index:$first:$last:$availability:$maxMinutes:$note".toByteArray()).toString()
+
+    companion object {
+        /** A fresh id for a period being added. */
+        fun newId(): String = UUID.randomUUID().toString()
+    }
+}
 
 /** A race result entered by hand; [date] is `YYYY-MM-DD`. */
 @Serializable
@@ -284,7 +316,15 @@ class PreferencesStore(
     private val file: Path,
 ) {
     /** Returns the stored preferences, or defaults when the file does not exist yet. */
-    fun load(): AppPreferences = if (Files.exists(file)) PreferencesJson.decodeFromString(Files.readString(file)) else AppPreferences()
+    fun load(): AppPreferences =
+        if (Files.exists(
+                file,
+            )
+        ) {
+            PreferencesJson.decodeFromString<AppPreferences>(Files.readString(file)).withAwayPeriodIds()
+        } else {
+            AppPreferences()
+        }
 
     /** Writes [prefs] to a temp file beside the target and moves it into place, so a crash never leaves a partial file. */
     @Synchronized
@@ -293,7 +333,7 @@ class PreferencesStore(
         Files.createDirectories(dir)
         val temp = Files.createTempFile(dir, file.fileName.toString(), ".tmp")
         try {
-            Files.writeString(temp, PreferencesJson.encodeToString(prefs))
+            Files.writeString(temp, PreferencesJson.encodeToString(prefs.withAwayPeriodIds()))
             Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
         } finally {
             Files.deleteIfExists(temp)
@@ -302,7 +342,7 @@ class PreferencesStore(
 
     /** Saves and returns [transform] applied to the stored preferences, atomically with respect to this store's other writes. */
     @Synchronized
-    fun update(transform: (AppPreferences) -> AppPreferences): AppPreferences = transform(load()).also(::save)
+    fun update(transform: (AppPreferences) -> AppPreferences): AppPreferences = transform(load()).withAwayPeriodIds().also(::save)
 
     /** Saves [transform] of [athleteId]'s stored settings, as [update] does, and returns the settings saved. */
     fun updateAthlete(

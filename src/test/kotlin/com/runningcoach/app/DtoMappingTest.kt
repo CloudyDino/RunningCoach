@@ -300,7 +300,7 @@ class DtoMappingTest {
     }
 
     @Test
-    fun `away periods become AWAY spans in stored order, with ids from their stored index and minutes as a cap`() {
+    fun `away periods become AWAY spans in stored order, with negative ids from their stable ids and minutes as a cap`() {
         val periods =
             listOf(
                 AwayPeriodRecord("2027-04-05", "2027-04-09", "LIMITED", maxMinutes = 30, note = "Course"),
@@ -310,7 +310,8 @@ class DtoMappingTest {
 
         val spans = DtoMapping.awaySpans(periods)
 
-        assertEquals(listOf(-1L, -2L, -3L), spans.map { it.eventId })
+        assertTrue(spans.all { it.eventId < 0 })
+        assertEquals(3, spans.map { it.eventId }.toSet().size)
         assertTrue(spans.all { it.kind == SpanKind.AWAY && it.name == "" })
         assertEquals(listOf(Availability.LIMITED, Availability.UNAVAILABLE, Availability.NORMAL), spans.map { it.availability })
         assertEquals(listOf(LocalDate.of(2027, 4, 9), LocalDate.of(2027, 3, 12), LocalDate.of(2027, 3, 11)), spans.map { it.last })
@@ -318,5 +319,9 @@ class DtoMappingTest {
         assertEquals("Course", spans.first().note)
         // A period added before the others in time keeps every existing span's id.
         assertEquals(spans, DtoMapping.awaySpans(periods + AwayPeriodRecord("2027-01-01", "2027-01-02")).dropLast(1))
+        // Once stored with ids, deleting a period keeps every other span's id.
+        val stored = periods.mapIndexed { i, p -> p.copy(id = p.stableId(i)) }
+        assertEquals(spans.drop(1), DtoMapping.awaySpans(stored.drop(1)))
+        assertEquals(DtoMapping.awaySpans(listOf(stored[2])).single().eventId, spans[2].eventId)
     }
 }

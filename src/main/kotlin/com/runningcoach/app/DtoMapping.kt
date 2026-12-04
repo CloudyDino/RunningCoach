@@ -57,6 +57,7 @@ import com.runningcoach.domain.stretchesOf
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -327,13 +328,14 @@ object DtoMapping {
     internal fun stretch(r: StretchRecord): DateStretch = DateStretch(LocalDate.parse(r.first), LocalDate.parse(r.last))
 
     /**
-     * The athlete's away [periods] as AWAY spans, in stored order, each with the id `-(stored index + 1)`, which no
-     * intervals.icu event has and which stays put while later periods are added; a period's max minutes become its cap.
+     * The athlete's away [periods] as AWAY spans, in stored order, each with a negative id, which no intervals.icu event
+     * has, taken from the period's stable id ([AwayPeriodRecord.stableId]), so it stays put through edits and other
+     * periods' adds and deletes; a period's max minutes become its cap.
      */
     fun awaySpans(periods: List<AwayPeriodRecord>): List<CalendarSpan> =
         periods.mapIndexed { i, period ->
             CalendarSpan(
-                eventId = -(i + 1L),
+                eventId = awaySpanId(period.stableId(i)),
                 kind = SpanKind.AWAY,
                 first = LocalDate.parse(period.first),
                 last = LocalDate.parse(period.last),
@@ -343,6 +345,9 @@ object DtoMapping {
                 capSec = period.maxMinutes?.let { it * SECONDS_PER_MINUTE },
             )
         }
+
+    /** A negative span id for the away period whose stable id is [id]. */
+    private fun awaySpanId(id: String): Long = -1 - (UUID.nameUUIDFromBytes(id.toByteArray()).mostSignificantBits and Long.MAX_VALUE)
 
     private fun node(step: StepDto): StepNode =
         if (step.reps != null) RepeatBlock(step.reps, step.steps.orEmpty().map(::leaf)) else leaf(step)

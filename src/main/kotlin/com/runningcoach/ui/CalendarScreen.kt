@@ -92,6 +92,9 @@ private val WeekColumnWidth = 116.dp
 /** How far below the page top the overlaid detail opens, clear of the header. */
 private val DrawerTop = 72.dp
 
+/** Shown over the grid while the preferences cannot be read, so away periods are missing from it (it still shows). */
+internal const val AWAY_UNREADABLE_NOTE = "Away periods couldn't be loaded, so the calendar doesn't shade them."
+
 /** How strongly a planned workout on a sick or injured day that restricts training shows (AC 28; SPEC AC 20). */
 private const val DE_EMPHASISED_ALPHA = 0.4f
 
@@ -153,6 +156,7 @@ fun CalendarScreen(holder: CalendarHolder) {
             val strides = state.weeks.any { w -> w.days.any { d -> d.entries.any { it.zone == Zone.STRIDE } } }
             Legend(width >= Breakpoints.Medium, strides)
             state.error?.let { ErrorText(it) }
+            if (state.awayUnreadable) Notice(AWAY_UNREADABLE_NOTE, tone = Tone.ATTENTION)
             (state.calendar as? FolderCalendar.Misaligned)?.let { Notice(it.error, tone = Tone.ATTENTION) }
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.section)) {
                 MonthGridView(state.weeks, selection, Modifier.weight(1f), holder::select)

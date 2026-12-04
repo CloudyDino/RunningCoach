@@ -197,10 +197,10 @@ private fun Shell(
     val awayPeriods =
         remember {
             // The plan builder's inputs, the calendar and the analysis read away periods, so each change reloads the first
-            // two and stales the analysis.
+            // two (the calendar only its away periods) and stales the analysis.
             val onChanged = {
                 generator.load()
-                calendar.refresh()
+                calendar.reloadAwayPeriods()
                 suggestions.markStale()
             }
             AwayPeriodsHolder(session, sessionScope, onChanged).also { it.load() }
