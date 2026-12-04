@@ -209,9 +209,6 @@ class AwayPeriodsHolder(
             }
 
         /** The availability, with a Limited period's cap in minutes. */
-        private fun label(span: CalendarSpan): String {
-            val cap = span.capSec?.takeIf { span.availability == Availability.LIMITED }
-            return span.availability.displayName + (cap?.let { " · ≤ ${it / SECONDS_PER_MINUTE} min" } ?: "")
-        }
+        private fun label(span: CalendarSpan): String = span.availability.label(span.capSec, separator = " · ")
     }
 }

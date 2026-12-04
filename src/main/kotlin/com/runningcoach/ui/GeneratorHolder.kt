@@ -17,6 +17,7 @@ import com.runningcoach.data.RaceDistanceChoiceRecord
 import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSelector
+import com.runningcoach.domain.Availability
 import com.runningcoach.domain.FIVE_K_M
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.LOOKBACK_WEEKS
@@ -39,7 +40,6 @@ import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.parseGoalTime
 import com.runningcoach.domain.parseRaceTime
-import com.runningcoach.domain.wholeMinutes
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -923,7 +923,7 @@ class GeneratorHolder(
 /** How [day]'s toggle reads when it is a limited weekday, "Limited" or "Limited ≤ 45 min"; null when it is not (SPEC AC 60). */
 fun GeneratorState.limitedLabel(day: DayOfWeek): String? {
     if (day !in limitedWeekdays) return null
-    return limitedWeekdays[day]?.let { "Limited ≤ ${wholeMinutes(it.toDouble())} min" } ?: "Limited"
+    return Availability.LIMITED.label(limitedWeekdays[day])
 }
 
 /** The ceiling to show in a display unit of [perUnit] metres or seconds ([VolumeInput.display]). */

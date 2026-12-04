@@ -50,6 +50,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import com.runningcoach.ui.theme.DataStyles
+import com.runningcoach.ui.theme.Hatch
+import com.runningcoach.ui.theme.SPAN_TINT_ALPHA
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.caption
 import com.runningcoach.ui.theme.chipTitle
@@ -316,13 +318,6 @@ fun WorkoutChip(
     }
 }
 
-// A span's tint, stronger than a done chip's so a bar reads behind the chips of its days.
-private const val SPAN_TINT_ALPHA = 0.24f
-
-// The gap between a hatched span bar's stripes, and their width.
-private val HatchSpacing = 6.dp
-private val HatchStroke = 1.dp
-
 /**
  * One day's piece of a multi-day span bar tinted in [color]: its corners are rounded only where the span [starts] or
  * [ends], so the pieces of one span read as one bar; [label] names it on the pieces that carry it. A [light] bar takes
@@ -361,12 +356,12 @@ fun SpanBar(
     )
 }
 
-/** Diagonal [color] stripes across the whole area, [HatchSpacing] apart. */
+/** Diagonal [color] stripes across the whole area, [Hatch.spacing] apart. */
 private fun DrawScope.stripes(color: Color) {
-    val step = HatchSpacing.toPx()
+    val step = Hatch.spacing.toPx()
     var x = -size.height
     while (x < size.width) {
-        drawLine(color, Offset(x, size.height), Offset(x + size.height, 0f), HatchStroke.toPx())
+        drawLine(color, Offset(x, size.height), Offset(x + size.height, 0f), Hatch.stroke.toPx())
         x += step
     }
 }

@@ -1,0 +1,89 @@
+# The literal colour, dp and sp lines the UI files ThemeTokenScanTest scans held before the availability run
+# (all from earlier commits): one `<file>\t<trimmed line>` per occurrence. Remove a line when its literal goes;
+# never add one, use a theme role or token instead (DESIGN.md).
+App.kt	val Compact = 640.dp
+App.kt	val Medium = 900.dp
+App.kt	val Expanded = 1000.dp
+App.kt	val Wide = 1180.dp
+App.kt	val LocalWindowWidth = compositionLocalOf { 1280.dp }
+App.kt	private val SidebarWidth = 236.dp
+App.kt	private val RailWidth = 64.dp
+App.kt	Modifier.width(160.dp).height(2.dp).clip(CircleShape),
+App.kt	Box(Modifier.size(10.dp).clip(CircleShape).background(ext.brand))
+App.kt	Box(Modifier.padding(start = if (rail) 0.dp else Spacing.ml, top = Spacing.xs, bottom = Spacing.xl)) { Brand(showName = !rail) }
+App.kt	val dot: @Composable () -> Unit = { Box(Modifier.size(7.dp).clip(CircleShape).background(color)) }
+App.kt	Modifier.fillMaxWidth().padding(horizontal = if (rail) 0.dp else Spacing.ml, vertical = Spacing.ml),
+App.kt	.then(if (rail) Modifier.size(44.dp) else Modifier.fillMaxWidth().height(40.dp))
+App.kt	.padding(horizontal = if (rail) 0.dp else Spacing.ml),
+App.kt	Icon(entry.icon, entry.title, Modifier.size(18.dp), tint = if (selected) colors.primary else content)
+App.kt	Modifier.clip(CircleShape).background(colors.surfaceVariant).padding(horizontal = Spacing.m, vertical = 1.dp),
+App.kt	.width(48.dp)
+App.kt	.border(1.dp, if (expanded) colors.primary else colors.outline, MaterialTheme.shapes.medium)
+App.kt	ExpandChevron(expanded, 12.dp, "Switch athlete")
+App.kt	AppMenu(expanded, { expanded = false }, offset = DpOffset(0.dp, Spacing.s), header = "Athletes") {
+App.kt	subtitleColor = if (summary?.missedRuns == true) ext.attention else Color.Unspecified,
+App.kt	leading = { Avatar(names.nameOf(id), athleteColor(i), size = 24.dp, flag = summary?.flagged == true) },
+CalendarScreen.kt	private val DrawerWidth = 300.dp
+CalendarScreen.kt	private val WeekColumnWidth = 116.dp
+CalendarScreen.kt	private val DrawerTop = 72.dp
+CalendarScreen.kt	private val ProfileHeight = 40.dp
+CalendarScreen.kt	Modifier.widthIn(max = 340.dp),
+CalendarScreen.kt	Surface(shape = MaterialTheme.shapes.large, shadowElevation = 16.dp, color = MaterialTheme.colorScheme.surface) {
+CalendarScreen.kt	.border(1.dp, ext.hairline, MaterialTheme.shapes.large)
+CalendarScreen.kt	.heightIn(min = if (compact) 92.dp else 112.dp)
+CalendarScreen.kt	.border(0.5.dp, colors.outlineVariant)
+CalendarScreen.kt	.size(22.dp)
+CalendarScreen.kt	.border(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+CalendarScreen.kt	modifier = Modifier.padding(bottom = 1.dp),
+CalendarScreen.kt	Box(Modifier.width(90.dp)) { ThinBar((week.doneDistanceM / week.plannedDistanceM).toFloat(), ext.data1) }
+CalendarScreen.kt	columnGap = 0.dp,
+CalendarScreen.kt	val gap = 1.dp.toPx()
+DashboardScreen.kt	Muted(date.format(Dates.weekdayDay), Modifier.width(56.dp))
+GeneratorForm.kt	.height(38.dp)
+GeneratorForm.kt	.border(1.dp, colors.outline, MaterialTheme.shapes.small)
+GeneratorForm.kt	Text("$value", Modifier.width(28.dp), style = DataStyles.control, textAlign = TextAlign.Center)
+GeneratorForm.kt	Box(Modifier.size(34.dp, 38.dp).clickable(enabled = enabled, onClick = onClick), contentAlignment = Alignment.Center) {
+GeneratorForm.kt	.size(44.dp, 34.dp)
+GeneratorForm.kt	.border(1.dp, if (available) colors.primary else colors.outline, MaterialTheme.shapes.small)
+GeneratorForm.kt	TableColumn("Date", CellKind.CAPTION, width = 52.dp),
+GeneratorForm.kt	TableColumn("Time", CellKind.NUMERIC, width = 64.dp),
+PlanPreview.kt	height = 180.dp,
+PlanPreview.kt	private val PeekDayWidth = 52.dp
+SettingsScreen.kt	private val SectionTitleWidth = 220.dp
+SettingsScreen.kt	private val AccountPanelWidth = 520.dp
+SuggestionsScreen.kt	Modifier.widthIn(max = 280.dp),
+SuggestionsScreen.kt	Text(suggestion.reason, Modifier.widthIn(max = 760.dp), style = MaterialTheme.typography.bodyMedium)
+SuggestionsScreen.kt	Box(Modifier.width(28.dp), contentAlignment = Alignment.Center) {
+components/Data.kt	private val AxisWidth = 34.dp
+components/Data.kt	height: Dp = 210.dp,
+components/Data.kt	drawText(t, topLeft = Offset(left - 8.dp.toPx() - t.size.width, y(g) - t.size.height / 2))
+components/Data.kt	val radius = CornerRadius(4.dp.toPx())
+components/Data.kt	drawText(t, topLeft = Offset(size.width - t.size.width, y(c) - t.size.height - 2.dp.toPx()))
+components/Data.kt	height: Dp = 56.dp,
+components/Data.kt	val pad = 6.dp.toPx()
+components/Data.kt	drawPath(path, color, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+components/Data.kt	drawCircle(color, 3.5.dp.toPx(), pt(values.lastIndex))
+components/Data.kt	size: Dp = 8.dp,
+components/Data.kt	) = Box(Modifier.size(size).clip(RoundedCornerShape(2.dp)).background(color))
+components/Data.kt	private val ChipCorner = 7.dp
+components/Data.kt	private val ChipPaddingH = 7.dp
+components/Data.kt	private val ChipPaddingV = 4.dp
+components/Data.kt	private val ChipDot = 7.dp
+components/Data.kt	private val SelectedBorder = 2.dp
+components/Data.kt	val hover = if (hovered && onClick != null) Modifier.border(1.dp, color, ChipShape) else Modifier
+components/Data.kt	style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f))),
+components/Data.kt	ChipLook.PLANNED -> Modifier.border(1.dp, color.copy(alpha = 0.6f), ChipShape)
+components/Data.kt	Box(Modifier.padding(top = if (singleLine) 0.dp else 5.dp)) { ZoneDot(if (missed) color.copy(alpha = 0.45f) else color, ChipDot) }
+components/Data.kt	if (look == ChipLook.DONE) Icon(AppIcons.Check, "done", Modifier.size(11.dp), tint = color)
+components/Data.kt	val start = if (starts) ChipCorner else 0.dp
+components/Data.kt	val end = if (ends) ChipCorner else 0.dp
+components/Data.kt	.background(if (hovered) colors.surfaceVariant.copy(alpha = ROW_HOVER_ALPHA) else Color.Transparent)
+components/Data.kt	.padding(vertical = if (leading != null) 0.dp else rowPadding),
+components/Data.kt	private val LimitStroke = 1.dp
+components/Data.kt	private val PlannedStroke = 1.2.dp
+components/Data.kt	LegendMark.SWATCH -> Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(color))
+components/Data.kt	Modifier.size(11.dp).drawBehind {
+components/Data.kt	cornerRadius = CornerRadius(2.dp.toPx()),
+components/Data.kt	Modifier.size(width = 20.dp, height = 11.dp).drawBehind {
+components/Data.kt	.height(5.dp)
+components/Data.kt	.height(5.dp)

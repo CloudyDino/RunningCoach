@@ -15,7 +15,6 @@ import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.Zone
-import com.runningcoach.domain.formatMinutes
 import com.runningcoach.domain.leaves
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.volume
@@ -64,10 +63,11 @@ data class DayEntry(
 }
 
 /**
- * A SICK, INJURED, HOLIDAY or away span on [date], one of the days it covers, labelled by its category and name, never
- * as a note (AC 25); an away period has no name, so its note stands in. Its piece of the bar [starts] and [ends] the bar
- * on the span's first and last day, and [showsLabel] on the first day and at the start of each week row it continues
- * into. A NORMAL span is [light], and an away period is [hatched] (AC 21, 22).
+ * A SICK, INJURED, HOLIDAY or away span on [date], one of the days it covers. Its [label] is its category, then its
+ * [CalendarSpan.labelName] (an event's name, never its description, or an away period's note), then a LIMITED span's
+ * cap; the detail adds the span's [availability]. Its piece of the bar [starts] and [ends] the bar on the span's first
+ * and last day, and [showsLabel] on the first day and at the start of each week row it continues into. A NORMAL span is
+ * [light], and an away period is [hatched] (AC 21, 22).
  */
 data class SpanEntry(
     val span: CalendarSpan,
@@ -75,16 +75,14 @@ data class SpanEntry(
 ) {
     val label: String
         get() {
-            val limit =
-                if (span.effectiveAvailability == Availability.LIMITED) {
-                    Availability.LIMITED.displayName + span.capSec?.let { " ≤ ${formatMinutes(it.toDouble())}" }.orEmpty()
-                } else {
-                    null
-                }
-            return listOfNotNull(span.kind.displayName, if (span.kind == SpanKind.AWAY) note else span.name, limit)
+            val limit = span.effectiveAvailability.takeIf { it == Availability.LIMITED }?.label(span.capSec)
+            return listOfNotNull(span.kind.displayName, span.labelName?.trim(), limit)
                 .filter { it.isNotBlank() }
                 .joinToString(" · ")
         }
+
+    /** The span's training availability as the detail shows it: `Unavailable`, `Available`, or `Limited · ≤ 30 min`. */
+    val availability: String get() = span.effectiveAvailability.label(span.capSec, separator = " · ")
 
     val light: Boolean get() = !span.restricts
 
@@ -181,7 +179,7 @@ object MonthGrid {
                     (0L until DayOfWeek.entries.size).map { offset ->
                         val date = monday.plusDays(offset)
                         val covering = EventSpans.covering(spans, date)
-                        val ill = covering.any { it.kind.illness && it.restricts }
+                        val ill = covering.any { it.dimsPlannedWork }
                         val entries = byDate[date].orEmpty().map { if (ill && it.state.planned) it.copy(deEmphasised = true) else it }
                         CalendarDay(date, YearMonth.from(date) == month, date == today, entries, covering.map { SpanEntry(it, date) })
                     }

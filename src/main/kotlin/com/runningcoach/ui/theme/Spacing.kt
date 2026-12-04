@@ -29,6 +29,12 @@ object Spacing {
     val pageEnd = 40.dp
 }
 
+/** The stripes over an away period's span bar (`spanHatch`): the gap between them and their width. */
+object Hatch {
+    val spacing = 6.dp
+    val stroke = 1.dp
+}
+
 /** The app's icon sizes. */
 object IconSize {
     /** An icon set in a line of text or a button: check marks, chevrons, arrows, button icons. */

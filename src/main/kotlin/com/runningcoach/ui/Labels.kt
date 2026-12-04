@@ -6,6 +6,7 @@ import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.Zone
+import com.runningcoach.domain.formatMinutes
 import com.runningcoach.ui.theme.ExtendedColors
 
 /** The zone's name as every screen shows it. */
@@ -74,6 +75,23 @@ val Availability.displayName: String
             Availability.LIMITED -> "Limited"
             Availability.NORMAL -> "Available"
         }
+
+/**
+ * The availability as every screen names it, a Limited one with its cap in minutes rounded to the nearest: `Limited ≤
+ * 45 min` on the calendar bar and the plan builder's weekday toggle, or with [separator] ` · ` as Settings and the
+ * calendar detail show it, `Limited · ≤ 45 min` (SPEC AC 6, 22, 60). A Limited day without a cap is `Limited`.
+ */
+fun Availability.label(
+    capSec: Int?,
+    separator: String = " ",
+): String =
+    if (this == Availability.LIMITED &&
+        capSec != null
+    ) {
+        "$displayName$separator≤ ${formatMinutes(capSec.toDouble())}"
+    } else {
+        displayName
+    }
 
 /** The colour of a [kind] span on the calendar. */
 fun ExtendedColors.span(kind: SpanKind): Color =

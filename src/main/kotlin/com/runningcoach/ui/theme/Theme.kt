@@ -21,6 +21,19 @@ import androidx.compose.ui.text.platform.Font
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+/** A calendar span bar's tint: stronger than a done chip's, so a bar reads behind the chips of its days. */
+internal const val SPAN_TINT_ALPHA = 0.24f
+
+/** A NORMAL span's tint ([ExtendedColors.spanLightAlpha]): half the usual one, since it restricts nothing. */
+private const val SPAN_LIGHT_ALPHA = SPAN_TINT_ALPHA / 2
+
+/** How strongly an away period's stripes ([ExtendedColors.spanHatch]) draw over its `spanHoliday` bar. */
+private const val SPAN_HATCH_ALPHA = 0.45f
+
+// The holiday span role of each scheme, which the away-period hatch is drawn in.
+private val DarkSpanHoliday = Color(0xFF2DD4BF)
+private val LightSpanHoliday = Color(0xFF179299)
+
 /** How the app picks light or dark; saved in the preferences file. */
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
@@ -86,9 +99,9 @@ internal val DarkExtended =
         race = Color(0xFFFF79C6),
         spanSick = Color(0xFF60A5FA),
         spanInjured = Color(0xFFFF8A9A),
-        spanHoliday = Color(0xFF2DD4BF),
-        spanLightAlpha = 0.12f,
-        spanHatch = Color(0x732DD4BF),
+        spanHoliday = DarkSpanHoliday,
+        spanLightAlpha = SPAN_LIGHT_ALPHA,
+        spanHatch = DarkSpanHoliday.copy(alpha = SPAN_HATCH_ALPHA),
         onData = Color(0xFF0F0F1A),
     )
 
@@ -117,9 +130,9 @@ internal val LightExtended =
         race = Color(0xFFEA76CB),
         spanSick = Color(0xFF1E66F5),
         spanInjured = Color(0xFFE64553),
-        spanHoliday = Color(0xFF179299),
-        spanLightAlpha = 0.12f,
-        spanHatch = Color(0x73179299),
+        spanHoliday = LightSpanHoliday,
+        spanLightAlpha = SPAN_LIGHT_ALPHA,
+        spanHatch = LightSpanHoliday.copy(alpha = SPAN_HATCH_ALPHA),
         onData = Color(0xFF0F0F1A),
     )
 

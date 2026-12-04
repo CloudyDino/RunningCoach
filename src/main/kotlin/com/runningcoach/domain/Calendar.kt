@@ -111,6 +111,15 @@ data class CalendarSpan(
     /** Whether the span restricts training on its days: LIMITED or UNAVAILABLE (AC 15, 16, 19). */
     val restricts: Boolean get() = effectiveAvailability != Availability.NORMAL
 
+    /** How the calendar names the span after its category: the event's name, or an away period's note, as it has no name. */
+    val labelName: String? get() = if (kind == SpanKind.AWAY) note else name
+
+    /**
+     * Whether planned workouts on the span's days show dimmed: an illness span that restricts training, LIMITED or
+     * UNAVAILABLE (SPEC AC 20). A NORMAL illness span, a holiday and an away period dim nothing.
+     */
+    val dimsPlannedWork: Boolean get() = kind.illness && restricts
+
     /** How notes name the span: an away period has no event name. */
     val noteName: String get() = if (kind == SpanKind.AWAY) AWAY_NOTE_NAME else name
 

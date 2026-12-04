@@ -314,17 +314,20 @@ private fun DayCell(
         }
         val selectedSpanId = (selection as? CalendarSelection.Span)?.entry?.span?.eventId
         day.spans.forEach { entry ->
-            SpanBar(
-                entry.label.takeIf { entry.showsLabel },
-                ext.span(entry.span.kind),
-                starts = entry.starts,
-                ends = entry.ends,
-                modifier = Modifier.fillMaxWidth(),
-                selected = entry.span.eventId == selectedSpanId,
-                light = entry.light,
-                hatched = entry.hatched,
-                onClick = { onSelect(CalendarSelection.Span(entry)) },
-            )
+            // A day cell cuts the label short, a Limited cap first; hovering any piece of the bar shows all of it.
+            WithTooltip(entry.label) {
+                SpanBar(
+                    entry.label.takeIf { entry.showsLabel },
+                    ext.span(entry.span.kind),
+                    starts = entry.starts,
+                    ends = entry.ends,
+                    modifier = Modifier.fillMaxWidth(),
+                    selected = entry.span.eventId == selectedSpanId,
+                    light = entry.light,
+                    hatched = entry.hatched,
+                    onClick = { onSelect(CalendarSelection.Span(entry)) },
+                )
+            }
         }
         val selectedEntry = (selection as? CalendarSelection.Entry)?.entry
         day.entries.forEach { entry ->
@@ -512,7 +515,7 @@ internal fun pickerLabel(
     method: MethodId?,
 ): String = listOfNotNull(folder.name, method?.displayName).joinToString(" · ")
 
-/** A span's category, name, covered days and note (AC 30). */
+/** A span's category, name, covered days, training availability with a Limited span's cap, and note (AC 22, 30). */
 @Composable
 private fun SpanDetail(
     entry: SpanEntry,
@@ -528,6 +531,7 @@ private fun SpanDetail(
             IconAction(AppIcons.Close, "Close", onClose, bordered = false)
         }
         Text(entry.dates, style = DataStyles.table)
+        Text(entry.availability, style = DataStyles.table)
         entry.note?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
     }
 }

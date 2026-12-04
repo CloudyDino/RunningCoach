@@ -16,10 +16,12 @@ read them through the theme (`ext.<role>`), never as literals, and this file nam
 | `spanLightAlpha` | The lighter tint of a span whose training availability is NORMAL, about half the usual span tint, since it restricts nothing |
 | `spanHatch` | Diagonal stripes over an away period kept in the app, drawn on its `spanHoliday` bar so it reads apart from a HOLIDAY event |
 
-A span bar is the role's colour tinted at `SPAN_TINT_ALPHA` (components/Data.kt), or at `spanLightAlpha` for a NORMAL
-span, behind its label ("Injured · Calf strain"). An away period is labelled "Away", then its note; a LIMITED span adds
+A span bar is the role's colour tinted at `SPAN_TINT_ALPHA` (Theme.kt), or at `spanLightAlpha`, defined there as half
+of it, for a NORMAL span, behind its label ("Injured · Calf strain"). `spanHatch` is `spanHoliday` itself at a fixed
+alpha, its stripes spaced and drawn at the `Hatch` tokens (Spacing.kt). An away period is labelled "Away", then its note; a LIMITED span adds
 "Limited", with its cap when it has one ("Away · Limited ≤ 45 min"). The label shows on the span's first day and at the
-start of each week row it continues into. Planned workouts on a day a LIMITED or UNAVAILABLE INJURED or SICK span covers
+start of each week row it continues into; hovering any piece of the bar shows the whole label, and the span's detail
+names its availability ("Limited · ≤ 45 min"). Planned workouts on a day a LIMITED or UNAVAILABLE INJURED or SICK span covers
 keep their chips, drawn at `DE_EMPHASISED_ALPHA` (CalendarScreen.kt); a NORMAL one, a holiday or an away period alone
 leaves them as they are.
 
