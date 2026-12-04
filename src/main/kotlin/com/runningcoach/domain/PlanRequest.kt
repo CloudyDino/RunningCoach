@@ -214,11 +214,23 @@ object PlanRequestValidator {
     /** The first Monday strictly after [today], so a Monday's default is the next week. */
     fun defaultStartDate(today: LocalDate): LocalDate = today.with(TemporalAdjusters.next(DayOfWeek.MONDAY))
 
-    /** Weeks from the Monday on or before [start] through the race week, inclusive. */
+    /** Weeks from the Monday on or before [start] through the race week, inclusive; past [Int]'s range, its bound. */
     fun planWeeks(
         start: LocalDate,
         raceDate: LocalDate,
-    ): Int = ChronoUnit.WEEKS.between(mondayOnOrBefore(start), mondayOnOrBefore(raceDate)).toInt() + 1
+    ): Int = weeksBetween(start, raceDate).coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+
+    /** [planWeeks] counted whole, so a race date however far off never wraps into the plan range (SPEC AC 139). */
+    fun weeksBetween(
+        start: LocalDate,
+        raceDate: LocalDate,
+    ): Long = ChronoUnit.WEEKS.between(mondayOnOrBefore(start), mondayOnOrBefore(raceDate)) + 1
+
+    /** Why a race on [raceDate], [weeks] plan weeks away, is out of [PLAN_WEEKS]. */
+    fun planWeeksMessage(
+        raceDate: LocalDate?,
+        weeks: Long?,
+    ): String = "The race date $raceDate makes a $weeks-week plan; plans run ${PLAN_WEEKS.first} to ${PLAN_WEEKS.last} weeks."
 
     /**
      * Full weeks F from [start] to [raceDate], race week included: [planWeeks] less the partial lead-in a start after
@@ -356,13 +368,7 @@ object PlanRequestValidator {
                 if (race != null && weeks == null) {
                     add(ValidationError(FIELD_RACE_DATE, RACE_DATE_MISSING))
                 } else if (race != null && weeks !in PLAN_WEEKS) {
-                    add(
-                        ValidationError(
-                            FIELD_RACE_DATE,
-                            "The race date ${race.date} makes a $weeks-week plan; plans run ${PLAN_WEEKS.first} to " +
-                                "${PLAN_WEEKS.last} weeks.",
-                        ),
-                    )
+                    add(ValidationError(FIELD_RACE_DATE, planWeeksMessage(race.date, weeks?.toLong())))
                 }
                 when (val input = req.goal) {
                     is PlanGoalInput.Base ->

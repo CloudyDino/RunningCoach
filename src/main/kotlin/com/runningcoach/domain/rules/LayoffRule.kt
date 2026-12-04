@@ -46,7 +46,7 @@ internal object LayoffRule {
         val days = layoff.days
         // A layoff is long enough for a halves or thirds window, so every day of the window has a share.
         val window = checkNotNull(GradedReturn.window(layoff))
-        val plan = input.plan?.takeIf { layoff != input.planIntent.realignedLayoff } ?: return listOfNotNull(goalDraft(layoff, input))
+        val plan = input.plan?.takeUnless { input.planIntent.realignedAround(layoff) } ?: return listOfNotNull(goalDraft(layoff, input))
         val method = plan.method
         val mean = preBreakMean(input, method, layoff.first) ?: return noBaseline(layoff, input)
 

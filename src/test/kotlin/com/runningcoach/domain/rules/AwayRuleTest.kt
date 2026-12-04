@@ -21,6 +21,7 @@ import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanVerifier
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.ProgressionBasis
+import com.runningcoach.domain.RealignInput
 import com.runningcoach.domain.Revisable
 import com.runningcoach.domain.RevisionOp
 import com.runningcoach.domain.RuleFixtures.SINGLES
@@ -61,6 +62,9 @@ import kotlin.test.assertTrue
 
 // A 50:00 goal, in seconds.
 private const val GOAL_50_00 = 3000
+
+// What a realigned Race plan's record says it was built from (SPEC AC 134).
+private val REALIGN = RealignInput(10_000.0, DayOfWeek.entries.toSet(), DayOfWeek.SUNDAY, null, null)
 
 // What a card does to a workout it removes: no new title (PlanDiffLine.proposed).
 private val REMOVED: String? = null
@@ -557,7 +561,7 @@ class AwayRuleTest {
     }
 
     @Test
-    fun `a Race plan's card whose window runs into the peak or taper carries the later-race note, and Realign when revisable (AC 77)`() {
+    fun `a Race plan's card whose window runs into the peak or taper carries the later-race note, and Realign when realigned (AC 77)`() {
         // Race Sunday 03-28: its week starts 03-22, its peak week three weeks before, 03-01.
         val race = date(27)
         // Wednesday 03-10 to Friday 03-12; its 3-day window runs to Monday 03-15.
@@ -573,14 +577,17 @@ class AwayRuleTest {
         val note = LaterRaceNote(LocalDate.of(2027, 4, 18))
         assertEquals(note, card().laterRace)
         assertFalse(card().realignOffered, "an external plan is not realigned")
-        val revisable = card { it.copy(revisable = Revisable.YES) }
+        // The analysis sets what a plan is realigned from only for a plan that is realigned (COR-6).
+        val realigned = { input: AnalysisInput -> input.copy(revisable = Revisable.YES, realignInput = REALIGN) }
+        val revisable = card(configure = realigned)
         assertEquals(note to true, revisable.laterRace to revisable.realignOffered)
+        assertFalse(card { it.copy(revisable = Revisable.YES) }.realignOffered, "a record without its run days is not realigned")
 
         // A window that ends before the peak week, a stretch with no window, and a plan with no race carry neither.
-        val later = card(raceDate = race.plusWeeks(6)) { it.copy(revisable = Revisable.YES) }
+        val later = card(raceDate = race.plusWeeks(6), configure = realigned)
         assertEquals(null to false, later.laterRace to later.realignOffered)
-        assertNull(card(on = listOf(away(date(9)))) { it.copy(revisable = Revisable.YES) }.laterRace)
-        val base = card { it.copy(revisable = Revisable.YES, planIntent = PlanIntent(planType = PlanType.BASE)) }
+        assertNull(card(on = listOf(away(date(9))), configure = realigned).laterRace)
+        val base = card { realigned(it).copy(planIntent = PlanIntent(planType = PlanType.BASE)) }
         assertEquals(null to false, base.laterRace to base.realignOffered)
     }
 

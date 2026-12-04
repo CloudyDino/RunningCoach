@@ -16,14 +16,12 @@ import com.runningcoach.domain.PlanDiffLine
 import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.ReturnWindow
-import com.runningcoach.domain.Revisable
 import com.runningcoach.domain.RevisionOp
 import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.RulesEngine
 import com.runningcoach.domain.StepNode
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.WorkoutClassifier
-import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.formatDisplayDate
@@ -150,7 +148,8 @@ private class Away(
         val sorted = revision.changes
         val window = revision.window
         val goal = goalMove(stretch)
-        // A return running into the peak or taper suggests a later race, or realigning the plan to the race (AC 77).
+        // A return running into the peak or taper suggests a later race, or realigning the plan to the race (AC 77), where
+        // the plan is realigned at all (the analysis sets its realign input only then).
         val laterRace =
             input.raceDate?.takeIf { input.planIntent.planType.hasRace }?.let { LaterRaceNote.forRace(it, listOfNotNull(window)) }
         return RuleDraft(
@@ -172,7 +171,7 @@ private class Away(
                     sorted.map(::op),
                     goal?.second,
                     laterRace,
-                    realignOffered = laterRace != null && input.revisable == Revisable.YES,
+                    realignOffered = laterRace != null && input.realignInput != null,
                 ),
             planDiff =
                 sorted.map {
@@ -209,13 +208,13 @@ private class Away(
         return rewritten(workout, listOf(easyLeaf(plan, volume, pace)))
     }
 
-    /** [workout] with [after] as its steps, edited as the engine edits any workout ([RulesEngine.editedWorkout]). */
+    /** [workout] with [after] as its steps, edited as the engine edits any workout ([RulesEngine.editedPlanWorkout]). */
     private fun rewritten(
         workout: ClassifiedWorkout,
         after: List<StepNode>,
     ): AwayChange {
-        val edit = RulesEngine.editedWorkout(workout, after, method)
-        return AwayChange(workout, workout.workout.copy(name = edit.name, description = edit.text, doc = WorkoutDoc(after)), edit.written)
+        val (replacement, written) = RulesEngine.editedPlanWorkout(workout, after, method)
+        return AwayChange(workout, replacement, written)
     }
 
     /**

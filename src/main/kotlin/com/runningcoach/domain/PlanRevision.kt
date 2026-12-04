@@ -34,8 +34,23 @@ object RevisionNames {
     }
 }
 
+/**
+ * A replaced plan's intent by week, rebased onto the folder that replaces it (SPEC AC 72, 219–221, 224): its down weeks,
+ * a down week that ended the week before the folder kept as [PlanRevision.LAST_WEEK]; the volumes and longest runs of
+ * the weeks they replaced; and the levels rule 1 holds the folder to.
+ */
+data class RebasedWeeks(
+    val downWeekIndexes: Set<Int>,
+    val replacedVolumes: Map<Int, Double>,
+    val replacedLongestRuns: Map<Int, Double>,
+    val levels: WeekLevels?,
+)
+
 /** A plan revised from the applied one: its workouts and progression levels (SPEC AC 69, 72, 219, 225). */
 object PlanRevision {
+    /** The index, from a revised or realigned folder's start, of the calendar week before it. */
+    const val LAST_WEEK = -1
+
     /**
      * The workouts of [dated], each with its date, that fall after [today] (SPEC AC 225), with [ops] applied: a removed
      * one dropped, a replaced one renamed and rewritten; each keeps its date, its day counted from [folderStart].
@@ -83,6 +98,70 @@ object PlanRevision {
             List(revisedWeeks) { level(offset + it) },
             level(offset - 1).takeIf { leadIn },
             level(offset - 2).takeIf { leadIn },
+        )
+    }
+
+    /**
+     * The weeks of [plan], judged by [intent] and, without stored levels, by [basis], moved [shiftDays] later onto a
+     * folder from the Monday [start] through [last], requested from [tomorrow] (SPEC AC 72, 142, 219–221, 224): each
+     * week index taken by calendar week, its workouts' weeks moved with them; the levels those of [ProgressionRule.planLevels]
+     * at [runsPerWeek], rebased so ([rebaseLevels]). A lead-in is the rest of a calendar week the replaced plan judged, so
+     * it is held as that plan held the week: whole to its level, or, the rest of the replaced plan's own lead-in, as that
+     * lead-in was held (AC 220, 221). With neither stored levels nor a basis (a record written before them), the folder's
+     * full weeks take the levels [todays] basis gives, as rule 1 would recompute them, and its lead-in is held whole to the
+     * replaced plan's own planned week; with no lead-in or no current volume today it has none (RR-2-1).
+     */
+    fun rebase(
+        plan: AnalysedPlan,
+        intent: PlanIntent,
+        basis: ProgressionBasis?,
+        todays: ProgressionBasis?,
+        runsPerWeek: Int,
+        start: LocalDate,
+        tomorrow: LocalDate,
+        last: LocalDate,
+        shiftDays: Long = 0,
+    ): RebasedWeeks {
+        // The replaced plan's calendar, moved with its workouts.
+        val replacedStart = checkNotNull(plan.folder.startDate).plusDays(shiftDays)
+        val week = { index: Int -> weekIndexFrom(start, replacedStart.plusWeeks(index.toLong())) }
+        val moved = { byWeek: Map<Int, Double> -> byWeek.mapKeys { week(it.key) }.filterKeys { it >= 0 } }
+        val leadIn = leadInWeeks(start, tomorrow)
+        val fullWeeks = weekIndexFrom(start, last) + 1 - leadIn
+        // The replaced plan's week that the folder's first calendar week is.
+        val first = weekIndexFrom(replacedStart, start)
+        val levels =
+            ProgressionRule.planLevels(plan, intent, basis, runsPerWeek)?.let { levels ->
+                val rebased =
+                    rebaseLevels(
+                        levels,
+                        replacedStart.plusWeeks(plan.leadInWeeks.toLong()),
+                        start.plusWeeks(leadIn.toLong()),
+                        fullWeeks.coerceAtLeast(0),
+                        leadIn = leadIn > 0,
+                    )
+                if (leadIn == 0 || first !in 0 until plan.leadInWeeks) return@let rebased
+                val runs = plan.week(first).count { it.kind != WorkoutKind.RACE }
+                val held = levels.leadIn ?: ((levels.weeks.firstOrNull() ?: levels.beforeWeek1) * runs / runsPerWeek)
+                rebased.copy(leadIn = held, beforeLeadIn = levels.beforeLeadIn ?: levels.beforeWeek1)
+            } ?: todays?.currentVolume?.takeIf { leadIn > 0 && first in 0 until plan.weekCount }?.let { current ->
+                val step = ProgressionRule.perSessionStep(plan.method.volumeUnit, plan.paces[Zone.E]?.fastSecPerMi)
+                val planned = plan.week(first).filter { it.kind != WorkoutKind.RACE }.sumOf { it.volume }
+                WeekLevels(
+                    current,
+                    ProgressionRule.levels(current, todays.regainVolume, runsPerWeek, step, fullWeeks.coerceAtLeast(1)),
+                    leadIn = planned,
+                )
+            }
+        return RebasedWeeks(
+            downWeekIndexes =
+                intent.downWeekIndexes
+                    .map(week)
+                    .filter { it >= LAST_WEEK }
+                    .toSet(),
+            replacedVolumes = moved(intent.replacedVolumes),
+            replacedLongestRuns = moved(intent.replacedLongestRuns),
+            levels = levels,
         )
     }
 }

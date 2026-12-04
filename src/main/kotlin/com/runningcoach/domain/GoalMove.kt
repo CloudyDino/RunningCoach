@@ -57,16 +57,28 @@ object GoalMove {
     /**
      * [forStretch] over every one of [stretches] at once, as a realigned plan returns from them all (SPEC AC 148): moved
      * from the goal before the layoff [stored] names when it shares a day with any of them, and stored as moved for the
-     * days from the first to the last of them.
+     * days from the first to the last of them. When [stored] names more days than these, all of theirs among them, the
+     * goal was moved for them already, with others, and stays.
      */
     fun forStretches(
         goalSec: Int,
         stored: GoalBeforeLayoff?,
         stretches: List<DateStretch>,
     ): Pair<GoalLine, GoalUpdate?> {
+        val first = stretches.minOf { it.first }
+        val last = stretches.maxOf { it.last }
+        // A goal moved at once for these days and more, as a realigned plan moves it for its layoff and the stretches it
+        // adds, already allows for them: moving it again for these alone would undo the others' share (SPEC AC 148).
+        if (stored != null &&
+            stored.layoffStart <= first &&
+            stored.layoffLast >= last &&
+            (stored.layoffStart < first || stored.layoffLast > last)
+        ) {
+            return line(goalSec, goalSec, emptyList()) to null
+        }
         val before = stored?.takeIf { s -> stretches.any { s.overlaps(it.first, it.last) } }?.goalSec ?: goalSec
         val line = line(goalSec, before, stretches.map { it.days })
-        val from = { GoalBeforeLayoff(stretches.minOf { it.first }, before, stretches.maxOf { it.last }) }
+        val from = { GoalBeforeLayoff(first, before, last) }
         return line to line.movedSec?.let { GoalUpdate(it, from()) }
     }
 }

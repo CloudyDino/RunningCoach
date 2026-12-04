@@ -263,6 +263,28 @@ object RulesEngine {
     }
 
     /**
+     * [target]'s workout edited to [afterSteps] ([editedWorkout]): named and described as the edit is shown, with
+     * [afterSteps] as its steps; and the text Accept writes for it, null when the edit can only be previewed.
+     */
+    internal fun editedPlanWorkout(
+        target: ClassifiedWorkout,
+        afterSteps: List<StepNode>,
+        method: TrainingMethod,
+    ): Pair<PlanWorkout, String?> {
+        val edit = editedWorkout(target, afterSteps, method)
+        return target.workout.copy(name = edit.name, description = edit.text, doc = WorkoutDoc(afterSteps)) to edit.written
+    }
+
+    /**
+     * An edited [workout] as Accept writes it: with its [written] text; null without one, as the preview text is never
+     * written (SPEC AC 62, 63), which leaves what changes it advisory only.
+     */
+    internal fun writtenWorkout(
+        workout: PlanWorkout,
+        written: String?,
+    ): PlanWorkout? = written?.let { workout.copy(description = it) }
+
+    /**
      * [steps] as workout text, laid out as [WorkoutEncoder.encode] does with each step's [amount], marking each step it
      * cannot write.
      */

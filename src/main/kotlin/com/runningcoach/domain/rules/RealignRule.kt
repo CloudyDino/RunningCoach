@@ -12,7 +12,7 @@ import com.runningcoach.domain.SuggestionAction
 internal object RealignRule {
     fun drafts(input: AnalysisInput): List<RuleDraft> {
         if (input.realignInput == null) return emptyList()
-        val layoff = LayoffRule.layoff(input)?.takeIf { it != input.planIntent.realignedLayoff } ?: return emptyList()
+        val layoff = LayoffRule.layoff(input)?.takeUnless { input.planIntent.realignedAround(it) } ?: return emptyList()
         val proposal = Realigner.propose(input)
         val days = "${layoff.days} missed days (${layoff.first} to ${layoff.last})"
         val rebuilt =
@@ -32,9 +32,8 @@ internal object RealignRule {
                 proposedValue = null,
                 groupKey = null,
                 comparedValues = Realigner.comparedValues(layoff),
+                // The card shows the proposal's diff and notes itself.
                 action = SuggestionAction.Realign(proposal),
-                planDiff = proposal.diff,
-                notes = proposal.notes,
             ),
         )
     }

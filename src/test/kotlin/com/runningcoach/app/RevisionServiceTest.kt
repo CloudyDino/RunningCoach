@@ -1132,7 +1132,8 @@ class RevisionServiceTest {
             assertEquals(PlanOrigin.GENERATED, record.origin)
             assertEquals("$tomorrow", record.requestedStartDate)
             assertEquals(OLD_ID, record.revisedFrom)
-            assertEquals(DtoMapping.dateRangeRecord(layoff), record.realignedLayoff)
+            // Through the Accept day, which the realigned plan leaves unplanned (COR-9).
+            assertEquals(DtoMapping.dateRangeRecord(DateStretch(layoff.first, today)), record.realignedLayoff)
             assertEquals(replacedRecord.raceDate, record.raceDate)
             assertEquals(GoalBeforeLayoffRecord("${layoff.first}", GOAL_50_00, "${layoff.last}"), record.goalBeforeLayoff)
             assertEquals(

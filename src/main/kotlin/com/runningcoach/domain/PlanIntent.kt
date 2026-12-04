@@ -91,6 +91,13 @@ data class PlanIntent(
         startDate: LocalDate?,
     ): Set<Int> = downWeekIndexes + downWeekIndexes.map { it + 1 } + heldWeekIndexes(folderStart, startDate)
 
+    /**
+     * Whether this plan was realigned around [layoff] (SPEC AC 235): the layoff its record stores, from the same first
+     * day, runs through [layoff]'s last. It runs through the Accept day, which the realigned plan leaves unplanned, so the
+     * layoff stays the same whether the athlete rested that day or not.
+     */
+    fun realignedAround(layoff: DateStretch): Boolean = realignedLayoff?.let { it.first == layoff.first && layoff.last <= it.last } == true
+
     companion object {
         val NONE = PlanIntent()
 
