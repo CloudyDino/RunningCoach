@@ -79,10 +79,12 @@ import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Path
 import java.time.Clock
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.time.temporal.TemporalAdjusters
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -1446,7 +1448,7 @@ class RevisionServiceTest {
             }
 
         @Test
-        fun `AC 77 an Away card running into the taper carries the later-race note, and its Realign action opens the card`() =
+        fun `AC 77 an Away card running into the taper carries the later-race note, and show without a card proposes with the race date`() =
             runTest {
                 Library()
                 storePrefs()
@@ -1473,6 +1475,215 @@ class RevisionServiceTest {
                 val proposal = assertNotNull(realign.state.value.proposal)
                 assertTrue(realign.state.value.open)
                 assertEquals(plan.spec.raceDate, proposal.raceDate, "the race date, editable on the card")
+            }
+
+        @Test
+        fun `AC 227 the action is disabled with no record for the applied plan or a record for another athlete or owner`() =
+            runTest {
+                Library()
+                val holder = realignHolder()
+                val enabled =
+                    suspend {
+                        holder.refresh().join()
+                        holder.state.value.enabled
+                    }
+                store.update { it.copy(plans = emptyMap()) }
+                assertFalse(enabled())
+                // A record from before run days were recorded is not realigned anywhere, so no action does nothing (COR-6).
+                storePrefs(replacedRecord.copy(runDays = null))
+                assertFalse(enabled())
+                assertNull(analyse().realignableInput)
+                for (record in listOf(replacedRecord.copy(athleteId = "i900072"), replacedRecord.copy(ownerId = "i900072"))) {
+                    storePrefs(record)
+                    assertFalse(enabled(), "$record")
+                }
+                storePrefs()
+                assertTrue(enabled())
+
+                // Opened on a plan that can no longer be realigned, the card closes with the tooltip's reason.
+                storePrefs(replacedRecord.copy(origin = PlanOrigin.EXTERNAL))
+                holder.open().join()
+                testScheduler.advanceUntilIdle()
+                assertFalse(holder.state.value.open)
+                assertFalse(holder.state.value.enabled)
+                assertEquals(RealignHolder.DISABLED_TOOLTIP, holder.state.value.error)
+            }
+
+        @Test
+        fun `AC 141 a Base plan's card switches between Shift later and Rebuild from this week`() =
+            runTest {
+                useBasePlan()
+                Library()
+                layoff()
+                storePrefs()
+                storeAnchor()
+                val holder = realignHolder()
+                holder.open().join()
+                testScheduler.advanceUntilIdle()
+                val shift = assertNotNull(holder.state.value.proposal)
+                assertEquals(RealignOption.SHIFT_LATER, shift.option)
+                assertNotNull(shift.shifted)
+
+                holder.setOption(RealignOption.REBUILD).join()
+                testScheduler.advanceUntilIdle()
+                val rebuild = assertNotNull(holder.state.value.proposal)
+                assertEquals(RealignOption.REBUILD, rebuild.option)
+                assertNotNull(rebuild.plan)
+                assertNull(rebuild.shifted)
+
+                holder.setOption(RealignOption.SHIFT_LATER).join()
+                testScheduler.advanceUntilIdle()
+                assertEquals(shift, holder.state.value.proposal)
+            }
+
+        @Test
+        fun `AC 140 a race moved too close leaves no preview, and moved again to 10 weeks out the card previews and can be accepted`() =
+            runTest {
+                Library()
+                storePrefs()
+                storeAnchor()
+                val holder = realignHolder()
+                holder.open().join()
+                testScheduler.advanceUntilIdle()
+                val week = mondayOnOrBefore(tomorrow)
+                val saturday = { weeks: Long -> week.plusWeeks(weeks).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY)) }
+
+                holder.setRaceDate(saturday(4)).join()
+                testScheduler.advanceUntilIdle()
+                val close = assertNotNull(holder.state.value.proposal)
+                assertEquals(listOf(Realigner.TOO_CLOSE), close.notes)
+                assertNull(close.plan)
+                assertFalse(close.acceptable)
+                assertFalse(holder.raceDateSelectable(saturday(4)), "the field offers no date too close")
+                assertTrue(holder.raceDateSelectable(saturday(9)))
+
+                holder.setRaceDate(saturday(9)).join()
+                testScheduler.advanceUntilIdle()
+                val later = assertNotNull(holder.state.value.proposal)
+                assertEquals(saturday(9), later.plan?.spec?.raceDate)
+                assertTrue(later.acceptable, "${later.failingChecks}")
+            }
+
+        @Test
+        fun `AC 225 a proposal accepted after midnight writes nothing and is proposed again for the new day, which Accept then writes`() =
+            runTest {
+                Library()
+                layoff()
+                storePrefs()
+                storeAnchor()
+                val holder = realignHolder()
+                holder.open().join()
+                testScheduler.advanceUntilIdle()
+                val yesterdays = known(assertNotNull(holder.state.value.proposal))
+                assertEquals(tomorrow, yesterdays.plan?.spec?.startDate)
+
+                today = today.plusDays(1)
+                holder.accept().join()
+                testScheduler.advanceUntilIdle()
+
+                assertEquals(CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, RevisionService.NEW_DAY), holder.state.value.result)
+                assertTrue(server.writes().isEmpty(), "${server.writes()}")
+                val todays = known(assertNotNull(holder.state.value.proposal, "proposed again"))
+                assertEquals(tomorrow, todays.plan?.spec?.startDate)
+                assertEquals(yesterdays.raceDate, todays.raceDate)
+
+                holder.accept().join()
+                testScheduler.runCurrent()
+                assertNotNull(holder.state.value.replacePrompt)
+                holder.confirmReplace().join()
+                testScheduler.runCurrent()
+                assertIs<CreateResult.Success>(holder.state.value.result)
+                val written = server.writes().filter { it.path.endsWith("/workouts") }
+                assertEquals(todays.plan?.workouts?.size, written.size)
+                assertTrue(checkNotNull(todays.plan).workouts.all { it.date > today })
+            }
+
+        @Test
+        fun `a closed automatic card stays closed when analysed again, Close clears a write's result, and an open card keeps its edits`() =
+            runTest {
+                Library()
+                layoff()
+                storePrefs()
+                storeAnchor()
+                val holder = realignHolder()
+                val context = analyse()
+                val card = context.realignCard()
+                holder.show(context, card).join()
+                testScheduler.advanceUntilIdle()
+
+                // Analysed again while open: the edited race date and the pending prompt stay.
+                val race = checkNotNull(plan.spec.raceDate).plusWeeks(2)
+                holder.setRaceDate(race).join()
+                testScheduler.advanceUntilIdle()
+                known(checkNotNull(holder.state.value.proposal))
+                holder.accept().join()
+                testScheduler.runCurrent()
+                assertNotNull(holder.state.value.replacePrompt)
+                val again = analyse()
+                holder.show(again, again.realignCard()).join()
+                testScheduler.advanceUntilIdle()
+                assertEquals(
+                    race,
+                    holder.state.value.proposal
+                        ?.raceDate,
+                )
+                assertNotNull(holder.state.value.replacePrompt)
+                holder.confirmReplace().join()
+                testScheduler.runCurrent()
+                assertIs<CreateResult.Success>(holder.state.value.result)
+                assertEquals(
+                    "$race",
+                    store
+                        .load()
+                        .plans
+                        .getValue("$REVISED_ID")
+                        .raceDate,
+                )
+
+                // Close after the write clears its result; the card for this layoff stays closed when analysed again.
+                holder.close()
+                assertEquals(null to false, holder.state.value.result to holder.state.value.open)
+                holder.show(context, card).join()
+                testScheduler.advanceUntilIdle()
+                assertFalse(holder.state.value.open)
+                assertNull(holder.state.value.proposal)
+                // On request it still opens.
+                holder.show(context, null).join()
+                testScheduler.advanceUntilIdle()
+                assertTrue(holder.state.value.open)
+            }
+
+        @Test
+        fun `a prompt confirmed, or a card accepted, after an athlete switch writes nothing`() =
+            runTest {
+                Library()
+                layoff()
+                storePrefs()
+                storeAnchor()
+                val holder = realignHolder(listOf(OWNER, COACHED))
+                val context = analyse()
+                holder.show(context, context.realignCard()).join()
+                testScheduler.advanceUntilIdle()
+                known(checkNotNull(holder.state.value.proposal))
+                holder.accept().join()
+                testScheduler.runCurrent()
+                assertNotNull(holder.state.value.replacePrompt)
+
+                session.select(COACHED)
+                testScheduler.runCurrent()
+                holder.confirmReplace().join()
+                testScheduler.runCurrent()
+                assertTrue(server.writes().isEmpty(), "${server.writes()}")
+
+                session.select(OWNER)
+                testScheduler.runCurrent()
+                holder.show(context, context.realignCard()).join()
+                testScheduler.advanceUntilIdle()
+                session.select(COACHED)
+                testScheduler.runCurrent()
+                holder.accept().join()
+                testScheduler.runCurrent()
+                assertTrue(server.writes().isEmpty(), "${server.writes()}")
             }
 
         @Test

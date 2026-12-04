@@ -33,12 +33,12 @@ import com.runningcoach.ui.theme.Spacing
 fun GeneratorScreen(
     holder: GeneratorHolder,
     connect: ConnectHolder,
-    realign: RealignHolder? = null,
+    realign: RealignHolder,
 ) {
     val state by holder.state.collectAsState()
-    val realigning = realign?.state?.collectAsState()?.value
+    val realigning by realign.state.collectAsState()
     // A plan this screen applies may be the one to realign.
-    LaunchedEffect(realign, state.result) { realign?.refresh() }
+    LaunchedEffect(realign, state.result) { realign.refresh() }
     val names by connect.state.collectAsState()
     val athlete =
         names.session
@@ -53,13 +53,13 @@ fun GeneratorScreen(
         loading = state.loading,
         actions = {
             Muted("Uses $LOOKBACK_WEEKS weeks of history")
-            if (realign != null && realigning != null) RealignAction(realign, realigning)
+            RealignAction(realign, realigning)
             IconAction(AppIcons.Refresh, "Reload athlete data", { holder.load() }, enabled = !state.loading)
         },
         footer = { WriteBar(state, holder, athlete?.let(names::nameOf)) },
     ) {
         state.error?.let { ErrorText(it) }
-        if (realign != null && realigning != null && (realigning.open || realigning.result != null)) RealignCard(realign)
+        if (realigning.open || realigning.result != null) RealignCard(realign)
         Split(stack, 5f, 6f, { FormCard(state, holder) }, {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.section)) {
                 PreviewCard(state, holder)
@@ -100,7 +100,7 @@ private fun WriteBar(
 
 /** The Realign action, disabled with its tooltip while the applied plan cannot be realigned (SPEC AC 226, 227). */
 @Composable
-private fun RealignAction(
+internal fun RealignAction(
     realign: RealignHolder,
     state: RealignState,
 ) {

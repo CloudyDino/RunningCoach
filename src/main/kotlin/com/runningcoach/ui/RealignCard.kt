@@ -50,7 +50,7 @@ internal fun RealignCard(holder: RealignHolder) {
         if (proposal == null) {
             if (state.loading) Muted("Realigning…")
         } else {
-            proposal.raceDate?.let { date -> DateField("Race date", date, { holder.setRaceDate(it) }, { true }) }
+            proposal.raceDate?.let { date -> DateField("Race date", date, { holder.setRaceDate(it) }, holder::raceDateSelectable) }
             proposal.option?.let { option ->
                 Segmented(proposal.options, option, ::realignOptionLabel, { holder.setOption(it) })
             }

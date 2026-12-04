@@ -81,15 +81,10 @@ private const val EXTERNAL_PLAN_TEXT =
 @Composable
 fun SuggestionsScreen(
     holder: SuggestionsHolder,
-    realign: RealignHolder? = null,
+    realign: RealignHolder,
 ) {
     val state by holder.state.collectAsState()
-    val realignOpen =
-        realign
-            ?.state
-            ?.collectAsState()
-            ?.value
-            ?.let { it.open || it.result != null } == true
+    val realigning by realign.state.collectAsState()
     // An analysis whose inputs changed on another tab runs again as soon as it is shown.
     LaunchedEffect(state.stale) { holder.analyseIfStale() }
     val context = state.context
@@ -131,7 +126,7 @@ fun SuggestionsScreen(
         InjuryPanel(context?.activeInjury, holder)
         state.result?.let { AcceptResultView(it) }
         state.revision?.let { CreateResultView(it) }
-        if (realign != null && realignOpen) RealignCard(realign)
+        if (realigning.open || realigning.result != null) RealignCard(realign)
         if (context != null && !state.loading) {
             if (context.suggestions.isEmpty()) {
                 Panel(Modifier.fillMaxWidth()) {
@@ -140,12 +135,12 @@ fun SuggestionsScreen(
                 }
             }
             context.suggestions.forEach { suggestion ->
-                if (realign != null && suggestion.action is SuggestionAction.Realign) {
-                    // The automatic card is the Realign card, with its race date or options, gate and write.
+                if (suggestion.action is SuggestionAction.Realign) {
+                    // The automatic card is the Realign card, with its race date or options, gate and write; shown again
+                    // after each analysis, it stays as the user left it for the same layoff.
                     LaunchedEffect(suggestion.fingerprint) { realign.show(context, suggestion) }
                 } else {
-                    val offered = (suggestion.action as? SuggestionAction.ReviseForAway)?.realignOffered == true
-                    val onRealign: (() -> Unit)? = realign?.takeIf { offered }?.let { { it.show(context, null) } }
+                    val onRealign = awayRealignAction(suggestion) { realign.show(context, null) }
                     SuggestionCard(suggestion, canAccept = suggestion.writable && !state.writing, holder, onRealign)
                 }
             }
@@ -154,6 +149,12 @@ fun SuggestionsScreen(
     state.confirming?.let { ThresholdConfirm(it, holder) }
     state.replacePrompt?.let { ReplacePlanDialog(it, REVISION_REPLACES, { holder.confirmReplace() }, holder::declineReplace) }
 }
+
+/** An Away card's Realign action, [open], when the card offers it (SPEC AC 77): only on a plan that is realigned. */
+internal fun awayRealignAction(
+    suggestion: Suggestion,
+    open: () -> Unit,
+): (() -> Unit)? = open.takeIf { (suggestion.action as? SuggestionAction.ReviseForAway)?.realignOffered == true }
 
 /** Shown while the folder's method is unknown: its suggestions cannot be accepted until one is chosen (AC 63). */
 @Composable

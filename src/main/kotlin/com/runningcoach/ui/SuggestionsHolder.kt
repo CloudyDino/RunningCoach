@@ -28,7 +28,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.SerializationException
@@ -42,12 +41,10 @@ data class PendingThreshold(
     val write: SuggestionAction.WriteThreshold,
 )
 
-/** An Away card, [suggestion], awaiting the user's go-ahead to replace the applied plan [planId], for [athleteId] and [ctx]. */
-private class PendingRevision(
-    val athleteId: String,
+/** An Away card, [suggestion], to write from [ctx]'s analysis. */
+private class Revision(
     val suggestion: Suggestion,
     val ctx: AcceptContext,
-    val planId: Long,
 )
 
 /**
@@ -89,20 +86,28 @@ class SuggestionsHolder(
     val state: StateFlow<SuggestionsState> = mutableState.asStateFlow()
     private val loads = LoadRunner(scope) { loading, error -> mutableState.update { it.copy(loading = loading, error = error) } }
     private val writable = MutableStateFlow<Map<String, Int>>(emptyMap())
-    private var pendingRevision: PendingRevision? = null
+
+    // An Away card's revised plan, written once the user confirms replacing the applied plan (SPEC AC 69).
+    private val revisionWrite =
+        ReplaceWrite<Revision>(
+            scope,
+            session,
+            { r, athleteId, planId -> revisions.acceptAway(r.suggestion, r.ctx, athleteId, planId != null, planId) },
+            { info -> mutableState.update { it.copy(replacePrompt = info) } },
+            ::showRevision,
+            { athleteId, failure -> stopped(athleteId, failure, CHECK_INTERVALS_MESSAGE) },
+            { mutableState.update { it.copy(error = null, result = null, revision = null) } },
+        )
 
     /** Each analysed athlete's writable suggestions in their last analysis, kept across athlete switches (SPEC AC 102). */
     val pendingWritable: StateFlow<Map<String, Int>> = writable.asStateFlow()
 
     init {
-        scope.launch {
-            combine(session.writes.inFlight, session.selectedAthleteId) { ids, id -> id in ids }
-                .collect { writing -> mutableState.update { it.copy(writing = writing) } }
-        }
+        scope.launch { session.writingFlow().collect { writing -> mutableState.update { it.copy(writing = writing) } } }
         session.onAthleteChange(scope) {
             // Never show the previous athlete's suggestions or result; the new athlete starts on its applied plan.
             mutableState.update { SuggestionsState(writing = it.writing) }
-            pendingRevision = null
+            revisionWrite.clear()
             analyse()
         }
     }
@@ -133,7 +138,13 @@ class SuggestionsHolder(
         val athleteId = session.selectedAthleteId.value
         return scope.launch {
             val stored =
-                updatePrefs { p -> p.withAthlete(athleteId) { it.copy(rejectedFingerprints = it.rejectedFingerprints + s.fingerprint) } }
+                try {
+                    session.rejectFingerprint(athleteId, s.fingerprint)
+                    true
+                } catch (e: PreferencesException) {
+                    mutableState.update { it.copy(error = e.message) }
+                    false
+                }
             if (!stored || athleteId != session.selectedAthleteId.value) return@launch
             mutableState.update { st ->
                 st.copy(context = st.context?.let { c -> c.copy(suggestions = c.suggestions.filter { it.fingerprint != s.fingerprint }) })
@@ -166,51 +177,39 @@ class SuggestionsHolder(
             SuggestionAction.WorkoutEdit, null -> acceptEdit(s)
             is SuggestionAction.ReviseForAway -> {
                 val ctx = state.value.context?.accept
-                if (ctx == null || state.value.writing) completedJob() else revise(session.selectedAthleteId.value, s, ctx, null)
+                if (ctx == null || state.value.writing) completedJob() else revise(session.selectedAthleteId.value, s, ctx)
             }
             // A Realign card is accepted on its own card, which [RealignHolder] writes.
             is SuggestionAction.Realign -> completedJob()
         }
 
     /** Writes the revised plan the pending replace prompt was raised for; nothing when it belongs to another athlete. */
-    fun confirmReplace(): Job {
-        val pending = pendingRevision ?: return completedJob()
-        pendingRevision = null
-        mutableState.update { it.copy(replacePrompt = null) }
-        if (pending.athleteId != session.selectedAthleteId.value) return completedJob()
-        return revise(pending.athleteId, pending.suggestion, pending.ctx, pending.planId)
-    }
+    fun confirmReplace(): Job = revisionWrite.confirm()
 
     /** Dismisses the replace prompt without sending anything (SPEC AC 69). */
-    fun declineReplace() {
-        pendingRevision = null
-        mutableState.update { it.copy(replacePrompt = null) }
-    }
+    fun declineReplace() = revisionWrite.decline()
 
     /**
-     * Writes the plan the Away card [s] revises from [ctx]'s analysis for [athleteId], replacing the applied plan
-     * [confirmedPlanId] when set; without it the plan to replace raises [SuggestionsState.replacePrompt] instead.
+     * Writes the plan the Away card [s] revises from [ctx]'s analysis for [athleteId]; the applied plan it replaces
+     * raises [SuggestionsState.replacePrompt] first.
      */
     private fun revise(
         athleteId: String,
         s: Suggestion,
         ctx: AcceptContext,
-        confirmedPlanId: Long?,
-    ): Job =
-        launchWrite(athleteId, CHECK_INTERVALS_MESSAGE, {
-            revisions.acceptAway(s, ctx, athleteId, confirmedPlanId != null, confirmedPlanId)
-        }) { result ->
-            if (result is CreateResult.NeedsReplaceConfirmation) {
-                pendingRevision = PendingRevision(athleteId, s, ctx, result.info.currentPlanId)
-                mutableState.update { it.copy(replacePrompt = result.info) }
-                false
-            } else {
-                // A written revision is the applied plan now, and the one to analyse.
-                val written = (result as? CreateResult.Success)?.folderId
-                mutableState.update { it.copy(revision = result, selectedFolderId = written ?: it.selectedFolderId) }
-                result !is CreateResult.Busy
-            }
-        }
+    ): Job = revisionWrite.launch(athleteId, Revision(s, ctx))
+
+    /** Shows [result], the revised plan's write for [athleteId], then analyses again unless it was Busy. */
+    private suspend fun showRevision(
+        athleteId: String,
+        result: CreateResult,
+    ) {
+        if (athleteId != session.selectedAthleteId.value) return
+        // A written revision is the applied plan now, and the one to analyse.
+        val written = (result as? CreateResult.Success)?.folderId
+        mutableState.update { it.copy(revision = result, selectedFolderId = written ?: it.selectedFolderId) }
+        if (result !is CreateResult.Busy) analyse().join()
+    }
 
     private fun acceptEdit(s: Suggestion): Job {
         if (state.value.writing) return completedJob()
@@ -259,10 +258,18 @@ class SuggestionsHolder(
                 } catch (e: SerializationException) {
                     e
                 }
-            if (athleteId != session.selectedAthleteId.value) return@launch
-            // What was written is unknown.
-            mutableState.update { it.withoutActions().copy(error = "Accepting stopped: ${failure.message}. $check") }
+            stopped(athleteId, failure, check)
         }
+    }
+
+    /** Reports [failure] of a write for [athleteId], after which what was written is unknown, with [check] to look at. */
+    private fun stopped(
+        athleteId: String,
+        failure: Exception,
+        check: String,
+    ) {
+        if (athleteId != session.selectedAthleteId.value) return
+        mutableState.update { it.withoutActions().copy(error = "Accepting stopped: ${failure.message}. $check") }
     }
 
     /** Stores an injury report for the selected athlete starting [startDate]; while active only rule 8 applies (AC 31). */

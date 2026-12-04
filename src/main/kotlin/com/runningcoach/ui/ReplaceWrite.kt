@@ -1,0 +1,113 @@
+package com.runningcoach.ui
+
+import com.runningcoach.app.AthleteSession
+import com.runningcoach.app.CreateResult
+import com.runningcoach.app.ReplaceInfo
+import com.runningcoach.app.prefsIo
+import com.runningcoach.data.IntervalsApiException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+import kotlinx.serialization.SerializationException
+import java.io.IOException
+
+/**
+ * A plan written through the replace prompt (SPEC AC 69, 89, 90, 146), as the plan builder, an Away card and the Realign
+ * card write theirs: [launch] runs [write] for an athlete and a payload [P]. A write that needs the go-ahead to replace
+ * the applied plan wrote nothing: its payload waits, for that athlete and that plan only, and [onPrompt] shows the
+ * prompt; [confirm] writes it again in that plan's place, [decline] drops it. [onLaunch] runs as each write starts. Any
+ * other result goes to [onResult], and a thrown intervals.icu, I/O or serialization failure, after which what was written
+ * is unknown, to [onStopped].
+ */
+internal class ReplaceWrite<P>(
+    private val scope: CoroutineScope,
+    private val session: AthleteSession,
+    private val write: suspend (payload: P, athleteId: String, confirmedPlanId: Long?) -> CreateResult,
+    private val onPrompt: (ReplaceInfo?) -> Unit,
+    private val onResult: suspend (athleteId: String, result: CreateResult) -> Unit,
+    private val onStopped: (athleteId: String, failure: Exception) -> Unit,
+    private val onLaunch: () -> Unit = {},
+) {
+    /** A [payload] awaiting the go-ahead to replace the applied plan [planId] for [athleteId]. */
+    private class Pending<P>(
+        val athleteId: String,
+        val payload: P,
+        val planId: Long,
+    )
+
+    private var pending: Pending<P>? = null
+
+    /**
+     * Writes [payload] for [athleteId], in place of the applied plan [confirmedPlanId] when set; without it, the plan it
+     * would replace raises the prompt instead, kept only while [promptStands], by default while the athlete is selected.
+     */
+    fun launch(
+        athleteId: String,
+        payload: P,
+        confirmedPlanId: Long? = null,
+        promptStands: () -> Boolean = { athleteId == session.selectedAthleteId.value },
+    ): Job {
+        onLaunch()
+        return scope.launch {
+            val result =
+                try {
+                    write(payload, athleteId, confirmedPlanId)
+                } catch (e: IntervalsApiException) {
+                    onStopped(athleteId, e)
+                    return@launch
+                } catch (e: IOException) {
+                    onStopped(athleteId, e)
+                    return@launch
+                } catch (e: SerializationException) {
+                    onStopped(athleteId, e)
+                    return@launch
+                }
+            if (result !is CreateResult.NeedsReplaceConfirmation) {
+                onResult(athleteId, result)
+            } else if (promptStands()) {
+                pending = Pending(athleteId, payload, result.info.currentPlanId)
+                onPrompt(result.info)
+            }
+        }
+    }
+
+    /**
+     * Writes the payload the pending prompt was raised for, in place of the plan it named, while its athlete is selected
+     * and it still [stands]; else nothing.
+     */
+    fun confirm(stands: (P) -> Boolean = { true }): Job {
+        val confirmed = pending
+        clear()
+        if (confirmed == null || confirmed.athleteId != session.selectedAthleteId.value || !stands(confirmed.payload)) {
+            return completedJob()
+        }
+        return launch(confirmed.athleteId, confirmed.payload, confirmed.planId)
+    }
+
+    /** Dismisses the prompt without sending anything. */
+    fun decline() = clear()
+
+    /** Drops the pending payload, whose inputs no longer hold, and the prompt with it. */
+    fun clear() {
+        pending = null
+        onPrompt(null)
+    }
+}
+
+/** Whether a write for the selected athlete is in flight (SPEC AC 101). */
+internal fun AthleteSession.writingFlow(): Flow<Boolean> = combine(writes.inFlight, selectedAthleteId) { ids, id -> id in ids }
+
+/**
+ * Stores [fingerprint] among [athleteId]'s rejected suggestions, so later analyses omit that card (AC 96, SPEC AC 147);
+ * throws `PreferencesException` when the preferences file cannot be written.
+ */
+internal suspend fun AthleteSession.rejectFingerprint(
+    athleteId: String,
+    fingerprint: String,
+) {
+    services.prefsIo("use") { store ->
+        store.update { p -> p.withAthlete(athleteId) { it.copy(rejectedFingerprints = it.rejectedFingerprints + fingerprint) } }
+    }
+}

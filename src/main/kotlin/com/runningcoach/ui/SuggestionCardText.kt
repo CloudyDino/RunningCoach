@@ -1,5 +1,6 @@
 package com.runningcoach.ui
 
+import com.runningcoach.app.RevisionService
 import com.runningcoach.app.shortReason
 import com.runningcoach.domain.DATE_LOCALE
 import com.runningcoach.domain.DAY_MONTH
@@ -151,31 +152,39 @@ internal fun awayCardNotes(s: Suggestion): List<String> =
     s.notes +
         listOfNotNull(
             (s.action as? SuggestionAction.ReviseForAway)?.laterRace?.message(),
-            "Accepting writes a revised copy of this plan from tomorrow and applies it in place of the current one. $OLD_WORKOUTS_STAY"
-                .takeIf { s.writable },
+            acceptWrites("a revised copy of this plan").takeIf { s.writable },
         )
 
+/** What accepting a card that writes [plan] does, and what it leaves in intervals.icu (SPEC AC 69, 71, 146). */
+private fun acceptWrites(plan: String) =
+    "Accepting writes $plan from tomorrow and applies it in place of the current one. $OLD_WORKOUTS_STAY"
+
+/** What applying the [kind] plan does to the applied one, in its replace prompt (SPEC AC 69, 146, Manual check M2). */
+private fun replaces(kind: String) = "The $kind plan is applied in its place from tomorrow. $OLD_WORKOUTS_STAY"
+
 /** What applying a revised plan does to the applied one, in its replace prompt (SPEC AC 69, Manual check M2). */
-internal const val REVISION_REPLACES = "The revised plan is applied in its place from tomorrow. $OLD_WORKOUTS_STAY"
+internal val REVISION_REPLACES = replaces("revised")
+
+/** What applying a realigned plan does to the applied one, in its replace prompt (SPEC AC 146, Manual check M2). */
+internal val REALIGN_REPLACES = replaces("realigned")
 
 /**
  * The lines under a Realign card's diff: its [RealignProposal.notes], then, when it can be accepted, what accepting
- * writes and what it leaves in intervals.icu, else the checks it fails by name (SPEC AC 145, 146).
+ * writes and what it leaves in intervals.icu; else the checks it fails by name, in the one wording a refused Accept
+ * uses too ([RevisionService.FAILS_CHECKS]), or that a workout it changes cannot be written (SPEC AC 145, 146).
  */
 internal fun realignCardNotes(proposal: RealignProposal): List<String> =
     proposal.notes +
         when {
-            proposal.acceptable ->
-                listOf("Accepting writes the realigned plan from tomorrow and applies it in place of the current one. $OLD_WORKOUTS_STAY")
+            proposal.acceptable -> listOf(acceptWrites("the realigned plan"))
             proposal.failingChecks.isNotEmpty() ->
-                listOf(
-                    "Accept is disabled: the realigned plan fails ${proposal.failingChecks.joinToString("; ")}.",
-                )
+                listOf("Accept is disabled: ${RevisionService.REALIGNED_FAILS} ${proposal.failingChecks.joinToString("; ")}.")
+            (proposal.plan != null || proposal.shifted != null) && !proposal.encodable -> listOf(UNWRITABLE)
             else -> emptyList()
         }
 
-/** What applying a realigned plan does to the applied one, in its replace prompt (SPEC AC 146, Manual check M2). */
-internal const val REALIGN_REPLACES = "The realigned plan is applied in its place from tomorrow. $OLD_WORKOUTS_STAY"
+/** A Realign card's line when a workout it changes has no text Accept can write (SPEC AC 62, 63). */
+internal const val UNWRITABLE = "Advisory only: a workout the realigned plan changes can't be written, so it cannot be accepted."
 
 /** How the Realign card names [option] (SPEC AC 141). */
 internal fun realignOptionLabel(option: RealignOption): String =

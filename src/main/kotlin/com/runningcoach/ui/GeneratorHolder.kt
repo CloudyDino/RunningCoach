@@ -47,14 +47,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.SerializationException
-import java.io.IOException
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -266,18 +263,33 @@ class GeneratorHolder(
     /** The preview scheduled by the last input change ([schedulePreview]); a newer change or [previewNow] cancels it. */
     private var autoPreview: Job? = null
 
-    /**
-     * The open replace prompt: confirming writes exactly this plan, for this athlete, replacing only this plan id, and
-     * only while the inputs are still at [inputVersion].
-     */
-    private class PendingReplace(
+    /** A [plan] to write in [mode], built from the inputs at [inputVersion]. */
+    private class Draft(
         val plan: GeneratedPlan,
-        val athleteId: String,
-        val planId: Long,
+        val mode: CreateMode,
         val inputVersion: Long,
     )
 
-    private var pendingReplace: PendingReplace? = null
+    // A plan written through the replace prompt (AC 89, 90).
+    private val planWrite =
+        ReplaceWrite<Draft>(
+            scope,
+            session,
+            { draft, athleteId, planId -> writer.create(draft.plan, draft.mode, planId != null, planId, athleteId) },
+            { info -> mutableState.update { it.copy(replacePrompt = info) } },
+            { athleteId, result ->
+                if (result !is CreateResult.Busy || athleteId == session.selectedAthleteId.value) {
+                    deliver(WriteOutcome(athleteId, result, null))
+                }
+            },
+            { athleteId, failure ->
+                deliver(WriteOutcome(athleteId, null, "Creating the plan stopped: ${failure.message}. $CHECK_INTERVALS_MESSAGE"))
+            },
+            {
+                shownWrite = null
+                mutableState.update { it.copy(error = null, result = null) }
+            },
+        )
 
     /** A finished write's result or error text, always shown under [athleteId] and never under another athlete. */
     private class WriteOutcome(
@@ -312,10 +324,7 @@ class GeneratorHolder(
     private var ceilingEdits = 0L
 
     init {
-        scope.launch {
-            combine(session.writes.inFlight, session.selectedAthleteId) { ids, id -> id in ids }
-                .collect { writing -> mutableState.update { it.copy(writing = writing) } }
-        }
+        scope.launch { session.writingFlow().collect { writing -> mutableState.update { it.copy(writing = writing) } } }
         session.onAthleteChange(scope) {
             // The previous athlete's anchors and ceiling never apply to the new selection; its write outcome waits for it.
             val selected = session.selectedAthleteId.value
@@ -333,7 +342,7 @@ class GeneratorHolder(
             touched.clear()
             if (goal != null) touched += Prefill.GOAL
             inputVersion++
-            pendingReplace = null
+            planWrite.clear()
             load()
         }
     }
@@ -350,7 +359,7 @@ class GeneratorHolder(
     fun load(): Job {
         inputVersion++
         inputsCurrent = false
-        pendingReplace = null
+        planWrite.clear()
         autoPreview?.cancel()
         mutableState.update { it.copy(preview = null, validation = null, warning = null, checks = emptyList(), replacePrompt = null) }
         return loads.launch {
@@ -381,7 +390,7 @@ class GeneratorHolder(
             val candidates = candidatesFor(runs, stored, day)
             inputVersion++
             // The anchors and ceiling may have changed, so an open replace prompt for the old preview is void.
-            pendingReplace = null
+            planWrite.clear()
             mutableState.update {
                 val form =
                     it.copy(
@@ -728,39 +737,27 @@ class GeneratorHolder(
     )
 
     /** Writes the preview to the owner's library only. */
-    fun createOnly(): Job = write(CreateMode.CREATE_ONLY, confirmedPlanId = null)
+    fun createOnly(): Job = write(CreateMode.CREATE_ONLY)
 
     /** Writes the preview and applies it; an applied plan first raises [GeneratorState.replacePrompt] (AC 89). */
-    fun createAndApply(): Job = write(CreateMode.CREATE_AND_APPLY, confirmedPlanId = null)
+    fun createAndApply(): Job = write(CreateMode.CREATE_AND_APPLY)
 
     /**
      * Accepts replacing the applied plan and runs "Create and apply" again for the plan the prompt was raised for; does
-     * nothing when that prompt belongs to an athlete no longer selected.
+     * nothing when that prompt belongs to an athlete no longer selected, or the inputs changed since.
      */
-    fun confirmReplace(): Job {
-        mutableState.update { it.copy(replacePrompt = null) }
-        val pending = pendingReplace ?: return completedJob()
-        pendingReplace = null
-        if (pending.athleteId != session.selectedAthleteId.value || pending.inputVersion != inputVersion) {
-            return completedJob()
-        }
-        return write(CreateMode.CREATE_AND_APPLY, pending.planId, pending.plan)
-    }
+    fun confirmReplace(): Job = planWrite.confirm { it.inputVersion == inputVersion }
 
     /** Dismisses the replace prompt without sending any request (AC 90). */
-    fun declineReplace() {
-        pendingReplace = null
-        mutableState.update { it.copy(replacePrompt = null) }
-    }
+    fun declineReplace() = planWrite.decline()
 
     /**
-     * Writes [plan] for the athlete selected now, whatever is selected by the time the write runs; [confirmedPlanId] is
-     * the applied plan the user agreed to replace. The outcome is shown only under that athlete (kept for later while
-     * another is selected); a replace prompt is dropped when the form or the athlete changed meanwhile.
+     * Writes [plan] for the athlete selected now, whatever is selected by the time the write runs. The outcome is shown
+     * only under that athlete (kept for later while another is selected); a replace prompt is dropped when the form or
+     * the athlete changed meanwhile.
      */
     private fun write(
         mode: CreateMode,
-        confirmedPlanId: Long?,
         plan: GeneratedPlan? = state.value.preview,
     ): Job {
         val currentPlan = plan ?: return completedJob()
@@ -771,30 +768,9 @@ class GeneratorHolder(
         }
         val athleteId = session.selectedAthleteId.value
         val version = inputVersion
-        shownWrite = null
-        mutableState.update { it.copy(error = null, result = null) }
-        return scope.launch {
-            val failure =
-                try {
-                    val result = writer.create(currentPlan, mode, confirmedPlanId != null, confirmedPlanId, athleteId)
-                    if (result is CreateResult.NeedsReplaceConfirmation) {
-                        // A prompt wrote nothing; it is only valid for the exact inputs and athlete still on screen.
-                        if (version == inputVersion && athleteId == session.selectedAthleteId.value) {
-                            pendingReplace = PendingReplace(currentPlan, athleteId, result.info.currentPlanId, version)
-                            mutableState.update { it.copy(replacePrompt = result.info) }
-                        }
-                    } else if (result !is CreateResult.Busy || athleteId == session.selectedAthleteId.value) {
-                        deliver(WriteOutcome(athleteId, result, null))
-                    }
-                    return@launch
-                } catch (e: IntervalsApiException) {
-                    e
-                } catch (e: IOException) {
-                    e
-                } catch (e: SerializationException) {
-                    e
-                }
-            deliver(WriteOutcome(athleteId, null, "Creating the plan stopped: ${failure.message}. $CHECK_INTERVALS_MESSAGE"))
+        // A prompt wrote nothing; it is only valid for the exact inputs and athlete still on screen.
+        return planWrite.launch(athleteId, Draft(currentPlan, mode, version)) {
+            version == inputVersion && athleteId == session.selectedAthleteId.value
         }
     }
 
