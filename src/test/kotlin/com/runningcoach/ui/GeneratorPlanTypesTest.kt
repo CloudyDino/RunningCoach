@@ -4,16 +4,20 @@ import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.AwayPeriodRecord
 import com.runningcoach.data.PlanRecord
+import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.DateStretch
 import com.runningcoach.domain.DayAvailability
 import com.runningcoach.domain.FIVE_K_M
+import com.runningcoach.domain.GoalPrediction
+import com.runningcoach.domain.GradedReturn
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanGoal
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.WorkoutKind
+import com.runningcoach.domain.formatDuration
 import com.runningcoach.ui.GeneratorTestbed.Companion.COACHED
 import com.runningcoach.ui.GeneratorTestbed.Companion.OWNER
 import com.runningcoach.ui.GeneratorTestbed.Companion.event
@@ -72,6 +76,36 @@ class GeneratorPlanTypesTest {
             )
             assertEquals(listOf(earlier), availability.earlierStretches)
             assertNull(holder.state.value.calendarNote)
+            session.close()
+        }
+
+    @Test
+    fun `AC 24 and 30 a sick period over the start date is one 14-day stretch, returning in halves, and moves the goal 2 weeks`() =
+        runTest {
+            // Sick 1-14 Mar 2027, the plan starting on Wednesday 10 Mar: one layoff of 14 days, not 9 days and 5.
+            val sick = DateStretch(LocalDate.of(2027, 3, 1), LocalDate.of(2027, 3, 14))
+            val start = LocalDate.of(2027, 3, 10)
+            awayPeriods(AwayPeriodRecord("${sick.first}", "${sick.last}"))
+            bed.athlete(OWNER)
+            val (session, holder) = bed.holder(this)
+
+            holder.load().join()
+            holder.setStartDate(start)
+            bed.fillRace(holder)
+            holder.previewNow().join()
+
+            val state = holder.state.value
+            val plan = assertNotNull(state.preview, "${state.fieldErrors}")
+            assertEquals(listOf(sick), plan.spec.availability.awayStretches())
+            assertEquals(listOf(sick), plan.intent.awayStretches)
+            val window = plan.intent.returnWindows(plan.spec.startDate).single()
+            val shares = (15..29).associate { it to GradedReturn.share(window, LocalDate.of(2027, 3, it)) }
+            assertEquals((15..21).associateWith { 0.5 } + (22..28).associateWith { 0.75 } + mapOf(29 to null), shares)
+            // The goal moves by the stretch's 2 full weeks (AC 217).
+            val vdot = AnchorSelector.anchorVdot(assertNotNull(state.selectedAnchor))
+            val predicted = assertNotNull(GoalPrediction.predict(vdot, TEN_K_M, PlanRequestValidator.fullWeeks(start, bed.raceDate)))
+            assertEquals(formatDuration(GoalPrediction.withAway(predicted.timeSec, 2).toLong()), state.goalTime)
+            assertTrue(assertNotNull(state.prefillHelp[Prefill.GOAL]).endsWith(" − 2 weeks away (+2%)"), state.prefillHelp[Prefill.GOAL])
             session.close()
         }
 

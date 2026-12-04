@@ -355,8 +355,9 @@ internal object GeneratorDefaults {
 
     /**
      * The availability of [goal]'s plan dates from [start] through its last day, resolved from the [loaded] spans (SPEC
-     * AC 24), and the away stretches of 3 days or more ending before [start] whose return window reaches it, each at its
-     * full length; none while the plan's last day is still to be chosen.
+     * AC 24), and the days before [start] of the away stretches of 3 days or more whose return window reaches it, or that
+     * run on into the plan, each judged at its full length across the start date (AC 30); none while the plan's last day
+     * is still to be chosen.
      */
     fun availability(
         goal: PlanGoalInput,
@@ -365,11 +366,14 @@ internal object GeneratorDefaults {
     ): PlanAvailability {
         val day = loaded.today ?: return PlanAvailability.NONE
         val last = goal.goal()?.lastDay(start) ?: return PlanAvailability.NONE
+        val planDays = Availabilities.resolveRange(loaded.spans, start, last)
         val before = Availabilities.resolveRange(loaded.spans, eventsFrom(day), start.minusDays(1))
+        val away = (before + planDays).filterValues { it.availability == Availability.UNAVAILABLE }.keys
         val earlier =
-            stretchesOf(before.filterValues { it.availability == Availability.UNAVAILABLE }.keys)
-                .filter { stretch -> GradedReturn.window(stretch)?.let { it.last >= start } == true }
-        return PlanAvailability(Availabilities.resolveRange(loaded.spans, start, last), earlier)
+            stretchesOf(away)
+                .filter { it.first < start && (it.last >= start || GradedReturn.window(it)?.let { w -> w.last >= start } == true) }
+                .map { it.copy(last = minOf(it.last, start.minusDays(1))) }
+        return PlanAvailability(planDays, earlier)
     }
 
     /**
