@@ -6,8 +6,9 @@ plan adjustments that you can accept or reject.
 
 ## Features
 
-- **Dashboard and calendar**: this week's running, recent weeks and wellness, and a month calendar of the applied plan
-  with each workout's steps. Away periods are shaded hatched, Limited days name their cap, and sick, injured or
+- **Dashboard and calendar**: the season to race day as a phase ribbon, this week's running, recent weeks split into
+  easy and harder running, today's workout as a zone profile, readiness from HRV, resting heart rate and sleep against
+  your normal range, and a month calendar of the applied plan with each workout's steps. Away periods are shaded hatched, Limited days name their cap, and sick, injured or
   holiday events you can still train through are shaded lighter.
 - **Plan types**: the **Plan** screen builds four kinds of plan with the Daniels or Norwegian Singles method:
   - **Race**: builds to a peak about three weeks out, then tapers to race day.

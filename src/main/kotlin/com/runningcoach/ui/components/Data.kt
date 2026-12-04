@@ -70,7 +70,8 @@ enum class BarKind { PAST, NOW, PLANNED }
  * One bar; [label] is printed under it, [target] (NOW only) draws a soft cap up to the planned value, and [color]
  * overrides the PAST/NOW fill, for example with a plan phase's colour. [outline] draws a dashed outline up to a value
  * the bar is compared with, the filled bar then narrower inside it; a [hatched] bar is striped in the away hatch instead
- * of filled, a short stub when its value is zero.
+ * of filled, a short stub when its value is zero. A [stack] of parts, bottom up, is drawn in the chart's stack colours
+ * instead of one fill, a PAST bar's a little lighter than this week's.
  */
 data class ChartBar(
     val label: String?,
@@ -80,7 +81,11 @@ data class ChartBar(
     val color: Color? = null,
     val outline: Double? = null,
     val hatched: Boolean = false,
+    val stack: List<Double>? = null,
 )
+
+/** How strongly a past week's stacked parts are drawn, so this week's stand out. */
+private const val PAST_STACK_ALPHA = 0.85f
 
 /** How far a compared bar sits inside its outline, as a share of the outline's width on each side. */
 private const val COMPARED_INSET = 0.2f
@@ -90,7 +95,8 @@ private val AxisWidth = 34.dp
 
 /**
  * Vertical bars on a light grid; PLANNED bars are dashed outlines; [ceiling] draws a dashed limit line. [onBarClick]
- * makes bars clickable, and the [selected] bar is outlined in the primary colour.
+ * makes bars clickable, and the [selected] bar is outlined in the primary colour. A bar's [ChartBar.stack] parts take
+ * [stackColors] in order.
  */
 @Composable
 fun BarChart(
@@ -102,6 +108,7 @@ fun BarChart(
     ceilingLabel: String? = null,
     selected: Int? = null,
     onBarClick: ((Int) -> Unit)? = null,
+    stackColors: List<Color> = emptyList(),
 ) {
     val measurer = rememberTextMeasurer()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -174,12 +181,15 @@ fun BarChart(
                     }
                     val inset = if (outline != null) w * COMPARED_INSET else 0f
                     val fill = Rect(Offset(x + inset, y(bar.value)), Size(w - 2 * inset, h))
+                    val stack = bar.stack
                     if (bar.hatched) {
                         hatchedBar(
                             fill,
                             colors.spanHoliday,
                             colors.spanHatch,
                         )
+                    } else if (stack != null) {
+                        stackedBar(fill, stack.map { (y(0.0) - y(it)).coerceAtLeast(0f) }, stackColors, radius, bar.kind == BarKind.NOW)
                     } else {
                         drawRoundRect(c, fill.topLeft, fill.size, radius)
                     }
@@ -207,6 +217,27 @@ fun BarChart(
                 drawText(t, topLeft = Offset(size.width - t.size.width, y(c) - t.size.height - 2.dp.toPx()))
             }
         }
+    }
+}
+
+/**
+ * [parts] (heights in px, bottom up) stacked in [fill], each in its [colors] entry, a past week's a little lighter: each
+ * part is its slice of the whole rounded bar, so only the bar's own ends are rounded.
+ */
+private fun DrawScope.stackedBar(
+    fill: Rect,
+    parts: List<Float>,
+    colors: List<Color>,
+    radius: CornerRadius,
+    now: Boolean,
+) {
+    val whole = Rect(fill.left, fill.bottom - parts.sum(), fill.right, fill.bottom)
+    var bottom = fill.bottom
+    parts.forEachIndexed { i, h ->
+        if (h <= 0f) return@forEachIndexed
+        val c = (colors.getOrNull(i) ?: colors.lastOrNull() ?: return).let { if (now) it else it.copy(alpha = PAST_STACK_ALPHA) }
+        clipRect(whole.left, bottom - h, whole.right, bottom) { drawRoundRect(c, whole.topLeft, whole.size, radius) }
+        bottom -= h
     }
 }
 

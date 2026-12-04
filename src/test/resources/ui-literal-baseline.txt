@@ -26,7 +26,6 @@ App.kt	leading = { Avatar(names.nameOf(id), athleteColor(i), size = 24.dp, flag 
 CalendarScreen.kt	private val DrawerWidth = 300.dp
 CalendarScreen.kt	private val WeekColumnWidth = 116.dp
 CalendarScreen.kt	private val DrawerTop = 72.dp
-CalendarScreen.kt	private val ProfileHeight = 40.dp
 CalendarScreen.kt	Modifier.widthIn(max = 340.dp),
 CalendarScreen.kt	Surface(shape = MaterialTheme.shapes.large, shadowElevation = 16.dp, color = MaterialTheme.colorScheme.surface) {
 CalendarScreen.kt	.border(1.dp, ext.hairline, MaterialTheme.shapes.large)
@@ -37,7 +36,6 @@ CalendarScreen.kt	.border(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
 CalendarScreen.kt	modifier = Modifier.padding(bottom = 1.dp),
 CalendarScreen.kt	Box(Modifier.width(90.dp)) { ThinBar((week.doneDistanceM / week.plannedDistanceM).toFloat(), ext.data1) }
 CalendarScreen.kt	columnGap = 0.dp,
-CalendarScreen.kt	val gap = 1.dp.toPx()
 DashboardScreen.kt	Muted(date.format(Dates.weekdayDay), Modifier.width(56.dp))
 GeneratorForm.kt	.height(38.dp)
 GeneratorForm.kt	.border(1.dp, colors.outline, MaterialTheme.shapes.small)

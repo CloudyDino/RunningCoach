@@ -6,8 +6,13 @@ import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
+import com.runningcoach.domain.HALF_MARATHON_M
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PaceBand
+import com.runningcoach.domain.PlanPhaseName.BASE
+import com.runningcoach.domain.PlanPhaseName.BUILD
+import com.runningcoach.domain.PlanPhaseName.PEAK
+import com.runningcoach.domain.PlanPhaseName.TAPER
 import com.runningcoach.domain.Zone
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
@@ -412,6 +417,66 @@ class DashboardHolderTest {
                 holder.state.value.plan
                     ?.planWeek,
             )
+            session.close()
+        }
+
+    @Test
+    fun `the plan's season counts down to the record's race and splits a paired run by its workout's planned zones`() =
+        runTest {
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/training-plan",
+                body =
+                    """{"training_plan_id":7,"training_plan_start_date":"2027-02-22",""" +
+                        """"training_plan":{"id":7,"name":"Synthetic half"}}""",
+            )
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/activities",
+                body = """[{"id":"a1","start_date_local":"2027-03-01T07:00:00","type":"Run","distance":10000,"paired_event_id":501}]""",
+            )
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
+            val tempo =
+                """{"id":72,"folder_id":7,"day":7,"name":"Tempo","workout_doc":{"steps":[""" +
+                    """{"text":"warm up","distance":2000,"pace":{"start":530,"end":580,"units":"secs/mi"}},""" +
+                    """{"text":"T","distance":6000,"pace":{"start":425,"end":435,"units":"secs/mi"}},""" +
+                    """{"text":"cool down","distance":2000,"pace":{"start":530,"end":580,"units":"secs/mi"}}]}}"""
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/workouts",
+                body = "[${workoutJson(71, 0, 8000)},$tempo,${workoutJson(73, 14, 12000)},${workoutJson(74, 21, 5000)}]",
+            )
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/events",
+                body = """[{"id":501,"category":"WORKOUT","start_date_local":"2027-03-01T00:00:00","name":"Tempo","plan_workout_id":72}]""",
+            )
+            val record =
+                PlanRecord(
+                    folderId = 7,
+                    ownerId = OWNER,
+                    athleteId = OWNER,
+                    method = MethodId.DANIELS.name,
+                    raceDate = "2027-03-21",
+                    raceDistanceMeters = HALF_MARATHON_M,
+                    goalTimeSec = 6300,
+                )
+            PreferencesStore(dir.resolve("preferences.json")).save(AppPreferences(plans = mapOf("7" to record)))
+            val session = session()
+            val holder = DashboardHolder(session, backgroundScope)
+
+            holder.refresh().join()
+
+            val plan = assertNotNull(holder.state.value.plan)
+            val season = assertNotNull(plan.season)
+            assertEquals("Synthetic half", season.planName)
+            assertEquals(SeasonRace(LocalDate.of(2027, 3, 21), HALF_MARATHON_M, 6300), season.race)
+            assertEquals(18L, season.daysToGo)
+            assertEquals(1, season.current)
+            assertEquals(listOf(BASE, BUILD, PEAK, TAPER), season.weeks.map { it.phase })
+            assertEquals(listOf(false, false, false, true), season.weeks.map { it.race })
+            // The tempo plans 6 of its 10 km at T, so 6 km of the 10 km run are threshold and faster.
+            assertEquals(mapOf(LocalDate.of(2027, 3, 1) to WeekSplit(4000.0, 6000.0)), plan.weekSplits)
             session.close()
         }
 

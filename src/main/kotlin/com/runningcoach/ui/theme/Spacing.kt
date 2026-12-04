@@ -61,3 +61,24 @@ object IconSize {
     /** An icon set in a line of text or a button: check marks, chevrons, arrows, button icons. */
     val inline = 16.dp
 }
+
+/**
+ * The Dashboard's strips: a workout profile's height in the calendar drawer and on Today and the gap between its blocks;
+ * the season ribbon's week height, gap and corner, and its "you" marker line; a readiness range bar's height, its
+ * marker's width and height, its label and value columns, and the verdict badge.
+ */
+object StripSize {
+    val profile = 40.dp
+    val profileToday = 46.dp
+    val profileGap = 2.dp
+    val ribbon = 12.dp
+    val ribbonGap = 3.dp
+    val ribbonCorner = 3.dp
+    val marker = 2.dp
+    val range = 6.dp
+    val rangeMarkerWidth = 3.dp
+    val rangeMarkerHeight = 12.dp
+    val rangeLabel = 84.dp
+    val rangeValue = 72.dp
+    val badge = 34.dp
+}

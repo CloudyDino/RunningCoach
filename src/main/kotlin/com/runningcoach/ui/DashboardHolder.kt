@@ -10,9 +10,11 @@ import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.TrainingPlanDto
+import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.EventSpans
+import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RunActivity
@@ -20,6 +22,7 @@ import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WeekVolume
 import com.runningcoach.domain.WellnessSeries
 import com.runningcoach.domain.WorkoutClassifier
+import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.mondayOnOrBefore
 import kotlinx.coroutines.CoroutineScope
@@ -42,7 +45,9 @@ const val UPCOMING_DAYS = 7
  * [thisWeek] holds this week's chips, [upcoming] the planned workouts from today over [UPCOMING_DAYS] days,
  * [plannedWeeks] the planned distance of each week after this one, [paces] the plan's pace bands by zone (sec/mi),
  * [activeSpan] the INJURED or SICK span covering today, INJURED first, and [planWeek] today's "week n of N" of the plan.
- * Only planned workouts count as planned runs; notes and other calendar events never do.
+ * Only planned workouts count as planned runs; notes and other calendar events never do. [season] is the plan's season
+ * strip, null without a start date or workouts, and [weekSplits] the easy and harder running, by week's Monday, of the
+ * runs paired with the plan's workouts.
  */
 data class PlanContext(
     val planId: Long?,
@@ -53,6 +58,8 @@ data class PlanContext(
     val paces: Map<Zone, PaceBand>,
     val activeSpan: CalendarSpan? = null,
     val planWeek: String? = null,
+    val season: Season? = null,
+    val weekSplits: Map<LocalDate, WeekSplit> = emptyMap(),
 ) {
     val plannedDistanceThisWeekM: Double get() = thisWeek.sumOf { it.plannedDistanceM ?: 0.0 }
 }
@@ -160,7 +167,10 @@ class DashboardHolder(
     /** The session clock's now, which "Updated … ago" is measured to. */
     fun now(): Instant = session.services.clock.instant()
 
-    /** The plan context around [today] for [trainingPlan], whose folder holds [workouts] and whose stored [record] it has. */
+    /**
+     * The plan context around [today] for [trainingPlan], whose folder holds [workouts] and whose stored [record] it has;
+     * [activities] are the dashboard's, which the plan's workouts are matched to through the events they are paired with.
+     */
     private suspend fun planContext(
         trainingPlan: TrainingPlanDto,
         record: PlanRecord?,
@@ -171,10 +181,27 @@ class DashboardHolder(
         val planId = trainingPlan.trainingPlanId
         val monday = mondayOnOrBefore(today)
         val last = monday.plusWeeks(PLANNED_WEEKS_AHEAD + 1L).minusDays(1)
-        val events = session.eventsOverlapping(monday, last)
+        // Read once: the lookback before this week also holds the past weeks' workouts the runs were paired with.
+        val read = session.eventsWithLookback(monday, last)
+        val events = EventSpans.overlapping(read, monday, last)
         val thisWeeksRuns = activities.filter { it.startDateLocal.toLocalDate() >= monday }
         val entries = MonthGrid.entries(events, thisWeeksRuns, workouts.associateBy { it.id }, today)
         val until = today.plusDays(UPCOMING_DAYS.toLong())
+        val start = trainingPlan.trainingPlanStartDate?.let(LocalDate::parse)
+        val analysed =
+            start?.let {
+                classify(
+                    FolderSnapshot(planId ?: 0L, trainingPlan.trainingPlan?.name.orEmpty(), it),
+                    workouts,
+                    record,
+                )
+            }
+        val workoutByEvent =
+            analysed
+                ?.workouts
+                ?.associateBy { it.workout.id }
+                ?.let { byId -> read.mapNotNull { e -> e.planWorkoutId?.let(byId::get)?.let { e.id to it } }.toMap() }
+                .orEmpty()
         return PlanContext(
             planId = planId,
             planName = trainingPlan.trainingPlan?.name,
@@ -194,6 +221,54 @@ class DashboardHolder(
                         planWeek(LocalDate.parse(start), it, today, record?.requestedStartDate?.let(LocalDate::parse))
                     }
                 },
+            season = analysed?.let { seasonOf(it, trainingPlan.trainingPlan?.name, record, today) },
+            weekSplits = weekSplits(activities) { a -> a.pairedEventId?.let(workoutByEvent::get) },
+        )
+    }
+
+    /**
+     * [workouts] classified as the analysis classifies them ([AnalysisService]): under [record]'s method, with its goal
+     * race date and requested start.
+     */
+    private fun classify(
+        folder: FolderSnapshot,
+        workouts: List<PlanWorkout>,
+        record: PlanRecord?,
+    ): AnalysedPlan =
+        WorkoutClassifier.classify(
+            folder,
+            workouts,
+            record.trainingMethod,
+            record?.goalRaceDate?.let(LocalDate::parse),
+            requestedStartDate = record?.requestedStartDate?.let(LocalDate::parse),
+        )
+
+    /**
+     * The season strip of [plan], named [name]: its race is [record]'s goal race, else the plan's race workout, with
+     * the record's distance and goal; down weeks are the record's.
+     */
+    private fun seasonOf(
+        plan: AnalysedPlan,
+        name: String?,
+        record: PlanRecord?,
+        today: LocalDate,
+    ): Season? {
+        val start = plan.folder.startDate ?: return null
+        val raceDate =
+            record?.goalRaceDate?.let(LocalDate::parse)
+                ?: plan.workouts.filter { it.kind == WorkoutKind.RACE }.minOfOrNull { it.date }
+        val race =
+            raceDate?.let { date ->
+                SeasonRace(date, record?.raceDistanceMeters?.takeIf { record.goalRaceDate != null }, record?.goalTimeSec)
+            }
+        return season(
+            name ?: "Plan",
+            start,
+            (0 until plan.weekCount).map(plan::weekVolume),
+            today,
+            race,
+            plan.leadInWeeks,
+            record?.downWeekIndexes.orEmpty().toSet(),
         )
     }
 

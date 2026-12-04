@@ -2,21 +2,26 @@ package com.runningcoach.ui
 
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.CalendarSpan
+import com.runningcoach.domain.ClassifiedWorkout
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.MethodBands
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.RepeatBlock
+import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.WellnessSeries
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutDoc
+import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.leadInWeeks
 import com.runningcoach.domain.leaves
 import com.runningcoach.domain.methodImpliedBy
 import com.runningcoach.domain.midSecPerMi
+import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.wholeMinutes
 import com.runningcoach.ui.components.BarKind
 import com.runningcoach.ui.components.CellKind
@@ -229,7 +234,9 @@ val DashboardState.todayView: TodayView
 
 /**
  * The weekly distance chart: completed weeks, this week with its planned target, then planned weeks ahead, and the
- * effective [ceiling] its dashed line marks, null for none (SPEC AC 105).
+ * effective [ceiling] its dashed line marks, null for none (SPEC AC 105). When some runs are matched to the plan's
+ * workouts ([split]), each completed bar stacks [VolumeStack]'s parts and [notInPlan] says whether any bar has runs
+ * that are not.
  */
 data class VolumeChart(
     val bars: List<ChartBar>,
@@ -237,26 +244,104 @@ data class VolumeChart(
     val last: LocalDate?,
     val weeksAhead: Int,
     val ceiling: Double? = null,
+    val split: Boolean = false,
+    val notInPlan: Boolean = false,
 )
+
+/** The parts a completed week's bar stacks, bottom up: runs not matched to the plan, easy running, then harder running. */
+enum class VolumeStack { NOT_IN_PLAN, EASY, HARD }
 
 /** [DashboardState]'s weekly distance chart in [units]; bars are labelled with whole units. */
 fun DashboardState.volumeChart(units: Units): VolumeChart {
     val plan = plan
     val ahead = plan?.plannedWeeks.orEmpty().filter { it.second > 0 }
+    val splits = plan?.weekSplits.orEmpty()
+    val split = weeks.any { (splits[it.weekStart]?.matchedM ?: 0.0) > 0 }
     val bars =
         weeks.mapIndexed { i, w ->
             val now = i == weeks.lastIndex
+            val s = splits[w.weekStart] ?: WeekSplit()
             ChartBar(
                 label = wholeNumber(units.of(w.distanceM)),
                 value = units.of(w.distanceM),
                 kind = if (now) BarKind.NOW else BarKind.PAST,
                 target = if (now) plan?.plannedDistanceThisWeekM?.takeIf { it > 0 }?.let(units::of) else null,
+                stack = if (split) listOf((w.distanceM - s.matchedM).coerceAtLeast(0.0), s.easyM, s.hardM).map(units::of) else null,
             )
         } + ahead.map { (_, m) -> ChartBar(wholeNumber(units.of(m)), units.of(m), BarKind.PLANNED) }
     val first = weeks.firstOrNull()?.weekStart
     val last = (ahead.lastOrNull()?.first ?: weeks.lastOrNull()?.weekStart)?.plusDays(6)
-    return VolumeChart(bars, first, last, ahead.size, ceilingM?.let(units::of))
+    val notInPlan = split && bars.any { (it.stack?.get(VolumeStack.NOT_IN_PLAN.ordinal) ?: 0.0) > NOT_IN_PLAN_EPSILON }
+    return VolumeChart(bars, first, last, ahead.size, ceilingM?.let(units::of), split, notInPlan)
 }
+
+/** Below this, in the display unit, a bar's unmatched part is rounding, not a run. */
+private const val NOT_IN_PLAN_EPSILON = 0.05
+
+/** The zones the weekly chart and the easy share count as threshold and faster; every other zone counts as easy. */
+private val HARD_ZONES = setOf(Zone.SUB_T, Zone.T, Zone.I, Zone.R)
+
+/** A week's distance run in workouts of the plan, split into [easyM], slower than threshold, and [hardM], threshold and faster. */
+data class WeekSplit(
+    val easyM: Double = 0.0,
+    val hardM: Double = 0.0,
+) {
+    val matchedM: Double get() = easyM + hardM
+
+    operator fun plus(other: WeekSplit) = WeekSplit(easyM + other.easyM, hardM + other.hardM)
+}
+
+/**
+ * The share of [w]'s planned distance at threshold and faster ([HARD_ZONES]), strides and hill sprints counting as easy;
+ * an easy or long run without steps is all easy, and any other workout without steps unknown (null).
+ */
+fun hardShare(w: ClassifiedWorkout): Double? {
+    val total = w.zoneDistanceM.values.sum()
+    if (total <= 0) return if (w.kind == WorkoutKind.EASY || w.kind == WorkoutKind.LONG) 0.0 else null
+    return w.zoneDistanceM
+        .filterKeys { it in HARD_ZONES }
+        .values
+        .sum() / total
+}
+
+/**
+ * Each week's (by its Monday) split of the [activities] that count for volume and that [matched] pairs with a plan
+ * workout: each run's distance split by that workout's [hardShare]. Runs with no workout, or one of unknown share, are
+ * left out, so a week's split can be less than its distance.
+ */
+fun weekSplits(
+    activities: List<RunActivity>,
+    matched: (RunActivity) -> ClassifiedWorkout?,
+): Map<LocalDate, WeekSplit> =
+    activities
+        .filter(Analytics::countsForVolume)
+        .mapNotNull { a ->
+            val share = matched(a)?.let(::hardShare) ?: return@mapNotNull null
+            val distance = a.distanceM ?: 0.0
+            mondayOnOrBefore(a.startDateLocal.toLocalDate()) to WeekSplit(distance * (1 - share), distance * share)
+        }.groupBy({ it.first }, { it.second })
+        .mapValues { (_, parts) -> parts.reduce(WeekSplit::plus) }
+
+/** Completed weeks the headline's easy share is read over. */
+const val EASY_SHARE_WEEKS = 4
+
+/**
+ * The easy share of the last [EASY_SHARE_WEEKS] completed weeks: their easy running over all the running matched to
+ * the plan; null when that is under half of their distance, so the share speaks for most of the running, or is none.
+ */
+val DashboardState.easyShare: Double?
+    get() {
+        val splits = plan?.weekSplits ?: return null
+        val recent = weeks.dropLast(1).takeLast(EASY_SHARE_WEEKS)
+        val split = recent.mapNotNull { splits[it.weekStart] }.fold(WeekSplit(), WeekSplit::plus)
+        if (split.matchedM <= 0 || split.matchedM < recent.sumOf { it.distanceM } / 2) return null
+        return split.easyM / split.matchedM
+    }
+
+/** [share] as a whole percentage, as in "82". */
+fun percent(share: Double): String = "${(share * PERCENT).roundToLong()}"
+
+private const val PERCENT = 100
 
 /** [v] rounded to a whole number, as a chart axis or bar label. */
 fun wholeNumber(v: Double): String = "${v.roundToLong()}"

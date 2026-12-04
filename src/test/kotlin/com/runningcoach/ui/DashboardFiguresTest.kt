@@ -3,10 +3,22 @@ package com.runningcoach.ui
 import androidx.compose.ui.unit.dp
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CalendarSpan
+import com.runningcoach.domain.ClassifiedWorkout
 import com.runningcoach.domain.DistanceUnit
+import com.runningcoach.domain.HALF_MARATHON_M
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
+import com.runningcoach.domain.MISSING
+import com.runningcoach.domain.MetricReading
+import com.runningcoach.domain.NormalRange
 import com.runningcoach.domain.PaceBand
+import com.runningcoach.domain.PlanPhaseName.BASE
+import com.runningcoach.domain.PlanPhaseName.BUILD
+import com.runningcoach.domain.PlanPhaseName.PEAK
+import com.runningcoach.domain.PlanPhaseName.TAPER
+import com.runningcoach.domain.PlanWorkout
+import com.runningcoach.domain.Readiness
+import com.runningcoach.domain.ReadinessVerdict
 import com.runningcoach.domain.RepeatBlock
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.SinglesMethod
@@ -14,9 +26,11 @@ import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.Vdot
 import com.runningcoach.domain.WeekVolume
+import com.runningcoach.domain.WellnessMetric
 import com.runningcoach.domain.WellnessSeries
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutDoc
+import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.Zone
 import com.runningcoach.ui.components.BarKind
 import com.runningcoach.ui.theme.Spacing
@@ -25,6 +39,7 @@ import java.time.Instant
 import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -403,6 +418,194 @@ class DashboardFiguresTest {
         assertEquals("Updated just now", updatedText(loaded, loaded.plusSeconds(59)))
         assertEquals("Updated 5 min ago", updatedText(loaded, loaded.plusSeconds(300)))
         assertEquals("Updated 2 h ago", updatedText(loaded, loaded.plusSeconds(7300)))
+    }
+
+    @Test
+    fun `a race plan's phases follow its volume curve to the last highest week, then taper, and a plan without a race is base`() {
+        // A down week (20) after the rise stays in Build; the peak is the last of the two 30s.
+        val volumes = listOf(20.0, 20.0, 22.0, 24.0, 20.0, 26.0, 28.0, 30.0, 30.0, 24.0, 18.0, 15.0)
+        val phases = planPhases(volumes, raceWeek = 11)
+
+        assertEquals(
+            listOf(BASE, BASE, BUILD, BUILD, BUILD, BUILD, BUILD, BUILD, PEAK, TAPER, TAPER, TAPER),
+            phases,
+        )
+        assertEquals(List(volumes.size) { BASE }, planPhases(volumes, raceWeek = null))
+        // A lead-in week is Base and the first full week's volume is the one a rise is measured from.
+        assertEquals(listOf(BASE, BASE, BUILD, PEAK, TAPER), planPhases(listOf(10.0, 20.0, 25.0, 30.0, 12.0), raceWeek = 4, leadIn = 1))
+    }
+
+    @Test
+    fun `the season strip counts down to the race, marks this week and labels each phase where it starts`() {
+        val start = LocalDate.of(2026, 11, 30)
+        val volumes = listOf(20.0, 20.0, 22.0, 24.0, 20.0, 26.0, 28.0, 30.0, 30.0, 24.0, 18.0, 15.0)
+        val race = SeasonRace(start.plusWeeks(11).plusDays(6), HALF_MARATHON_M, 6300)
+        val today = LocalDate.of(2026, 12, 9)
+
+        val season = assertNotNull(season("Spring Half", start, volumes, today, race, downWeeks = setOf(4)))
+
+        assertEquals(1, season.current)
+        assertEquals("you · wk 2", season.marker)
+        assertEquals("Week 2 of 12 · base", season.position)
+        assertEquals(74L, season.daysToGo)
+        assertEquals("74" to "days", season.countdown)
+        assertEquals("Half marathon · goal 1:45:00", race.detail(Units.MILES))
+        assertEquals(listOf(true, false), season.weeks.take(2).map { it.past })
+        assertTrue(season.weeks[4].down)
+        assertTrue(season.weeks.last().race)
+        assertEquals(
+            listOf(
+                PhaseSpan("Base", 0, 1),
+                PhaseSpan("Build", 2, 7),
+                PhaseSpan("Peak", 8, 8),
+                PhaseSpan("Taper", 9, 10),
+                PhaseSpan("Race", 11, 11),
+            ),
+            season.spans,
+        )
+        assertEquals("Race day" to null, season("P", start, volumes, race.date, race)?.countdown)
+        assertEquals("Week 12 of 12 · race week", season("P", start, volumes, race.date, race)?.position)
+    }
+
+    @Test
+    fun `a season without a race has no countdown, numbers weeks after a lead-in, and says when the plan starts or ended`() {
+        val start = LocalDate.of(2026, 11, 30)
+        val volumes = List(8) { 20.0 }
+        val today = LocalDate.of(2026, 12, 9)
+
+        val base = assertNotNull(season("Base block", start, volumes, today))
+        assertNull(base.race)
+        assertNull(base.countdown)
+        assertEquals("7 weeks left", base.weeksLeftText)
+        assertEquals(listOf(PhaseSpan("Base", 0, 7)), base.spans)
+
+        val leadIn = assertNotNull(season("Base block", start, volumes, today, leadIn = 1))
+        assertEquals("you · wk 1", leadIn.marker)
+        assertEquals("Week 1 of 7 · base", leadIn.position)
+        assertEquals("you · lead-in", season("Base block", start, volumes, start, leadIn = 1)?.marker)
+
+        assertEquals("Starts Mon 30 Nov", season("Base block", start, volumes, start.minusDays(3))?.position)
+        assertEquals("Plan finished", season("Base block", start, volumes, start.plusWeeks(9))?.position)
+        // A race already run is no longer counted down to.
+        assertNull(season("Base block", start, volumes, today, SeasonRace(start.plusDays(2)))?.race)
+        assertNull(season("Empty", start, emptyList(), today))
+    }
+
+    /** A classified plan workout of [kind] whose steps run [zones] metres in each zone. */
+    private fun classified(
+        kind: WorkoutKind,
+        zones: Map<Zone, Double>,
+    ) = ClassifiedWorkout(PlanWorkout(1, 7, 0, "W", null, null), today, 0, kind, zones, emptyMap(), 0.0, false, false, true)
+
+    @Test
+    fun `a paired run's distance splits by its workout's threshold-and-faster share, unpaired runs are not split`() {
+        val tempo = classified(WorkoutKind.QUALITY, mapOf(Zone.E to 6000.0, Zone.T to 3000.0, Zone.REST to 1000.0, Zone.STRIDE to 0.0))
+        val easy = classified(WorkoutKind.EASY, emptyMap())
+        val unknown = classified(WorkoutKind.QUALITY, emptyMap())
+        assertEquals(0.3, hardShare(tempo)!!, 1e-9)
+        assertEquals(0.0, hardShare(easy))
+        assertNull(hardShare(unknown))
+
+        fun run(
+            id: String,
+            date: LocalDate,
+            m: Double,
+        ) = RunActivity(id, date.atTime(7, 0), "Run", m, 3000, 3000, false, null)
+        val runs =
+            listOf(
+                run("t", monday, 10000.0),
+                run("e", monday.plusDays(2), 8000.0),
+                run("x", monday.plusDays(3), 5000.0),
+                run("u", monday, 4000.0),
+            )
+        val workouts = mapOf("t" to tempo, "e" to easy, "u" to unknown)
+
+        val splits = weekSplits(runs) { workouts[it.id] }
+
+        assertEquals(mapOf(monday to WeekSplit(7000.0 + 8000.0, 3000.0)), splits)
+    }
+
+    @Test
+    fun `bars stack unplanned, easy and harder running once a run is matched, and the easy share needs most of the running`() {
+        val weeks = (4 downTo 0).map { WeekVolume(monday.minusWeeks(it.toLong()), 10000.0, 0, 3) }
+        val splits = (1..4L).associate { monday.minusWeeks(it) to WeekSplit(8000.0, 2000.0) }
+        val state = DashboardState(today = today, weeks = weeks, plan = context(emptyList()).copy(weekSplits = splits))
+
+        val chart = state.volumeChart(Units.KILOMETRES)
+
+        assertTrue(chart.split)
+        // This week's runs are not matched yet, so the legend explains the plain part.
+        assertTrue(chart.notInPlan)
+        assertEquals(
+            listOf(0.0, 8.0, 2.0),
+            chart.bars
+                .first()
+                .stack!!
+                .map { Math.round(it * 1000) / 1000.0 },
+        )
+        assertEquals(listOf(10.0, 0.0, 0.0), chart.bars.last().stack)
+        assertEquals("80", percent(state.easyShare!!))
+
+        // Under half the last four weeks' running matched: no share. No match at all: plain bars.
+        val few = state.copy(plan = state.plan!!.copy(weekSplits = mapOf(monday.minusWeeks(1) to WeekSplit(8000.0, 2000.0))))
+        assertNull(few.easyShare)
+        val none = state.copy(plan = state.plan!!.copy(weekSplits = emptyMap()))
+        assertFalse(none.volumeChart(Units.KILOMETRES).split)
+        assertNull(
+            none
+                .volumeChart(Units.KILOMETRES)
+                .bars
+                .first()
+                .stack,
+        )
+        assertNull(none.easyShare)
+    }
+
+    /** [metric]'s reading of [recent] against a 50 ± 5 range, or with no data. */
+    private fun reading(
+        metric: WellnessMetric,
+        recent: Double?,
+    ) = MetricReading(metric, recent, recent?.let { NormalRange(50.0, 45.0, 55.0) })
+
+    @Test
+    fun `the readiness card names today's session when ready, which fields are off and which way, and what it needs`() {
+        val within = WellnessMetric.entries.map { reading(it, 50.0) }
+        val ready = readinessView(Readiness(ReadinessVerdict.READY, within), Zone.T)
+        assertEquals("Ready for today's threshold session", ready.title)
+        assertEquals("All three are within your normal range.", ready.detail)
+        assertEquals("Ready for today's run", readinessTitle(ReadinessVerdict.READY, Zone.E))
+        assertEquals("Ready to train", readinessTitle(ReadinessVerdict.READY, null))
+        assertEquals("Take it easier today", readinessTitle(ReadinessVerdict.EASIER, Zone.T))
+        assertEquals("Not enough wellness data", readinessTitle(ReadinessVerdict.UNKNOWN, null))
+
+        val rhrHigh =
+            listOf(reading(WellnessMetric.HRV, 40.0), reading(WellnessMetric.RESTING_HR, 60.0), reading(WellnessMetric.SLEEP, 50.0))
+        assertEquals(
+            "HRV is below and resting HR is above your normal range.",
+            readinessDetail(Readiness(ReadinessVerdict.EASIER, rhrHigh)),
+        )
+        val better =
+            listOf(reading(WellnessMetric.HRV, 60.0), reading(WellnessMetric.RESTING_HR, 50.0), reading(WellnessMetric.SLEEP, null))
+        assertEquals(
+            "HRV is above your normal range, resting HR within it. No recent sleep data.",
+            readinessDetail(Readiness(ReadinessVerdict.READY, better)),
+        )
+        assertTrue(readinessDetail(Readiness(ReadinessVerdict.UNKNOWN, emptyList())).startsWith("Readiness needs 3 of the last 7 days"))
+    }
+
+    @Test
+    fun `a readiness row shows the value as the tiles write it, its band and marker on one scale, and nothing without data`() {
+        val row = readinessRow(MetricReading(WellnessMetric.RESTING_HR, 60.0, NormalRange(50.0, 45.0, 55.0)))
+        assertEquals("Resting HR", row.title)
+        assertEquals("60 bpm", row.value)
+        assertTrue(row.worse)
+        // The scale runs from 45 − 9 to 60 + 9, so the band is 9/33 to 19/33 and the marker 24/33.
+        assertEquals(9f / 33, row.bandStart, 1e-6f)
+        assertEquals(19f / 33, row.bandEnd, 1e-6f)
+        assertEquals(24f / 33, row.marker!!, 1e-6f)
+        val empty = readinessRow(MetricReading(WellnessMetric.SLEEP, null, null))
+        assertEquals(MISSING, empty.value)
+        assertNull(empty.marker)
     }
 
     private companion object {

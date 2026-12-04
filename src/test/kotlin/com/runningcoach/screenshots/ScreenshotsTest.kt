@@ -301,6 +301,31 @@ class ScreenshotsTest {
         }
     }
 
+    /**
+     * The Dashboard with the applied half's record, so the season strip counts down to its race and dims its down weeks,
+     * wide and compressed, in both themes.
+     */
+    @Test
+    fun `render the dashboard's season strip`() {
+        val record = realignable.copy(downWeekIndexes = listOf(3, 7, 11))
+        for (theme in listOf("DARK", "LIGHT")) {
+            for ((width, height) in listOf(1440 to 1400, 720 to 2400)) {
+                var shown = false
+                render(
+                    "${theme.lowercase()}-$width-dashboard-season",
+                    width,
+                    height,
+                    theme,
+                    AppTab.DASHBOARD,
+                    plans = mapOf("$FOLDER" to record),
+                    until = { it.has("READINESS · LAST 7 DAYS") },
+                    inspect = { shown = it.has(if (width == 1440) "Sun 21 Mar 2027" else "Sun 21 Mar") },
+                )
+                assertTrue(shown, "$theme $width")
+            }
+        }
+    }
+
     /** The applied half-marathon plan's record as the plan builder writes it, so it can be realigned (SPEC AC 226). */
     private val realignable =
         PlanRecord(

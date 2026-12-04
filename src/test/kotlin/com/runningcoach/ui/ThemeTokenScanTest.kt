@@ -99,8 +99,8 @@ class ThemeTokenScanTest {
         const val BASELINE = "src/test/resources/ui-literal-baseline.txt"
 
         /**
-         * The Away periods section, plan-type fields, Down weeks select, plan notes, the Away and Realign cards, and the
-         * suggestions triage and Realign chart data.
+         * The Away periods section, plan-type fields, Down weeks select, plan notes, the Away and Realign cards, the
+         * suggestions triage and Realign chart data, and the Dashboard's season, readiness and suggestions summary data.
          */
         val NEW_UI_FILES =
             listOf(
@@ -111,6 +111,9 @@ class ThemeTokenScanTest {
                 "RealignCard.kt",
                 "SuggestionTriage.kt",
                 "RealignWeeks.kt",
+                "Season.kt",
+                "DashboardReadiness.kt",
+                "SuggestionSummary.kt",
             )
 
         /**
@@ -125,6 +128,7 @@ class ThemeTokenScanTest {
                     "CalendarHolder.kt",
                     "CalendarMonth.kt",
                     "CalendarScreen.kt",
+                    "DashboardCards.kt",
                     "DashboardHolder.kt",
                     "DashboardScreen.kt",
                     "FieldRow.kt",
@@ -149,6 +153,7 @@ class ThemeTokenScanTest {
                     "SuggestionsScreen.kt",
                     "WriteResults.kt",
                     "components/Data.kt",
+                    "components/Strips.kt",
                 )
 
         /** Layout, state, alignment and modifiers, the type scale and colour roles through `MaterialTheme`, and plain text. */

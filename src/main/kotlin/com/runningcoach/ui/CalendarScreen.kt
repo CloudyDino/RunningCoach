@@ -1,6 +1,5 @@
 package com.runningcoach.ui
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -35,8 +34,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -74,6 +71,7 @@ import com.runningcoach.ui.components.Tag
 import com.runningcoach.ui.components.ThinBar
 import com.runningcoach.ui.components.Tone
 import com.runningcoach.ui.components.WithTooltip
+import com.runningcoach.ui.components.WorkoutProfile
 import com.runningcoach.ui.components.ZoneDot
 import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.Spacing
@@ -100,9 +98,6 @@ private const val DE_EMPHASISED_ALPHA = 0.4f
 
 /** The zones the legend explains, in order; strides join them only when the month has a strides chip (CA-7). */
 private val LEGEND_ZONES = listOf(Zone.E, Zone.M, Zone.SUB_T, Zone.T, Zone.I, Zone.R)
-
-/** The height of the drawer's workout profile. */
-private val ProfileHeight = 40.dp
 
 /**
  * The month grid (Monday first) with week totals, plan folder choice and a workout detail panel; docked, the panel
@@ -470,38 +465,6 @@ private fun WorkoutDetail(
         }
     }
 }
-
-/** The workout's steps as blocks as wide as their time and as tall as their zone is hard, in its colour. */
-@Composable
-private fun WorkoutProfile(bars: List<Pair<Zone, Double>>) {
-    val colors = bars.map { ext.zone(it.first) }
-    val total = bars.sumOf { it.second }
-    Canvas(Modifier.fillMaxWidth().height(ProfileHeight)) {
-        val gap = 1.dp.toPx()
-        var x = 0f
-        bars.forEachIndexed { i, (zone, seconds) ->
-            val w = (size.width * seconds / total).toFloat()
-            val h = size.height * profileLevel(zone) / PROFILE_LEVELS
-            drawRect(colors[i], Offset(x, size.height - h), Size((w - gap).coerceAtLeast(gap), h))
-            x += w
-        }
-    }
-}
-
-/** The number of heights a profile block can take. */
-private const val PROFILE_LEVELS = 7f
-
-/** How tall [zone]'s block stands in the profile, from 1 (recovery) to [PROFILE_LEVELS] (repetition pace and faster). */
-private fun profileLevel(zone: Zone): Int =
-    when (zone) {
-        Zone.REST -> 1
-        Zone.E -> 2
-        Zone.M -> 3
-        Zone.SUB_T -> 4
-        Zone.T -> 5
-        Zone.I -> 6
-        Zone.R, Zone.STRIDE, Zone.HILL -> 7
-    }
 
 /** One step: its zone swatch, what it is and its pace. */
 @Composable

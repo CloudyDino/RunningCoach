@@ -31,8 +31,10 @@ Spacing and icon sizes are tokens in [Spacing.kt](/src/main/kotlin/com/runningco
 literals: `Spacing` for every padding and gap, and `IconSize.inline` for an icon set in a line of text or a button
 (check marks, chevrons, arrows, button icons).
 `Strokes` holds line widths (the hairline border of pills, group cards and receipts), `Hatch.stub` the height of a hatched
-chart bar with no volume, and `TriageSize` the fixed sizes of the suggestions list and its review sheet (the keyboard
-hint's corner, the sheet's width and shadow, the week and day label columns).
+chart bar with no volume, `TriageSize` the fixed sizes of the suggestions list and its review sheet (the keyboard
+hint's corner, the sheet's width and shadow, the week and day label columns), and `StripSize` the Dashboard's strips
+(the workout profile, the season ribbon and its marker, a readiness range bar and its columns, the verdict badge). The
+season strip's countdown is set in `Typography.countdown`.
 
 ## Suggestions
 
@@ -67,3 +69,33 @@ when a week is away, Away (`LegendMark.HATCHED`). The Realign card leads with a 
 race, goal), then the chart, then its three biggest changes as chips; the week-by-week table and the workout text are
 behind "Show all N weeks" and "Show workout text". Its weeks, chips and verdict come from `realignChart` (RealignWeeks.kt),
 computed by `RealignHolder`, never in a composable.
+
+## Dashboard
+
+The Dashboard reads as the season, then the week, then today. At 1440 its rows are: the season strip, full width; the
+This week headline beside the weekly distance chart; Today, Readiness and Suggestions side by side (5:4:3); then Recent
+runs beside Current paces and the next days. Below the Wide width Suggestions moves under Today and Readiness, and below
+the Medium width every card stacks.
+
+- **Season strip** (`SeasonCard`, data from `season`, Season.kt): the race (caption "Race · <plan>", the date in
+  `cardTitle`, its distance and goal muted), a `PhaseRibbon` with one segment per plan week in its phase's colour
+  (`phaseColor`; race week in `race`), past weeks and down weeks dimmed, a "you · wk N" marker on this week and the
+  phase names under the weeks they start, then the days to go in `countdown` with "Week N of M · phase" muted. Phases
+  are read from the plan's volume curve (`planPhases`). A plan without a race shows its name, the weeks left and the
+  ribbon, no countdown; below the Medium width the strip keeps the race date, the ribbon without labels and the days.
+  No applied plan, no strip.
+- **Weekly distance**: once any run is paired with a workout of the applied plan, each completed bar stacks easy
+  running (`zoneE`) under threshold-and-faster running (`zoneT`), split by the paired workout's planned zones
+  (`weekSplits`), and any run not in the plan in `zoneRest` grey under both; past weeks are drawn a little lighter than
+  this week. The legend reads Easy, Threshold and faster, Not in the plan (when there is any), Planned and Ceiling, whose
+  sample is a dashed line. The headline's third figure is the last four weeks' easy share when most of their running is
+  matched (`easyShare`), else the run count.
+- **Today** shows the workout's shape: `WorkoutProfile` blocks as wide as each step's time and as tall as its zone is
+  hard, in its zone's colour (the calendar drawer draws the same component), then the steps on one muted line.
+- **Readiness** (`ReadinessCard`, data from `readinessView`, DashboardReadiness.kt): one verdict with a badge (check in
+  `success`, warning in `attention`, info when unknown), a line saying which fields sit where, then HRV, resting HR and
+  sleep as `RangeBar`s, the normal range shaded in `success`, the 7-day value marked (in `attention` when worse) and
+  right-aligned in the data type. "Show 14-day trends" opens the wellness sparkline tiles below the row.
+- **Suggestions** (`SuggestionsSummaryCard`, data from `suggestionSummary`): the actionable count, then up to three
+  rows, one per kind as the triage list groups them ("Realign the plan · Peak 47.1 → 37.6 mi", "3 away periods · 12–15
+  Dec next", "Trim 9 easy runs · −14.6 mi over 4 weeks"), each opening Suggestions.

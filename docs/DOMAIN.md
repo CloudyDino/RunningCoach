@@ -494,6 +494,19 @@ Test: [GradedReturnTest.kt](/src/test/kotlin/com/runningcoach/domain/GradedRetur
 [RaceReadinessTest.kt](/src/test/kotlin/com/runningcoach/domain/RaceReadinessTest.kt),
 [RealignerTest.kt](/src/test/kotlin/com/runningcoach/domain/RealignerTest.kt)
 
+## Wellness readiness
+
+The Dashboard's Readiness card reads HRV, resting heart rate and sleep (intervals.icu's `hrv`, `restingHR` and
+`sleepSecs` wellness fields). Each field's recent value is the mean of the last 7 days, today included; its normal
+range is the mean of the 28 days before them, less and plus one sample standard deviation. A field is judged only with
+at least 3 recent values and 14 baseline values. The verdict is "take it easier" when any judged field is outside its
+range on the worse side (HRV or sleep below it, resting heart rate above it), else "ready" when at least two fields are
+judged, else unknown. A value outside the range on the better side never counts against the athlete. Readiness is
+advice only: it never changes the plan or a suggestion. app default (no book source)
+
+Source: [WellnessReadiness.kt](/src/main/kotlin/com/runningcoach/domain/WellnessReadiness.kt)
+Test: [WellnessReadinessTest.kt](/src/test/kotlin/com/runningcoach/domain/WellnessReadinessTest.kt)
+
 ## intervals.icu traps (§8)
 
 ### Trap: `day_of_week`'s numbering is unstated

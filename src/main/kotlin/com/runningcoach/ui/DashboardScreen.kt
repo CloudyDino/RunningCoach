@@ -28,38 +28,38 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.runningcoach.domain.MISSING
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.VolumeUnit
+import com.runningcoach.domain.WellnessReadiness
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.formatOneDecimal
-import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
 import com.runningcoach.ui.components.BarChart
-import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.Cap
 import com.runningcoach.ui.components.DataTable
 import com.runningcoach.ui.components.ErrorText
 import com.runningcoach.ui.components.Hairline
 import com.runningcoach.ui.components.IconAction
-import com.runningcoach.ui.components.Inset
 import com.runningcoach.ui.components.LegendItem
 import com.runningcoach.ui.components.LegendMark
 import com.runningcoach.ui.components.MiniFigure
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Panel
 import com.runningcoach.ui.components.PanelHeader
+import com.runningcoach.ui.components.Panes
 import com.runningcoach.ui.components.Sparkline
 import com.runningcoach.ui.components.Split
 import com.runningcoach.ui.components.TableColumn
 import com.runningcoach.ui.components.Tag
 import com.runningcoach.ui.components.Tone
+import com.runningcoach.ui.components.WorkoutProfile
 import com.runningcoach.ui.components.ZoneDot
 import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.Spacing
+import com.runningcoach.ui.theme.StripSize
 import com.runningcoach.ui.theme.ext
 import com.runningcoach.ui.theme.figure
 import com.runningcoach.ui.theme.headlineUnit
@@ -70,7 +70,10 @@ import java.time.Instant
 /** How often the "Updated … ago" stamp is read again. */
 private const val STAMP_TICK_MS = 60_000L
 
-/** One headline figure and sentence, the weekly chart, today's workout, wellness, recent runs, paces and the week ahead. */
+/**
+ * The season strip, one headline figure and sentence, the weekly chart, today's workout, readiness and the suggestions
+ * summary, then recent runs, paces and the week ahead.
+ */
 @Composable
 fun DashboardScreen(
     holder: DashboardHolder,
@@ -85,25 +88,46 @@ fun DashboardScreen(
     val names by connect.state.collectAsState()
     val session = names.session
     val selected = session?.selectedAthleteId?.collectAsState()?.value
-    // Below the Expanded width the two-column card rows stack.
-    val stack = LocalWindowWidth.current < Breakpoints.Expanded
+    val width = LocalWindowWidth.current
+    // Below the Expanded width the two-column card rows stack; below the Medium width the season strip compresses.
+    val stack = width < Breakpoints.Expanded
     val plan = state.plan
     val planText = plan?.planName?.let { name -> listOfNotNull(name, plan.planWeek).joinToString(", ") }
     val context = listOfNotNull(selected?.let(names::nameOf), planText).joinToString(" · ")
+    val tiles = wellnessSummaries(state.wellness)
+    var trends by remember { mutableStateOf(false) }
     Page(
         "Dashboard",
         context = context,
         loading = state.loading,
         actions = {
             // The stamp shows from the Medium width, as the context line does.
-            if (LocalWindowWidth.current >= Breakpoints.Medium) state.loadedAt?.let { UpdatedStamp(it, holder::now) }
+            if (width >= Breakpoints.Medium) state.loadedAt?.let { UpdatedStamp(it, holder::now) }
             IconAction(AppIcons.Refresh, "Refresh", { holder.refresh() }, enabled = !state.loading)
         },
     ) {
         state.error?.let { ErrorText(it) }
+        plan?.season?.let { SeasonCard(it, compact = width < Breakpoints.Medium) }
         Split(stack, 4f, 7f, { Headline(state) }, { VolumeCard(state) })
-        Split(stack, 7f, 5f, { TodayCard(state) }, { SuggestionsPreview(suggestionsState, onNavigate) })
-        WellnessTiles(wellnessSummaries(state.wellness))
+        val readiness = state.readiness
+        val cards =
+            listOfNotNull<@Composable (Modifier) -> Unit>(
+                { m -> TodayCard(state, m) },
+                readiness?.let { view ->
+                    { m -> ReadinessCard(view, m, trends, if (tiles.isEmpty()) null else ({ trends = !trends })) }
+                },
+                { m -> SuggestionsSummaryCard(suggestionsState, { onNavigate(AppTab.SUGGESTIONS) }, m) },
+            )
+        when {
+            // Today, Readiness and Suggestions side by side when wide; Suggestions under the other two at medium widths.
+            width >= Breakpoints.Wide -> Panes(false, TODAY_ROW_WEIGHTS.take(cards.size), equalHeight = true) { i, m -> cards[i](m) }
+            width >= Breakpoints.Medium -> {
+                Panes(false, listOf(1f, 1f).take(cards.size - 1), equalHeight = true) { i, m -> cards[i](m) }
+                cards.last()(Modifier)
+            }
+            else -> cards.forEach { it(Modifier) }
+        }
+        if (trends) WellnessTiles(tiles)
         Split(stack, 7f, 5f, { RecentRuns(state.recent) }, {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.section)) {
                 PacesCard(state.plan)
@@ -113,11 +137,17 @@ fun DashboardScreen(
         Hairline()
         Muted(
             "Distances, times, heart rate, HRV, resting heart rate and sleep are intervals.icu's own figures. Weekly totals " +
-                "count runs of type Run, Trail Run and Virtual Run. Paces come from the applied plan's labelled steps, and the " +
-                "VDOT and any band it does not label from those paces; baselines are $BASELINE_DAYS-day means.",
+                "count runs of type Run, Trail Run and Virtual Run; a run paired with a workout of the applied plan is split " +
+                "into easy and threshold-and-faster running by that workout's planned steps. Paces come from the applied " +
+                "plan's labelled steps, and the VDOT and any band it does not label from those paces. Readiness compares " +
+                "the last ${WellnessReadiness.RECENT_DAYS} days' mean with the ${WellnessReadiness.BASELINE_DAYS} days " +
+                "before them, mean ± 1 SD; the trend tiles' baselines are $BASELINE_DAYS-day means.",
         )
     }
 }
+
+/** The widths of Today, Readiness and Suggestions side by side. */
+private val TODAY_ROW_WEIGHTS = listOf(5f, 4f, 3f)
 
 /** "Updated … ago" for [loadedAt], read again each minute from [now]. */
 @Composable
@@ -169,7 +199,12 @@ private fun Headline(state: DashboardState) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.wide), verticalArrangement = Arrangement.spacedBy(Spacing.ml)) {
             previous.lastOrNull()?.let { MiniFigure("Last week", units.distance(it.distanceM), units.distanceLabel) }
             state.previousWeeksAverageM?.let { MiniFigure("${previous.size}-wk avg", units.distance(it), units.distanceLabel) }
-            MiniFigure("Runs", "${state.weeks.sumOf { it.runCount }}", "in ${state.weeks.size} wk")
+            val easy = state.easyShare
+            if (easy != null) {
+                MiniFigure("$EASY_SHARE_WEEKS-wk easy share", percent(easy), "%")
+            } else {
+                MiniFigure("Runs", "${state.weeks.sumOf { it.runCount }}", "in ${state.weeks.size} wk")
+            }
         }
     }
 }
@@ -189,8 +224,14 @@ private fun VolumeCard(state: DashboardState) {
             },
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.xxl)) {
-            LegendItem("Completed", ext.barPast)
-            LegendItem("This week", ext.barNow)
+            if (chart.split) {
+                LegendItem("Easy", ext.zoneE)
+                LegendItem("Threshold and faster", ext.zoneT)
+                if (chart.notInPlan) LegendItem("Not in the plan", ext.zoneRest)
+            } else {
+                LegendItem("Completed", ext.barPast)
+                LegendItem("This week", ext.barNow)
+            }
             if (chart.weeksAhead > 0) LegendItem("Planned", MaterialTheme.colorScheme.onSurfaceVariant, LegendMark.DASHED_BOX)
             if (chart.ceiling != null) LegendItem("Ceiling", MaterialTheme.colorScheme.onSurfaceVariant, LegendMark.DASHED_LINE)
         }
@@ -202,17 +243,31 @@ private fun VolumeCard(state: DashboardState) {
                 ::wholeNumber,
                 ceiling = chart.ceiling,
                 ceilingLabel = chart.ceiling?.let { "ceiling ${wholeNumber(it)} ${units.distanceLabel}" },
+                stackColors = VolumeStack.entries.map { stackColor(it) },
             )
         }
     }
 }
 
+/** A weekly bar's stacked part's colour: easy in the E zone's, harder running in T's, runs not in the plan in the neutral rest grey. */
 @Composable
-private fun TodayCard(state: DashboardState) {
+private fun stackColor(part: VolumeStack): Color =
+    when (part) {
+        VolumeStack.NOT_IN_PLAN -> ext.zoneRest
+        VolumeStack.EASY -> ext.zoneE
+        VolumeStack.HARD -> ext.zoneT
+    }
+
+/** Today's workouts, each with its title, volume and main set's pace, its shape and its steps on one line, then the next one. */
+@Composable
+private fun TodayCard(
+    state: DashboardState,
+    modifier: Modifier = Modifier,
+) {
     val units = LocalUnits.current
     val today = state.today
     val next = state.plan?.upcoming?.firstOrNull { today != null && it.date > today }
-    Panel(Modifier.fillMaxWidth().fillMaxHeight()) {
+    Panel(modifier.fillMaxWidth().fillMaxHeight()) {
         Cap(if (today != null) "Today · ${today.format(Dates.weekdayDayMonth)}" else "Today")
         when (state.todayView) {
             TodayView.WORKOUTS ->
@@ -237,7 +292,9 @@ private fun TodayCard(state: DashboardState) {
                             if (entry.state == EntryState.COMPLETED) Tag("Done", Tone.SUCCESS)
                         }
                     }
-                    oneLine(rows)?.let { line -> Inset { Text(line, style = DataStyles.text) } }
+                    val bars = profileBars(doc)
+                    if (bars.isNotEmpty()) WorkoutProfile(bars, height = StripSize.profileToday)
+                    oneLine(rows)?.let { Muted(it, maxLines = 2) }
                 }
             TodayView.UNAVAILABLE ->
                 Muted("The plan's details could not be read from intervals.icu. Refresh to try again.", small = false)
@@ -247,41 +304,6 @@ private fun TodayCard(state: DashboardState) {
             TodayView.REST -> Text("Rest day", style = MaterialTheme.typography.titleLarge)
         }
         if (today != null) next?.let { Muted(upNext(today, it)) }
-    }
-}
-
-@Composable
-private fun SuggestionsPreview(
-    state: SuggestionsState,
-    onNavigate: (AppTab) -> Unit,
-) {
-    val list = state.context?.suggestions.orEmpty()
-    Panel(Modifier.fillMaxWidth().fillMaxHeight()) {
-        PanelHeader("Suggestions", badge = list.takeIf { it.isNotEmpty() }?.let { { Tag("${it.size}") } }) {
-            AppButton("Review all", { onNavigate(AppTab.SUGGESTIONS) }, kind = ButtonKind.GHOST)
-        }
-        when {
-            state.loading -> Muted("Analysing the plan…")
-            list.isEmpty() -> Muted("Nothing to change right now.", small = false)
-            else ->
-                list.take(2).forEach { s ->
-                    Inset(onClick = { onNavigate(AppTab.SUGGESTIONS) }) {
-                        Text(
-                            cardTitle(s, LocalUnits.current),
-                            style = MaterialTheme.typography.titleSmall,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            suggestionMeta(s),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-        }
     }
 }
 

@@ -108,6 +108,9 @@ object Dates {
     /** `Wed 9 Dec` */
     val weekdayDayMonth: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM", DATE_LOCALE)
 
+    /** `Sun 21 Mar 2027` */
+    val weekdayDayMonthYear: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM yyyy", DATE_LOCALE)
+
     /** `14:05` */
     val time: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", DATE_LOCALE)
 
