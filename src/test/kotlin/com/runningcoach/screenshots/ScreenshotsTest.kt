@@ -30,6 +30,7 @@ import com.runningcoach.data.ActivityDto
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AthleteDto
 import com.runningcoach.data.AthleteSettings
+import com.runningcoach.data.AwayPeriodRecord
 import com.runningcoach.data.ConnectionStatus
 import com.runningcoach.data.DisplayPrefs
 import com.runningcoach.data.EventDto
@@ -37,6 +38,7 @@ import com.runningcoach.data.FolderDto
 import com.runningcoach.data.IntervalsJson
 import com.runningcoach.data.ManualRaceRecord
 import com.runningcoach.data.PaceTargetDto
+import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.data.StepDto
 import com.runningcoach.data.TrainingPlanDto
@@ -54,6 +56,7 @@ import com.runningcoach.testing.TEST_API_KEY
 import com.runningcoach.ui.App
 import com.runningcoach.ui.AppTab
 import com.runningcoach.ui.ConnectionFooter
+import com.runningcoach.ui.OLD_WORKOUTS_STAY
 import com.runningcoach.ui.PlanPreview
 import com.runningcoach.ui.components.AppMenu
 import com.runningcoach.ui.components.Inset
@@ -238,6 +241,40 @@ class ScreenshotsTest {
         assertTrue(shown)
     }
 
+    /**
+     * An actionable Away card on a plan built here (SPEC AC 62, 214): a week's away period, its diff, the goal line and
+     * what Accept writes and leaves in intervals.icu (Manual check M2), below the advisory card of the calendar's injury.
+     */
+    @Test
+    fun `render an actionable Away card`() {
+        val record =
+            PlanRecord(
+                FOLDER,
+                OWNER,
+                OWNER,
+                "DANIELS",
+                raceDate = "${PLAN_START.plusWeeks(WEEKS.toLong()).minusDays(1)}",
+                raceDistanceMeters = HALF_MARATHON_M,
+                requestedStartDate = "$PLAN_START",
+                runsPerWeek = 5,
+                goalTimeSec = HALF_GOAL_SEC,
+            )
+        var shown = false
+        render(
+            "dark-1440-suggestions-away",
+            1440,
+            AWAY_CARD_HEIGHT,
+            "DARK",
+            AppTab.SUGGESTIONS,
+            ownerSettings = AthleteSettings(awayPeriods = listOf(AwayPeriodRecord("$AWAY_FIRST", "${AWAY_FIRST.plusDays(6)}"))),
+            plans = mapOf("$FOLDER" to record),
+            inspect = { scene ->
+                shown = scene.has("Away 21 Dec – 27 Dec") && scene.nodes().any { n -> n.labels().any { OLD_WORKOUTS_STAY in it } }
+            },
+        )
+        assertTrue(shown)
+    }
+
     /** The log-out confirmation below the account row (SPEC AC 122); SettingsLayoutTest checks its placement on every run. */
     @Test
     fun `render the settings log-out confirmation below the account row`() {
@@ -362,6 +399,7 @@ class ScreenshotsTest {
         connected: Boolean = true,
         settle: Boolean = true,
         ownerSettings: AthleteSettings = AthleteSettings(),
+        plans: Map<String, PlanRecord> = emptyMap(),
         steps: List<(ImageComposeScene) -> Unit> = emptyList(),
         until: (ImageComposeScene) -> Boolean = { true },
         inspect: (ImageComposeScene) -> Unit = {},
@@ -376,6 +414,7 @@ class ScreenshotsTest {
                     athleteNames = NAMES,
                     display = DisplayPrefs(theme = theme),
                     athletes = mapOf(OWNER to ownerSettings),
+                    plans = plans,
                 )
             } else {
                 AppPreferences(display = DisplayPrefs(theme = theme))
@@ -641,6 +680,11 @@ class ScreenshotsTest {
         val PLAN_START: LocalDate = LocalDate.of(2026, 11, 30)
         val INJURY_START: LocalDate = LocalDate.of(2026, 12, 12)
         const val INJURY_DAYS = 4L
+        val AWAY_FIRST: LocalDate = LocalDate.of(2026, 12, 21)
+
+        // A 1:45:00 half-marathon goal; tall enough for the injury's card and the away period's below it.
+        const val HALF_GOAL_SEC = 6300
+        const val AWAY_CARD_HEIGHT = 1800
 
         /** A frame's length; also the real time each frame waits for intervals.icu fakes answering on other threads. */
         const val FRAME_MS = 16L
