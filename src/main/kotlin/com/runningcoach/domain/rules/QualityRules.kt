@@ -136,7 +136,7 @@ internal object QualityRules {
      */
     fun rule4(input: AnalysisInput): List<RuleDraft> {
         val plan = input.plan ?: return emptyList()
-        if (!input.racePlan) return emptyList()
+        if (!input.planIntent.planType.hasRace) return emptyList()
         val raceDate = input.raceDate ?: return emptyList()
         val start = plan.folder.startDate ?: return emptyList()
         if (!Rule.R4.appliesTo(plan.method.id)) return emptyList()

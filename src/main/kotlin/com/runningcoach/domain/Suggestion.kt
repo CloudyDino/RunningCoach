@@ -141,12 +141,12 @@ data class AnalysisInput(
     val anchorName: String? = null,
     /** The id of the athlete's first sport-settings record covering `Run`, the one the threshold card writes. */
     val thresholdSettingsId: Long? = null,
-    /** What [plan] meant its weeks to be (SPEC AC 178–184); null when unknown, so no week is judged as intended. */
-    val planIntent: PlanIntent? = null,
-) {
-    /** Whether [plan] trains for a race, which rules 4 and 5 judge it by: unless its intent names another type (AC 183). */
-    val racePlan: Boolean get() = (planIntent?.planType ?: PlanType.RACE) == PlanType.RACE
-}
+    /**
+     * What [plan] meant its weeks to be (SPEC AC 178–184); [PlanIntent.NONE] when unknown (an external plan, a legacy
+     * record), a Race plan with nothing judged as intended.
+     */
+    val planIntent: PlanIntent = PlanIntent.NONE,
+)
 
 /**
  * A workout as a suggestion shows it: its title, its steps (null when unparsed) and its workout text. [shown] is the

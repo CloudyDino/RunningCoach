@@ -399,7 +399,7 @@ object PlanFixtures {
      */
     fun analyse(
         plan: GeneratedPlan,
-        intent: PlanIntent?,
+        intent: PlanIntent,
         raceDate: LocalDate? = plan.spec.raceDate,
     ): List<Suggestion> {
         val spec = plan.spec

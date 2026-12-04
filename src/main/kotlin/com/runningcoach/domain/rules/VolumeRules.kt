@@ -53,15 +53,15 @@ internal object VolumeRules {
     fun rule1(input: AnalysisInput): List<RuleDraft> {
         val plan = input.plan ?: return emptyList()
         val intent = input.planIntent
-        if (intent?.planType == PlanType.POST_RACE) return emptyList()
+        if (intent.planType == PlanType.POST_RACE) return emptyList()
         val start = plan.folder.startDate ?: return emptyList()
         val step = ProgressionRule.perSessionStep(plan.method.volumeUnit, plan.paces[Zone.E]?.fastSecPerMi)
         val planBasis = input.planBasis
         val basis = planBasis ?: input.athleteBasis
         val exempt = exemptWeeks(input, plan, start)
         val current = planBasis?.currentVolume
-        val stored = intent?.weekLevels
-        val before = intent?.levelBeforeWeek1
+        val stored = intent.weekLevels
+        val before = intent.levelBeforeWeek1
         val rises =
             when {
                 stored != null && before != null -> plannedRises(input, plan, stored, before, exempt)
@@ -281,8 +281,8 @@ internal object VolumeRules {
                     minimumRun = method.easyRunMinimum,
                 )
             }
-        val downWeeks = input.planIntent?.downWeekIndexes.orEmpty()
-        val replaced = input.planIntent?.replacedLongestRuns.orEmpty()
+        val downWeeks = input.planIntent.downWeekIndexes
+        val replaced = input.planIntent.replacedLongestRuns
         var earlierLongest: Double? = null
         return (0 until plan.weekCount).flatMap { i ->
             val runs = plan.week(i).filter { it.kind != WorkoutKind.RACE }
@@ -321,7 +321,7 @@ internal object VolumeRules {
         val cap = method.longRunMaxShare
         val away =
             plan.folder.startDate
-                ?.let { input.planIntent?.awayWeekIndexes(it, plan.requestedStartDate) }
+                ?.let { input.planIntent.awayWeekIndexes(it, plan.requestedStartDate) }
                 .orEmpty()
         return WorkoutClassifier.flaggedLongRunWeeks(plan, away).flatMap { i ->
             val weekVolume = plan.weekVolume(i)
@@ -387,7 +387,7 @@ internal object VolumeRules {
      */
     fun rule5(input: AnalysisInput): List<RuleDraft> {
         val plan = input.plan ?: return emptyList()
-        if (!input.racePlan) return emptyList()
+        if (!input.planIntent.planType.hasRace) return emptyList()
         val raceDate = input.raceDate ?: return emptyList()
         val start = plan.folder.startDate ?: return emptyList()
         if (!Rule.R5.appliesTo(plan.method.id)) return emptyList()
@@ -480,12 +480,12 @@ internal object VolumeRules {
         week: Int,
     ): LocalDate = start.plusDays(DAYS_PER_WEEK * week.toLong())
 
-    /** The week indexes [plan]'s intent leaves out of week-to-week comparisons; none without an intent. */
+    /** The week indexes [plan]'s intent leaves out of week-to-week comparisons; none with [PlanIntent.NONE]. */
     private fun exemptWeeks(
         input: AnalysisInput,
         plan: AnalysedPlan,
         start: LocalDate,
-    ): Set<Int> = input.planIntent?.exemptWeekIndexes(start, plan.requestedStartDate).orEmpty()
+    ): Set<Int> = input.planIntent.exemptWeekIndexes(start, plan.requestedStartDate)
 
     private fun ceilingCitation(method: TrainingMethod): String =
         when (method.id) {

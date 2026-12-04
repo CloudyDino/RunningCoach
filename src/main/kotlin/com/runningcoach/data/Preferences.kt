@@ -149,7 +149,7 @@ data class PlanRecord(
     val downWeekEvery: Int? = null,
     val downWeekIndexes: List<Int> = emptyList(),
     val replacedLongestRuns: Map<Int, Double> = emptyMap(),
-    val awayStretches: List<AwayStretchRecord> = emptyList(),
+    val stretches: List<StretchRecord> = emptyList(),
     val limitedWeekdays: Map<String, Int?> = emptyMap(),
     val runDays: List<String>? = null,
     val longRunDay: String? = null,
@@ -167,11 +167,12 @@ data class PlanRecord(
 }
 
 /**
- * An away stretch or limited span a generated plan was built around: [first] through [last] (`YYYY-MM-DD`),
- * [availability] `UNAVAILABLE` or `LIMITED`, and a limited span's cap in seconds, null for none (SPEC AC 185).
+ * A dated stretch of availability a generated plan was built around, away or limited: [first] through [last]
+ * (`YYYY-MM-DD`), [availability] `UNAVAILABLE` or `LIMITED`, and a limited span's cap in seconds, null for none (SPEC
+ * AC 185).
  */
 @Serializable
-data class AwayStretchRecord(
+data class StretchRecord(
     val first: String,
     val last: String,
     val availability: String,

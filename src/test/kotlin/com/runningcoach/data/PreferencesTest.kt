@@ -197,11 +197,11 @@ class PreferencesTest {
                 downWeekEvery = 4,
                 downWeekIndexes = listOf(5, 10),
                 replacedLongestRuns = mapOf(5 to 5_400.0, 10 to 6_000.0),
-                awayStretches =
+                stretches =
                     listOf(
-                        AwayStretchRecord("2027-03-20", "2027-03-26", "UNAVAILABLE"),
-                        AwayStretchRecord("2027-04-02", "2027-04-03", "LIMITED", capSec = 2_700),
-                        AwayStretchRecord("2027-04-04", "2027-04-04", "LIMITED"),
+                        StretchRecord("2027-03-20", "2027-03-26", "UNAVAILABLE"),
+                        StretchRecord("2027-04-02", "2027-04-03", "LIMITED", capSec = 2_700),
+                        StretchRecord("2027-04-04", "2027-04-04", "LIMITED"),
                     ),
                 limitedWeekdays = mapOf("THURSDAY" to null, "TUESDAY" to 1_800),
                 runDays = listOf("MONDAY", "TUESDAY", "THURSDAY", "SATURDAY", "SUNDAY"),
@@ -263,7 +263,7 @@ class PreferencesTest {
         )
         assertEquals("RACE", record.planType)
         assertNull(record.downWeekEvery)
-        assertTrue(record.downWeekIndexes.isEmpty() && record.awayStretches.isEmpty() && record.limitedWeekdays.isEmpty())
+        assertTrue(record.downWeekIndexes.isEmpty() && record.stretches.isEmpty() && record.limitedWeekdays.isEmpty())
         assertNull(record.weekLevels)
         assertNull(record.realignedLayoffFirst)
         assertNull(loaded.settings("i900002").raceDistanceChoice)

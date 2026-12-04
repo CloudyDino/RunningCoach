@@ -19,6 +19,7 @@ import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.WorkoutKind
+import com.runningcoach.domain.formatVolume
 import com.runningcoach.domain.hasLabel
 import com.runningcoach.testing.PlanFixtures
 import org.junit.jupiter.api.Test
@@ -59,23 +60,37 @@ class PlanIntentRulesTest {
     }
 
     @Test
-    fun `rule 5 compares neither a limited week nor the week after against it, and never flags a pre-peak down week (AC 181)`() {
+    fun `rule 5 compares no week holding an away, return-window or limited day, nor any week against it (AC 181)`() {
         val peak = plain.spec.peakWeekIndex
         val volume = { p: GeneratedPlan, week: Int -> p.weekVolume(week) }
-        // The first taper week above the peak, then the second taper week as high as the first.
-        val aboveThePeak = raised(plain, peak + 1, volume(plain, peak) - volume(plain, peak + 1) + 3 * METERS_PER_MILE)
+        val over = { week: Int -> volume(plain, peak) - volume(plain, week) + 3 * METERS_PER_MILE }
+        // Weeks above the peak (the first taper week, a build week) and a second taper week as high as the first.
+        val aboveThePeak = raised(plain, peak + 1, over(peak + 1))
+        val buildAboveThePeak = raised(plain, peak - 2, over(peak - 2))
         val notFalling = raised(plain, peak + 2, volume(plain, peak + 1) - volume(plain, peak + 2))
         val firstTaperDay = monday(peak + 1).plusDays(2)
-        val limited = PlanIntent(limitedStretches = listOf(DateStretch(firstTaperDay, firstTaperDay)))
+        val oneDay = listOf(DateStretch(firstTaperDay, firstTaperDay))
+        // A 3-day stretch Friday to Sunday: its easy-only return window holds Monday to Wednesday of the week after.
+        val endingSundayBefore = { week: Int -> listOf(DateStretch(monday(week).minusDays(3), monday(week).minusDays(1))) }
+        // Each kind of day, exempting the week compared and then the week compared against, each a break without it.
+        val cases =
+            listOf(
+                Triple("away", aboveThePeak, PlanIntent(awayStretches = oneDay)),
+                Triple("away", notFalling, PlanIntent(awayStretches = oneDay)),
+                Triple("limited", aboveThePeak, PlanIntent(limitedStretches = oneDay)),
+                Triple("limited", notFalling, PlanIntent(limitedStretches = oneDay)),
+                // The stretch itself lies in the week before the one judged: only its return window exempts that one.
+                Triple("return window", buildAboveThePeak, PlanIntent(awayStretches = endingSundayBefore(peak - 2))),
+                Triple("return window", notFalling, PlanIntent(awayStretches = endingSundayBefore(peak + 1))),
+            )
 
-        assertEquals(1, rule5(aboveThePeak, plain.intent).size)
-        assertEquals(emptyList(), rule5(aboveThePeak, limited), "the compared week")
-        assertEquals(1, rule5(notFalling, plain.intent).size)
-        assertEquals(emptyList(), rule5(notFalling, limited), "the week compared against")
+        for ((kind, plan, intent) in cases) {
+            assertEquals(1, rule5(plan, plain.intent).size, "$kind: a break without it")
+            assertEquals(emptyList(), rule5(plan, intent), kind)
+        }
         val downWeeks = plan(request(daniels, downWeekEvery = daniels.defaultDownWeekEvery))
         assertTrue(downWeeks.weeks.any { it.downWeek && it.index < downWeeks.spec.peakWeekIndex }, "a pre-peak down week")
         assertEquals(emptyList(), rule5(downWeeks, downWeeks.intent))
-        assertEquals(emptyList(), rule5(downWeeks, null), "even unrecorded, a pre-peak down week is below the peak")
     }
 
     @Test
@@ -95,7 +110,7 @@ class PlanIntentRulesTest {
                         w.copy(steps = steps)
                     },
             )
-        val judged = { intent: PlanIntent? ->
+        val judged = { intent: PlanIntent ->
             PlanFixtures
                 .analyse(intervals, intent, raceDate)
                 .map { it.ruleId }
@@ -104,7 +119,7 @@ class PlanIntentRulesTest {
         }
 
         assertEquals(setOf(R4, R5), judged(base.intent.copy(planType = PlanType.RACE)))
-        assertEquals(setOf(R4, R5), judged(null), "without an intent, the race date decides")
+        assertEquals(setOf(R4, R5), judged(PlanIntent.NONE), "without an intent, the race date decides")
         for (type in listOf(PlanType.BASE, PlanType.MAINTENANCE, PlanType.POST_RACE)) {
             assertEquals(emptySet(), judged(base.intent.copy(planType = type)), "$type")
         }
@@ -124,6 +139,48 @@ class PlanIntentRulesTest {
         assertTrue(monday(rising).toString() in rule1Weeks(plain, flat), "stored flat levels flag the first rise")
         assertEquals(emptySet(), rule1Weeks(plain, plain.intent), "the generator's own levels")
         assertEquals(emptySet(), rule1Weeks(plain, plain.intent.copy(weekLevels = null, levelBeforeWeek1 = null)), "recomputed")
+    }
+
+    @Test
+    fun `rule 1 starts full week 1 from the stored level before it, not the basis's current volume (AC 218)`() {
+        val step = ProgressionRule.perSessionStep(daniels.volumeUnit, plain.bands.e.fastSecPerMi)
+        val before = plain.spec.currentVolume - 2 * step
+        val raised = raised(plain, plain.spec.weekIndex(1))
+        val after = { intent: PlanIntent ->
+            PlanFixtures
+                .analyse(raised, intent)
+                .filter { it.ruleId == R1 && it.targetDate?.let(::weekOf) == plain.spec.weekIndex(1) }
+                .map { it.reason }
+                .toSet()
+        }
+        val allowsAfter = { level: Double -> "allows after ${formatVolume(daniels, level)}" }
+
+        assertTrue(plain.intent.levelBeforeWeek1 == plain.spec.currentVolume, "the generator stores the basis's volume")
+        assertTrue(after(plain.intent).isNotEmpty() && after(plain.intent).all { allowsAfter(plain.spec.currentVolume) in it })
+        val stored = after(plain.intent.copy(levelBeforeWeek1 = before))
+        assertTrue(stored.isNotEmpty() && stored.all { allowsAfter(before) in it }, "$stored")
+    }
+
+    @Test
+    fun `a full week past the stored levels is held to the last of them (AC 218)`() {
+        val levels = plain.intent.weekLevels.orEmpty()
+        // Stored through the first rise only: every later week is judged against that risen level.
+        val stored = levels.take(levels.indexOfFirst { it > plain.spec.currentVolume } + 1)
+        val tolerance = ProgressionRule.roundingTolerance(daniels.volumeUnit)
+        val over = { level: (Int) -> Double ->
+            (stored.size until plain.spec.fullWeeks)
+                .map(plain.spec::weekIndex)
+                .filter { i ->
+                    val running = plain.workouts.filter { it.weekIndex == i && it.kind != WorkoutKind.RACE }.sumOf { it.volume }
+                    running > level(i - plain.spec.leadInWeeks) + tolerance + 1e-6
+                }.map { monday(it).toString() }
+                .toSet()
+        }
+        val pastTheList = over { stored.last() }
+
+        assertTrue(stored.size < levels.size && stored.last() > stored.first(), "$stored")
+        assertTrue(pastTheList.isNotEmpty() && pastTheList != over { stored.first() }, "the fixture tells last from first")
+        assertEquals(pastTheList, rule1Weeks(plain, plain.intent.copy(weekLevels = stored)))
     }
 
     @Test
@@ -153,7 +210,7 @@ class PlanIntentRulesTest {
     fun `rule 2 leaves out weeks holding a recorded away day or return-window day and judges every other week (AC 223)`() {
         // Long runs past the share in weeks 2, 4 and 6: the first two take the method's exceptions, so week 6 is flagged.
         val tooLong = listOf(2, 4, 6).fold(plain) { p, week -> longRun(p, week) }
-        val rule2Weeks = { intent: PlanIntent? ->
+        val rule2Weeks = { intent: PlanIntent ->
             PlanFixtures
                 .analyse(tooLong, intent)
                 .filter { it.ruleId == R2 }
@@ -219,7 +276,7 @@ class PlanIntentRulesTest {
     /** The week start of each week rule 1 cuts on [plan] judged with [intent]. */
     private fun rule1Weeks(
         plan: GeneratedPlan,
-        intent: PlanIntent?,
+        intent: PlanIntent,
     ): Set<String> =
         PlanFixtures
             .analyse(plan, intent)
@@ -229,7 +286,7 @@ class PlanIntentRulesTest {
 
     private fun rule5(
         plan: GeneratedPlan,
-        intent: PlanIntent?,
+        intent: PlanIntent,
     ): List<Suggestion> = PlanFixtures.analyse(plan, intent).filter { it.ruleId == R5 }
 
     private fun asInterval(leaf: LeafStep): LeafStep =

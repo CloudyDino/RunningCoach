@@ -4,7 +4,6 @@ import com.runningcoach.data.ActivityDetailDto
 import com.runningcoach.data.ActivityDto
 import com.runningcoach.data.AthleteDto
 import com.runningcoach.data.AwayPeriodRecord
-import com.runningcoach.data.AwayStretchRecord
 import com.runningcoach.data.EventDto
 import com.runningcoach.data.FolderDto
 import com.runningcoach.data.GoalBeforeLayoffRecord
@@ -15,6 +14,7 @@ import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.ProgressionBasisRecord
 import com.runningcoach.data.SportSettingsDto
 import com.runningcoach.data.StepDto
+import com.runningcoach.data.StretchRecord
 import com.runningcoach.data.WellnessDto
 import com.runningcoach.data.WorkoutDocDto
 import com.runningcoach.data.WorkoutDto
@@ -226,7 +226,6 @@ object DtoMapping {
     ): PlanRecord {
         val spec = plan.spec
         val intent = plan.intent
-        val limited = spec.availability.limitedSpans().map { (dates, capSec) -> stretchRecord(dates, Availability.LIMITED, capSec) }
         return PlanRecord(
             folderId = folderId,
             ownerId = ownerId,
@@ -244,7 +243,9 @@ object DtoMapping {
             downWeekEvery = intent.downWeekEvery,
             downWeekIndexes = intent.downWeekIndexes.sorted(),
             replacedLongestRuns = intent.replacedLongestRuns,
-            awayStretches = intent.awayStretches.map { stretchRecord(it, Availability.UNAVAILABLE, null) } + limited,
+            stretches =
+                spec.availability.awayStretches().map { stretchRecord(it, Availability.UNAVAILABLE, null) } +
+                    spec.availability.limitedSpans().map { (dates, capSec) -> stretchRecord(dates, Availability.LIMITED, capSec) },
             limitedWeekdays = intent.limitedWeekdays.mapKeys { it.key.name },
             runDays = intent.runDays.map { it.name },
             longRunDay = intent.longRunDay?.name,
@@ -266,7 +267,7 @@ object DtoMapping {
      */
     fun planIntent(record: PlanRecord): PlanIntent {
         val (away, limited) =
-            record.awayStretches
+            record.stretches
                 .map { Availabilities.parse(it.availability) to DateStretch(LocalDate.parse(it.first), LocalDate.parse(it.last)) }
                 .partition { it.first == Availability.UNAVAILABLE }
         val layoff =
@@ -293,7 +294,7 @@ object DtoMapping {
         dates: DateStretch,
         availability: Availability,
         capSec: Int?,
-    ): AwayStretchRecord = AwayStretchRecord(dates.first.toString(), dates.last.toString(), availability.name, capSec)
+    ): StretchRecord = StretchRecord(dates.first.toString(), dates.last.toString(), availability.name, capSec)
 
     /**
      * The athlete's away [periods] as AWAY spans, in stored order, each with the id `-(stored index + 1)`, which no

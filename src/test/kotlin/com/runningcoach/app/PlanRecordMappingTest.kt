@@ -1,8 +1,8 @@
 package com.runningcoach.app
 
-import com.runningcoach.data.AwayStretchRecord
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.ProgressionBasisRecord
+import com.runningcoach.data.StretchRecord
 import com.runningcoach.domain.AnalysisInput
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.DanielsMethod
@@ -102,11 +102,11 @@ class PlanRecordMappingTest {
                 downWeekEvery = method.defaultDownWeekEvery,
                 downWeekIndexes = downWeeks,
                 replacedLongestRuns = downWeeks.associateWith { i -> off.workouts.filter { it.weekIndex == i }.maxOf { it.volume } },
-                awayStretches =
+                stretches =
                     listOf(
-                        AwayStretchRecord(awayFirst.toString(), awayFirst.plusDays(2).toString(), "UNAVAILABLE"),
-                        AwayStretchRecord(limitedFirst.toString(), limitedFirst.toString(), "LIMITED", LIMITED_CAP_SEC),
-                        AwayStretchRecord(limitedFirst.plusDays(1).toString(), limitedFirst.plusDays(1).toString(), "LIMITED"),
+                        StretchRecord(awayFirst.toString(), awayFirst.plusDays(2).toString(), "UNAVAILABLE"),
+                        StretchRecord(limitedFirst.toString(), limitedFirst.toString(), "LIMITED", LIMITED_CAP_SEC),
+                        StretchRecord(limitedFirst.plusDays(1).toString(), limitedFirst.plusDays(1).toString(), "LIMITED"),
                     ),
                 limitedWeekdays = mapOf("THURSDAY" to null),
                 runDays = schedule(spec).runDays.map { it.name },
@@ -144,7 +144,7 @@ class PlanRecordMappingTest {
         assertEquals(PlanIntent.NONE, DtoMapping.planIntent(legacy))
         val suggestions = PlanFixtures.analyse(plan, DtoMapping.planIntent(legacy))
         assertTrue(suggestions.isNotEmpty())
-        assertEquals(PlanFixtures.analyse(plan, null), suggestions)
+        assertEquals(PlanFixtures.analyse(plan, PlanIntent.NONE), suggestions)
     }
 
     @Test

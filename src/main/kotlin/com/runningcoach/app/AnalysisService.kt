@@ -16,6 +16,7 @@ import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.LOOKBACK_WEEKS
 import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RUN_TYPES
 import com.runningcoach.domain.RulesEngine
@@ -210,7 +211,7 @@ class AnalysisService(
                     anchor = anchor,
                     anchorName = anchor?.activityId?.let { id -> runs.firstOrNull { it.id == id }?.name },
                     thresholdSettingsId = DtoMapping.runSportSettings(athlete)?.id,
-                    planIntent = generated?.let(DtoMapping::planIntent),
+                    planIntent = generated?.let(DtoMapping::planIntent) ?: PlanIntent.NONE,
                 ),
             )
         val accept =
