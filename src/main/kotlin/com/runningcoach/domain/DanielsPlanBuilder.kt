@@ -75,7 +75,7 @@ internal object DanielsPlanBuilder : MethodPlanBuilder {
         target: Double,
     ): List<List<StepNode>>? {
         val session =
-            when (plan.spec.planType) {
+            when (plan.spec.goal.type) {
                 PlanType.RACE -> SESSIONS[phases(plan.spec.fullWeeks - 1)[fullWeek - 1]]
                 PlanType.BASE -> SESSIONS[Phase.T]?.takeIf { plan.baseQualityWeek(fullWeek) }
                 // T in weeks 1 and 3 of each 4-week block, R in weeks 2 and 4 (SPEC AC 120).
@@ -94,7 +94,7 @@ internal object DanielsPlanBuilder : MethodPlanBuilder {
         fullWeek: Int?,
     ): Pair<DayOfWeek, StepNode>? {
         val firstWeek =
-            when (plan.spec.planType) {
+            when (plan.spec.goal.type) {
                 PlanType.BASE -> FIRST_BASE_STRIDES_WEEK
                 PlanType.RACE, PlanType.MAINTENANCE, PlanType.POST_RACE -> null
             }

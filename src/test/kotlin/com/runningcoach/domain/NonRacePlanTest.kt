@@ -302,12 +302,13 @@ class NonRacePlanTest {
             assertEquals(listOf(ValidationError(PlanRequestValidator.FIELD_WEEKS, "Choose 6 to 30 weeks.")), invalid.errors)
         }
         for (request in listOf(base(method), maintenance(method))) {
-            assertNull(spec(request.copy(raceDistanceM = Double.NaN)).raceDate)
+            assertNull(spec(request).raceDate)
         }
-        val noRaceDate = PlanFixtures.request(method).copy(raceDate = null)
+        val raceRequest = PlanFixtures.request(method)
+        val noRaceDate = raceRequest.copy(goal = assertIs<PlanGoalInput.Race>(raceRequest.goal).copy(date = null))
         val invalid = assertIs<PlanValidation.Invalid>(PlanRequestValidator.validate(noRaceDate))
         assertEquals(listOf(ValidationError(PlanRequestValidator.FIELD_RACE_DATE, "Choose a race date.")), invalid.errors)
-        assertEquals(PlanRequestValidator.DEFAULT_BASE_WEEKS, spec(base(method).copy(baseWeeks = null)).fullWeeks)
+        assertEquals(PlanRequestValidator.DEFAULT_BASE_WEEKS, spec(base(method).copy(goal = PlanGoalInput.Base())).fullWeeks)
     }
 
     private fun base(

@@ -19,6 +19,7 @@ import java.time.DayOfWeek.WEDNESDAY
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -179,7 +180,7 @@ class AwayPlanTest {
         val daysBefore = { w: PlannedWorkout -> ChronoUnit.DAYS.between(w.date, plan.spec.raceDate) }
 
         assertEquals(10, f1)
-        assertEquals(MONDAY, checkNotNull(plan.spec.raceDate).dayOfWeek)
+        assertEquals(MONDAY, assertIs<PlanGoal.Race>(plan.spec.goal).date.dayOfWeek)
         assertTrue(plan.workouts.filter { it.kind == WorkoutKind.LONG }.all { daysBefore(it) >= method.longRunMinDaysBeforeRace })
         assertTrue(plan.workouts.filter { it.kind == WorkoutKind.QUALITY }.all { daysBefore(it) >= method.qualityMinDaysBeforeRace })
         AwayChecks.assertAwayPlan(plan, noAway)
@@ -257,7 +258,7 @@ class AwayPlanTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
     fun `an away period over the whole plan but race day leaves only the race, unchanged (AC 25, 40, 208)`(method: TrainingMethod) {
-        val raceDate = checkNotNull(spec(athleteRequest(method)).raceDate)
+        val raceDate = assertIs<PlanGoal.Race>(spec(athleteRequest(method)).goal).date
         val away = PlanFixtures.away(day(0, MONDAY)..raceDate.plusDays(1))
         val (plan, noAway) = plans(athleteRequest(method, availability = away))
 

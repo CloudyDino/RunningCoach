@@ -49,7 +49,7 @@ internal object SinglesPlanBuilder : MethodPlanBuilder {
         target: Double,
     ): List<List<StepNode>>? {
         val sessionWeek =
-            when (plan.spec.planType) {
+            when (plan.spec.goal.type) {
                 PlanType.RACE, PlanType.MAINTENANCE -> true
                 PlanType.BASE -> plan.baseQualityWeek(fullWeek)
                 PlanType.POST_RACE -> false

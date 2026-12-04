@@ -1,8 +1,11 @@
 package com.runningcoach.app
 
+import com.runningcoach.data.DateRangeRecord
 import com.runningcoach.data.PlanRecord
+import com.runningcoach.data.PreferencesStore
 import com.runningcoach.data.ProgressionBasisRecord
 import com.runningcoach.data.StretchRecord
+import com.runningcoach.data.WeekLevelsRecord
 import com.runningcoach.domain.AnalysisInput
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.DanielsMethod
@@ -12,6 +15,8 @@ import com.runningcoach.domain.HALF_MARATHON_M
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.PlanAvailability
 import com.runningcoach.domain.PlanGenerator
+import com.runningcoach.domain.PlanGoal
+import com.runningcoach.domain.PlanGoalInput
 import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanRequest
 import com.runningcoach.domain.PlanRequestValidator
@@ -21,14 +26,19 @@ import com.runningcoach.domain.Rule
 import com.runningcoach.domain.RulesEngine
 import com.runningcoach.domain.SinglesMethod
 import com.runningcoach.domain.TrainingMethod
+import com.runningcoach.domain.WeekLevels
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.schedule
 import com.runningcoach.testing.PlanFixtures
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
 import java.time.DayOfWeek
 import java.time.LocalDate
+import kotlin.io.path.writeText
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -37,23 +47,22 @@ class PlanRecordMappingTest {
     private val start = PlanRequestValidator.defaultStartDate(PlanFixtures.TODAY)
 
     @Test
-    fun `Base, Maintenance and Post-race records store their type and no race, a Post-race record its race in its own fields (AC 131)`() {
+    fun `Base, Maintenance and Post-race records store their type and no goal race, a Post-race record its own race (AC 131)`() {
         val method = DanielsMethod()
-        val base = record(PlanFixtures.generate(athleteRequest(method).copy(planType = PlanType.BASE, raceDate = null, baseWeeks = 10)))
-        val maintenance = record(PlanFixtures.generate(athleteRequest(method).copy(planType = PlanType.MAINTENANCE, raceDate = null)))
+        val base = record(PlanFixtures.generate(athleteRequest(method).copy(goal = PlanGoalInput.Base(10))))
+        val maintenance = record(PlanFixtures.generate(athleteRequest(method).copy(goal = PlanGoalInput.Maintenance)))
         val raceDay = start.minusDays(1)
         val postRace = record(PlanFixtures.generate(PlanFixtures.postRaceRequest(method, HALF_MARATHON_M)))
 
         assertEquals(listOf("BASE", "MAINTENANCE", "POST_RACE"), listOf(base, maintenance, postRace).map { it.planType })
         for (record in listOf(base, maintenance, postRace)) {
-            assertNull(record.raceDate, record.planType)
-            assertNull(record.raceDistanceMeters, record.planType)
+            assertNull(record.goalRaceDate, record.planType)
         }
         listOf(base, maintenance).forEach {
-            assertEquals(listOf(null, null, null), listOf(it.postRaceDate, it.postRaceDistanceMeters, it.postRaceVolume))
+            assertEquals(listOf(null, null, null), listOf(it.raceDate, it.raceDistanceMeters, it.postRaceVolume))
         }
-        assertEquals(raceDay.toString(), postRace.postRaceDate)
-        assertEquals(HALF_MARATHON_M, postRace.postRaceDistanceMeters)
+        assertEquals(raceDay.toString(), postRace.raceDate)
+        assertEquals(HALF_MARATHON_M, postRace.raceDistanceMeters)
         assertEquals(PlanFixtures.athleteVolume(method), postRace.postRaceVolume)
     }
 
@@ -91,7 +100,7 @@ class PlanRecordMappingTest {
                 athleteId = ATHLETE,
                 method = "DANIELS",
                 raceDate = spec.raceDate.toString(),
-                raceDistanceMeters = spec.raceDistanceM,
+                raceDistanceMeters = assertIs<PlanGoal.Race>(spec.goal).distanceM,
                 requestedStartDate = spec.startDate.toString(),
                 runsPerWeek = spec.runsPerWeek,
                 peakCeiling = spec.volumeCeiling,
@@ -109,8 +118,11 @@ class PlanRecordMappingTest {
                 limitedWeekdays = mapOf("THURSDAY" to null),
                 runDays = schedule(spec).runDays.map { it.name },
                 longRunDay = "SUNDAY",
-                weekLevels = ProgressionRule.levels(spec.currentVolume, null, spec.runsPerWeek, step, spec.fullWeeks),
-                levelBeforeWeek1 = spec.currentVolume,
+                levels =
+                    WeekLevelsRecord(
+                        spec.currentVolume,
+                        ProgressionRule.levels(spec.currentVolume, null, spec.runsPerWeek, step, spec.fullWeeks),
+                    ),
                 revisedFrom = REPLACED_ID,
             ),
             record,
@@ -118,10 +130,7 @@ class PlanRecordMappingTest {
         assertEquals(plan.intent, DtoMapping.planIntent(record), "lossless")
         val realigned = plan.intent.copy(realignedLayoff = DateStretch(awayFirst, awayFirst.plusDays(2)))
         val realignedRecord = record(plan.copy(intent = realigned))
-        assertEquals(
-            listOf(awayFirst.toString(), awayFirst.plusDays(2).toString()),
-            listOf(realignedRecord.realignedLayoffFirst, realignedRecord.realignedLayoffLast),
-        )
+        assertEquals(DateRangeRecord(awayFirst.toString(), awayFirst.plusDays(2).toString()), realignedRecord.realignedLayoff)
         assertEquals(realigned, DtoMapping.planIntent(realignedRecord))
     }
 
@@ -143,6 +152,43 @@ class PlanRecordMappingTest {
         val suggestions = PlanFixtures.analyse(plan, DtoMapping.planIntent(legacy))
         assertTrue(suggestions.isNotEmpty())
         assertEquals(PlanFixtures.analyse(plan, PlanIntent.NONE), suggestions)
+    }
+
+    @Test
+    fun `a record d095f33 wrote keeps its away and limited stretches, levels and layoff in the intent read back (AC 186)`(
+        @TempDir dir: Path,
+    ) {
+        val file = dir.resolve("preferences.json")
+        file.writeText(
+            """
+            {"plans": {"700": {"folderId": 700, "ownerId": "$OWNER", "athleteId": "$ATHLETE", "method": "DANIELS",
+              "raceDate": "2027-06-05", "raceDistanceMeters": 42195.0, "requestedStartDate": "2027-03-08", "runsPerWeek": 5,
+              "origin": "GENERATED", "planType": "RACE", "downWeekEvery": 4, "downWeekIndexes": [3],
+              "awayStretches": [{"first": "2027-03-20", "last": "2027-03-26", "availability": "UNAVAILABLE"},
+                                {"first": "2027-04-02", "last": "2027-04-03", "availability": "LIMITED", "capSec": $LIMITED_CAP_SEC},
+                                {"first": "2027-04-04", "last": "2027-04-04", "availability": "LIMITED"}],
+              "limitedWeekdays": {"THURSDAY": null}, "runDays": ["MONDAY", "WEDNESDAY", "SUNDAY"], "longRunDay": "SUNDAY",
+              "weekLevels": [80000.0, 82000.0], "levelBeforeWeek1": 78000.0,
+              "realignedLayoffFirst": "2027-03-20", "realignedLayoffLast": "2027-03-26"}}}
+            """.trimIndent(),
+        )
+
+        val intent = DtoMapping.planIntent(PreferencesStore(file).load().plans.getValue("700"))
+
+        val date = { text: String -> LocalDate.parse(text) }
+        assertEquals(
+            PlanIntent(
+                planType = PlanType.RACE,
+                downWeekIndexes = setOf(3),
+                awayStretches = listOf(DateStretch(date("2027-03-20"), date("2027-03-26"))),
+                limitedStretches = listOf(DateStretch(date("2027-04-02"), date("2027-04-04"))),
+                cappedStretches = listOf(DateStretch(date("2027-04-02"), date("2027-04-03"))),
+                limitedWeekdays = mapOf(DayOfWeek.THURSDAY to null),
+                levels = WeekLevels(78_000.0, listOf(80_000.0, 82_000.0)),
+                realignedLayoff = DateStretch(date("2027-03-20"), date("2027-03-26")),
+            ),
+            intent,
+        )
     }
 
     @Test

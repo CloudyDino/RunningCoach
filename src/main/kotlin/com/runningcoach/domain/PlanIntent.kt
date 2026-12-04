@@ -5,27 +5,21 @@ import java.time.LocalDate
 
 /**
  * What a plan meant its weeks to be, so the rules and checks judge it by that rather than by its bare volumes (SPEC
- * AC 178–185): its type; its down-week interval (null: Off) and down weeks (week indexes from the folder start), each
- * with the longest run of the week it replaced, which guards the runs after it as that week did ([replacedLongestRuns],
- * absent from records written before it); the away stretches and dated limited stretches it was built around, and those
- * of the latter whose days carry a cap ([cappedStretches]); its run
- * days, long-run day and limited weekdays with their caps in seconds (null: none); the progression level of each full
- * week and the level before full week 1 ([weekLevels], [levelBeforeWeek1]), which rule 1 holds it to (AC 218); and a
- * realigned plan's layoff (AC 224). A plan's record stores all of it.
+ * AC 178–185): its type; its down weeks (week indexes from the folder start), each with the longest run of the week it
+ * replaced, which guards the runs after it as that week did ([replacedLongestRuns], absent from records written before
+ * it); the away stretches and dated limited stretches it was built around, and those of the latter whose days carry a
+ * cap ([cappedStretches]); its limited weekdays with their caps in seconds (null: none), which [capsRunOn] reads; the
+ * progression [levels] rule 1 holds it to (AC 218); and a realigned plan's layoff (AC 224).
  */
 data class PlanIntent(
     val planType: PlanType = PlanType.RACE,
-    val downWeekEvery: Int? = null,
     val downWeekIndexes: Set<Int> = emptySet(),
     val replacedLongestRuns: Map<Int, Double> = emptyMap(),
     val awayStretches: List<DateStretch> = emptyList(),
     val limitedStretches: List<DateStretch> = emptyList(),
     val cappedStretches: List<DateStretch> = emptyList(),
-    val runDays: List<DayOfWeek> = emptyList(),
-    val longRunDay: DayOfWeek? = null,
     val limitedWeekdays: Map<DayOfWeek, Int?> = emptyMap(),
-    val weekLevels: List<Double>? = null,
-    val levelBeforeWeek1: Double? = null,
+    val levels: WeekLevels? = null,
     val realignedLayoff: DateStretch? = null,
 ) {
     /**
@@ -102,3 +96,9 @@ data class PlanIntent(
         }
     }
 }
+
+/** A plan's progression level before full week 1 ([beforeWeek1]) and of each full week ([weeks]), in its method's unit. */
+data class WeekLevels(
+    val beforeWeek1: Double,
+    val weeks: List<Double>,
+)

@@ -15,6 +15,7 @@ import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodBands
 import com.runningcoach.domain.PlanAvailability
 import com.runningcoach.domain.PlanGenerator
+import com.runningcoach.domain.PlanGoalInput
 import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanRequest
 import com.runningcoach.domain.PlanRequestValidator
@@ -23,8 +24,8 @@ import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanValidation
 import com.runningcoach.domain.PlanVerifier
 import com.runningcoach.domain.PlannedWorkout
-import com.runningcoach.domain.PostRaceInput
 import com.runningcoach.domain.ProgressionRule
+import com.runningcoach.domain.RecoveryRace
 import com.runningcoach.domain.RulesEngine
 import com.runningcoach.domain.SECONDS_PER_MINUTE
 import com.runningcoach.domain.SinglesMethod
@@ -121,7 +122,7 @@ object PlanFixtures {
 
     /**
      * A request whose race falls on [raceDay] of week [weeks] from the default start; a [planType] other than RACE has no
-     * race date and runs [baseWeeks] (Base), the Maintenance weeks or the recovery from [postRace] instead.
+     * race date and runs [baseWeeks] (Base), the Maintenance weeks or the recovery from [postRace] with its [vRace] instead.
      */
     fun request(
         method: TrainingMethod,
@@ -140,15 +141,23 @@ object PlanFixtures {
         limitedWeekdays: Map<DayOfWeek, Int?> = emptyMap(),
         planType: PlanType = PlanType.RACE,
         baseWeeks: Int? = null,
-        postRace: PostRaceInput? = null,
+        postRace: RecoveryRace? = null,
+        vRace: Double? = null,
     ): PlanRequest {
         val start = PlanRequestValidator.defaultStartDate(TODAY)
         return PlanRequest(
             name = "Test Runner plan",
             method = method,
             anchor = anchor,
-            raceDate = start.plusWeeks(weeks - 1L).with(TemporalAdjusters.nextOrSame(raceDay)).takeIf { planType == PlanType.RACE },
-            raceDistanceM = raceDistanceM,
+            goal =
+                PlanGoalInput.of(
+                    planType,
+                    start.plusWeeks(weeks - 1L).with(TemporalAdjusters.nextOrSame(raceDay)),
+                    raceDistanceM,
+                    baseWeeks ?: PlanRequestValidator.DEFAULT_BASE_WEEKS,
+                    postRace,
+                    vRace,
+                ),
             startDate = null,
             runsPerWeek = runsPerWeek,
             unavailableDays = unavailableDays,
@@ -160,9 +169,6 @@ object PlanFixtures {
             downWeekEvery = downWeekEvery,
             availability = availability,
             limitedWeekdays = limitedWeekdays,
-            planType = planType,
-            baseWeeks = baseWeeks,
-            postRace = postRace,
         )
     }
 
@@ -183,7 +189,8 @@ object PlanFixtures {
             ceiling = null,
             recentLongestRun = athleteLongestRun(method),
             planType = PlanType.POST_RACE,
-            postRace = PostRaceInput(raceDate, raceDistanceM, athleteVolume(method)),
+            postRace = RecoveryRace(raceDate, raceDistanceM),
+            vRace = athleteVolume(method),
         ).copy(startDate = start)
 
     /**

@@ -124,10 +124,11 @@ class PlanIntentRulesTest {
 
     @Test
     fun `rule 1 holds a plan to its stored week levels over levels from its basis, and recomputes without them (AC 218)`() {
-        val flat = plain.intent.copy(weekLevels = List(plain.spec.fullWeeks) { plain.spec.currentVolume })
+        val flat = plain.intent.copy(levels = plain.intent.levels?.copy(weeks = List(plain.spec.fullWeeks) { plain.spec.currentVolume }))
         val rising =
             plain.spec.weekIndex(
-                plain.intent.weekLevels
+                plain.intent.levels
+                    ?.weeks
                     .orEmpty()
                     .indexOfFirst { it > plain.spec.currentVolume } + 1,
             )
@@ -135,7 +136,7 @@ class PlanIntentRulesTest {
         assertTrue(rising in plain.spec.leadInWeeks..plain.spec.peakWeekIndex, "the plan's levels rise before its peak")
         assertTrue(monday(rising).toString() in rule1Weeks(plain, flat), "stored flat levels flag the first rise")
         assertEquals(emptySet(), rule1Weeks(plain, plain.intent), "the generator's own levels")
-        assertEquals(emptySet(), rule1Weeks(plain, plain.intent.copy(weekLevels = null, levelBeforeWeek1 = null)), "recomputed")
+        assertEquals(emptySet(), rule1Weeks(plain, plain.intent.copy(levels = null)), "recomputed")
     }
 
     @Test
@@ -152,15 +153,18 @@ class PlanIntentRulesTest {
         }
         val allowsAfter = { level: Double -> "allows after ${formatVolume(daniels, level)}" }
 
-        assertTrue(plain.intent.levelBeforeWeek1 == plain.spec.currentVolume, "the generator stores the basis's volume")
+        assertTrue(plain.intent.levels?.beforeWeek1 == plain.spec.currentVolume, "the generator stores the basis's volume")
         assertTrue(after(plain.intent).isNotEmpty() && after(plain.intent).all { allowsAfter(plain.spec.currentVolume) in it })
-        val stored = after(plain.intent.copy(levelBeforeWeek1 = before))
+        val stored = after(plain.intent.copy(levels = plain.intent.levels?.copy(beforeWeek1 = before)))
         assertTrue(stored.isNotEmpty() && stored.all { allowsAfter(before) in it }, "$stored")
     }
 
     @Test
     fun `a full week past the stored levels is held to the last of them (AC 218)`() {
-        val levels = plain.intent.weekLevels.orEmpty()
+        val levels =
+            plain.intent.levels
+                ?.weeks
+                .orEmpty()
         // Stored through the first rise only: every later week is judged against that risen level.
         val stored = levels.take(levels.indexOfFirst { it > plain.spec.currentVolume } + 1)
         val tolerance = ProgressionRule.roundingTolerance(daniels.volumeUnit)
@@ -177,7 +181,7 @@ class PlanIntentRulesTest {
 
         assertTrue(stored.size < levels.size && stored.last() > stored.first(), "$stored")
         assertTrue(pastTheList.isNotEmpty() && pastTheList != over { stored.first() }, "the fixture tells last from first")
-        assertEquals(pastTheList, rule1Weeks(plain, plain.intent.copy(weekLevels = stored)))
+        assertEquals(pastTheList, rule1Weeks(plain, plain.intent.copy(levels = plain.intent.levels?.copy(weeks = stored))))
     }
 
     @Test
@@ -194,11 +198,11 @@ class PlanIntentRulesTest {
             val rule1 = { intent: PlanIntent -> PlanFixtures.analyse(raised, intent).filter { it.ruleId == R1 }.map { it.reason } }
             val stored = rule1(plan.intent)
 
-            assertTrue(stored.isNotEmpty(), "${plan.spec.planType} ${plan.spec.method.id}: the raised week is flagged")
+            assertTrue(stored.isNotEmpty(), "${plan.spec.goal.type} ${plan.spec.method.id}: the raised week is flagged")
             assertEquals(
                 stored,
-                rule1(plan.intent.copy(weekLevels = null, levelBeforeWeek1 = null)),
-                "${plan.spec.planType} ${plan.spec.method.id}",
+                rule1(plan.intent.copy(levels = null)),
+                "${plan.spec.goal.type} ${plan.spec.method.id}",
             )
         }
     }

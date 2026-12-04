@@ -48,7 +48,7 @@ class GenerateNeverThrowsTest {
                     currentVolume = 53 * METERS_PER_MILE,
                     downWeekEvery = 3,
                     limitedWeekdays = mapOf(DayOfWeek.TUESDAY to 36 * SECONDS_PER_MINUTE, DayOfWeek.THURSDAY to 36 * SECONDS_PER_MINUTE),
-                ).copy(raceDate = LocalDate.of(2027, 6, 19), startDate = LocalDate.of(2027, 3, 14))
+                ).copy(goal = PlanGoalInput.Race(LocalDate.of(2027, 6, 19), MARATHON_M), startDate = LocalDate.of(2027, 3, 14))
 
         assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request.copy(limitedWeekdays = emptyMap())))
         assertEquals(PlanValidation.Blocked(PlanRequestValidator.NO_FITTING_CEILING_MESSAGE), PlanRequestValidator.validate(request))
@@ -160,9 +160,9 @@ class GenerateNeverThrowsTest {
                     }
                     runs
                 }.map { (first, last, day) -> "$first..$last ${day.availability} ${day.capSec}" }
-        return "${request.method.id} ${request.planType} runs=${request.runsPerWeek} current=${request.currentVolume} " +
-            "ceiling=${request.volumeCeiling} race=${request.raceDate} ${request.raceDistanceM} m base=${request.baseWeeks} " +
-            "start=${request.startDate} down=${request.downWeekEvery} post=${request.postRace} away=$spans " +
+        return "${request.method.id} ${request.goal.type} runs=${request.runsPerWeek} current=${request.currentVolume} " +
+            "ceiling=${request.volumeCeiling} goal=${request.goal} " +
+            "start=${request.startDate} down=${request.downWeekEvery} away=$spans " +
             "weekdays=${request.limitedWeekdays}"
     }
 

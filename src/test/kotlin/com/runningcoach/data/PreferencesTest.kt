@@ -191,6 +191,8 @@ class PreferencesTest {
                 method = "SINGLES",
                 requestedStartDate = "2027-03-10",
                 runsPerWeek = 5,
+                raceDate = "2027-03-07",
+                raceDistanceMeters = 21_097.5,
                 peakCeiling = 25_200.0,
                 basis = ProgressionBasisRecord(21_600.0),
                 planType = "POST_RACE",
@@ -206,13 +208,9 @@ class PreferencesTest {
                 limitedWeekdays = mapOf("THURSDAY" to null, "TUESDAY" to 1_800),
                 runDays = listOf("MONDAY", "TUESDAY", "THURSDAY", "SATURDAY", "SUNDAY"),
                 longRunDay = "SUNDAY",
-                weekLevels = listOf(21_600.0, 21_600.0, 22_200.0),
-                levelBeforeWeek1 = 21_600.0,
+                levels = WeekLevelsRecord(21_600.0, listOf(21_600.0, 21_600.0, 22_200.0)),
                 revisedFrom = 700,
-                realignedLayoffFirst = "2027-03-20",
-                realignedLayoffLast = "2027-03-26",
-                postRaceDate = "2027-03-07",
-                postRaceDistanceMeters = 21_097.5,
+                realignedLayoff = DateRangeRecord("2027-03-20", "2027-03-26"),
                 postRaceVolume = 21_600.0,
             )
         val choice = RaceDistanceChoiceRecord(10_000.0, eventId = 101)
@@ -264,9 +262,93 @@ class PreferencesTest {
         assertEquals("RACE", record.planType)
         assertNull(record.downWeekEvery)
         assertTrue(record.downWeekIndexes.isEmpty() && record.stretches.isEmpty() && record.limitedWeekdays.isEmpty())
-        assertNull(record.weekLevels)
-        assertNull(record.realignedLayoffFirst)
+        assertNull(record.levels)
+        assertNull(record.realignedLayoff)
         assertNull(loaded.settings("i900002").raceDistanceChoice)
+    }
+
+    @Test
+    fun `records written by the builds that first stored intents load in today's shape (AC 186, 187)`() {
+        Files.createDirectories(file.parent)
+        // 700 as d095f33 wrote a Post-race plan; 701 as 4ccd8df wrote a realigned Race plan; 702 with halves of pairs.
+        file.writeText(
+            """
+            {"plans": {
+              "700": {"folderId": 700, "ownerId": "i900001", "athleteId": "i900002", "method": "SINGLES",
+                      "requestedStartDate": "2027-03-08", "runsPerWeek": 5, "origin": "GENERATED", "planType": "POST_RACE",
+                      "awayStretches": [{"first": "2027-03-20", "last": "2027-03-26", "availability": "UNAVAILABLE"},
+                                        {"first": "2027-04-02", "last": "2027-04-03", "availability": "LIMITED", "capSec": 2700}],
+                      "limitedWeekdays": {"THURSDAY": null}, "runDays": ["MONDAY", "WEDNESDAY", "SUNDAY"], "longRunDay": "SUNDAY",
+                      "weekLevels": [21600.0, 22200.0], "levelBeforeWeek1": 21000.0,
+                      "postRaceDate": "2027-03-07", "postRaceDistanceMeters": 21097.5, "postRaceVolume": 21600.0},
+              "701": {"folderId": 701, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS",
+                      "raceDate": "2027-06-05", "raceDistanceMeters": 42195.0, "requestedStartDate": "2027-03-08",
+                      "origin": "GENERATED", "planType": "RACE", "downWeekEvery": 4, "downWeekIndexes": [3],
+                      "stretches": [{"first": "2027-04-02", "last": "2027-04-02", "availability": "LIMITED"}],
+                      "awayStretches": [{"first": "2027-03-20", "last": "2027-03-26", "availability": "UNAVAILABLE"}],
+                      "weekLevels": [80000.0], "levelBeforeWeek1": 78000.0, "revisedFrom": 690,
+                      "realignedLayoffFirst": "2027-03-20", "realignedLayoffLast": "2027-03-26"},
+              "702": {"folderId": 702, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS",
+                      "requestedStartDate": "2027-03-08", "origin": "GENERATED",
+                      "weekLevels": [80000.0], "levelBeforeWeek1": null, "realignedLayoffFirst": "2027-03-20"}
+            }}
+            """.trimIndent(),
+        )
+
+        val plans = PreferencesStore(file).load().plans
+
+        assertEquals(
+            PlanRecord(
+                folderId = 700,
+                ownerId = "i900001",
+                athleteId = "i900002",
+                method = "SINGLES",
+                raceDate = "2027-03-07",
+                raceDistanceMeters = 21_097.5,
+                requestedStartDate = "2027-03-08",
+                runsPerWeek = 5,
+                planType = "POST_RACE",
+                stretches =
+                    listOf(
+                        StretchRecord("2027-03-20", "2027-03-26", "UNAVAILABLE"),
+                        StretchRecord("2027-04-02", "2027-04-03", "LIMITED", capSec = 2_700),
+                    ),
+                limitedWeekdays = mapOf("THURSDAY" to null),
+                runDays = listOf("MONDAY", "WEDNESDAY", "SUNDAY"),
+                longRunDay = "SUNDAY",
+                levels = WeekLevelsRecord(21_000.0, listOf(21_600.0, 22_200.0)),
+                postRaceVolume = 21_600.0,
+            ),
+            plans.getValue("700"),
+        )
+        assertNull(plans.getValue("700").goalRaceDate, "a Post-race plan's race is no goal race")
+        assertEquals(
+            PlanRecord(
+                folderId = 701,
+                ownerId = "i900001",
+                athleteId = "i900002",
+                method = "DANIELS",
+                raceDate = "2027-06-05",
+                raceDistanceMeters = 42_195.0,
+                requestedStartDate = "2027-03-08",
+                planType = "RACE",
+                downWeekEvery = 4,
+                downWeekIndexes = listOf(3),
+                // A record holding today's key keeps it over the older one.
+                stretches = listOf(StretchRecord("2027-04-02", "2027-04-02", "LIMITED")),
+                levels = WeekLevelsRecord(78_000.0, listOf(80_000.0)),
+                revisedFrom = 690,
+                realignedLayoff = DateRangeRecord("2027-03-20", "2027-03-26"),
+            ),
+            plans.getValue("701"),
+        )
+        assertEquals("2027-06-05", plans.getValue("701").goalRaceDate)
+        // Half a pair was never read, so it loads as neither.
+        assertNull(plans.getValue("702").levels)
+        assertNull(plans.getValue("702").realignedLayoff)
+
+        PreferencesStore(file).save(PreferencesStore(file).load())
+        assertEquals(plans, PreferencesStore(file).load().plans, "saved again in today's shape")
     }
 
     @Test

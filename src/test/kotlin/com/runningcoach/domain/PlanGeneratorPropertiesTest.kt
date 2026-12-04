@@ -543,7 +543,7 @@ class PlanGeneratorPropertiesTest {
         }
 
         assertEquals(method.bands(Vdot.vdot(FIVE_K_M, 1500.0)), bands, "AC 155 bands from the anchor")
-        val raceBand = method.raceBand(spec.anchorVdot, spec.raceDistanceM)
+        val raceBand = method.raceBand(spec.anchorVdot, assertIs<PlanGoal.Race>(spec.goal).distanceM)
         assertEquals(listOf(raceBand), PlanFixtures.leaves(race).map { it.pace }, "the race is paced at the predicted race pace")
         val leaves = plan.workouts.flatMap(PlanFixtures::leaves)
         leaves.forEach { assertTrue(it.pace in bands.all() + raceBand, "AC 75 off-method pace on $it") }
@@ -933,7 +933,7 @@ class PlanGeneratorPropertiesTest {
                 recentLongestRun = PlanFixtures.athleteLongestRun(method),
             )
         val plan = PlanFixtures.planAt(request, PlanFixtures.GENEROUS_CEILING)
-        val sharpener = plan.workouts.single { it.date == checkNotNull(plan.spec.raceDate).minusDays(2) }
+        val sharpener = plan.workouts.single { it.date == assertIs<PlanGoal.Race>(plan.spec.goal).date.minusDays(2) }
 
         assertEquals(WorkoutKind.QUALITY, sharpener.kind, "Singles sharpener: $sharpener")
         plan.workouts.filter { it.kind == WorkoutKind.QUALITY }.forEach {
@@ -1026,7 +1026,7 @@ class PlanGeneratorPropertiesTest {
     fun `the safe-ramp peak of a plan too short for a build week is its current volume, without throwing`() {
         val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(PlanFixtures.request(DanielsMethod()))).spec
         // Race week and the two taper weeks from a Monday, and the same weeks after a Tuesday lead-in: no build week.
-        val monday = spec.copy(raceDate = spec.startDate.plusDays(12), weeks = 3)
+        val monday = spec.copy(goal = assertIs<PlanGoal.Race>(spec.goal).copy(date = spec.startDate.plusDays(12)), weeks = 3)
         val tuesday = monday.copy(startDate = monday.startDate.plusDays(1))
 
         for (short in listOf(monday, tuesday)) {

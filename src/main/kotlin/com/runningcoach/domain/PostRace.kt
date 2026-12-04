@@ -12,19 +12,6 @@ data class RecoveryRace(
 }
 
 /**
- * A Post-race request's race: its [raceDate], its [raceDistanceM] and [vRace], the current volume as of race day in the
- * method's unit (SPEC AC 127), null when the caller has none and a typed current volume stands in. A validated plan keeps
- * only the [race]; V_race becomes its current volume.
- */
-data class PostRaceInput(
-    val raceDate: LocalDate,
-    val raceDistanceM: Double,
-    val vRace: Double?,
-) {
-    val race: RecoveryRace get() = RecoveryRace(raceDate, raceDistanceM)
-}
-
-/**
  * Recovery after a race, counted in recovery days from day 1, the day after race day (SPEC AC 122–125): 7 days after a
  * mile, 5K or 10K (Pfitzinger, Faster Road Racing ch. 9–10), 14 after a 15K (ch. 11), 35 after a half marathon, the
  * first 5 without running (Hansons Half-Marathon Method ch. 11), and 35 after a marathon, the first 2 without running

@@ -21,6 +21,7 @@ import com.runningcoach.domain.MARATHON_M
 import com.runningcoach.domain.MAX_GOAL_TIME_SEC
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanGenerator
+import com.runningcoach.domain.PlanGoalInput
 import com.runningcoach.domain.PlanRequest
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanValidation
@@ -649,8 +650,7 @@ class GeneratorHolder(
                 name = form.name.trim(),
                 method = method,
                 anchor = form.selectedAnchor,
-                raceDate = raceDate,
-                raceDistanceM = form.raceDistanceM,
+                goal = PlanGoalInput.Race(raceDate, form.raceDistanceM),
                 startDate = form.startDate,
                 runsPerWeek = form.runsPerWeek,
                 unavailableDays = form.unavailableDays,

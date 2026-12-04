@@ -5,10 +5,12 @@ import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.data.ProgressionBasisRecord
+import com.runningcoach.data.WeekLevelsRecord
 import com.runningcoach.domain.CheckNames
 import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.GeneratedPlan
+import com.runningcoach.domain.PlanGoal
 import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
@@ -542,7 +544,7 @@ class PlanWriterTest {
                     athleteId = COACHED,
                     method = "DANIELS",
                     raceDate = spec.raceDate.toString(),
-                    raceDistanceMeters = spec.raceDistanceM,
+                    raceDistanceMeters = assertIs<PlanGoal.Race>(spec.goal).distanceM,
                     requestedStartDate = spec.startDate.toString(),
                     runsPerWeek = spec.runsPerWeek,
                     peakCeiling = spec.volumeCeiling,
@@ -557,8 +559,12 @@ class PlanWriterTest {
                     planType = "RACE",
                     runDays = plan.workouts.filter { it.weekIndex == spec.weekIndex(1) }.map { it.date.dayOfWeek.name },
                     longRunDay = "SUNDAY",
-                    weekLevels = ProgressionRule.levels(spec.currentVolume, spec.establishedVolume, spec.runsPerWeek, step, spec.fullWeeks),
-                    levelBeforeWeek1 = spec.currentVolume,
+                    levels =
+                        WeekLevelsRecord(
+                            beforeWeek1 = spec.currentVolume,
+                            weeks =
+                                ProgressionRule.levels(spec.currentVolume, spec.establishedVolume, spec.runsPerWeek, step, spec.fullWeeks),
+                        ),
                 )
             assertEquals(expected, store.load().plans["$FOLDER_ID"])
             assertEquals(expected, assertNotNull(intervals.plansAtFirstVerification)["$FOLDER_ID"])

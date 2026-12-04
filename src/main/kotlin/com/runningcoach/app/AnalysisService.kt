@@ -163,7 +163,7 @@ class AnalysisService(
         val currentVdot = anchor?.let(AnchorSelector::anchorVdot)
         val workouts = folder?.let { session.folderWorkouts(it.id) }.orEmpty()
         val fullyLabelled = WorkoutClassifier.isFullyLabelled(workouts)
-        val storedRaceDate = record?.raceDate?.let(LocalDate::parse)
+        val storedRaceDate = record?.goalRaceDate?.let(LocalDate::parse)
         val plan = folder?.let { classify(it, workouts, method, record) }
         val raceDate = storedRaceDate ?: plan?.workouts?.filter { it.kind == WorkoutKind.RACE }?.minOfOrNull { it.date }
         // An empty folder has no runs to share a week's volume between; one keeps the per-run division defined.
@@ -281,7 +281,7 @@ class AnalysisService(
     }
 
     /**
-     * [folder]'s [workouts] classified under [method] with [record]'s race date and stored start, which marks a partial
+     * [folder]'s [workouts] classified under [method] with [record]'s goal race date and stored start, which marks a partial
      * lead-in week that rule 2 and the Accept's long-run check skip (SPEC AC 134).
      */
     private fun classify(
@@ -294,7 +294,7 @@ class AnalysisService(
             folder,
             workouts,
             method,
-            record?.raceDate?.let(LocalDate::parse),
+            record?.goalRaceDate?.let(LocalDate::parse),
             requestedStartDate = record?.requestedStartDate?.let(LocalDate::parse),
         )
 

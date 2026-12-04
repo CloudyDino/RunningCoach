@@ -121,12 +121,14 @@ object PlanOrigin {
  * null for external plans and records written before it existed. [goalTimeSec] is the optional race goal in seconds,
  * kept here only (never on an intervals.icu event); [goalBeforeLayoff] is set while it stands moved by a layoff card.
  *
- * A generated plan's intent (SPEC AC 185, `PlanIntent`): its [planType] (`RACE`, `BASE`, `MAINTENANCE` or `POST_RACE`),
- * its down-week interval and down weeks (week indexes from the folder Monday), each down week's replaced longest run, its
- * away stretches and limited spans, its limited weekdays (`MONDAY`…`SUNDAY` to a cap in seconds, or null for none), run
- * days and long-run day, and the week levels it was built under. [revisedFrom] names the folder a revised plan replaced;
- * a realigned plan keeps its layoff's dates; a Post-race plan its race's date, distance and V_race. Every field defaults
- * to what a record from before it reads as: a Race plan with down weeks Off and nothing else (AC 187).
+ * A generated plan's intent (SPEC AC 185, `PlanIntent`): its [planType] (a `PlanType` name), its down-week interval and
+ * down weeks (week indexes from the folder Monday), each down week's replaced longest run, its away stretches and limited
+ * spans, its limited weekdays (`MONDAY`…`SUNDAY` to a cap in seconds, or null for none), run days and long-run day, and
+ * the [levels] it was built under. [raceDate] and [raceDistanceMeters] are a Race plan's goal race and a Post-race plan's
+ * recovered race ([goalRaceDate] tells them apart), and [postRaceVolume] the latter's V_race. [revisedFrom] names the
+ * folder a revised plan replaced, and [realignedLayoff] is a realigned plan's layoff. Every field defaults to what a record
+ * from before it reads as: a Race plan with down weeks Off and nothing else (AC 187); [StoredPlanRecordSerializer] reads
+ * the shapes earlier builds wrote.
  */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
@@ -145,7 +147,7 @@ data class PlanRecord(
     val goalBeforeLayoff: GoalBeforeLayoffRecord? = null,
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
     val origin: String = PlanOrigin.GENERATED,
-    val planType: String = "RACE",
+    val planType: String = RACE_PLAN_TYPE,
     val downWeekEvery: Int? = null,
     val downWeekIndexes: List<Int> = emptyList(),
     val replacedLongestRuns: Map<Int, Double> = emptyMap(),
@@ -153,18 +155,36 @@ data class PlanRecord(
     val limitedWeekdays: Map<String, Int?> = emptyMap(),
     val runDays: List<String>? = null,
     val longRunDay: String? = null,
-    val weekLevels: List<Double>? = null,
-    val levelBeforeWeek1: Double? = null,
+    val levels: WeekLevelsRecord? = null,
     val revisedFrom: Long? = null,
-    val realignedLayoffFirst: String? = null,
-    val realignedLayoffLast: String? = null,
-    val postRaceDate: String? = null,
-    val postRaceDistanceMeters: Double? = null,
+    val realignedLayoff: DateRangeRecord? = null,
     val postRaceVolume: Double? = null,
 ) {
     /** Whether the folder is verified as an external plan (rule differences INFO); any origin but [PlanOrigin.GENERATED] is. */
     val external: Boolean get() = origin != PlanOrigin.GENERATED
+
+    /** The goal race's date: a Race plan's [raceDate]; null for any other plan, a Post-race plan's being the race behind it. */
+    val goalRaceDate: String? get() = raceDate.takeIf { planType == RACE_PLAN_TYPE }
+
+    companion object {
+        /** `PlanType.RACE`'s name: the type of a record written before types were stored (AC 187). */
+        const val RACE_PLAN_TYPE = "RACE"
+    }
 }
+
+/** The days [first] through [last] (`YYYY-MM-DD`), as `DateStretch` holds them. */
+@Serializable
+data class DateRangeRecord(
+    val first: String,
+    val last: String,
+)
+
+/** A generated plan's progression level before full week 1 and of each full week, in its method's unit (`WeekLevels`). */
+@Serializable
+data class WeekLevelsRecord(
+    val beforeWeek1: Double,
+    val weeks: List<Double>,
+)
 
 /**
  * A dated stretch of availability a generated plan was built around, away or limited: [first] through [last]
@@ -205,17 +225,52 @@ data class ProgressionBasisRecord(
 )
 
 /**
- * Reads a stored [PlanRecord] with no `origin` field (written before it existed) as [PlanOrigin.GENERATED] only when it
- * has the `requestedStartDate` the plan writer has stored on every record it wrote; a record without one was stored by
- * choosing an external folder's method, so it is [PlanOrigin.EXTERNAL].
+ * Reads a stored [PlanRecord] as today's shape, whichever build wrote it:
+ * - one with no `origin` field (written before it existed) is [PlanOrigin.GENERATED] only when it has the
+ *   `requestedStartDate` the plan writer has stored on every record it wrote; a record without one was stored by
+ *   choosing an external folder's method, so it is [PlanOrigin.EXTERNAL];
+ * - the flat fields of the builds that first stored intents move to their places: `awayStretches` to `stretches`,
+ *   `levelBeforeWeek1` with `weekLevels` to `levels`, `realignedLayoffFirst` with `realignedLayoffLast` to
+ *   `realignedLayoff`, and a Post-race plan's `postRaceDate` and `postRaceDistanceMeters` to `raceDate` and
+ *   `raceDistanceMeters`. A field already in its place wins, and a pair missing a half is dropped, as it was read then.
  */
 internal object StoredPlanRecordSerializer : JsonTransformingSerializer<PlanRecord>(PlanRecord.serializer()) {
     override fun transformDeserialize(element: JsonElement): JsonElement {
-        if (element !is JsonObject || "origin" in element) return element
-        val start = element["requestedStartDate"]
-        val origin = if (start == null || start is JsonNull) PlanOrigin.EXTERNAL else PlanOrigin.GENERATED
-        return JsonObject(element + ("origin" to JsonPrimitive(origin)))
+        if (element !is JsonObject) return element
+        val fields = element.toMutableMap()
+        if ("origin" !in fields) {
+            val origin = if (fields["requestedStartDate"].isAbsent()) PlanOrigin.EXTERNAL else PlanOrigin.GENERATED
+            fields["origin"] = JsonPrimitive(origin)
+        }
+        moved(fields, "awayStretches", "stretches")
+        nested(fields, "levels", "levelBeforeWeek1" to "beforeWeek1", "weekLevels" to "weeks")
+        nested(fields, "realignedLayoff", "realignedLayoffFirst" to "first", "realignedLayoffLast" to "last")
+        moved(fields, "postRaceDate", "raceDate")
+        moved(fields, "postRaceDistanceMeters", "raceDistanceMeters")
+        return JsonObject(fields)
     }
+
+    /** Removes [legacy] from [fields], its value moving to [key] when that holds none. */
+    private fun moved(
+        fields: MutableMap<String, JsonElement>,
+        legacy: String,
+        key: String,
+    ) {
+        val value = fields.remove(legacy) ?: return
+        if (fields[key].isAbsent()) fields[key] = value
+    }
+
+    /** Removes each legacy key of [names] from [fields], their values moving to an object at [key] when all hold one. */
+    private fun nested(
+        fields: MutableMap<String, JsonElement>,
+        key: String,
+        vararg names: Pair<String, String>,
+    ) {
+        val values = names.mapNotNull { (legacy, name) -> fields.remove(legacy)?.takeUnless { it is JsonNull }?.let { name to it } }
+        if (fields[key].isAbsent() && values.size == names.size) fields[key] = JsonObject(values.toMap())
+    }
+
+    private fun JsonElement?.isAbsent(): Boolean = this == null || this is JsonNull
 }
 
 /** Reads and writes [AppPreferences] as one JSON file; use a single store per file so its updates are serialised. */

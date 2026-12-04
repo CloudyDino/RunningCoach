@@ -60,11 +60,10 @@ internal object VolumeRules {
         val basis = planBasis ?: input.athleteBasis
         val exempt = exemptWeeks(input, plan, start)
         val current = planBasis?.currentVolume
-        val stored = intent.weekLevels
-        val before = intent.levelBeforeWeek1
+        val stored = intent.levels
         val rises =
             when {
-                stored != null && before != null -> plannedRises(input, plan, stored, before, exempt)
+                stored != null -> plannedRises(input, plan, stored.weeks, stored.beforeWeek1, exempt)
                 current != null -> {
                     val fullWeeks = (plan.weekCount - plan.leadInWeeks).coerceAtLeast(1)
                     val levels = ProgressionRule.levels(current, checkNotNull(planBasis).regainVolume, input.runsPerWeek, step, fullWeeks)

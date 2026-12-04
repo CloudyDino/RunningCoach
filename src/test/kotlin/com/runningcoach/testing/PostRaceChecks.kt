@@ -8,6 +8,7 @@ import com.runningcoach.domain.HALF_MARATHON_M
 import com.runningcoach.domain.MARATHON_M
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.PlanGoal
 import com.runningcoach.domain.PlanPhaseName
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlannedWorkout
@@ -21,6 +22,7 @@ import com.runningcoach.domain.volume
 import java.time.temporal.ChronoUnit
 import kotlin.math.floor
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -76,7 +78,7 @@ object PostRaceChecks {
      */
     fun assertRecoveryPlan(plan: GeneratedPlan) {
         val spec = plan.spec
-        val postRace = checkNotNull(spec.postRace)
+        val postRace = assertIs<PlanGoal.PostRace>(spec.goal).race
         val method = spec.method
         val unit = method.volumeUnit
         val step = ProgressionRule.roundingUnit(unit)

@@ -157,7 +157,7 @@ object AwayChecks {
 
         // AC 182: the weeks not held stay under the unscaled peak, and the taper ones fall strictly.
         val peak = spec.peakWeekIndex
-        if (spec.planType == PlanType.RACE) {
+        if (spec.goal.type == PlanType.RACE) {
             val volumes = (0..raceWeek).map { PlanFixtures.weekStepVolume(plan, it, unit) }
             val unscaledPeak = PlanFixtures.weekStepVolume(noAway, peak, unit)
             (0 until raceWeek).filterNot(held).forEach { assertTrue(volumes[it] <= unscaledPeak + EPSILON, "AC 182 week $it") }

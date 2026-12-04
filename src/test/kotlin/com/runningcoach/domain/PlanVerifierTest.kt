@@ -430,9 +430,9 @@ class PlanVerifierTest {
                 )
             val status = report.checks.associate { it.name to it.status }
 
-            assertEquals(CheckStatus.SKIPPED, status[CheckNames.RACE_DATE], "${request.planType}")
-            assertEquals(CheckStatus.PASS, status[CheckNames.WORKOUT_COUNT], "${request.planType}")
-            assertEquals(emptyList(), report.failing, "${request.planType}")
+            assertEquals(CheckStatus.SKIPPED, status[CheckNames.RACE_DATE], "${request.goal.type}")
+            assertEquals(CheckStatus.PASS, status[CheckNames.WORKOUT_COUNT], "${request.goal.type}")
+            assertEquals(emptyList(), report.failing, "${request.goal.type}")
         }
     }
 
