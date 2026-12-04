@@ -7,8 +7,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import com.runningcoach.app.ReplaceInfo
 import com.runningcoach.domain.REMOVED_WORKOUT
 import com.runningcoach.domain.Suggestion
+import com.runningcoach.ui.components.ButtonKind
+import com.runningcoach.ui.components.ConfirmDialog
 import com.runningcoach.ui.components.Inset
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.theme.DataStyles
@@ -20,7 +23,7 @@ private const val TITLE_WEIGHT = 2f
 
 /**
  * An Away card's plan diff (SPEC AC 62): each workout it changes with its date, its title now and what it becomes, a
- * removal marked in the error colour; then the card's [Suggestion.notes], such as its goal line (AC 214).
+ * removal marked in the error colour; then its notes ([awayCardNotes]), such as its goal line (AC 214).
  */
 @Composable
 internal fun AwayCardBody(suggestion: Suggestion) {
@@ -48,5 +51,21 @@ internal fun AwayCardBody(suggestion: Suggestion) {
             }
         }
     }
-    suggestion.notes.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+    awayCardNotes(suggestion).forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+}
+
+/** Asks before a revised plan replaces the applied one [info] names (SPEC AC 69); nothing is written until confirmed. */
+@Composable
+internal fun RevisionReplaceDialog(
+    info: ReplaceInfo,
+    holder: SuggestionsHolder,
+) {
+    ConfirmDialog(
+        "Replace the applied plan?",
+        revisionReplaceText(info),
+        "Replace",
+        { holder.confirmReplace() },
+        holder::declineReplace,
+        confirmKind = ButtonKind.DANGER_FILLED,
+    )
 }

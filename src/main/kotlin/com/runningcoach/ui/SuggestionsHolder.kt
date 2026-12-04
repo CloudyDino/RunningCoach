@@ -1,13 +1,19 @@
 package com.runningcoach.ui
 
+import com.runningcoach.app.AcceptContext
 import com.runningcoach.app.AcceptResult
 import com.runningcoach.app.AcceptService
 import com.runningcoach.app.AnalysisContext
 import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AthleteSession
+import com.runningcoach.app.CreateResult
 import com.runningcoach.app.DtoMapping
+import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.PreferencesException
+import com.runningcoach.app.ReplaceInfo
+import com.runningcoach.app.RevisionService
 import com.runningcoach.app.ThresholdWriter
+import com.runningcoach.app.VerificationRunner
 import com.runningcoach.app.prefsIo
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AthleteSettings
@@ -36,10 +42,20 @@ data class PendingThreshold(
     val write: SuggestionAction.WriteThreshold,
 )
 
+/** An Away card's [action] awaiting the user's go-ahead to replace the applied plan [planId], for [athleteId] and [ctx]. */
+private class PendingRevision(
+    val athleteId: String,
+    val action: SuggestionAction.ReviseForAway,
+    val ctx: AcceptContext,
+    val planId: Long,
+)
+
 /**
  * The selected athlete's last analysis, last Accept or threshold write outcome, and whether a write for them is in
  * flight (AC 101); [confirming] is the threshold write awaiting the user's confirmation. [analysedAt] is when the shown
  * analysis finished, on the app clock. [stale] marks an analysis whose inputs changed on another tab since it began.
+ * [revision] is the last revised plan's write and [replacePrompt] the applied plan an Away card's revision would replace,
+ * awaiting the user's go-ahead (SPEC AC 69).
  */
 data class SuggestionsState(
     val loading: Boolean = false,
@@ -51,12 +67,15 @@ data class SuggestionsState(
     val confirming: PendingThreshold? = null,
     val analysedAt: LocalTime? = null,
     val stale: Boolean = false,
+    val revision: CreateResult? = null,
+    val replacePrompt: ReplaceInfo? = null,
 )
 
 /**
  * Analyses a plan folder for the selected athlete, and again whenever another athlete is selected. Analysis, reject,
  * injury reports and goals only read from intervals.icu (AC 95, 106); only [accept] writes, through [AcceptService],
- * except for a goal card, which it stores locally, and [confirmThreshold], through [ThresholdWriter].
+ * except for a goal card, which it stores locally, and an Away card, which [RevisionService] writes once
+ * [confirmReplace]d, and [confirmThreshold], through [ThresholdWriter].
  */
 class SuggestionsHolder(
     private val session: AthleteSession,
@@ -64,11 +83,13 @@ class SuggestionsHolder(
     private val accept: AcceptService,
     private val scope: CoroutineScope,
     private val threshold: ThresholdWriter = ThresholdWriter(session),
+    private val revisions: RevisionService = RevisionService(session, PlanWriter(session, VerificationRunner(session))),
 ) {
     private val mutableState = MutableStateFlow(SuggestionsState())
     val state: StateFlow<SuggestionsState> = mutableState.asStateFlow()
     private val loads = LoadRunner(scope) { loading, error -> mutableState.update { it.copy(loading = loading, error = error) } }
     private val writable = MutableStateFlow<Map<String, Int>>(emptyMap())
+    private var pendingRevision: PendingRevision? = null
 
     /** Each analysed athlete's writable suggestions in their last analysis, kept across athlete switches (SPEC AC 102). */
     val pendingWritable: StateFlow<Map<String, Int>> = writable.asStateFlow()
@@ -81,6 +102,7 @@ class SuggestionsHolder(
         session.onAthleteChange(scope) {
             // Never show the previous athlete's suggestions or result; the new athlete starts on its applied plan.
             mutableState.update { SuggestionsState(writing = it.writing) }
+            pendingRevision = null
             analyse()
         }
     }
@@ -123,9 +145,10 @@ class SuggestionsHolder(
     /**
      * Does what accepting [s] does ([Suggestion.action]) and shows the result. A goal card's update is stored in the
      * plan's record, with no request to intervals.icu and no pace band touched (SPEC AC 85); a threshold card only asks
-     * for confirmation ([confirmThreshold]); anything else is written through [AcceptService], then analysed again after
-     * anything that may have written or a Stale refusal. Does nothing while the athlete has a write in flight; a thrown
-     * failure drops the listed edits.
+     * for confirmation ([confirmThreshold]); an Away card's revised plan is written through [RevisionService] once the
+     * user confirms replacing the applied plan ([confirmReplace], SPEC AC 69); anything else is written through
+     * [AcceptService]. Each write is analysed again after anything that may have written or a Stale refusal. Does nothing
+     * while the athlete has a write in flight; a thrown failure drops the listed edits.
      */
     fun accept(s: Suggestion): Job =
         when (val action = s.action) {
@@ -141,43 +164,91 @@ class SuggestionsHolder(
                 completedJob()
             }
             SuggestionAction.WorkoutEdit, null -> acceptEdit(s)
-            // Advisory until the revised-plan write: the card is never writable.
-            is SuggestionAction.ReviseForAway -> completedJob()
+            is SuggestionAction.ReviseForAway -> {
+                val ctx = state.value.context?.accept
+                if (ctx == null || state.value.writing) completedJob() else revise(session.selectedAthleteId.value, action, ctx, null)
+            }
+        }
+
+    /** Writes the revised plan the pending replace prompt was raised for; nothing when it belongs to another athlete. */
+    fun confirmReplace(): Job {
+        val pending = pendingRevision ?: return completedJob()
+        pendingRevision = null
+        mutableState.update { it.copy(replacePrompt = null) }
+        if (pending.athleteId != session.selectedAthleteId.value) return completedJob()
+        return revise(pending.athleteId, pending.action, pending.ctx, pending.planId)
+    }
+
+    /** Dismisses the replace prompt without sending anything (SPEC AC 69). */
+    fun declineReplace() {
+        pendingRevision = null
+        mutableState.update { it.copy(replacePrompt = null) }
+    }
+
+    /**
+     * Writes the plan [action] revises from [ctx]'s analysis for [athleteId], replacing the applied plan
+     * [confirmedPlanId] when set; without it a plan to replace raises [SuggestionsState.replacePrompt] instead.
+     */
+    private fun revise(
+        athleteId: String,
+        action: SuggestionAction.ReviseForAway,
+        ctx: AcceptContext,
+        confirmedPlanId: Long?,
+    ): Job =
+        launchWrite(athleteId, CHECK_INTERVALS_MESSAGE, {
+            revisions.acceptAway(action, ctx, athleteId, confirmedPlanId != null, confirmedPlanId)
+        }) { result ->
+            if (result is CreateResult.NeedsReplaceConfirmation) {
+                pendingRevision = PendingRevision(athleteId, action, ctx, result.info.currentPlanId)
+                mutableState.update { it.copy(replacePrompt = result.info) }
+                false
+            } else {
+                // A written revision is the applied plan now, and the one to analyse.
+                val written = (result as? CreateResult.Success)?.folderId
+                mutableState.update { it.copy(revision = result, selectedFolderId = written ?: it.selectedFolderId) }
+                result !is CreateResult.Busy
+            }
         }
 
     private fun acceptEdit(s: Suggestion): Job {
         if (state.value.writing) return completedJob()
         val athleteId = session.selectedAthleteId.value
         val ctx = state.value.context?.accept
-        return launchWrite(athleteId, CHECK_INTERVALS_MESSAGE) {
-            if (ctx == null) AcceptResult.NotWritable(METHOD_UNKNOWN_REASON) else accept.accept(s, ctx, athleteId)
+        return launchWrite(
+            athleteId,
+            CHECK_INTERVALS_MESSAGE,
+            { if (ctx == null) AcceptResult.NotWritable(METHOD_UNKNOWN_REASON) else accept.accept(s, ctx, athleteId) },
+            ::showAccepted,
+        )
+    }
+
+    /** Shows [result]; whether the analysis is out of date after it: after anything that may have written, or a Stale refusal. */
+    private fun showAccepted(result: AcceptResult): Boolean {
+        mutableState.update { it.copy(result = result) }
+        return when (result) {
+            is AcceptResult.Success, is AcceptResult.VerificationFailed, is AcceptResult.Failure -> true
+            AcceptResult.Stale -> true
+            is AcceptResult.NotWritable, AcceptResult.Busy -> false
         }
     }
 
     /**
-     * Runs [write] for [athleteId] and shows its result, then analyses again after anything that may have written or a
-     * Stale refusal; a thrown failure drops the listed edits, with [check] saying what to look at in intervals.icu.
+     * Runs [write] for [athleteId] and [show]s its result, then analyses again when [show] says the listed edits are out
+     * of date; a thrown failure drops the listed edits, with [check] saying what to look at in intervals.icu.
      */
-    private fun launchWrite(
+    private fun <R> launchWrite(
         athleteId: String,
         check: String,
-        write: suspend () -> AcceptResult,
+        write: suspend () -> R,
+        show: (R) -> Boolean,
     ): Job {
-        mutableState.update { it.copy(error = null, result = null) }
+        mutableState.update { it.copy(error = null, result = null, revision = null) }
         return scope.launch {
             val failure =
                 try {
                     val result = write()
                     if (athleteId != session.selectedAthleteId.value) return@launch
-                    mutableState.update { it.copy(result = result) }
-                    // After anything that may have written, or a stale refusal, the listed edits are out of date.
-                    val refresh =
-                        when (result) {
-                            is AcceptResult.Success, is AcceptResult.VerificationFailed, is AcceptResult.Failure -> true
-                            AcceptResult.Stale -> true
-                            is AcceptResult.NotWritable, AcceptResult.Busy -> false
-                        }
-                    if (refresh) analyse().join()
+                    if (show(result)) analyse().join()
                     return@launch
                 } catch (e: IntervalsApiException) {
                     e
@@ -226,7 +297,12 @@ class SuggestionsHolder(
         val pending = state.value.confirming ?: return completedJob()
         mutableState.update { it.copy(confirming = null) }
         if (pending.athleteId != session.selectedAthleteId.value) return completedJob()
-        return launchWrite(pending.athleteId, CHECK_THRESHOLD_MESSAGE) { threshold.write(pending.athleteId, pending.write) }
+        return launchWrite(
+            pending.athleteId,
+            CHECK_THRESHOLD_MESSAGE,
+            { threshold.write(pending.athleteId, pending.write) },
+            ::showAccepted,
+        )
     }
 
     /**
@@ -301,7 +377,7 @@ class SuggestionsHolder(
 
     /** This state without the listed edits, accept context and pending confirmation, which may rest on inputs that no longer hold. */
     private fun SuggestionsState.withoutActions() =
-        copy(context = context?.copy(suggestions = emptyList(), accept = null), confirming = null)
+        copy(context = context?.copy(suggestions = emptyList(), accept = null), confirming = null, replacePrompt = null)
 
     companion object {
         /** [AcceptResult.NotWritable.reason] while the analysed plan's method is unknown (AC 63). */

@@ -52,6 +52,7 @@ import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.PlanWriter
+import com.runningcoach.app.RevisionService
 import com.runningcoach.app.VerificationRunner
 import com.runningcoach.data.AppInfo
 import com.runningcoach.data.ConnectionStatus
@@ -179,19 +180,18 @@ private fun Shell(
 ) {
     val sessionScope = remember { connect.sessionScope(session) }
     val analysis = remember { AnalysisService(session) }
+    val writer = remember { PlanWriter(session, VerificationRunner(session)) }
     val suggestions =
         remember {
             val accept = AcceptService(session, VerificationRunner(session))
-            SuggestionsHolder(session, analysis, accept, sessionScope).also { it.analyse() }
+            val revisions = RevisionService(session, writer)
+            SuggestionsHolder(session, analysis, accept, sessionScope, revisions = revisions).also { it.analyse() }
         }
     val dashboard = remember { DashboardHolder(session, sessionScope, analysis) }
     val summaries = remember { AthleteSummariesHolder(session, sessionScope, suggestions.pendingWritable) }
     val calendar = remember { CalendarHolder(session, sessionScope) }
     val generator =
-        remember {
-            val writer = PlanWriter(session, VerificationRunner(session))
-            GeneratorHolder(session, writer, sessionScope, Dispatchers.Default).also { it.load() }
-        }
+        remember { GeneratorHolder(session, writer, sessionScope, Dispatchers.Default).also { it.load() } }
     val awayPeriods =
         remember {
             // The plan builder's inputs and the analysis read away periods, so each change reloads one and stales the other.

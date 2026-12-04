@@ -59,17 +59,13 @@ internal object VolumeRules {
         val planBasis = input.planBasis
         val basis = planBasis ?: input.athleteBasis
         val exempt = exemptWeeks(input, plan, start)
-        val current = planBasis?.currentVolume
-        val stored = intent.levels
+        val fullWeeks = (plan.weekCount - plan.leadInWeeks).coerceAtLeast(1)
+        val levels = intent.levels ?: planBasis?.let { ProgressionRule.levels(it, input.runsPerWeek, step, fullWeeks) }
         val rises =
-            when {
-                stored != null -> plannedRises(input, plan, stored.weeks, stored.beforeWeek1, exempt)
-                current != null -> {
-                    val fullWeeks = (plan.weekCount - plan.leadInWeeks).coerceAtLeast(1)
-                    val levels = ProgressionRule.levels(current, checkNotNull(planBasis).regainVolume, input.runsPerWeek, step, fullWeeks)
-                    plannedRises(input, plan, levels, current, exempt)
-                }
-                else -> walkedRises(input, plan, start, step, exempt)
+            if (levels != null) {
+                plannedRises(input, plan, levels.weeks, levels.beforeWeek1, exempt)
+            } else {
+                walkedRises(input, plan, start, step, exempt)
             }
         return (0 until plan.weekCount).flatMap { weekCuts(input, plan, weekStart(start, it), it, rises[it], basis.currentVolume) } +
             perRunAdvisories(input, plan, basis, step)

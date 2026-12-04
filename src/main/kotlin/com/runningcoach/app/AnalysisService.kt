@@ -18,6 +18,7 @@ import com.runningcoach.domain.LOOKBACK_WEEKS
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanWorkout
+import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.RUN_TYPES
 import com.runningcoach.domain.RulesEngine
 import com.runningcoach.domain.RunActivity
@@ -39,7 +40,8 @@ private const val ANALYSIS_EVENTS_AHEAD_DAYS = 366L
 
 /**
  * What an Accept on the analysed folder needs: the read-back inputs (`VerificationScope.AfterAccept`), and the analysed
- * workouts, start date, settings and record, so an Accept after any of them changed is refused.
+ * workouts, start date, settings and record, so an Accept after any of them changed is refused. [athleteBasis] is the
+ * athlete's basis the analysis read, which a revised plan's record stores (SPEC AC 72).
  */
 data class AcceptContext(
     val folderId: Long,
@@ -51,6 +53,7 @@ data class AcceptContext(
     val analysedWorkouts: List<PlanWorkout>,
     val analysedSettings: AthleteSettings = AthleteSettings(),
     val analysedRecord: PlanRecord? = null,
+    val athleteBasis: ProgressionBasis? = null,
 )
 
 /** The settings an Accept must find unchanged: all but the rejected fingerprints, which only hide other suggestions. */
@@ -213,6 +216,7 @@ class AnalysisService(
                     anchorName = anchor?.activityId?.let { id -> runs.firstOrNull { it.id == id }?.name },
                     thresholdSettingsId = DtoMapping.runSportSettings(athlete)?.id,
                     planIntent = planIntent,
+                    generated = generated != null,
                 ),
             )
         val accept =
@@ -229,6 +233,7 @@ class AnalysisService(
                     analysedWorkouts = workouts,
                     analysedSettings = settings.forAccept(),
                     analysedRecord = record,
+                    athleteBasis = athleteBasis,
                 )
             }
         val activeInjury = injuryReports.filter { it.active }.maxByOrNull { it.startDate }

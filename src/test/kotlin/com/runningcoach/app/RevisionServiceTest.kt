@@ -1,0 +1,619 @@
+package com.runningcoach.app
+
+import com.runningcoach.data.ActivityDto
+import com.runningcoach.data.AthleteDto
+import com.runningcoach.data.AwayPeriodRecord
+import com.runningcoach.data.EventDto
+import com.runningcoach.data.FolderDto
+import com.runningcoach.data.GoalBeforeLayoffRecord
+import com.runningcoach.data.IntervalsJson
+import com.runningcoach.data.PaceTargetDto
+import com.runningcoach.data.PlanOrigin
+import com.runningcoach.data.PlanRecord
+import com.runningcoach.data.PreferencesStore
+import com.runningcoach.data.StepDto
+import com.runningcoach.data.StretchRecord
+import com.runningcoach.data.TrainingPlanDto
+import com.runningcoach.data.WeekLevelsRecord
+import com.runningcoach.data.WorkoutCreateDto
+import com.runningcoach.data.WorkoutDocDto
+import com.runningcoach.data.WorkoutDto
+import com.runningcoach.domain.DanielsMethod
+import com.runningcoach.domain.FolderStartPolicy
+import com.runningcoach.domain.GeneratedPlan
+import com.runningcoach.domain.LeafStep
+import com.runningcoach.domain.METERS_PER_MILE
+import com.runningcoach.domain.PlanRevision
+import com.runningcoach.domain.PlanWorkout
+import com.runningcoach.domain.RepeatBlock
+import com.runningcoach.domain.RevisedWorkout
+import com.runningcoach.domain.RevisionNames
+import com.runningcoach.domain.RevisionOp
+import com.runningcoach.domain.RevisionOpKind
+import com.runningcoach.domain.RuleIds
+import com.runningcoach.domain.StepAmount
+import com.runningcoach.domain.StepNode
+import com.runningcoach.domain.Suggestion
+import com.runningcoach.domain.SuggestionAction
+import com.runningcoach.domain.statedAmount
+import com.runningcoach.domain.weekIndexFrom
+import com.runningcoach.testing.FakeIntervalsServer
+import com.runningcoach.testing.InMemorySecretStore
+import com.runningcoach.testing.PlanFixtures
+import com.runningcoach.testing.respondJson
+import com.runningcoach.testing.testClient
+import com.runningcoach.ui.SuggestionsHolder
+import io.ktor.http.HttpMethod
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
+import java.time.Clock
+import java.time.LocalDate
+import java.time.ZoneOffset
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * Away Accept end to end on [FakeIntervalsServer] (SPEC AC 69–73, 215, 219–221, 225): an applied 12-week Daniels plan,
+ * built here with down weeks, analysed on Wednesday of its fourth week by an athlete who ran every workout so far, with
+ * a 14-day away period in its weeks 6 and 7.
+ */
+class RevisionServiceTest {
+    @TempDir
+    lateinit var dir: Path
+
+    private val server = FakeIntervalsServer()
+    private val method = DanielsMethod()
+    private val plan: GeneratedPlan =
+        PlanFixtures.generate(
+            PlanFixtures.athleteRequest(method, ceilingFactor = RISING_CEILING, downWeekEvery = method.defaultDownWeekEvery),
+        )
+    private val start = plan.spec.folderStart
+    private val today: LocalDate = start.plusWeeks(3).plusDays(2)
+    private val tomorrow: LocalDate = today.plusDays(1)
+    private val revisedStart: LocalDate = start.plusWeeks(3)
+    private val awayFirst: LocalDate = start.plusWeeks(5)
+    private val awayLast: LocalDate = awayFirst.plusDays(13)
+    private val clock = Clock.fixed(today.atStartOfDay(ZoneOffset.UTC).toInstant(), ZoneOffset.UTC)
+    private val store by lazy { PreferencesStore(dir.resolve("preferences.json")) }
+
+    private val replacedRecord: PlanRecord =
+        DtoMapping.planRecord(plan, OLD_ID, OWNER, OWNER).copy(goalTimeSec = GOAL_50_00)
+
+    /** The generated plan's workouts as intervals.icu holds them in the replaced folder, with the docs it parsed. */
+    private val oldWorkouts: List<WorkoutDto> =
+        plan.workouts.mapIndexed { i, w ->
+            WorkoutDto(OLD_WORKOUT_BASE + i, OLD_ID, w.day, w.name, w.description, "Run", WorkoutDocDto(steps = w.steps.map(::stepDto)))
+        }
+
+    /** A stateful stand-in for the owner's library, applied plan, calendar and history. */
+    private inner class Library {
+        val folders = mutableListOf(FolderDto(OLD_ID, NAME, "PLAN", "${start}T00:00:00"))
+        val workouts = oldWorkouts.toMutableList()
+        var applied = OLD_ID
+        var appliedStart: LocalDate = start
+        private var nextFolderId = REVISED_ID
+        private var nextWorkoutId = REVISED_WORKOUT_BASE
+
+        init {
+            server.on(HttpMethod.Get, "/athlete/$OWNER/folders") { respondJson(json(folders.toList())) }
+            server.on(HttpMethod.Post, "/athlete/$OWNER/folders") {
+                val body = lastBody()
+                val folder =
+                    FolderDto(
+                        nextFolderId++,
+                        body.getValue("name").jsonPrimitive.content,
+                        "PLAN",
+                        body.getValue("start_date_local").jsonPrimitive.content,
+                    )
+                folders += folder
+                respondJson(json(folder))
+            }
+            server.on(HttpMethod.Get, "/athlete/$OWNER/workouts") { respondJson(json(workouts.toList())) }
+            server.on(HttpMethod.Post, "/athlete/$OWNER/workouts") {
+                val body = IntervalsJson.decodeFromString(WorkoutCreateDto.serializer(), server.requests.last().body)
+                val workout =
+                    WorkoutDto(nextWorkoutId++, body.folderId, body.day, body.name, body.description, "Run", parsed(body.description))
+                workouts += workout
+                respondJson(json(workout))
+            }
+            server.on(HttpMethod.Get, "/athlete/$OWNER/training-plan") {
+                val name = folders.single { it.id == applied }.name
+                respondJson(
+                    json(
+                        TrainingPlanDto(
+                            trainingPlanId = applied,
+                            trainingPlanStartDate = "$appliedStart",
+                            timezone = "UTC",
+                            trainingPlan = FolderDto(applied, name),
+                        ),
+                    ),
+                )
+            }
+            server.on(HttpMethod.Put, "/athlete/$OWNER/training-plan") {
+                val body = lastBody()
+                applied =
+                    body
+                        .getValue("training_plan_id")
+                        .jsonPrimitive.content
+                        .toLong()
+                appliedStart = LocalDate.parse(body.getValue("training_plan_start_date").jsonPrimitive.content)
+                respondJson(server.requests.last().body)
+            }
+            server.on(HttpMethod.Get, "/athlete/$OWNER/events") { respondJson(json(events())) }
+            server.on(HttpMethod.Get, "/athlete/$OWNER/activities") { request ->
+                val range = LocalDate.parse(request.url.parameters["oldest"])..LocalDate.parse(request.url.parameters["newest"])
+                respondJson(json(history().filter { LocalDate.parse(it.startDateLocal.take(DATE_LENGTH)) in range }))
+            }
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER", body = json(AthleteDto(OWNER)))
+        }
+
+        /**
+         * The calendar: every workout of the replaced folder, which applying another plan leaves in place (Manual check
+         * M2), and, once one is applied, the applied folder's workouts from its start.
+         */
+        private fun events(): List<EventDto> {
+            val folderStarts = folders.associate { it.id to LocalDate.parse(checkNotNull(it.startDateLocal).take(DATE_LENGTH)) }
+            return workouts
+                .filter { it.folderId == OLD_ID || it.folderId == applied }
+                .map { w ->
+                    val date = folderStarts.getValue(checkNotNull(w.folderId)).plusDays(checkNotNull(w.day).toLong())
+                    EventDto(EVENT_BASE + w.id, "WORKOUT", "${date}T00:00:00", w.name, w.folderId, w.id)
+                }
+        }
+
+        private fun lastBody() = Json.parseToJsonElement(server.requests.last().body).jsonObject
+    }
+
+    private inline fun <reified T> json(value: T): String = IntervalsJson.encodeToString(value)
+
+    /**
+     * The doc intervals.icu parses from a posted [description]: a replaced folder's workout text as it was, or a single
+     * easy step `- <label> <miles>mi <fast>/mi-<slow>/mi Pace intensity=active`, the only text a revision writes anew.
+     */
+    private fun parsed(description: String): WorkoutDocDto {
+        oldWorkouts.firstOrNull { it.description == description }?.let { return checkNotNull(it.workoutDoc) }
+        val step = description.lines().single { it.startsWith("- ") }
+        val match = checkNotNull(SINGLE_STEP.matchEntire(step)) { step }
+        val (label, miles, fast, slow) = match.destructured
+        val pace = PaceTargetDto(seconds(fast), seconds(slow), "secs/mi")
+        return WorkoutDocDto(
+            steps = listOf(StepDto(text = label, distance = miles.toDouble() * METERS_PER_MILE, intensity = "active", pace = pace)),
+        )
+    }
+
+    private fun seconds(pace: String): Double = pace.split(":").let { (m, s) -> m.toDouble() * SECONDS_PER_MINUTE + s.toDouble() }
+
+    private fun stepDto(node: StepNode): StepDto =
+        when (node) {
+            is RepeatBlock -> StepDto(reps = node.reps, steps = node.steps.map(::stepDto))
+            is LeafStep -> {
+                val amount = node.statedAmount
+                StepDto(
+                    text = node.label,
+                    distance = (amount as? StepAmount.Distance)?.meters,
+                    duration = (amount as? StepAmount.Time)?.seconds?.toDouble(),
+                    intensity = node.intensity.wire,
+                    pace = node.pace?.let { PaceTargetDto(it.fastSecPerMi, it.slowSecPerMi, "secs/mi") },
+                )
+            }
+        }
+
+    /**
+     * Every workout of the plan through today run as planned, at 9:00/mi, after six weeks before it each running the
+     * plan's first week again.
+     */
+    private fun history(): List<ActivityDto> {
+        val firstWeek = plan.workouts.filter { it.weekIndex == 0 }
+        val before = (1..HISTORY_WEEKS).flatMap { w -> firstWeek.map { it.date.minusWeeks(w.toLong()) to it.volume } }
+        val planned = plan.workouts.filter { it.date <= today }.map { it.date to it.volume }
+        return (before + planned).mapIndexed { i, (date, metres) ->
+            val seconds = (metres / METERS_PER_MILE * EASY_PACE_SEC).toInt()
+            ActivityDto("a$i", "${date}T07:00:00", "Run", metres, seconds, seconds)
+        }
+    }
+
+    private lateinit var session: AthleteSession
+
+    private fun TestScope.services(): AppServices =
+        AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler))
+
+    private fun TestScope.revisions(): RevisionService {
+        session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services())
+        return RevisionService(session, PlanWriter(session, VerificationRunner(session)))
+    }
+
+    /** Stores the replaced plan's record, as [record], and the athlete's away period. */
+    private fun storePrefs(record: PlanRecord = replacedRecord) =
+        store.update {
+            it
+                .copy(plans = mapOf("$OLD_ID" to record))
+                .withAthlete(OWNER) { s -> s.copy(awayPeriods = listOf(AwayPeriodRecord("$awayFirst", "$awayLast"))) }
+        }
+
+    private suspend fun analyse(): AnalysisContext = AnalysisService(session).analyse(null, null)
+
+    private fun AnalysisContext.away(): Suggestion = suggestions.single { it.ruleId == RuleIds.AWAY }
+
+    private val Suggestion.revise: SuggestionAction.ReviseForAway get() = action as SuggestionAction.ReviseForAway
+
+    /** Analyses, then accepts the Away card: the replace prompt, then the confirmed write. */
+    private suspend fun accepted(revisions: RevisionService): Triple<AnalysisContext, CreateResult.NeedsReplaceConfirmation, CreateResult> {
+        val context = analyse()
+        val ctx = checkNotNull(context.accept)
+        val prompt =
+            assertIs<CreateResult.NeedsReplaceConfirmation>(
+                revisions.acceptAway(context.away().revise, ctx, OWNER, replaceConfirmed = false),
+            )
+        val result =
+            revisions.acceptAway(
+                context.away().revise,
+                ctx,
+                OWNER,
+                replaceConfirmed = true,
+                confirmedPlanId = prompt.info.currentPlanId,
+            )
+        return Triple(context, prompt, result)
+    }
+
+    @Test
+    fun `AC 69, 71, 225 the revised folder holds the workouts after today with the card's ops, dates kept, nothing deleted or rewritten`() =
+        runTest {
+            val library = Library()
+            storePrefs()
+            val revisions = revisions()
+            val context = analyse()
+            val card = context.away()
+            assertTrue(card.writable, "$card")
+
+            val prompt = revisions.acceptAway(card.revise, checkNotNull(context.accept), OWNER, replaceConfirmed = false)
+
+            assertEquals(OLD_ID, assertIs<CreateResult.NeedsReplaceConfirmation>(prompt).info.currentPlanId)
+            assertTrue(server.writes().isEmpty(), "nothing before the prompt is confirmed: ${server.writes()}")
+
+            val result =
+                revisions.acceptAway(
+                    card.revise,
+                    checkNotNull(context.accept),
+                    OWNER,
+                    replaceConfirmed = true,
+                    confirmedPlanId = OLD_ID,
+                )
+
+            val success = assertIs<CreateResult.Success>(result)
+            assertTrue(success.report.passed, "${success.report}")
+            val writes = server.writes()
+            assertEquals(
+                listOf("POST /athlete/$OWNER/folders") + List(success.workoutIds.size) { "POST /athlete/$OWNER/workouts" } +
+                    "PUT /athlete/$OWNER/training-plan",
+                writes.map { "${it.method} ${it.path}" },
+                "no DELETE and no PUT to the replaced folder or its workouts",
+            )
+            val folderBody = Json.parseToJsonElement(writes.first().body).jsonObject
+            assertEquals("$NAME (revised $today)", folderBody.getValue("name").jsonPrimitive.content)
+            assertEquals("${revisedStart}T00:00:00", folderBody.getValue("start_date_local").jsonPrimitive.content)
+            val apply = Json.parseToJsonElement(writes.last().body).jsonObject
+            assertEquals("$REVISED_ID", apply.getValue("training_plan_id").jsonPrimitive.content)
+            assertEquals("$revisedStart", apply.getValue("training_plan_start_date").jsonPrimitive.content)
+
+            // Each written workout on its own date: the replaced one there, renamed and rewritten only where the card says.
+            val ops = card.revise.ops.associateBy { it.workoutId }
+            val oldByDate = oldWorkouts.associateBy { start.plusDays(checkNotNull(it.day).toLong()) }
+            val written = library.workouts.filter { it.folderId == REVISED_ID }
+            val writtenByDate = written.associateBy { revisedStart.plusDays(checkNotNull(it.day).toLong()) }
+            assertTrue(writtenByDate.keys.all { it > today }, "AC 225: ${writtenByDate.keys}")
+            val kept = oldByDate.filter { (date, w) -> date > today && ops[w.id]?.kind != RevisionOpKind.REMOVE }
+            assertEquals(kept.keys, writtenByDate.keys)
+            for ((date, old) in kept) {
+                val op = ops[old.id]
+                val now = writtenByDate.getValue(date)
+                assertEquals(op?.name ?: old.name, now.name, "$date")
+                assertEquals(op?.description ?: old.description, now.description, "$date")
+            }
+            assertTrue(ops.values.any { it.kind == RevisionOpKind.REMOVE } && ops.values.any { it.kind == RevisionOpKind.REPLACE })
+
+            // The replaced folder reads back as it was, and so does its record.
+            assertEquals(oldWorkouts, library.workouts.filter { it.folderId == OLD_ID })
+            assertEquals(NAME, library.folders.single { it.id == OLD_ID }.name)
+            assertEquals(replacedRecord, store.load().plans.getValue("$OLD_ID"))
+        }
+
+    @Test
+    fun `AC 72, 215, 219 a fresh record - copied description, today's basis, rebased down weeks and levels, stretches, moved goal`() =
+        runTest {
+            Library()
+            storePrefs()
+            val (context, _, result) = accepted(revisions())
+            assertIs<CreateResult.Success>(result)
+
+            val record = store.load().plans.getValue("$REVISED_ID")
+            val shift = 3
+            val rebased = { byWeek: Map<Int, Double> -> byWeek.mapKeys { it.key - shift }.filterKeys { it >= 0 } }
+            val replacedLevels = checkNotNull(replacedRecord.levels)
+            // Tomorrow is a Thursday, so the revised folder opens with a lead-in and its full week 1 is the replaced week 5.
+            val revisedWeeks = weekIndexFrom(revisedStart, checkNotNull(plan.spec.raceDate))
+            assertEquals(
+                replacedRecord.copy(
+                    folderId = REVISED_ID,
+                    requestedStartDate = "$tomorrow",
+                    basis = DtoMapping.progressionBasisRecord(checkNotNull(checkNotNull(context.accept).athleteBasis)),
+                    goalTimeSec = GOAL_51_00,
+                    goalBeforeLayoff = GoalBeforeLayoffRecord("$awayFirst", GOAL_50_00, "$awayLast"),
+                    downWeekIndexes = replacedRecord.downWeekIndexes.map { it - shift }.filter { it >= 0 },
+                    replacedLongestRuns = rebased(replacedRecord.replacedLongestRuns),
+                    replacedVolumes = rebased(replacedRecord.replacedVolumes),
+                    stretches = listOf(StretchRecord("$awayFirst", "$awayLast", "UNAVAILABLE")),
+                    runCaps = null,
+                    levels = WeekLevelsRecord(replacedLevels.weeks[shift], replacedLevels.weeks.drop(shift + 1).take(revisedWeeks)),
+                    revisedFrom = OLD_ID,
+                ),
+                record,
+            )
+            assertEquals(PlanOrigin.GENERATED, record.origin)
+            assertEquals(listOf(shift), replacedRecord.downWeekIndexes, "this week, the revised folder's first, is a down week")
+            assertEquals(listOf(0), record.downWeekIndexes)
+            // AC 219 by calendar week: each revised full week's level is the replaced plan's for the same Monday.
+            val levels = checkNotNull(record.levels)
+            levels.weeks.forEachIndexed { k, level ->
+                val monday = revisedStart.plusWeeks(1L + k)
+                assertEquals(replacedLevels.weeks[weekIndexFrom(start, monday)], level, "$monday")
+            }
+        }
+
+    @Test
+    fun `AC 73, 220, 221 analysing the revised plan right after Accept gives no Away card and no rule 1, 2 or 5 suggestion`() =
+        runTest {
+            Library()
+            storePrefs()
+            val (before, _, result) = accepted(revisions())
+            assertIs<CreateResult.Success>(result)
+
+            val after = analyse()
+
+            assertEquals(REVISED_ID, after.folderId)
+            assertTrue(after.suggestions.none { it.ruleId == RuleIds.AWAY }, "AC 73: ${after.suggestions}")
+            val volume = setOf(RuleIds.rule(1), RuleIds.rule(2), RuleIds.rule(5))
+            assertEquals(emptyList(), before.suggestions.filter { it.ruleId in volume }.map { it.reason }, "the replaced plan, followed")
+            assertEquals(emptyList(), after.suggestions.filter { it.ruleId in volume }.map { it.reason }, "AC 221")
+        }
+
+    @Test
+    fun `AC 220 under a lower ceiling the revised plan's unchanged weeks get exactly the replaced plan's rule 1 cuts`() =
+        runTest {
+            Library()
+            storePrefs()
+            // Under the first taper week, after the card's stretch and window, and under the weeks before them.
+            val ceiling = plan.weeks[FIRST_TAPER_WEEK].volume - 2 * METERS_PER_MILE
+            store.update { p -> p.withAthlete(OWNER) { it.copy(volumeCeilingMeters = ceiling) } }
+            val (before, _, result) = accepted(revisions())
+            assertIs<CreateResult.Success>(result)
+            val changed =
+                before
+                    .away()
+                    .revise.ops
+                    .map { it.workoutId }
+                    .toSet()
+
+            val after = analyse()
+
+            fun cutDates(context: AnalysisContext) =
+                context.suggestions
+                    .filter {
+                        it.ruleId ==
+                            RuleIds.rule(
+                                1,
+                            ) &&
+                            it.targetWorkoutId != null
+                    }.map { checkNotNull(it.targetDate) }
+                    .toSet()
+            val unchangedBefore =
+                before.suggestions
+                    .filter {
+                        it.ruleId == RuleIds.rule(1) &&
+                            it.targetWorkoutId != null &&
+                            it.targetWorkoutId !in changed &&
+                            it.targetDate!! > today
+                    }.map { checkNotNull(it.targetDate) }
+                    .toSet()
+            assertTrue(unchangedBefore.isNotEmpty(), "the ceiling cuts some week of the replaced plan")
+            assertEquals(unchangedBefore, cutDates(after).filter { it !in awayFirst..awayLast.plusDays(14) }.toSet())
+        }
+
+    @Test
+    fun `AC 70 a taken revised name gets the first free number, and a stale or external plan writes nothing`() =
+        runTest {
+            val library = Library()
+            library.folders += FolderDto(TAKEN_ID, "$NAME (revised $today)", "PLAN", "${start}T00:00:00")
+            library.folders += FolderDto(TAKEN_ID + 1, "$NAME (revised $today) 2", "PLAN", "${start}T00:00:00")
+            storePrefs()
+            val revisions = revisions()
+            val context = analyse()
+            val ctx = checkNotNull(context.accept)
+
+            // The folder changed since the analysis.
+            library.workouts[0] = library.workouts[0].copy(name = "Renamed")
+            assertEquals(
+                CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, RevisionService.CHANGED),
+                revisions.acceptAway(context.away().revise, ctx, OWNER, replaceConfirmed = true, confirmedPlanId = OLD_ID),
+            )
+            library.workouts[0] = oldWorkouts[0]
+            // A plan not built here is never revised (AC 75).
+            val external = ctx.copy(analysedRecord = replacedRecord.copy(origin = PlanOrigin.EXTERNAL))
+            assertEquals(
+                CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, RevisionService.NOT_BUILT_HERE),
+                revisions.acceptAway(context.away().revise, external, OWNER, replaceConfirmed = true, confirmedPlanId = OLD_ID),
+            )
+            // A write in flight for the athlete: Busy, nothing sent.
+            val busy = session.writes.runOrBusy(OWNER, null) { revisions.acceptAway(context.away().revise, ctx, OWNER, true, OLD_ID) }
+            assertEquals(CreateResult.Busy, busy)
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+
+            assertIs<CreateResult.Success>(
+                revisions.acceptAway(context.away().revise, ctx, OWNER, replaceConfirmed = true, confirmedPlanId = OLD_ID),
+            )
+            assertEquals("$NAME (revised $today) 3", library.folders.last().name)
+        }
+
+    @Test
+    fun `AC 75 an external plan's Away card is advisory`() =
+        runTest {
+            Library()
+            storePrefs(replacedRecord.copy(origin = PlanOrigin.EXTERNAL))
+            revisions()
+
+            assertTrue(!analyse().away().writable)
+        }
+
+    @Test
+    fun `folders start on the Monday on or before tomorrow, Manual check M1's result, and keep each workout's date`() {
+        assertEquals(FolderStartPolicy.MONDAY_ON_OR_BEFORE_TOMORROW, RevisionService.FOLDER_START)
+        val wednesday = LocalDate.of(2027, 3, 31)
+        val sunday = LocalDate.of(2027, 4, 4)
+        assertEquals(LocalDate.of(2027, 3, 29), PlanRevision.folderStart(wednesday, FolderStartPolicy.MONDAY_ON_OR_BEFORE_TOMORROW))
+        assertEquals(LocalDate.of(2027, 4, 5), PlanRevision.folderStart(sunday, FolderStartPolicy.MONDAY_ON_OR_BEFORE_TOMORROW))
+        assertEquals(LocalDate.of(2027, 4, 1), PlanRevision.folderStart(wednesday, FolderStartPolicy.TOMORROW))
+
+        val workout = { id: Long, date: LocalDate -> PlanWorkout(id, OLD_ID, 0, "Run $id", "text $id", null) to date }
+        val dated =
+            listOf(
+                workout(1, wednesday),
+                workout(2, wednesday.plusDays(1)),
+                workout(3, wednesday.plusDays(2)),
+                workout(4, wednesday.plusDays(3)),
+            )
+        val ops = listOf(RevisionOp(2, RevisionOpKind.REMOVE), RevisionOp(3, RevisionOpKind.REPLACE, "Easy 3.0 mi", "- easy 3mi"))
+        assertEquals(
+            listOf(
+                RevisedWorkout(1, wednesday.plusDays(2), "Easy 3.0 mi", "- easy 3mi"),
+                RevisedWorkout(2, wednesday.plusDays(3), "Run 4", "text 4"),
+            ),
+            PlanRevision.workouts(dated, ops, wednesday, wednesday.plusDays(1)),
+        )
+        assertEquals(
+            "Spring (revised 2027-03-31) 3",
+            RevisionNames.name("Spring", "revised", wednesday, setOf("Spring (revised 2027-03-31)", "Spring (revised 2027-03-31) 2")),
+        )
+        assertEquals("Spring (revised 2027-03-31)", RevisionNames.name("Spring", "revised", wednesday, setOf("Spring")))
+    }
+
+    @Test
+    fun `the holder shows the replace prompt, writes nothing when declined, and writes then analyses again when confirmed`() =
+        runTest {
+            Library()
+            storePrefs()
+            val holder = holder()
+            holder.analyse().join()
+            val card = assertNotNull(holder.state.value.context).away()
+
+            holder.accept(card).join()
+            assertEquals(
+                OLD_ID,
+                holder.state.value.replacePrompt
+                    ?.currentPlanId,
+            )
+            holder.declineReplace()
+            assertNull(holder.state.value.replacePrompt)
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+            // The prompt's write lock is released before the user accepts again.
+            testScheduler.runCurrent()
+
+            holder
+                .accept(
+                    holder.state.value.context!!
+                        .away(),
+                ).join()
+            holder.confirmReplace().join()
+
+            assertIs<CreateResult.Success>(holder.state.value.revision)
+            assertNull(holder.state.value.replacePrompt)
+            assertEquals(
+                REVISED_ID,
+                holder.state.value.context
+                    ?.folderId,
+                "analysed again, on the applied revised plan",
+            )
+            assertTrue(
+                holder.state.value.context!!
+                    .suggestions
+                    .none { it.ruleId == RuleIds.AWAY },
+            )
+        }
+
+    @Test
+    fun `rejecting an Away card stores its fingerprint and changes no goal (AC 78, 215)`() =
+        runTest {
+            Library()
+            storePrefs()
+            val holder = holder()
+            holder.analyse().join()
+
+            holder
+                .reject(
+                    holder.state.value.context!!
+                        .away(),
+                ).join()
+
+            assertEquals(
+                GOAL_50_00,
+                store
+                    .load()
+                    .plans
+                    .getValue("$OLD_ID")
+                    .goalTimeSec,
+            )
+            holder.analyse().join()
+            assertTrue(
+                holder.state.value.context!!
+                    .suggestions
+                    .none { it.ruleId == RuleIds.AWAY },
+            )
+            assertTrue(server.writes().isEmpty())
+        }
+
+    private fun TestScope.holder(): SuggestionsHolder {
+        session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services())
+        val writer = PlanWriter(session, VerificationRunner(session))
+        return SuggestionsHolder(
+            session,
+            AnalysisService(session),
+            AcceptService(session, VerificationRunner(session)),
+            backgroundScope,
+            revisions = RevisionService(session, writer),
+        )
+    }
+
+    private companion object {
+        const val OWNER = "i900071"
+        const val NAME = "Spring 10K"
+        const val OLD_ID = 610L
+        const val REVISED_ID = 620L
+        const val TAKEN_ID = 700L
+        const val OLD_WORKOUT_BASE = 6100L
+        const val REVISED_WORKOUT_BASE = 6200L
+        const val EVENT_BASE = 90000L
+        const val HISTORY_WEEKS = 6L
+
+        // A ceiling over the athlete's volume, so the plan's weeks rise with its levels.
+        const val RISING_CEILING = 1.4
+        const val FIRST_TAPER_WEEK = 9
+        const val EASY_PACE_SEC = 540.0
+        const val SECONDS_PER_MINUTE = 60
+        const val DATE_LENGTH = 10
+
+        // 50:00 moved 2% for a 14-day stretch.
+        const val GOAL_50_00 = 3000
+        const val GOAL_51_00 = 3060
+
+        val SINGLE_STEP = Regex("""- (\S+) ([\d.]+)mi (\d+:\d+)/mi-(\d+:\d+)/mi Pace intensity=active""")
+    }
+}

@@ -148,6 +148,17 @@ object ProgressionRule {
         return result
     }
 
+    /**
+     * The [levels] of a plan built from [basis] over its [fullWeeks] full weeks, its current volume as the level before
+     * week 1: what rule 1 holds a plan to whose record stores no levels (SPEC AC 187, 219); null without a current volume.
+     */
+    fun levels(
+        basis: ProgressionBasis,
+        runsPerWeek: Int,
+        perSessionStep: Double,
+        fullWeeks: Int,
+    ): WeekLevels? = basis.currentVolume?.let { WeekLevels(it, levels(it, basis.regainVolume, runsPerWeek, perSessionStep, fullWeeks)) }
+
     /** Weeks [level] is held before it may rise: [REGAIN_HOLD_WEEKS] below [established], else [BUILD_HOLD_WEEKS]. */
     fun holdWeeks(
         level: Double,

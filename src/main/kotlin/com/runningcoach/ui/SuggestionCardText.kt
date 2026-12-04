@@ -1,5 +1,6 @@
 package com.runningcoach.ui
 
+import com.runningcoach.app.ReplaceInfo
 import com.runningcoach.app.shortReason
 import com.runningcoach.domain.DATE_LOCALE
 import com.runningcoach.domain.DAY_MONTH
@@ -17,6 +18,10 @@ import java.time.format.TextStyle
 /** What the threshold confirmation must say about what changes and what does not (SPEC AC 88). */
 internal const val THRESHOLD_CONFIRM_TEXT =
     "Workouts carry explicit pace ranges and will not change. Zone colouring of past runs will change."
+
+/** What a revised plan leaves in intervals.icu (Manual check M2): applying it keeps the old plan's future workouts. */
+internal const val OLD_WORKOUTS_STAY =
+    "The current plan's workouts from tomorrow on stay in intervals.icu; clear them there, as RunningCoach never deletes anything."
 
 /** The card's main button: Accept, or none for an advisory. */
 internal enum class CardButton { ACCEPT, NONE }
@@ -131,3 +136,19 @@ private fun pace(
     secPerMi: Double?,
     units: Units,
 ): String = secPerMi?.let(units::pace) ?: "not set"
+
+/**
+ * The lines under an Away card's diff: its own [Suggestion.notes], such as its goal line, then, when it can be accepted,
+ * what accepting writes and what it leaves in intervals.icu (SPEC AC 69, 71).
+ */
+internal fun awayCardNotes(s: Suggestion): List<String> =
+    s.notes +
+        listOfNotNull(
+            "Accepting writes a revised copy of this plan from tomorrow and applies it in place of the current one. $OLD_WORKOUTS_STAY"
+                .takeIf { s.writable },
+        )
+
+/** The replace prompt for a revised plan, naming the applied plan [info] it replaces (SPEC AC 69). */
+internal fun revisionReplaceText(info: ReplaceInfo): String =
+    "\"${info.currentPlanName}\" is applied, with ${info.futureWorkoutEventCount} of its workouts on the calendar from today. " +
+        "The revised plan is applied in its place from tomorrow. $OLD_WORKOUTS_STAY"

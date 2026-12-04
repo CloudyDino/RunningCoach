@@ -184,6 +184,8 @@ data class AnalysisInput(
      * record), a Race plan with nothing judged as intended.
      */
     val planIntent: PlanIntent = PlanIntent.NONE,
+    /** Whether [plan] was built here (its record's origin is GENERATED), so a revision of it can be written (SPEC AC 75). */
+    val generated: Boolean = false,
 )
 
 /**

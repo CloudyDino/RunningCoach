@@ -39,7 +39,6 @@ import com.runningcoach.domain.ManualRaceResult
 import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.PlanGoal
 import com.runningcoach.domain.PlanIntent
-import com.runningcoach.domain.PlanSpec
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.ProgressionBasis
@@ -205,14 +204,11 @@ object DtoMapping {
     fun goalBeforeLayoffRecord(g: GoalBeforeLayoff): GoalBeforeLayoffRecord =
         GoalBeforeLayoffRecord(g.layoffStart.toString(), g.goalSec, g.layoffLast.toString())
 
-    fun progressionBasisRecord(spec: PlanSpec): ProgressionBasisRecord =
-        ProgressionBasisRecord(
-            spec.currentVolume,
-            spec.establishedVolume,
-            spec.recentInjury,
-            spec.recentLongestRun,
-            spec.currentVolumeEdited,
-        )
+    /** [basis] as a record stores it; null without a current volume, which rule 1 then takes from the athlete's basis. */
+    fun progressionBasisRecord(basis: ProgressionBasis): ProgressionBasisRecord? =
+        basis.currentVolume?.let {
+            ProgressionBasisRecord(it, basis.establishedVolume, basis.recentInjury, basis.recentLongestRun, basis.currentVolumeEdited)
+        }
 
     fun injuryReport(r: InjuryReportRecord): InjuryReport =
         InjuryReport(LocalDate.parse(r.startDate), r.note, r.resolvedOn?.let(LocalDate::parse))
@@ -248,7 +244,7 @@ object DtoMapping {
             requestedStartDate = spec.startDate.toString(),
             runsPerWeek = spec.runsPerWeek,
             peakCeiling = spec.volumeCeiling,
-            basis = progressionBasisRecord(spec),
+            basis = progressionBasisRecord(spec.basis),
             goalTimeSec = spec.goalTimeSec,
             origin = PlanOrigin.GENERATED,
             planType = spec.goal.type.name,

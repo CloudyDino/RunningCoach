@@ -2,10 +2,13 @@ package com.runningcoach.app
 
 import com.runningcoach.data.FolderCreateDto
 import com.runningcoach.data.IntervalsApiException
+import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.TrainingPlanDto
 import com.runningcoach.data.WorkoutCreateDto
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.GeneratedPlan
+import com.runningcoach.domain.RevisedWorkout
+import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.VerificationScope
 import kotlinx.coroutines.withContext
@@ -51,6 +54,21 @@ sealed interface CreateResult {
     data object Busy : CreateResult
 }
 
+/**
+ * A plan folder to write: its [name], Monday [folderStart] and requested [startDate], its [workouts], the [method] and
+ * [raceDate] it is verified against, and the [record] stored for it once created, given its folder id. A generated plan
+ * is written as one, and so is a plan revised from the applied one (SPEC AC 69).
+ */
+data class RevisionToWrite(
+    val name: String,
+    val folderStart: LocalDate,
+    val startDate: LocalDate,
+    val workouts: List<RevisedWorkout>,
+    val method: TrainingMethod,
+    val raceDate: LocalDate?,
+    val record: (folderId: Long) -> PlanRecord,
+)
+
 /** Writes a generated plan to intervals.icu: a folder and its workouts under the owner, optionally applied to the selected athlete. */
 class PlanWriter(
     private val session: AthleteSession,
@@ -78,13 +96,46 @@ class PlanWriter(
         confirmedPlanId: Long? = null,
         athleteId: String = session.selectedAthleteId.value,
     ): CreateResult {
+        val spec = plan.spec
+        val folder =
+            RevisionToWrite(
+                name = spec.name,
+                folderStart = spec.folderStart,
+                startDate = spec.startDate,
+                workouts = plan.workouts.map { RevisedWorkout(it.day, it.date, it.name, it.description) },
+                method = spec.method,
+                raceDate = spec.raceDate,
+                record = { folderId -> DtoMapping.planRecord(plan, folderId, session.ownerId, athleteId) },
+            )
+        return write(folder, mode, replaceConfirmed, confirmedPlanId, athleteId)
+    }
+
+    /**
+     * Writes [revision], a plan revised from [athleteId]'s applied one, as [create] writes a plan in
+     * [CreateMode.CREATE_AND_APPLY], with the same name check, replace prompt, date preflight, record and verification
+     * (SPEC AC 69). It only creates: no workout or folder that exists is written to (AC 71).
+     */
+    suspend fun createRevision(
+        revision: RevisionToWrite,
+        replaceConfirmed: Boolean,
+        confirmedPlanId: Long? = null,
+        athleteId: String = session.selectedAthleteId.value,
+    ): CreateResult = write(revision, CreateMode.CREATE_AND_APPLY, replaceConfirmed, confirmedPlanId, athleteId)
+
+    private suspend fun write(
+        folder: RevisionToWrite,
+        mode: CreateMode,
+        replaceConfirmed: Boolean,
+        confirmedPlanId: Long?,
+        athleteId: String,
+    ): CreateResult {
         val confirmed = if (replaceConfirmed) confirmedPlanId ?: promptedPlanIds[athleteId] else null
-        return session.writes.runOrBusy(athleteId, CreateResult.Busy) { createExclusive(plan, mode, confirmed, athleteId) }
+        return session.writes.runOrBusy(athleteId, CreateResult.Busy) { createExclusive(folder, mode, confirmed, athleteId) }
     }
 
     /** Runs [createUnderNameLock] holding the owner's folder-name lock until its folder POST ends (or it returns). */
     private suspend fun createExclusive(
-        plan: GeneratedPlan,
+        folder: RevisionToWrite,
         mode: CreateMode,
         confirmedPlanId: Long?,
         athleteId: String,
@@ -93,7 +144,7 @@ class PlanWriter(
         var held = true
         names.lock()
         try {
-            return createUnderNameLock(plan, mode, confirmedPlanId, athleteId) {
+            return createUnderNameLock(folder, mode, confirmedPlanId, athleteId) {
                 if (held) {
                     held = false
                     names.unlock()
@@ -105,19 +156,18 @@ class PlanWriter(
     }
 
     private suspend fun createUnderNameLock(
-        plan: GeneratedPlan,
+        folder: RevisionToWrite,
         mode: CreateMode,
         confirmedPlanId: Long?,
         athleteId: String,
         releaseNameLock: () -> Unit,
     ): CreateResult {
-        val spec = plan.spec
-        val folderStart = spec.folderStart
+        val folderStart = folder.folderStart
         // `R/AGENTS.md` §7: intervals.icu dates each workout as the Monday folder start + day, so they must not drift apart.
-        if (plan.workouts.any { folderStart.plusDays(it.day.toLong()) != it.date }) {
+        if (folder.workouts.any { folderStart.plusDays(it.day.toLong()) != it.date }) {
             return CreateResult.Failure(PREFLIGHT_CALL, "workout days do not match their dates from folder Monday $folderStart")
         }
-        if (session.ownerFolders().any { it.name == spec.name }) return CreateResult.FolderExists(spec.name)
+        if (session.ownerFolders().any { it.name == folder.name }) return CreateResult.FolderExists(folder.name)
         val planDto = session.trainingPlan(athleteId)
         val today = session.today(planDto)
         val applying = mode == CreateMode.CREATE_AND_APPLY
@@ -128,7 +178,7 @@ class PlanWriter(
                 return CreateResult.NeedsReplaceConfirmation(info)
             }
         }
-        if (spec.startDate < today || plan.workouts.any { it.date < today }) {
+        if (folder.startDate < today || folder.workouts.any { it.date < today }) {
             return CreateResult.Failure(PREFLIGHT_CALL, "plan contains dates before today")
         }
 
@@ -139,11 +189,11 @@ class PlanWriter(
         var callWrites = true
         val folderId =
             try {
-                val folderBody = FolderCreateDto(name = spec.name, startDateLocal = "${folderStart}T00:00:00")
+                val folderBody = FolderCreateDto(name = folder.name, startDateLocal = "${folderStart}T00:00:00")
                 val id = session.client.createFolder(ownerId, folderBody).id
                 releaseNameLock()
                 createdFolderId = id
-                for (workout in plan.workouts.sortedBy { it.day }) {
+                for (workout in folder.workouts.sortedBy { it.day }) {
                     call = "POST /athlete/$ownerId/workouts (day ${workout.day})"
                     val body = WorkoutCreateDto(folderId = id, day = workout.day, name = workout.name, description = workout.description)
                     workoutIds += session.client.createWorkout(ownerId, body).id
@@ -169,16 +219,16 @@ class PlanWriter(
                 return failure(call, createdFolderId, workoutIds, "failed (${e.message})")
             }
 
-        val record = DtoMapping.planRecord(plan, folderId, ownerId, athleteId)
+        val record = folder.record(folderId)
         withContext(session.services.ioDispatcher) {
             session.services.prefs.update { it.copy(plans = it.plans + (folderId.toString() to record)) }
         }
         val report =
             verifier.run(
                 folderId,
-                plan.workouts.size,
-                spec.method,
-                spec.raceDate,
+                folder.workouts.size,
+                folder.method,
+                folder.raceDate,
                 VerificationScope.AfterCreate,
                 athleteId,
             )

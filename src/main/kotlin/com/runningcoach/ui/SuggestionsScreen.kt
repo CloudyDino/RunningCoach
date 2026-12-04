@@ -117,6 +117,7 @@ fun SuggestionsScreen(holder: SuggestionsHolder) {
         context?.record?.let { GoalPanel(it.goalTimeSec, holder) }
         InjuryPanel(context?.activeInjury, holder)
         state.result?.let { AcceptResultView(it) }
+        state.revision?.let { CreateResultView(it) }
         if (context != null && !state.loading) {
             if (context.suggestions.isEmpty()) {
                 Panel(Modifier.fillMaxWidth()) {
@@ -130,6 +131,7 @@ fun SuggestionsScreen(holder: SuggestionsHolder) {
         }
     }
     state.confirming?.let { ThresholdConfirm(it, holder) }
+    state.replacePrompt?.let { RevisionReplaceDialog(it, holder) }
 }
 
 /** Shown while the folder's method is unknown: its suggestions cannot be accepted until one is chosen (AC 63). */

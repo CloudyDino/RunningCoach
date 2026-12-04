@@ -151,13 +151,14 @@ object RulesEngine {
         val panes = if (before != null && after != null) shownPanes(before, after, readBack, previewText) else null
         val action = draft.action ?: target?.let { SuggestionAction.WorkoutEdit }
         // An edit is only as sound as the zones it was built from, which only a fully labelled plan states. A goal
-        // update or a threshold write touches no workout, so it needs neither.
+        // update or a threshold write touches no workout, so it needs neither. A revision is only written for a plan
+        // built here (SPEC AC 75).
         val writable =
             when (action) {
                 null -> false
                 SuggestionAction.WorkoutEdit -> edited != null && input.methodKnown && input.fullyLabelled
                 is SuggestionAction.StoreGoal, is SuggestionAction.WriteThreshold -> true
-                is SuggestionAction.ReviseForAway -> false
+                is SuggestionAction.ReviseForAway -> input.methodKnown && input.fullyLabelled && input.generated
             }
         return Suggestion(
             ruleId = draft.ruleId,
