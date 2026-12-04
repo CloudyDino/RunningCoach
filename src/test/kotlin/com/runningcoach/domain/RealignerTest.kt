@@ -126,7 +126,7 @@ class RealignerTest {
     private fun layoff(days: Int): DateStretch = today.minusDays(2).let { DateStretch(it.minusDays(days - 1L), it) }
 
     @Test
-    fun `AC 134 a Race plan is generated from tomorrow to its race date with the record's values and today's basis and anchor`() {
+    fun `AC 134 a Race plan is generated from today to its race date with the record's values and today's basis and anchor`() {
         val plan = plan()
         val basis = ProgressionBasis(currentVolume = 40 * METERS_PER_MILE, recentLongestRun = 12 * METERS_PER_MILE)
 
@@ -134,7 +134,8 @@ class RealignerTest {
 
         val spec = assertNotNull(proposal.plan, "${proposal.failingChecks} ${proposal.notes}").spec
         val built = plan.spec
-        assertEquals(tomorrow, spec.startDate)
+        // From today, not yet run (REQUEST 14).
+        assertEquals(today, spec.startDate)
         assertEquals(built.raceDate, spec.raceDate)
         assertEquals(built.raceDate, proposal.raceDate)
         assertEquals(PlanGoal.Race(checkNotNull(built.raceDate), TEN_K_M), spec.goal)
@@ -356,10 +357,22 @@ class RealignerTest {
     }
 
     @Test
+    fun `REQUEST 14 a plan is realigned from today, or from tomorrow once today's run is done, and never touches an earlier day`() {
+        val plan = plan()
+        val notRun = Realigner.propose(input(plan))
+        val ran = Realigner.propose(input(plan, history = history() + run(today)))
+
+        assertEquals(today, assertNotNull(notRun.plan).spec.startDate)
+        assertTrue(notRun.plan.workouts.all { it.date >= today })
+        assertEquals(tomorrow, assertNotNull(ran.plan).spec.startDate)
+        assertTrue(ran.plan.workouts.all { it.date > today }, "today's planned workout stays once run")
+    }
+
+    @Test
     fun `AC 143 Rebuild from this week keeps a Base plan's last full week, else 6 weeks, and gives Maintenance 16`() {
         val base = Realigner.propose(input(plan(PlanType.BASE, baseWeeks = 12)), option = RealignOption.REBUILD)
         val spec = assertNotNull(base.plan).spec
-        assertEquals(tomorrow, spec.startDate)
+        assertEquals(today, spec.startDate)
         // The 12-week plan from 15 Feb ends on Sunday 9 May.
         assertEquals(LocalDate.of(2027, 5, 9), spec.endDate)
 

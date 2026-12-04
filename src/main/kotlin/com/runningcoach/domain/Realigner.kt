@@ -9,7 +9,7 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
-/** How a Base or Maintenance plan is realigned (SPEC AC 141): its workouts moved later, or rebuilt from tomorrow. */
+/** How a Base or Maintenance plan is realigned (SPEC AC 141): its workouts moved later, or rebuilt from today. */
 enum class RealignOption { SHIFT_LATER, REBUILD }
 
 /**
@@ -25,8 +25,9 @@ data class RealignInput(
 )
 
 /**
- * A realigned plan (SPEC AC 133–148): rebuilt from tomorrow ([plan]) or the applied plan's workouts moved later
- * ([shifted], read from the Monday on or before tomorrow), with its [intent]; null both while there is none to propose.
+ * A realigned plan (SPEC AC 133–148): rebuilt from its first day ([plan]), today, or tomorrow once today's run is done
+ * ([AnalysisInput.firstChangeableDay], REQUEST 14), or the applied plan's workouts moved later ([shifted], read from the
+ * Monday on or before that day), with its [intent]; null both while there is none to propose.
  * [diff] compares it with the applied plan week by week, and [failingChecks] names each check it fails. A Race plan
  * races on [raceDate]; a Base or Maintenance plan offers [options], [option] the one taken. [notes] are what the card
  * says besides, [goal] the moved goal its record stores, and [layoff] rule 0's layoff it returns from, if any. [basis]
@@ -63,8 +64,9 @@ private data class DiffWorkout(
 
 /**
  * Realigns an applied plan to the athlete as of today (SPEC AC 133–148, 228–230). A Race plan is generated again from
- * tomorrow to its race date, kept unless moved, from today's basis and anchor, returning first from rule 0's layoff and
- * every recent away stretch. A Base or Maintenance plan is rebuilt from tomorrow, or, after a layoff, has its workouts
+ * its first day ([AnalysisInput.firstChangeableDay]: today, or tomorrow once today's run is done) to its race date, kept
+ * unless moved, from today's basis and anchor, returning first from rule 0's layoff and every recent away stretch. A
+ * Base or Maintenance plan is rebuilt from that day, or, after a layoff, has its workouts
  * from the layoff's first day moved later by whole weeks. Never mutates its input, and the same input always gives
  * the same proposal.
  */
@@ -119,7 +121,10 @@ object Realigner {
             plan = built.plan,
             shifted = built.shifted,
             intent = built.intent,
-            diff = proposed?.let { diff(plan.method, upcoming(plan).filter { it.date > input.today }, it, input.today) }.orEmpty(),
+            diff =
+                proposed
+                    ?.let { diff(plan.method, upcoming(plan).filter { it.date >= input.firstChangeableDay }, it, input.firstChangeableDay) }
+                    .orEmpty(),
             failingChecks = built.failing,
             options = options,
             option = taken,
@@ -176,17 +181,20 @@ object Realigner {
         return if (current != null && current >= returning) todays else todays.copy(currentVolume = returning)
     }
 
-    /** [layoff] as a realigned plan's record stores it: through the Accept day, today, which the plan leaves unplanned (SPEC AC 235). */
+    /**
+     * [layoff] as a realigned plan's record stores it: through the Accept day, today, so a day missed before the
+     * realigned plan's first run still counts as the same layoff (SPEC AC 235).
+     */
     private fun realigned(
         layoff: DateStretch?,
         today: LocalDate,
     ): DateStretch? = layoff?.let { DateStretch(it.first, maxOf(it.last, today)) }
 
     /**
-     * [plan] generated again of its own type from tomorrow (SPEC AC 134, 135, 143): a Race plan to [race], a Base plan to
-     * its last full week or 6 full weeks, whichever is longer, a Maintenance plan for its 16 weeks; with the record's
-     * request values, today's basis and anchor, and the away and limited days resolved today, returning first from
-     * [layoff] and from every away stretch whose return window reaches tomorrow. A race closer than 6 plan weeks gives
+     * [plan] generated again of its own type from its first day (SPEC AC 134, 135, 143; REQUEST 14): a Race plan to
+     * [race], a Base plan to its last full week or 6 full weeks, whichever is longer, a Maintenance plan for its 16 weeks;
+     * with the record's request values, today's basis and anchor, and the away and limited days resolved today, returning
+     * first from [layoff] and from every away stretch whose return window reaches that day. A race closer than 6 plan weeks gives
      * none (AC 140).
      */
     private fun rebuild(
@@ -197,19 +205,19 @@ object Realigner {
         layoff: DateStretch?,
     ): Built {
         val today = input.today
-        val tomorrow = today.plusDays(1)
+        val first = input.firstChangeableDay
         val goal =
             when (input.planIntent.planType) {
                 PlanType.RACE -> {
                     val date = checkNotNull(race)
                     // Counted whole, so no date the card can be given is walked day by day past the longest plan.
-                    val weeks = PlanRequestValidator.weeksBetween(tomorrow, date)
+                    val weeks = PlanRequestValidator.weeksBetween(first, date)
                     val range = PlanRequestValidator.PLAN_WEEKS
                     if (date <= today || weeks < range.first) return Built(notes = listOf(TOO_CLOSE))
                     if (weeks > range.last) return Built(failing = listOf(PlanRequestValidator.planWeeksMessage(date, weeks)))
                     PlanGoalInput.Race(date, checkNotNull(realign.raceDistanceM) { "A Race plan's record has its distance" })
                 }
-                PlanType.BASE -> PlanGoalInput.Base(baseWeeks(plan, tomorrow))
+                PlanType.BASE -> PlanGoalInput.Base(baseWeeks(plan, first))
                 PlanType.MAINTENANCE -> PlanGoalInput.Maintenance
                 PlanType.POST_RACE -> error("A Post-race plan is not realigned")
             }
@@ -218,8 +226,8 @@ object Realigner {
             PlanAvailability.around(
                 input.calendarSpans,
                 input.activitiesFrom,
-                tomorrow,
-                checkNotNull(goal.goal()).lastDay(tomorrow),
+                first,
+                checkNotNull(goal.goal()).lastDay(first),
                 recorded.flatMap { it.first.datesUntil(it.last.plusDays(1)).toList() },
             )
         val held =
@@ -244,7 +252,7 @@ object Realigner {
                 method = plan.method,
                 anchor = input.anchor,
                 goal = goal,
-                startDate = tomorrow,
+                startDate = first,
                 runsPerWeek = input.runsPerWeek,
                 unavailableDays = DayOfWeek.entries.toSet() - realign.runDays,
                 longRunDay = realign.longRunDay,
@@ -292,11 +300,11 @@ object Realigner {
     }
 
     /**
-     * [plan]'s workouts from [layoff]'s first day moved D = 7⌈d/7⌉ days later, those landing on or before today dropped
-     * (SPEC AC 142), read from the Monday on or before tomorrow. The runs in the layoff's return window are capped as
+     * [plan]'s workouts from [layoff]'s first day moved D = 7⌈d/7⌉ days later, those landing before its first day
+     * ([AnalysisInput.firstChangeableDay]) dropped (SPEC AC 142; REQUEST 14), read from the Monday on or before that day. The runs in the layoff's return window are capped as
      * rule 0 caps them (AC 33, 34), and then those on limited and away days and in away stretches' return windows
      * follow the Limited and Away cards (AC 229). Its intent is [plan]'s, its weeks moved with its workouts, around the
-     * layoff and the time away resolved today, each away stretch whole, from before tomorrow too, as the Away card
+     * layoff and the time away resolved today, each away stretch whole, from before that day too, as the Away card
      * resolves it. It is judged by the basis its record stores ([basis]), so Accept leaves no rule card (AC 222).
      */
     private fun shiftLater(
@@ -306,24 +314,24 @@ object Realigner {
         layoff: DateStretch,
     ): Built {
         val today = input.today
-        val tomorrow = today.plusDays(1)
-        val start = mondayOnOrBefore(tomorrow)
+        val first = input.firstChangeableDay
+        val start = mondayOnOrBefore(first)
         val shift = DAYS_PER_WEEK.toLong() * Math.ceilDiv(layoff.days, DAYS_PER_WEEK)
         val folder = FolderSnapshot(GeneratedPlan.PREVIEW_FOLDER_ID, plan.folder.name, start)
-        val read = { workouts: List<PlanWorkout> -> WorkoutClassifier.classify(folder, workouts, plan.method, null, plan.paces, tomorrow) }
+        val read = { workouts: List<PlanWorkout> -> WorkoutClassifier.classify(folder, workouts, plan.method, null, plan.paces, first) }
         val moved =
             read(
                 plan.workouts
                     .map { it to it.date.plusDays(shift) }
-                    .filter { (workout, date) -> workout.date >= layoff.first && date > today }
+                    .filter { (workout, date) -> workout.date >= layoff.first && date >= first }
                     .map { (workout, date) ->
                         workout.workout.copy(folderId = folder.id, day = ChronoUnit.DAYS.between(start, date).toInt())
                     },
             )
-        val last = moved.workouts.maxOfOrNull { it.date } ?: tomorrow
-        val resolved = PlanAvailability.around(input.calendarSpans, input.activitiesFrom, tomorrow, last)
+        val last = moved.workouts.maxOfOrNull { it.date } ?: first
+        val resolved = PlanAvailability.around(input.calendarSpans, input.activitiesFrom, first, last)
         val basis = basis(input, plan.method, layoff)
-        val intent = shiftedIntent(input, plan, layoff, resolved, basis, start, tomorrow, last, shift)
+        val intent = shiftedIntent(input, plan, layoff, resolved, basis, start, first, last, shift)
         var encodable = true
         val edited = { analysed: AnalysedPlan, drafts: List<RuleDraft> ->
             val (workouts, written) = edited(analysed, drafts)
@@ -366,7 +374,7 @@ object Realigner {
 
     /**
      * The intent of [plan]'s workouts moved [shift] days later into a folder from [start] through [last], requested from
-     * [tomorrow] ([PlanRevision.rebase]): its down weeks, replaced volumes and levels moved with them, judged without
+     * [first], its first day ([PlanRevision.rebase]): its down weeks, replaced volumes and levels moved with them, judged without
      * stored levels by [basis]; held around [layoff], realigned around it, and the away and limited days [resolved] today;
      * with no stored run caps, so its capped days are judged by date.
      */
@@ -377,11 +385,11 @@ object Realigner {
         resolved: PlanAvailability,
         basis: ProgressionBasis,
         start: LocalDate,
-        tomorrow: LocalDate,
+        first: LocalDate,
         last: LocalDate,
         shift: Long,
     ): PlanIntent {
-        val weeks = PlanRevision.rebase(plan, input.planIntent, input.planBasis, basis, input.runsPerWeek, start, tomorrow, last, shift)
+        val weeks = PlanRevision.rebase(plan, input.planIntent, input.planBasis, basis, input.runsPerWeek, start, first, last, shift)
         return input.planIntent.copy(
             downWeekIndexes = weeks.downWeekIndexes,
             replacedLongestRuns = weeks.replacedLongestRuns,
@@ -443,16 +451,17 @@ object Realigner {
     private fun upcoming(plan: AnalysedPlan): List<DiffWorkout> = plan.workouts.map { DiffWorkout(it.date, it.workout.name, it.volume) }
 
     /**
-     * One line per Mon–Sun week from tomorrow's to the later of the two plans' last (SPEC AC 144): its Monday, then the
-     * [current] and the [proposed] week's volume and workout titles, each in [method]'s unit.
+     * One line per Mon–Sun week from the week of [from], the realigned plan's first day, to the later of the two plans'
+     * last (SPEC AC 144): its Monday, then the [current] and the [proposed] week's volume and workout titles, each in
+     * [method]'s unit.
      */
     private fun diff(
         method: TrainingMethod,
         current: List<DiffWorkout>,
         proposed: List<DiffWorkout>,
-        today: LocalDate,
+        from: LocalDate,
     ): List<PlanDiffLine> {
-        val first = mondayOnOrBefore(today.plusDays(1))
+        val first = mondayOnOrBefore(from)
         val last = mondayOnOrBefore((current + proposed).maxOfOrNull { it.date } ?: first)
         val week = { workouts: List<DiffWorkout>, monday: LocalDate ->
             val inWeek = workouts.filter { mondayOnOrBefore(it.date) == monday }

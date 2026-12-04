@@ -102,8 +102,9 @@ class SuggestionCardTextTest {
         assertEquals(
             listOf(
                 "Goal 50:00 → 50:30",
-                "Accepting writes the realigned plan from tomorrow and applies it in place of the current one. The current " +
-                    "plan's planned workouts from tomorrow on are deleted from intervals.icu.",
+                "Accepting writes the realigned plan from today on and applies it in place of the current one. The current " +
+                    "plan's planned workouts from today on are deleted from intervals.icu. If you've already run today, " +
+                    "today's workout stays and the change starts tomorrow.",
             ),
             realignCardNotes(realign),
         )
@@ -114,7 +115,7 @@ class SuggestionCardTextTest {
         )
         assertEquals(listOf(Realigner.TOO_CLOSE), realignCardNotes(realign.copy(plan = null, notes = listOf(Realigner.TOO_CLOSE))))
         assertEquals(
-            "\"Spring 10K\" is applied. The realigned plan is applied in its place from tomorrow. 12 planned workouts from " +
+            "\"Spring 10K\" is applied. The realigned plan is applied in its place. 12 planned workouts from " +
                 "Thu 11 Mar on will be deleted from intervals.icu.",
             replacePlanText(ReplaceInfo(7, "Spring 10K", 12, LocalDate.of(2027, 3, 11)), REALIGN_REPLACES),
         )
@@ -129,12 +130,13 @@ class SuggestionCardTextTest {
         val notes = awayCardNotes(away.copy(writable = true))
         assertEquals("Goal 50:00 → 51:00", notes.first())
         assertEquals(
-            "Accepting writes a revised copy of this plan from tomorrow and applies it in place of the current one. " +
-                "The current plan's planned workouts from tomorrow on are deleted from intervals.icu.",
+            "Accepting writes a revised copy of this plan from today on and applies it in place of the current one. " +
+                "The current plan's planned workouts from today on are deleted from intervals.icu. If you've already run " +
+                "today, today's workout stays and the change starts tomorrow.",
             notes.last(),
         )
         assertEquals(
-            "\"Spring 10K\" is applied. The revised plan is applied in its place from tomorrow. 1 planned workout from " +
+            "\"Spring 10K\" is applied. The revised plan is applied in its place. 1 planned workout from " +
                 "Thu 11 Mar on will be deleted from intervals.icu.",
             replacePlanText(ReplaceInfo(7, "Spring 10K", 1, LocalDate.of(2027, 3, 11)), REVISION_REPLACES),
         )

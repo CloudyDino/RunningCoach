@@ -20,9 +20,10 @@ import java.util.concurrent.ConcurrentHashMap
 enum class CreateMode { CREATE_ONLY, CREATE_AND_APPLY }
 
 /**
- * The plan applying a new one would replace, and how many of its planned workouts, dated [deleteFrom] (tomorrow) or
- * later, the replace deletes from the calendar (AC 89, 91). [deleteFrom] is null, and nothing is counted or deleted,
- * when the athlete's time zone is unknown.
+ * The plan applying a new one would replace, and how many of its planned workouts, dated [deleteFrom] or later, the
+ * replace deletes from the calendar (AC 89, 91): from today, or from tomorrow when the athlete has already run today and
+ * has a workout of it planned today, which then stays (REQUEST 14). [deleteFrom] is null, and nothing is counted or
+ * deleted, when the athlete's time zone is unknown.
  */
 data class ReplaceInfo(
     val currentPlanId: Long,
@@ -172,12 +173,13 @@ class PlanWriter(
      * [replaceConfirmed] covers only the applied plan [confirmedPlanId], by default the one the last
      * [CreateResult.NeedsReplaceConfirmation] for [athleteId] named, and any other applied plan is prompted for again.
      * The first failed write stops the sequence. Once a confirmed replace is applied, the replaced plan's workout events
-     * that the prompt announced and that are still dated after today are deleted, stopping at the first failed delete
+     * that the prompt announced and that are still dated today or later are deleted, today's kept once the athlete has run
+     * today (REQUEST 14), stopping at the first failed delete
      * ([CreateResult.Success.deleteFailure]); nothing else is ever removed from intervals.icu, and no workout or folder
      * that exists is written to (SPEC AC 71). A folder that [FolderToWrite.revises] a plan is refused unless that plan is
      * the one applied, and always raises the replace prompt first; its [FolderToWrite.preflight] runs before anything
-     * else under the lock, and one holding a day on or before today, read just before the first write, is refused with
-     * [RevisionService.NEW_DAY] (SPEC AC 225).
+     * else under the lock, and one holding a day before today, read just before the first write, or holding today once
+     * the athlete has run today, is refused with [RevisionService.NEW_DAY] (SPEC AC 225, REQUEST 14).
      */
     suspend fun write(
         folder: FolderToWrite,
@@ -237,21 +239,27 @@ class PlanWriter(
         if (folder.revises != null && applied != folder.revises) return CreateResult.Failure(PREFLIGHT_CALL, NOT_APPLIED)
         if (applying && applied != null && applied != confirmedPlanId) {
             // What is deleted is judged in the athlete's own zone only; without it nothing is counted or deleted.
-            val deleteToday = session.athleteToday(planDto)
-            val replaced = deleteToday?.let { replacedWorkouts(athleteId, applied, it) }.orEmpty()
-            prompts[athleteId] = Prompted(applied, replaced.mapTo(HashSet()) { it.id })
+            val replaced = session.athleteToday(planDto)?.let { replacedWorkouts(athleteId, applied, it) }
+            val events = replaced?.events.orEmpty()
+            prompts[athleteId] = Prompted(applied, events.mapTo(HashSet()) { it.id })
             val name = planDto.trainingPlan?.name ?: "plan $applied"
-            return CreateResult.NeedsReplaceConfirmation(ReplaceInfo(applied, name, replaced.size, deleteToday?.plusDays(1)))
+            return CreateResult.NeedsReplaceConfirmation(ReplaceInfo(applied, name, events.size, replaced?.from))
         }
         // So a revision is only ever written once the user confirmed it in place of that plan (SPEC AC 69).
         check(folder.revises == null || (applying && confirmedPlanId == folder.revises)) { "A revision is written only once confirmed" }
         if (folder.startDate < today || folder.workouts.any { it.date < today }) {
-            return CreateResult.Failure(PREFLIGHT_CALL, "plan contains dates before today")
+            // A revision was built for a day that has passed since, so it is proposed again (SPEC AC 225).
+            return CreateResult.Failure(PREFLIGHT_CALL, if (folder.revises != null) RevisionService.NEW_DAY else PAST_DATES)
         }
-        // Midnight may have passed since the revision was built, so today is read again just before the first write.
-        val writeDay = session.today(planDto)
-        if (folder.revises != null && (folder.startDate <= writeDay || folder.workouts.any { it.date <= writeDay })) {
-            return CreateResult.Failure(PREFLIGHT_CALL, RevisionService.NEW_DAY)
+        // Midnight may have passed since the revision was built, so today is read again just before the first write; a
+        // revision holding today is refused, too, once the athlete has run today (REQUEST 14).
+        if (folder.revises != null) {
+            val writeDay = session.today(planDto)
+            val holdsToday = folder.startDate <= writeDay || folder.workouts.any { it.date <= writeDay }
+            val first = if (holdsToday) session.firstChangeableDay(writeDay, athleteId) else writeDay
+            if (folder.startDate < first || folder.workouts.any { it.date < first }) {
+                return CreateResult.Failure(PREFLIGHT_CALL, RevisionService.NEW_DAY)
+            }
         }
 
         val ownerId = session.ownerId
@@ -328,20 +336,30 @@ class PlanWriter(
         return CreateResult.Failure(call, "$call $reason. $created")
     }
 
+    /** The planned workouts replacing a plan deletes, [events], dated [from] or later. */
+    private class Replaced(
+        val from: LocalDate,
+        val events: List<CalendarEvent>,
+    )
+
     /**
-     * [athleteId]'s planned workouts applied from the plan [planId] and dated after [today], in the athlete's timezone:
-     * what replacing that plan deletes. Races, notes, sick, injured and holiday days, other plans' workouts and anything
-     * today or earlier are never among them, and completed activities are not calendar events.
+     * [athleteId]'s planned workouts applied from the plan [planId] and dated [today] or later, in the athlete's own
+     * timezone: what replacing that plan deletes (REQUEST 13, 14). A workout planned today stays once the athlete has a
+     * run dated today, so they are counted from tomorrow then; their runs are read only when one is planned today. Races,
+     * notes, sick, injured and holiday days, other plans' workouts and anything before today are never among them, and
+     * completed activities are not calendar events.
      */
     private suspend fun replacedWorkouts(
         athleteId: String,
         planId: Long,
         today: LocalDate,
-    ): List<CalendarEvent> {
-        val tomorrow = today.plusDays(1)
-        return session.futureEvents(tomorrow, athleteId).filter {
-            it.category == CalendarEvent.WORKOUT && it.planFolderId == planId && it.date >= tomorrow
-        }
+    ): Replaced {
+        val events =
+            session.futureEvents(today, athleteId).filter {
+                it.category == CalendarEvent.WORKOUT && it.planFolderId == planId && it.date >= today
+            }
+        val from = if (events.any { it.date == today }) session.firstChangeableDay(today, athleteId) else today
+        return Replaced(from, events.filter { it.date >= from })
     }
 
     /**
@@ -365,7 +383,7 @@ class PlanWriter(
         if (announced.isEmpty()) return null
         val doomed =
             try {
-                replacedWorkouts(athleteId, planId, today).map { it.id }.filter { it in announced }
+                replacedWorkouts(athleteId, planId, today).events.map { it.id }.filter { it in announced }
             } catch (e: IntervalsApiException) {
                 return notDeleted(announced.size, announced.size)
             }
@@ -382,6 +400,9 @@ class PlanWriter(
     companion object {
         /** [CreateResult.Failure.failedCall] when the plan was rejected before any write. */
         const val PREFLIGHT_CALL = "preflight"
+
+        /** [CreateResult.Failure.message] for a new plan holding a date before today (AC 104); only today or later is written. */
+        const val PAST_DATES = "plan contains dates before today"
 
         /** [CreateResult.Failure.message] when a revised plan's original is not the athlete's applied plan (SPEC AC 61, 69). */
         const val NOT_APPLIED = "the plan is not the athlete's applied plan, so it is not revised; analyse the applied plan"

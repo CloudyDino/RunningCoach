@@ -162,13 +162,14 @@ class RealignHolder(
     fun setOption(option: RealignOption): Job = again { input, proposal -> Realigner.propose(input, proposal.raceDate, option) }
 
     /**
-     * Whether the card's race date field offers [date]: after tomorrow and 6 to 30 plan weeks from it, as the plan
-     * builder's race date (SPEC AC 139, 140).
+     * Whether the card's race date field offers [date]: after the realigned plan's first day (today, or tomorrow once
+     * today's run is done) and 6 to 30 plan weeks from it, as the plan builder's race date (SPEC AC 139, 140; REQUEST 14).
      */
     fun raceDateSelectable(date: LocalDate): Boolean {
-        val tomorrow = context?.today?.plusDays(1) ?: return false
+        val analysed = context ?: return false
+        val first = analysed.realignableInput?.firstChangeableDay ?: analysed.today
         val weeks = PlanRequestValidator.PLAN_WEEKS
-        return date > tomorrow && PlanRequestValidator.weeksBetween(tomorrow, date) in weeks.first.toLong()..weeks.last.toLong()
+        return date > first && PlanRequestValidator.weeksBetween(first, date) in weeks.first.toLong()..weeks.last.toLong()
     }
 
     /**

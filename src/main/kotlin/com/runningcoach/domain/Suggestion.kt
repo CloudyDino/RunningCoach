@@ -133,7 +133,8 @@ sealed interface SuggestionAction {
     ) : SuggestionAction
 
     /**
-     * Revises the analysed plan around the away [stretch] it was not built around: its workouts after today with [ops]
+     * Revises the analysed plan around the away [stretch] it was not built around: its workouts from today, or from
+     * tomorrow once today's run is done ([AnalysisInput.firstChangeableDay]), with [ops]
      * applied, and [goal], when set, as the moved goal (SPEC AC 61–68, 214). On a Race plan whose stretch's return window
      * runs into its peak or taper, the card carries the [laterRace] note, and [realignOffered] when the plan can be
      * realigned instead (an applied plan built here, AC 77, 133).
@@ -202,7 +203,13 @@ data class AnalysisInput(
     val revisable: Revisable = Revisable.NOT_BUILT_HERE,
     /** What [plan]'s record says it was built from, set only when it can be realigned (SPEC AC 133); else null. */
     val realignInput: RealignInput? = null,
-)
+) {
+    /**
+     * The first day an Away or Realign card's plan changes: today, or tomorrow once [activities] hold today's run
+     * ([PlanRevision.firstChangeableDay], REQUEST 14).
+     */
+    val firstChangeableDay: LocalDate get() = PlanRevision.firstChangeableDay(today, activities)
+}
 
 /**
  * Whether an Away card's revision of the analysed plan can be written, else why not ([reason], which its advisory card

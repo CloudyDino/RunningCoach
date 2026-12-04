@@ -21,8 +21,11 @@ import java.time.format.TextStyle
 internal const val THRESHOLD_CONFIRM_TEXT =
     "Workouts carry explicit pace ranges and will not change. Zone colouring of past runs will change."
 
-/** What accepting an Away or Realign card deletes from intervals.icu: the replaced plan's planned workouts after today. */
-internal const val OLD_WORKOUTS_DELETED = "The current plan's planned workouts from tomorrow on are deleted from intervals.icu."
+/** What accepting an Away or Realign card deletes from intervals.icu: the replaced plan's planned workouts from today on. */
+internal const val OLD_WORKOUTS_DELETED = "The current plan's planned workouts from today on are deleted from intervals.icu."
+
+/** What a write that would change today does once the athlete has run today (REQUEST 14). */
+internal const val TODAY_KEPT_AFTER_RUN = "If you've already run today, today's workout stays and the change starts tomorrow."
 
 /** The card's main button: Accept, or none for an advisory. */
 internal enum class CardButton { ACCEPT, NONE }
@@ -156,10 +159,10 @@ internal fun awayCardNotes(s: Suggestion): List<String> =
 
 /** What accepting a card that writes [plan] does, and what it deletes from intervals.icu (SPEC AC 69, 146). */
 private fun acceptWrites(plan: String) =
-    "Accepting writes $plan from tomorrow and applies it in place of the current one. $OLD_WORKOUTS_DELETED"
+    "Accepting writes $plan from today on and applies it in place of the current one. $OLD_WORKOUTS_DELETED $TODAY_KEPT_AFTER_RUN"
 
 /** What applying the [kind] plan does to the applied one, in its replace prompt (SPEC AC 69, 146). */
-private fun replaces(kind: String) = "The $kind plan is applied in its place from tomorrow."
+private fun replaces(kind: String) = "The $kind plan is applied in its place."
 
 /** What applying a revised plan does to the applied one, in its replace prompt (SPEC AC 69). */
 internal val REVISION_REPLACES = replaces("revised")

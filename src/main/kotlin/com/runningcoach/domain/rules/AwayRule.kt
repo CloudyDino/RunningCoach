@@ -35,9 +35,10 @@ import kotlin.math.abs
 /**
  * The Away card (SPEC AC 61–68, 76–79, 83, 208–210, 214, 216): one for each away stretch, from the athlete's away periods
  * and UNAVAILABLE calendar spans, that the analysed plan was not built around (its record lists none with the same first
- * and last day) and that still changes a workout after today. It removes the stretch's workouts after today, turns those
- * in its return window into one easy step each, moves a removed long run or session onto an easy run of its week where
- * the plan allows it, and moves a set goal. The race is never touched, and nothing dated today or earlier is.
+ * and last day) and that still changes a workout from its first changeable day, today, or tomorrow once today's run is
+ * done (AnalysisInput.firstChangeableDay, REQUEST 14). It removes the stretch's workouts from that day, turns those in
+ * its return window into one easy step each, moves a removed long run or session onto an easy run of its week where
+ * the plan allows it, and moves a set goal. The race is never touched, nor is anything dated before that day.
  */
 internal object AwayRule {
     fun drafts(input: AnalysisInput): List<RuleDraft> = cards(input) { away, stretch -> away.card(stretch) }
@@ -48,7 +49,7 @@ internal object AwayRule {
      */
     fun changes(input: AnalysisInput): List<AwayChange> = cards(input) { away, stretch -> away.revision(stretch)?.changes }.flatten()
 
-    /** [card] of each away stretch the analysed plan was not built around that has not ended by today. */
+    /** [card] of each away stretch the analysed plan was not built around that has not ended before its first changeable day. */
     private fun <T : Any> cards(
         input: AnalysisInput,
         card: (Away, DateStretch) -> T?,
@@ -72,7 +73,7 @@ internal object AwayRule {
             )
         return availability
             .awayStretches()
-            .filter { it.last > input.today && it !in recorded.awayStretches }
+            .filter { it.last >= input.firstChangeableDay && it !in recorded.awayStretches }
             .mapNotNull { card(away, it) }
     }
 }
@@ -127,7 +128,7 @@ private class Away(
 
     /** What [stretch]'s card changes; null when it changes nothing. */
     fun revision(stretch: DateStretch): AwayRevision? {
-        val upcoming = plan.workouts.filter { it.date > input.today && it.kind != WorkoutKind.RACE }
+        val upcoming = plan.workouts.filter { it.date >= input.firstChangeableDay && it.kind != WorkoutKind.RACE }
         val removed = upcoming.filter { it.date in stretch.first..stretch.last }
         val changes = removed.associate { it.workout.id to AwayChange(it) }.toMutableMap()
         val window = GradedReturn.window(stretch)
@@ -229,7 +230,7 @@ private class Away(
 
     /**
      * Moves the removed long run or session [moved] onto the easy run nearest it in its Mon–Sun week, the earlier on a
-     * tie, dated after today, unchanged by the card and on no away, limited or return-window day, when the plan still
+     * tie, dated from the first changeable day, unchanged by the card and on no away, limited or return-window day, when the plan still
      * [fits] with it there (SPEC AC 67, 68); whether it moved.
      */
     private fun move(
@@ -240,7 +241,7 @@ private class Away(
         val target =
             plan.workouts
                 .filter {
-                    it.date > input.today &&
+                    it.date >= input.firstChangeableDay &&
                         mondayOnOrBefore(it.date) == week &&
                         it.kind == WorkoutKind.EASY &&
                         it.workout.id !in changes &&
@@ -330,8 +331,8 @@ private class Away(
                         "${shares.joinToString(" then ") { "${wholePercent(it)}%" }} of the ${formatVolume(method, vPre)} " +
                         "pre-away week over ${input.runsPerWeek} runs"
             }
-        return "Away ${stretch.first.format(DAY_MONTH)} – ${stretch.last.format(DAY_MONTH)} ($days): its workouts after today are " +
-            "removed$moves$back."
+        return "Away ${stretch.first.format(DAY_MONTH)} – ${stretch.last.format(DAY_MONTH)} ($days): its workouts from " +
+            "${if (input.firstChangeableDay == input.today) "today" else "tomorrow"} on are removed$moves$back."
     }
 
     private fun op(change: AwayChange): RevisionOp {

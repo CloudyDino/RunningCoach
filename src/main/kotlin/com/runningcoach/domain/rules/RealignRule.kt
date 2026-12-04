@@ -19,7 +19,7 @@ internal object RealignRule {
             if (proposal.shifted != null) {
                 "its workouts move later by whole weeks"
             } else {
-                "it is rebuilt from tomorrow from your current fitness"
+                "it is rebuilt from ${if (input.firstChangeableDay == input.today) "today" else "tomorrow"} from your current fitness"
             }
         return listOf(
             RuleDraft(

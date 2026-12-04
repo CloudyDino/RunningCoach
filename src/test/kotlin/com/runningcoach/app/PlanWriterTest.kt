@@ -12,6 +12,7 @@ import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.PlanGoal
 import com.runningcoach.domain.ProgressionRule
+import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.PlanFixtures
@@ -68,6 +69,7 @@ class PlanWriterTest {
         private val failApply: Boolean = false,
         private val failingDelete: Long? = null,
         var timezone: String? = "UTC",
+        var activities: String = "[]",
     ) {
         val folders = existingFolders.mapIndexed { i, name -> """{"id":${i + 1},"name":"$name"}""" }.toMutableList()
         val workouts = mutableListOf<String>()
@@ -114,6 +116,7 @@ class PlanWriterTest {
                 appliedStart = body["training_plan_start_date"]!!.jsonPrimitive.content
                 respondJson(server.requests.last().body)
             }
+            server.on(HttpMethod.Get, "/athlete/$COACHED/activities") { respondJson(activities) }
             server.on(HttpMethod.Get, "/athlete/$COACHED/events") {
                 val left = Json.parseToJsonElement(events).jsonArray.filter { it.jsonObject["id"]!!.jsonPrimitive.long !in deleted }
                 respondJson(JsonArray(left).toString())
@@ -320,7 +323,7 @@ class PlanWriterTest {
         }
 
     @Test
-    fun `AC 91, REQUEST 13 confirming a replace deletes the replaced plan's workouts from tomorrow, as many as the prompt said`() =
+    fun `AC 91, REQUEST 13, 14 confirming a replace deletes the replaced plan's workouts from today, as many as the prompt said`() =
         runTest {
             val tomorrow = today.plusDays(1)
             val events =
@@ -340,18 +343,19 @@ class PlanWriterTest {
             val writer = writer()
 
             val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY, false))
-            assertEquals(ReplaceInfo(APPLIED_ID, "plan $APPLIED_ID", 2, tomorrow), prompt.info)
+            // Today's workout too, with no run yet today; yesterday's never (REQUEST 14).
+            assertEquals(ReplaceInfo(APPLIED_ID, "plan $APPLIED_ID", 3, today), prompt.info)
             // A workout of the replaced plan that appears after the prompt was not counted, so it is not deleted.
             intervals.events = (events + event(11, today.plusDays(8), APPLIED_ID)).joinToString(",", "[", "]")
 
             val result = assertIs<CreateResult.Success>(writer.create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = true))
 
             assertEquals(null, result.deleteFailure)
-            assertEquals(listOf(1L, 2L), intervals.deleted)
+            assertEquals(listOf(1L, 2L, 5L), intervals.deleted)
             assertEquals(prompt.info.futureWorkoutEventCount, intervals.deleted.size)
             val writes = server.writes().map { "${it.method} ${it.path}" }
             val apply = writes.indexOf("PUT /athlete/$COACHED/training-plan")
-            assertEquals(listOf("DELETE /athlete/$COACHED/events/1", "DELETE /athlete/$COACHED/events/2"), writes.drop(apply + 1))
+            assertEquals(listOf(1, 2, 5).map { "DELETE /athlete/$COACHED/events/$it" }, writes.drop(apply + 1))
             assertEquals(FOLDER_ID, intervals.appliedPlanId)
         }
 
@@ -372,6 +376,56 @@ class PlanWriterTest {
             // The failing delete is retried as the one event it names, and nothing after it is sent.
             val deletes = server.writes().filter { it.method == "DELETE" }.map { it.path.substringAfterLast('/') }
             assertEquals(listOf("1") + List(IntervalsClient.MAX_ATTEMPTS) { "2" }, deletes)
+        }
+
+    @Test
+    fun `REQUEST 14 once the athlete has run today, today's planned workout is neither counted nor deleted`() =
+        runTest {
+            val events =
+                listOf(event(1, today, APPLIED_ID), event(2, today.plusDays(1), APPLIED_ID), event(3, today.minusDays(1), APPLIED_ID))
+            val ran = """[{"id":"r1","start_date_local":"${today}T07:00:00","type":"Run","distance":5000,"moving_time":1500}]"""
+            val intervals = Intervals(appliedPlanId = APPLIED_ID, events = events.joinToString(",", "[", "]"), activities = ran)
+            val writer = writer()
+
+            val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY, false))
+            assertEquals(ReplaceInfo(APPLIED_ID, "plan $APPLIED_ID", 1, today.plusDays(1)), prompt.info)
+            assertIs<CreateResult.Success>(writer.create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = true))
+
+            assertEquals(listOf(2L), intervals.deleted)
+        }
+
+    @Test
+    fun `REQUEST 14 a revision holding today is written while today's run is not done, and refused once it is`() =
+        runTest {
+            val fromToday = PlanFixtures.plan(PlanFixtures.request(DanielsMethod()).copy(startDate = today), 1.2)
+            val revision = {
+                FolderToWrite
+                    .of(
+                        fromToday,
+                    ) { DtoMapping.planRecord(fromToday, it, OWNER, COACHED) }
+                    .copy(revises = APPLIED_ID)
+            }
+            val intervals = Intervals(appliedPlanId = APPLIED_ID)
+            intervals.activities =
+                """[{"id":"r1","start_date_local":"${today}T07:00:00","type":"Run","distance":5000,"moving_time":1500}]"""
+            val writer = writer()
+
+            val refused = writer.write(revision(), CreateMode.CREATE_AND_APPLY, replaceConfirmed = true, confirmedPlanId = APPLIED_ID)
+
+            assertEquals(CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, RevisionService.NEW_DAY), refused)
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+
+            intervals.activities = "[]"
+            val written = writer.write(revision(), CreateMode.CREATE_AND_APPLY, replaceConfirmed = true, confirmedPlanId = APPLIED_ID)
+
+            assertIs<CreateResult.Success>(written)
+            assertEquals(
+                "${mondayOnOrBefore(today)}T00:00:00",
+                Json
+                    .parseToJsonElement(server.writes().first().body)
+                    .jsonObject["start_date_local"]!!
+                    .jsonPrimitive.content,
+            )
         }
 
     @ParameterizedTest

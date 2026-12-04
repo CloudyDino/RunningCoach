@@ -24,7 +24,7 @@ import com.runningcoach.ui.theme.cardTitle
 
 /** What the Realign card does, under its title (SPEC §4). */
 private const val REALIGN_TEXT =
-    "Rebuilds the plan from tomorrow to fit your current fitness: a Race plan keeps its race and taper, returning first " +
+    "Rebuilds the plan from today to fit your current fitness: a Race plan keeps its race and taper, returning first " +
         "from time off; a Base or Maintenance plan moves its workouts later or starts again from this week."
 
 /**

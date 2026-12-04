@@ -425,14 +425,15 @@ Method. Every item names its book source (author, book and chapter) or is marked
   the plan builder preselects Post-race recovery and says why. From a week before to a week after the recovery's last day
   it offers Maintenance first, or Base building toward the pre-race volume, starting the day after, as the athlete
   returns to normal running before structured training (Hansons HHM ch. 11). The offer windows are app defaults.
-- **Realignment**: a race plan is generated again from tomorrow to the same race date, which the card lets the user
+- **Realignment**: a race plan is generated again from today to the same race date, which the card lets the user
   move, from today's basis and anchor, returning first from rule 0's layoff and from every recent away stretch of 3 days
   or more. It keeps the usual shape, peaking about three weeks before race week (Daniels DRF ch. 13), and a short block
   gives up interval weeks before threshold weeks, keeping at least three threshold weeks (Daniels DRF ch. 10). Fewer
-  than 6 weeks to the race gives no rebuild until the race moves. A Base or Maintenance plan is rebuilt from tomorrow,
+  than 6 weeks to the race gives no rebuild until the race moves. A Base or Maintenance plan is rebuilt from today,
   or after a layoff has its workouts moved later by whole weeks; moved workouts follow the away and limited rules. A
-  race inside an away stretch stays. Post-race plans are not realigned. app default (no book source) for the 6-week
-  floor, the whole-week shift and the rebuild.
+  race inside an away stretch stays. Post-race plans are not realigned. Once the athlete has a run dated today, the
+  realigned plan starts tomorrow instead. app default (no book source) for the 6-week floor, the whole-week shift and
+  the rebuild.
 - **New-race threshold**: time away of more than 28 days asks for a new race instead of moving the goal, on rule 0's,
   the Away card's and the Realign card's text (Hansons HHM ch. 5, where Daniels DRF ch. 9's middle return band ends).
   Pfitzinger FRR ch. 7 is stricter, about 21 days without cross-training. It is advice only and never blocks a plan or
@@ -468,9 +469,10 @@ Method. Every item names its book source (author, book and chapter) or is marked
   day as written, is never removed, moved, capped or converted, and counts as neither a long run nor a session. app
   default (no book source)
 - **Revised folders**: accepting an Away card or a Realign card writes a new folder and applies it through the same
-  replace prompt as a new plan; the folder starts on the Monday on or before tomorrow and holds workouts from tomorrow
-  only, so nothing today or earlier changes. The replaced folder and its record are never touched or deleted; once the
-  new plan is applied, the replaced plan's planned workouts from tomorrow on are deleted from the calendar (see the
+  replace prompt as a new plan; the folder starts on the Monday on or before today and holds workouts from today on, so
+  nothing before today changes. Once the athlete has a run dated today, today's planned workout is kept as it is and
+  the new plan starts tomorrow. The replaced folder and its record are never touched or deleted; once the new plan is
+  applied, the replaced plan's planned workouts from the new plan's first day on are deleted from the calendar (see the
   trap on replacing a plan), which the card and the prompt say. Each written plan gets a fresh record whose stored
   levels let rule 1 judge it. app default (no book source)
 - **Recovery labels**: a recovery after 20 s strides or 8 s hill sprints is labelled `walk back`, and every other
@@ -590,17 +592,18 @@ Test: [IntervalsClientTest.kt](/src/test/kotlin/com/runningcoach/data/IntervalsC
 
 Applying a plan with `PUT /athlete/{id}/training-plan` leaves the replaced plan's planned workouts on the calendar
 (manual check M2). So once a confirmed replace has written and applied the new plan, the app deletes the replaced
-plan's planned workouts dated tomorrow or later, in the athlete's timezone. intervals.icu links each event applied from
+plan's planned workouts dated today or later, in the athlete's timezone. intervals.icu links each event applied from
 a plan to it: the `Event` schema carries `plan_folder_id`, the plan folder it came from, and `plan_workout_id`, the
 workout. An event is deleted only when its `category` is `WORKOUT`, its `plan_folder_id` is the replaced plan's id and
-its date is tomorrow or later; anything else, an event without `plan_folder_id` included, is kept. Races, notes, SICK,
-INJURED and HOLIDAY events, other plans' workouts and anything today or earlier are never deleted, and completed
-activities are not events. The replace prompt counts these workouts and names their first day. After the apply the
+its date is today or later; anything else, an event without `plan_folder_id` included, is kept. Races, notes, SICK,
+INJURED and HOLIDAY events, other plans' workouts and anything before today are never deleted, and completed
+activities are not events. Once the athlete has a run dated today, today's planned workout is kept too, and the
+count starts tomorrow. The replace prompt counts these workouts and names their first day. After the apply the
 calendar is read again and only events the prompt counted that still match are deleted, so the deletions never
 exceed the count shown. Each is deleted on its own with `DELETE /athlete/{id}/events/{eventId}`, never with its
 `others` or `notBefore` options, which reach other events added with it, nor with the bulk or date-range deletes. A
 failed delete stops the deletions, and the new plan stays applied; the result says how many were left to remove in
-intervals.icu. "Tomorrow" is judged only in the athlete's own `timezone` from `/training-plan`, never the computer's:
+intervals.icu. "Today" is judged only in the athlete's own `timezone` from `/training-plan`, never the computer's:
 when it is missing or names no known zone, the prompt counts nothing and says the old workouts won't be deleted, and
 nothing is deleted.
 

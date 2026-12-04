@@ -105,6 +105,12 @@ class AwayRuleTest {
 
     private fun List<Suggestion>.away() = filter { it.ruleId == RuleIds.AWAY }
 
+    /** [input] with a run done on [day], so that day's planned workout stays as it is (REQUEST 14). */
+    private fun ranOn(
+        day: LocalDate,
+        input: AnalysisInput,
+    ) = input.copy(activities = input.activities + RunActivity("done", day.atTime(7, 0), "Run", mi(5.0), 3000, 3000, false, null))
+
     /** Each changed workout's id with what the card does to it: [REMOVED] or the new name. */
     private fun Suggestion.changes(): Map<Long, String?> =
         revise.ops.associate {
@@ -133,7 +139,7 @@ class AwayRuleTest {
     }
 
     @Test
-    fun `a stretch begun before today changes only the workouts after today, never today's or earlier (AC 64)`() {
+    fun `a stretch begun before today changes only today's workouts and later, today's only before today's run (AC 64, REQUEST 14)`() {
         // 4 days, Monday 03-08 to Thursday 03-11, with an easy-only window to Monday 03-15.
         val spans = listOf(away(date(7), date(10)))
 
@@ -141,9 +147,13 @@ class AwayRuleTest {
         // Monday's run is past and Wednesday's removed; Sunday's long run in the window becomes easy running (AC 65).
         assertEquals(mapOf(109L to REMOVED, 113L to "Easy 10.0 mi"), fromTuesday.changes())
 
-        // On Wednesday its run is today's, which the card leaves as written.
+        // On Wednesday its run is today's: removed while not yet run, left as written once today's run is done.
         val fromWednesday = analyse(steady, spans, on = date(9)).away().single()
-        assertEquals(mapOf(113L to "Easy 10.0 mi"), fromWednesday.changes())
+        assertEquals(mapOf(109L to REMOVED, 113L to "Easy 10.0 mi"), fromWednesday.changes())
+        assertTrue("from today on are removed" in fromWednesday.reason, fromWednesday.reason)
+        val ranWednesday = analyse(steady, spans, on = date(9)) { ranOn(date(9), it) }.away().single()
+        assertEquals(mapOf(113L to "Easy 10.0 mi"), ranWednesday.changes())
+        assertTrue("from tomorrow on are removed" in ranWednesday.reason, ranWednesday.reason)
     }
 
     @Test
@@ -202,8 +212,8 @@ class AwayRuleTest {
         val spans = listOf(away(date(1), date(6)))
         val basis = { miles: Double -> ProgressionBasis(currentVolume = mi(miles)) }
 
-        // 16 mi: 2.0 mi in the first half, 3.0 mi in the second.
-        val planBasis = analyse(steady, spans, on = START) { it.copy(planBasis = basis(16.0), athleteBasis = basis(40.0)) }
+        // 16 mi: 2.0 mi in the first half, 3.0 mi in the second. Monday's run is done, so the long run is not moved onto it.
+        val planBasis = analyse(steady, spans, on = START) { ranOn(START, it).copy(planBasis = basis(16.0), athleteBasis = basis(40.0)) }
         assertEquals(
             mapOf(107L to "Easy 2.0 mi", 109L to "Easy 2.0 mi", 111L to "Easy 3.0 mi"),
             planBasis
@@ -212,7 +222,7 @@ class AwayRuleTest {
                 .changes()
                 .filterValues { it != REMOVED },
         )
-        val athleteBasis = analyse(steady, spans, on = START) { it.copy(athleteBasis = basis(16.0)) }
+        val athleteBasis = analyse(steady, spans, on = START) { ranOn(START, it).copy(athleteBasis = basis(16.0)) }
         assertEquals(planBasis.away().single().changes(), athleteBasis.away().single().changes())
     }
 
@@ -268,9 +278,14 @@ class AwayRuleTest {
                 ),
             )
         val spans = listOf(away(date(8)))
+        // Monday's run is done, so Wednesday's is the nearest easy run left to move onto.
+        val ranMonday = { input: AnalysisInput -> ranOn(date(7), input) }
 
-        assertEquals(mapOf(108L to REMOVED), analyse(week(4.0), spans, on = date(7)).away().single().changes())
-        assertEquals(mapOf(108L to REMOVED, 109L to "Run 108"), analyse(week(8.0), spans, on = date(7)).away().single().changes())
+        assertEquals(mapOf(108L to REMOVED), analyse(week(4.0), spans, on = date(7), ranMonday).away().single().changes())
+        assertEquals(
+            mapOf(108L to REMOVED, 109L to "Run 108"),
+            analyse(week(8.0), spans, on = date(7), ranMonday).away().single().changes(),
+        )
     }
 
     @Test
@@ -446,8 +461,11 @@ class AwayRuleTest {
 
         assertTrue(analyse(steady, spans) { it.copy(planIntent = recorded) }.away().isEmpty())
         assertEquals(1, analyse(steady, spans) { it.copy(planIntent = other) }.away().size)
-        // Wholly today or earlier: its window still holds runs after today, but the card is gone.
-        assertTrue(analyse(steady, listOf(away(date(3), date(8)))).away().isEmpty())
+        // Wholly before today: its window still holds runs after today, but the card is gone; one ending today stays
+        // until today's run is done (REQUEST 14).
+        assertTrue(analyse(steady, listOf(away(date(3), date(7)))).away().isEmpty())
+        assertEquals(1, analyse(steady, listOf(away(date(3), date(8)))).away().size)
+        assertTrue(analyse(steady, listOf(away(date(3), date(8)))) { ranOn(today, it) }.away().isEmpty())
 
         // Wednesday 03-10 to Sunday 03-14 minus runs: a plan with a run Monday 03-15 and a session Tuesday 03-16 only.
         val gap = plan(listOf(workout(114, 14, listOf(easyMi(5.0))), workout(115, 15, session(3, tRep()))))

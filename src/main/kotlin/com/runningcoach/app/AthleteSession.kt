@@ -7,6 +7,7 @@ import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.FolderSnapshot
+import com.runningcoach.domain.PlanRevision
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.WellnessRecord
@@ -109,6 +110,15 @@ class AthleteSession(
      * a coach in another zone never takes the athlete's today for tomorrow (REQUEST 13).
      */
     fun athleteToday(plan: TrainingPlanDto): LocalDate? = zoneOf(plan.timezone)?.let { LocalDate.now(services.clock.withZone(it)) }
+
+    /**
+     * The first day [athleteId]'s plan may be changed on [today], their own today: [today], or tomorrow once they have a
+     * run dated today, whose planned workout then stays ([PlanRevision.firstChangeableDay], REQUEST 14).
+     */
+    suspend fun firstChangeableDay(
+        today: LocalDate,
+        athleteId: String,
+    ): LocalDate = PlanRevision.firstChangeableDay(today, activities(today, today, athleteId = athleteId))
 
     /** The selected athlete's profile. */
     suspend fun athlete(): AthleteDto = client.getAthlete(selected.value)

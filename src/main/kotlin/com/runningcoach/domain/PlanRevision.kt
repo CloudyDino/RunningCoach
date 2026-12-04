@@ -52,18 +52,29 @@ object PlanRevision {
     const val LAST_WEEK = -1
 
     /**
-     * The workouts of [dated], each with its date, that fall after [today] (SPEC AC 225), with [ops] applied: a removed
-     * one dropped, a replaced one renamed and rewritten; each keeps its date, its day counted from [folderStart].
+     * The first day a revised or realigned plan holds, and from which replacing a plan deletes its workouts: [today], or
+     * tomorrow once [activities] hold a run dated today, whose planned workout then stays as it is (REQUEST 14). No day
+     * before today is ever changed.
+     */
+    fun firstChangeableDay(
+        today: LocalDate,
+        activities: List<RunActivity>,
+    ): LocalDate = if (activities.any { it.type in RUN_TYPES && it.startDateLocal.toLocalDate() == today }) today.plusDays(1) else today
+
+    /**
+     * The workouts of [dated], each with its date, that fall after [after], the day before the revision's first day
+     * (SPEC AC 225, REQUEST 14), with [ops] applied: a removed one dropped, a replaced one renamed and rewritten; each
+     * keeps its date, its day counted from [folderStart].
      */
     fun workouts(
         dated: List<Pair<PlanWorkout, LocalDate>>,
         ops: List<RevisionOp>,
-        today: LocalDate,
+        after: LocalDate,
         folderStart: LocalDate,
     ): List<FolderWorkout> {
         val byId = ops.associateBy { it.workoutId }
         return dated
-            .filter { (_, date) -> date > today }
+            .filter { (_, date) -> date > after }
             .sortedBy { (_, date) -> date }
             .mapNotNull { (workout, date) ->
                 val day = ChronoUnit.DAYS.between(folderStart, date).toInt()
@@ -103,7 +114,8 @@ object PlanRevision {
 
     /**
      * The weeks of [plan], judged by [intent] and, without stored levels, by [basis], moved [shiftDays] later onto a
-     * folder from the Monday [start] through [last], requested from [tomorrow] (SPEC AC 72, 142, 219–221, 224): each
+     * folder from the Monday [start] through [last], requested from [requestedStart], its first day (SPEC AC 72, 142,
+     * 219–221, 224): each
      * week index taken by calendar week, its workouts' weeks moved with them; the levels those of [ProgressionRule.planLevels]
      * at [runsPerWeek], rebased so ([rebaseLevels]). A lead-in is the rest of a calendar week the replaced plan judged, so
      * it is held as that plan held the week: whole to its level, or, the rest of the replaced plan's own lead-in, as that
@@ -118,7 +130,7 @@ object PlanRevision {
         todays: ProgressionBasis?,
         runsPerWeek: Int,
         start: LocalDate,
-        tomorrow: LocalDate,
+        requestedStart: LocalDate,
         last: LocalDate,
         shiftDays: Long = 0,
     ): RebasedWeeks {
@@ -126,7 +138,7 @@ object PlanRevision {
         val replacedStart = checkNotNull(plan.folder.startDate).plusDays(shiftDays)
         val week = { index: Int -> weekIndexFrom(start, replacedStart.plusWeeks(index.toLong())) }
         val moved = { byWeek: Map<Int, Double> -> byWeek.mapKeys { week(it.key) }.filterKeys { it >= 0 } }
-        val leadIn = leadInWeeks(start, tomorrow)
+        val leadIn = leadInWeeks(start, requestedStart)
         val fullWeeks = weekIndexFrom(start, last) + 1 - leadIn
         // The replaced plan's week that the folder's first calendar week is.
         val first = weekIndexFrom(replacedStart, start)

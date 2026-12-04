@@ -374,6 +374,9 @@ class RevisionServiceTest {
         return ahead.map { "DELETE /athlete/$OWNER/events/${EVENT_BASE + it.id}" }
     }
 
+    /** The first day a plan changes today: today, or tomorrow when the history holds a run today (REQUEST 14). */
+    private fun firstDay(): LocalDate = if (history().any { it.startDateLocal.startsWith("$today") }) tomorrow else today
+
     /** The date of the replaced folder's workout [id]. */
     private fun oldDate(id: Long): LocalDate = start.plusDays(checkNotNull(oldWorkouts.single { it.id == id }.day).toLong())
 
@@ -456,6 +459,46 @@ class RevisionServiceTest {
             assertEquals(oldWorkouts, library.workouts.filter { it.folderId == OLD_ID })
             assertEquals(NAME, library.folders.single { it.id == OLD_ID }.name)
             assertEquals(replacedRecord, store.load().plans.getValue("$OLD_ID"))
+        }
+
+    @Test
+    fun `REQUEST 14 before today's run the revised folder holds today's workout and the replace deletes today's old one`() =
+        runTest {
+            val library = Library()
+            check(oldWorkouts.any { oldDate(it.id) == today }) { "a workout is planned today" }
+            rested = setOf(today)
+            storePrefs()
+
+            val (_, _, result) = accepted(revisions())
+
+            assertIs<CreateResult.Success>(result)
+            val folderStart = mondayOnOrBefore(today)
+            val written = library.workouts.filter { it.folderId == REVISED_ID }.map { folderStart.plusDays(checkNotNull(it.day).toLong()) }
+            assertTrue(today in written && written.all { it >= today }, "$written")
+            val ahead = oldWorkouts.filter { oldDate(it.id) >= today }.sortedBy { oldDate(it.id) }
+            assertEquals(
+                ahead.map {
+                    "DELETE /athlete/$OWNER/events/${EVENT_BASE + it.id}"
+                },
+                server.writes().filter { it.method == "DELETE" }.map { "${it.method} ${it.path}" },
+            )
+        }
+
+    @Test
+    fun `REQUEST 14 once today's run is done today's workout is neither replaced nor deleted, and no earlier day is touched`() =
+        runTest {
+            val library = Library()
+            check(oldWorkouts.any { oldDate(it.id) == today } && firstDay() == tomorrow) { "today's planned run is done" }
+            storePrefs()
+
+            val (_, _, result) = accepted(revisions())
+
+            assertIs<CreateResult.Success>(result)
+            val written = library.workouts.filter { it.folderId == REVISED_ID }.map { revisedStart.plusDays(checkNotNull(it.day).toLong()) }
+            assertTrue(written.all { it > today }, "$written")
+            val deleted = server.writes().filter { it.method == "DELETE" }.map { it.path.substringAfterLast('/').toLong() - EVENT_BASE }
+            assertTrue(deleted.isNotEmpty() && deleted.all { oldDate(it) > today }, "$deleted")
+            assertEquals(replacedDeletes(), server.writes().filter { it.method == "DELETE" }.map { "${it.method} ${it.path}" })
         }
 
     @Test
@@ -1585,13 +1628,15 @@ class RevisionServiceTest {
             runTest {
                 Library()
                 layoff()
+                // Not yet run today, so the proposal starts today (REQUEST 14).
+                rested = setOf(today)
                 storePrefs()
                 storeAnchor()
                 val holder = realignHolder()
                 holder.open().join()
                 testScheduler.advanceUntilIdle()
                 val yesterdays = known(assertNotNull(holder.state.value.proposal))
-                assertEquals(tomorrow, yesterdays.plan?.spec?.startDate)
+                assertEquals(today, yesterdays.plan?.spec?.startDate)
 
                 today = today.plusDays(1)
                 holder.accept().join()
@@ -1600,7 +1645,7 @@ class RevisionServiceTest {
                 assertEquals(CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, RevisionService.NEW_DAY), holder.state.value.result)
                 assertTrue(server.writes().isEmpty(), "${server.writes()}")
                 val todays = known(assertNotNull(holder.state.value.proposal, "proposed again"))
-                assertEquals(tomorrow, todays.plan?.spec?.startDate)
+                assertEquals(firstDay(), todays.plan?.spec?.startDate)
                 assertEquals(yesterdays.raceDate, todays.raceDate)
 
                 holder.accept().join()
@@ -1611,7 +1656,7 @@ class RevisionServiceTest {
                 assertIs<CreateResult.Success>(holder.state.value.result)
                 val written = server.writes().filter { it.path.endsWith("/workouts") }
                 assertEquals(todays.plan?.workouts?.size, written.size)
-                assertTrue(checkNotNull(todays.plan).workouts.all { it.date > today })
+                assertTrue(checkNotNull(todays.plan).workouts.all { it.date >= firstDay() })
             }
 
         @Test
@@ -1619,6 +1664,8 @@ class RevisionServiceTest {
             runTest {
                 val library = Library()
                 layoff()
+                // Not yet run today, so the proposal starts today and the writer's new today is past its first day (REQUEST 14).
+                rested = setOf(today)
                 storePrefs()
                 storeAnchor()
                 val holder = realignHolder()
@@ -1642,7 +1689,7 @@ class RevisionServiceTest {
                 assertEquals(CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, RevisionService.NEW_DAY), holder.state.value.result)
                 assertTrue(server.writes().isEmpty(), "${server.writes()}")
                 val todays = known(assertNotNull(holder.state.value.proposal, "proposed again"))
-                assertEquals(tomorrow, todays.plan?.spec?.startDate)
+                assertEquals(firstDay(), todays.plan?.spec?.startDate)
             }
 
         @Test
