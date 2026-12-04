@@ -346,10 +346,10 @@ class PlanGeneratorPropertiesTest {
     private fun assertBase(plan: GeneratedPlan) {
         val spec = plan.spec
         val unit = spec.method.volumeUnit
-        val rounding = ProgressionRule.roundingTolerance(unit)
         val step = ProgressionRule.perSessionStep(unit, plan.bands.e.fastSecPerMi)
         val levels = ProgressionRule.levels(spec.currentVolume, spec.establishedVolume, spec.runsPerWeek, step, spec.fullWeeks)
-        val volume = { fullWeek: Int -> PlanFixtures.weekStepVolume(plan, spec.weekIndex(fullWeek), unit) }
+        // A hill-sprint run counts at the whole units it was planned at, as its reps ride inside them (AC 115).
+        val volume = { fullWeek: Int -> PlanFixtures.plannedWeekVolume(plan, spec.weekIndex(fullWeek), unit) }
         val down = plan.weeks.filter { it.downWeek }.mapNotNull { it.fullWeek }
         val clean = (1..spec.fullWeeks).filterNot { it in down }
         val hasLabel = { w: PlannedWorkout, label: String -> PlanFixtures.leaves(w).any { it.hasLabel(label) } }
@@ -359,9 +359,9 @@ class PlanGeneratorPropertiesTest {
             assertTrue(volume(it) <= minOf(spec.volumeCeiling, levels[it - 1]) + 1e-6, "AC 112 week $it ${volume(it)}")
         }
         clean.zipWithNext().filter { (a, b) -> b == a + 1 }.forEach { (a, b) ->
-            assertTrue(volume(b) >= volume(a) - rounding - 1e-6, "AC 112 week $b under week $a")
+            assertTrue(volume(b) >= volume(a) - 1e-6, "AC 112 week $b under week $a")
         }
-        clean.forEach { assertTrue(volume(clean.last()) >= volume(it) - rounding - 1e-6, "AC 112 week $it above the last") }
+        clean.forEach { assertTrue(volume(clean.last()) >= volume(it) - 1e-6, "AC 112 week $it above the last") }
         val firstQuality = spec.fullWeeks / 2
         plan.workouts.filter { it.kind == WorkoutKind.QUALITY }.groupBy(fullWeekOf).forEach { (week, sessions) ->
             val q = checkNotNull(week)

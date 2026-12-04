@@ -139,7 +139,7 @@ object PlanGenerator {
         levels: List<Double>,
     ): PlanPhaseName =
         when {
-            spec.planType != PlanType.RACE -> PlanPhaseName.BASE
+            !spec.planType.hasRace -> PlanPhaseName.BASE
             fullWeek > spec.buildWeeks -> PlanPhaseName.TAPER
             fullWeek == spec.buildWeeks -> PlanPhaseName.PEAK
             levels[fullWeek - 1] > levels.first() -> PlanPhaseName.BUILD
@@ -149,13 +149,20 @@ object PlanGenerator {
     /**
      * The safe-ramp peak: [spec]'s week-B volume before away scaling, built with no effective ceiling, so only the
      * progression rule and the per-run guard bound it (SPEC AC 44, 54, 144). Read from the built weeks whether or not
-     * the plan fits, so the validator can ask it of any spec. A plan too short for a build week never rises above full week 1's level, the
-     * current volume, so that is its peak.
+     * the plan fits, so the validator can ask it of any spec. A race plan too short for a build week never rises above
+     * full week 1's level, the current volume, so that is its peak; so is a Maintenance plan's, which holds there (AC 119),
+     * and a Post-race plan's V_race.
      */
-    fun safeRampPeak(spec: PlanSpec): Double {
-        if (spec.buildWeeks == 0) return spec.currentVolume
-        return layout(spec.copy(volumeCeiling = LARGEST_CEILING)).training[spec.peakWeekIndex].unscaled.volume
-    }
+    fun safeRampPeak(spec: PlanSpec): Double =
+        when (spec.planType) {
+            PlanType.RACE, PlanType.BASE ->
+                if (spec.buildWeeks == 0) {
+                    spec.currentVolume
+                } else {
+                    layout(spec.copy(volumeCeiling = LARGEST_CEILING)).training[spec.peakWeekIndex].unscaled.volume
+                }
+            PlanType.MAINTENANCE, PlanType.POST_RACE -> spec.currentVolume
+        }
 
     /**
      * The ceiling below which [fitsAt] never holds for [spec]: every full week runs the long run and at least one easy
@@ -401,11 +408,16 @@ internal class PlanContext(
     val perSessionStep = ProgressionRule.perSessionStep(volumeUnit, bands.e.fastSecPerMi)
 
     /**
-     * The progression rule's unguarded levels for every full week, from the spec's basis (SPEC AC 144, 150); the build
-     * reads weeks 1..B, and a plan's intent keeps them all for rule 1 (AC 218).
+     * The progression rule's unguarded levels for every full week, from the spec's basis (SPEC AC 144, 150), or the
+     * current volume for each when the plan holds there ([PlanType.rises], AC 119); the build reads weeks 1..B, and a
+     * plan's intent keeps them all for rule 1 (AC 218).
      */
     val levels: List<Double> =
-        ProgressionRule.levels(spec.currentVolume, spec.basis.regainVolume, spec.runsPerWeek, perSessionStep, spec.fullWeeks)
+        if (spec.planType.rises) {
+            ProgressionRule.levels(spec.currentVolume, spec.basis.regainVolume, spec.runsPerWeek, perSessionStep, spec.fullWeeks)
+        } else {
+            List(spec.fullWeeks) { spec.currentVolume }
+        }
 
     private val baselineRun =
         ProgressionRule.baselineRun(
@@ -428,23 +440,20 @@ internal class PlanContext(
     fun target(
         fullWeek: Int,
         previousRuns: List<Double>,
-    ): Double = minOf(spec.volumeCeiling, level(fullWeek), spec.runsPerWeek * perRunLimit(previousRuns))
-
-    /** Full week [fullWeek]'s progression level; a Maintenance plan builds no week, so its level is the current volume (AC 119). */
-    private fun level(fullWeek: Int): Double = if (spec.planType == PlanType.MAINTENANCE) spec.currentVolume else levels[fullWeek - 1]
+    ): Double = minOf(spec.volumeCeiling, levels[fullWeek - 1], spec.runsPerWeek * perRunLimit(previousRuns))
 
     /**
-     * The [leadIn] week, if any, then full weeks 1..B at their [target]s, so week B peaks (SPEC AC 51, 53), then the
-     * taper weeks at [TAPER_SHARES] of that peak (AC 55), each also a unit under the week before. Every full week's
-     * runs keep [perRunLimit] of the full weeks before it. Build weeks whose rounding lands them above the peak are built
-     * again under the peak's volume, in another pass from week 1, until none is: every later week is then guarded by the
-     * runs the weeks before it end with (AC 56), and V_pre reads the weeks as they end (AC 35). A pass's caps only fall,
-     * so the passes end. Then each of the [DownWeeks.placed] weeks, sized from the week before it, replaces its week; one
-     * too small for a down week stays as built, its flag false (AC 96, 97). The guard of every later week is read from
-     * the weeks as built without down weeks, the week a down week replaced included, so every other week is exactly as
-     * with down weeks Off (SPEC AC 95, 99). Each week is built, and the peak and taper sized, before its away days
-     * [scaled] it (AC 29, 44). A Base plan ends at its peak, with no taper (AC 111); a Maintenance plan holds every full
-     * week at its [target] (AC 118).
+     * The [leadIn] week, if any, then full weeks 1..B at their [target]s, so week B peaks (SPEC AC 51, 53), then, in a
+     * plan with a race, the taper weeks at [TAPER_SHARES] of that peak (AC 55), each also a unit under the week before.
+     * Every full week's runs keep [perRunLimit] of the full weeks before it. Build weeks whose rounding lands them above
+     * what the plan's shape lets them be ([aboveShape]) are built again under it, in another pass from week 1, until none
+     * is: every later week is then guarded by the runs the weeks before it end with (AC 56), and V_pre reads the weeks as
+     * they end (AC 35). A pass's caps only fall, so the passes end. Then each of the [DownWeeks.placed] weeks, sized from
+     * the week before it, replaces its week; one too small for a down week stays as built, its flag false (AC 96, 97).
+     * The guard of every later week is read from the weeks as built without down weeks, the week a down week replaced
+     * included, so every other week is exactly as with down weeks Off (SPEC AC 95, 99). Each week is built, and the peak
+     * and taper sized, before its away days [scaled] it (AC 29, 44). A Base plan ends at its last build week (AC 111); a
+     * Maintenance plan's build weeks hold at its flat level (AC 118, 119).
      */
     private fun progressionWeeks(): List<Week> {
         val runs = mutableListOf<Double>()
@@ -456,10 +465,6 @@ internal class PlanContext(
             runs += built.workouts.map { it.volume }
             builtVolumes[index] = built.volume
             built.workouts.maxOfOrNull { it.volume }?.let { builtLongestRuns[index] = it }
-        }
-        if (spec.planType == PlanType.MAINTENANCE) {
-            val full = (1..spec.fullWeeks).map { fullWeek -> next(spec.weekIndex(fullWeek), target(fullWeek, runs)) }
-            return listOfNotNull(leadIn(full.first())) + full
         }
 
         // Full weeks 1..B from no earlier run, each week in [under] at most its volume there; a pass replaces the
@@ -476,10 +481,10 @@ internal class PlanContext(
         var under = emptyMap<Int, Double>()
         var build = buildWeeks(under)
         while (true) {
-            val peak = build.last().unscaled.volume
-            val over = build.dropLast(1).filter { it.unscaled.volume > peak }
-            if (over.isEmpty()) break
-            under = under + over.associate { it.index to peak }
+            val next = under + aboveShape(build)
+            // A week whose sessions alone pass its cap cannot come under it, and keeps the last pass.
+            if (next == under) break
+            under = next
             build = buildWeeks(under)
         }
         val peak = build.last()
@@ -493,7 +498,7 @@ internal class PlanContext(
             build.map { week ->
                 spec.fullWeekOf(week.index)?.let(downWeeks::get)?.let { downWeek(week.index, week.runLimit, it) } ?: week
             }
-        if (spec.planType == PlanType.BASE) return listOfNotNull(leadIn(build.first())) + ramp
+        if (!spec.planType.hasRace) return listOfNotNull(leadIn(build.first())) + ramp
         val taper =
             TAPER_SHARES
                 .runningFold(peak) { previous, share ->
@@ -501,6 +506,29 @@ internal class PlanContext(
                 }.drop(1)
         return listOfNotNull(leadIn(build.first())) + ramp + taper
     }
+
+    /**
+     * The weeks of [build], full weeks 1..B as a pass built them, above what the plan's volume shape lets them be, each
+     * with the volume it may take, each read as built before its away days scaled it (AC 29): in a race plan every week
+     * above the peak, week B (SPEC AC 53, 182); in a Base plan every week above the least week after it, so its weeks
+     * never fall and the last is the largest, those holding no away, limited or return-window day among them (AC 112);
+     * none in a Maintenance plan, held at its flat target (AC 119), or a Post-race plan, which builds no week.
+     */
+    private fun aboveShape(build: List<Week>): Map<Int, Double> =
+        when (spec.planType) {
+            PlanType.RACE -> {
+                val peak = build.last().unscaled.volume
+                build.dropLast(1).filter { it.unscaled.volume > peak }.associate { it.index to peak }
+            }
+            PlanType.BASE ->
+                build
+                    .dropLast(1)
+                    .mapIndexedNotNull { i, week ->
+                        val least = build.drop(i + 1).minOf { it.unscaled.volume }
+                        (week.index to least).takeIf { week.unscaled.volume > least }
+                    }.toMap()
+            PlanType.MAINTENANCE, PlanType.POST_RACE -> emptyMap()
+        }
 
     /** Whether [date] holds no run: an away day other than race day, as the race is exempt (SPEC AC 25, 208). */
     private fun away(date: LocalDate): Boolean =
@@ -753,16 +781,24 @@ internal class PlanContext(
     private fun limitUnits(runLimit: Double): Int = limitUnits(runLimit, unit)
 
     /**
-     * The method's training weeks, the taper applied to the last of them, then race week; a plan without a race has
-     * neither, a Base plan's easy runs carry its hill sprints ([withHillSprints]) and a Post-race plan is its
-     * [recoveryWeeks].
+     * The plan's weeks: a race plan's training weeks, the taper applied to the last of them, then race week
+     * ([raceLayout]); a Base plan's, its easy runs carrying its hill sprints ([withHillSprints]); a Maintenance plan's;
+     * a Post-race plan's [recoveryWeeks].
      */
-    fun layout(): Layout {
-        if (spec.planType == PlanType.POST_RACE) return Layout(this, recoveryWeeks(checkNotNull(spec.postRace)), emptyList())
-        val weeks = progressionWeeks()
-        val raceDate =
-            spec.raceDate ?: return Layout(this, if (spec.planType == PlanType.BASE) withHillSprints(weeks) else weeks, emptyList())
-        val training = weeks.dropLast(1) + taper(weeks.last())
+    fun layout(): Layout =
+        when (spec.planType) {
+            PlanType.RACE -> raceLayout(progressionWeeks(), checkNotNull(spec.raceDate) { "A validated race plan has its race date" })
+            PlanType.BASE -> Layout(this, withHillSprints(progressionWeeks()), emptyList())
+            PlanType.MAINTENANCE -> Layout(this, progressionWeeks(), emptyList())
+            PlanType.POST_RACE -> Layout(this, recoveryWeeks(checkNotNull(spec.postRace)), emptyList())
+        }
+
+    /** A race plan's training [weeks], the taper applied to the last of them, then race week with the race on [raceDate]. */
+    private fun raceLayout(
+        weeks: List<Week>,
+        raceDate: LocalDate,
+    ): Layout {
+        val training = weeks.dropLast(1) + taper(weeks.last(), raceDate)
         val last = training.last()
         builtVolumes[last.index] = last.volume
         val raceStep = LeafStep(StepLabels.RACE, null, spec.raceDistanceM, DistanceUnit.KM, raceBand(), StepIntensity.INTERVAL)
@@ -1196,7 +1232,7 @@ internal class PlanContext(
         if (week.runLimit == null) return null
         val longest = week.workouts.maxOf { it.volume }
         val fullWeek = checkNotNull(spec.fullWeekOf(week.index)) { "Week ${week.index} is no full week" }
-        val unguarded = week(week.index, minOf(spec.volumeCeiling, level(fullWeek)))
+        val unguarded = week(week.index, minOf(spec.volumeCeiling, levels[fullWeek - 1]))
         return longest.takeIf { unguarded.workouts.maxOf { it.volume } > it + VOLUME_EPSILON }
     }
 
@@ -1229,20 +1265,24 @@ internal class PlanContext(
      * A week its away days scaled tapers on its own roles, its long run and sessions moved off its away days (AC 45),
      * and is held to its share of the week tapered as if it had none, as every scaled week is (AC 29).
      */
-    private fun taper(week: Week): Week {
-        val unscaled = taper(week.unscaled, fullWeekRoles, Double.POSITIVE_INFINITY)
+    private fun taper(
+        week: Week,
+        raceDate: LocalDate,
+    ): Week {
+        val unscaled = taper(week.unscaled, fullWeekRoles, Double.POSITIVE_INFINITY, raceDate)
         if (week === week.unscaled) return unscaled
         val bound = scaledTarget(unscaled)
-        return keepingMinimum(rolesFor(week.index, bound)) { taper(week, it, bound) }
+        return keepingMinimum(rolesFor(week.index, bound)) { taper(week, it, bound, raceDate) }
     }
 
-    /** [week] tapered on [roles] as [taper] describes, in all at most [bound]. */
+    /** [week] tapered on [roles] before the race on [raceDate] as [taper] describes, in all at most [bound]. */
     private fun taper(
         week: Week,
         roles: Roles,
         bound: Double,
+        raceDate: LocalDate,
     ): Week {
-        fun daysBefore(day: DayOfWeek) = ChronoUnit.DAYS.between(dateIn(week.index, day), checkNotNull(spec.raceDate))
+        fun daysBefore(day: DayOfWeek) = ChronoUnit.DAYS.between(dateIn(week.index, day), raceDate)
         val longOut = roles.long?.takeIf { daysBefore(it) < spec.method.longRunMinDaysBeforeRace }
         val qualityOut = week.qualityDays.filter { daysBefore(it) < spec.method.qualityMinDaysBeforeRace }
         val out = listOfNotNull(longOut) + qualityOut
@@ -1318,15 +1358,36 @@ internal class PlanContext(
                 // limited weekdays leave too few run days for one (AC 40, 58), and every recovery week (AC 126), which
                 // [recoveryWeeks] holds to the share the analysis reads it by.
                 .filterNot { (i, workouts) ->
-                    (i in away || fullWeekRoles.long == null || spec.planType == PlanType.POST_RACE) &&
-                        workouts.none { it.kind == WorkoutKind.LONG }
+                    val recovery =
+                        when (spec.planType) {
+                            PlanType.POST_RACE -> true
+                            PlanType.RACE, PlanType.BASE, PlanType.MAINTENANCE -> false
+                        }
+                    (i in away || fullWeekRoles.long == null || recovery) && workouts.none { it.kind == WorkoutKind.LONG }
                 }.filter { longRunShareExceeded(it.value) }
                 .map { it.index }
         return keepsMinimum(training.flatMap { it.workouts } + raceWeek) &&
             volumes.all { it <= spec.volumeCeiling + VOLUME_EPSILON } &&
             exceptions.size <= method.longRunExceptionAllowance &&
             exceptions.zipWithNext().none { (a, b) -> b == a + 1 } &&
-            (spec.planType != PlanType.RACE || builder.shapeHolds(volumes.drop(spec.leadInWeeks), away))
+            when (spec.planType) {
+                PlanType.RACE -> builder.shapeHolds(volumes.drop(spec.leadInWeeks), away)
+                PlanType.BASE -> baseShapeHolds(training)
+                PlanType.MAINTENANCE, PlanType.POST_RACE -> true
+            }
+    }
+
+    /**
+     * AC 112 on a Base plan's [training] weeks: among the full weeks that are no down week and hold no away, limited or
+     * return-window day, the volume never falls from one week to the next, and the last is the largest. A hill-sprint
+     * run counts at the whole units it was planned at, as its reps ride inside them (AC 115).
+     */
+    private fun baseShapeHolds(training: List<Week>): Boolean {
+        val clean = training.drop(spec.leadInWeeks).filter { !it.downWeek && it.index !in heldWeeks }
+        val volume = { week: Week -> week.unscaled.volume }
+        val last = clean.lastOrNull() ?: return true
+        return clean.zipWithNext().none { (a, b) -> b.index == a.index + 1 && volume(b) < volume(a) - VOLUME_EPSILON } &&
+            clean.all { volume(it) <= volume(last) + VOLUME_EPSILON }
     }
 }
 
@@ -1345,7 +1406,11 @@ internal fun schedule(spec: PlanSpec): Schedule {
     val available = DayOfWeek.entries - spec.unavailableDays
     val long = setOf(spec.longRunDay)
     val otherRunDays = pickSpaced(available - long, spec.runsPerWeek - 1, long)
-    val qualityCount = minOf(spec.method.maxQualitySessionsPerWeek(spec.runsPerWeek), spec.runsPerWeek - MIN_NON_QUALITY_RUNS)
+    val qualityCount =
+        minOf(
+            spec.planType.sessionsPerWeek(spec.method.maxQualitySessionsPerWeek(spec.runsPerWeek)),
+            spec.runsPerWeek - MIN_NON_QUALITY_RUNS,
+        )
     // The race itself is exempt from unavailability; the runs before it are not. A plan without a race has no race week.
     val raceWeekEasyDays =
         spec.raceDate?.dayOfWeek?.let { raceDay ->

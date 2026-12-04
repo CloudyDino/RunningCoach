@@ -7,9 +7,12 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import java.time.DayOfWeek
+import java.time.DayOfWeek.MONDAY
+import java.time.DayOfWeek.TUESDAY
 import java.time.temporal.TemporalAdjusters
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -27,47 +30,78 @@ class NonRacePlanTest {
             assertEquals(spec.folderStart.plusWeeks(spec.weeks.toLong()).minusDays(1), spec.endDate)
             assertTrue(plan.workouts.all { it.date in spec.startDate..spec.endDate })
             assertEquals(PlanType.BASE, plan.intent.planType)
-            assertNull(plan.laterRaceNote)
             PlanFixtures.assertIntentHolds(plan)
         }
     }
 
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("methods")
+    @ParameterizedTest(name = "{0} {1} weeks")
+    @MethodSource("methodsAndBaseWeeks")
     fun `a Base plan builds to its last clean week, no week above its level, its default target the safe-ramp peak (AC 112, 113)`(
         method: TrainingMethod,
+        weeks: Int,
     ) {
-        val request = base(method, ceiling = null)
-        val target = PlanRequestValidator.defaultCeiling(request)
+        val request = base(method, weeks = weeks, ceiling = null)
+        val target = checkNotNull(PlanRequestValidator.defaultCeiling(request))
         val spec = spec(request.copy(volumeCeiling = target))
         val unit = method.volumeUnit
         val plan = PlanGenerator.generate(spec)
         val step = ProgressionRule.perSessionStep(unit, plan.bands.e.fastSecPerMi)
-        val levels = ProgressionRule.levels(spec.currentVolume, spec.establishedVolume, spec.runsPerWeek, step, BASE_WEEKS)
-        val volume = { fullWeek: Int -> PlanFixtures.weekStepVolume(plan, spec.weekIndex(fullWeek), unit) }
-        val clean = (1..BASE_WEEKS).filterNot { plan.weeks[spec.weekIndex(it)].downWeek }
-        // Strides and hill sprints ride inside their run's whole units, so a week may land up to the rounding tolerance short.
+        val levels = ProgressionRule.levels(spec.currentVolume, spec.establishedVolume, spec.runsPerWeek, step, weeks)
+        // A hill-sprint run counts at the whole units it was planned at, as its reps ride inside them (AC 115).
+        val volume = { fullWeek: Int -> PlanFixtures.plannedWeekVolume(plan, spec.weekIndex(fullWeek), unit) }
+        val clean = (1..weeks).filterNot { plan.weeks[spec.weekIndex(it)].downWeek }
         val rounding = ProgressionRule.roundingTolerance(unit)
+        // AC 113: the safe-ramp peak for N build weeks, week N's level or its runs at the per-run guard, landed within
+        // the rounding the generator allows a week.
+        val peak = minOf(levels[weeks - 1], spec.runsPerWeek * PlanFixtures.perRunGuards(plan)[spec.weekIndex(weeks)])
 
-        assertEquals(PlanGenerator.safeRampPeak(spec), target)
-        assertTrue(checkNotNull(target) > spec.currentVolume, "the default target is above the current volume")
-        (1..BASE_WEEKS).forEach { assertTrue(volume(it) <= minOf(target, levels[it - 1]) + EPSILON, "AC 112 week $it ${volume(it)}") }
+        assertTrue(target in peak - rounding - EPSILON..peak + EPSILON, "AC 113 $target for $peak")
+        assertTrue(target > spec.currentVolume, "the default target is above the current volume")
+        (1..weeks).forEach { assertTrue(volume(it) <= minOf(target, levels[it - 1]) + EPSILON, "AC 112 week $it ${volume(it)}") }
         clean.zipWithNext().filter { (a, b) -> b == a + 1 }.forEach { (a, b) ->
-            assertTrue(volume(b) >= volume(a) - rounding - EPSILON, "AC 112 week $b ${volume(b)} under week $a ${volume(a)}")
+            assertTrue(volume(b) >= volume(a) - EPSILON, "AC 112 week $b ${volume(b)} under week $a ${volume(a)}")
         }
-        clean.forEach { assertTrue(volume(clean.last()) >= volume(it) - rounding - EPSILON, "AC 112 week $it above the last") }
-        assertEquals(target, volume(BASE_WEEKS), rounding, "the plan ends at its target")
+        clean.forEach { assertTrue(volume(clean.last()) >= volume(it) - EPSILON, "AC 112 week $it above the last") }
+        assertEquals(target, volume(weeks), rounding, "the plan ends at its target")
         PlanFixtures.assertIntentHolds(plan)
     }
 
-    @Test
-    fun `a 10-week Daniels Base plan holds T sessions in weeks 5, 7 and 9 and down weeks 4 and 8, within the T caps (AC 116)`() {
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("methods")
+    fun `a Base plan held at a ceiling under its levels never falls into its quality weeks (AC 112)`(method: TrainingMethod) {
+        // 4 runs from a third of the athlete's volume to a ceiling under it: every week from the first T week holds at the
+        // ceiling, its session and hill run landing under the plain easy runs they replace unless the plan rebuilds.
+        val volume = PlanFixtures.athleteVolume(method)
+        val request =
+            base(method, runs = 4, downWeekEvery = 3, ceiling = CEILING_BOUND * volume)
+                .copy(currentVolume = volume / 3, recentLongestRun = null)
+        val plan = PlanGenerator.generate(spec(request))
+        val spec = plan.spec
+        val planned = { fullWeek: Int -> PlanFixtures.plannedWeekVolume(plan, spec.weekIndex(fullWeek), method.volumeUnit) }
+        val clean = (1..BASE_WEEKS).filterNot { plan.weeks[spec.weekIndex(it)].downWeek }
+
+        assertTrue(planned(BASE_WEEKS) > spec.volumeCeiling - ProgressionRule.roundingTolerance(method.volumeUnit), "held at the ceiling")
+        clean.zipWithNext().filter { (a, b) -> b == a + 1 }.forEach { (a, b) ->
+            assertTrue(planned(b) >= planned(a) - EPSILON, "AC 112 week $b ${planned(b)} under week $a ${planned(a)}")
+        }
+        clean.forEach { assertTrue(planned(clean.last()) >= planned(it) - EPSILON, "AC 112 week $it above the last") }
+        PlanFixtures.assertIntentHolds(plan)
+    }
+
+    @ParameterizedTest(name = "N = {0}")
+    @MethodSource("qualityWeeks")
+    fun `a Daniels Base plan holds T sessions from week N div 2, every other week but its down weeks, within the T caps (AC 116)`(
+        weeks: Int,
+        downWeeks: List<Int>,
+        qualityWeeks: List<Int>,
+    ) {
         val method = DanielsMethod()
-        val plan = PlanGenerator.generate(spec(base(method)))
+        val plan = PlanGenerator.generate(spec(base(method, weeks = weeks)))
         val sessions = plan.workouts.filter { it.kind == WorkoutKind.QUALITY }
 
-        assertEquals(listOf(4, 8), plan.weeks.filter { it.downWeek }.map { it.fullWeek })
-        assertEquals(listOf(5, 7, 9), sessions.map { plan.spec.fullWeekOf(it.weekIndex) })
+        assertEquals(downWeeks, plan.weeks.filter { it.downWeek }.map { it.fullWeek })
+        assertEquals((weeks / 2..weeks step 2).filter { it !in downWeeks }, qualityWeeks, "the fixture follows AC 116")
+        assertEquals(qualityWeeks, sessions.map { plan.spec.fullWeekOf(it.weekIndex) })
         for (session in sessions) {
             val t = PlanFixtures.zoneVolume(session, Zone.T, plan.bands, method.volumeUnit)
             assertTrue(t > 0.0, "$session")
@@ -129,12 +163,16 @@ class NonRacePlanTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("methods")
     fun `Base down weeks fall every N full weeks through F - 2, none in a plan of 8 weeks or fewer (AC 88, 90)`(method: TrainingMethod) {
-        for (weeks in listOf(6, 8, 9, 12)) {
-            val spec = spec(base(method, weeks = weeks, downWeekEvery = 3))
+        // N full weeks and the start weekday: a Tuesday start adds the lead-in, which AC 90 counts.
+        val cases = listOf(6, 8, 9, 12).map { it to MONDAY } + listOf(7 to TUESDAY, 8 to TUESDAY)
+        for ((weeks, startDay) in cases) {
+            val start = PlanRequestValidator.defaultStartDate(PlanFixtures.TODAY).with(TemporalAdjusters.nextOrSame(startDay))
+            val spec = spec(base(method, weeks = weeks, downWeekEvery = 3).copy(startDate = start))
             val plan = PlanGenerator.generate(spec)
-            val expected = if (weeks <= 8) emptyList() else (4..weeks - 2 step 4).toList()
+            val expected = if (spec.weeks <= 8) emptyList() else (4..weeks - 2 step 4).toList()
 
-            assertEquals(expected, plan.weeks.filter { it.downWeek }.map { it.fullWeek }, "$weeks weeks")
+            assertEquals(if (startDay == MONDAY) weeks else weeks + 1, spec.weeks, "$weeks weeks from $startDay")
+            assertEquals(expected, plan.weeks.filter { it.downWeek }.map { it.fullWeek }, "$weeks weeks from $startDay")
             // Singles weeks have no hill sprints, so every other week is as with down weeks Off (AC 95).
             if (method.id == MethodId.SINGLES) DownWeekChecks.assertDownWeeks(plan, PlanGenerator.generate(spec.copy(downWeekEvery = null)))
         }
@@ -148,34 +186,71 @@ class NonRacePlanTest {
         val unit = method.volumeUnit
 
         assertEquals(request.currentVolume, target, "AC 119 a blank ceiling is the current volume")
-        // A ceiling above the current volume still holds the plan there.
-        forEachStartWeekday(request.copy(volumeCeiling = 2 * checkNotNull(target))) { spec ->
-            val plan = PlanGenerator.generate(spec)
-            val guards = PlanFixtures.perRunGuards(plan)
+        // A ceiling above the current volume still holds the plan there; one below it holds the plan at the ceiling.
+        val ceilings = listOf(2 * checkNotNull(target), BELOW_CURRENT * target)
+        for (ceiling in ceilings) {
+            forEachStartWeekday(request.copy(volumeCeiling = ceiling)) { spec ->
+                val plan = PlanGenerator.generate(spec)
+                val guards = PlanFixtures.perRunGuards(plan)
 
-            assertEquals(spec.leadInWeeks + MAINTENANCE_WEEKS, plan.weeks.size)
-            assertEquals(List(spec.leadInWeeks) { null } + List(MAINTENANCE_WEEKS) { PlanPhaseName.BASE }, plan.weeks.map { it.phase })
-            assertTrue(plan.weeks.none { it.downWeek } && plan.workouts.none { it.kind == WorkoutKind.RACE })
-            for (index in spec.leadInWeeks until spec.weeks) {
-                val expected = minOf(spec.volumeCeiling, spec.currentVolume, spec.runsPerWeek * guards[index])
-                val volume = PlanFixtures.weekStepVolume(plan, index, unit)
-                assertTrue(
-                    volume in expected - ProgressionRule.roundingTolerance(unit) - EPSILON..expected + EPSILON,
-                    "AC 119 week $index $volume",
-                )
+                assertEquals(spec.leadInWeeks + MAINTENANCE_WEEKS, plan.weeks.size)
+                assertEquals(List(spec.leadInWeeks) { null } + List(MAINTENANCE_WEEKS) { PlanPhaseName.BASE }, plan.weeks.map { it.phase })
+                assertTrue(plan.weeks.none { it.downWeek } && plan.workouts.none { it.kind == WorkoutKind.RACE })
+                for (index in spec.leadInWeeks until spec.weeks) {
+                    val expected = minOf(spec.volumeCeiling, spec.currentVolume, spec.runsPerWeek * guards[index])
+                    val volume = PlanFixtures.weekStepVolume(plan, index, unit)
+                    assertTrue(
+                        volume in expected - ProgressionRule.roundingTolerance(unit) - EPSILON..expected + EPSILON,
+                        "AC 119 week $index $volume",
+                    )
+                }
+                assertEquals(PlanType.MAINTENANCE, plan.intent.planType)
+                PlanFixtures.assertIntentHolds(plan)
             }
-            assertEquals(PlanType.MAINTENANCE, plan.intent.planType)
-            PlanFixtures.assertIntentHolds(plan)
         }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("methods")
+    fun `a Maintenance or Post-race plan gets no safe-build notice whatever its ceiling, a Base plan above its peak does (AC 60, 119)`(
+        method: TrainingMethod,
+    ) {
+        val maintenance = maintenance(method, ceiling = null)
+        val maintenancePlan =
+            PlanGenerator.generate(
+                spec(
+                    maintenance.copy(
+                        volumeCeiling =
+                            ABOVE_CURRENT * PlanFixtures.athleteVolume(method),
+                    ),
+                ),
+            )
+        val postRace = PlanFixtures.postRaceRequest(method, MARATHON_M)
+        val base = base(method, ceiling = null)
+        val basePeak = checkNotNull(PlanRequestValidator.defaultCeiling(base))
+        val basePlan = PlanGenerator.generate(spec(base.copy(volumeCeiling = ABOVE_CURRENT * basePeak)))
+
+        assertNull(PlanRequestValidator.safeBuildWarning(maintenancePlan, checkNotNull(PlanRequestValidator.defaultCeiling(maintenance))))
+        assertNull(
+            PlanRequestValidator.safeBuildWarning(
+                PlanGenerator.generate(spec(postRace)),
+                checkNotNull(PlanRequestValidator.defaultCeiling(postRace)),
+            ),
+        )
+        assertNotNull(PlanRequestValidator.safeBuildWarning(basePlan, basePeak))
     }
 
     @Test
     fun `a Daniels Maintenance plan holds one session a week, T in weeks 1 and 3 of each block and R in 2 and 4, and strides (AC 120)`() {
         val method = DanielsMethod()
-        val plan = PlanGenerator.generate(spec(maintenance(method)))
+        forEachStartWeekday(maintenance(method)) { spec -> assertMaintenanceRotation(PlanGenerator.generate(spec)) }
+    }
 
+    /** AC 120 on a Daniels Maintenance [plan]: its blocks run from full week 1, whatever its lead-in. */
+    private fun assertMaintenanceRotation(plan: GeneratedPlan) {
+        val method = plan.spec.method
         for (week in plan.weeks) {
-            val fullWeek = checkNotNull(week.fullWeek)
+            val fullWeek = week.fullWeek ?: continue
             val workouts = plan.workouts.filter { it.weekIndex == week.index }
             val session = workouts.single { it.kind == WorkoutKind.QUALITY }
             // Weeks 1 and 3 of each 4-week block hold T, weeks 2 and 4 R.
@@ -212,7 +287,8 @@ class NonRacePlanTest {
             val sessions = plan.workouts.filter { it.weekIndex == week.index && it.kind == WorkoutKind.QUALITY }
             assertEquals(buildWeekSessions, sessions.size, "week ${week.fullWeek}")
             sessions.forEach {
-                assertTrue(PlanFixtures.zoneVolume(it, Zone.SUB_T, plan.bands, VolumeUnit.TIME_SEC) <= method.thresholdMaxSecPerSession)
+                val seconds = PlanFixtures.zoneVolume(it, Zone.SUB_T, plan.bands, VolumeUnit.TIME_SEC)
+                assertTrue(seconds in 1.0..method.thresholdMaxSecPerSession.toDouble(), "AC 121 $seconds s of sub-T in $it")
             }
         }
         PlanFixtures.assertIntentHolds(plan)
@@ -294,8 +370,25 @@ class NonRacePlanTest {
         private const val BLOCK_WEEKS = 4
         private val T_BLOCK_WEEKS = setOf(0, 2)
 
+        // Ceilings as factors: below the current volume (AC 119's min), and above a plan's current volume or peak (AC 60).
+        private const val BELOW_CURRENT = 0.8
+        private const val CEILING_BOUND = 0.25
+        private const val ABOVE_CURRENT = 1.3
+
         @JvmStatic
         fun methods(): List<TrainingMethod> = listOf(DanielsMethod(), SinglesMethod())
+
+        /** Both methods at N = 6, 10 and 30 full weeks, so a regression in B moves the default target (AC 113). */
+        @JvmStatic
+        fun methodsAndBaseWeeks(): List<Arguments> = methods().flatMap { m -> listOf(6, 10, 30).map { Arguments.of(m, it) } }
+
+        /**
+         * N, the down weeks every 3 and the T-session weeks of a Daniels Base plan (SPEC AC 116): N = 10 is the AC's
+         * fixture, and odd N = 9 tells ⌊N/2⌋ from ⌈N/2⌉.
+         */
+        @JvmStatic
+        fun qualityWeeks(): List<Arguments> =
+            listOf(Arguments.of(10, listOf(4, 8), listOf(5, 7, 9)), Arguments.of(9, listOf(4), listOf(6, 8)))
 
         /**
          * Runs per week and the hill weeks of a 10-week Daniels Base plan: with 5 runs every non-down week from 3; with 3
