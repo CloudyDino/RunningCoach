@@ -9,6 +9,7 @@ import com.runningcoach.domain.CheckNames
 import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.GeneratedPlan
+import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.PlanFixtures
@@ -526,13 +527,14 @@ class PlanWriterTest {
         }
 
     @Test
-    fun `AC 94 AC 147 a successful create persists the plan record, its build ceiling and basis before the first verification GET`() =
+    fun `AC 94 AC 147 AC 185 a successful create persists the record, its ceiling, basis and intent before the first verification GET`() =
         runTest {
             val intervals = Intervals()
 
             assertIs<CreateResult.Success>(writer().create(plan, CreateMode.CREATE_ONLY, replaceConfirmed = false))
 
             val spec = plan.spec
+            val step = ProgressionRule.perSessionStep(spec.method.volumeUnit, plan.bands.e.fastSecPerMi)
             val expected =
                 PlanRecord(
                     folderId = FOLDER_ID,
@@ -552,6 +554,11 @@ class PlanWriterTest {
                             recentLongestRun = spec.recentLongestRun,
                             currentVolumeEdited = spec.currentVolumeEdited,
                         ),
+                    planType = "RACE",
+                    runDays = plan.workouts.filter { it.weekIndex == spec.weekIndex(1) }.map { it.date.dayOfWeek.name },
+                    longRunDay = "SUNDAY",
+                    weekLevels = ProgressionRule.levels(spec.currentVolume, spec.establishedVolume, spec.runsPerWeek, step, spec.fullWeeks),
+                    levelBeforeWeek1 = spec.currentVolume,
                 )
             assertEquals(expected, store.load().plans["$FOLDER_ID"])
             assertEquals(expected, assertNotNull(intervals.plansAtFirstVerification)["$FOLDER_ID"])

@@ -181,8 +181,9 @@ class AnalysisService(
         // Established volume looks back further than the lookback.
         val history = (listed + session.activitiesBefore(from, today)).filter { it.type in RUN_TYPES }
         val athleteBasis = Analytics.volumeBasis(history, today, unit, injuryReports, EventSpans.spans(read) + awaySpans)
-        // A generated plan is judged by the basis it was built from, not by history read since.
-        val planBasis = record?.takeUnless { it.external }?.basis?.let(DtoMapping::progressionBasis)
+        // A generated plan is judged by the basis it was built from and the intent it was built with, not by history read since.
+        val generated = record?.takeUnless { it.external }
+        val planBasis = generated?.basis?.let(DtoMapping::progressionBasis)
         val suggestions =
             RulesEngine.analyse(
                 AnalysisInput(
@@ -209,6 +210,7 @@ class AnalysisService(
                     anchor = anchor,
                     anchorName = anchor?.activityId?.let { id -> runs.firstOrNull { it.id == id }?.name },
                     thresholdSettingsId = DtoMapping.runSportSettings(athlete)?.id,
+                    planIntent = generated?.let(DtoMapping::planIntent),
                 ),
             )
         val accept =

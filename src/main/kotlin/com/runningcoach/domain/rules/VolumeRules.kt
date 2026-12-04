@@ -47,21 +47,30 @@ internal object VolumeRules {
      * method's shortest easy run; long runs, sessions and races are untouched. One draft per changed run, plus one
      * advisory naming what the floor leaves over (AC 46, 77). Then one advisory per run from today longer than the
      * per-run limit, which is never cut automatically (AC 79). A week the plan's intent exempts is held to no rise, and
-     * a Post-race plan, whose volume its recovery sets, to nothing (SPEC AC 180).
+     * a Post-race plan, whose volume its recovery sets, to nothing (SPEC AC 180). A plan whose intent stores its week
+     * levels is held to them (AC 218).
      */
     fun rule1(input: AnalysisInput): List<RuleDraft> {
         val plan = input.plan ?: return emptyList()
-        if (input.planIntent?.planType == PlanType.POST_RACE) return emptyList()
+        val intent = input.planIntent
+        if (intent?.planType == PlanType.POST_RACE) return emptyList()
         val start = plan.folder.startDate ?: return emptyList()
         val step = ProgressionRule.perSessionStep(plan.method.volumeUnit, plan.paces[Zone.E]?.fastSecPerMi)
         val planBasis = input.planBasis
         val basis = planBasis ?: input.athleteBasis
         val exempt = exemptWeeks(input, plan, start)
+        val current = planBasis?.currentVolume
+        val stored = intent?.weekLevels
+        val before = intent?.levelBeforeWeek1
         val rises =
-            if (planBasis?.currentVolume != null) {
-                plannedRises(input, plan, planBasis, step, exempt)
-            } else {
-                walkedRises(input, plan, start, step, exempt)
+            when {
+                stored != null && before != null -> plannedRises(input, plan, stored, before, exempt)
+                current != null -> {
+                    val fullWeeks = (plan.weekCount - plan.leadInWeeks).coerceAtLeast(1)
+                    val levels = ProgressionRule.levels(current, checkNotNull(planBasis).regainVolume, input.runsPerWeek, step, fullWeeks)
+                    plannedRises(input, plan, levels, current, exempt)
+                }
+                else -> walkedRises(input, plan, start, step, exempt)
             }
         return (0 until plan.weekCount).flatMap { weekCuts(input, plan, weekStart(start, it), it, rises[it], basis.currentVolume) } +
             perRunAdvisories(input, plan, basis, step)
@@ -74,25 +83,24 @@ internal object VolumeRules {
     )
 
     /**
-     * Each week's [Rise] for a plan generated from [basis]: the levels the generator built it under (`ProgressionRule.
-     * levels`, holds included), full week 1 at the basis's current volume, so neither its planned step-ups nor later
-     * changes in the athlete's history flag it. The lead-in is held to full week 1's level for the runs it has.
+     * Each week's [Rise] for a generated plan: the [levels] of its full weeks it was built under, from its record's
+     * stored levels or its basis (`ProgressionRule.levels`, holds included), full week 1 rising from [before], so neither
+     * its planned step-ups nor later changes in the athlete's history flag it. A full week past [levels] takes the last
+     * one. The lead-in is held to full week 1's level for the runs it has.
      */
     private fun plannedRises(
         input: AnalysisInput,
         plan: AnalysedPlan,
-        basis: ProgressionBasis,
-        step: Double,
+        levels: List<Double>,
+        before: Double,
         exempt: Set<Int>,
     ): List<Rise?> {
-        val current = checkNotNull(basis.currentVolume)
-        val fullWeeks = (plan.weekCount - plan.leadInWeeks).coerceAtLeast(1)
-        val levels = ProgressionRule.levels(current, basis.regainVolume, input.runsPerWeek, step, fullWeeks)
+        val level = { w: Int -> levels.getOrElse(w) { levels.last() } }
         return (0 until plan.weekCount).map { i ->
             if (i in exempt) return@map null
             val share = fullWeekShare(input, plan, i) ?: return@map null
             val w = (i - plan.leadInWeeks).coerceAtLeast(0)
-            riseOf(plan, i, levels[w] * share, if (w == 0) current else levels[w - 1])
+            riseOf(plan, i, level(w) * share, if (w == 0) before else level(w - 1))
         }
     }
 
@@ -251,8 +259,9 @@ internal object VolumeRules {
      * recent-run baseline (floored as the generator floors it for a typed current volume) and every earlier plan week's
      * longest run (AC 56, 79). Without a current volume there is no baseline, so a week is checked only against earlier
      * plan weeks, and the first week with runs not at all. A down week the plan's intent names stands for the week it
-     * replaced, as the generator guards later weeks by that one (SPEC AC 95, 99): its own runs never count, and it
-     * counts as running up to its own limit, the most the week it replaced could run.
+     * replaced, as the generator guards later weeks by that one (SPEC AC 95, 99): its own runs never count, and it counts
+     * as running that week's longest run as the intent stores it, or, for an intent without it, up to its own limit, the
+     * most the week it replaced could run.
      */
     private fun perRunAdvisories(
         input: AnalysisInput,
@@ -273,12 +282,13 @@ internal object VolumeRules {
                 )
             }
         val downWeeks = input.planIntent?.downWeekIndexes.orEmpty()
+        val replaced = input.planIntent?.replacedLongestRuns.orEmpty()
         var earlierLongest: Double? = null
         return (0 until plan.weekCount).flatMap { i ->
             val runs = plan.week(i).filter { it.kind != WorkoutKind.RACE }
             val before = earlierLongest
             val limit = if (baseline == null && before == null) null else ProgressionRule.perRunLimit(baseline ?: 0.0, before ?: 0.0, step)
-            val longest = if (i in downWeeks) limit else runs.maxOfOrNull { it.volume }
+            val longest = if (i in downWeeks) replaced[i] ?: limit else runs.maxOfOrNull { it.volume }
             longest?.let { earlierLongest = maxOf(before ?: 0.0, it) }
             if (limit == null) return@flatMap emptyList()
             runs.filter { it.date >= input.today && it.volume > limit + VOLUME_EPSILON }.map { run ->
@@ -302,13 +312,18 @@ internal object VolumeRules {
 
     /**
      * Rule 2: each week [WorkoutClassifier.flaggedLongRunWeeks] flags (AC 48, 49) has its long runs from today shortened
-     * to the method's share of the rest of the week, `cap × rest / (1 − cap)`.
+     * to the method's share of the rest of the week, `cap × rest / (1 − cap)`. A week holding a day of an away stretch
+     * the plan's intent records, or of its return window, is not judged (SPEC AC 223).
      */
     fun rule2(input: AnalysisInput): List<RuleDraft> {
         val plan = input.plan ?: return emptyList()
         val method = plan.method
         val cap = method.longRunMaxShare
-        return WorkoutClassifier.flaggedLongRunWeeks(plan).flatMap { i ->
+        val away =
+            plan.folder.startDate
+                ?.let { input.planIntent?.awayWeekIndexes(it, plan.requestedStartDate) }
+                .orEmpty()
+        return WorkoutClassifier.flaggedLongRunWeeks(plan, away).flatMap { i ->
             val weekVolume = plan.weekVolume(i)
             plan.week(i).filter { it.kind == WorkoutKind.LONG && it.date >= input.today && it.workout.doc != null }.mapNotNull { long ->
                 val rest = weekVolume - long.volume
@@ -367,10 +382,12 @@ internal object VolumeRules {
      * Rule 5 (Daniels, with a race date): one advisory when a week out-builds the week three weeks before race week or
      * a later week fails to drop below the one before it; a week merely equal to the peak is fine (AC 57). A race longer
      * than the current week of the plan's basis ([ProgressionRule.raceLeftOutOfVolume]) is left out of its week. A week
-     * the plan's intent exempts is neither compared nor compared against (SPEC AC 181).
+     * the plan's intent exempts is neither compared nor compared against (SPEC AC 181), and a plan without a race, even one
+     * holding a workout named a race, has no peak to judge (AC 183).
      */
     fun rule5(input: AnalysisInput): List<RuleDraft> {
         val plan = input.plan ?: return emptyList()
+        if (!input.racePlan) return emptyList()
         val raceDate = input.raceDate ?: return emptyList()
         val start = plan.folder.startDate ?: return emptyList()
         if (!Rule.R5.appliesTo(plan.method.id)) return emptyList()

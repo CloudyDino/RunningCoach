@@ -182,6 +182,94 @@ class PreferencesTest {
     }
 
     @Test
+    fun `a record with every intent field and a remembered race distance load back equal, a null cap included (AC 186, 188)`() {
+        val record =
+            PlanRecord(
+                folderId = 720,
+                ownerId = "i900001",
+                athleteId = "i900002",
+                method = "SINGLES",
+                requestedStartDate = "2027-03-10",
+                runsPerWeek = 5,
+                peakCeiling = 25_200.0,
+                basis = ProgressionBasisRecord(21_600.0),
+                planType = "POST_RACE",
+                downWeekEvery = 4,
+                downWeekIndexes = listOf(5, 10),
+                replacedLongestRuns = mapOf(5 to 5_400.0, 10 to 6_000.0),
+                awayStretches =
+                    listOf(
+                        AwayStretchRecord("2027-03-20", "2027-03-26", "UNAVAILABLE"),
+                        AwayStretchRecord("2027-04-02", "2027-04-03", "LIMITED", capSec = 2_700),
+                        AwayStretchRecord("2027-04-04", "2027-04-04", "LIMITED"),
+                    ),
+                limitedWeekdays = mapOf("THURSDAY" to null, "TUESDAY" to 1_800),
+                runDays = listOf("MONDAY", "TUESDAY", "THURSDAY", "SATURDAY", "SUNDAY"),
+                longRunDay = "SUNDAY",
+                weekLevels = listOf(21_600.0, 21_600.0, 22_200.0),
+                levelBeforeWeek1 = 21_600.0,
+                revisedFrom = 700,
+                realignedLayoffFirst = "2027-03-20",
+                realignedLayoffLast = "2027-03-26",
+                postRaceDate = "2027-03-07",
+                postRaceDistanceMeters = 21_097.5,
+                postRaceVolume = 21_600.0,
+            )
+        val choice = RaceDistanceChoiceRecord(10_000.0, eventId = 101)
+        val prefs =
+            AppPreferences(
+                athletes = mapOf("i900002" to AthleteSettings(raceDistanceChoice = choice)),
+                plans =
+                    mapOf(
+                        "720" to record,
+                    ),
+            )
+
+        PreferencesStore(file).save(prefs)
+
+        assertTrue(file.readText().contains("\"THURSDAY\": null"), file.readText())
+        assertEquals(prefs, PreferencesStore(file).load())
+        assertEquals(choice, PreferencesStore(file).load().settings("i900002").raceDistanceChoice)
+        assertNull(PreferencesStore(file).load().settings("i900003").raceDistanceChoice)
+    }
+
+    @Test
+    fun `a record and settings from before intents load as a Race plan with down weeks Off and no remembered distance (AC 187, 188)`() {
+        Files.createDirectories(file.parent)
+        file.writeText(
+            """
+            {"athletes": {"i900002": {"volumeCeilingMeters": 80000.0}},
+             "plans": {"700": {"folderId": 700, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS",
+                               "raceDate": "2026-05-03", "raceDistanceMeters": 21097.5, "requestedStartDate": "2026-01-05",
+                               "runsPerWeek": 5, "origin": "GENERATED"}}}
+            """.trimIndent(),
+        )
+
+        val loaded = PreferencesStore(file).load()
+        val record = loaded.plans.getValue("700")
+
+        assertEquals(
+            PlanRecord(
+                folderId = 700,
+                ownerId = "i900001",
+                athleteId = "i900002",
+                method = "DANIELS",
+                raceDate = "2026-05-03",
+                raceDistanceMeters = 21_097.5,
+                requestedStartDate = "2026-01-05",
+                runsPerWeek = 5,
+            ),
+            record,
+        )
+        assertEquals("RACE", record.planType)
+        assertNull(record.downWeekEvery)
+        assertTrue(record.downWeekIndexes.isEmpty() && record.awayStretches.isEmpty() && record.limitedWeekdays.isEmpty())
+        assertNull(record.weekLevels)
+        assertNull(record.realignedLayoffFirst)
+        assertNull(loaded.settings("i900002").raceDistanceChoice)
+    }
+
+    @Test
     fun `a stored plan record without an origin is generated only when it has the plan writer's requested start date`() {
         Files.createDirectories(file.parent)
         file.writeText(

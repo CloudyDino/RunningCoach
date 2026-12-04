@@ -143,7 +143,10 @@ data class AnalysisInput(
     val thresholdSettingsId: Long? = null,
     /** What [plan] meant its weeks to be (SPEC AC 178–184); null when unknown, so no week is judged as intended. */
     val planIntent: PlanIntent? = null,
-)
+) {
+    /** Whether [plan] trains for a race, which rules 4 and 5 judge it by: unless its intent names another type (AC 183). */
+    val racePlan: Boolean get() = (planIntent?.planType ?: PlanType.RACE) == PlanType.RACE
+}
 
 /**
  * A workout as a suggestion shows it: its title, its steps (null when unparsed) and its workout text. [shown] is the

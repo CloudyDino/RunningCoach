@@ -131,10 +131,12 @@ internal object QualityRules {
     /**
      * Rule 4 (Daniels, with a race date): I work in the three weeks before race week is re-paced to the plan's own T
      * pace (AC 56). When no step of the plan is labelled T there is no T pace to write, so each such session gets an
-     * advisory with no edit instead.
+     * advisory with no edit instead. A plan without a race, even one holding a workout named a race, has none (SPEC
+     * AC 183).
      */
     fun rule4(input: AnalysisInput): List<RuleDraft> {
         val plan = input.plan ?: return emptyList()
+        if (!input.racePlan) return emptyList()
         val raceDate = input.raceDate ?: return emptyList()
         val start = plan.folder.startDate ?: return emptyList()
         if (!Rule.R4.appliesTo(plan.method.id)) return emptyList()

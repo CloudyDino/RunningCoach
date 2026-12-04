@@ -1,17 +1,30 @@
 package com.runningcoach.domain
 
+import java.time.DayOfWeek
 import java.time.LocalDate
 
 /**
  * What a plan meant its weeks to be, so the rules and checks judge it by that rather than by its bare volumes (SPEC
- * AC 178–184): its type, its down weeks (week indexes from the folder start), and the away stretches and dated limited
- * stretches it was built around.
+ * AC 178–185): its type; its down-week interval (null: Off) and down weeks (week indexes from the folder start), each
+ * with the longest run of the week it replaced, which guards the runs after it as that week did ([replacedLongestRuns],
+ * absent from records written before it); the away stretches and dated limited stretches it was built around; its run
+ * days, long-run day and limited weekdays with their caps in seconds (null: none); the progression level of each full
+ * week and the level before full week 1 ([weekLevels], [levelBeforeWeek1]), which rule 1 holds it to (AC 218); and a
+ * realigned plan's layoff (AC 224). A plan's record stores all of it.
  */
 data class PlanIntent(
     val planType: PlanType = PlanType.RACE,
+    val downWeekEvery: Int? = null,
     val downWeekIndexes: Set<Int> = emptySet(),
+    val replacedLongestRuns: Map<Int, Double> = emptyMap(),
     val awayStretches: List<DateStretch> = emptyList(),
     val limitedStretches: List<DateStretch> = emptyList(),
+    val runDays: List<DayOfWeek> = emptyList(),
+    val longRunDay: DayOfWeek? = null,
+    val limitedWeekdays: Map<DayOfWeek, Int?> = emptyMap(),
+    val weekLevels: List<Double>? = null,
+    val levelBeforeWeek1: Double? = null,
+    val realignedLayoff: DateStretch? = null,
 ) {
     /**
      * The return window after each away stretch (SPEC AC 31–34). A stretch lying wholly in the lead-in that begins on
@@ -23,6 +36,15 @@ data class PlanIntent(
             .mapNotNull(GradedReturn::window)
 
     /**
+     * The week indexes, from [folderStart], holding a day of an away stretch or its return window, which rule 2 leaves
+     * out (SPEC AC 223).
+     */
+    fun awayWeekIndexes(
+        folderStart: LocalDate,
+        startDate: LocalDate?,
+    ): Set<Int> = weekIndexes(folderStart, awayStretches + returnWindows(startDate).map { DateStretch(it.first, it.last) })
+
+    /**
      * The week indexes, from [folderStart], holding a day of an away stretch, a limited stretch or a return window: the
      * weeks built around time away, which the generator's own checks, down-week placement (AC 96) and the rules all
      * leave out. A weekday-limited date is none of these (AC 233).
@@ -30,14 +52,7 @@ data class PlanIntent(
     fun heldWeekIndexes(
         folderStart: LocalDate,
         startDate: LocalDate?,
-    ): Set<Int> {
-        val days =
-            (awayStretches + limitedStretches).map { it.first to it.last } + returnWindows(startDate).map { it.first to it.last }
-        return days
-            .flatMap { (first, last) -> weekIndexFrom(folderStart, first)..weekIndexFrom(folderStart, last) }
-            .filter { it >= 0 }
-            .toSet()
-    }
+    ): Set<Int> = awayWeekIndexes(folderStart, startDate) + weekIndexes(folderStart, limitedStretches)
 
     /**
      * The week indexes, from [folderStart], the rules leave out of their week-to-week comparisons (SPEC AC 180–182): each
@@ -50,6 +65,16 @@ data class PlanIntent(
 
     companion object {
         val NONE = PlanIntent()
+
+        /** The week indexes, from [folderStart], holding a day of any of [stretches]; none before it. */
+        private fun weekIndexes(
+            folderStart: LocalDate,
+            stretches: List<DateStretch>,
+        ): Set<Int> =
+            stretches
+                .flatMap { weekIndexFrom(folderStart, it.first)..weekIndexFrom(folderStart, it.last) }
+                .filter { it >= 0 }
+                .toSet()
 
         /** Whether [stretch] lies wholly in the partial week from a non-Monday [startDate] to its Sunday. */
         private fun inLeadIn(

@@ -4,6 +4,7 @@ import com.runningcoach.testing.PlanFixtures
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class PlanVerifierTest {
@@ -396,6 +397,44 @@ class PlanVerifierTest {
         assertEquals(ALL_CHECKS, report.checks.map { it.name })
         assertEquals(listOf(CheckNames.CALENDAR), report.checks.filter { it.status != CheckStatus.PASS }.map { it.name })
         assertEquals(listOf(CheckNames.RACE_DATE), PlanVerifier.preWrite(moved, PlanFixtures.TODAY).failing.map { it.name })
+    }
+
+    @Test
+    fun `a written Base, Maintenance or Post-race plan skips the race-date check, passes the workout count and fails nothing (AC 132)`() {
+        val athlete = { request: PlanRequest ->
+            request.copy(currentVolume = PlanFixtures.athleteVolume(method), recentLongestRun = PlanFixtures.athleteLongestRun(method))
+        }
+        val requests =
+            listOf(
+                athlete(PlanFixtures.request(method, planType = PlanType.BASE, baseWeeks = 10)),
+                athlete(PlanFixtures.request(method, planType = PlanType.MAINTENANCE)),
+                PlanFixtures.postRaceRequest(method, MARATHON_M),
+            )
+        for (request in requests) {
+            val plan = PlanGenerator.generate(assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec)
+            val written = plan.written().map { it.copy(folderId = FOLDER_ID) }
+            // As read back after the create: zoned by labels, with the record's null race date.
+            val report =
+                PlanVerifier.verify(
+                    VerificationInput(
+                        folder = FolderSnapshot(FOLDER_ID, plan.spec.name, plan.spec.folderStart),
+                        workouts = written,
+                        expectedWorkoutCount = written.size,
+                        method = method,
+                        appliedPlan = null,
+                        requestedStartDate = plan.spec.startDate,
+                        raceDate = null,
+                        futureEvents = null,
+                        today = PlanFixtures.TODAY,
+                        scope = VerificationScope.AfterCreate,
+                    ),
+                )
+            val status = report.checks.associate { it.name to it.status }
+
+            assertEquals(CheckStatus.SKIPPED, status[CheckNames.RACE_DATE], "${request.planType}")
+            assertEquals(CheckStatus.PASS, status[CheckNames.WORKOUT_COUNT], "${request.planType}")
+            assertEquals(emptyList(), report.failing, "${request.planType}")
+        }
     }
 
     private companion object {

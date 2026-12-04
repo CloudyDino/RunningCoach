@@ -266,10 +266,14 @@ object WorkoutClassifier {
 
     /**
      * The [longRunShareViolations] left after the method's exceptions: up to [TrainingMethod.longRunExceptionAllowance]
-     * violating weeks are exempt, taken earliest first and never next to an already exempt week.
+     * violating weeks are exempt, taken earliest first and never next to an already exempt week. The [leftOut] weeks are
+     * not judged at all, so they take no exception either (rule 2's recorded away weeks, SPEC AC 223).
      */
-    fun flaggedLongRunWeeks(plan: AnalysedPlan): List<Int> {
-        val violations = longRunShareViolations(plan)
+    fun flaggedLongRunWeeks(
+        plan: AnalysedPlan,
+        leftOut: Set<Int> = emptySet(),
+    ): List<Int> {
+        val violations = longRunShareViolations(plan) - leftOut
         val exempt = mutableListOf<Int>()
         for (week in violations) {
             if (exempt.size < plan.method.longRunExceptionAllowance && exempt.none { abs(it - week) == 1 }) exempt += week

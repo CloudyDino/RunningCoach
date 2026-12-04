@@ -4,11 +4,14 @@ import com.runningcoach.data.ActivityDetailDto
 import com.runningcoach.data.ActivityDto
 import com.runningcoach.data.AthleteDto
 import com.runningcoach.data.AwayPeriodRecord
+import com.runningcoach.data.AwayStretchRecord
 import com.runningcoach.data.EventDto
 import com.runningcoach.data.FolderDto
 import com.runningcoach.data.GoalBeforeLayoffRecord
 import com.runningcoach.data.InjuryReportRecord
 import com.runningcoach.data.ManualRaceRecord
+import com.runningcoach.data.PlanOrigin
+import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.ProgressionBasisRecord
 import com.runningcoach.data.SportSettingsDto
 import com.runningcoach.data.StepDto
@@ -17,19 +20,24 @@ import com.runningcoach.data.WorkoutDocDto
 import com.runningcoach.data.WorkoutDto
 import com.runningcoach.domain.ActivityInterval
 import com.runningcoach.domain.Availabilities
+import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CalendarSpan
+import com.runningcoach.domain.DateStretch
 import com.runningcoach.domain.DayAvailability
 import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.FolderSnapshot
+import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.GoalBeforeLayoff
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.ManualRaceResult
 import com.runningcoach.domain.PaceBand
+import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanSpec
+import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.RepeatBlock
@@ -40,6 +48,7 @@ import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.StepNode
 import com.runningcoach.domain.WellnessRecord
 import com.runningcoach.domain.WorkoutDoc
+import com.runningcoach.domain.stretchesOf
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -202,6 +211,89 @@ object DtoMapping {
 
     fun injuryReport(r: InjuryReportRecord): InjuryReport =
         InjuryReport(LocalDate.parse(r.startDate), r.note, r.resolvedOn?.let(LocalDate::parse))
+
+    /**
+     * The record of [plan] written to folder [folderId] for [athleteId] under [ownerId] (SPEC AC 131, 185): its request
+     * values, basis and goal, and its whole intent. A plan without a race stores no race date or distance; a Post-race
+     * plan stores its race in its own fields. [revisedFrom] names the folder a revised plan replaces.
+     */
+    fun planRecord(
+        plan: GeneratedPlan,
+        folderId: Long,
+        ownerId: String,
+        athleteId: String,
+        revisedFrom: Long? = null,
+    ): PlanRecord {
+        val spec = plan.spec
+        val intent = plan.intent
+        val limited = spec.availability.limitedSpans().map { (dates, capSec) -> stretchRecord(dates, Availability.LIMITED, capSec) }
+        return PlanRecord(
+            folderId = folderId,
+            ownerId = ownerId,
+            athleteId = athleteId,
+            method = spec.method.id.name,
+            raceDate = spec.raceDate?.toString(),
+            raceDistanceMeters = spec.raceDistanceM.takeIf { intent.planType == PlanType.RACE },
+            requestedStartDate = spec.startDate.toString(),
+            runsPerWeek = spec.runsPerWeek,
+            peakCeiling = spec.volumeCeiling,
+            basis = progressionBasisRecord(spec),
+            goalTimeSec = spec.goalTimeSec,
+            origin = PlanOrigin.GENERATED,
+            planType = intent.planType.name,
+            downWeekEvery = intent.downWeekEvery,
+            downWeekIndexes = intent.downWeekIndexes.sorted(),
+            replacedLongestRuns = intent.replacedLongestRuns,
+            awayStretches = intent.awayStretches.map { stretchRecord(it, Availability.UNAVAILABLE, null) } + limited,
+            limitedWeekdays = intent.limitedWeekdays.mapKeys { it.key.name },
+            runDays = intent.runDays.map { it.name },
+            longRunDay = intent.longRunDay?.name,
+            weekLevels = intent.weekLevels,
+            levelBeforeWeek1 = intent.levelBeforeWeek1,
+            revisedFrom = revisedFrom,
+            realignedLayoffFirst = intent.realignedLayoff?.first?.toString(),
+            realignedLayoffLast = intent.realignedLayoff?.last?.toString(),
+            postRaceDate = spec.postRace?.raceDate?.toString(),
+            postRaceDistanceMeters = spec.postRace?.raceDistanceM,
+            postRaceVolume = spec.postRace?.vRace,
+        )
+    }
+
+    /**
+     * The intent [record] stores (SPEC AC 185–187): every field as [planRecord] wrote it, its limited spans merged back
+     * into maximal limited stretches. A record from before intents were stored reads as a Race plan with down weeks Off
+     * and nothing else.
+     */
+    fun planIntent(record: PlanRecord): PlanIntent {
+        val (away, limited) =
+            record.awayStretches
+                .map { Availabilities.parse(it.availability) to DateStretch(LocalDate.parse(it.first), LocalDate.parse(it.last)) }
+                .partition { it.first == Availability.UNAVAILABLE }
+        val layoff =
+            record.realignedLayoffFirst?.let { first ->
+                record.realignedLayoffLast?.let { last -> DateStretch(LocalDate.parse(first), LocalDate.parse(last)) }
+            }
+        return PlanIntent(
+            planType = PlanType.valueOf(record.planType),
+            downWeekEvery = record.downWeekEvery,
+            downWeekIndexes = record.downWeekIndexes.toSet(),
+            replacedLongestRuns = record.replacedLongestRuns,
+            awayStretches = away.map { it.second },
+            limitedStretches = stretchesOf(limited.flatMap { (_, dates) -> dates.first.datesUntil(dates.last.plusDays(1)).toList() }),
+            runDays = record.runDays.orEmpty().map(DayOfWeek::valueOf),
+            longRunDay = record.longRunDay?.let(DayOfWeek::valueOf),
+            limitedWeekdays = record.limitedWeekdays.mapKeys { DayOfWeek.valueOf(it.key) },
+            weekLevels = record.weekLevels,
+            levelBeforeWeek1 = record.levelBeforeWeek1,
+            realignedLayoff = layoff,
+        )
+    }
+
+    private fun stretchRecord(
+        dates: DateStretch,
+        availability: Availability,
+        capSec: Int?,
+    ): AwayStretchRecord = AwayStretchRecord(dates.first.toString(), dates.last.toString(), availability.name, capSec)
 
     /**
      * The athlete's away [periods] as AWAY spans, in stored order, each with the id `-(stored index + 1)`, which no

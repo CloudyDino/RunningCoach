@@ -62,6 +62,17 @@ data class AthleteSettings(
     val injuryReports: List<InjuryReportRecord> = emptyList(),
     val rejectedFingerprints: Set<String> = emptySet(),
     val awayPeriods: List<AwayPeriodRecord> = emptyList(),
+    val raceDistanceChoice: RaceDistanceChoiceRecord? = null,
+)
+
+/**
+ * The race distance the user last picked in the plan builder, in metres, with the id of the upcoming calendar race at
+ * that moment, null when there was none (SPEC AC 162): a different calendar race suggests its own distance again.
+ */
+@Serializable
+data class RaceDistanceChoiceRecord(
+    val distanceMeters: Double,
+    val eventId: Long? = null,
 )
 
 /**
@@ -109,6 +120,13 @@ object PlanOrigin {
  * generated plan was built under, in its method's unit, and [basis] the progression basis it was built from; each is
  * null for external plans and records written before it existed. [goalTimeSec] is the optional race goal in seconds,
  * kept here only (never on an intervals.icu event); [goalBeforeLayoff] is set while it stands moved by a layoff card.
+ *
+ * A generated plan's intent (SPEC AC 185, `PlanIntent`): its [planType] (`RACE`, `BASE`, `MAINTENANCE` or `POST_RACE`),
+ * its down-week interval and down weeks (week indexes from the folder Monday), each down week's replaced longest run, its
+ * away stretches and limited spans, its limited weekdays (`MONDAY`…`SUNDAY` to a cap in seconds, or null for none), run
+ * days and long-run day, and the week levels it was built under. [revisedFrom] names the folder a revised plan replaced;
+ * a realigned plan keeps its layoff's dates; a Post-race plan its race's date, distance and V_race. Every field defaults
+ * to what a record from before it reads as: a Race plan with down weeks Off and nothing else (AC 187).
  */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
@@ -127,10 +145,38 @@ data class PlanRecord(
     val goalBeforeLayoff: GoalBeforeLayoffRecord? = null,
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
     val origin: String = PlanOrigin.GENERATED,
+    val planType: String = "RACE",
+    val downWeekEvery: Int? = null,
+    val downWeekIndexes: List<Int> = emptyList(),
+    val replacedLongestRuns: Map<Int, Double> = emptyMap(),
+    val awayStretches: List<AwayStretchRecord> = emptyList(),
+    val limitedWeekdays: Map<String, Int?> = emptyMap(),
+    val runDays: List<String>? = null,
+    val longRunDay: String? = null,
+    val weekLevels: List<Double>? = null,
+    val levelBeforeWeek1: Double? = null,
+    val revisedFrom: Long? = null,
+    val realignedLayoffFirst: String? = null,
+    val realignedLayoffLast: String? = null,
+    val postRaceDate: String? = null,
+    val postRaceDistanceMeters: Double? = null,
+    val postRaceVolume: Double? = null,
 ) {
     /** Whether the folder is verified as an external plan (rule differences INFO); any origin but [PlanOrigin.GENERATED] is. */
     val external: Boolean get() = origin != PlanOrigin.GENERATED
 }
+
+/**
+ * An away stretch or limited span a generated plan was built around: [first] through [last] (`YYYY-MM-DD`),
+ * [availability] `UNAVAILABLE` or `LIMITED`, and a limited span's cap in seconds, null for none (SPEC AC 185).
+ */
+@Serializable
+data class AwayStretchRecord(
+    val first: String,
+    val last: String,
+    val availability: String,
+    val capSec: Int? = null,
+)
 
 /**
  * The goal in seconds from before the layoff of [layoffStart] through [layoffLast] (`YYYY-MM-DD`) moved it

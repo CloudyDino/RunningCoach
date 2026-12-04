@@ -113,7 +113,18 @@ object PlanGenerator {
             }
         // A Post-race plan that starts in its last recovery week's partial lead-in has no full week 1.
         val longestWeek1Run = layout.training.getOrNull(spec.weekIndex(1))?.let(layout.plan::guardedLongestRun)
-        val intent = layout.plan.intent.copy(planType = spec.planType, downWeekIndexes = downWeeks)
+        val intent =
+            layout.plan.intent.copy(
+                planType = spec.planType,
+                downWeekEvery = spec.downWeekEvery,
+                downWeekIndexes = downWeeks,
+                replacedLongestRuns = layout.plan.builtLongestRuns.filterKeys { it in downWeeks },
+                runDays = layout.plan.schedule.runDays,
+                longRunDay = spec.longRunDay,
+                limitedWeekdays = spec.limitedWeekdays,
+                weekLevels = levels,
+                levelBeforeWeek1 = spec.currentVolume,
+            )
         val laterRaceNote = LaterRaceNote.of(spec, intent.returnWindows(spec.startDate))
         return GeneratedPlan(spec, layout.plan.bands, workouts, weeks, longestWeek1Run, intent, laterRaceNote)
     }
@@ -376,12 +387,21 @@ internal class PlanContext(
     /** Each full week's volume as [progressionWeeks] builds it, before down weeks replace any: what V_pre reads (AC 35). */
     private val builtVolumes = mutableMapOf<Int, Double>()
 
+    /**
+     * Each full week's longest run as [progressionWeeks] builds it, before down weeks replace any: what guards the runs
+     * after a down week, which a plan's intent keeps for rule 1 (AC 95, 99).
+     */
+    val builtLongestRuns = mutableMapOf<Int, Double>()
+
     /** One run's share of a build rise and of the per-run guard's headroom (SPEC AC 48, 56). */
     val perSessionStep = ProgressionRule.perSessionStep(volumeUnit, bands.e.fastSecPerMi)
 
-    /** The progression rule's unguarded levels for full weeks 1..B, from the spec's basis (SPEC AC 144, 150). */
+    /**
+     * The progression rule's unguarded levels for every full week, from the spec's basis (SPEC AC 144, 150); the build
+     * reads weeks 1..B, and a plan's intent keeps them all for rule 1 (AC 218).
+     */
     val levels: List<Double> =
-        ProgressionRule.levels(spec.currentVolume, spec.basis.regainVolume, spec.runsPerWeek, perSessionStep, spec.buildWeeks)
+        ProgressionRule.levels(spec.currentVolume, spec.basis.regainVolume, spec.runsPerWeek, perSessionStep, spec.fullWeeks)
 
     private val baselineRun =
         ProgressionRule.baselineRun(
@@ -430,6 +450,7 @@ internal class PlanContext(
         ) = scaled(weekUnder(index, target, perRunLimit(runs))).also { built ->
             runs += built.workouts.map { it.volume }
             builtVolumes[index] = built.volume
+            built.workouts.maxOfOrNull { it.volume }?.let { builtLongestRuns[index] = it }
         }
         if (spec.planType == PlanType.MAINTENANCE) {
             return listOfNotNull(leadIn()) + (1..spec.fullWeeks).map { fullWeek -> next(spec.weekIndex(fullWeek), target(fullWeek, runs)) }

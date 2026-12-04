@@ -19,6 +19,15 @@ data class PlanAvailability(
     /** The maximal runs of consecutive LIMITED [days]: they add no return window (AC 38), but their weeks are held (AC 96). */
     fun limitedStretches(): List<DateStretch> = stretchesOf(days.filterValues { it.availability == Availability.LIMITED }.keys)
 
+    /** The [limitedStretches] split where their cap changes, each with its cap in seconds (null: none), as a record stores them (SPEC AC 185). */
+    fun limitedSpans(): List<Pair<DateStretch, Int?>> =
+        days
+            .filterValues { it.availability == Availability.LIMITED }
+            .entries
+            .groupBy({ it.value.capSec }, { it.key })
+            .flatMap { (capSec, dates) -> stretchesOf(dates).map { it to capSec } }
+            .sortedBy { it.first.first }
+
     companion object {
         val NONE = PlanAvailability()
     }

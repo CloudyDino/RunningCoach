@@ -1,11 +1,13 @@
 package com.runningcoach.testing
 
+import com.runningcoach.domain.AnalysisInput
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.DayAvailability
+import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.FIVE_K_M
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.LeafStep
@@ -13,6 +15,7 @@ import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodBands
 import com.runningcoach.domain.PlanAvailability
 import com.runningcoach.domain.PlanGenerator
+import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanRequest
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanSpec
@@ -24,18 +27,24 @@ import com.runningcoach.domain.PostRaceInput
 import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.RulesEngine
 import com.runningcoach.domain.SECONDS_PER_MINUTE
+import com.runningcoach.domain.StepIntensity
+import com.runningcoach.domain.StepLabels
+import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutDoc
+import com.runningcoach.domain.WorkoutEncoder
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.leaves
 import com.runningcoach.domain.volume
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
+import kotlin.math.roundToInt
 import kotlin.test.assertEquals
 
 /** Synthetic plan requests and plan measurements shared by the generator tests. */
@@ -286,6 +295,78 @@ object PlanFixtures {
         val findings = RulesEngine.planChecks(plan, TODAY).mapNotNull { it.finding }
         assertEquals(emptyList(), findings.map { "${it.ruleId}: ${it.reason}" }, "AC 178 plan checks")
         assertEquals(emptyList(), PlanVerifier.preWrite(plan, TODAY).failing, "AC 179 pre-write checks")
+    }
+
+    /**
+     * [plan] hand-edited so the run on [date] is [volume] in its method's unit: the workout there keeps its other steps
+     * with its first step's amount changed, or an easy run is added on a day without one.
+     */
+    fun withRun(
+        plan: GeneratedPlan,
+        date: LocalDate,
+        volume: Double,
+    ): GeneratedPlan {
+        val distance = plan.spec.method.volumeUnit == VolumeUnit.DISTANCE_M
+        val amount = { leaf: LeafStep ->
+            if (distance) leaf.copy(distanceM = volume, distanceUnit = DistanceUnit.MI) else leaf.copy(durationSec = volume.roundToInt())
+        }
+        val existing = plan.workouts.firstOrNull { it.date == date }
+        val steps =
+            existing?.steps?.let { listOf(amount(it.first() as LeafStep)) + it.drop(1) }
+                ?: listOf(amount(LeafStep(StepLabels.EASY, null, null, null, plan.bands.e, StepIntensity.ACTIVE)))
+        val day = ChronoUnit.DAYS.between(plan.spec.folderStart, date).toInt()
+        val run =
+            PlannedWorkout(
+                day = day,
+                date = date,
+                weekIndex = day / DayOfWeek.entries.size,
+                kind = existing?.kind ?: WorkoutKind.EASY,
+                steps = steps,
+                name = existing?.name ?: "Easy run",
+                description = WorkoutEncoder.encode(steps),
+                volume = WorkoutDoc(steps).leaves().sumOf { it.volume(plan.spec.method.volumeUnit) },
+            )
+        return plan.copy(workouts = (plan.workouts.filter { it.date != date } + run).sortedBy { it.day })
+    }
+
+    /**
+     * Every suggestion on [plan] as the plan builder's checks read it (`RulesEngine.planChecks`), but judged with
+     * [intent] and the race on [raceDate].
+     */
+    fun analyse(
+        plan: GeneratedPlan,
+        intent: PlanIntent?,
+        raceDate: LocalDate? = plan.spec.raceDate,
+    ): List<Suggestion> {
+        val spec = plan.spec
+        return RulesEngine.analyse(
+            AnalysisInput(
+                today = TODAY,
+                plan =
+                    WorkoutClassifier.classify(
+                        plan.previewFolder,
+                        plan.written(),
+                        spec.method,
+                        raceDate,
+                        requestedStartDate = spec.startDate,
+                    ),
+                methodKnown = true,
+                runsPerWeek = spec.runsPerWeek,
+                volumeCeiling = spec.volumeCeiling,
+                activities = emptyList(),
+                activitiesFrom = TODAY,
+                wellness = emptyList(),
+                injuryReports = emptyList(),
+                anchorVdot = null,
+                thresholdPaceSetting = null,
+                raceDate = raceDate,
+                completedWorkouts = emptyList(),
+                rejectedFingerprints = emptySet(),
+                athleteBasis = spec.basis,
+                planBasis = spec.basis,
+                planIntent = intent,
+            ),
+        )
     }
 
     /** Week [weekIndex]'s volume in [unit] from its workouts' leaves. */
