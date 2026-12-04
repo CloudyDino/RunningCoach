@@ -84,7 +84,9 @@ class WriteSafetyTest {
         )
     private val writeCall = Regex("""\.(""" + writeCalls.joinToString("|") + """)\(""")
     private val writeMethod = Regex("""HttpMethod\.(""" + "Po" + "st|Pu" + "t|Del" + "ete" + """)\b""")
-    private val removal = Regex("DEL" + "ETE|HttpMethod\\.Del" + "ete")
+
+    // The DELETE method, or Ktor's DELETE request builders (`http.delete(url)`, `prepareDelete(url)`).
+    private val removal = Regex("DEL" + "ETE|HttpMethod\\.Del" + "ete|\\bdel" + "ete\\s*[<(]|prepareDel" + "ete\\b")
     private val removalCall = Regex("""(\.|::)del""" + """eteEvent\b""")
 
     // Anything that can name or send a removal: the DELETE method however spelled, a method parsed or built from a
@@ -92,6 +94,16 @@ class WriteSafetyTest {
     private val removalReference =
         Regex(
             "HttpMethod\\.Del" + "ete\\b|HttpMethod\\.par" + "se\\(|HttpMethod\\(|\"DEL" + "ETE\"|\\bdel" + "eteEvent\\b",
+        )
+
+    // Anything that can send an HTTP request but the client's one sender, on any code line of src/main, private helpers
+    // included: Ktor's request package however reached (its verb extensions `delete`, `post`, `put`, `prepare…`,
+    // `submitForm` need it imported or qualified), the client's `http` however called (`http.delete(url)`,
+    // `with(http) { delete(url) }`), an HttpClient made anywhere, an engine executing a request, and other HTTP stacks.
+    private val requestSender =
+        Regex(
+            "io\\.ktor\\.client\\.request\\b|\\bHttpClient\\b|(?<![.\\w])http\\b|\\.execute\\s*\\(|java\\.net\\.http|" +
+                "HttpURLConnection|openConnection\\s*\\(|openStream\\s*\\(|okhttp",
         )
 
     /** The code lines of [files] matching [pattern] as `path: line`, comments left out since they send nothing. */
@@ -128,19 +140,37 @@ class WriteSafetyTest {
 
     /**
      * The public functions of the client source [text] whose bodies (up to the next member function) match [sends], by
-     * default a POST, PUT or DELETE: the client's write methods, derived from its source rather than listed by hand.
+     * default a POST, PUT or DELETE, directly or through member functions that do, private ones included: the client's
+     * write methods, derived from its source rather than listed by hand.
      */
     private fun clientWriteMethods(
         text: String,
         sends: Regex = clientWriteHelper,
-    ): Set<String> = clientBodies(text).filterValues { sends.containsMatchIn(it) }.keys
+    ): Set<String> {
+        val bodies = memberBodies(text)
+        val writers = bodies.filterValues { sends.containsMatchIn(it) }.keys.toMutableSet()
+        do {
+            val calling =
+                bodies.filter { (name, body) ->
+                    name !in writers && writers.any { Regex("""\b$it\s*[<(]""").containsMatchIn(body) }
+                }
+            writers += calling.keys
+        } while (calling.isNotEmpty())
+        return writers intersect clientBodies(text).keys
+    }
 
     /** Each public function of the client source [text] by name, with its body up to the next member function. */
-    private fun clientBodies(text: String): Map<String, String> {
+    private fun clientBodies(text: String): Map<String, String> = memberBodies(text, publicOnly = true)
+
+    /** Each member function of the client source [text] by name, with its body up to the next member function. */
+    private fun memberBodies(
+        text: String,
+        publicOnly: Boolean = false,
+    ): Map<String, String> {
         val functions = clientFunction.findAll(text).toList()
         return functions
             .withIndex()
-            .filter { (_, f) -> f.groupValues[1].isEmpty() }
+            .filter { (_, f) -> !publicOnly || f.groupValues[1].isEmpty() }
             .associate { (i, f) ->
                 val end = functions.getOrNull(i + 1)?.range?.first ?: text.length
                 f.groupValues[2] to text.substring(f.range.last + 1, end)
@@ -249,6 +279,75 @@ class WriteSafetyTest {
             ).sorted(),
             codeLines(sources(), removalReference).sorted(),
         )
+    }
+
+    @Test
+    fun `H RR-3 every request in src main, private helpers included, is sent by the client's one sender, send`() {
+        val client = sources("data").getValue("data/IntervalsClient.kt")
+        val ktor = "io.ktor.client"
+
+        assertEquals(
+            listOf(
+                "import $ktor.HttpClient",
+                "import $ktor.request.accept",
+                "import $ktor.request.header",
+                "import $ktor.request.parameter",
+                "import $ktor.request.request",
+                "import $ktor.request.setBody",
+                "private val http = HttpClient(engine)",
+                "http.request(baseUrl + path) {",
+                "override fun close() = http.close()",
+            ).map { "data/IntervalsClient.kt: $it" }.sorted(),
+            codeLines(sources(), requestSender).sorted(),
+        )
+        // The one request is send's, and send is called once, by withRetry, which every client method goes through.
+        val sender = memberBodies(client)
+        assertTrue("http.request(" in sender.getValue("send"))
+        assertEquals(
+            listOf("withRetry"),
+            sender.filterValues { Regex("""(?<!fun )\bsend\s*\(""").containsMatchIn(it) }.keys.toList(),
+        )
+    }
+
+    @Test
+    fun `H RR-3 the scans flag a Ktor delete, sent directly, from a private helper or through an import, and nothing else`() {
+        val samples =
+            mapOf(
+                "data/Sample.kt" to
+                    """
+                    http.delete(url)
+                    private suspend fun purge(url: String) = http.delete(url)
+                    import io.ktor.client.request.delete
+                    with(http) { delete(url) }
+                    HttpClient(engine).post(url)
+                    engine.execute(data)
+                    services.secretStore.delete(API_KEY_ACCOUNT)
+                    import io.ktor.http.HttpMethod
+                    """.trimIndent(),
+            )
+        val flagged = codeLines(samples, requestSender).map { it.substringAfter(": ") }
+
+        assertEquals(
+            samples.values
+                .single()
+                .lines()
+                .take(6),
+            flagged,
+        )
+
+        // A public method sending a removal through a private helper is a write and a removal.
+        val client =
+            """
+            |class IntervalsClient {
+            |    suspend fun getAthlete(id: String): AthleteDto = get("/athlete/${'$'}id")
+            |
+            |    suspend fun clearEvent(id: Long) = purge("/events/${'$'}id")
+            |
+            |    private suspend fun purge(path: String) = http.delete(baseUrl + path)
+            |}
+            """.trimMargin()
+        assertEquals(setOf("clearEvent"), clientWriteMethods(client))
+        assertEquals(setOf("clearEvent"), clientWriteMethods(client, removal))
     }
 
     @Test
