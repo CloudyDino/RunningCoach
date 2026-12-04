@@ -31,8 +31,8 @@ object DownWeekChecks {
 
     /**
      * AC 88–100 on [plan] against [off], the same spec with down weeks Off. [lowerBound] asserts AC 92, which holds
-     * for the marathon-capable fixture athlete. A non-down week must equal [off]'s whenever the per-run guard the weeks
-     * before it give is [off]'s, and when it is not, a week before it was a down week.
+     * for the marathon-capable fixture athlete. Every full week that is not a down week equals [off]'s (AC 95), and
+     * the per-run guard counts each down week as the week it replaced ([PlanFixtures.perRunGuards]).
      */
     fun assertDownWeeks(
         plan: GeneratedPlan,
@@ -66,21 +66,7 @@ object DownWeekChecks {
         assertEquals(expected, flagged.map { it.fullWeek }, "AC 88-90, 97, 100 down weeks")
         assertEquals(off.weeks.map { it.phase }, plan.weeks.map { it.phase }, "AC 100 phases")
 
-        val step = ProgressionRule.perSessionStep(unit, plan.bands.e.fastSecPerMi)
-        val baseline =
-            ProgressionRule.baselineRun(
-                spec.recentLongestRun,
-                spec.currentVolume,
-                spec.runsPerWeek,
-                spec.currentVolumeEdited,
-                ProgressionRule.volumeStep(unit),
-                method.easyRunMinimum,
-            )
-        // The per-run guard (2a AC 56) of week [index]: the full weeks' runs before it, as the plan holds them.
-        val guard = { p: GeneratedPlan, index: Int ->
-            val earlier = (spec.leadInWeeks until index).flatMap { runs(p, it) }.maxOfOrNull(run) ?: 0.0
-            ProgressionRule.perRunLimit(baseline, earlier, step)
-        }
+        val guards = PlanFixtures.perRunGuards(plan, off)
 
         for (week in flagged) {
             val i = week.index
@@ -104,22 +90,17 @@ object DownWeekChecks {
             assertEquals(1, down.count { it.kind == WorkoutKind.LONG }, "AC 98 $label keeps its long run")
             assertTrue(down.any { it.kind == WorkoutKind.EASY }, "AC 98 $label keeps an easy run")
             for (index in listOf(i, i + 1)) {
-                runs(plan, index).forEach { assertTrue(run(it) <= guard(plan, index) + EPSILON, "AC 99 week $index run $it") }
+                runs(plan, index).forEach { assertTrue(run(it) <= guards[index] + EPSILON, "AC 99 week $index run $it") }
             }
         }
 
-        val downIndexes = flagged.map { it.index }
         for (week in plan.weeks.filter { it.fullWeek != null && !it.downWeek }) {
             val i = week.index
             val same = { p: GeneratedPlan ->
                 p.workouts.filter { it.weekIndex == i }.map { listOf(it.day, it.name, it.description, it.volume) }
             }
-            if (guard(plan, i) == guard(off, i)) {
-                assertEquals(same(off), same(plan), "AC 95 week $i")
-                assertEquals(off.weeks[i].volume, week.volume, "AC 95 week $i volume")
-            } else {
-                assertTrue(downIndexes.any { it < i }, "week $i guard differs with no down week before it")
-            }
+            assertEquals(same(off), same(plan), "AC 95 week $i")
+            assertEquals(off.weeks[i].volume, week.volume, "AC 95 week $i volume")
         }
     }
 

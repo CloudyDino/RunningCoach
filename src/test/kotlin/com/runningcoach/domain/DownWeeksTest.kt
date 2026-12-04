@@ -10,6 +10,7 @@ import org.junit.jupiter.params.provider.ValueSource
 import java.time.DayOfWeek
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -122,10 +123,13 @@ class DownWeeksTest {
         assertTrue(down.flatMap(PlanFixtures::leaves).none { it.hasLabel(StepLabels.STRIDES) })
     }
 
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("methods")
-    fun `every week but the down weeks equals the Off plan's when the ceiling sets the ramp (AC 95, 100)`(method: TrainingMethod) {
-        PlanFixtures.forEachStartWeekday(spec(request(method, 18, method.defaultDownWeekEvery, ceilingFactor = 1.0))) { spec ->
+    @ParameterizedTest(name = "{0} ceiling ×{1}")
+    @MethodSource("isolationCases")
+    fun `every week but the down weeks equals the Off plan's, whether the ceiling or the guard sets the ramp (AC 95, 100)`(
+        method: TrainingMethod,
+        ceilingFactor: Double,
+    ) {
+        PlanFixtures.forEachStartWeekday(spec(request(method, 18, method.defaultDownWeekEvery, ceilingFactor))) { spec ->
             val (plan, off) = withOff(spec)
             val down = plan.weeks.filter { it.downWeek }.map { it.index }
             val same = { p: GeneratedPlan ->
@@ -140,11 +144,45 @@ class DownWeeksTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("methods")
-    fun `a guard-bound ramp keeps every run after a down week within the per-run guard (AC 99)`(method: TrainingMethod) {
+    fun `a guard-bound ramp guards the weeks after a down week by the week it replaced, with no rule 1 flag (AC 95, 99, 178)`(
+        method: TrainingMethod,
+    ) {
         PlanFixtures.forEachStartWeekday(spec(request(method, 30, every = 4))) { spec ->
             val (plan, off) = withOff(spec)
+            val unit = method.volumeUnit
+            val intended = PlanFixtures.perRunGuards(plan, off)
+            // The guard measured on the down weeks' own runs, lower than the intended one once a replaced week set it.
+            val asBuilt = PlanFixtures.perRunGuards(plan, plan)
+            val longest = { index: Int -> plan.workouts.filter { it.weekIndex == index }.maxOf { PlanFixtures.stepVolume(it, unit) } }
+            val after = plan.weeks.filter { it.downWeek }.map { it.index + 1 }
+
+            // The premise: the guard binds, so a week after a down week runs past the as-built guard, within the intended one.
+            assertTrue(after.any { longest(it) > asBuilt[it] + 1e-6 }, "${spec.startDate.dayOfWeek}: no week after a down week binds")
+            after.forEach { assertTrue(longest(it) <= intended[it] + 1e-6, "${spec.startDate.dayOfWeek} week $it") }
             DownWeekChecks.assertDownWeeks(plan, off)
+            PlanFixtures.assertIntentHolds(plan)
         }
+    }
+
+    @Test
+    fun `a down week is sized from the final week before it, and a week before too small for one leaves none (AC 97, COR-4)`() {
+        // Daniels: 0.1 mi units, a 1 mi minimum. 0.8 of 2.6 mi holds a long run and an easy run at a mile; 2.4 mi does not.
+        val unit = ProgressionRule.roundingUnit(VolumeUnit.DISTANCE_M)
+        val mile = METERS_PER_MILE
+        val size = assertNotNull(DownWeeks.size(2.6 * mile, 1.3 * mile, unit, minimumUnits = 10))
+
+        assertEquals(0.8 * 2.6 * mile, size.target, 1e-6)
+        assertEquals(10, size.longCapUnits)
+        assertNull(DownWeeks.size(2.4 * mile, 1.3 * mile, unit, minimumUnits = 10), "0.8 of the week is under two minima")
+        assertNull(DownWeeks.size(2.6 * mile, 1.2 * mile, unit, minimumUnits = 10), "0.8 of the long run is under a minimum")
+        assertNull(DownWeeks.size(2.6 * mile, null, unit, minimumUnits = 10), "a week with no long run")
+        // Placement reads each candidate's week before through the one function given, and places none it cannot size.
+        val spec = spec(request(DanielsMethod(), 18, every = 3))
+        val asked = mutableListOf<Int>()
+        val placed = DownWeeks.placed(spec, held = emptySet()) { previous -> asked.add(previous).let { size.takeIf { previous != 7 } } }
+
+        assertEquals(listOf(3, 7, 11), asked)
+        assertEquals(listOf(4, 12), placed.keys.toList())
     }
 
     @Test
@@ -176,6 +214,10 @@ class DownWeeksTest {
     companion object {
         @JvmStatic
         fun methods(): List<TrainingMethod> = listOf(DanielsMethod(), SinglesMethod())
+
+        @JvmStatic
+        fun isolationCases(): List<Arguments> =
+            methods().flatMap { method -> listOf(1.0, PlanFixtures.GENEROUS_CEILING).map { Arguments.of(method, it) } }
 
         @JvmStatic
         fun placements(): List<Arguments> =

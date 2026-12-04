@@ -12,12 +12,56 @@ object DownWeeks {
     // The last down week is full week B − 2: never B − 1 (app default, no book source) or the peak.
     private const val WEEKS_BEFORE_PEAK = 2
 
+    // A plan this long or shorter, lead-in included, has no down week (SPEC AC 90).
+    private const val MAX_WEEKS_WITHOUT = 8
+
+    // A down week keeps its long run and at least one easy run (SPEC AC 97, 98).
+    private const val MIN_RUNS = 2
+
     /**
      * The full weeks m × (N + 1), m ≥ 1, through B − 2 that [spec] may make down weeks (SPEC AC 88, 89); none with down
-     * weeks Off. The lead-in never counts toward N. A race plan of 8 weeks or fewer has B − 2 < N + 1, so none (AC 90).
+     * weeks Off or in a plan of 8 weeks or fewer (AC 90). The lead-in never counts toward N.
      */
     fun candidates(spec: PlanSpec): List<Int> {
         val every = spec.downWeekEvery ?: return emptyList()
+        if (spec.weeks <= MAX_WEEKS_WITHOUT) return emptyList()
         return (every + 1..spec.buildWeeks - WEEKS_BEFORE_PEAK step every + 1).toList()
+    }
+
+    /** A placed down week's [target] volume and the whole units [longCapUnits] its long run may take. */
+    internal class Size(
+        val target: Double,
+        val longCapUnits: Int,
+    )
+
+    /**
+     * The down weeks of [spec]'s plan, each full week with its [Size]: the [candidates] that neither hold nor follow a
+     * [held] week index (AC 96), and whose week before, as [sizeAfter] reads it, can hold one (AC 97).
+     */
+    internal fun placed(
+        spec: PlanSpec,
+        held: Set<Int>,
+        sizeAfter: (previousFullWeek: Int) -> Size?,
+    ): Map<Int, Size> =
+        candidates(spec)
+            .filter { spec.weekIndex(it) !in held && spec.weekIndex(it) - 1 !in held }
+            .mapNotNull { fullWeek -> sizeAfter(fullWeek - 1)?.let { fullWeek to it } }
+            .toMap()
+
+    /**
+     * The down week after a full week of [previousVolume] whose long run is [previousLong], in whole [unit]s: [SHARE]
+     * of the week, its long run at most [SHARE] of [previousLong]. Null when that cannot hold a long run and an easy run
+     * of [minimumUnits] each, or the week has no long run (AC 97).
+     */
+    internal fun size(
+        previousVolume: Double,
+        previousLong: Double?,
+        unit: Double,
+        minimumUnits: Int,
+    ): Size? {
+        val longCap = limitUnits(SHARE * (previousLong ?: return null), unit)
+        val target = SHARE * previousVolume
+        if (longCap < minimumUnits || limitUnits(target, unit) < MIN_RUNS * minimumUnits) return null
+        return Size(target, longCap)
     }
 }

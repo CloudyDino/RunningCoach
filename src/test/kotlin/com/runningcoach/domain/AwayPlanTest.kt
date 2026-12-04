@@ -309,9 +309,7 @@ class AwayPlanTest {
             assertTrue(volumes[it] < volumes[it - 1], "AC 182 taper week $it")
         }
 
-        val findings = RulesEngine.planChecks(plan, PlanFixtures.TODAY).mapNotNull { it.finding }
-        assertEquals(emptyList(), findings.map { "${it.ruleId}: ${it.reason}" }, "AC 178 plan checks")
-        assertEquals(emptyList(), PlanVerifier.preWrite(plan, PlanFixtures.TODAY).failing, "AC 179 pre-write checks")
+        PlanFixtures.assertIntentHolds(plan)
     }
 
     private fun dateIn(

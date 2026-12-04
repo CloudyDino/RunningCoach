@@ -17,20 +17,24 @@ import com.runningcoach.domain.PlanRequest
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanSpec
 import com.runningcoach.domain.PlanValidation
+import com.runningcoach.domain.PlanVerifier
 import com.runningcoach.domain.PlannedWorkout
 import com.runningcoach.domain.ProgressionRule
+import com.runningcoach.domain.RulesEngine
 import com.runningcoach.domain.SECONDS_PER_MINUTE
 import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutDoc
+import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.leaves
 import com.runningcoach.domain.volume
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.TemporalAdjusters
+import kotlin.test.assertEquals
 
 /** Synthetic plan requests and plan measurements shared by the generator tests. */
 object PlanFixtures {
@@ -211,6 +215,45 @@ object PlanFixtures {
         workout: PlannedWorkout,
         unit: VolumeUnit,
     ): Double = leaves(workout).sumOf { it.volume(unit) }
+
+    /**
+     * The per-run guard (2a AC 56) of each of [plan]'s weeks, from its spec and steps: [ProgressionRule.perRunLimit] of
+     * the spec's recent-run baseline and the longest run of the full weeks before it. A down week counts as the week it
+     * replaced, as [off], the same spec with down weeks Off, holds it (SPEC AC 95, 99); the lead-in never counts.
+     */
+    fun perRunGuards(
+        plan: GeneratedPlan,
+        off: GeneratedPlan = plan,
+    ): List<Double> {
+        val spec = plan.spec
+        val method = spec.method
+        val unit = method.volumeUnit
+        val step = ProgressionRule.perSessionStep(unit, plan.bands.e.fastSecPerMi)
+        val baseline =
+            ProgressionRule.baselineRun(
+                spec.recentLongestRun,
+                spec.currentVolume,
+                spec.runsPerWeek,
+                spec.currentVolumeEdited,
+                ProgressionRule.volumeStep(unit),
+                method.easyRunMinimum,
+            )
+        var earlier = 0.0
+        return plan.weeks.map { week ->
+            val guard = ProgressionRule.perRunLimit(baseline, earlier, step)
+            val source = if (week.downWeek) off else plan
+            val runs = source.workouts.filter { it.weekIndex == week.index && it.kind != WorkoutKind.RACE }
+            if (week.index >= spec.leadInWeeks) earlier = maxOf(earlier, runs.maxOfOrNull { stepVolume(it, unit) } ?: 0.0)
+            guard
+        }
+    }
+
+    /** No plan-check finding on [plan] (SPEC AC 178) and no FAIL in its pre-write checks (AC 179). */
+    fun assertIntentHolds(plan: GeneratedPlan) {
+        val findings = RulesEngine.planChecks(plan, TODAY).mapNotNull { it.finding }
+        assertEquals(emptyList(), findings.map { "${it.ruleId}: ${it.reason}" }, "AC 178 plan checks")
+        assertEquals(emptyList(), PlanVerifier.preWrite(plan, TODAY).failing, "AC 179 pre-write checks")
+    }
 
     /** Week [weekIndex]'s volume in [unit] from its workouts' leaves. */
     fun weekStepVolume(

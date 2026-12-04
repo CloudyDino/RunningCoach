@@ -247,7 +247,9 @@ internal object VolumeRules {
      * One advisory for each run from today, race excluded, longer than [ProgressionRule.perRunLimit] of [basis]'s
      * recent-run baseline (floored as the generator floors it for a typed current volume) and every earlier plan week's
      * longest run (AC 56, 79). Without a current volume there is no baseline, so a week is checked only against earlier
-     * plan weeks, and the first week with runs not at all.
+     * plan weeks, and the first week with runs not at all. A down week the plan's intent names stands for the week it
+     * replaced, as the generator guards later weeks by that one (SPEC AC 95, 99): its own runs never count, and it
+     * counts as running up to its own limit, the most the week it replaced could run.
      */
     private fun perRunAdvisories(
         input: AnalysisInput,
@@ -267,13 +269,15 @@ internal object VolumeRules {
                     minimumRun = method.easyRunMinimum,
                 )
             }
+        val downWeeks = input.planIntent?.downWeekIndexes.orEmpty()
         var earlierLongest: Double? = null
         return (0 until plan.weekCount).flatMap { i ->
             val runs = plan.week(i).filter { it.kind != WorkoutKind.RACE }
             val before = earlierLongest
-            runs.maxOfOrNull { it.volume }?.let { longest -> earlierLongest = maxOf(before ?: 0.0, longest) }
-            if (baseline == null && before == null) return@flatMap emptyList()
-            val limit = ProgressionRule.perRunLimit(baseline ?: 0.0, before ?: 0.0, step)
+            val limit = if (baseline == null && before == null) null else ProgressionRule.perRunLimit(baseline ?: 0.0, before ?: 0.0, step)
+            val longest = if (i in downWeeks) limit else runs.maxOfOrNull { it.volume }
+            longest?.let { earlierLongest = maxOf(before ?: 0.0, it) }
+            if (limit == null) return@flatMap emptyList()
             runs.filter { it.date >= input.today && it.volume > limit + VOLUME_EPSILON }.map { run ->
                 RuleDraft(
                     ruleId = RuleIds.rule(1),

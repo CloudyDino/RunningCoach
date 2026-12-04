@@ -95,8 +95,10 @@ class PlanGeneratorPropertiesTest {
         PlanFixtures.forEachStartWeekday(base) { spec ->
             try {
                 val plan = PlanGenerator.generate(spec)
-                assertPlanShape(case, plan, current)
-                DownWeekChecks.assertDownWeeks(plan, PlanGenerator.generate(spec.copy(downWeekEvery = null)))
+                val off = PlanGenerator.generate(spec.copy(downWeekEvery = null))
+                assertPlanShape(case, plan, current, off)
+                assertPlanShape(case, off, current)
+                DownWeekChecks.assertDownWeeks(plan, off)
                 if (spec.startDate != base.startDate) {
                     assertEquals(taperAndRaceWeeks(nextMonday), taperAndRaceWeeks(plan), "AC 135 taper and race weeks")
                 }
@@ -128,9 +130,7 @@ class PlanGeneratorPropertiesTest {
             try {
                 val plan = PlanGenerator.generate(spec)
                 DownWeekChecks.assertDownWeeks(plan, PlanGenerator.generate(spec.copy(downWeekEvery = null)))
-                val findings = RulesEngine.planChecks(plan, PlanFixtures.TODAY).mapNotNull { it.finding }
-                assertEquals(emptyList(), findings.map { "${it.ruleId}: ${it.reason}" }, "AC 178 plan checks")
-                assertEquals(emptyList(), PlanVerifier.preWrite(plan, PlanFixtures.TODAY).failing, "AC 179 pre-write checks")
+                PlanFixtures.assertIntentHolds(plan)
             } catch (e: AssertionError) {
                 throw AssertionError("start ${spec.startDate.dayOfWeek}: ${e.message}", e)
             }
@@ -143,10 +143,12 @@ class PlanGeneratorPropertiesTest {
         return plan.workouts.filter { it.weekIndex in weeks }.map { Triple(it.kind, it.date, it.volume) }
     }
 
+    /** The plan-shape properties of [plan]; [off] is the same spec with down weeks Off, which its per-run guard reads. */
     private fun assertPlanShape(
         case: Case,
         plan: GeneratedPlan,
         current: Double,
+        off: GeneratedPlan = plan,
     ) {
         val spec = plan.spec
         val method = spec.method
@@ -227,7 +229,7 @@ class PlanGeneratorPropertiesTest {
             }
         }
 
-        assertRamp(plan, current, weekVolume)
+        assertRamp(plan, off, current, weekVolume)
 
         for (workout in plan.workouts) {
             val thresholdSec = PlanFixtures.zoneVolume(workout, method.thresholdZone, bands, VolumeUnit.TIME_SEC)
@@ -262,10 +264,11 @@ class PlanGeneratorPropertiesTest {
 
     /**
      * AC 44-46, 51, 53-56, 81 and 133: week 1 and the lead-in, the rise from week to week, the per-run guard, the
-     * peak 3 weeks before race week and the taper shares.
+     * peak 3 weeks before race week and the taper shares. The guard counts each down week as [off]'s (SPEC AC 95, 99).
      */
     private fun assertRamp(
         plan: GeneratedPlan,
+        off: GeneratedPlan,
         current: Double,
         weekVolume: (Int) -> Double,
     ) {
@@ -314,7 +317,7 @@ class PlanGeneratorPropertiesTest {
 
         val peak = lead + spec.buildWeeks - 1
         val levels = ProgressionRule.levels(current, spec.establishedVolume, spec.runsPerWeek, step, spec.buildWeeks)
-        var earlierLongest = 0.0
+        val guards = PlanFixtures.perRunGuards(plan, off)
         for (week in 0..raceWeek) {
             val runs =
                 plan.workouts.filter { it.weekIndex == week && it.kind != WorkoutKind.RACE }.map {
@@ -323,7 +326,7 @@ class PlanGeneratorPropertiesTest {
                         unit,
                     )
                 }
-            val limit = ProgressionRule.perRunLimit(baseline, earlierLongest, step)
+            val limit = guards[week]
             runs.forEach { assertTrue(it <= limit + 1e-6, "AC 56 week $week run $it above $limit") }
             // A down week is sized from the week before it, its long run capped by that week's (SPEC AC 91, 94, 193).
             if (week in lead..peak && !plan.weeks[week].downWeek) {
@@ -338,8 +341,6 @@ class PlanGeneratorPropertiesTest {
                     assertTrue(PlanFixtures.stepVolume(long, unit) >= start - 1e-6, "week $week long run ${long.volume} under $start")
                 }
             }
-            // The lead-in is no build week (AC 144): its runs leave the cap of later weeks alone, a stricter AC 56.
-            if (week >= lead) earlierLongest = maxOf(earlierLongest, runs.maxOrNull() ?: 0.0)
         }
 
         val safeRampPeak = PlanGenerator.safeRampPeak(spec)

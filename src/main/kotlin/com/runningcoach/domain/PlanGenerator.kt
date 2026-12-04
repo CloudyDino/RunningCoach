@@ -338,11 +338,11 @@ internal class PlanContext(
      * The [leadIn] week, if any, then full weeks 1..B at their [target]s, so week B peaks (SPEC AC 51, 53), then the
      * taper weeks at [TAPER_SHARES] of that peak (AC 55), each also a unit under the week before. Every full week's
      * runs keep [perRunLimit] of the full weeks before it. A build week whose rounding lands above the peak is rebuilt
-     * under the peak's volume. Each of the [DownWeeks.candidates] that can hold one, and that neither holds nor follows
-     * a week holding an away day (AC 96), is a down week instead, sized again from the week before it once that week is
-     * final. A down week's runs are all shorter than the week before's, so it never sets a later week's guard, and every
-     * other week is as without down weeks unless the week a down week replaced would have set it (SPEC AC 95, 99).
-     * Each week is built, and the peak and taper sized, before its away days [scaled] it (AC 29, 44).
+     * under the peak's volume. Then each of the [DownWeeks.placed] weeks, sized from the final week before it, replaces
+     * its week; one too small for a down week stays as built, its flag false (AC 96, 97). The guard of every later week
+     * is read from the weeks as built without down weeks, the week a down week replaced included, so every other week
+     * is exactly as with down weeks Off (SPEC AC 95, 99). Each week is built, and the peak and taper sized, before its
+     * away days [scaled] it (AC 29, 44).
      */
     private fun progressionWeeks(): List<Week> {
         val runs = mutableListOf<Double>()
@@ -351,22 +351,22 @@ internal class PlanContext(
             index: Int,
             target: Double,
         ) = scaled(weekUnder(index, target, perRunLimit(runs))).also { built -> runs += built.workouts.map { it.volume } }
-        val downWeeks = DownWeeks.candidates(spec)
-        val build = mutableListOf<Week>()
-        for (fullWeek in 1..spec.buildWeeks) {
-            val index = spec.weekIndex(fullWeek)
-            val week = weekUnder(index, target(fullWeek, runs), perRunLimit(runs))
-            // A candidate is never full week 1, so the week before it is a full week too.
-            val down = fullWeek in downWeeks && index !in heldWeeks && index - 1 !in heldWeeks
-            build += (if (down) downWeek(week, build.last()) else null) ?: scaled(week)
-            runs += build.last().workouts.map { it.volume }
-        }
+        val build = (1..spec.buildWeeks).map { fullWeek -> next(spec.weekIndex(fullWeek), target(fullWeek, runs)) }
         val peak = build.last().unscaled
         val clipped =
             build.dropLast(1).map {
                 if (it.unscaled.volume > peak.volume) scaled(weekUnder(it.index, peak.volume, it.runLimit)) else it
             }
-        val ramp = clipped.mapIndexed { i, week -> if (week.downWeek) downWeek(week, clipped[i - 1]) ?: week else week }
+        // clipped holds full weeks 1..B − 1 in order; a candidate is never full week 1, so its week before is in it.
+        val downWeeks =
+            DownWeeks.placed(spec, heldWeeks) { previous ->
+                val week = clipped[previous - 1]
+                DownWeeks.size(week.volume, week.workouts.firstOrNull { it.kind == WorkoutKind.LONG }?.volume, unit, shakeoutUnits)
+            }
+        val ramp =
+            clipped.map { week ->
+                spec.fullWeekOf(week.index)?.let(downWeeks::get)?.let { downWeek(week.index, week.runLimit, it) } ?: week
+            }
         val taper =
             TAPER_SHARES
                 .runningFold(build.last()) { previous, share ->
@@ -436,18 +436,15 @@ internal class PlanContext(
     }
 
     /**
-     * [week] as a down week after the full week [previous] (SPEC AC 91–99): easy running at [DownWeeks.SHARE] of
-     * [previous] under [week]'s per-run guard, its long run at most that share of [previous]'s, floored to the unit.
-     * Null, so [week] stays, when that share cannot hold a long run and an easy run at the method minimum (AC 97).
+     * Week [index] as a down week of [size] (SPEC AC 91–99): easy running under the week's per-run guard [runLimit], no
+     * session, its long run capped at [DownWeeks.Size.longCapUnits].
      */
     private fun downWeek(
-        week: Week,
-        previous: Week,
-    ): Week? {
-        val target = DownWeeks.SHARE * previous.volume
-        val longCap = limitUnits(DownWeeks.SHARE * previous.workouts.first { it.kind == WorkoutKind.LONG }.volume)
-        if (longCap < shakeoutUnits || limitUnits(target) < MIN_NON_QUALITY_RUNS * shakeoutUnits) return null
-        val built = weekUnder(week.index, target, week.runLimit, Roles(spec.longRunDay, quality = emptyList(), longCap = longCap))
+        index: Int,
+        runLimit: Double?,
+        size: DownWeeks.Size,
+    ): Week {
+        val built = weekUnder(index, size.target, runLimit, Roles(spec.longRunDay, quality = emptyList(), longCap = size.longCapUnits))
         return Week(built.index, built.workouts, built.qualityDays, built.runLimit, downWeek = true)
     }
 
@@ -495,7 +492,7 @@ internal class PlanContext(
     ): Boolean = !dateIn(weekIndex, day).isBefore(spec.startDate)
 
     /** Whole units a run may take under [runLimit], kept from dropping one by float error. */
-    private fun limitUnits(runLimit: Double): Int = floorUnits(runLimit + FLOOR_SLACK * unit, unit)
+    private fun limitUnits(runLimit: Double): Int = limitUnits(runLimit, unit)
 
     /** The method's training weeks, the taper applied to the last of them, then race week. */
     fun layout(): Layout {
@@ -928,6 +925,12 @@ internal fun floorUnits(
     value: Double,
     unit: Double,
 ): Int = floor(value / unit - FLOOR_SLACK).toInt()
+
+/** Whole [unit]s a run may take under [limit], kept from dropping one by float error. */
+internal fun limitUnits(
+    limit: Double,
+    unit: Double,
+): Int = floorUnits(limit + FLOOR_SLACK * unit, unit)
 
 /** [units] split over [count] runs as evenly as whole units allow, spare units to the earliest runs. */
 internal fun distribute(

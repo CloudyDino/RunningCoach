@@ -103,7 +103,7 @@ class HighVolumePlanPinTest {
                 "DANIELS runs=3 weeks=18 42195.0 m ×1.0 off=[] SATURDAY down=3" to
                     "1e8b7c69e3c901fc64e8a69059cb3ef8dd9447e29fb453b560e84752f2f0f1da",
                 "SINGLES runs=5 weeks=12 10000.0 m ×1000000.0 off=[] SATURDAY down=4" to
-                    "4770bb14a74126fd9a83aefbd9693d03e3b9dfa6cffc2395c775dc62f17eec1e",
+                    "ac19b40bfb9f40f4e050c768cb9f38918c946f16f33c62ba18a0c86bd8bdb932",
                 "SINGLES runs=3 weeks=18 42195.0 m ×1.0 off=[] SATURDAY down=4" to
                     "151149c525d46251471047801a79f08fe766d38c2839d985f8362191b352ed3e",
             )
