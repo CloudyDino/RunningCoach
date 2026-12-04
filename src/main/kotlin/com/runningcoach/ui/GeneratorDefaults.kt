@@ -19,6 +19,7 @@ import com.runningcoach.domain.GradedReturn
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanAvailability
+import com.runningcoach.domain.PlanGoal
 import com.runningcoach.domain.PlanGoalInput
 import com.runningcoach.domain.PlanNotes
 import com.runningcoach.domain.PlanRequestValidator
@@ -356,8 +357,8 @@ internal object GeneratorDefaults {
     /**
      * The availability of [goal]'s plan dates from [start] through its last day, resolved from the [loaded] spans (SPEC
      * AC 24), and the days before [start] of the away stretches of 3 days or more whose return window reaches it, or that
-     * run on into the plan, each judged at its full length across the start date (AC 30); none while the plan's last day
-     * is still to be chosen.
+     * run on into the plan, each judged at its full length across the start date (AC 30). None while the plan's last day
+     * is still to be chosen, or for a plan longer than any the validator takes.
      */
     fun availability(
         goal: PlanGoalInput,
@@ -365,7 +366,7 @@ internal object GeneratorDefaults {
         loaded: LoadedInputs,
     ): PlanAvailability {
         val day = loaded.today ?: return PlanAvailability.NONE
-        val last = goal.goal()?.lastDay(start) ?: return PlanAvailability.NONE
+        val last = goal.goal()?.let { planLastDay(it, start) } ?: return PlanAvailability.NONE
         val planDays = Availabilities.resolveRange(loaded.spans, start, last)
         val before = Availabilities.resolveRange(loaded.spans, eventsFrom(day), start.minusDays(1))
         val away = (before + planDays).filterValues { it.availability == Availability.UNAVAILABLE }.keys
@@ -375,6 +376,15 @@ internal object GeneratorDefaults {
                 .map { it.copy(last = minOf(it.last, start.minusDays(1))) }
         return PlanAvailability(planDays, earlier)
     }
+
+    /**
+     * [goal]'s last day when its plan starts on [start]; null for a plan longer than any the validator takes, so a typed
+     * length or date far out is never walked day by day (it is rejected anyway).
+     */
+    fun planLastDay(
+        goal: PlanGoal,
+        start: LocalDate,
+    ): LocalDate? = goal.lastDay(start).takeIf { goal.weeks(start) in 1..PlanRequestValidator.LONGEST_PLAN_WEEKS }
 
     /**
      * V_race in [unit] (SPEC AC 127): the current volume as of race day [raceDate] from the [loaded] runs, else the

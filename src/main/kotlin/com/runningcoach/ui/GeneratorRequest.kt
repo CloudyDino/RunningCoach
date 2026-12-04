@@ -16,7 +16,7 @@ internal object GeneratorRequest {
 
     /**
      * The request [form] describes as of the [loaded] inputs' day, and the field errors of what the validator cannot
-     * report: text that does not parse, a missing race date or race day. The request is
+     * report: text that does not parse, a missing race date or race day, a Base plan's weeks out of range. The request is
      * null while the goal ([goal]) is incomplete or before a load. The plan name is not read, as it does not shape the
      * plan, nor are the fields [form]'s plan type does not show. A blank ceiling leaves the request's ceiling null, so
      * the default is computed for the inputs as they stand; a blank current volume also reports a blank ceiling, as no
@@ -79,7 +79,7 @@ internal object GeneratorRequest {
     /**
      * The goal [form]'s plan type stands for, from that type's fields only, so switching types keeps the others (SPEC
      * AC 109), with the errors in [errors] that keep it from being one: a Race plan's missing race date (and a goal time
-     * that does not parse, which does not, nor do Base weeks that are no whole number), a Post-race plan's
+     * that does not parse, which does not), a Base plan's weeks that are no whole number in range, a Post-race plan's
      * missing race day. A Post-race goal's V_race is [vRace] of its race.
      */
     fun goal(
@@ -95,9 +95,21 @@ internal object GeneratorRequest {
             }
             PlanType.BASE -> {
                 val text = form.baseWeeks.trim()
-                val weeks = if (text.isEmpty()) PlanRequestValidator.DEFAULT_BASE_WEEKS else text.toIntOrNull()
-                if (weeks == null) errors[PlanRequestValidator.FIELD_WEEKS] = WEEKS_NUMBER_MESSAGE
-                PlanGoalInput.Base(weeks ?: PlanRequestValidator.DEFAULT_BASE_WEEKS)
+                // Checked here, before any date is walked: a typed 2000000000 would otherwise stall the form. A whole number
+                // past Int is read as the largest, so it gets the range error too.
+                val weeks =
+                    if (text.isEmpty()) {
+                        PlanRequestValidator.DEFAULT_BASE_WEEKS
+                    } else {
+                        text.toIntOrNull() ?: text.toBigIntegerOrNull()?.let { Int.MAX_VALUE }
+                    }
+                when {
+                    weeks == null -> errors[PlanRequestValidator.FIELD_WEEKS] = WEEKS_NUMBER_MESSAGE
+                    weeks !in PlanRequestValidator.BASE_WEEKS ->
+                        errors[PlanRequestValidator.FIELD_WEEKS] =
+                            PlanRequestValidator.BASE_WEEKS_MESSAGE
+                }
+                weeks?.takeIf { it in PlanRequestValidator.BASE_WEEKS }?.let(PlanGoalInput::Base)
             }
             PlanType.MAINTENANCE -> PlanGoalInput.Maintenance
             PlanType.POST_RACE -> {

@@ -32,6 +32,8 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.measureTime
 
 /** The plan builder's plan types, Down weeks select, availability input and notes, asserted on the holder (SPEC §3, §1). */
 class GeneratorPlanTypesTest {
@@ -207,6 +209,32 @@ class GeneratorPlanTypesTest {
             assertEquals(DANIELS_DOWN, coached.downWeekEvery)
             holder.setMethod(MethodId.SINGLES)
             assertEquals(SINGLES_DOWN, holder.state.value.downWeekEvery)
+            session.close()
+        }
+
+    @Test
+    fun `COR-5 a huge Base weeks value or a far race date gives its range error at once, walking no plan dates`() =
+        runTest {
+            bed.athlete(OWNER)
+            val (session, holder) = bed.holder(this)
+            holder.load().join()
+            bed.fillRace(holder)
+            holder.setPlanType(PlanType.BASE)
+
+            for (text in listOf("2000000000", "99999999999999")) {
+                val took = measureTime { holder.setBaseWeeks(text) }
+                holder.previewNow().join()
+                assertTrue(took < 1.seconds, "$text took $took")
+                assertEquals(PlanRequestValidator.BASE_WEEKS_MESSAGE, holder.state.value.fieldErrors[PlanRequestValidator.FIELD_WEEKS])
+                assertNull(holder.state.value.preview)
+            }
+            holder.setBaseWeeks("")
+            holder.setPlanType(PlanType.RACE)
+            val far = LocalDate.of(9999, 12, 25)
+            val took = measureTime { holder.setRaceDate(far) }
+            holder.previewNow().join()
+            assertTrue(took < 1.seconds, "a race date in $far took $took")
+            assertNotNull(holder.state.value.fieldErrors[PlanRequestValidator.FIELD_RACE_DATE])
             session.close()
         }
 
