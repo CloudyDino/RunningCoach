@@ -344,8 +344,9 @@ class PlanGeneratorPropertiesTest {
 
     /**
      * AC 111–117: N full weeks, each at most the smaller of the target and its level and building to the last clean week;
-     * one session only in the quality weeks; Daniels strides from week 2 and hill sprints from week 3, their reps 2 up to
-     * 6; Singles neither.
+     * one session in exactly the quality weeks; Daniels one strides run in every non-down week from week 2 and hill
+     * sprints in every non-down week from week 3 with two easy runs besides the long run, their reps 2 up to 6; Singles
+     * neither. Full weeks are numbered from the lead-in's end, so every start weekday is checked the same way.
      */
     private fun assertBase(plan: GeneratedPlan) {
         val spec = plan.spec
@@ -367,17 +368,20 @@ class PlanGeneratorPropertiesTest {
         }
         clean.forEach { assertTrue(volume(clean.last()) >= volume(it) - 1e-6, "AC 112 week $it above the last") }
         val firstQuality = spec.fullWeeks / 2
-        plan.workouts.filter { it.kind == WorkoutKind.QUALITY }.groupBy(fullWeekOf).forEach { (week, sessions) ->
-            val q = checkNotNull(week)
-            assertTrue(q >= firstQuality && (q - firstQuality) % 2 == 0 && q !in down && sessions.size == 1, "AC 116 week $q $sessions")
-        }
+        val quality = plan.workouts.filter { it.kind == WorkoutKind.QUALITY }
+        val qualityWeeks = clean.filter { it >= firstQuality && (it - firstQuality) % 2 == 0 }
+        assertEquals(qualityWeeks, quality.map(fullWeekOf), "AC 116 one session in exactly the quality weeks")
         val strides = plan.workouts.filter { hasLabel(it, StepLabels.STRIDES) }
         val hills = plan.workouts.filter { hasLabel(it, StepLabels.HILL_SPRINTS) }
         when (spec.method.id) {
             MethodId.DANIELS -> {
-                // A down week may carry strides too (AC 93).
+                // A down week may carry strides too (AC 93), at most one.
                 strides.forEach { assertTrue((fullWeekOf(it) ?: 0) >= 2, "AC 114 $it") }
+                assertEquals(clean.filter { it >= 2 }, strides.map(fullWeekOf).filter { it !in down }, "AC 114 one strides run a week")
                 hills.forEach { assertTrue((fullWeekOf(it) ?: 0) >= 3 && fullWeekOf(it) !in down && it !in strides, "AC 115 $it") }
+                // Every non-down week from week 3 with two easy runs besides the long run carries them (AC 115).
+                val twoEasy = { week: Int -> plan.workouts.count { fullWeekOf(it) == week && it.kind == WorkoutKind.EASY } >= 2 }
+                assertEquals(clean.filter { it >= 3 && twoEasy(it) }, hills.map(fullWeekOf), "AC 115 hill weeks")
                 val reps =
                     hills.map {
                         it.steps
@@ -393,13 +397,24 @@ class PlanGeneratorPropertiesTest {
 
     /**
      * AC 118–121: 16 full weeks, no down week, each at its target min(ceiling, current volume, runs × per-run guard)
-     * within the rounding; Daniels one session a week, T in odd and R in even weeks; Singles as many as its build weeks.
+     * within the rounding; Daniels exactly one session a week, T in odd and R in even weeks, and one strides run; Singles
+     * exactly as many as a race plan's build week with the same runs.
      */
     private fun assertMaintenance(plan: GeneratedPlan) {
         val spec = plan.spec
         val method = spec.method
         val unit = method.volumeUnit
         val guards = PlanFixtures.perRunGuards(plan)
+        // A Singles race plan's build week with the same runs holds the sessions every Maintenance week does (AC 121).
+        val buildWeekSessions =
+            PlanGenerator
+                .generate(
+                    PlanFixtures.spec(PlanFixtures.request(method, runsPerWeek = spec.runsPerWeek, currentVolume = spec.currentVolume)),
+                ).workouts
+                .filter { it.kind == WorkoutKind.QUALITY }
+                .groupBy { it.weekIndex }
+                .values
+                .maxOf { it.size }
         assertEquals(MAINTENANCE_WEEKS, spec.fullWeeks, "AC 118")
         assertTrue(plan.weeks.none { it.downWeek }, "AC 118 down weeks")
         for (fullWeek in 1..spec.fullWeeks) {
@@ -414,10 +429,16 @@ class PlanGeneratorPropertiesTest {
             when (method.id) {
                 MethodId.DANIELS -> {
                     val zone = if (fullWeek % 2 == 1) Zone.T else Zone.R
-                    assertTrue(sessions.size <= 1, "AC 120 week $fullWeek $sessions")
+                    assertEquals(1, sessions.size, "AC 120 week $fullWeek $sessions")
                     sessions.forEach { assertTrue(PlanFixtures.zoneVolume(it, zone, plan.bands, unit) > 0.0, "AC 120 week $fullWeek $it") }
+                    val strides =
+                        plan.workouts.count { w ->
+                            w.weekIndex == index &&
+                                PlanFixtures.leaves(w).any { it.hasLabel(StepLabels.STRIDES) }
+                        }
+                    assertEquals(1, strides, "AC 120 strides week $fullWeek")
                 }
-                MethodId.SINGLES -> assertTrue(sessions.size <= method.maxQualitySessionsPerWeek(spec.runsPerWeek), "AC 121 $sessions")
+                MethodId.SINGLES -> assertEquals(buildWeekSessions, sessions.size, "AC 121 week $fullWeek $sessions")
             }
         }
     }
