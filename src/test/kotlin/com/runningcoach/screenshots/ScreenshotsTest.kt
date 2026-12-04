@@ -29,11 +29,13 @@ import com.runningcoach.data.API_KEY_ACCOUNT
 import com.runningcoach.data.ActivityDto
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AthleteDto
+import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.ConnectionStatus
 import com.runningcoach.data.DisplayPrefs
 import com.runningcoach.data.EventDto
 import com.runningcoach.data.FolderDto
 import com.runningcoach.data.IntervalsJson
+import com.runningcoach.data.ManualRaceRecord
 import com.runningcoach.data.PaceTargetDto
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.data.StepDto
@@ -43,6 +45,7 @@ import com.runningcoach.data.WorkoutDto
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.HALF_MARATHON_M
 import com.runningcoach.domain.METERS_PER_MILE
+import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.PlanFixtures
@@ -207,6 +210,34 @@ class ScreenshotsTest {
         assertTrue(told)
     }
 
+    /**
+     * The plan form with Base building picked on the plan-type selector (SPEC AC 104, 106): its own fields, the ceiling
+     * labelled "Target weekly volume", and the preview its auto preview builds without a race date, from a 10K entered
+     * by hand as the anchor.
+     */
+    @Test
+    fun `render the plan form with Base building selected and its preview`() {
+        var shown = false
+        render(
+            "dark-1440-generate-base",
+            1440,
+            960,
+            "DARK",
+            AppTab.GENERATE,
+            ownerSettings =
+                AthleteSettings(
+                    manualRaceResults = listOf(ManualRaceRecord("${today.minusWeeks(3)}", TEN_K_M, MANUAL_TEN_K_SEC)),
+                ),
+            steps =
+                listOf(
+                    { it.click(it.bounds("Base building").center) },
+                    { Thread.sleep(GeneratorHolder.AUTO_PREVIEW_DELAY_MS + FRAME_MS * 4) },
+                ),
+            inspect = { shown = it.has("Target weekly volume") && it.has("Weeks") && !it.has(PREVIEW_PLACEHOLDER) },
+        )
+        assertTrue(shown)
+    }
+
     /** The log-out confirmation below the account row (SPEC AC 122); SettingsLayoutTest checks its placement on every run. */
     @Test
     fun `render the settings log-out confirmation below the account row`() {
@@ -330,6 +361,7 @@ class ScreenshotsTest {
         tab: AppTab,
         connected: Boolean = true,
         settle: Boolean = true,
+        ownerSettings: AthleteSettings = AthleteSettings(),
         steps: List<(ImageComposeScene) -> Unit> = emptyList(),
         inspect: (ImageComposeScene) -> Unit = {},
     ): Image {
@@ -342,6 +374,7 @@ class ScreenshotsTest {
                     coachedAthleteIds = listOf(COACHED_A, COACHED_B),
                     athleteNames = NAMES,
                     display = DisplayPrefs(theme = theme),
+                    athletes = mapOf(OWNER to ownerSettings),
                 )
             } else {
                 AppPreferences(display = DisplayPrefs(theme = theme))
@@ -619,6 +652,13 @@ class ScreenshotsTest {
 
         /** A chip on the December grid that opens the drawer. */
         const val TEMPO = "2 × 15 min T"
+
+        // A 48:30 10K, entered by hand.
+        const val MANUAL_TEN_K_SEC = 2910.0
+
+        // The plan preview's text until it has a plan to show.
+        const val PREVIEW_PLACEHOLDER =
+            "The preview builds as you fill in the form; nothing is written to intervals.icu until you create the plan."
 
         /** More than the header's spacing between Today and Refresh: the stretch that pins the picker right. */
         const val CALENDAR_HEADER_GAP = 100f
