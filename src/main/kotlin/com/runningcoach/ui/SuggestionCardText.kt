@@ -21,9 +21,8 @@ import java.time.format.TextStyle
 internal const val THRESHOLD_CONFIRM_TEXT =
     "Workouts carry explicit pace ranges and will not change. Zone colouring of past runs will change."
 
-/** What a revised plan leaves in intervals.icu (Manual check M2): applying it keeps the old plan's future workouts. */
-internal const val OLD_WORKOUTS_STAY =
-    "The current plan's workouts from tomorrow on stay in intervals.icu; clear them there, as RunningCoach never deletes anything."
+/** What accepting an Away or Realign card deletes from intervals.icu: the replaced plan's planned workouts after today. */
+internal const val OLD_WORKOUTS_DELETED = "The current plan's planned workouts from tomorrow on are deleted from intervals.icu."
 
 /** The card's main button: Accept, or none for an advisory. */
 internal enum class CardButton { ACCEPT, NONE }
@@ -145,8 +144,8 @@ private fun pace(
 
 /**
  * The lines under an Away card's diff: its own [Suggestion.notes], such as its goal line, and its later-race note with
- * the earliest race date (SPEC AC 77), then, when it can be accepted, what accepting writes and what it leaves in
- * intervals.icu (SPEC AC 69, 71).
+ * the earliest race date (SPEC AC 77), then, when it can be accepted, what accepting writes and what it deletes from
+ * intervals.icu (SPEC AC 69).
  */
 internal fun awayCardNotes(s: Suggestion): List<String> =
     s.notes +
@@ -155,22 +154,22 @@ internal fun awayCardNotes(s: Suggestion): List<String> =
             acceptWrites("a revised copy of this plan").takeIf { s.writable },
         )
 
-/** What accepting a card that writes [plan] does, and what it leaves in intervals.icu (SPEC AC 69, 71, 146). */
+/** What accepting a card that writes [plan] does, and what it deletes from intervals.icu (SPEC AC 69, 146). */
 private fun acceptWrites(plan: String) =
-    "Accepting writes $plan from tomorrow and applies it in place of the current one. $OLD_WORKOUTS_STAY"
+    "Accepting writes $plan from tomorrow and applies it in place of the current one. $OLD_WORKOUTS_DELETED"
 
-/** What applying the [kind] plan does to the applied one, in its replace prompt (SPEC AC 69, 146, Manual check M2). */
-private fun replaces(kind: String) = "The $kind plan is applied in its place from tomorrow. $OLD_WORKOUTS_STAY"
+/** What applying the [kind] plan does to the applied one, in its replace prompt (SPEC AC 69, 146). */
+private fun replaces(kind: String) = "The $kind plan is applied in its place from tomorrow."
 
-/** What applying a revised plan does to the applied one, in its replace prompt (SPEC AC 69, Manual check M2). */
+/** What applying a revised plan does to the applied one, in its replace prompt (SPEC AC 69). */
 internal val REVISION_REPLACES = replaces("revised")
 
-/** What applying a realigned plan does to the applied one, in its replace prompt (SPEC AC 146, Manual check M2). */
+/** What applying a realigned plan does to the applied one, in its replace prompt (SPEC AC 146). */
 internal val REALIGN_REPLACES = replaces("realigned")
 
 /**
  * The lines under a Realign card's diff: its [RealignProposal.notes], then, when it can be accepted, what accepting
- * writes and what it leaves in intervals.icu; else the checks it fails by name, in the one wording a refused Accept
+ * writes and what it deletes from intervals.icu; else the checks it fails by name, in the one wording a refused Accept
  * uses too ([RevisionService.FAILS_CHECKS]), or that a workout it changes cannot be written (SPEC AC 145, 146).
  */
 internal fun realignCardNotes(proposal: RealignProposal): List<String> =

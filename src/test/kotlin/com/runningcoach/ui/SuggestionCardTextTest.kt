@@ -103,7 +103,7 @@ class SuggestionCardTextTest {
             listOf(
                 "Goal 50:00 → 50:30",
                 "Accepting writes the realigned plan from tomorrow and applies it in place of the current one. The current " +
-                    "plan's workouts from tomorrow on stay in intervals.icu; clear them there, as RunningCoach never deletes anything.",
+                    "plan's planned workouts from tomorrow on are deleted from intervals.icu.",
             ),
             realignCardNotes(realign),
         )
@@ -114,16 +114,15 @@ class SuggestionCardTextTest {
         )
         assertEquals(listOf(Realigner.TOO_CLOSE), realignCardNotes(realign.copy(plan = null, notes = listOf(Realigner.TOO_CLOSE))))
         assertEquals(
-            "\"Spring 10K\" is applied, with 12 of its workouts on the calendar from today. The realigned plan is applied in " +
-                "its place from tomorrow. The current plan's workouts from tomorrow on stay in intervals.icu; clear them there, " +
-                "as RunningCoach never deletes anything.",
-            replacePlanText(ReplaceInfo(7, "Spring 10K", 12), REALIGN_REPLACES),
+            "\"Spring 10K\" is applied. The realigned plan is applied in its place from tomorrow. 12 planned workouts from " +
+                "Thu 11 Mar on will be deleted from intervals.icu.",
+            replacePlanText(ReplaceInfo(7, "Spring 10K", 12, LocalDate.of(2027, 3, 11)), REALIGN_REPLACES),
         )
         assertEquals(listOf("Shift later", "Rebuild from this week"), RealignOption.entries.map(::realignOptionLabel))
     }
 
     @Test
-    fun `an Away card that can be accepted and the revised plan's replace prompt say the old plan's workouts stay (Manual check M2)`() {
+    fun `an Away card that can be accepted and the revised plan's replace prompt say the old plan's future workouts are deleted`() {
         val away = card(revise).copy(notes = listOf("Goal 50:00 → 51:00"))
 
         assertEquals(listOf("Goal 50:00 → 51:00"), awayCardNotes(away), "an advisory card writes nothing, so it says nothing of it")
@@ -131,15 +130,18 @@ class SuggestionCardTextTest {
         assertEquals("Goal 50:00 → 51:00", notes.first())
         assertEquals(
             "Accepting writes a revised copy of this plan from tomorrow and applies it in place of the current one. " +
-                "The current plan's workouts from tomorrow on stay in intervals.icu; clear them there, as RunningCoach never " +
-                "deletes anything.",
+                "The current plan's planned workouts from tomorrow on are deleted from intervals.icu.",
             notes.last(),
         )
         assertEquals(
-            "\"Spring 10K\" is applied, with 12 of its workouts on the calendar from today. The revised plan is applied in its " +
-                "place from tomorrow. The current plan's workouts from tomorrow on stay in intervals.icu; clear them there, as " +
-                "RunningCoach never deletes anything.",
-            replacePlanText(ReplaceInfo(7, "Spring 10K", 12), REVISION_REPLACES),
+            "\"Spring 10K\" is applied. The revised plan is applied in its place from tomorrow. 1 planned workout from " +
+                "Thu 11 Mar on will be deleted from intervals.icu.",
+            replacePlanText(ReplaceInfo(7, "Spring 10K", 1, LocalDate.of(2027, 3, 11)), REVISION_REPLACES),
+        )
+        assertEquals(
+            "\"Spring 10K\" is applied. Applying the new plan replaces it. 0 planned workouts from Thu 11 Mar on will be " +
+                "deleted from intervals.icu.",
+            replacePlanText(ReplaceInfo(7, "Spring 10K", 0, LocalDate.of(2027, 3, 11)), NEW_PLAN_REPLACES),
         )
     }
 

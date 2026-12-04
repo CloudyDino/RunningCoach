@@ -27,8 +27,12 @@ plan adjustments that you can accept or reject.
   opens the same card for a Race, Base building or Maintenance plan. A race plan keeps its race (you can move its
   date), returns from the time away first and is rebuilt to it; a Base or Maintenance plan is rebuilt from tomorrow or
   moved later by whole weeks. Accepting writes a new plan folder from tomorrow and applies it after you confirm the
-  replace prompt. RunningCoach never deletes anything: the old plan's workouts from tomorrow on stay in intervals.icu
-  for you to clear.
+  replace prompt.
+- **Replacing a plan**: applying a plan in place of the applied one, from the **Plan** screen, an Away card or a
+  Realign card, asks first and says how many of the old plan's planned workouts will be deleted. Once the new plan is
+  applied, those workouts from tomorrow on are deleted from intervals.icu. That is the only thing RunningCoach ever
+  deletes: today's and earlier workouts, completed activities, races, notes, sick, injured and holiday days, and other
+  plans' workouts stay, as do the old plan's folder and its workouts in your library.
 - **Race distance and readiness**: the race date, name and distance prefill from your next goal race on the
   intervals.icu calendar. A distance you pick is remembered until a different calendar race appears, and with neither
   the form suggests the longest distance your recent training supports. When your training or the weeks to the race

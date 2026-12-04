@@ -61,7 +61,8 @@ import kotlin.test.assertTrue
 
 /**
  * Proves that only the three write paths (plan creation, Accept and the confirmed threshold write) can change
- * intervals.icu, never by removing anything, and that library writes are always under the owner.
+ * intervals.icu, that the one removal is plan creation's delete of a replaced plan's workouts, one event at a time, and
+ * that library writes are always under the owner.
  */
 class WriteSafetyTest {
     @TempDir
@@ -73,10 +74,18 @@ class WriteSafetyTest {
 
     // Assembled from fragments so a scan that reaches this file never matches its own patterns.
     private val writeCalls =
-        listOf("create" + "Folder", "create" + "Workout", "update" + "Workout", "apply" + "TrainingPlan", "update" + "SportSettings")
+        listOf(
+            "create" + "Folder",
+            "create" + "Workout",
+            "update" + "Workout",
+            "apply" + "TrainingPlan",
+            "update" + "SportSettings",
+            "delete" + "Event",
+        )
     private val writeCall = Regex("""\.(""" + writeCalls.joinToString("|") + """)\(""")
     private val writeMethod = Regex("""HttpMethod\.(""" + "Po" + "st|Pu" + "t|Del" + "ete" + """)\b""")
     private val removal = Regex("DEL" + "ETE|HttpMethod\\.Del" + "ete")
+    private val removalCall = Regex("""\.del""" + """eteEvent\(""")
     private val clockUse = Regex("""LocalDate\.now|\bClock\b""")
     private val domainForbiddenImport =
         Regex("""^import\s+(io\.ktor|androidx\.compose|org\.jetbrains\.compose|com\.runningcoach\.data)\b""")
@@ -96,18 +105,24 @@ class WriteSafetyTest {
         Regex("""\b(?:p""" + "ut|po" + "st\\w*|del" + """ete\w*)\s*[<(]|HttpMethod\.(?:Po""" + "st|Pu" + "t|Del" + """ete)\b""")
 
     /**
-     * The public functions of the client source [text] whose bodies (up to the next member function) send a POST, PUT or
-     * DELETE: the client's write methods, derived from its source rather than listed by hand.
+     * The public functions of the client source [text] whose bodies (up to the next member function) match [sends], by
+     * default a POST, PUT or DELETE: the client's write methods, derived from its source rather than listed by hand.
      */
-    private fun clientWriteMethods(text: String): Set<String> {
+    private fun clientWriteMethods(
+        text: String,
+        sends: Regex = clientWriteHelper,
+    ): Set<String> = clientBodies(text).filterValues { sends.containsMatchIn(it) }.keys
+
+    /** Each public function of the client source [text] by name, with its body up to the next member function. */
+    private fun clientBodies(text: String): Map<String, String> {
         val functions = clientFunction.findAll(text).toList()
         return functions
             .withIndex()
-            .filter { (i, f) ->
+            .filter { (_, f) -> f.groupValues[1].isEmpty() }
+            .associate { (i, f) ->
                 val end = functions.getOrNull(i + 1)?.range?.first ?: text.length
-                f.groupValues[1].isEmpty() && clientWriteHelper.containsMatchIn(text.substring(f.range.last + 1, end))
-            }.map { (_, f) -> f.groupValues[2] }
-            .toSet()
+                f.groupValues[2] to text.substring(f.range.last + 1, end)
+            }
     }
 
     /** Kotlin sources under `src/main/kotlin/com/runningcoach/<dir>`, by path relative to that package root. */
@@ -172,6 +187,27 @@ class WriteSafetyTest {
         return (0 until descriptor.elementsCount).flatMap { i ->
             listOf(descriptor.getElementName(i)) + serialNames(descriptor.getElementDescriptor(i), seen)
         }
+    }
+
+    @Test
+    fun `REQUEST 13 the one removal the client sends deletes one event by id, called once, by PlanWriter after the apply`() {
+        val client = sources("data").getValue("data/IntervalsClient.kt")
+        val delete = "delete" + "Event"
+
+        assertEquals(setOf(delete), clientWriteMethods(client, removal))
+        // No query, so none of the endpoint's options that also delete the events added with it.
+        assertTrue("\"/athlete/\${segment(athleteId)}/events/\$eventId\", emptyMap(), null" in clientBodies(client).getValue(delete))
+        val all = sources()
+        assertEquals(setOf("app/PlanWriter.kt"), matching(all, removalCall))
+        val writer = all.getValue("app/PlanWriter.kt")
+        val call =
+            removalCall
+                .findAll(writer)
+                .single()
+                .range.first
+        val replace = writer.indexOf("private suspend fun deleteReplaced(")
+        assertTrue(replace in 0 until call && call < writer.lastIndexOf("companion object"), "the delete is only in deleteReplaced")
+        assertTrue(writer.indexOf("apply" + "TrainingPlan(") < writer.indexOf("deleteReplaced(athleteId"), "deleting follows the apply")
     }
 
     @Test

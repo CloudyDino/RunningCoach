@@ -33,6 +33,7 @@ fun CreateResultView(result: CreateResult) {
                     tone = Tone.SUCCESS,
                     icon = AppIcons.Check,
                 )
+                result.deleteFailure?.let { Notice(it, tone = Tone.ATTENTION) }
                 VerificationReportView(result.report)
             }
         }

@@ -469,9 +469,10 @@ Method. Every item names its book source (author, book and chapter) or is marked
   default (no book source)
 - **Revised folders**: accepting an Away card or a Realign card writes a new folder and applies it through the same
   replace prompt as a new plan; the folder starts on the Monday on or before tomorrow and holds workouts from tomorrow
-  only, so nothing today or earlier changes. The replaced folder and its record are never touched or deleted, and its
-  workouts from tomorrow on stay in intervals.icu (manual check M2), which the card says. Each written plan gets a
-  fresh record whose stored levels let rule 1 judge it. app default (no book source)
+  only, so nothing today or earlier changes. The replaced folder and its record are never touched or deleted; once the
+  new plan is applied, the replaced plan's planned workouts from tomorrow on are deleted from the calendar (see the
+  trap on replacing a plan), which the card and the prompt say. Each written plan gets a fresh record whose stored
+  levels let rule 1 judge it. app default (no book source)
 - **Recovery labels**: a recovery after 20 s strides or 8 s hill sprints is labelled `walk back`, and every other
   walked recovery, such as between Singles sub-threshold reps, is labelled `walk`. app default (no book source)
 
@@ -584,6 +585,25 @@ Requests without an identifying User-Agent may be refused. Every request names t
 
 Source: [IntervalsClient.kt](/src/main/kotlin/com/runningcoach/data/IntervalsClient.kt)
 Test: [IntervalsClientTest.kt](/src/test/kotlin/com/runningcoach/data/IntervalsClientTest.kt)
+
+### Trap: Replacing a plan leaves its workouts on the calendar
+
+Applying a plan with `PUT /athlete/{id}/training-plan` leaves the replaced plan's planned workouts on the calendar
+(manual check M2). So once a confirmed replace has written and applied the new plan, the app deletes the replaced
+plan's planned workouts dated tomorrow or later, in the athlete's timezone. intervals.icu links each event applied from
+a plan to it: the `Event` schema carries `plan_folder_id`, the plan folder it came from, and `plan_workout_id`, the
+workout. An event is deleted only when its `category` is `WORKOUT`, its `plan_folder_id` is the replaced plan's id and
+its date is tomorrow or later; anything else, an event without `plan_folder_id` included, is kept. Races, notes, SICK,
+INJURED and HOLIDAY events, other plans' workouts and anything today or earlier are never deleted, and completed
+activities are not events. The replace prompt counts these workouts and names their first day. After the apply the
+calendar is read again and only events the prompt counted that still match are deleted, so the deletions never
+exceed the count shown. Each is deleted on its own with `DELETE /athlete/{id}/events/{eventId}`, never with its
+`others` or `notBefore` options, which reach other events added with it, nor with the bulk or date-range deletes. A
+failed delete stops the deletions, and the new plan stays applied; the result says how many were left to remove in
+intervals.icu.
+
+Source: [PlanWriter.kt](/src/main/kotlin/com/runningcoach/app/PlanWriter.kt)
+Test: [PlanWriterTest.kt](/src/test/kotlin/com/runningcoach/app/PlanWriterTest.kt)
 
 ### Trap: Basic auth with a fixed user name
 

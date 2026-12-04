@@ -9,14 +9,18 @@ import com.runningcoach.ui.components.ConfirmDialog
 internal const val NEW_PLAN_REPLACES = "Applying the new plan replaces it."
 
 /**
- * The replace prompt's text: the applied plan [info] names, with its workouts on the calendar from today, then the
- * [consequence] of replacing it.
+ * The replace prompt's text: the applied plan [info] names, the [consequence] of replacing it, then how many of its
+ * planned workouts replacing it deletes, and from which day.
  */
 internal fun replacePlanText(
     info: ReplaceInfo,
     consequence: String,
-): String =
-    "\"${info.currentPlanName}\" is applied, with ${info.futureWorkoutEventCount} of its workouts on the calendar from today. $consequence"
+): String {
+    val count = info.futureWorkoutEventCount
+    val workouts = "$count planned ${if (count == 1) "workout" else "workouts"}"
+    return "\"${info.currentPlanName}\" is applied. $consequence $workouts from ${info.deleteFrom.format(Dates.weekdayDayMonth)} on " +
+        "will be deleted from intervals.icu."
+}
 
 /**
  * Asks before a plan replaces the applied one [info] names, saying the [consequence] (AC 89, SPEC AC 69): a generated

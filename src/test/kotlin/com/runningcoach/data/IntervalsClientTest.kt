@@ -106,6 +106,19 @@ class IntervalsClientTest {
             assertEquals(listOf(2000L), delays)
         }
 
+    @Test
+    fun `deleteEvent sends one DELETE of that event alone, with no query and no body`() =
+        runTest {
+            server.onJson(HttpMethod.Delete, "/athlete/$ATHLETE/events/42", body = "{}")
+
+            client.deleteEvent(ATHLETE, 42)
+
+            val request = server.requests.single()
+            assertEquals("DELETE" to "/athlete/$ATHLETE/events/42", request.method to request.path)
+            assertEquals(emptyMap(), request.query)
+            assertEquals("", request.body)
+        }
+
     @ParameterizedTest
     @ValueSource(strings = ["GET", "PUT", "DELETE"])
     fun `five failures raise an error naming method, path and last status and send no sixth request`(method: String) =

@@ -25,7 +25,7 @@ import java.time.LocalDate
 /**
  * Writes the plans an Away card revises (SPEC AC 69–72, 215, 219, 225) and those a Realign card proposes (AC 146, 224):
  * in a new folder applied through [PlanWriter]'s replace prompt, with a fresh record. Nothing that exists in
- * intervals.icu is written to, and nothing is removed (AC 71).
+ * intervals.icu is written to; [PlanWriter] deletes the replaced plan's planned workouts from tomorrow on once applied.
  */
 class RevisionService(
     private val session: AthleteSession,

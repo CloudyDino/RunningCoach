@@ -177,6 +177,7 @@ class RevisionServiceTest {
         val workouts = oldWorkouts.toMutableList()
         var applied: Long? = OLD_ID
         var appliedStart: LocalDate = start
+        val deletedEvents = mutableListOf<Long>()
         private var nextFolderId = REVISED_ID
         private var nextWorkoutId = REVISED_WORKOUT_BASE
 
@@ -243,6 +244,13 @@ class RevisionServiceTest {
                 respondJson(server.requests.last().body)
             }
             server.on(HttpMethod.Get, "/athlete/$OWNER/events") { respondJson(json(events())) }
+            server.on(HttpMethod.Delete, "/athlete/$OWNER/events/\\d+") { request ->
+                deletedEvents +=
+                    request.url.encodedPath
+                        .substringAfterLast('/')
+                        .toLong()
+                respondJson("{}")
+            }
             server.on(HttpMethod.Get, "/athlete/$OWNER/activities") { request ->
                 val range = LocalDate.parse(request.url.parameters["oldest"])..LocalDate.parse(request.url.parameters["newest"])
                 respondJson(json(history().filter { LocalDate.parse(it.startDateLocal.take(DATE_LENGTH)) in range }))
@@ -253,7 +261,7 @@ class RevisionServiceTest {
 
         /**
          * The calendar: every workout of the replaced folder, which applying another plan leaves in place (Manual check
-         * M2), and, once one is applied, the applied folder's workouts from its start.
+         * M2), and, once one is applied, the applied folder's workouts from its start; none that was deleted.
          */
         private fun events(): List<EventDto> {
             val folderStarts = folders.associate { it.id to LocalDate.parse(checkNotNull(it.startDateLocal).take(DATE_LENGTH)) }
@@ -262,7 +270,7 @@ class RevisionServiceTest {
                 .map { w ->
                     val date = folderStarts.getValue(checkNotNull(w.folderId)).plusDays(checkNotNull(w.day).toLong())
                     EventDto(EVENT_BASE + w.id, "WORKOUT", "${date}T00:00:00", w.name, w.folderId, w.id)
-                }
+                }.filter { it.id !in deletedEvents }
         }
 
         private fun lastBody() = Json.parseToJsonElement(server.requests.last().body).jsonObject
@@ -358,6 +366,12 @@ class RevisionServiceTest {
 
     private val Suggestion.revise: SuggestionAction.ReviseForAway get() = action as SuggestionAction.ReviseForAway
 
+    /** The DELETE of each calendar event of the replaced folder's workouts dated after today, in date order. */
+    private fun replacedDeletes(): List<String> {
+        val ahead = oldWorkouts.filter { oldDate(it.id) > today }.sortedBy { oldDate(it.id) }
+        return ahead.map { "DELETE /athlete/$OWNER/events/${EVENT_BASE + it.id}" }
+    }
+
     /** The date of the replaced folder's workout [id]. */
     private fun oldDate(id: Long): LocalDate = start.plusDays(checkNotNull(oldWorkouts.single { it.id == id }.day).toLong())
 
@@ -381,7 +395,7 @@ class RevisionServiceTest {
     }
 
     @Test
-    fun `AC 69, 71, 225 the revised folder holds the workouts after today with the card's ops, dates kept, nothing deleted or rewritten`() =
+    fun `AC 69, 71, 225 the revised folder holds the workouts after today with the card's ops, dates kept, and replaces the old ones`() =
         runTest {
             val library = Library()
             storePrefs()
@@ -409,14 +423,14 @@ class RevisionServiceTest {
             val writes = server.writes()
             assertEquals(
                 listOf("POST /athlete/$OWNER/folders") + List(success.workoutIds.size) { "POST /athlete/$OWNER/workouts" } +
-                    "PUT /athlete/$OWNER/training-plan",
+                    "PUT /athlete/$OWNER/training-plan" + replacedDeletes(),
                 writes.map { "${it.method} ${it.path}" },
-                "no DELETE and no PUT to the replaced folder or its workouts",
+                "no PUT to the replaced folder or its workouts, and no DELETE but its workouts from tomorrow",
             )
             val folderBody = Json.parseToJsonElement(writes.first().body).jsonObject
             assertEquals("$NAME (revised $today)", folderBody.getValue("name").jsonPrimitive.content)
             assertEquals("${revisedStart}T00:00:00", folderBody.getValue("start_date_local").jsonPrimitive.content)
-            val apply = Json.parseToJsonElement(writes.last().body).jsonObject
+            val apply = Json.parseToJsonElement(writes.single { it.method == "PUT" }.body).jsonObject
             assertEquals("$REVISED_ID", apply.getValue("training_plan_id").jsonPrimitive.content)
             assertEquals("$revisedStart", apply.getValue("training_plan_start_date").jsonPrimitive.content)
 
@@ -1092,7 +1106,7 @@ class RevisionServiceTest {
     }
 
     @Test
-    fun `AC 146, 71, 225 Realign Accept writes exactly the proposed workouts in a realigned folder, nothing deleted or rewritten`() =
+    fun `AC 146, 71, 225 Realign Accept writes exactly the proposed workouts in a realigned folder and replaces the old ones`() =
         runTest {
             val library = Library()
             layoff()
@@ -1114,9 +1128,9 @@ class RevisionServiceTest {
             val writes = server.writes()
             assertEquals(
                 listOf("POST /athlete/$OWNER/folders") + List(proposed.workouts.size) { "POST /athlete/$OWNER/workouts" } +
-                    "PUT /athlete/$OWNER/training-plan",
+                    "PUT /athlete/$OWNER/training-plan" + replacedDeletes(),
                 writes.map { "${it.method} ${it.path}" },
-                "no DELETE and no PUT to the replaced folder or its workouts",
+                "no PUT to the replaced folder or its workouts, and no DELETE but its workouts from tomorrow",
             )
             val folderBody = Json.parseToJsonElement(writes.first().body).jsonObject
             assertEquals("$NAME (realigned $today)", folderBody.getValue("name").jsonPrimitive.content)

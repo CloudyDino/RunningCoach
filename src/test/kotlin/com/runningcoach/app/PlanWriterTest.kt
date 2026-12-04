@@ -25,6 +25,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -59,9 +60,10 @@ class PlanWriterTest {
         existingFolders: List<String> = emptyList(),
         var appliedPlanId: Long? = null,
         private val appliedPlanJson: String? = null,
-        private val events: String = "[]",
+        var events: String = "[]",
         private val failingWorkoutDay: Int? = null,
         private val failApply: Boolean = false,
+        private val failingDelete: Long? = null,
     ) {
         val folders = existingFolders.mapIndexed { i, name -> """{"id":${i + 1},"name":"$name"}""" }.toMutableList()
         val workouts = mutableListOf<String>()
@@ -69,6 +71,7 @@ class PlanWriterTest {
         var plansAtFirstVerification: Map<String, PlanRecord>? = null
         var onFolderList: () -> Unit = {}
         var onWorkoutPost: () -> Unit = {}
+        val deleted = mutableListOf<Long>()
         private var nextWorkoutId = WORKOUT_ID_BASE
 
         init {
@@ -106,7 +109,19 @@ class PlanWriterTest {
                 appliedStart = body["training_plan_start_date"]!!.jsonPrimitive.content
                 respondJson(server.requests.last().body)
             }
-            server.onJson(HttpMethod.Get, "/athlete/$COACHED/events", body = events)
+            server.on(HttpMethod.Get, "/athlete/$COACHED/events") {
+                val left = Json.parseToJsonElement(events).jsonArray.filter { it.jsonObject["id"]!!.jsonPrimitive.long !in deleted }
+                respondJson(JsonArray(left).toString())
+            }
+            server.on(HttpMethod.Delete, "/athlete/$COACHED/events/\\d+") { request ->
+                val id =
+                    request.url.encodedPath
+                        .substringAfterLast('/')
+                        .toLong()
+                if (id == failingDelete) return@on respondJson("{}", HttpStatusCode.ServiceUnavailable)
+                deleted += id
+                respondJson("{}")
+            }
         }
 
         private fun lastBody() = Json.parseToJsonElement(server.requests.last().body).jsonObject
@@ -300,24 +315,94 @@ class PlanWriterTest {
         }
 
     @Test
-    fun `AC 91 the replace count is future workouts of the applied plan and confirming sends no DELETE`() =
+    fun `AC 91, REQUEST 13 confirming a replace deletes the replaced plan's workouts from tomorrow, as many as the prompt said`() =
         runTest {
+            val tomorrow = today.plusDays(1)
             val events =
                 listOf(
-                    event(1, today.plusDays(1), APPLIED_ID),
+                    event(1, tomorrow, APPLIED_ID),
                     event(2, today.plusDays(5), APPLIED_ID),
                     event(3, today.minusDays(1), APPLIED_ID),
                     event(4, today.plusDays(2), OTHER_FOLDER_ID),
-                ).joinToString(",", "[", "]")
-            Intervals(appliedPlanId = APPLIED_ID, events = events)
+                    event(5, today, APPLIED_ID),
+                    event(6, today.plusDays(9), APPLIED_ID, category = "RACE_A"),
+                    event(7, today.plusDays(3), APPLIED_ID, category = "NOTE"),
+                    event(8, today.plusDays(4), null, category = "SICK"),
+                    event(9, today.plusDays(6), null, category = "HOLIDAY"),
+                    event(10, today.plusDays(7), null),
+                )
+            val intervals = Intervals(appliedPlanId = APPLIED_ID, events = events.joinToString(",", "[", "]"))
             val writer = writer()
 
             val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY, false))
-            assertEquals(ReplaceInfo(APPLIED_ID, "plan $APPLIED_ID", 2), prompt.info)
+            assertEquals(ReplaceInfo(APPLIED_ID, "plan $APPLIED_ID", 2, tomorrow), prompt.info)
+            // A workout of the replaced plan that appears after the prompt was not counted, so it is not deleted.
+            intervals.events = (events + event(11, today.plusDays(8), APPLIED_ID)).joinToString(",", "[", "]")
 
-            assertIs<CreateResult.Success>(writer.create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = true))
-            assertTrue(server.requests.none { it.method == "DELETE" })
-            assertEquals("PUT", server.writes().last().method)
+            val result = assertIs<CreateResult.Success>(writer.create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = true))
+
+            assertEquals(null, result.deleteFailure)
+            assertEquals(listOf(1L, 2L), intervals.deleted)
+            assertEquals(prompt.info.futureWorkoutEventCount, intervals.deleted.size)
+            val writes = server.writes().map { "${it.method} ${it.path}" }
+            val apply = writes.indexOf("PUT /athlete/$COACHED/training-plan")
+            assertEquals(listOf("DELETE /athlete/$COACHED/events/1", "DELETE /athlete/$COACHED/events/2"), writes.drop(apply + 1))
+            assertEquals(FOLDER_ID, intervals.appliedPlanId)
+        }
+
+    @Test
+    fun `REQUEST 13 a failed delete stops the deletions, keeps the new plan applied and says how many are left`() =
+        runTest {
+            val events = listOf(1L, 2L, 3L).map { event(it, today.plusDays(it), APPLIED_ID) }.joinToString(",", "[", "]")
+            val intervals = Intervals(appliedPlanId = APPLIED_ID, events = events, failingDelete = 2)
+            val writer = writer()
+            assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY, false))
+
+            val result = assertIs<CreateResult.Success>(writer.create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = true))
+
+            assertEquals(PlanWriter.notDeleted(2, 3), result.deleteFailure)
+            assertEquals("2 of 3 old workouts couldn't be deleted; remove them in intervals.icu.", result.deleteFailure)
+            assertEquals(FOLDER_ID, intervals.appliedPlanId)
+            assertEquals(listOf(1L), intervals.deleted)
+            // The failing delete is retried as the one event it names, and nothing after it is sent.
+            val deletes = server.writes().filter { it.method == "DELETE" }.map { it.path.substringAfterLast('/') }
+            assertEquals(listOf("1") + List(IntervalsClient.MAX_ATTEMPTS) { "2" }, deletes)
+        }
+
+    @Test
+    fun `REQUEST 13 a declined prompt and a confirmed replace whose apply fails delete nothing`() =
+        runTest {
+            val events = listOf(1L, 2L).map { event(it, today.plusDays(it), APPLIED_ID) }.joinToString(",", "[", "]")
+            val intervals = Intervals(appliedPlanId = APPLIED_ID, events = events, failApply = true)
+            val writer = writer()
+
+            assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY, false))
+            assertTrue(server.writes().isEmpty(), "declined: nothing is sent after the prompt")
+            assertIs<CreateResult.Failure>(writer.create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = true))
+
+            assertTrue(server.requests.none { it.method == "DELETE" }, "${server.writes()}")
+            assertEquals(emptyList(), intervals.deleted)
+            assertEquals(APPLIED_ID, intervals.appliedPlanId)
+        }
+
+    @Test
+    fun `REQUEST 13 a prompt confirmed after switching athletes deletes nothing of the athlete switched to`() =
+        runTest {
+            val events = listOf(1L, 2L).map { event(it, today.plusDays(it), APPLIED_ID) }.joinToString(",", "[", "]")
+            Intervals(appliedPlanId = APPLIED_ID, events = events)
+            // The owner has the same plan applied, with its own workouts from it on the calendar.
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":$APPLIED_ID,"timezone":"UTC"}""")
+            server.on(HttpMethod.Put, "/athlete/$OWNER/training-plan") { respondJson(server.requests.last().body) }
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = events)
+            val writer = writer()
+            assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY, false))
+
+            session.select(OWNER)
+            val result = writer.create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = true, confirmedPlanId = APPLIED_ID)
+
+            assertTrue(assertIs<CreateResult.Success>(result).applied)
+            assertEquals("PUT /athlete/$OWNER/training-plan", server.writes().last().let { "${it.method} ${it.path}" })
+            assertTrue(server.requests.none { it.method == "DELETE" }, "${server.writes()}")
         }
 
     @Test
@@ -638,8 +723,9 @@ class PlanWriterTest {
     private fun event(
         id: Long,
         date: LocalDate,
-        folderId: Long,
-    ) = """{"id":$id,"category":"WORKOUT","start_date_local":"${date}T00:00:00","name":"Run $id","plan_folder_id":$folderId}"""
+        folderId: Long?,
+        category: String = "WORKOUT",
+    ) = """{"id":$id,"category":"$category","start_date_local":"${date}T00:00:00","name":"Run $id","plan_folder_id":$folderId}"""
 
     private companion object {
         const val OWNER = "i900001"

@@ -512,7 +512,7 @@ class GeneratorHolderTest {
         }
 
     @Test
-    fun `AC 91 confirming the replace prompt applies the new plan and sends no DELETE`() =
+    fun `AC 91 confirming the replace prompt applies the new plan and deletes nothing when the old plan has no workouts ahead`() =
         runTest {
             ownerActivities(appliedPlanId = APPLIED_ID)
             ownerWrites()

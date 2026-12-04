@@ -19,20 +19,28 @@ import java.util.concurrent.ConcurrentHashMap
 /** Whether a new plan is only written to the owner's library or also applied to the selected athlete's calendar. */
 enum class CreateMode { CREATE_ONLY, CREATE_AND_APPLY }
 
-/** The plan applying a new one would replace, and how many of its workouts are on the calendar from today on (AC 89, 91). */
+/**
+ * The plan applying a new one would replace, and how many of its planned workouts, dated [deleteFrom] (tomorrow) or
+ * later, the replace deletes from the calendar (AC 89, 91).
+ */
 data class ReplaceInfo(
     val currentPlanId: Long,
     val currentPlanName: String,
     val futureWorkoutEventCount: Int,
+    val deleteFrom: LocalDate,
 )
 
 sealed interface CreateResult {
-    /** Every write succeeded; [report] verifies the folder read back afterwards (AC 92). */
+    /**
+     * Every write succeeded; [report] verifies the folder read back afterwards (AC 92). [deleteFailure] says how many of
+     * the replaced plan's workouts were left on the calendar when deleting them failed.
+     */
     data class Success(
         val folderId: Long,
         val workoutIds: List<Long>,
         val applied: Boolean,
         val report: VerificationReport,
+        val deleteFailure: String? = null,
     ) : CreateResult
 
     /** Applying needs the user's go-ahead to replace [info]'s plan; nothing was written (AC 89). */
@@ -120,8 +128,17 @@ class PlanWriter(
     private val session: AthleteSession,
     private val verifier: VerificationRunner,
 ) {
-    /** The plan id each athlete's last replace confirmation named; a bare `replaceConfirmed` confirms only that plan. */
-    private val promptedPlanIds = ConcurrentHashMap<String, Long>()
+    /** A replace prompt: the applied plan [planId] it named and the workout events [eventIds] it said replacing deletes. */
+    private class Prompted(
+        val planId: Long,
+        val eventIds: Set<Long>,
+    )
+
+    /**
+     * Each athlete's last replace prompt; a bare `replaceConfirmed` confirms only its plan, and a replace deletes only its
+     * events.
+     */
+    private val prompts = ConcurrentHashMap<String, Prompted>()
 
     /**
      * Writes the generated [plan] for [athleteId] (by default the athlete selected now) as [write] does, its record
@@ -153,10 +170,12 @@ class PlanWriter(
      * when the folder has a date before today, or when applying would replace a plan that was not confirmed:
      * [replaceConfirmed] covers only the applied plan [confirmedPlanId], by default the one the last
      * [CreateResult.NeedsReplaceConfirmation] for [athleteId] named, and any other applied plan is prompted for again.
-     * The first failed write stops the sequence. It only creates: nothing is ever removed from intervals.icu, and no
-     * workout or folder that exists is written to (SPEC AC 71). A folder that [FolderToWrite.revises] a plan is refused
-     * unless that plan is the one applied, and always raises the replace prompt first; its [FolderToWrite.preflight]
-     * runs before anything else under the lock.
+     * The first failed write stops the sequence. Once a confirmed replace is applied, the replaced plan's workout events
+     * that the prompt announced and that are still dated after today are deleted, stopping at the first failed delete
+     * ([CreateResult.Success.deleteFailure]); nothing else is ever removed from intervals.icu, and no workout or folder
+     * that exists is written to (SPEC AC 71). A folder that [FolderToWrite.revises] a plan is refused unless that plan is
+     * the one applied, and always raises the replace prompt first; its [FolderToWrite.preflight] runs before anything
+     * else under the lock.
      */
     suspend fun write(
         folder: FolderToWrite,
@@ -165,7 +184,7 @@ class PlanWriter(
         confirmedPlanId: Long? = null,
         athleteId: String = session.selectedAthleteId.value,
     ): CreateResult {
-        val confirmed = if (replaceConfirmed) confirmedPlanId ?: promptedPlanIds[athleteId] else null
+        val confirmed = if (replaceConfirmed) confirmedPlanId ?: prompts[athleteId]?.planId else null
         return session.writes.runOrBusy(athleteId, CreateResult.Busy) { createExclusive(folder, mode, confirmed, athleteId) }
     }
 
@@ -215,11 +234,10 @@ class PlanWriter(
         // A revision replaces the plan it revises and no other, so that plan must still be the athlete's applied one.
         if (folder.revises != null && applied != folder.revises) return CreateResult.Failure(PREFLIGHT_CALL, NOT_APPLIED)
         if (applying && applied != null && applied != confirmedPlanId) {
-            val info = replaceInfo(athleteId, planDto, today)
-            if (info != null) {
-                promptedPlanIds[athleteId] = info.currentPlanId
-                return CreateResult.NeedsReplaceConfirmation(info)
-            }
+            val replaced = replacedWorkouts(athleteId, applied, today)
+            prompts[athleteId] = Prompted(applied, replaced.mapTo(HashSet()) { it.id })
+            val name = planDto.trainingPlan?.name ?: "plan $applied"
+            return CreateResult.NeedsReplaceConfirmation(ReplaceInfo(applied, name, replaced.size, today.plusDays(1)))
         }
         // So a revision is only ever written once the user confirmed it in place of that plan (SPEC AC 69).
         check(folder.revises == null || (applying && confirmedPlanId == folder.revises)) { "A revision is written only once confirmed" }
@@ -268,6 +286,7 @@ class PlanWriter(
         withContext(session.services.ioDispatcher) {
             session.services.prefs.update { it.copy(plans = it.plans + (folderId.toString() to record)) }
         }
+        val deleteFailure = if (applying && applied != null) deleteReplaced(athleteId, applied, planDto) else null
         val report =
             verifier.run(
                 folderId,
@@ -277,7 +296,7 @@ class PlanWriter(
                 VerificationScope.AfterCreate,
                 athleteId,
             )
-        return CreateResult.Success(folderId, workoutIds.toList(), applying, report)
+        return CreateResult.Success(folderId, workoutIds.toList(), applying, report, deleteFailure)
     }
 
     /** A stopped write sequence: [call] then [reason]; the message lists what was created before it (AC 93). */
@@ -300,18 +319,53 @@ class PlanWriter(
         return CreateResult.Failure(call, "$call $reason. $created")
     }
 
-    /** [athleteId]'s applied plan in [dto], or null when none is applied; [today] is in the athlete's timezone. */
-    private suspend fun replaceInfo(
+    /**
+     * [athleteId]'s planned workouts applied from the plan [planId] and dated after [today], in the athlete's timezone:
+     * what replacing that plan deletes. Races, notes, sick, injured and holiday days, other plans' workouts and anything
+     * today or earlier are never among them, and completed activities are not calendar events.
+     */
+    private suspend fun replacedWorkouts(
         athleteId: String,
-        dto: TrainingPlanDto,
+        planId: Long,
         today: LocalDate,
-    ): ReplaceInfo? {
-        val planId = dto.trainingPlanId ?: return null
-        val futureCount =
-            session.futureEvents(today, athleteId).count {
-                it.category == CalendarEvent.WORKOUT && it.planFolderId == planId && it.date >= today
+    ): List<CalendarEvent> {
+        val tomorrow = today.plusDays(1)
+        return session.futureEvents(tomorrow, athleteId).filter {
+            it.category == CalendarEvent.WORKOUT && it.planFolderId == planId && it.date >= tomorrow
+        }
+    }
+
+    /**
+     * Deletes, once [athleteId]'s confirmed replace of the plan [planId] is applied, its workouts that the prompt
+     * announced and that are still [replacedWorkouts] of it as read now, stopping at the first failed delete; returns how
+     * many were left then, or null. The prompt is spent, whichever plan it named.
+     */
+    private suspend fun deleteReplaced(
+        athleteId: String,
+        planId: Long,
+        planDto: TrainingPlanDto,
+    ): String? {
+        val announced =
+            prompts
+                .remove(athleteId)
+                ?.takeIf { it.planId == planId }
+                ?.eventIds
+                .orEmpty()
+        if (announced.isEmpty()) return null
+        val doomed =
+            try {
+                replacedWorkouts(athleteId, planId, session.today(planDto)).map { it.id }.filter { it in announced }
+            } catch (e: IntervalsApiException) {
+                return notDeleted(announced.size, announced.size)
             }
-        return ReplaceInfo(planId, dto.trainingPlan?.name ?: "plan $planId", futureCount)
+        doomed.forEachIndexed { i, id ->
+            try {
+                session.client.deleteEvent(athleteId, id)
+            } catch (e: IntervalsApiException) {
+                return notDeleted(doomed.size - i, doomed.size)
+            }
+        }
+        return null
     }
 
     companion object {
@@ -323,5 +377,11 @@ class PlanWriter(
 
         /** The last sentence of a failure message once a folder was created (AC 93). */
         const val PARTIAL_FOLDER_NOTICE = "The partial folder remains in intervals.icu."
+
+        /** [CreateResult.Success.deleteFailure]: [left] of the replaced plan's [total] workouts to delete are still there. */
+        fun notDeleted(
+            left: Int,
+            total: Int,
+        ) = "$left of $total old workouts couldn't be deleted; remove them in intervals.icu."
     }
 }

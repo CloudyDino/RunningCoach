@@ -227,6 +227,17 @@ class IntervalsClient(
             mapOf(RECALC_HR_ZONES to "false"),
         )
 
+    /**
+     * Deletes [athleteId]'s calendar event [eventId] alone: no query is sent, so the endpoint's options that also delete
+     * the events added with it stay off, and a retry can only delete that same event again.
+     */
+    suspend fun deleteEvent(
+        athleteId: String,
+        eventId: Long,
+    ) {
+        withRetry(HttpMethod.Delete, "/athlete/${segment(athleteId)}/events/$eventId", emptyMap(), null, {})
+    }
+
     private suspend inline fun <reified T : Any> put(
         path: String,
         body: Any,

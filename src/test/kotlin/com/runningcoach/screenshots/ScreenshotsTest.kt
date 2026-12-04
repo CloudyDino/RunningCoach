@@ -57,7 +57,7 @@ import com.runningcoach.testing.TEST_API_KEY
 import com.runningcoach.ui.App
 import com.runningcoach.ui.AppTab
 import com.runningcoach.ui.ConnectionFooter
-import com.runningcoach.ui.OLD_WORKOUTS_STAY
+import com.runningcoach.ui.OLD_WORKOUTS_DELETED
 import com.runningcoach.ui.PlanPreview
 import com.runningcoach.ui.components.AppMenu
 import com.runningcoach.ui.components.Inset
@@ -244,7 +244,7 @@ class ScreenshotsTest {
 
     /**
      * An actionable Away card on a plan built here (SPEC AC 62, 214): a week's away period, its diff, the goal line and
-     * what Accept writes and leaves in intervals.icu (Manual check M2), below the advisory card of the calendar's injury.
+     * what Accept writes and deletes in intervals.icu, below the advisory card of the calendar's injury.
      * Wide, the diff has a Date, Now and Proposed column; below the Medium width each row stacks Now above Proposed.
      */
     @Test
@@ -273,7 +273,7 @@ class ScreenshotsTest {
                 ownerSettings = AthleteSettings(awayPeriods = listOf(AwayPeriodRecord("$AWAY_FIRST", "${AWAY_FIRST.plusDays(6)}"))),
                 plans = mapOf("$FOLDER" to record),
                 inspect = { scene ->
-                    shown = scene.has("Away 21 Dec – 27 Dec") && scene.nodes().any { n -> n.labels().any { OLD_WORKOUTS_STAY in it } }
+                    shown = scene.has("Away 21 Dec – 27 Dec") && scene.nodes().any { n -> n.labels().any { OLD_WORKOUTS_DELETED in it } }
                     columns = scene.has("Date")
                 },
             )
