@@ -242,8 +242,9 @@ object PlanRequestValidator {
                 ?: req.volumeCeiling?.takeIf { it > 0.0 }
                 ?: return PlanValidation.Blocked(NO_CEILING_MESSAGE)
         val spec = unbounded.copy(volumeCeiling = ceiling)
-        // No time away or limited day makes a plan Invalid or Blocked (SPEC AC 48), so the fit is judged without them.
-        val unheld = spec.copy(availability = PlanAvailability.NONE, limitedWeekdays = emptyMap())
+        // No time away or dated limited day makes a plan Invalid or Blocked (SPEC AC 48), so the fit is judged without
+        // them; the run pattern's limited weekdays shape every week, as its run days do, so it is judged with them (AC 233).
+        val unheld = spec.copy(availability = PlanAvailability.NONE)
         if (PlanGenerator.fitsAt(unheld, ceiling)) return PlanValidation.Ok(spec)
         // Too low a ceiling leaves runs under the method minimum or no room to taper (a marathon on a low ceiling).
         val minimum = minimumCeiling(unheld) ?: return PlanValidation.Blocked(NO_FITTING_CEILING_MESSAGE)

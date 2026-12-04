@@ -638,15 +638,27 @@ internal class PlanContext(
     private fun scaled(unscaled: Week): Week {
         if (!held(unscaled.index).dated) return unscaled
         val target = scaledTarget(unscaled)
-        val built = weekUnder(unscaled.index, target, unscaled.runLimit, rolesFor(unscaled.index, target))
+        val roles = rolesFor(unscaled.index, target)
+        val built = keepingMinimum(roles) { weekUnder(unscaled.index, target, unscaled.runLimit, it) }
         return Week(built.index, built.workouts, built.qualityDays, built.runLimit, beforeAway = unscaled)
     }
 
     /**
+     * A held week [build]s on [roles], every run kept at the method minimum: no ceiling the validator checks reaches a
+     * held week (SPEC AC 48), so one whose long run, sessions and easy runs cannot all keep it drops them as a week left
+     * few run days does, keeping as many easy runs as reach the minimum, possibly none (AC 40).
+     */
+    private fun keepingMinimum(
+        roles: Roles,
+        build: (Roles) -> Week,
+    ): Week = build(roles).takeIf { keepsMinimum(it.workouts) } ?: build(roles.copy(long = null, quality = emptyList()))
+
+    /**
      * Week [index] as close under [bound] as rounding allows: the largest of the weeks built for [bound] and for up to
-     * [roundingLoss] above it that lands at or under [bound], else the week built for [bound]. A week built for
-     * [bound] alone may land nearly [roundingLoss] short, and a week rebuilt under a peak that is itself short would
-     * then miss its target by more than a unit (SPEC AC 44, 55).
+     * [roundingLoss] above it that lands at or under [bound], one whose runs all keep the method minimum first, else
+     * the week built for [bound]. A week built for [bound] alone may land nearly [roundingLoss] short, and a week rebuilt
+     * under a peak that is itself short would then miss its target by more than a unit (SPEC AC 44, 55); its whole
+     * units can also fall a unit short of two runs at the minimum where [bound] plus a unit holds them (AC 48).
      */
     private fun weekUnder(
         index: Int,
@@ -655,7 +667,8 @@ internal class PlanContext(
         roles: Roles = fullWeekRoles,
     ): Week {
         val candidates = (0..ProgressionRule.ROUNDING_LOSS_UNITS).map { week(index, bound + it * unit, roles, runLimit) }
-        return candidates.filter { it.volume <= bound }.maxByOrNull { it.volume } ?: candidates.first()
+        return candidates.filter { it.volume <= bound }.maxWithOrNull(compareBy({ keepsMinimum(it.workouts) }, { it.volume }))
+            ?: candidates.first()
     }
 
     /**
@@ -1131,7 +1144,8 @@ internal class PlanContext(
                 week.workouts.map {
                     if (it === run) draft(run.date, WorkoutKind.EASY, listOf(builder.easy(units, bands), hills), builder.easyNote) else it
                 }
-            if (units < shakeoutUnits) return@map week
+            // The reps ride inside the run's whole units, so a week they would take past the long-run share carries none.
+            if (units < shakeoutUnits || longRunShareExceeded(withHills)) return@map week
             hillWeeks++
             Week(week.index, withHills, week.qualityDays, week.runLimit, week.downWeek, beforeAway = week.unscaled)
         }
@@ -1209,7 +1223,7 @@ internal class PlanContext(
         val unscaled = taper(week.unscaled, fullWeekRoles, Double.POSITIVE_INFINITY)
         if (week === week.unscaled) return unscaled
         val bound = scaledTarget(unscaled)
-        return taper(week, rolesFor(week.index, bound), bound)
+        return keepingMinimum(rolesFor(week.index, bound)) { taper(week, it, bound) }
     }
 
     /** [week] tapered on [roles] as [taper] describes, in all at most [bound]. */
@@ -1290,10 +1304,12 @@ internal class PlanContext(
                         raceWeek,
                     )
             ).withIndex()
-                // A week without a long run takes no share check: one its away days left without one (AC 39), and every
-                // recovery week (AC 126), which [recoveryWeeks] holds to the share the analysis reads it by.
+                // A week without a long run takes no share check: one its away days left without one (AC 39), one its
+                // limited weekdays leave too few run days for one (AC 40, 58), and every recovery week (AC 126), which
+                // [recoveryWeeks] holds to the share the analysis reads it by.
                 .filterNot { (i, workouts) ->
-                    (i in away || spec.planType == PlanType.POST_RACE) && workouts.none { it.kind == WorkoutKind.LONG }
+                    (i in away || fullWeekRoles.long == null || spec.planType == PlanType.POST_RACE) &&
+                        workouts.none { it.kind == WorkoutKind.LONG }
                 }.filter { longRunShareExceeded(it.value) }
                 .map { it.index }
         return keepsMinimum(training.flatMap { it.workouts } + raceWeek) &&

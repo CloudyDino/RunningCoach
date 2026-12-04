@@ -231,6 +231,31 @@ class ReturnLimitedPlanTest {
     }
 
     @Test
+    fun `validation judges the ceiling without the time away, which neither blocks nor rescues a plan (AC 48)`() {
+        val ceiling = 7.5 * METERS_PER_MILE
+        val away = PlanFixtures.away(LocalDate.of(2027, 6, 20)..LocalDate.of(2027, 6, 21))
+        val request =
+            PlanFixtures.request(
+                DanielsMethod(),
+                weeks = 15,
+                runsPerWeek = 3,
+                currentVolume = 7 * METERS_PER_MILE,
+                ceiling = ceiling,
+                availability = away,
+            )
+        val spec = spec(request.copy(volumeCeiling = PlanFixtures.GENEROUS_CEILING)).copy(volumeCeiling = ceiling)
+
+        // The guard decides: built around its away days the plan fits the ceiling, without them it does not.
+        assertTrue(PlanGenerator.fitsAt(spec, ceiling), "fits with its away days")
+        assertTrue(!PlanGenerator.fitsAt(spec.copy(availability = PlanAvailability.NONE), ceiling), "does not fit without them")
+        assertIs<PlanValidation.Invalid>(PlanRequestValidator.validate(request))
+        assertEquals(
+            PlanRequestValidator.validate(request.copy(availability = PlanAvailability.NONE)),
+            PlanRequestValidator.validate(request),
+        )
+    }
+
+    @Test
     fun `a limited day's cap converts to whole minutes, or to tenths of a mile at the E band's slow edge (AC 51)`() {
         assertEquals(4.2 * METERS_PER_MILE, Availabilities.capVolume(2700, VolumeUnit.DISTANCE_M, 630.0), EPSILON)
         assertEquals(2700.0, Availabilities.capVolume(2759, VolumeUnit.TIME_SEC, 630.0))

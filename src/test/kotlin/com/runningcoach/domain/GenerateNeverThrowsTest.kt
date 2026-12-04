@@ -1,0 +1,189 @@
+package com.runningcoach.domain
+
+import com.runningcoach.testing.PlanFixtures
+import org.junit.jupiter.api.Test
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.temporal.TemporalAdjusters
+import kotlin.random.Random
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+/** An Ok request always generates (SPEC AC 48, decision 4): time away and limited days never make a plan throw. */
+class GenerateNeverThrowsTest {
+    @Test
+    fun `a 7-run 70 min Singles week with Friday to Monday away keeps every run at the minimum and generates (AC 40, 48)`() {
+        val method = SinglesMethod()
+        val minutes = 70 * SECONDS_PER_MINUTE.toDouble()
+        val request =
+            PlanFixtures.request(
+                method,
+                runsPerWeek = 7,
+                currentVolume = minutes,
+                ceiling = minutes,
+                availability = PlanFixtures.away(LocalDate.of(2027, 4, 2)..LocalDate.of(2027, 4, 5)),
+            )
+        val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec
+
+        assertEquals(LocalDate.of(2027, 3, 8), spec.startDate)
+        val plan = PlanGenerator.generate(spec)
+        plan.workouts.filter { it.kind == WorkoutKind.EASY || it.kind == WorkoutKind.LONG }.forEach {
+            assertTrue(PlanFixtures.leaves(it).first().volume(method.volumeUnit) >= method.easyRunMinimum - EPSILON, "AC 39 $it")
+        }
+        assertTrue(plan.workouts.none { it.date in LocalDate.of(2027, 4, 2)..LocalDate.of(2027, 4, 5) }, "AC 25")
+    }
+
+    @Test
+    fun `a limited weekday that leaves no ceiling fitting the plan is a validation result, not a throw (AC 48, 233)`() {
+        // Tuesday's 36 min cap holds 3-run weeks to about 10 mi under the long-run share, under the marathon itself.
+        val request =
+            PlanFixtures
+                .request(
+                    DanielsMethod(),
+                    runsPerWeek = 3,
+                    raceDistanceM = MARATHON_M,
+                    currentVolume = 53 * METERS_PER_MILE,
+                    downWeekEvery = 3,
+                    limitedWeekdays = mapOf(DayOfWeek.TUESDAY to 36 * SECONDS_PER_MINUTE),
+                ).copy(raceDate = LocalDate.of(2027, 6, 19), startDate = LocalDate.of(2027, 3, 14))
+
+        assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request.copy(limitedWeekdays = emptyMap())))
+        assertEquals(PlanValidation.Blocked(PlanRequestValidator.NO_FITTING_CEILING_MESSAGE), PlanRequestValidator.validate(request))
+    }
+
+    @Test
+    fun `a Base hill week its sprints would take past the long-run share carries none (AC 39, 115)`() {
+        val request =
+            PlanFixtures
+                .request(
+                    DanielsMethod(),
+                    runsPerWeek = 3,
+                    currentVolume = 55 * METERS_PER_MILE,
+                    ceiling = 55 * METERS_PER_MILE,
+                    planType = PlanType.BASE,
+                    baseWeeks = 8,
+                    limitedWeekdays = mapOf(DayOfWeek.TUESDAY to 19 * SECONDS_PER_MINUTE),
+                )
+        val plan = PlanGenerator.generate(assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec)
+
+        for (week in plan.weeks) {
+            val runs = plan.workouts.filter { it.weekIndex == week.index }
+            val long = runs.singleOrNull { it.kind == WorkoutKind.LONG } ?: continue
+            assertTrue(plan.spec.method.longRunPassesShare(long.volume, runs.map { it.volume }), "AC 39 week ${week.index} $runs")
+        }
+        PlanFixtures.assertIntentHolds(plan)
+    }
+
+    /**
+     * [SAMPLES] Ok requests drawn from a fixed seed, weighted to low volumes and many runs (Singles 5–7 runs at 60–200 min
+     * among them): every plan type, start weekday, away stretches of 1–35 days, dated limited spans and limited weekdays
+     * with caps from under the minimum to an hour. Each generates without throwing.
+     */
+    @Test
+    fun `every sampled Ok request with time away and limited days generates`() {
+        val random = Random(SEED)
+        val failures = mutableListOf<String>()
+        var ok = 0
+        var drawn = 0
+        while (ok < SAMPLES) {
+            check(drawn++ < MAX_DRAWS) { "Only $ok Ok requests in $drawn draws" }
+            val request = sample(random)
+            if (!fitsWithoutAvailability(request)) continue
+            val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request), "AC 48 $request").spec
+            ok++
+            runCatching { PlanGenerator.generate(spec) }.onFailure { failures += "${it.message}: ${describe(request)}" }
+        }
+        assertEquals(emptyList(), failures.take(MAX_REPORTED), "${failures.size} of $ok Ok requests threw")
+    }
+
+    private fun sample(random: Random): PlanRequest {
+        val method = if (random.nextBoolean()) DanielsMethod() else SinglesMethod()
+        val lowSingles = method.id == MethodId.SINGLES && random.nextInt(3) == 0
+        val runs = if (lowSingles) random.nextInt(5, 8) else random.nextInt(3, 8)
+        val current =
+            when {
+                lowSingles -> random.nextInt(60, 201) * SECONDS_PER_MINUTE.toDouble()
+                method.volumeUnit == VolumeUnit.DISTANCE_M -> random.nextInt(5, 61) * METERS_PER_MILE
+                else -> random.nextInt(60, 421) * SECONDS_PER_MINUTE.toDouble()
+            }
+        val type = PlanType.entries[random.nextInt(PlanType.entries.size)]
+        val weeks = random.nextInt(6, 21)
+        val start = START.with(TemporalAdjusters.nextOrSame(DayOfWeek.entries[random.nextInt(DayOfWeek.entries.size)]))
+        val base =
+            if (type == PlanType.POST_RACE) {
+                PlanFixtures.postRaceRequest(method, RACES[random.nextInt(RACES.size)], start = start, runsPerWeek = runs)
+            } else {
+                PlanFixtures
+                    .request(
+                        method,
+                        weeks = weeks,
+                        runsPerWeek = runs,
+                        raceDistanceM = RACES[random.nextInt(RACES.size)],
+                        currentVolume = current,
+                        ceiling = if (random.nextBoolean()) current else PlanFixtures.GENEROUS_CEILING,
+                        downWeekEvery = method.defaultDownWeekEvery.takeIf { random.nextBoolean() },
+                        planType = type,
+                        baseWeeks = weeks.takeIf { type == PlanType.BASE },
+                    ).copy(startDate = start)
+            }
+        val days = mutableMapOf<LocalDate, DayAvailability>()
+        repeat(random.nextInt(0, 3)) {
+            val first = START.plusDays(random.nextLong(0, weeks * 7L))
+            val length = random.nextLong(1, 36)
+            val limited = random.nextInt(4) == 0
+            val day = if (limited) DayAvailability(Availability.LIMITED, cap(random)) else DayAvailability(Availability.UNAVAILABLE)
+            generateSequence(first) { it.plusDays(1) }.take(length.toInt()).forEach { days[it] = day }
+        }
+        val limitedWeekdays =
+            (0 until random.nextInt(0, 3))
+                .associate { DayOfWeek.entries[random.nextInt(DayOfWeek.entries.size)] to cap(random) }
+                .filterKeys { it != base.longRunDay }
+        return base.copy(availability = PlanAvailability(days), limitedWeekdays = limitedWeekdays)
+    }
+
+    /** [request]'s sampled fields, its availability as runs of equal days. */
+    private fun describe(request: PlanRequest): String {
+        val spans =
+            request.availability.days.entries
+                .sortedBy { it.key }
+                .fold(mutableListOf<Triple<LocalDate, LocalDate, DayAvailability>>()) { runs, (date, day) ->
+                    val last = runs.lastOrNull()
+                    if (last != null && last.second.plusDays(1) == date && last.third == day) {
+                        runs[runs.lastIndex] = Triple(last.first, date, day)
+                    } else {
+                        runs += Triple(date, date, day)
+                    }
+                    runs
+                }.map { (first, last, day) -> "$first..$last ${day.availability} ${day.capSec}" }
+        return "${request.method.id} ${request.planType} runs=${request.runsPerWeek} current=${request.currentVolume} " +
+            "ceiling=${request.volumeCeiling} race=${request.raceDate} ${request.raceDistanceM} m base=${request.baseWeeks} " +
+            "start=${request.startDate} down=${request.downWeekEvery} post=${request.postRace} away=$spans " +
+            "weekdays=${request.limitedWeekdays}"
+    }
+
+    /** A cap in seconds from under both methods' minimum to an hour, or none. */
+    private fun cap(random: Random): Int? = if (random.nextInt(4) == 0) null else random.nextInt(5, 61) * SECONDS_PER_MINUTE
+
+    /**
+     * Whether [request] fits its ceiling without its time away and dated limited days, as validation judges it (AC 48),
+     * asked without the validator's minimum-ceiling scan so that a request that does not fit costs little.
+     */
+    private fun fitsWithoutAvailability(request: PlanRequest): Boolean {
+        val unheld = request.copy(availability = PlanAvailability.NONE)
+        // A Post-race plan has no ceiling: V_race bounds it.
+        val ceiling = request.volumeCeiling ?: return PlanRequestValidator.validate(unheld) is PlanValidation.Ok
+        val spec = (PlanRequestValidator.validate(unheld.copy(volumeCeiling = PlanFixtures.GENEROUS_CEILING)) as? PlanValidation.Ok)?.spec
+        return spec != null && PlanGenerator.fitsAt(spec, ceiling)
+    }
+
+    companion object {
+        private const val EPSILON = 1e-6
+        private const val SEED = 20261203L
+        private const val SAMPLES = 4000
+        private const val MAX_DRAWS = 40_000
+        private const val MAX_REPORTED = 10
+        private val START: LocalDate = PlanRequestValidator.defaultStartDate(PlanFixtures.TODAY)
+        private val RACES = listOf(FIVE_K_M, TEN_K_M, HALF_MARATHON_M, MARATHON_M)
+    }
+}
