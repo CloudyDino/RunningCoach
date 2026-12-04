@@ -72,29 +72,26 @@ class WriteSafetyTest {
     private val today = PlanFixtures.TODAY
     private val plan = PlanFixtures.plan(PlanFixtures.request(DanielsMethod()), 1.2)
 
-    // Assembled from fragments so a scan that reaches this file never matches its own patterns.
     private val writeCalls =
         listOf(
-            "create" + "Folder",
-            "create" + "Workout",
-            "update" + "Workout",
-            "apply" + "TrainingPlan",
-            "update" + "SportSettings",
-            "delete" + "Event",
+            "createFolder",
+            "createWorkout",
+            "updateWorkout",
+            "applyTrainingPlan",
+            "updateSportSettings",
+            "deleteEvent",
         )
-    private val writeCall = Regex("""\.(""" + writeCalls.joinToString("|") + """)\(""")
-    private val writeMethod = Regex("""HttpMethod\.(""" + "Po" + "st|Pu" + "t|Del" + "ete" + """)\b""")
+    private val writeCall = Regex("""\.(${writeCalls.joinToString("|")})\(""")
+    private val writeMethod = Regex("""HttpMethod\.(Post|Put|Delete)\b""")
 
     // The DELETE method, or Ktor's DELETE request builders (`http.delete(url)`, `prepareDelete(url)`).
-    private val removal = Regex("DEL" + "ETE|HttpMethod\\.Del" + "ete|\\bdel" + "ete\\s*[<(]|prepareDel" + "ete\\b")
-    private val removalCall = Regex("""(\.|::)del""" + """eteEvent\b""")
+    private val removal = Regex("""DELETE|HttpMethod\.Delete|\bdelete\s*[<(]|prepareDelete\b""")
+    private val removalCall = Regex("""(\.|::)deleteEvent\b""")
 
     // Anything that can name or send a removal: the DELETE method however spelled, a method parsed or built from a
     // string, and any reference to the client's one removal.
     private val removalReference =
-        Regex(
-            "HttpMethod\\.Del" + "ete\\b|HttpMethod\\.par" + "se\\(|HttpMethod\\(|\"DEL" + "ETE\"|\\bdel" + "eteEvent\\b",
-        )
+        Regex("""HttpMethod\.Delete\b|HttpMethod\.parse\(|HttpMethod\(|"DELETE"|\bdeleteEvent\b""")
 
     // Anything that can send an HTTP request but the client's one sender, on any code line of src/main, private helpers
     // included: Ktor's request package however reached (its verb extensions `delete`, `post`, `put`, `prepare…`,
@@ -102,8 +99,7 @@ class WriteSafetyTest {
     // `with(http) { delete(url) }`), an HttpClient made anywhere, an engine executing a request, and other HTTP stacks.
     private val requestSender =
         Regex(
-            "io\\.ktor\\.client\\.request\\b|\\bHttpClient\\b|(?<![.\\w])http\\b|\\.execute\\s*\\(|java\\.net\\.http|" +
-                "HttpURLConnection|openConnection\\s*\\(|openStream\\s*\\(|okhttp",
+            """io\.ktor\.client\.request\b|\bHttpClient\b|(?<![.\w])http\b|\.execute\s*\(|java\.net\.http|HttpURLConnection|openConnection\s*\(|openStream\s*\(|okhttp""",
         )
 
     /** The code lines of [files] matching [pattern] as `path: line`, comments left out since they send nothing. */
@@ -125,6 +121,7 @@ class WriteSafetyTest {
         Regex("""^import\s+(io\.ktor|androidx\.compose|org\.jetbrains\.compose|com\.runningcoach\.data)\b""")
     private val dataForbiddenImport = Regex("""^import\s+com\.runningcoach\.domain\b""")
 
+    // These scans read src/main only, so their patterns cannot match this test file.
     private val mainRoot = RepoFiles.file("src/main/kotlin/com/runningcoach")
 
     // A member function of the client, its visibility and its name; the client's members are indented one level.
@@ -136,7 +133,7 @@ class WriteSafetyTest {
 
     // A call of one of the client's sending helpers that can change state, or a state-changing HTTP method named directly.
     private val clientWriteHelper =
-        Regex("""\b(?:p""" + "ut|po" + "st\\w*|del" + """ete\w*)\s*[<(]|HttpMethod\.(?:Po""" + "st|Pu" + "t|Del" + """ete)\b""")
+        Regex("""\b(?:put|post\w*|delete\w*)\s*[<(]|HttpMethod\.(?:Post|Put|Delete)\b""")
 
     /**
      * The public functions of the client source [text] whose bodies (up to the next member function) match [sends], by
@@ -244,7 +241,7 @@ class WriteSafetyTest {
     @Test
     fun `REQUEST 13 the one removal the client sends deletes one event by id, called once, from PlanWriter's deleteReplaced`() {
         val client = sources("data").getValue("data/IntervalsClient.kt")
-        val delete = "delete" + "Event"
+        val delete = "deleteEvent"
 
         assertEquals(setOf(delete), clientWriteMethods(client, removal))
         // No query, so none of the endpoint's options that also delete the events added with it.
@@ -263,7 +260,7 @@ class WriteSafetyTest {
     @Test
     fun `REQUEST 13 nothing in src main names a removal but deleteEvent's definition and PlanWriter's one call`() {
         val client = sources("data").getValue("data/IntervalsClient.kt")
-        val delete = "delete" + "Event"
+        val delete = "deleteEvent"
         val sent =
             clientBodies(client)
                 .getValue(delete)
@@ -414,33 +411,32 @@ class WriteSafetyTest {
 
     @Test
     fun `the scan patterns catch what they guard against`() {
-        assertTrue(writeCall.containsMatchIn("client." + writeCalls[2] + "(owner, id, body)"))
-        assertTrue(writeCall.containsMatchIn("session.client." + "update" + "SportSettings(athleteId, id, mps)"))
+        assertTrue(writeCall.containsMatchIn("client.${writeCalls[2]}(owner, id, body)"))
+        assertTrue(writeCall.containsMatchIn("session.client.updateSportSettings(athleteId, id, mps)"))
         // A new client method writing through a private helper under any name is found, a read is not.
-        val newWrite = "    suspend fun updateAthlete(id: String, body: Any) = p" + "ut<AthleteDto>(\"/athlete/\$id\", body)\n"
+        val newWrite = "    suspend fun updateAthlete(id: String, body: Any) = put<AthleteDto>(\"/athlete/\$id\", body)\n"
         val newPost =
-            "    suspend fun addNote(\n        id: String,\n    ): NoteDto =\n        po" + "stWithDuplicateCheck(\"/n\", id) { null }\n"
+            "    suspend fun addNote(\n        id: String,\n    ): NoteDto =\n        postWithDuplicateCheck(\"/n\", id) { null }\n"
         val read = "    suspend fun getAthlete(id: String): AthleteDto = get(\"/athlete/\$id\")\n"
         val helper =
-            "    private suspend inline fun <reified T : Any> p" + "ut(\n        path: String,\n    ): T = withRetry(HttpMethod.P" +
-                "ut, path)\n"
+            "    private suspend inline fun <reified T : Any> put(\n        path: String,\n    ): T = withRetry(HttpMethod.Put, path)\n"
         assertEquals(setOf("updateAthlete", "addNote"), clientWriteMethods(newWrite + read + newPost + helper))
-        assertTrue(writeMethod.containsMatchIn("HttpMethod." + "Put"))
-        assertTrue(removal.containsMatchIn("HttpMethod." + "Delete"))
+        assertTrue(writeMethod.containsMatchIn("HttpMethod.Put"))
+        assertTrue(removal.containsMatchIn("HttpMethod.Delete"))
         // However the method is spelled, and however the removal is referenced.
         listOf(
-            "HttpMethod." + "Delete",
-            "HttpMethod." + "parse(m)",
+            "HttpMethod.Delete",
+            "HttpMethod.parse(m)",
             "HttpMethod(\"PURGE\")",
-            "send(\"DEL" + "ETE\")",
-            "val f = client::" + "delete" + "Event",
-            "client." + "delete" + "Event(a, 1)",
+            "send(\"DELETE\")",
+            "val f = client::deleteEvent",
+            "client.deleteEvent(a, 1)",
         ).forEach { assertTrue(removalReference.containsMatchIn(it), it) }
-        assertTrue(removalCall.containsMatchIn("run(client::" + "delete" + "Event)"))
-        assertTrue(codeLines(mapOf("x.kt" to " * [del" + "eteEvent] in a comment"), removalReference).isEmpty())
-        assertTrue(clockUse.containsMatchIn("LocalDate." + "now()"))
-        assertTrue(domainForbiddenImport.containsMatchIn("import com.runningcoach." + "data.PlanRecord"))
-        assertTrue(dataForbiddenImport.containsMatchIn("import com.runningcoach." + "domain.Zone"))
+        assertTrue(removalCall.containsMatchIn("run(client::deleteEvent)"))
+        assertTrue(codeLines(mapOf("x.kt" to " * [deleteEvent] in a comment"), removalReference).isEmpty())
+        assertTrue(clockUse.containsMatchIn("LocalDate.now()"))
+        assertTrue(domainForbiddenImport.containsMatchIn("import com.runningcoach.data.PlanRecord"))
+        assertTrue(dataForbiddenImport.containsMatchIn("import com.runningcoach.domain.Zone"))
     }
 
     /** Read-only routes for one athlete with an applied plan, a race to anchor on and an injury score to analyse. */
