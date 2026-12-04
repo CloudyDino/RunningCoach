@@ -58,9 +58,17 @@ data class GeneratedPlan(
     fun weekVolumeExcludingRace(weekIndex: Int): Double =
         workouts.filter { it.weekIndex == weekIndex && it.kind != WorkoutKind.RACE }.sumOf { it.volume }
 
-    /** The workouts as folder [folderId] holds them once written: ids from 1 in day order. */
-    fun written(folderId: Long): List<PlanWorkout> =
-        workouts.mapIndexed { i, w -> PlanWorkout(i + 1L, folderId, w.day, w.name, w.description, WorkoutDoc(w.steps)) }
+    /** The folder the plan will be written to, as the preview reads it before any folder exists. */
+    val previewFolder: FolderSnapshot get() = FolderSnapshot(PREVIEW_FOLDER_ID, spec.name, spec.folderStart)
+
+    /** The workouts as [previewFolder] holds them once written: ids from 1 in day order. */
+    fun written(): List<PlanWorkout> =
+        workouts.mapIndexed { i, w -> PlanWorkout(i + 1L, PREVIEW_FOLDER_ID, w.day, w.name, w.description, WorkoutDoc(w.steps)) }
+
+    companion object {
+        /** The id the preview's folder and workouts are read under; no folder exists until the plan is created. */
+        const val PREVIEW_FOLDER_ID = 0L
+    }
 }
 
 private fun List<PlannedWorkout>.volumeIn(weekIndex: Int): Double = filter { it.weekIndex == weekIndex }.sumOf { it.volume }
@@ -254,11 +262,11 @@ internal interface MethodPlanBuilder {
 
     /**
      * Whether the method's own weekly-volume shape holds; [weekVolumes] ends with race week, and the weeks at the
-     * [exempt] positions, which hold away days, are left out of it (SPEC AC 182).
+     * [exempt] positions, which are built around time away, are left out of it (SPEC AC 182).
      */
     fun shapeHolds(
         weekVolumes: List<Double>,
-        exempt: Set<Int> = emptySet(),
+        exempt: Set<Int>,
     ): Boolean = true
 }
 

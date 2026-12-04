@@ -15,6 +15,7 @@ import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatVolume
+import com.runningcoach.domain.peakShapeBreaks
 import com.runningcoach.domain.weekIndexFrom
 import java.time.LocalDate
 
@@ -377,14 +378,13 @@ internal object VolumeRules {
         if (peak < 0 || peak > last) return emptyList()
         val currentVolume = (input.planBasis ?: input.athleteBasis).currentVolume
         val volumes = (0..last).map { plan.weekVolume(it) - leftOutRaces(plan, it, currentVolume) }
-        val exempt = exemptWeeks(input, plan, start)
-        val above = if (peak in exempt) emptyList() else (0..last).filter { it !in exempt && volumes[it] > volumes[peak] + VOLUME_EPSILON }
-        val flat = (peak + 1..last).filter { it !in exempt && it - 1 !in exempt && volumes[it] > volumes[it - 1] - VOLUME_EPSILON }
-        if (above.isEmpty() && flat.isEmpty()) return emptyList()
+        val breaks = peakShapeBreaks(volumes, peak, exemptWeeks(input, plan, start), VOLUME_EPSILON)
+        if (breaks.holds) return emptyList()
         val method = plan.method
+        val week = { i: Int -> "week of ${weekStart(start, i)} (${formatVolume(method, volumes[i])})" }
         val problems =
-            above.map { "week of ${weekStart(start, it)} (${formatVolume(method, volumes[it])}) is above the peak" } +
-                flat.map { "week of ${weekStart(start, it)} (${formatVolume(method, volumes[it])}) does not drop below the week before" }
+            breaks.above.map { "${week(it)} is above the peak" } +
+                breaks.flat.map { "${week(it)} does not drop below the week before" }
         val highest = volumes.indices.maxBy { volumes[it] }
         return listOf(
             RuleDraft(

@@ -137,6 +137,110 @@ class PlanChecksTest {
         assertEquals(emptyList(), exempt)
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = ["DANIELS", "SINGLES"])
+    fun `AC 180 rule 1's walk counts an intended week toward its level's hold and judges the week after from that level`(
+        methodName: String,
+    ) {
+        val plan = planAtDefault(method(methodName), HALF_MARATHON_M)
+        val spec = plan.spec
+        val tolerance = ProgressionRule.roundingTolerance(spec.method.volumeUnit)
+        val volumes = (0 until spec.weeks).map(plan::weekVolume)
+        // The last week holding a level the plan rose to, whose next week rises: that rise is allowed only once this
+        // week completes the hold. (The first level is the athlete's current volume, held before the plan starts.)
+        val week =
+            (spec.weekIndex(2) until spec.peakWeekIndex).first {
+                volumes[it] > volumes[spec.weekIndex(1)] + tolerance &&
+                    volumes[it] <= volumes[it - 1] + tolerance &&
+                    volumes[it + 1] > volumes[it] + tolerance
+            }
+        val raised = lengthenedEasyRun(plan, week, 3 * tolerance)
+        val day = spec.folderStart.plusWeeks(week.toLong())
+        val intended = raised.copy(intent = PlanIntent(awayStretches = listOf(DateStretch(day, day))))
+
+        assertEquals(emptyList(), walkedRule1(plan), "the walk takes the plan as generated")
+        assertTrue(walkedRule1(raised).isNotEmpty(), "the raised hold week is judged")
+        assertEquals(emptyList(), walkedRule1(intended), "an intended week is not judged and still counts toward the hold")
+    }
+
+    @Test
+    fun `AC 181 rule 5 leaves a taper week out as the week compared against, and an exempt peak sets no ceiling`() {
+        val plan = planAtDefault(DanielsMethod(), HALF_MARATHON_M)
+        val peak = plan.spec.peakWeekIndex
+        val dayIn = { week: Int -> plan.spec.folderStart.plusWeeks(week.toLong()) }
+        val exempting = {
+            p: GeneratedPlan,
+            week: Int,
+            ->
+            p.copy(intent = PlanIntent(awayStretches = listOf(DateStretch(dayIn(week), dayIn(week)))))
+        }
+        // Cut easy running also puts the sessions over their share caps (rule 3), which is not what is judged here.
+        val r5 = { p: GeneratedPlan ->
+            RulesEngine.planChecks(p, PlanFixtures.TODAY).filter { it.rule == Rule.R5 && it.finding != null }.map { it.rule }
+        }
+        // F-2 cut below F-1: F-1 no longer falls from the week before, unless F-2 is left out as the week compared against.
+        val lowF2 = scaledEasyRunning(plan, peak + 1, 0.5)
+        // The peak cut below the weeks before it: none of them is above an exempt peak.
+        val lowPeak = scaledEasyRunning(plan, peak, 0.5)
+
+        assertTrue(lowF2.weekVolume(peak + 1) < lowF2.weekVolume(peak + 2), "${lowF2.weekVolume(peak + 1)}")
+        assertEquals(listOf(Rule.R5), r5(lowF2))
+        assertEquals(emptyList(), r5(exempting(lowF2, peak + 1)))
+        assertTrue((0 until peak).any { lowPeak.weekVolume(it) > lowPeak.weekVolume(peak) }, "${lowPeak.weekVolume(peak)}")
+        assertEquals(listOf(Rule.R5), r5(lowPeak))
+        assertEquals(emptyList(), r5(exempting(lowPeak, peak)))
+    }
+
+    /** Rule 1's suggestions on [plan] analysed with no stored basis, so its weeks are walked from the athlete's (AC 180). */
+    private fun walkedRule1(plan: GeneratedPlan): List<String> {
+        val spec = plan.spec
+        val input =
+            AnalysisInput(
+                today = PlanFixtures.TODAY,
+                plan =
+                    WorkoutClassifier.classify(
+                        plan.previewFolder,
+                        plan.written(),
+                        spec.method,
+                        spec.raceDate,
+                        requestedStartDate = spec.startDate,
+                    ),
+                methodKnown = true,
+                runsPerWeek = spec.runsPerWeek,
+                volumeCeiling = spec.volumeCeiling,
+                activities = emptyList(),
+                activitiesFrom = PlanFixtures.TODAY,
+                wellness = emptyList(),
+                injuryReports = emptyList(),
+                anchorVdot = null,
+                thresholdPaceSetting = null,
+                raceDate = spec.raceDate,
+                completedWorkouts = emptyList(),
+                rejectedFingerprints = emptySet(),
+                athleteBasis = spec.basis,
+                planBasis = null,
+                planIntent = plan.intent,
+            )
+        return RulesEngine.analyse(input).filter { it.ruleId == RuleIds.rule(1) }.map { it.reason }
+    }
+
+    /** [plan] with week [weekIndex]'s easy and long running scaled by [factor]. */
+    private fun scaledEasyRunning(
+        plan: GeneratedPlan,
+        weekIndex: Int,
+        factor: Double,
+    ): GeneratedPlan {
+        val unit = plan.spec.method.volumeUnit
+        return plan.copy(
+            workouts =
+                plan.workouts.map { w ->
+                    if (w.weekIndex != weekIndex || (w.kind != WorkoutKind.EASY && w.kind != WorkoutKind.LONG)) return@map w
+                    val steps = w.steps.map { if (it is LeafStep) shortenedBy(it, it.volume(unit) * (1 - factor), unit) else it }
+                    w.copy(steps = steps, volume = volumeOf(steps, unit))
+                },
+        )
+    }
+
     /** [plan] with week [weekIndex]'s first easy run longer by [volume]. */
     private fun lengthenedEasyRun(
         plan: GeneratedPlan,

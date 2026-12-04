@@ -13,9 +13,6 @@ import java.time.LocalDate
  * same input always gives the same suggestions in the same order (AC 28).
  */
 object RulesEngine {
-    /** The id the plan preview's workouts are read under; no folder exists until the plan is created. */
-    internal const val PREVIEW_FOLDER_ID = 0L
-
     /** The suggestions for [input], ordered for display, with past-dated and rejected ones dropped. */
     fun analyse(input: AnalysisInput): List<Suggestion> =
         drafts(input)
@@ -40,12 +37,17 @@ object RulesEngine {
     ): List<RuleCheck> {
         val spec = plan.spec
         val method = spec.method
-        val folder = FolderSnapshot(PREVIEW_FOLDER_ID, spec.name, spec.folderStart)
-        val workouts = plan.written(PREVIEW_FOLDER_ID)
         val input =
             AnalysisInput(
                 today = today,
-                plan = WorkoutClassifier.classify(folder, workouts, method, spec.raceDate, requestedStartDate = spec.startDate),
+                plan =
+                    WorkoutClassifier.classify(
+                        plan.previewFolder,
+                        plan.written(),
+                        method,
+                        spec.raceDate,
+                        requestedStartDate = spec.startDate,
+                    ),
                 methodKnown = true,
                 runsPerWeek = spec.runsPerWeek,
                 volumeCeiling = spec.volumeCeiling,

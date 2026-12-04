@@ -165,6 +165,10 @@ object PlanRequestValidator {
     /** The down-week intervals a plan may have; null is Off (SPEC AC 86). */
     val DOWN_WEEK_INTERVALS = setOf(3, 4, 5)
 
+    /** The down-week field's error, naming every one of [DOWN_WEEK_INTERVALS]: "every 3, 4 or 5 weeks, or Off". */
+    val DOWN_WEEKS_MESSAGE =
+        DOWN_WEEK_INTERVALS.sorted().let { "Choose down weeks every ${it.dropLast(1).joinToString(", ")} or ${it.last()} weeks, or Off." }
+
     // The standard race distances anchors normalise to (SPEC AC 45), a mile through a marathon.
     private val RACE_DISTANCE_M = METERS_PER_MILE..MARATHON_M
     private const val TENTHS = 10.0
@@ -312,7 +316,7 @@ object PlanRequestValidator {
                     add(ValidationError(FIELD_VOLUME_CEILING, "The weekly volume ceiling is too large to build a plan for."))
                 }
                 if (req.downWeekEvery != null && req.downWeekEvery !in DOWN_WEEK_INTERVALS) {
-                    add(ValidationError(FIELD_DOWN_WEEKS, "Choose down weeks every 3, 4 or 5 weeks, or Off."))
+                    add(ValidationError(FIELD_DOWN_WEEKS, DOWN_WEEKS_MESSAGE))
                 }
                 if (req.longRunDay in req.unavailableDays) {
                     add(

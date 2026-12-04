@@ -99,10 +99,10 @@ object PlanVerifier {
         today: LocalDate,
     ): VerificationReport {
         val spec = plan.spec
-        val workouts = plan.written(RulesEngine.PREVIEW_FOLDER_ID)
+        val workouts = plan.written()
         return verify(
             VerificationInput(
-                folder = FolderSnapshot(RulesEngine.PREVIEW_FOLDER_ID, spec.name, spec.folderStart),
+                folder = plan.previewFolder,
                 workouts = workouts,
                 expectedWorkoutCount = workouts.size,
                 method = spec.method,

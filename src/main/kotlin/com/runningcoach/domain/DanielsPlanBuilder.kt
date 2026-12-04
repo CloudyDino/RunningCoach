@@ -83,18 +83,12 @@ internal object DanielsPlanBuilder : MethodPlanBuilder {
 
     /**
      * SPEC AC 53: the week 3 weeks before race week is at least every other week, and each later week strictly less.
-     * An [exempt] week is neither compared nor compared against (AC 182); every other week keeps under the unscaled
-     * peak as it is built.
+     * An [exempt] week is neither compared nor compared against (AC 182).
      */
     override fun shapeHolds(
         weekVolumes: List<Double>,
         exempt: Set<Int>,
-    ): Boolean {
-        val peak = weekVolumes.size - 1 - WEEKS_AFTER_PEAK
-        val kept = weekVolumes.indices.filter { it !in exempt }
-        return (peak in exempt || kept.all { weekVolumes[it] <= weekVolumes[peak] }) &&
-            (peak + 1 until weekVolumes.size).filter { it in kept && it - 1 in kept }.all { weekVolumes[it] < weekVolumes[it - 1] }
-    }
+    ): Boolean = peakShapeBreaks(weekVolumes, weekVolumes.size - 1 - WEEKS_AFTER_PEAK, exempt, epsilon = 0.0).holds
 
     /** Base, R, I and T weeks: T takes what quarters leave (at least [MIN_T_WEEKS]), then I, R and base shrink to fit. */
     private fun phases(trainingWeeks: Int): List<Phase> {
@@ -158,3 +152,31 @@ internal object DanielsPlanBuilder : MethodPlanBuilder {
             ),
         )
 }
+
+/** Where weekly volumes break Daniels' peak-then-fall shape: the weeks [above] the peak and those after it that do not fall ([flat]). */
+internal class PeakShapeBreaks(
+    val above: List<Int>,
+    val flat: List<Int>,
+) {
+    val holds: Boolean get() = above.isEmpty() && flat.isEmpty()
+}
+
+/**
+ * Daniels' peak-then-fall shape (Daniels' Running Formula ch. 13; SPEC AC 53, 57, 181, 182) over [volumes]: the weeks
+ * above the [peak] week by more than [epsilon], and the weeks after it not below the week before by more than
+ * [epsilon]; a week merely equal to the peak is fine. An [exempt] week is neither compared nor compared against, so
+ * with an exempt peak no week is above it. Shared by the generator's own check and rule 5.
+ */
+internal fun peakShapeBreaks(
+    volumes: List<Double>,
+    peak: Int,
+    exempt: Set<Int>,
+    epsilon: Double,
+): PeakShapeBreaks =
+    PeakShapeBreaks(
+        above = if (peak in exempt) emptyList() else volumes.indices.filter { it !in exempt && volumes[it] > volumes[peak] + epsilon },
+        flat =
+            (peak + 1 until volumes.size).filter {
+                it !in exempt && it - 1 !in exempt && volumes[it] >= volumes[it - 1] - epsilon
+            },
+    )
