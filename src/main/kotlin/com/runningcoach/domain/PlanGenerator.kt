@@ -187,7 +187,7 @@ internal class Week(
  * whole units caps every run instead of the long-run share of the week (the taper week, the lead-in, race week).
  * [raceWeekDays] are race week's easy days, in weekday order: a week given them runs only on them and keeps those
  * nearest the race when it keeps fewer. [longCap] in whole units caps the long run on top of every other cap (a down
- * week's). No run falls on a [skip] day (an away day). [extra] is whether the method's extra may ride on an easy run.
+ * week's). No run falls on a [skip] day (an away day).
  */
 internal data class Roles(
     val long: DayOfWeek?,
@@ -197,7 +197,6 @@ internal data class Roles(
     val raceWeekDays: List<DayOfWeek>? = null,
     val longCap: Int? = null,
     val skip: Set<DayOfWeek> = emptySet(),
-    val extra: Boolean = true,
 )
 
 /**
@@ -386,36 +385,47 @@ internal class PlanContext(
     private fun awayRunDays(index: Int): Set<DayOfWeek> = schedule.runDays.filter { away(dateIn(index, it)) }.toSet()
 
     /**
-     * Full week [index]'s roles around its away run days (SPEC AC 40-42): none of its runs on them; the long run on the
-     * nearest other run day of the week when its own is away, the earlier winning a tie, and none with fewer than two
-     * run days left; as many of the schedule's sessions as leave the long run an easy run, on the other days left, spaced
-     * as the schedule spaces them. A week left two run days or fewer is not held to the long-run share, so it carries no
-     * extra, which would leave its easy run under the long run and fail the even split (AC 39).
+     * Full week [index]'s roles around its away run days at [target] (SPEC AC 40-42): none of its runs on them; the
+     * long run on the nearest run day of the week not [blocked] when its own is, the earlier winning a tie, and none with
+     * fewer than two such days; as many of the schedule's sessions as the method allows that many run days and as leave
+     * the long run an easy run, on the other days not blocked, spaced as the schedule spaces them. A [target] too small
+     * for a long run and an easy run at the method minimum has no long run or session, so the week keeps one easy run
+     * when one reaches the minimum, else none, as a week left one run day does (AC 40).
      */
-    private fun rolesFor(index: Int): Roles {
+    private fun rolesFor(
+        index: Int,
+        target: Double,
+    ): Roles {
         val skip = awayRunDays(index)
         if (skip.isEmpty()) return fullWeekRoles
+        if (limitUnits(target) < MIN_NON_QUALITY_RUNS * shakeoutUnits) return Roles(long = null, quality = emptyList(), skip = skip)
         val open = schedule.runDays.filterNot { blocked(dateIn(index, it)) }
         val long =
             open
                 .minWithOrNull(compareBy({ abs(it.value - spec.longRunDay.value) }, { it.value }))
                 ?.takeIf { open.size >= MIN_NON_QUALITY_RUNS }
         val candidates = open - setOfNotNull(long)
-        val count = minOf(schedule.qualityDays.size, open.size - MIN_NON_QUALITY_RUNS).coerceAtLeast(0)
-        return Roles(long, pickSpaced(candidates, count, setOfNotNull(long)), skip = skip, extra = open.size > MIN_NON_QUALITY_RUNS)
+        val count =
+            minOf(schedule.qualityDays.size, spec.method.maxQualitySessionsPerWeek(open.size), open.size - MIN_NON_QUALITY_RUNS)
+                .coerceAtLeast(0)
+        return Roles(long, pickSpaced(candidates, count, setOfNotNull(long)), skip = skip)
+    }
+
+    /** What [unscaled], a full week built as if it had no away day, keeps of its volume: n − k of n with k of its n run days away (AC 29). */
+    private fun scaledTarget(unscaled: Week): Double {
+        val runDays = schedule.runDays.size
+        return unscaled.volume * (runDays - awayRunDays(unscaled.index).size) / runDays
     }
 
     /**
-     * [unscaled], a full week built as if it had no away day, with its away run days dropped: k of its n run days away
-     * scale it to n − k of n under the same per-run guard (SPEC AC 29, 39), on [rolesFor] its days. [unscaled] itself
-     * when none of its run days is away.
+     * [unscaled], a full week built as if it had no away day, with its away run days dropped: rebuilt at its
+     * [scaledTarget] under the same per-run guard (SPEC AC 29, 39), on [rolesFor] its days. [unscaled] itself when none
+     * of its run days is away.
      */
     private fun scaled(unscaled: Week): Week {
-        val away = awayRunDays(unscaled.index).size
-        if (away == 0) return unscaled
-        val runDays = schedule.runDays.size
-        val target = unscaled.volume * (runDays - away) / runDays
-        val built = weekUnder(unscaled.index, target, unscaled.runLimit, rolesFor(unscaled.index))
+        if (awayRunDays(unscaled.index).isEmpty()) return unscaled
+        val target = scaledTarget(unscaled)
+        val built = weekUnder(unscaled.index, target, unscaled.runLimit, rolesFor(unscaled.index, target))
         return Week(built.index, built.workouts, built.qualityDays, built.runLimit, beforeAway = unscaled)
     }
 
@@ -591,7 +601,7 @@ internal class PlanContext(
             val shape = shape(index, t, roles, limitUnits, shakeoutVolume)
             // Lowered past what its runs can each hold at the method minimum, the week stays at the last target they could.
             if (!shape.holds) kept?.let { return it }
-            val week = build(index, shape, shakeouts, runLimit, roles.extra)
+            val week = build(index, shape, shakeouts, runLimit, roles)
             val structured = week.volume - shakeoutVolume
             if (structured >= t - roundingLoss || t <= roundingLoss) return week
             if (shape.holds) kept = week
@@ -671,18 +681,19 @@ internal class PlanContext(
     }
 
     /**
-     * Week [index] built from [shape], with its [shakeouts]. The method's extra rides inside its run's share, so a run
-     * with strides is no longer than any other easy run; a run that would fall under the method minimum beside it goes
-     * without, and so does every run of a week built [withExtra] false.
+     * Week [index] built from [shape] on [roles], with its [shakeouts]. The method's extra rides inside its run's share,
+     * so a run with strides is no longer than any other easy run; a run that would fall under the method minimum beside
+     * it goes without. A week its away days leave two run days or fewer is not held to the long-run share, so it
+     * carries none: the extra would leave its easy run under the long run and fail the even split (AC 39).
      */
     private fun build(
         index: Int,
         shape: Shape,
         shakeouts: List<Draft>,
         runLimit: Double?,
-        withExtra: Boolean,
+        roles: Roles,
     ): Week {
-        val extra = builder.extra(this)?.takeIf { withExtra }
+        val extra = builder.extra(this)?.takeIf { schedule.runDays.size - roles.skip.size > MIN_NON_QUALITY_RUNS }
         val extraUnits = extra?.let { ceil(volumeOf(listOf(it.second), volumeUnit) / unit - FLOOR_SLACK).toInt() } ?: 0
         val extraDay = extra?.first?.takeIf { day -> shape.easy.any { (d, units) -> d == day && units - extraUnits >= shakeoutUnits } }
         val padded =
@@ -778,15 +789,27 @@ internal class PlanContext(
      * an early-week race (Monday to Wednesday) tapers from the days before it instead of following a long run. No
      * run passes the long run it replaces; the shrunken week may put its longest run above the long-run share, the
      * one exception AC 61 then allows this plan (race week is trimmed so it never takes a second, consecutive one).
+     * A week its away days scaled tapers on its own roles, its long run and sessions moved off its away days (AC 45),
+     * and is held to its share of the week tapered as if it had none, as every scaled week is (AC 29).
      */
     private fun taper(week: Week): Week {
+        val unscaled = taper(week.unscaled, fullWeekRoles, Double.POSITIVE_INFINITY)
+        if (week === week.unscaled) return unscaled
+        val bound = scaledTarget(unscaled)
+        return taper(week, rolesFor(week.index, bound), bound)
+    }
+
+    /** [week] tapered on [roles] as [taper] describes, in all at most [bound]. */
+    private fun taper(
+        week: Week,
+        roles: Roles,
+        bound: Double,
+    ): Week {
         fun daysBefore(day: DayOfWeek) = ChronoUnit.DAYS.between(dateIn(week.index, day), spec.raceDate)
-        // The week's own roles, its long run and sessions moved off its away days (AC 45).
-        val roles = rolesFor(week.index)
         val longOut = roles.long?.takeIf { daysBefore(it) < spec.method.longRunMinDaysBeforeRace }
         val qualityOut = week.qualityDays.filter { daysBefore(it) < spec.method.qualityMinDaysBeforeRace }
         val out = listOfNotNull(longOut) + qualityOut
-        if (out.isEmpty()) return week
+        if (out.isEmpty()) return if (week.volume <= bound + VOLUME_EPSILON) week else weekUnder(week.index, bound, week.runLimit, roles)
         val cut = week.workouts.filter { it.date.dayOfWeek in out }.sumOf { it.volume }
         val longUnits = floorUnits(week.workouts.filter { it.kind == WorkoutKind.LONG }.sumOf { it.volume } + FLOOR_SLACK * unit, unit)
         val taperRoles =
@@ -796,7 +819,9 @@ internal class PlanContext(
                 shakeouts = out,
                 runCap = longUnits,
             )
-        return week(week.index, week.volume - cut, taperRoles, week.runLimit)
+        // The shakeouts sit outside the target, so the bound leaves room for them.
+        val shakeouts = out.size * volumeOf(listOf(builder.easy(shakeoutUnits, bands)), volumeUnit)
+        return week(week.index, minOf(week.volume - cut, bound - shakeouts), taperRoles, week.runLimit)
     }
 
     fun dateIn(

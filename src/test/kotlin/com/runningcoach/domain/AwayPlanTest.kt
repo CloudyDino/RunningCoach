@@ -36,7 +36,13 @@ class AwayPlanTest {
     @MethodSource("cases")
     fun `an away plan keeps every away rule from every start weekday`(case: Case) {
         val request =
-            request(case.method, runs = case.runsPerWeek, ceilingFactor = case.ceiling, availability = PATTERNS.getValue(case.pattern))
+            request(
+                case.method,
+                runs = case.runsPerWeek,
+                ceilingFactor = case.ceiling,
+                availability = PATTERNS.getValue(case.pattern),
+                raceDay = RACE_DAYS[case.pattern] ?: SATURDAY,
+            )
         val base = spec(request)
 
         PlanFixtures.forEachStartWeekday(base) { spec ->
@@ -112,6 +118,9 @@ class AwayPlanTest {
 
         assertEquals(sessions(noAway, 5).size, sessions(plan, 5).size, "${sessions(plan, 5)}")
         assertTrue(sessions(plan, 5).none { it.date.dayOfWeek == sessionDays.first() })
+        // The moved sessions are spaced as the schedule spaces them, round the long run, on the days left.
+        val open = schedule(plan.spec).runDays - setOf(sessionDays.first(), SUNDAY)
+        assertEquals(pickSpaced(open, sessions(plan, 5).size, setOf(SUNDAY)), sessions(plan, 5).map { it.date.dayOfWeek })
         assertEquals(emptyList(), sessions(plan, 6))
         assertEquals(
             setOf(WorkoutKind.LONG, WorkoutKind.EASY),
@@ -152,6 +161,89 @@ class AwayPlanTest {
         assertTrue(plan.workouts.filter { it.kind == WorkoutKind.LONG }.all { daysBefore(it) >= method.longRunMinDaysBeforeRace })
         assertTrue(volume(week) <= TAPER_SHARES[0] * noAway.weekVolume(spec.peakWeekIndex) + 1e-6, "${volume(week)}")
         assertAwayPlan(plan, noAway)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("methods")
+    fun `before a Monday race the long run and session moved off F-1's away days keep their taper windows (AC 25, 45)`(
+        method: TrainingMethod,
+    ) {
+        val noAwaySpec = spec(request(method, raceDay = MONDAY))
+        val f1 = noAwaySpec.peakWeekIndex + 2
+        val sessionDay = schedule(noAwaySpec).qualityDays.first()
+        // The long-run day and a session day away: both move to days 1 to 5 before the race, inside their windows.
+        val away = PlanFixtures.away(day(f1, SUNDAY)..day(f1, SUNDAY), day(f1, sessionDay)..day(f1, sessionDay))
+        val (plan, noAway) = plans(request(method, raceDay = MONDAY, availability = away))
+        val daysBefore = { w: PlannedWorkout -> ChronoUnit.DAYS.between(w.date, plan.spec.raceDate) }
+
+        assertEquals(10, f1)
+        assertEquals(MONDAY, plan.spec.raceDate.dayOfWeek)
+        assertTrue(plan.workouts.filter { it.kind == WorkoutKind.LONG }.all { daysBefore(it) >= method.longRunMinDaysBeforeRace })
+        assertTrue(plan.workouts.filter { it.kind == WorkoutKind.QUALITY }.all { daysBefore(it) >= method.qualityMinDaysBeforeRace })
+        assertAwayPlan(plan, noAway)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("methods")
+    fun `an away long-run day between two run days moves the long run to the earlier (AC 41)`(method: TrainingMethod) {
+        // Saturday and Sunday off leave Monday to Friday as the run days, the long run on Wednesday: Tuesday and Thursday tie.
+        val away = PlanFixtures.away(day(4, WEDNESDAY)..day(4, WEDNESDAY))
+        val (plan, noAway) = plans(request(method, unavailable = setOf(SATURDAY, SUNDAY), longRunDay = WEDNESDAY, availability = away))
+
+        assertEquals(listOf(MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY), schedule(plan.spec).runDays)
+        val long = plan.workouts.single { it.weekIndex == 4 && it.kind == WorkoutKind.LONG }
+        assertEquals(TUESDAY, long.date.dayOfWeek)
+        assertAwayPlan(plan, noAway)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("methods")
+    fun `a low-volume 3-run week with a run day away keeps the one run its volume holds, and the plan is built (COR-2)`(
+        method: TrainingMethod,
+    ) {
+        // 45 min, or 2.5 mi, over 3 runs: the two runs left share two-thirds of it, under two 20 min or 1 mi minima.
+        val current = if (method.volumeUnit == VolumeUnit.TIME_SEC) 45.0 * SECONDS_PER_MINUTE else 2.5 * METERS_PER_MILE
+        val plain = PlanFixtures.request(method, runsPerWeek = 3, raceDistanceM = FIVE_K_M, ceiling = null, currentVolume = current)
+        val ceiling = PlanRequestValidator.defaultCeiling(plain)
+        val awayDay = schedule(spec(plain.copy(volumeCeiling = ceiling))).runDays.first { it != SUNDAY }
+        val away = PlanFixtures.away(*(0..3).map { day(it, awayDay)..day(it, awayDay) }.toTypedArray())
+
+        val spec = spec(plain.copy(volumeCeiling = ceiling, availability = away))
+        val plan = PlanGenerator.generate(spec)
+
+        assertEquals(listOf(WorkoutKind.EASY), plan.workouts.filter { it.weekIndex == 0 }.map { it.kind })
+        assertAwayPlan(plan, PlanGenerator.generate(spec.copy(availability = PlanAvailability.NONE)))
+    }
+
+    @Test
+    fun `a Singles week left five of its six run days keeps at most the two sessions five runs allow (COR-3)`() {
+        val method = SinglesMethod()
+        val sessions = { p: GeneratedPlan, week: Int -> p.workouts.count { it.weekIndex == week && it.kind == WorkoutKind.QUALITY } }
+        val full = PlanGenerator.generate(spec(request(method, runs = 6)))
+        val week = (0 until full.spec.weeks).first { sessions(full, it) == 3 }
+        val easy = full.workouts.first { it.weekIndex == week && it.kind == WorkoutKind.EASY }
+        val easyDay = easy.date.dayOfWeek
+
+        val (plan, noAway) = plans(request(method, runs = 6, availability = PlanFixtures.away(day(week, easyDay)..day(week, easyDay))))
+
+        assertEquals(3, sessions(noAway, week))
+        assertEquals(2, sessions(plan, week), "${plan.workouts.filter { it.weekIndex == week }}")
+        assertAwayPlan(plan, noAway)
+    }
+
+    @Test
+    fun `no down week falls in or right after a week holding an away day, and the next candidate is placed (AC 96)`() {
+        // Full weeks 4 and 7 (indexes 3 and 6 from a Monday start) each hold an away Tuesday.
+        val away = PlanFixtures.away(day(3, TUESDAY)..day(3, TUESDAY), day(6, TUESDAY)..day(6, TUESDAY))
+        val spec = spec(request(DanielsMethod(), weeks = 18, downWeekEvery = 3, availability = away))
+        val plan = PlanGenerator.generate(spec)
+        val awayOnly = PlanGenerator.generate(spec.copy(downWeekEvery = null))
+        val workouts = { p: GeneratedPlan, index: Int -> p.workouts.filter { it.weekIndex == index } }
+
+        assertEquals(listOf(4, 8, 12), DownWeeks.candidates(spec))
+        assertEquals(listOf(12), plan.weeks.filter { it.downWeek }.map { it.fullWeek })
+        listOf(3, 7).forEach { assertEquals(workouts(awayOnly, it), workouts(plan, it), "week $it") }
+        assertAwayPlan(plan, PlanGenerator.generate(spec.copy(downWeekEvery = null, availability = PlanAvailability.NONE)))
     }
 
     @ParameterizedTest(name = "{0}")
@@ -223,15 +315,22 @@ class AwayPlanTest {
         unavailable: Set<DayOfWeek> = emptySet(),
         ceilingFactor: Double = 1.0,
         availability: PlanAvailability = PlanAvailability.NONE,
+        raceDay: DayOfWeek = SATURDAY,
+        longRunDay: DayOfWeek = SUNDAY,
+        weeks: Int = 12,
+        downWeekEvery: Int? = null,
     ): PlanRequest =
         PlanFixtures.request(
             method,
-            weeks = 12,
+            weeks = weeks,
             runsPerWeek = runs,
             unavailableDays = unavailable,
+            longRunDay = longRunDay,
+            raceDay = raceDay,
             currentVolume = PlanFixtures.athleteVolume(method),
             recentLongestRun = PlanFixtures.athleteLongestRun(method),
             ceiling = minOf(ceilingFactor * PlanFixtures.athleteVolume(method), PlanFixtures.GENEROUS_CEILING),
+            downWeekEvery = downWeekEvery,
             availability = availability,
         )
 
@@ -327,7 +426,8 @@ class AwayPlanTest {
             day: DayOfWeek,
         ): LocalDate = START.plusWeeks(week.toLong()).with(TemporalAdjusters.nextOrSame(day))
 
-        // Short, spanning, peak-week, lead-in and race-week away periods of a 12-week plan to a Saturday race.
+        // Short, spanning, peak-week, lead-in, race-week and taper away periods of a 12-week plan, to a Saturday race but
+        // where [RACE_DAYS] names another.
         private val PATTERNS =
             mapOf(
                 "Tue-Wed week 3" to PlanFixtures.away(day(3, TUESDAY)..day(3, WEDNESDAY)),
@@ -336,7 +436,13 @@ class AwayPlanTest {
                 "Wed-Sun week 0" to PlanFixtures.away(day(0, WEDNESDAY)..day(0, SUNDAY)),
                 "race week Thu-Sun" to PlanFixtures.away(day(11, THURSDAY)..day(11, SUNDAY)),
                 "taper weeks" to PlanFixtures.away(day(9, SATURDAY)..day(10, WEDNESDAY)),
+                // F-1's Thursday and weekend before a Monday race: the long run and sessions move into the taper windows.
+                "F-1 Thu, Sat-Sun, Monday race" to
+                    PlanFixtures.away(day(10, THURSDAY)..day(10, THURSDAY), day(10, SATURDAY)..day(10, SUNDAY)),
             )
+
+        // The patterns whose race is not on a Saturday (SPEC AC 45's taper windows bite only before an early-week race).
+        private val RACE_DAYS = mapOf("F-1 Thu, Sat-Sun, Monday race" to MONDAY)
 
         @JvmStatic
         fun methods(): List<TrainingMethod> = listOf(DanielsMethod(), SinglesMethod())
