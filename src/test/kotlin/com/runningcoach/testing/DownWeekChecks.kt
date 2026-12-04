@@ -6,9 +6,11 @@ import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlannedWorkout
 import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.StepLabels
+import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.hasLabel
 import com.runningcoach.domain.volume
+import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -31,8 +33,10 @@ object DownWeekChecks {
 
     /**
      * AC 88–100 on [plan] against [off], the same spec with down weeks Off. [lowerBound] asserts AC 92, which holds
-     * for the marathon-capable fixture athlete. Every full week that is not a down week equals [off]'s (AC 95), and
-     * the per-run guard counts each down week as the week it replaced ([PlanFixtures.perRunGuards]).
+     * for the marathon-capable fixture athlete. Every full week that is not a down week equals [off]'s (AC 95) but for a
+     * Daniels Base plan's hill-sprint reps, which pause on its down weeks (AC 115): a run carrying them is compared by its
+     * day and the whole units it was planned at, every other workout exactly. The per-run guard counts each down week as
+     * the week it replaced ([PlanFixtures.perRunGuards]).
      */
     fun assertDownWeeks(
         plan: GeneratedPlan,
@@ -43,7 +47,8 @@ object DownWeekChecks {
         val method = spec.method
         val unit = method.volumeUnit
         val rounding = ProgressionRule.roundingUnit(unit)
-        val volume = { index: Int -> PlanFixtures.weekStepVolume(plan, index, unit) }
+        // A hill-sprint run counts at the whole units it was planned at, its reps riding inside them (AC 115).
+        val volume = { index: Int -> PlanFixtures.plannedWeekVolume(plan, index, unit) }
         val runs = { p: GeneratedPlan, index: Int -> p.workouts.filter { it.weekIndex == index && it.kind != WorkoutKind.RACE } }
         val run = { w: PlannedWorkout -> PlanFixtures.stepVolume(w, unit) }
         val longest = { index: Int -> runs(plan, index).single { it.kind == WorkoutKind.LONG }.let(run) }
@@ -94,15 +99,40 @@ object DownWeekChecks {
             }
         }
 
+        val hills = { w: PlannedWorkout -> PlanFixtures.leaves(w).any { it.hasLabel(StepLabels.HILL_SPRINTS) } }
         for (week in plan.weeks.filter { it.fullWeek != null && !it.downWeek }) {
             val i = week.index
             val same = { p: GeneratedPlan ->
-                p.workouts.filter { it.weekIndex == i }.map { listOf(it.day, it.name, it.description, it.volume) }
+                p.workouts.filter { it.weekIndex == i }.map {
+                    if (hills(
+                            it,
+                        )
+                    ) {
+                        listOf(
+                            it.day,
+                            StepLabels.HILL_SPRINTS,
+                            plannedUnits(it, unit),
+                        )
+                    } else {
+                        listOf(it.day, it.name, it.description, it.volume)
+                    }
+                }
             }
             assertEquals(same(off), same(plan), "AC 95 week $i")
-            assertEquals(off.weeks[i].volume, week.volume, "AC 95 week $i volume")
+            if (plan.workouts.none { it.weekIndex == i && hills(it) }) {
+                assertEquals(off.weeks[i].volume, week.volume, "AC 95 week $i volume")
+            } else {
+                val planned = { p: GeneratedPlan -> PlanFixtures.plannedWeekVolume(p, i, unit) }
+                assertEquals(planned(off), planned(plan), EPSILON, "AC 95 week $i planned volume")
+            }
         }
     }
+
+    /** The whole [ProgressionRule.roundingUnit]s [run] was planned at, its hill-sprint reps riding inside them (AC 115). */
+    private fun plannedUnits(
+        run: PlannedWorkout,
+        unit: VolumeUnit,
+    ): Int = ceil(PlanFixtures.stepVolume(run, unit) / ProgressionRule.roundingUnit(unit) - EPSILON).toInt()
 
     private fun floorUnits(
         volume: Double,

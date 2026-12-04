@@ -289,7 +289,10 @@ class PlanGeneratorPropertiesTest {
                 val off = PlanGenerator.generate(spec.copy(downWeekEvery = null))
                 assertPlanTypeShape(case, plan, off)
                 when (case.planType) {
-                    PlanType.BASE -> assertBase(plan)
+                    PlanType.BASE -> {
+                        assertBase(plan)
+                        DownWeekChecks.assertDownWeeks(plan, off)
+                    }
                     PlanType.MAINTENANCE -> assertMaintenance(plan)
                     PlanType.POST_RACE -> PostRaceChecks.assertRecoveryPlan(plan)
                     PlanType.RACE -> error("The plan-type axis holds no race plan")

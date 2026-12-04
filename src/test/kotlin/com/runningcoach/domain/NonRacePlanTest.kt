@@ -173,8 +173,8 @@ class NonRacePlanTest {
 
             assertEquals(if (startDay == MONDAY) weeks else weeks + 1, spec.weeks, "$weeks weeks from $startDay")
             assertEquals(expected, plan.weeks.filter { it.downWeek }.map { it.fullWeek }, "$weeks weeks from $startDay")
-            // Singles weeks have no hill sprints, so every other week is as with down weeks Off (AC 95).
-            if (method.id == MethodId.SINGLES) DownWeekChecks.assertDownWeeks(plan, PlanGenerator.generate(spec.copy(downWeekEvery = null)))
+            // Every other week is as with down weeks Off, but for Daniels' hill-sprint reps (AC 95, 115).
+            DownWeekChecks.assertDownWeeks(plan, PlanGenerator.generate(spec.copy(downWeekEvery = null)))
         }
     }
 

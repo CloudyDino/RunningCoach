@@ -310,9 +310,15 @@ internal interface MethodPlanBuilder {
         fullWeek: Int?,
     ): Pair<DayOfWeek, StepNode>? = null
 
-    /** A Base plan's hill sprints of [reps] reps for one easy run (SPEC AC 115); null for a method without them (AC 117). */
+    /**
+     * The hill sprints one easy run of a Base plan's full week [fullWeek] carries (SPEC AC 115), the week being its
+     * [hillWeek]th to carry them (0: the first) and holding [easyRuns] easy runs besides the long run; null for a week
+     * that carries none, and for a method without them (AC 117).
+     */
     fun hillSprints(
-        reps: Int,
+        fullWeek: Int,
+        hillWeek: Int,
+        easyRuns: Int,
         bands: MethodBands,
     ): StepNode? = null
 
@@ -351,13 +357,6 @@ private const val MIN_NON_QUALITY_RUNS = 2
 private const val FLOOR_SLACK = 1e-6
 
 private const val HALF = 0.5
-
-// A Base plan's hill sprints (SPEC AC 115): from full week 3, on a week of at least two easy runs besides the long run,
-// 2 reps the first hill week and one more each later one, at most 6.
-private const val FIRST_HILL_WEEK = 3
-private const val MIN_HILL_EASY_RUNS = 2
-private const val FIRST_HILL_REPS = 2
-private const val MAX_HILL_REPS = 6
 
 // Float tolerance on volume comparisons in [PlanContext.fits].
 private const val VOLUME_EPSILON = 1e-6
@@ -916,10 +915,7 @@ internal class PlanContext(
         date: LocalDate,
         units: Int,
         strides: StepNode?,
-    ): Draft {
-        val easy = builder.easy(units - (strides?.let(::unitsOf) ?: 0), bands)
-        return draft(date, WorkoutKind.EASY, listOfNotNull(easy, strides), builder.easyNote)
-    }
+    ): Draft = strides?.let { easyWith(date, units, it) } ?: easyRun(date, units)
 
     /** A full recovery week's [runs] (date, units), its longest shortened to the long-run share when the week is held to it. */
     private fun recoveryShare(runs: List<Pair<LocalDate, Int>>): List<Pair<LocalDate, Int>> {
@@ -1123,11 +1119,6 @@ internal class PlanContext(
         roles: Roles,
     ): Week {
         val extra = builder.extra(this, spec.fullWeekOf(index))?.takeIf { schedule.runDays.size - roles.skip.size > MIN_NON_QUALITY_RUNS }
-        val extraUnits = extra?.let { unitsOf(it.second) } ?: 0
-        val extraDay =
-            extra?.first?.takeIf { day ->
-                day !in roles.plain && shape.easy.any { (d, units) -> d == day && units - extraUnits >= shakeoutUnits }
-            }
         val padded =
             shape.sessions.zip(distribute(shape.spare, shape.sessions.size)) { steps, units ->
                 padded(steps, minOf(units, floorUnits(shape.runCap * unit - volumeOf(steps, volumeUnit), unit).coerceAtLeast(0)))
@@ -1145,19 +1136,35 @@ internal class PlanContext(
             listOfNotNull(long) +
                 shape.qualityDays.zip(padded) { day, steps -> draft(dateIn(index, day), WorkoutKind.QUALITY, steps, null) } +
                 shape.easy.map { (day, units) ->
-                    val steps =
-                        if (extra != null && day == extraDay) {
-                            listOf(builder.easy(units - extraUnits, bands), extra.second)
-                        } else {
-                            listOf(builder.easy(units, bands))
-                        }
-                    draft(dateIn(index, day), WorkoutKind.EASY, steps, builder.easyNote)
+                    val date = dateIn(index, day)
+                    extra?.takeIf { it.first == day && day !in roles.plain }?.let { easyWith(date, units, it.second) }
+                        ?: easyRun(date, units)
                 } + shakeouts
         return Week(index, workouts.sortedBy { it.date }, shape.qualityDays, runLimit)
     }
 
     /** The whole units [step] takes out of the run it rides in. */
     private fun unitsOf(step: StepNode): Int = ceil(volumeOf(listOf(step), volumeUnit) / unit - FLOOR_SLACK).toInt()
+
+    /** An easy run of [units] on [date]. */
+    private fun easyRun(
+        date: LocalDate,
+        units: Int,
+    ): Draft = draft(date, WorkoutKind.EASY, listOf(builder.easy(units, bands)), builder.easyNote)
+
+    /**
+     * An easy run of [units] on [date], the method's [extra] (strides, hill sprints) riding inside its whole units, so
+     * it is no longer than without; null when what is left beside [extra] falls under the method minimum.
+     */
+    private fun easyWith(
+        date: LocalDate,
+        units: Int,
+        extra: StepNode,
+    ): Draft? {
+        val left = units - unitsOf(extra)
+        if (left < shakeoutUnits) return null
+        return draft(date, WorkoutKind.EASY, listOf(builder.easy(left, bands), extra), builder.easyNote)
+    }
 
     /** Whether a Base plan's full week [fullWeek] holds a session: from week ⌊N/2⌋ on, every other week (SPEC AC 116). */
     fun baseQualityWeek(fullWeek: Int): Boolean {
@@ -1166,32 +1173,27 @@ internal class PlanContext(
     }
 
     /**
-     * A Base plan's [weeks] with hill sprints on a second easy run from full week [FIRST_HILL_WEEK] (SPEC AC 115): a
-     * plain easy run on a day not held, spread furthest from the week's other runs, [FIRST_HILL_REPS] reps the first hill
-     * week and one more each later one, at most [MAX_HILL_REPS]. The reps ride inside the run's volume, as strides do. A
-     * down week, a week without two easy runs besides the long run, and one whose run cannot carry them at the method
-     * minimum carry none, and the next hill week continues the count.
+     * A Base plan's [weeks] with the builder's hill sprints (SPEC AC 115) on a plain easy run of each full week that is no
+     * down week, on a day its time away and limited days leave alone, spread furthest from the week's other runs. The
+     * reps ride inside the run's whole units ([easyWith]), so a week whose run would fall under the method minimum, or
+     * whose long run they would take past the share, carries none; the builder's count goes on from the last week that
+     * carried them.
      */
     private fun withHillSprints(weeks: List<Week>): List<Week> {
         var hillWeeks = 0
         return weeks.map { week ->
             val fullWeek = spec.fullWeekOf(week.index)
+            if (fullWeek == null || week.downWeek) return@map week
             val easy = week.workouts.filter { it.kind == WorkoutKind.EASY }
-            val plain = easy.filter { it.steps.size == 1 && hold(it.date) == null }
-            if (fullWeek == null || fullWeek < FIRST_HILL_WEEK || week.downWeek || easy.size < MIN_HILL_EASY_RUNS || plain.isEmpty()) {
-                return@map week
-            }
-            val hills = builder.hillSprints(minOf(FIRST_HILL_REPS + hillWeeks, MAX_HILL_REPS), bands) ?: return@map week
+            val hills = builder.hillSprints(fullWeek, hillWeeks, easy.size, bands) ?: return@map week
+            val held = held(week.index)
+            val plain = easy.filter { it.steps.size == 1 && it.date.dayOfWeek !in held.blocked }.ifEmpty { return@map week }
             val others = (week.workouts - plain.toSet()).map { it.date.dayOfWeek }.toSet()
             val day = pickSpaced(plain.map { it.date.dayOfWeek }, 1, others).single()
             val run = plain.single { it.date.dayOfWeek == day }
-            val units = limitUnits(run.volume) - unitsOf(hills)
-            val withHills =
-                week.workouts.map {
-                    if (it === run) draft(run.date, WorkoutKind.EASY, listOf(builder.easy(units, bands), hills), builder.easyNote) else it
-                }
-            // The reps ride inside the run's whole units, so a week they would take past the long-run share carries none.
-            if (units < shakeoutUnits || longRunShareExceeded(withHills)) return@map week
+            val hillRun = easyWith(run.date, limitUnits(run.volume), hills) ?: return@map week
+            val withHills = week.workouts.map { if (it === run) hillRun else it }
+            if (longRunShareExceeded(withHills)) return@map week
             hillWeeks++
             Week(week.index, withHills, week.qualityDays, week.runLimit, week.downWeek, beforeAway = week.unscaled)
         }

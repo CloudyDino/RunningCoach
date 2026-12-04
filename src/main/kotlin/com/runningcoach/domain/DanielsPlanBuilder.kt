@@ -28,6 +28,13 @@ internal object DanielsPlanBuilder : MethodPlanBuilder {
 
     // A Base plan's strides start in full week 2 (SPEC AC 114).
     private const val FIRST_BASE_STRIDES_WEEK = 2
+
+    // A Base plan's hill sprints (SPEC AC 115): from full week 3, on a week of at least two easy runs besides the long
+    // run, 2 reps the first hill week and one more each later one, at most 6.
+    private const val FIRST_HILL_WEEK = 3
+    private const val MIN_HILL_EASY_RUNS = 2
+    private const val FIRST_HILL_REPS = 2
+    private const val MAX_HILL_REPS = 6
     private const val WARM_UP_M = METERS_PER_MILE
     private val TENTH_MILE: Double = ProgressionRule.roundingUnit(VolumeUnit.DISTANCE_M)
 
@@ -167,18 +174,26 @@ internal object DanielsPlanBuilder : MethodPlanBuilder {
         bands: MethodBands,
     ) = LeafStep(StepLabels.JOG, seconds, null, null, bands.rest, StepIntensity.REST)
 
-    /** [reps] 8 s hill sprints at the R band, each with a 90 s walk back down (SPEC AC 115). */
+    /**
+     * 8 s hill sprints at the R band, each with a 90 s walk back down (SPEC AC 115), from full week [FIRST_HILL_WEEK] on a
+     * week of at least [MIN_HILL_EASY_RUNS] easy runs besides the long run: [FIRST_HILL_REPS] reps the first hill week
+     * and one more each later one, at most [MAX_HILL_REPS].
+     */
     override fun hillSprints(
-        reps: Int,
+        fullWeek: Int,
+        hillWeek: Int,
+        easyRuns: Int,
         bands: MethodBands,
-    ): StepNode =
-        RepeatBlock(
-            reps,
+    ): StepNode? {
+        if (fullWeek < FIRST_HILL_WEEK || easyRuns < MIN_HILL_EASY_RUNS) return null
+        return RepeatBlock(
+            minOf(FIRST_HILL_REPS + hillWeek, MAX_HILL_REPS),
             listOf(
                 LeafStep(StepLabels.HILL_SPRINTS, HILL_SPRINT_SEC, null, null, checkNotNull(bands.r), StepIntensity.ACTIVE),
                 LeafStep(StepLabels.WALK_BACK, HILL_WALK_BACK_SEC, null, null, bands.rest, StepIntensity.REST),
             ),
         )
+    }
 
     override fun strides(bands: MethodBands) =
         RepeatBlock(
