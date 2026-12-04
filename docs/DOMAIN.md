@@ -391,10 +391,10 @@ Method. Every item names its book source (author, book and chapter) or is marked
   Daniels DRF ch. 9).
 - **Layoff return**: after 6 to 28 days away, as many days again form the return window: easy running only, each run
   capped at half the week before the break over its runs per week in the window's first half, and three quarters in
-  the second (Daniels DRF ch. 9). The week before the break, V_pre, is the last planned week before it that no time away
-  or limited day touched, a down week standing for the week it replaced (app default for that choice). Rule 0, the
-  generator, the Away card and realignment share this one function. A set goal moves 1% per full week away (Daniels
-  DRF ch. 9).
+  the second (Daniels DRF ch. 9). The week before the break, V_pre, is the last planned week before it that holds no
+  away, limited or return-window day, so a week holding an earlier break's return window is skipped too; a down week
+  stands for the week it replaced (app default for that choice). Rule 0, the generator, the Away card and realignment
+  share this one function. A set goal moves 1% per full week away (Daniels DRF ch. 9).
 - **Long-break return**: after more than 28 days away the return window runs in thirds, at a third, a half and three
   quarters of V_pre per run, with strides allowed in the last third only (Daniels DRF ch. 9). Rule 0 uses the same
   thirds for layoffs that long. The book's longer schedule for breaks past eight weeks is not used.
@@ -415,12 +415,12 @@ Method. Every item names its book source (author, book and chapter) or is marked
   default on Daniels DRF ch. 2's point that keeping fitness takes less than gaining it; Singles plans keep their
   build-week sub-threshold days (Copeland NSM ch. 4). The 16-week horizon is an app default; Realign rebuilds it.
 - **Post-race recovery**: easy running only, no long run, sized as shares of the weekly volume before the race. After a
-  mile, 5K or 10K, 7 days (Pfitzinger FRR ch. 9); after a 15K, 14 days (Pfitzinger FRR ch. 11); after a half, 35 days,
-  the first 5 without running and the last 16 back at full volume (Hansons HHM ch. 11); after a marathon, 35 days, the
-  first 2 without running (Pfitzinger AM ch. 9), with 3, 3, 4, 4 and 5 runs in its recovery weeks (an app
+  mile, 5K or 10K, 7 days (Pfitzinger FRR ch. 9–10); after a 15K, 14 days (Pfitzinger FRR ch. 11); after a half, 35
+  days, the first 5 without running and the last 16 back at full volume (Hansons HHM ch. 11); after a marathon, 35 days,
+  the first 2 without running (Pfitzinger AM ch. 9–12), with 3, 3, 4, 4 and 5 runs in its recovery weeks (an app
   interpolation of the book's 3 to 5). Daniels plans add strides in the last week (Pfitzinger FRR ch. 9). The 50% then
-  75% shares map Daniels DRF ch. 9's return onto the recovery, an app default, and so is taking the pre-race volume
-  from current volume as of race day, else the plan record's basis.
+  75% shares map Daniels DRF ch. 9's return onto the recovery, an app default, and so is taking the pre-race volume from
+  current volume as of race day, else the plan record's basis.
 - **Post-race hand-off**: from the day after an applied race plan's race until the day before its last recovery day,
   the plan builder preselects Post-race recovery and says why. From a week before to a week after the recovery's last day
   it offers Maintenance first, or Base building toward the pre-race volume, starting the day after, as the athlete
@@ -437,12 +437,12 @@ Method. Every item names its book source (author, book and chapter) or is marked
   the Away card's and the Realign card's text (Hansons HHM ch. 5, where Daniels DRF ch. 9's middle return band ends).
   Pfitzinger FRR ch. 7 is stricter, about 21 days without cross-training. It is advice only and never blocks a plan or
   an Accept.
-- **Race readiness**: a non-blocking note in the plan builder. A 10K to marathon needs Pfitzinger's lowest tier of
-  25 mi a week and a recent long run near the week-1 long run of his schedules, 9, 10 and 12 mi for the 10K, half and
-  marathon (Pfitzinger FRR ch. 9 and AM ch. 9); a marathon also needs 4 runs a week (Daniels DRF ch. 16). Singles plans
+- **Race readiness**: a non-blocking note in the plan builder. A 10K to marathon needs Pfitzinger's lowest tier of 25 mi
+  a week and a recent long run near the week-1 long run of his schedules, 9, 10 and 12 mi for the 10K, half and marathon
+  (Pfitzinger FRR ch. 10 and ch. 12, AM ch. 9); a marathon also needs 4 runs a week (Daniels DRF ch. 16). Singles plans
   also need 4 h a week, and 7 h for a marathon with a run in each of the last 26 weeks (Copeland NSM ch. 4 and ch. 6). A
-  plan needs at least 12 weeks for a marathon (Pfitzinger AM ch. 9), 8 for a 10K to a half (Pfitzinger FRR ch. 9), and
-  6 for shorter races, plus 10 base weeks when a threshold is missed (Pfitzinger FRR ch. 8). The note names the
+  plan needs at least 12 weeks for a marathon (Pfitzinger AM ch. 9), 8 for a 10K to a half (Pfitzinger FRR ch. 9–12),
+  and 6 for shorter races, plus 10 base weeks when a threshold is missed (Pfitzinger FRR ch. 8). The note names the
   figures, a shorter distance that passes and fits the weeks, and the earliest race date on the same weekday.
 - **Readiness tolerance**: the long-run thresholds are the books' week-1 long runs less 1 mi, so 8, 9 and 11 mi; the
   15K takes the half's thresholds; "consistent" history is a counted run in each of the last 26 weeks; and the longest

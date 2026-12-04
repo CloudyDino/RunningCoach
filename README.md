@@ -15,9 +15,9 @@ plan adjustments that you can accept or reject.
   - **Maintenance**: 16 weeks in 4-week blocks, held at your current weekly volume.
   - **Post-race recovery**: easy running sized by the race you ran. After an applied race plan's race it is
     preselected, and as the recovery ends the form offers Maintenance or Base building.
-- **Down weeks**: an easier week, about 20% lighter with no hard session, every 3 full weeks for Daniels and every 4
-  for Singles by default. The plan form's **Down weeks** select sets every 3, 4 or 5 weeks, or Off. Plans of 8 weeks or
-  fewer have none, and none falls on the peak or taper.
+- **Down weeks**: a lighter week, about 20% less with no hard session, after every 3 (Daniels) or 4 (Singles) build
+  weeks by default, so 3 on and 1 off for Daniels. The plan form's **Down weeks** select sets every 3, 4 or 5 weeks, or
+  Off. Plans of 8 weeks or fewer have none, and none falls on the peak or taper.
 - **Away periods and training availability**: add trips or other time away in **Settings → Away periods**. The app
   also reads, and never writes, intervals.icu training availability: SICK, INJURED and HOLIDAY events count as
   Unavailable, Limited or Available, and your weekday availability sets the plan form's default run days. Plans skip

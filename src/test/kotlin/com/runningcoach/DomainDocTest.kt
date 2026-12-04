@@ -3,12 +3,15 @@ package com.runningcoach
 import com.runningcoach.testing.RepoFiles
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class DomainDocTest {
     private val doc = RepoFiles.read("docs/DOMAIN.md")
     private val link = Regex("""\]\((/[^)\s]+)\)""")
-    private val citation = Regex("""\b(Daniels|Copeland|Pfitzinger|Fitzgerald|Hudson|Humphrey|Hansons)\b[^();]*\b(ch|p)\. \d+""")
+
+    /** An allowed author, optionally a book abbreviation, then the chapter or page: one clause, as `Hudson RF ch. 7`. */
+    private val citation = Regex("""\b(Daniels|Copeland|Pfitzinger|Fitzgerald|Hudson|Humphrey|Hansons)(?: [A-Z]{2,4})? (ch|p)\. \d+""")
 
     /** Each `### ` heading with the text up to the next heading of any level. */
     private val entries: List<Pair<String, String>> =
@@ -50,9 +53,17 @@ class DomainDocTest {
 
     @Test
     fun `AC 199 the citation pattern takes Hudson and the Hansons authors before the chapter`() {
-        listOf("Hudson RF ch. 7", "Hansons HHM ch. 5", "Humphrey, Hansons Half-Marathon Method ch. 11").forEach {
+        listOf("Hudson RF ch. 7", "Hansons HHM ch. 5", "Humphrey HHM ch. 11", "Pfitzinger FRR ch. 10", "Daniels p. 42").forEach {
             assertTrue(citation.containsMatchIn(it), it)
         }
+        // An author with no chapter, a chapter before the author, or an author a clause away from an unrelated chapter.
+        listOf(
+            "Hudson says so",
+            "ch. 7 per Hudson",
+            "Hudson (RF) ch. 7",
+            "Humphrey, Hansons Half-Marathon Method ch. 11",
+            "Unlike Hudson, the app keeps its own cap, as in week 4 ch. 3",
+        ).forEach { assertFalse(citation.containsMatchIn(it), it) }
     }
 
     @Test
@@ -61,9 +72,14 @@ class DomainDocTest {
         listOf("Pfitzinger FRR ch. 2", "AM ch. 3", "Daniels DRF ch. 16", "Hudson RF ch. 7").forEach {
             assertTrue(it in intensity, "Down-week intensity cites $it: $intensity")
         }
+        // The app drops the hard session; Hudson keeps the sessions, only shorter.
+        assertTrue(Regex("""drops (its|the) hard session""").containsMatchIn(intensity), intensity)
+        assertTrue(Regex("""Hudson RF ch\. 7 [^.]*\bkeep[^.]*\b(shorter|shortened)\b""").containsMatchIn(intensity), intensity)
         listOf("Current volume", "Recent run pattern").forEach { topic ->
             val body = item(PROGRESSION_HEADING, topic)
-            assertTrue("LIMITED or UNAVAILABLE" in body && "NORMAL" in body, "$topic states the availability rule: $body")
+            // A restricted week is left out and a NORMAL one counts.
+            assertTrue(Regex("""LIMITED or UNAVAILABLE span.{0,120}?\bleft out\b""").containsMatchIn(body), "$topic: $body")
+            assertTrue(Regex("""only NORMAL spans (counts|is kept)""").containsMatchIn(body), "$topic: $body")
         }
     }
 
@@ -72,9 +88,14 @@ class DomainDocTest {
         val start = doc.indexOf(heading)
         assertTrue(start >= 0, "DOMAIN.md has no '$heading' section")
         val section = doc.substring(start + heading.length).substringBefore("\n## ")
-        return Regex("""^- \*\*(.+?)\*\*:(.*?)(?=^- \*\*|^\S|\z)""", setOf(RegexOption.MULTILINE, RegexOption.DOT_MATCHES_ALL))
-            .findAll(section)
-            .associate { it.groupValues[1] to it.groupValues[2].replace(Regex("""\s+"""), " ") }
+        val items =
+            Regex("""^- \*\*(.+?)\*\*:(.*?)(?=^- \*\*|^\S|\z)""", setOf(RegexOption.MULTILINE, RegexOption.DOT_MATCHES_ALL))
+                .findAll(section)
+                .map { it.groupValues[1] to it.groupValues[2].replace(Regex("""\s+"""), " ") }
+                .toList()
+        val topics = items.map { it.first }
+        assertEquals(topics.distinct(), topics, "'$heading' repeats a topic")
+        return items.toMap()
     }
 
     private fun item(
