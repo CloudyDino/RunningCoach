@@ -103,6 +103,7 @@ object PlanFixtures {
         recentLongestRun: Double? = null,
         downWeekEvery: Int? = null,
         availability: PlanAvailability = PlanAvailability.NONE,
+        limitedWeekdays: Map<DayOfWeek, Int?> = emptyMap(),
     ): PlanRequest {
         val start = PlanRequestValidator.defaultStartDate(TODAY)
         return PlanRequest(
@@ -121,6 +122,7 @@ object PlanFixtures {
             recentLongestRun = recentLongestRun,
             downWeekEvery = downWeekEvery,
             availability = availability,
+            limitedWeekdays = limitedWeekdays,
         )
     }
 

@@ -1,0 +1,273 @@
+package com.runningcoach.testing
+
+import com.runningcoach.domain.Availabilities
+import com.runningcoach.domain.Availability
+import com.runningcoach.domain.CheckNames
+import com.runningcoach.domain.CheckStatus
+import com.runningcoach.domain.GeneratedPlan
+import com.runningcoach.domain.GradedReturn
+import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.PlanIntent
+import com.runningcoach.domain.PlanVerifier
+import com.runningcoach.domain.PlannedWorkout
+import com.runningcoach.domain.ProgressionRule
+import com.runningcoach.domain.ReturnKind
+import com.runningcoach.domain.ReturnWindow
+import com.runningcoach.domain.StepLabels
+import com.runningcoach.domain.WorkoutKind
+import com.runningcoach.domain.hasLabel
+import com.runningcoach.domain.schedule
+import com.runningcoach.domain.stretchesOf
+import com.runningcoach.domain.volume
+import com.runningcoach.domain.weekIndexFrom
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.temporal.TemporalAdjusters
+import kotlin.math.abs
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/**
+ * SPEC AC 25, 29–43, 46, 50–53, 58, 182, 208, 209, 212 and 213 on a plan built around time away and limited days, measured
+ * from its steps against the same spec without them, never from the generator's own figures.
+ */
+object AwayChecks {
+    private const val EPSILON = 1e-6
+
+    // The steps a return-window run may carry after its easy step: strides, only in a Daniels thirds window's last
+    // third (SPEC AC 34).
+    private val STRIDE_LABELS = setOf(StepLabels.STRIDES, StepLabels.WALK_BACK)
+
+    /**
+     * The AC above on [plan] against [noAway], the same spec without away days or limited days, plus no plan-check
+     * finding (AC 178), no pre-write FAIL and a passing race-date check (AC 179, 195).
+     */
+    fun assertAwayPlan(
+        plan: GeneratedPlan,
+        noAway: GeneratedPlan,
+    ) {
+        val spec = plan.spec
+        val method = spec.method
+        val unit = method.volumeUnit
+        val schedule = schedule(spec)
+        val availability = spec.availability
+        val unavailable = availability.days.filterValues { it.availability == Availability.UNAVAILABLE }.keys
+        val awayDates = unavailable - spec.raceDate
+        val datedLimited = availability.days.filterValues { it.availability == Availability.LIMITED }.keys - spec.raceDate
+        val windows =
+            PlanIntent(awayStretches = stretchesOf(unavailable) + availability.earlierStretches).returnWindows(spec.startDate)
+        val inWindow = { date: LocalDate -> windows.any { it.covers(date) } }
+        val limited = { date: LocalDate -> date in datedLimited || (date != spec.raceDate && date.dayOfWeek in spec.limitedWeekdays) }
+        val blocked = { date: LocalDate -> date in awayDates || limited(date) || inWindow(date) }
+        val raceWeek = spec.weeks - 1
+        val datesOf = { week: Int -> DayOfWeek.entries.map { dateIn(plan, week, it) } }
+        // A week built around time away, which AC 39 holds and AC 182 leaves out; a weekday-limited date is none (AC 233).
+        val held = { week: Int -> datesOf(week).any { it in awayDates || it in datedLimited || inWindow(it) } }
+        val others = { p: GeneratedPlan, week: Int -> p.workouts.filter { it.weekIndex == week && it.kind != WorkoutKind.RACE } }
+        val volume = { workouts: List<PlannedWorkout> -> workouts.sumOf { PlanFixtures.stepVolume(it, unit) } }
+
+        plan.workouts.filter { it.kind != WorkoutKind.RACE }.forEach { assertTrue(it.date !in awayDates, "AC 25 $it") }
+        val race = plan.workouts.single { it.kind == WorkoutKind.RACE }
+        val noAwayRace = noAway.workouts.single { it.kind == WorkoutKind.RACE }
+        assertEquals(
+            listOf(noAwayRace.date, noAwayRace.name, noAwayRace.description),
+            listOf(race.date, race.name, race.description),
+            "AC 208",
+        )
+        assertEquals(
+            CheckStatus.PASS,
+            PlanVerifier
+                .preWrite(plan, PlanFixtures.TODAY)
+                .checks
+                .single { it.name == CheckNames.RACE_DATE }
+                .status,
+        )
+        assertEquals(
+            noAway.weeks.map {
+                listOf(it.index, it.fullWeek, it.phase)
+            },
+            plan.weeks.map { listOf(it.index, it.fullWeek, it.phase) },
+            "AC 43",
+        )
+
+        for (week in spec.leadInWeeks..raceWeek) {
+            val days = if (week == raceWeek) schedule.raceWeekEasyDays else schedule.runDays
+            val away = days.filter { dateIn(plan, week, it) in awayDates }
+            if (away.isNotEmpty()) {
+                val bound = volume(others(noAway, week)) * (days.size - away.size) / days.size
+                assertTrue(volume(others(plan, week)) <= bound + EPSILON, "AC 29, 209 week $week ${volume(others(plan, week))} over $bound")
+                others(plan, week).forEach { assertTrue(it.date.dayOfWeek in days - away.toSet(), "AC 29 week $week $it") }
+                if (away.size == days.size) assertEquals(emptyList(), others(plan, week), "AC 40 week $week")
+            }
+            if (week < raceWeek && others(plan, week).size == 1) {
+                assertEquals(WorkoutKind.EASY, others(plan, week).single().kind, "AC 40 week $week")
+            }
+            if (!held(week)) continue
+            assertTrue(volume(others(plan, week)) <= spec.volumeCeiling + EPSILON, "AC 39 ceiling week $week")
+            others(plan, week).filter { it.kind == WorkoutKind.EASY || it.kind == WorkoutKind.LONG }.forEach {
+                assertTrue(PlanFixtures.leaves(it).first().volume(unit) >= method.easyRunMinimum - EPSILON, "AC 39 minimum $it")
+            }
+            // Only the last training week may take the share exception the taper allows.
+            val long = others(plan, week).singleOrNull { it.kind == WorkoutKind.LONG }
+            if (long != null && week < raceWeek - 1) {
+                assertTrue(method.longRunPassesShare(long.volume, others(plan, week).map { it.volume }), "AC 39 share week $week")
+            }
+        }
+
+        // AC 182: the weeks not held stay under the unscaled peak, and the taper ones fall strictly.
+        val peak = spec.peakWeekIndex
+        val volumes = (0..raceWeek).map { PlanFixtures.weekStepVolume(plan, it, unit) }
+        val unscaledPeak = PlanFixtures.weekStepVolume(noAway, peak, unit)
+        (0 until raceWeek).filterNot(held).forEach { assertTrue(volumes[it] <= unscaledPeak + EPSILON, "AC 182 week $it") }
+        (peak + 1 until raceWeek).filter { !held(it) && !held(it - 1) }.forEach {
+            assertTrue(volumes[it] < volumes[it - 1], "AC 182 taper week $it")
+        }
+
+        // AC 41, 42, 50: no long run or session on a blocked day; a moved long run takes the nearest open run day.
+        for (workout in plan.workouts.filter { it.kind == WorkoutKind.LONG || it.kind == WorkoutKind.QUALITY }) {
+            assertTrue(!blocked(workout.date), "AC 41, 42, 50 ${workout.kind} on a held day: $workout")
+        }
+        for (long in plan.workouts.filter { it.kind == WorkoutKind.LONG && it.weekIndex >= spec.leadInWeeks }) {
+            val ownDay = dateIn(plan, long.weekIndex, spec.longRunDay)
+            if (long.date == ownDay) continue
+            assertTrue(blocked(ownDay), "AC 41 long run moved off an open day: $long")
+            val open = schedule.runDays.filterNot { blocked(dateIn(plan, long.weekIndex, it)) }
+            val nearest = open.minWith(compareBy({ abs(it.value - spec.longRunDay.value) }, { it.value }))
+            assertEquals(nearest, long.date.dayOfWeek, "AC 41 nearest open day in week ${long.weekIndex}")
+        }
+
+        // AC 46: the later-race note shows exactly when a return window reaches the peak week, a taper week or race week.
+        val peakMonday = spec.folderStart.plusWeeks(peak.toLong())
+        val raceWeekSunday = spec.folderStart.plusWeeks(raceWeek.toLong()).plusDays(DayOfWeek.entries.size - 1L)
+        val intoPeak = windows.any { it.last >= peakMonday && it.first <= raceWeekSunday }
+        assertEquals(intoPeak, plan.laterRaceNote != null, "AC 46 later-race note ${plan.laterRaceNote}")
+
+        assertReturnRuns(plan, windows, held, limited)
+        assertLimitedRuns(plan, limited)
+        assertEasyOnlyKeepsVolume(plan, noAway, windows, held, awayDates, datedLimited)
+
+        // AC 212: in the lead-in only its away and held days differ from the plan without them.
+        if (spec.leadInWeeks == 1) {
+            val leadIn = { p: GeneratedPlan ->
+                p.workouts.filter { it.weekIndex == 0 && !limited(it.date) && !inWindow(it.date) }.map {
+                    listOf(it.day, it.name, it.description, it.volume)
+                }
+            }
+            val noAwayLeadIn =
+                noAway.workouts.filter {
+                    it.weekIndex == 0 &&
+                        it.date !in awayDates &&
+                        !limited(it.date) &&
+                        !inWindow(it.date)
+                }
+            assertEquals(noAwayLeadIn.map { listOf(it.day, it.name, it.description, it.volume) }, leadIn(plan), "AC 212")
+        }
+
+        PlanFixtures.assertIntentHolds(plan)
+    }
+
+    /**
+     * AC 32–37: every run in a return window, the race aside, is one easy step at the E band, within the lowest cap of
+     * the windows covering its day; only a Daniels thirds window's last third may carry strides, on one run a week.
+     */
+    private fun assertReturnRuns(
+        plan: GeneratedPlan,
+        windows: List<ReturnWindow>,
+        held: (Int) -> Boolean,
+        limited: (LocalDate) -> Boolean,
+    ) {
+        val spec = plan.spec
+        val unit = spec.method.volumeUnit
+        val runs = plan.workouts.filter { it.kind != WorkoutKind.RACE && windows.any { w -> w.covers(it.date) } }
+        for (run in runs) {
+            val covering = windows.filter { it.covers(run.date) }
+            val leaves = PlanFixtures.leaves(run)
+            assertEquals(WorkoutKind.EASY, run.kind, "AC 32-34 $run")
+            assertTrue(leaves.first().hasLabel(StepLabels.EASY), "AC 32-34 $run")
+            assertEquals(plan.bands.e, leaves.first().pace, "AC 36 $run")
+            val strides =
+                spec.method.id == MethodId.DANIELS && !limited(run.date) && covering.all { GradedReturn.stridesAllowed(it, run.date) }
+            leaves.drop(1).forEach { leaf -> assertTrue(strides && STRIDE_LABELS.any { leaf.hasLabel(it) }, "AC 32-34 step $leaf in $run") }
+            // The generator reads V_pre's week as first built, before a rebuild under the peak takes up to the rounding
+            // tolerance off it.
+            val vPre = { w: ReturnWindow -> vPre(plan, w, held) + ProgressionRule.roundingTolerance(unit) }
+            val cap = covering.mapNotNull { w -> GradedReturn.cap(w, run.date, vPre(w), spec.runsPerWeek, unit) }.minOrNull()
+            if (cap != null) assertTrue(PlanFixtures.stepVolume(run, unit) <= cap + EPSILON, "AC 33, 34, 37 $run over $cap")
+        }
+        runs
+            .filter { run -> PlanFixtures.leaves(run).any { it.hasLabel(StepLabels.STRIDES) } }
+            .groupBy { it.weekIndex }
+            .forEach { (week, withStrides) -> assertTrue(withStrides.size <= 1, "AC 34 week $week strides on $withStrides") }
+    }
+
+    /** AC 50–52, 58: a limited day's run is one easy step at the E band, within its cap, and none under the minimum. */
+    private fun assertLimitedRuns(
+        plan: GeneratedPlan,
+        limited: (LocalDate) -> Boolean,
+    ) {
+        val spec = plan.spec
+        val method = spec.method
+        for ((date, runs) in plan.workouts.filter { limited(it.date) }.groupBy { it.date }) {
+            val capSec = listOfNotNull(spec.availability.at(date).capSec, spec.limitedWeekdays[date.dayOfWeek]).minOrNull()
+            val cap = capSec?.let { Availabilities.capVolume(it, method.volumeUnit, plan.bands.e.slowSecPerMi) }
+            val run = runs.single()
+            assertTrue(cap == null || cap >= method.easyRunMinimum - EPSILON, "AC 52 a run on $date capped at $cap: $run")
+            assertEquals(WorkoutKind.EASY, run.kind, "AC 50 $run")
+            assertEquals(1, PlanFixtures.leaves(run).size, "AC 50 one step: $run")
+            assertEquals(plan.bands.e, PlanFixtures.leaves(run).single().pace, "AC 50 E band: $run")
+            if (cap != null) assertTrue(PlanFixtures.stepVolume(run, method.volumeUnit) <= cap + EPSILON, "AC 50 $run over $cap")
+        }
+    }
+
+    /**
+     * AC 32: a full week before race week whose only held days are easy-only window days, with no other window, away or
+     * limited day, keeps its volume: the plan's without them, or its runs each at the per-run guard the weeks before it
+     * set, when that is less.
+     */
+    private fun assertEasyOnlyKeepsVolume(
+        plan: GeneratedPlan,
+        noAway: GeneratedPlan,
+        windows: List<ReturnWindow>,
+        held: (Int) -> Boolean,
+        awayDates: Set<LocalDate>,
+        datedLimited: Set<LocalDate>,
+    ) {
+        val spec = plan.spec
+        val unit = spec.method.volumeUnit
+        val guards = PlanFixtures.perRunGuards(plan)
+        for (week in spec.leadInWeeks until spec.weeks - 1) {
+            val dates = DayOfWeek.entries.map { dateIn(plan, week, it) }
+            val covering = windows.filter { w -> dates.any(w::covers) }
+            if (!held(week) || covering.any { it.kind != ReturnKind.EASY_ONLY }) continue
+            if (dates.any { it in awayDates || it in datedLimited || it.dayOfWeek in spec.limitedWeekdays }) continue
+            val loss = ProgressionRule.roundingTolerance(unit)
+            val actual = PlanFixtures.weekStepVolume(plan, week, unit)
+            val expected = minOf(PlanFixtures.weekStepVolume(noAway, week, unit), spec.runsPerWeek * guards[week])
+            assertTrue(actual >= expected - loss - EPSILON, "AC 32 week $week $actual under $expected")
+        }
+    }
+
+    /**
+     * V_pre (AC 35): the volume of the last full week ending before [window]'s stretch that is not [held], else the
+     * plan's current volume.
+     */
+    fun vPre(
+        plan: GeneratedPlan,
+        window: ReturnWindow,
+        held: (Int) -> Boolean,
+    ): Double {
+        val spec = plan.spec
+        val before = weekIndexFrom(spec.folderStart, window.stretch.first)
+        val week = (spec.leadInWeeks until before).lastOrNull { !held(it) }
+        return week?.let { PlanFixtures.weekStepVolume(plan, it, spec.method.volumeUnit) } ?: spec.currentVolume
+    }
+
+    private fun dateIn(
+        plan: GeneratedPlan,
+        week: Int,
+        day: DayOfWeek,
+    ): LocalDate =
+        plan.spec.folderStart
+            .plusWeeks(week.toLong())
+            .with(TemporalAdjusters.nextOrSame(day))
+}

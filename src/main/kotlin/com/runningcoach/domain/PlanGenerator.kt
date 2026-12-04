@@ -43,7 +43,7 @@ data class PlannedWeek(
  * A generated plan, workouts in day order; every pace is from [bands] except the race's [TrainingMethod.raceBand].
  * [weeks] lists every week through race week; [longestWeek1Run] is full week 1's longest run when the per-run guard
  * shortened a week-1 run (SPEC AC 61), else null. [intent] is what the plan meant its weeks to be, which the rules
- * judge it by (SPEC AC 178).
+ * judge it by (SPEC AC 178). [laterRaceNote] is set when a return from time away runs into the peak and taper (AC 46).
  */
 data class GeneratedPlan(
     val spec: PlanSpec,
@@ -52,6 +52,7 @@ data class GeneratedPlan(
     val weeks: List<PlannedWeek>,
     val longestWeek1Run: Double?,
     val intent: PlanIntent = PlanIntent.NONE,
+    val laterRaceNote: LaterRaceNote? = null,
 ) {
     fun weekVolume(weekIndex: Int): Double = workouts.volumeIn(weekIndex)
 
@@ -112,7 +113,8 @@ object PlanGenerator {
             }
         val longestWeek1Run = layout.plan.guardedLongestRun(layout.training[spec.weekIndex(1)])
         val intent = layout.plan.intent.copy(downWeekIndexes = downWeeks)
-        return GeneratedPlan(spec, layout.plan.bands, workouts, weeks, longestWeek1Run, intent)
+        val laterRaceNote = LaterRaceNote.of(spec, intent.returnWindows(spec.startDate))
+        return GeneratedPlan(spec, layout.plan.bands, workouts, weeks, longestWeek1Run, intent, laterRaceNote)
     }
 
     /** BASE before the first level rise, BUILD until the week before the peak, PEAK at week B, TAPER after it. */
@@ -175,8 +177,8 @@ internal data class Draft(
 
 /**
  * A built training week. [qualityDays] are the days that got a session; [runLimit] is the per-run guard it was built
- * under, or null; [downWeek] marks a placed down week. [unscaled] is the week as built before its away days scaled it,
- * the week itself when none did.
+ * under, or null; [downWeek] marks a placed down week. [unscaled] is the week as built before its away and held days
+ * changed it, the week itself when none did.
  */
 internal class Week(
     val index: Int,
@@ -195,7 +197,8 @@ internal class Week(
  * whole units caps every run instead of the long-run share of the week (the taper week, the lead-in, race week).
  * [raceWeekDays] are race week's easy days, in weekday order: a week given them runs only on them and keeps those
  * nearest the race when it keeps fewer. [longCap] in whole units caps the long run on top of every other cap (a down
- * week's). No run falls on a [skip] day (an away day).
+ * week's). No run falls on a [skip] day (an away day); an easy run on a [caps] day takes at most its whole units, and
+ * one on a [plain] day carries no extra (a held day's).
  */
 internal data class Roles(
     val long: DayOfWeek?,
@@ -205,6 +208,8 @@ internal data class Roles(
     val raceWeekDays: List<DayOfWeek>? = null,
     val longCap: Int? = null,
     val skip: Set<DayOfWeek> = emptySet(),
+    val caps: Map<DayOfWeek, Int> = emptyMap(),
+    val plain: Set<DayOfWeek> = emptySet(),
 )
 
 /**
@@ -220,6 +225,32 @@ private class Shape(
     val spare: Int,
     val runCap: Int,
     val holds: Boolean,
+)
+
+/**
+ * How a run on a held day is kept (SPEC AC 32–37, 50–52, 58): one easy run of at most [capUnits] whole units (null: no
+ * cap), carrying the method's extra only when [extra]. [dated] when a dated span or return window holds the day, not
+ * only its limited weekday (AC 233).
+ */
+private class Hold(
+    val capUnits: Int?,
+    val extra: Boolean,
+    val dated: Boolean,
+)
+
+/**
+ * A week's run days around time away and limited days: the [away] ones; those [skip]ped, away or capped under the method
+ * minimum (AC 52); each other held day's cap in whole units ([caps]); those whose run carries no extra ([plain]); and
+ * every day that may take no long run or session ([blocked], AC 41, 42, 50). [dated] when an away day or a [Hold.dated]
+ * day is among them.
+ */
+private class Held(
+    val away: Set<DayOfWeek>,
+    val skip: Set<DayOfWeek>,
+    val caps: Map<DayOfWeek, Int>,
+    val plain: Set<DayOfWeek>,
+    val blocked: Set<DayOfWeek>,
+    val dated: Boolean,
 )
 
 /**
@@ -302,14 +333,24 @@ internal class PlanContext(
     val roundingLoss = ProgressionRule.roundingTolerance(volumeUnit)
     private val shakeoutUnits = ceil(spec.method.easyRunMinimum / unit - FLOOR_SLACK).toInt()
 
-    /** A training week's roles: the long run on its day and the schedule's quality sessions. */
-    private val fullWeekRoles = Roles(spec.longRunDay, schedule.qualityDays)
+    /**
+     * A training week's roles: the long run on its day and the schedule's quality sessions, both moved off the run
+     * pattern's limited weekdays, whose runs every week caps (SPEC AC 58).
+     */
+    private val fullWeekRoles =
+        if (spec.limitedWeekdays.isEmpty()) Roles(spec.longRunDay, schedule.qualityDays) else rolesAround(weekdayHeld())
 
-    /** The plan's intent before its down weeks are placed: the away stretches it is built around. */
-    val intent = PlanIntent(awayStretches = spec.availability.awayStretches())
+    /** The plan's intent before its down weeks are placed: the away and limited stretches it is built around. */
+    val intent = PlanIntent(awayStretches = spec.availability.awayStretches(), limitedStretches = spec.availability.limitedStretches())
 
-    /** The week indexes holding a day of an away stretch or its return window ([PlanIntent.heldWeekIndexes]). */
+    /** The week indexes holding a day of an away or limited stretch or a return window ([PlanIntent.heldWeekIndexes]). */
     private val heldWeeks = intent.heldWeekIndexes(spec.folderStart, spec.startDate)
+
+    /** The return window after each away stretch (SPEC AC 30–34, 213). */
+    private val returnWindows = intent.returnWindows(spec.startDate)
+
+    /** Each full week's volume as [progressionWeeks] builds it, before down weeks replace any: what V_pre reads (AC 35). */
+    private val builtVolumes = mutableMapOf<Int, Double>()
 
     /** One run's share of a build rise and of the per-run guard's headroom (SPEC AC 48, 56). */
     val perSessionStep = ProgressionRule.perSessionStep(volumeUnit, bands.e.fastSecPerMi)
@@ -344,12 +385,13 @@ internal class PlanContext(
     /**
      * The [leadIn] week, if any, then full weeks 1..B at their [target]s, so week B peaks (SPEC AC 51, 53), then the
      * taper weeks at [TAPER_SHARES] of that peak (AC 55), each also a unit under the week before. Every full week's
-     * runs keep [perRunLimit] of the full weeks before it. A build week whose rounding lands above the peak is rebuilt
-     * under the peak's volume. Then each of the [DownWeeks.placed] weeks, sized from the final week before it, replaces
-     * its week; one too small for a down week stays as built, its flag false (AC 96, 97). The guard of every later week
-     * is read from the weeks as built without down weeks, the week a down week replaced included, so every other week
-     * is exactly as with down weeks Off (SPEC AC 95, 99). Each week is built, and the peak and taper sized, before its
-     * away days [scaled] it (AC 29, 44).
+     * runs keep [perRunLimit] of the full weeks before it. A build week whose rounding lands above the peak is built
+     * again under the peak's volume, in a second pass from week 1, so every later week is guarded by the runs that week
+     * ends with (AC 56); one still above the second pass's peak is rebuilt under it in place. Then each of the
+     * [DownWeeks.placed] weeks, sized from the final week before it, replaces its week; one too small for a down week
+     * stays as built, its flag false (AC 96, 97). The guard of every later week is read from the weeks as built without
+     * down weeks, the week a down week replaced included, so every other week is exactly as with down weeks Off (SPEC
+     * AC 95, 99). Each week is built, and the peak and taper sized, before its away days [scaled] it (AC 29, 44).
      */
     private fun progressionWeeks(): List<Week> {
         val runs = mutableListOf<Double>()
@@ -357,8 +399,23 @@ internal class PlanContext(
         fun next(
             index: Int,
             target: Double,
-        ) = scaled(weekUnder(index, target, perRunLimit(runs))).also { built -> runs += built.workouts.map { it.volume } }
-        val build = (1..spec.buildWeeks).map { fullWeek -> next(spec.weekIndex(fullWeek), target(fullWeek, runs)) }
+        ) = scaled(weekUnder(index, target, perRunLimit(runs))).also { built ->
+            runs += built.workouts.map { it.volume }
+            builtVolumes[index] = built.volume
+        }
+
+        // Full weeks 1..B from no earlier run, each week in [under] at most its volume there.
+        fun buildWeeks(under: Map<Int, Double>): List<Week> {
+            runs.clear()
+            return (1..spec.buildWeeks).map { fullWeek ->
+                val index = spec.weekIndex(fullWeek)
+                next(index, minOf(target(fullWeek, runs), under[index] ?: Double.POSITIVE_INFINITY))
+            }
+        }
+        val first = buildWeeks(emptyMap())
+        val firstPeak = first.last().unscaled.volume
+        val above = first.dropLast(1).filter { it.unscaled.volume > firstPeak }.associate { it.index to firstPeak }
+        val build = if (above.isEmpty()) first else buildWeeks(above)
         val peak = build.last().unscaled
         val clipped =
             build.dropLast(1).map {
@@ -386,52 +443,150 @@ internal class PlanContext(
     private fun away(date: LocalDate): Boolean =
         date != spec.raceDate && spec.availability.at(date).availability == Availability.UNAVAILABLE
 
-    /** Whether [date] may hold no long run or quality session (SPEC AC 41, 42): an [away] day. */
-    private fun blocked(date: LocalDate): Boolean = away(date)
+    /**
+     * How a run on [date] is held, or null when it is not (SPEC AC 32–37, 50–52, 58): on a limited day, a weekday-limited
+     * date or a return-window day it is one easy run, capped by the smallest of the day's limited caps
+     * ([Availabilities.capVolume], AC 13) and its windows' [GradedReturn.cap]s (AC 37); only in a thirds window's last
+     * third, and on no limited day, does it keep the method's extra (AC 34). Race day and away days are not held: the
+     * race is exempt (AC 208) and an away day holds nothing.
+     */
+    private fun hold(date: LocalDate): Hold? {
+        val day = spec.availability.at(date)
+        if (date == spec.raceDate || day.availability == Availability.UNAVAILABLE) return null
+        val datedLimited = day.availability == Availability.LIMITED
+        val limited = datedLimited || date.dayOfWeek in spec.limitedWeekdays
+        val windows = returnWindows.filter { it.covers(date) }
+        if (!limited && windows.isEmpty()) return null
+        val caps =
+            listOfNotNull(day.capSec, spec.limitedWeekdays[date.dayOfWeek]).map(::capUnits) +
+                windows.mapNotNull { GradedReturn.cap(it, date, vPre(it), spec.runsPerWeek, volumeUnit)?.let(::limitUnits) }
+        return Hold(
+            caps.minOrNull(),
+            extra = !limited && windows.all { GradedReturn.stridesAllowed(it, date) },
+            dated = datedLimited || windows.isNotEmpty(),
+        )
+    }
 
-    /** The schedule's run days that are away days in week [index]. */
-    private fun awayRunDays(index: Int): Set<DayOfWeek> = schedule.runDays.filter { away(dateIn(index, it)) }.toSet()
+    /** A limited day's [capSec] in whole units (SPEC AC 51). */
+    private fun capUnits(capSec: Int): Int = limitUnits(Availabilities.capVolume(capSec, volumeUnit, bands.e.slowSecPerMi))
 
     /**
-     * Full week [index]'s roles around its away run days at [target] (SPEC AC 40-42): none of its runs on them; the
-     * long run on the nearest run day of the week not [blocked] when its own is, the earlier winning a tie, and none with
-     * fewer than two such days; as many of the schedule's sessions as the method allows that many run days and as leave
-     * the long run an easy run, on the other days not blocked, spaced as the schedule spaces them. A [target] too small
-     * for a long run and an easy run at the method minimum has no long run or session, so the week keeps one easy run
-     * when one reaches the minimum, else none, as a week left one run day does (AC 40).
+     * The volume [window]'s caps are shares of, V_pre (SPEC AC 35): that of the last full week ending before its stretch
+     * that holds no away, limited or return-window day, as built before down weeks replace any, so a down week stands
+     * for the week it replaced as it does for the per-run guard; the plan's current volume when there is none.
+     */
+    private fun vPre(window: ReturnWindow): Double {
+        val before = weekIndexFrom(spec.folderStart, window.stretch.first)
+        return builtVolumes.filterKeys { it < before && it !in heldWeeks }.maxByOrNull { it.key }?.value ?: spec.currentVolume
+    }
+
+    /** Week [index]'s [days] around time away and limited days ([Held]). */
+    private fun held(
+        index: Int,
+        days: List<DayOfWeek> = schedule.runDays,
+    ): Held =
+        held(
+            days.filter { away(dateIn(index, it)) }.toSet(),
+            days.mapNotNull { day -> hold(dateIn(index, day))?.let { day to it } }.toMap(),
+        )
+
+    /** The run pattern's limited weekdays as every week holds them, before any dated span or window (SPEC AC 58). */
+    private fun weekdayHeld(): Held =
+        held(
+            emptySet(),
+            schedule.runDays
+                .filter { it in spec.limitedWeekdays }
+                .associateWith { Hold(spec.limitedWeekdays[it]?.let(::capUnits), extra = false, dated = false) },
+        )
+
+    private fun held(
+        away: Set<DayOfWeek>,
+        holds: Map<DayOfWeek, Hold>,
+    ): Held {
+        val tooShort = holds.filterValues { hold -> hold.capUnits?.let { it < shakeoutUnits } == true }.keys
+        return Held(
+            away = away,
+            skip = away + tooShort,
+            caps = (holds - tooShort).mapNotNull { (day, hold) -> hold.capUnits?.let { day to it } }.toMap(),
+            plain = holds.filterValues { !it.extra }.keys,
+            blocked = away + holds.keys,
+            dated = away.isNotEmpty() || holds.values.any { it.dated },
+        )
+    }
+
+    /**
+     * Full week [index]'s roles at [target]: [fullWeekRoles] unless an away day or a dated hold is among its run days,
+     * else [rolesAround] them. A [target] too small for a long run and an easy run at the method minimum has no long run
+     * or session, so the week keeps one easy run when one reaches the minimum, else none, as a week left one run day
+     * does (AC 40).
      */
     private fun rolesFor(
         index: Int,
         target: Double,
     ): Roles {
-        val skip = awayRunDays(index)
-        if (skip.isEmpty()) return fullWeekRoles
-        if (limitUnits(target) < MIN_NON_QUALITY_RUNS * shakeoutUnits) return Roles(long = null, quality = emptyList(), skip = skip)
-        val open = schedule.runDays.filterNot { blocked(dateIn(index, it)) }
-        val long =
-            open
-                .minWithOrNull(compareBy({ abs(it.value - spec.longRunDay.value) }, { it.value }))
-                ?.takeIf { open.size >= MIN_NON_QUALITY_RUNS }
-        val candidates = open - setOfNotNull(long)
-        val count =
-            minOf(schedule.qualityDays.size, spec.method.maxQualitySessionsPerWeek(open.size), open.size - MIN_NON_QUALITY_RUNS)
-                .coerceAtLeast(0)
-        return Roles(long, pickSpaced(candidates, count, setOfNotNull(long)), skip = skip)
-    }
-
-    /** What [unscaled], a full week built as if it had no away day, keeps of its volume: n − k of n with k of its n run days away (AC 29). */
-    private fun scaledTarget(unscaled: Week): Double {
-        val runDays = schedule.runDays.size
-        return unscaled.volume * (runDays - awayRunDays(unscaled.index).size) / runDays
+        val held = held(index)
+        if (!held.dated) return fullWeekRoles
+        if (limitUnits(target) < MIN_NON_QUALITY_RUNS * shakeoutUnits) {
+            return Roles(long = null, quality = emptyList(), skip = held.skip, caps = held.caps, plain = held.plain)
+        }
+        return rolesAround(held)
     }
 
     /**
-     * [unscaled], a full week built as if it had no away day, with its away run days dropped: rebuilt at its
-     * [scaledTarget] under the same per-run guard (SPEC AC 29, 39), on [rolesFor] its days. [unscaled] itself when none
-     * of its run days is away.
+     * A week's roles around its [held] run days (SPEC AC 40-42, 50): no run on a skipped day, and held days capped; the
+     * long run on the nearest run day of the week not blocked when its own is, the earlier winning a tie, and none with
+     * fewer than two run days left; as many of the schedule's sessions as the method allows the run days left and as
+     * leave the long run an easy run, on the other days not blocked, spaced as the schedule spaces them.
+     */
+    private fun rolesAround(held: Held): Roles {
+        val runDays = schedule.runDays - held.skip
+        val open = runDays - held.blocked
+        val long =
+            open
+                .minWithOrNull(compareBy({ abs(it.value - spec.longRunDay.value) }, { it.value }))
+                ?.takeIf { runDays.size >= MIN_NON_QUALITY_RUNS }
+        val quality = qualityOn(open - setOfNotNull(long), runDays.size, long)
+        return Roles(long, quality, skip = held.skip, caps = held.caps, plain = held.plain)
+    }
+
+    /**
+     * As many of the schedule's sessions as the method allows a week of [runs] run days and as leave its [long] run an
+     * easy run, on [candidates], spaced as the schedule spaces them (SPEC AC 42).
+     */
+    private fun qualityOn(
+        candidates: List<DayOfWeek>,
+        runs: Int,
+        long: DayOfWeek?,
+    ): List<DayOfWeek> {
+        val count =
+            minOf(schedule.qualityDays.size, spec.method.maxQualitySessionsPerWeek(runs), runs - MIN_NON_QUALITY_RUNS, candidates.size)
+        return pickSpaced(candidates, count.coerceAtLeast(0), setOfNotNull(long))
+    }
+
+    /** [roles] with its capped days' runs left out, and the long run and sessions the run days left allow (AC 40, 42). */
+    private fun withoutCaps(roles: Roles): Roles {
+        val skip = roles.skip + roles.caps.keys
+        val runs = (schedule.runDays - skip).size
+        val long = roles.long?.takeIf { runs >= MIN_NON_QUALITY_RUNS }
+        return roles.copy(long = long, quality = qualityOn(roles.quality, runs, long), skip = skip, caps = emptyMap())
+    }
+
+    /**
+     * What [unscaled], a full week built as if it had no away day, keeps of its volume: n − k of n with k of its n run
+     * days away (AC 29). A held day counts as available, so only its cap takes volume (AC 53).
+     */
+    private fun scaledTarget(unscaled: Week): Double {
+        val runDays = schedule.runDays.size
+        return unscaled.volume * (runDays - held(unscaled.index).away.size) / runDays
+    }
+
+    /**
+     * [unscaled], a full week built as if it had no away or held day, with its away run days dropped and its held ones
+     * capped: rebuilt at its [scaledTarget] under the same per-run guard (SPEC AC 29, 39, 53), on [rolesFor] its days.
+     * [unscaled] itself when none of its run days is away or held.
      */
     private fun scaled(unscaled: Week): Week {
-        if (awayRunDays(unscaled.index).isEmpty()) return unscaled
+        if (!held(unscaled.index).dated) return unscaled
         val target = scaledTarget(unscaled)
         val built = weekUnder(unscaled.index, target, unscaled.runLimit, rolesFor(unscaled.index, target))
         return Week(built.index, built.workouts, built.qualityDays, built.runLimit, beforeAway = unscaled)
@@ -462,7 +617,8 @@ internal class PlanContext(
         runLimit: Double?,
         size: DownWeeks.Size,
     ): Week {
-        val built = weekUnder(index, size.target, runLimit, Roles(spec.longRunDay, quality = emptyList(), longCap = size.longCapUnits))
+        val roles = rolesFor(index, size.target).copy(quality = emptyList(), longCap = size.longCapUnits)
+        val built = weekUnder(index, size.target, runLimit, roles)
         return Week(built.index, built.workouts, built.qualityDays, built.runLimit, downWeek = true)
     }
 
@@ -476,7 +632,7 @@ internal class PlanContext(
      * whole units, float error aside, and so keeps at least one run whenever one run's share of full week 1 reaches the
      * minimum. Below that it keeps none: rule 1 holds a lead-in to that share per run it keeps. A lead-in is no build
      * week (AC 144), so its runs leave the full weeks' per-run cap alone and every full week is the same whatever the
-     * start weekday (AC 135). A run on an away day is then dropped (AC 212).
+     * start weekday (AC 135). A run on an away day is then dropped (AC 212), and one on a held day held ([heldRun]).
      */
     private fun leadIn(): Week? {
         if (spec.leadInWeeks == 0) return null
@@ -486,8 +642,16 @@ internal class PlanContext(
             leadInKeeping(roles, prorated).takeIf { it.workouts.isNotEmpty() }
                 // Half a unit over the whole units, so the week's floor keeps every one of them.
                 ?: leadInKeeping(roles) { runs -> (floor(prorated(runs) / unit + FLOOR_SLACK) + HALF) * unit }
-        // An away day drops its run and changes no other (SPEC AC 212).
-        return Week(week.index, week.workouts.filterNot { away(it.date) }, week.qualityDays, week.runLimit)
+        // An away day drops its run and a held day holds its own; no other run changes (SPEC AC 212).
+        return Week(week.index, week.workouts.filterNot { away(it.date) }.mapNotNull(::heldRun), week.qualityDays, week.runLimit)
+    }
+
+    /** [draft] on a held day as one easy run of its volume within its cap, none under the method minimum; else [draft]. */
+    private fun heldRun(draft: Draft): Draft? {
+        val hold = hold(draft.date) ?: return draft
+        val units = minOf(limitUnits(draft.volume), hold.capUnits ?: Int.MAX_VALUE)
+        if (units < shakeoutUnits) return null
+        return draft(draft.date, WorkoutKind.EASY, listOf(builder.easy(units, bands)), builder.easyNote)
     }
 
     /** The lead-in built for [volume] of the runs it keeps, from every started run day down until all it keeps fit. */
@@ -527,16 +691,23 @@ internal class PlanContext(
         fun raceWeekRuns(
             budget: Double,
             days: List<DayOfWeek>,
+            caps: Map<DayOfWeek, Int> = emptyMap(),
         ): List<Pair<DayOfWeek, Int>> {
-            val roles = Roles(long = null, quality = emptyList(), runCap = runCap, raceWeekDays = days)
+            val roles = Roles(long = null, quality = emptyList(), runCap = runCap, raceWeekDays = days, caps = caps)
             val runs = shape(training.size, budget, roles, limitUnits = null, shakeoutVolume = 0.0).easy
             return if (longRunShareExceeded(last.workouts)) withinShare(runs, race.volume) else runs
         }
         val days = schedule.raceWeekEasyDays
         val runs = raceWeekRuns(budget, days)
-        // Its away days drop their runs and scale the rest as a training week's do; the race is exempt (AC 29, 208, 209).
-        val open = days.filterNot { away(dateIn(training.size, it)) }
-        val kept = if (open.size == days.size) runs else raceWeekRuns(runs.sumOf { it.second } * unit * open.size / days.size, open)
+        // Its away days drop their runs and scale the rest, and its held days cap theirs, as a training week's do; the
+        // race is exempt (AC 29, 50, 208, 209).
+        val held = held(training.size, days)
+        val kept =
+            if (held.blocked.isEmpty()) {
+                runs
+            } else {
+                raceWeekRuns(runs.sumOf { it.second } * unit * (days.size - held.away.size) / days.size, days - held.skip, held.caps)
+            }
         val raceWeek =
             kept.map { (day, units) ->
                 draft(dateIn(training.size, day), WorkoutKind.EASY, listOf(builder.easy(units, bands)), builder.easyNote)
@@ -589,13 +760,27 @@ internal class PlanContext(
      * run longer than the long run, no run above the method's long-run share in a week of enough runs to be held to it
      * and, with a [runLimit], no run, session included, above it (SPEC AC 56). A target the week's runs cannot hold
      * under those caps is lowered until they can, so the week comes in under its target. Its shakeouts sit outside the
-     * target.
+     * target. A held day's capped run can hold its week's other runs far under the share (3 runs, one of 30 min, stay
+     * under 100 min), so the week leaves its capped runs out when that keeps more of its target (SPEC AC 50, 53).
      */
     fun week(
         index: Int,
         target: Double,
         roles: Roles = fullWeekRoles,
         runLimit: Double? = null,
+    ): Week {
+        val capped = weekOn(index, target, roles, runLimit)
+        if (roles.caps.isEmpty()) return capped
+        val uncapped = weekOn(index, target, withoutCaps(roles), runLimit)
+        return if (uncapped.volume > capped.volume) uncapped else capped
+    }
+
+    /** Week [index] at about [target] on [roles], as [week] builds it with every run [roles] gives it. */
+    private fun weekOn(
+        index: Int,
+        target: Double,
+        roles: Roles,
+        runLimit: Double?,
     ): Week {
         val limitUnits = runLimit?.let(::limitUnits)
         val shakeouts =
@@ -660,12 +845,16 @@ internal class PlanContext(
                 val grown = maxOf(floorUnits(LONG_RUN_SHARE * target, unit), Math.ceilDiv(available, easyCount + 1))
                 val long = roles.long?.let { minOf(maxRun, roles.longCap ?: maxRun, if (even) available / (easyCount + 1) else grown) }
                 val runCap = long ?: maxRun
-                val easyUnits = distribute((available - (long ?: 0)).coerceAtLeast(0), easyCount).map { minOf(it, runCap) }
-                val holds = (long == null || long >= shakeoutUnits) && easyUnits.all { it >= shakeoutUnits }
-                if (!holds && first != null) continue
                 val easyDays =
                     roles.raceWeekDays?.takeLast(easyCount)
                         ?: pickSpaced(scheduled, easyCount, longDays + qualityDays + roles.shakeouts)
+                // A held day's run takes no more than its cap (SPEC AC 33, 34, 50).
+                val easyUnits =
+                    easyDays.zip(distribute((available - (long ?: 0)).coerceAtLeast(0), easyCount)) { day, units ->
+                        minOf(units, runCap, roles.caps[day] ?: units)
+                    }
+                val holds = (long == null || long >= shakeoutUnits) && easyUnits.all { it >= shakeoutUnits }
+                if (!holds && first != null) continue
                 // What capped easy runs cannot carry lengthens the sessions' warm-up and cool-down, each session still no
                 // longer than the long run; the rest is left unplanned.
                 val spare = available - (long ?: 0) - easyUnits.sum()
@@ -703,7 +892,10 @@ internal class PlanContext(
     ): Week {
         val extra = builder.extra(this)?.takeIf { schedule.runDays.size - roles.skip.size > MIN_NON_QUALITY_RUNS }
         val extraUnits = extra?.let { ceil(volumeOf(listOf(it.second), volumeUnit) / unit - FLOOR_SLACK).toInt() } ?: 0
-        val extraDay = extra?.first?.takeIf { day -> shape.easy.any { (d, units) -> d == day && units - extraUnits >= shakeoutUnits } }
+        val extraDay =
+            extra?.first?.takeIf { day ->
+                day !in roles.plain && shape.easy.any { (d, units) -> d == day && units - extraUnits >= shakeoutUnits }
+            }
         val padded =
             shape.sessions.zip(distribute(shape.spare, shape.sessions.size)) { steps, units ->
                 padded(steps, minOf(units, floorUnits(shape.runCap * unit - volumeOf(steps, volumeUnit), unit).coerceAtLeast(0)))

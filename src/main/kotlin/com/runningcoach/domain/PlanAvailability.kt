@@ -16,6 +16,9 @@ data class PlanAvailability(
     fun awayStretches(): List<DateStretch> =
         (stretchesOf(days.filterValues { it.availability == Availability.UNAVAILABLE }.keys) + earlierStretches).sortedBy { it.first }
 
+    /** The maximal runs of consecutive LIMITED [days]: they add no return window (AC 38), but their weeks are held (AC 96). */
+    fun limitedStretches(): List<DateStretch> = stretchesOf(days.filterValues { it.availability == Availability.LIMITED }.keys)
+
     companion object {
         val NONE = PlanAvailability()
     }

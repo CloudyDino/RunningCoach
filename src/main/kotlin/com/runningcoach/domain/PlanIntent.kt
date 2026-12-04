@@ -4,11 +4,13 @@ import java.time.LocalDate
 
 /**
  * What a plan meant its weeks to be, so the rules and checks judge it by that rather than by its bare volumes (SPEC
- * AC 178–184): its down weeks (week indexes from the folder start) and the away stretches it was built around.
+ * AC 178–184): its down weeks (week indexes from the folder start), and the away stretches and dated limited stretches
+ * it was built around.
  */
 data class PlanIntent(
     val downWeekIndexes: Set<Int> = emptySet(),
     val awayStretches: List<DateStretch> = emptyList(),
+    val limitedStretches: List<DateStretch> = emptyList(),
 ) {
     /**
      * The return window after each away stretch (SPEC AC 31–34). A stretch lying wholly in the lead-in that begins on
@@ -20,14 +22,16 @@ data class PlanIntent(
             .mapNotNull(GradedReturn::window)
 
     /**
-     * The week indexes, from [folderStart], holding a day of an away stretch or of a return window: the weeks built
-     * around time away, which the generator's own checks, down-week placement (AC 96) and the rules all leave out.
+     * The week indexes, from [folderStart], holding a day of an away stretch, a limited stretch or a return window: the
+     * weeks built around time away, which the generator's own checks, down-week placement (AC 96) and the rules all
+     * leave out. A weekday-limited date is none of these (AC 233).
      */
     fun heldWeekIndexes(
         folderStart: LocalDate,
         startDate: LocalDate?,
     ): Set<Int> {
-        val days = awayStretches.map { it.first to it.last } + returnWindows(startDate).map { it.first to it.last }
+        val days =
+            (awayStretches + limitedStretches).map { it.first to it.last } + returnWindows(startDate).map { it.first to it.last }
         return days
             .flatMap { (first, last) -> weekIndexFrom(folderStart, first)..weekIndexFrom(folderStart, last) }
             .filter { it >= 0 }

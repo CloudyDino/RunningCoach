@@ -1,5 +1,6 @@
 package com.runningcoach.domain
 
+import com.runningcoach.testing.AwayChecks
 import com.runningcoach.testing.PlanFixtures
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -48,7 +49,7 @@ class AwayPlanTest {
         PlanFixtures.forEachStartWeekday(base) { spec ->
             try {
                 val plan = PlanGenerator.generate(spec)
-                assertAwayPlan(plan, PlanGenerator.generate(spec.copy(availability = PlanAvailability.NONE)))
+                AwayChecks.assertAwayPlan(plan, PlanGenerator.generate(spec.copy(availability = PlanAvailability.NONE)))
             } catch (e: AssertionError) {
                 throw AssertionError("start ${spec.startDate.dayOfWeek}: ${e.message}", e)
             }
@@ -69,7 +70,7 @@ class AwayPlanTest {
         assertEquals(listOf(MONDAY, TUESDAY, THURSDAY), week.map { it.date.dayOfWeek })
         assertTrue(volume(week) <= 0.6 * volume(noAway.workouts.filter { it.weekIndex == 4 }) + 1e-6, "AC 29 ${volume(week)}")
         assertEquals(THURSDAY, week.single { it.kind == WorkoutKind.LONG }.date.dayOfWeek, "AC 41")
-        assertAwayPlan(plan, noAway)
+        AwayChecks.assertAwayPlan(plan, noAway)
     }
 
     @ParameterizedTest(name = "{0}")
@@ -84,7 +85,7 @@ class AwayPlanTest {
         assertEquals(listOf(WorkoutKind.EASY, WorkoutKind.LONG), week.map { it.kind }.sortedBy { it.ordinal }, "$week")
         assertEquals(volumes[0], volumes[1], ProgressionRule.roundingUnit(method.volumeUnit) + 1e-6, "$volumes")
         assertTrue(method.longRunPassesShare(volumes.max(), volumes), "$volumes")
-        assertAwayPlan(plan, noAway)
+        AwayChecks.assertAwayPlan(plan, noAway)
     }
 
     @ParameterizedTest(name = "{0}")
@@ -98,7 +99,7 @@ class AwayPlanTest {
         val oneLeft = plan.workouts.filter { it.weekIndex == 3 }
         assertEquals(listOf(WorkoutKind.EASY to runDays[2]), oneLeft.map { it.kind to it.date.dayOfWeek })
         assertEquals(emptyList(), plan.workouts.filter { it.weekIndex == 6 })
-        assertAwayPlan(plan, noAway)
+        AwayChecks.assertAwayPlan(plan, noAway)
     }
 
     @Test
@@ -129,7 +130,7 @@ class AwayPlanTest {
                 .map { it.kind }
                 .toSet(),
         )
-        assertAwayPlan(plan, noAway)
+        AwayChecks.assertAwayPlan(plan, noAway)
     }
 
     @ParameterizedTest(name = "{0}")
@@ -144,7 +145,7 @@ class AwayPlanTest {
         assertTrue(volumes(plan)[peak] < volumes(noAway)[peak], "the peak is scaled")
         assertEquals(TAPER_SHARES[0] * volumes(noAway)[peak], volumes(plan)[peak + 1], rounding, "AC 44 week F-2")
         assertEquals(volumes(noAway).subList(peak + 1, peak + 3), volumes(plan).subList(peak + 1, peak + 3), "AC 44 taper weeks")
-        assertAwayPlan(plan, noAway)
+        AwayChecks.assertAwayPlan(plan, noAway)
     }
 
     @Test
@@ -160,7 +161,7 @@ class AwayPlanTest {
         assertTrue(plan.workouts.filter { it.kind == WorkoutKind.QUALITY }.all { daysBefore(it) >= method.qualityMinDaysBeforeRace })
         assertTrue(plan.workouts.filter { it.kind == WorkoutKind.LONG }.all { daysBefore(it) >= method.longRunMinDaysBeforeRace })
         assertTrue(volume(week) <= TAPER_SHARES[0] * noAway.weekVolume(spec.peakWeekIndex) + 1e-6, "${volume(week)}")
-        assertAwayPlan(plan, noAway)
+        AwayChecks.assertAwayPlan(plan, noAway)
     }
 
     @ParameterizedTest(name = "{0}")
@@ -180,7 +181,7 @@ class AwayPlanTest {
         assertEquals(MONDAY, plan.spec.raceDate.dayOfWeek)
         assertTrue(plan.workouts.filter { it.kind == WorkoutKind.LONG }.all { daysBefore(it) >= method.longRunMinDaysBeforeRace })
         assertTrue(plan.workouts.filter { it.kind == WorkoutKind.QUALITY }.all { daysBefore(it) >= method.qualityMinDaysBeforeRace })
-        assertAwayPlan(plan, noAway)
+        AwayChecks.assertAwayPlan(plan, noAway)
     }
 
     @ParameterizedTest(name = "{0}")
@@ -193,7 +194,7 @@ class AwayPlanTest {
         assertEquals(listOf(MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY), schedule(plan.spec).runDays)
         val long = plan.workouts.single { it.weekIndex == 4 && it.kind == WorkoutKind.LONG }
         assertEquals(TUESDAY, long.date.dayOfWeek)
-        assertAwayPlan(plan, noAway)
+        AwayChecks.assertAwayPlan(plan, noAway)
     }
 
     @ParameterizedTest(name = "{0}")
@@ -212,7 +213,7 @@ class AwayPlanTest {
         val plan = PlanGenerator.generate(spec)
 
         assertEquals(listOf(WorkoutKind.EASY), plan.workouts.filter { it.weekIndex == 0 }.map { it.kind })
-        assertAwayPlan(plan, PlanGenerator.generate(spec.copy(availability = PlanAvailability.NONE)))
+        AwayChecks.assertAwayPlan(plan, PlanGenerator.generate(spec.copy(availability = PlanAvailability.NONE)))
     }
 
     @Test
@@ -228,7 +229,7 @@ class AwayPlanTest {
 
         assertEquals(3, sessions(noAway, week))
         assertEquals(2, sessions(plan, week), "${plan.workouts.filter { it.weekIndex == week }}")
-        assertAwayPlan(plan, noAway)
+        AwayChecks.assertAwayPlan(plan, noAway)
     }
 
     @Test
@@ -243,7 +244,7 @@ class AwayPlanTest {
         assertEquals(listOf(4, 8, 12), DownWeeks.candidates(spec))
         assertEquals(listOf(12), plan.weeks.filter { it.downWeek }.map { it.fullWeek })
         listOf(3, 7).forEach { assertEquals(workouts(awayOnly, it), workouts(plan, it), "week $it") }
-        assertAwayPlan(plan, PlanGenerator.generate(spec.copy(downWeekEvery = null, availability = PlanAvailability.NONE)))
+        AwayChecks.assertAwayPlan(plan, PlanGenerator.generate(spec.copy(downWeekEvery = null, availability = PlanAvailability.NONE)))
     }
 
     @ParameterizedTest(name = "{0}")
@@ -254,7 +255,7 @@ class AwayPlanTest {
         val (plan, noAway) = plans(request(method, availability = away))
 
         assertEquals(listOf(WorkoutKind.RACE), plan.workouts.map { it.kind })
-        assertAwayPlan(plan, noAway)
+        AwayChecks.assertAwayPlan(plan, noAway)
     }
 
     @ParameterizedTest(name = "{0}")
@@ -277,7 +278,7 @@ class AwayPlanTest {
         assertEquals(listOf(THURSDAY, SATURDAY, SUNDAY), leadIn(noAway).map { it.date.dayOfWeek })
         assertEquals(WorkoutKind.LONG, leadIn(noAway).last().kind)
         assertEquals(leadIn(noAway).dropLast(1), leadIn(plan))
-        assertAwayPlan(plan, noAway)
+        AwayChecks.assertAwayPlan(plan, noAway)
     }
 
     @Test
@@ -342,80 +343,6 @@ class AwayPlanTest {
     }
 
     private fun volume(workouts: List<PlannedWorkout>): Double = workouts.sumOf { it.volume }
-
-    /**
-     * AC 25, 29, 39, 43, 182, 208 and 209 on [plan] against [noAway], the same spec without away days, plus no plan-check
-     * finding (AC 178) and no pre-write FAIL (AC 179).
-     */
-    private fun assertAwayPlan(
-        plan: GeneratedPlan,
-        noAway: GeneratedPlan,
-    ) {
-        val spec = plan.spec
-        val method = spec.method
-        val unit = method.volumeUnit
-        val schedule = schedule(spec)
-        val awayDates =
-            spec.availability.days
-                .filterValues { it.availability == Availability.UNAVAILABLE }
-                .keys - spec.raceDate
-        val raceWeek = spec.weeks - 1
-        val others = { p: GeneratedPlan, week: Int -> p.workouts.filter { it.weekIndex == week && it.kind != WorkoutKind.RACE } }
-        val holdsAway = { week: Int -> DayOfWeek.entries.any { dateIn(spec, week, it) in awayDates } }
-
-        plan.workouts.filter { it.kind != WorkoutKind.RACE }.forEach { assertTrue(it.date !in awayDates, "AC 25 $it") }
-        val race = plan.workouts.single { it.kind == WorkoutKind.RACE }
-        val noAwayRace = noAway.workouts.single { it.kind == WorkoutKind.RACE }
-        assertEquals(
-            listOf(noAwayRace.date, noAwayRace.name, noAwayRace.description),
-            listOf(race.date, race.name, race.description),
-            "AC 208",
-        )
-        assertEquals(
-            noAway.weeks.map {
-                listOf(it.index, it.fullWeek, it.phase)
-            },
-            plan.weeks.map { listOf(it.index, it.fullWeek, it.phase) },
-            "AC 43",
-        )
-
-        for (week in spec.leadInWeeks..raceWeek) {
-            val days = if (week == raceWeek) schedule.raceWeekEasyDays else schedule.runDays
-            val away = days.filter { dateIn(spec, week, it) in awayDates }
-            if (away.isNotEmpty()) {
-                val bound = volume(others(noAway, week)) * (days.size - away.size) / days.size
-                assertTrue(volume(others(plan, week)) <= bound + 1e-6, "AC 29, 209 week $week ${volume(others(plan, week))} over $bound")
-                others(plan, week).forEach { assertTrue(it.date.dayOfWeek in days - away.toSet(), "AC 29 week $week $it") }
-            }
-            if (!holdsAway(week)) continue
-            assertTrue(volume(others(plan, week)) <= spec.volumeCeiling + 1e-6, "AC 39 ceiling week $week")
-            others(plan, week).filter { it.kind == WorkoutKind.EASY || it.kind == WorkoutKind.LONG }.forEach {
-                assertTrue((it.steps.first() as LeafStep).volume(unit) >= method.easyRunMinimum - 1e-6, "AC 39 minimum $it")
-            }
-            // Only the last training week may take the share exception the taper allows.
-            val long = others(plan, week).singleOrNull { it.kind == WorkoutKind.LONG }
-            if (long != null && week < raceWeek - 1) {
-                assertTrue(method.longRunPassesShare(long.volume, others(plan, week).map { it.volume }), "AC 39 share week $week")
-            }
-        }
-
-        // AC 182: the weeks without away days stay under the unscaled peak, and the taper ones fall strictly.
-        val peak = spec.peakWeekIndex
-        val volumes = (0..raceWeek).map { PlanFixtures.weekStepVolume(plan, it, unit) }
-        val unscaledPeak = PlanFixtures.weekStepVolume(noAway, peak, unit)
-        (0 until raceWeek).filterNot(holdsAway).forEach { assertTrue(volumes[it] <= unscaledPeak + 1e-6, "AC 182 week $it") }
-        (peak + 1 until raceWeek).filter { !holdsAway(it) && !holdsAway(it - 1) }.forEach {
-            assertTrue(volumes[it] < volumes[it - 1], "AC 182 taper week $it")
-        }
-
-        PlanFixtures.assertIntentHolds(plan)
-    }
-
-    private fun dateIn(
-        spec: PlanSpec,
-        week: Int,
-        day: DayOfWeek,
-    ): LocalDate = spec.folderStart.plusWeeks(week.toLong()).with(TemporalAdjusters.nextOrSame(day))
 
     companion object {
         private val START: LocalDate = PlanRequestValidator.defaultStartDate(PlanFixtures.TODAY)

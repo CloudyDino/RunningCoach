@@ -14,7 +14,8 @@ import kotlin.math.ceil
  * [currentVolumeEdited] marks a current volume the user typed rather than the computed one; [recentInjury]
  * (`Analytics.recentInjury`) rules out regaining [establishedVolume] (AC 150). [goalTimeSec] is the optional race goal,
  * which only the plan's record keeps (SPEC AC 83). [downWeekEvery] is the down-week interval N, null for Off (AC 87).
- * [availability] is each plan date's resolved availability (SPEC AC 24).
+ * [availability] is each plan date's resolved availability (SPEC AC 24); [limitedWeekdays] are the run pattern's LIMITED
+ * weekdays, each with its cap in seconds or null for none (AC 58).
  */
 data class PlanRequest(
     val name: String,
@@ -36,6 +37,7 @@ data class PlanRequest(
     val goalTimeSec: Int? = null,
     val downWeekEvery: Int? = null,
     val availability: PlanAvailability = PlanAvailability.NONE,
+    val limitedWeekdays: Map<DayOfWeek, Int?> = emptyMap(),
 )
 
 /** A rejected input; [field] is one of the `FIELD_` names on [PlanRequestValidator]. */
@@ -61,8 +63,8 @@ sealed interface PlanValidation {
 
 /**
  * A validated request: [startDate] is the athlete's first day, [weeks] counts from [folderStart] through race week,
- * [anchorVdot] sets every band. The volume inputs, the goal, the down-week interval and the availability are
- * [PlanRequest]'s.
+ * [anchorVdot] sets every band. The volume inputs, the goal, the down-week interval, the availability and the limited
+ * weekdays are [PlanRequest]'s.
  */
 data class PlanSpec(
     val name: String,
@@ -84,6 +86,7 @@ data class PlanSpec(
     val goalTimeSec: Int? = null,
     val downWeekEvery: Int? = null,
     val availability: PlanAvailability = PlanAvailability.NONE,
+    val limitedWeekdays: Map<DayOfWeek, Int?> = emptyMap(),
 ) {
     /** The Monday on or before [startDate]: intervals.icu dates every plan workout from it (SPEC AC 129). */
     val folderStart: LocalDate get() = mondayOnOrBefore(startDate)
@@ -195,9 +198,11 @@ object PlanRequestValidator {
             }
         val ceiling = req.volumeCeiling?.takeIf { it > 0.0 } ?: return PlanValidation.Blocked(NO_CEILING_MESSAGE)
         val spec = unbounded.copy(volumeCeiling = ceiling)
-        if (PlanGenerator.fitsAt(spec, ceiling)) return PlanValidation.Ok(spec)
+        // No time away or limited day makes a plan Invalid or Blocked (SPEC AC 48), so the fit is judged without them.
+        val unheld = spec.copy(availability = PlanAvailability.NONE, limitedWeekdays = emptyMap())
+        if (PlanGenerator.fitsAt(unheld, ceiling)) return PlanValidation.Ok(spec)
         // Too low a ceiling leaves runs under the method minimum or no room to taper (a marathon on a low ceiling).
-        val minimum = minimumCeiling(spec) ?: return PlanValidation.Blocked(NO_FITTING_CEILING_MESSAGE)
+        val minimum = minimumCeiling(unheld) ?: return PlanValidation.Blocked(NO_FITTING_CEILING_MESSAGE)
         val message = ceilingMessage(ceiling, minimum, req.runsPerWeek, req.method.volumeUnit)
         return PlanValidation.Invalid(listOf(ValidationError(FIELD_VOLUME_CEILING, message)))
     }
@@ -349,6 +354,7 @@ object PlanRequestValidator {
                 goalTimeSec = req.goalTimeSec,
                 downWeekEvery = req.downWeekEvery,
                 availability = req.availability,
+                limitedWeekdays = req.limitedWeekdays,
             ),
         )
     }

@@ -1,0 +1,36 @@
+package com.runningcoach.domain
+
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+import java.time.temporal.TemporalAdjusters
+
+/**
+ * A race plan's non-blocking note that a return from time away runs into its peak and taper (SPEC AC 46), naming
+ * [earliestRaceDate], the first race date on the race's weekday whose peak week starts after the return (AC 47).
+ */
+data class LaterRaceNote(
+    val earliestRaceDate: LocalDate,
+) {
+    fun message(): String =
+        "Your return from time away runs into the peak and taper; consider a later race, on or after " +
+            "${formatDisplayDate(earliestRaceDate)}."
+
+    companion object {
+        /** [spec]'s note when any of its return [windows] overlaps its peak week, a taper week or race week; else null. */
+        fun of(
+            spec: PlanSpec,
+            windows: List<ReturnWindow>,
+        ): LaterRaceNote? {
+            val peakMonday = spec.folderStart.plusWeeks(spec.peakWeekIndex.toLong())
+            val raceMonday = mondayOnOrBefore(spec.raceDate)
+            val lastDay =
+                windows
+                    .filter { it.last >= peakMonday && it.first < raceMonday.plusWeeks(1) }
+                    .maxOfOrNull { it.last } ?: return null
+            // The race keeps its distance from its peak week, which must start after the return's last day.
+            val weeksFromPeak = ChronoUnit.WEEKS.between(peakMonday, raceMonday)
+            val earliestRaceMonday = mondayOnOrBefore(lastDay).plusWeeks(1 + weeksFromPeak)
+            return LaterRaceNote(earliestRaceMonday.with(TemporalAdjusters.nextOrSame(spec.raceDate.dayOfWeek)))
+        }
+    }
+}

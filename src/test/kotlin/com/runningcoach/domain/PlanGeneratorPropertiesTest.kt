@@ -1,5 +1,6 @@
 package com.runningcoach.domain
 
+import com.runningcoach.testing.AwayChecks
 import com.runningcoach.testing.DownWeekChecks
 import com.runningcoach.testing.PlanFixtures
 import org.junit.jupiter.api.Test
@@ -62,6 +63,27 @@ class PlanGeneratorPropertiesTest {
         val ceiling: Double,
     ) {
         override fun toString() = "${method.id} down=$every runs=$runsPerWeek weeks=$weeks $raceDistanceM m ceiling ×$ceiling"
+    }
+
+    /** [stretch] names one of [AWAY_STRETCHES]; [ceiling] is a factor of the athlete's current weekly volume. */
+    data class AwayCase(
+        val method: TrainingMethod,
+        val runsPerWeek: Int,
+        val weeks: Int,
+        val stretch: String,
+        val ceiling: Double,
+    ) {
+        override fun toString() = "${method.id} runs=$runsPerWeek weeks=$weeks $stretch ceiling ×$ceiling"
+    }
+
+    /** [limits] names one of [LIMITS]; plans use the method's default down weeks. */
+    data class LimitedCase(
+        val method: TrainingMethod,
+        val runsPerWeek: Int,
+        val weeks: Int,
+        val limits: String,
+    ) {
+        override fun toString() = "${method.id} runs=$runsPerWeek weeks=$weeks $limits"
     }
 
     data class TaperCase(
@@ -131,6 +153,72 @@ class PlanGeneratorPropertiesTest {
                 val plan = PlanGenerator.generate(spec)
                 DownWeekChecks.assertDownWeeks(plan, PlanGenerator.generate(spec.copy(downWeekEvery = null)))
                 PlanFixtures.assertIntentHolds(plan)
+            } catch (e: AssertionError) {
+                throw AssertionError("start ${spec.startDate.dayOfWeek}: ${e.message}", e)
+            }
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("awayGrid")
+    fun `away stretches keep every away and return rule on every start weekday, with no check finding or FAIL (AC 195)`(case: AwayCase) {
+        val current = PlanFixtures.athleteVolume(case.method)
+        val plain =
+            PlanFixtures.request(
+                case.method,
+                weeks = case.weeks,
+                runsPerWeek = case.runsPerWeek,
+                currentVolume = current,
+                recentLongestRun = PlanFixtures.athleteLongestRun(case.method),
+                ceiling = minOf(case.ceiling * current, PlanFixtures.GENEROUS_CEILING),
+            )
+        val stretches = AWAY_STRETCHES.getValue(case.stretch)(case.weeks, plain.raceDate)
+        val request = plain.copy(availability = PlanFixtures.away(*stretches.toTypedArray()))
+        val base = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request), "AC 48").spec
+
+        PlanFixtures.forEachStartWeekday(base) { spec ->
+            try {
+                AwayChecks.assertAwayPlan(
+                    PlanGenerator.generate(spec),
+                    PlanGenerator.generate(spec.copy(availability = PlanAvailability.NONE)),
+                )
+            } catch (e: AssertionError) {
+                throw AssertionError("start ${spec.startDate.dayOfWeek}: ${e.message}", e)
+            }
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("limitedGrid")
+    fun `limited days and weekdays keep every limited-day rule on every start weekday, with no check finding or FAIL (AC 197)`(
+        case: LimitedCase,
+    ) {
+        val (availability, limitedWeekdays) = LIMITS.getValue(case.limits)(case.weeks)
+        val request =
+            PlanFixtures.request(
+                case.method,
+                weeks = case.weeks,
+                runsPerWeek = case.runsPerWeek,
+                currentVolume = PlanFixtures.athleteVolume(case.method),
+                recentLongestRun = PlanFixtures.athleteLongestRun(case.method),
+                ceiling = PlanFixtures.athleteVolume(case.method),
+                downWeekEvery = case.method.defaultDownWeekEvery,
+                availability = availability,
+                limitedWeekdays = limitedWeekdays,
+            )
+        val base = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec
+
+        PlanFixtures.forEachStartWeekday(base) { spec ->
+            try {
+                val plan = PlanGenerator.generate(spec)
+                // A limited weekday is part of the run pattern, not a limited day (SPEC AC 233), so it stays in the plan
+                // the dated limited days are measured against.
+                AwayChecks.assertAwayPlan(plan, PlanGenerator.generate(spec.copy(availability = PlanAvailability.NONE)))
+                if (limitedWeekdays.isNotEmpty()) {
+                    val downWeeks = { p: GeneratedPlan -> p.weeks.filter { it.downWeek }.map { it.index } }
+                    val noLimitedWeekday = PlanGenerator.generate(spec.copy(limitedWeekdays = emptyMap()))
+                    assertEquals(downWeeks(noLimitedWeekday), downWeeks(plan), "AC 197 down weeks with a limited weekday")
+                }
             } catch (e: AssertionError) {
                 throw AssertionError("start ${spec.startDate.dayOfWeek}: ${e.message}", e)
             }
@@ -771,12 +859,64 @@ class PlanGeneratorPropertiesTest {
 
         // Ceilings as factors of current volume: at it, well above it, and effectively none (AC 54).
         private val CEILING_FACTORS = listOf(1.0, 3.0, 1e6)
+        private val AWAY_CEILING_FACTORS = listOf(1.0, 1e6)
 
         private val OFF_DAYS = listOf(emptySet(), setOf(DayOfWeek.WEDNESDAY, DayOfWeek.SATURDAY))
         private val LONG_RUN_DAYS = listOf(DayOfWeek.SUNDAY, DayOfWeek.WEDNESDAY, DayOfWeek.SATURDAY)
 
         // Saturday is unavailable in the second day set, so a Saturday race lands on an unavailable weekday (AC 57).
         private val RACE_DAYS = listOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY, DayOfWeek.MONDAY, DayOfWeek.TUESDAY)
+
+        /** [day] of week [week] from the default start's Monday. */
+        private fun day(
+            week: Int,
+            day: DayOfWeek,
+        ): LocalDate =
+            PlanRequestValidator.defaultStartDate(PlanFixtures.TODAY).plusWeeks(week.toLong()).with(TemporalAdjusters.nextOrSame(day))
+
+        private fun days(
+            first: LocalDate,
+            count: Long,
+        ) = first..first.plusDays(count - 1)
+
+        // The first taper week of a [weeks]-week plan to a race in its last week, from any start weekday.
+        private fun firstTaperWeek(weeks: Int) = weeks - 3
+
+        /** The away axis's stretches (SPEC AC 195), as date ranges for a plan of the given weeks and race date. */
+        private val AWAY_STRETCHES: Map<String, (Int, LocalDate) -> List<ClosedRange<LocalDate>>> =
+            mapOf(
+                "none" to { _, _ -> emptyList() },
+                "2 days" to { _, _ -> listOf(days(day(3, DayOfWeek.TUESDAY), 2)) },
+                "3 days on the long-run day" to { _, _ -> listOf(days(day(3, DayOfWeek.FRIDAY), 3)) },
+                "7-day build week" to { _, _ -> listOf(days(day(4, DayOfWeek.MONDAY), 7)) },
+                "back-to-back 3 + 4 days" to
+                    { _, _ -> listOf(days(day(3, DayOfWeek.WEDNESDAY), 3), days(day(3, DayOfWeek.SATURDAY), 4)) },
+                "3 days in the first taper week" to { weeks, _ -> listOf(days(day(firstTaperWeek(weeks), DayOfWeek.TUESDAY), 3)) },
+                "7 days ending 3 days before race day" to { _, race -> listOf(race.minusDays(9)..race.minusDays(3)) },
+                "the lead-in's long-run day" to { _, _ -> listOf(days(day(0, DayOfWeek.SUNDAY), 1)) },
+                "35 days" to { _, _ -> listOf(days(day(2, DayOfWeek.MONDAY), 35)) },
+            )
+
+        // A cap the Thursday limited weekday and the peak week's limited days take (SPEC AC 197).
+        private const val THIRTY_MINUTES_SEC = 1800
+        private const val FORTY_FIVE_MINUTES_SEC = 2700
+
+        /** The limited axis's limits (SPEC AC 197): dated limited days and limited weekdays for a plan of the given weeks. */
+        private val LIMITS: Map<String, (Int) -> Pair<PlanAvailability, Map<DayOfWeek, Int?>>> =
+            mapOf(
+                "no limited days" to { _ -> PlanAvailability.NONE to emptyMap() },
+                "Thursday limited to 30 min" to { _ -> PlanAvailability.NONE to mapOf(DayOfWeek.THURSDAY to THIRTY_MINUTES_SEC) },
+                "Thursday limited with no cap" to { _ -> PlanAvailability.NONE to mapOf(DayOfWeek.THURSDAY to null) },
+                "the peak week limited to 45 min" to { weeks ->
+                    val peak = firstTaperWeek(weeks) - 1
+                    PlanFixtures.away(
+                        days(day(peak, DayOfWeek.MONDAY), 7),
+                        availability = Availability.LIMITED,
+                        capSec = FORTY_FIVE_MINUTES_SEC,
+                    ) to
+                        emptyMap()
+                },
+            )
 
         @JvmStatic
         fun raceDays(): List<DayOfWeek> = DayOfWeek.entries
@@ -814,6 +954,36 @@ class PlanGeneratorPropertiesTest {
                 }
             }
         }
+
+        /** The away axis (SPEC AC 195); the ceiling alternates between the athlete's volume and none. */
+        @JvmStatic
+        fun awayGrid(): List<AwayCase> {
+            var index = 0
+            return methods().flatMap { method ->
+                listOf(3, 5).flatMap { runs ->
+                    listOf(12, 18).flatMap { weeks ->
+                        AWAY_STRETCHES.keys.map {
+                            AwayCase(
+                                method,
+                                runs,
+                                weeks,
+                                it,
+                                AWAY_CEILING_FACTORS[index++ % AWAY_CEILING_FACTORS.size],
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        /** The limited axis (SPEC AC 197). */
+        @JvmStatic
+        fun limitedGrid(): List<LimitedCase> =
+            methods().flatMap { method ->
+                listOf(3, 5).flatMap { runs ->
+                    listOf(12, 18).flatMap { weeks -> LIMITS.keys.map { LimitedCase(method, runs, weeks, it) } }
+                }
+            }
 
         /** Singles' sessions hold a 5 mi week to fewer runs through the peak, so its case is at 8 mi. */
         @JvmStatic
