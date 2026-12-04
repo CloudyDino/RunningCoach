@@ -19,6 +19,7 @@ import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanVerifier
 import com.runningcoach.domain.ProgressionBasis
+import com.runningcoach.domain.Revisable
 import com.runningcoach.domain.RevisionOp
 import com.runningcoach.domain.Rule
 import com.runningcoach.domain.RuleFixtures.SINGLES
@@ -218,7 +219,7 @@ class AwayRuleTest {
         val built = { description: String? ->
             plan(steady.workouts.map { it.workout } + workout(999, 15, session(3, tRep())).copy(description = description))
         }
-        val writable = { p: AnalysedPlan -> analyse(p, spans) { it.copy(generated = true) }.away().single().writable }
+        val writable = { p: AnalysedPlan -> analyse(p, spans) { it.copy(revisable = Revisable.YES) }.away().single().writable }
 
         assertFalse(writable(built(null)), "a workout with steps but no text has no text to edit")
         val withText = built(WorkoutEncoder.encode(session(3, tRep())))

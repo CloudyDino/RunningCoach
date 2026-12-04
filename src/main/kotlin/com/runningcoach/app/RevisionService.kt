@@ -14,6 +14,7 @@ import com.runningcoach.domain.PlanRevision
 import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.RevisionNames
+import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.WeekLevels
 import com.runningcoach.domain.WorkoutClassifier
@@ -21,7 +22,6 @@ import com.runningcoach.domain.Zone
 import com.runningcoach.domain.leadInWeeks
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.weekIndexFrom
-import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 /**
@@ -34,32 +34,30 @@ class RevisionService(
     private val writer: PlanWriter,
 ) {
     /**
-     * Writes the plan [action] revises for [athleteId] from the folder [ctx] analysed, read back unchanged since: its
+     * Writes the plan [suggestion], a writable Away card, revises for [athleteId] from the folder [ctx] analysed: its
      * workouts after today with the card's ops, keeping their dates, in a folder named for today's revision from the
      * Monday on or before tomorrow, applied in place of the current plan once [replaceConfirmed] for [confirmedPlanId]
-     * (SPEC AC 69, 70). Its record is [revisedRecord]'s. A plan, setting or record changed since the analysis is a
-     * preflight failure, as is a plan not built here (AC 75); nothing is written then or before the replace prompt.
+     * (SPEC AC 69, 70). Its record is [revisedRecord]'s. Under the athlete's write lock, before anything is sent, the
+     * folder, its workouts, the athlete's settings and the record must read as the analysis read them, the record must
+     * name [athleteId] and the owner, and the folder must be the athlete's applied plan; otherwise, or for an advisory
+     * card, it is a preflight failure. Nothing is written then or before the replace prompt is confirmed.
      */
     suspend fun acceptAway(
-        action: SuggestionAction.ReviseForAway,
+        suggestion: Suggestion,
         ctx: AcceptContext,
         athleteId: String,
         replaceConfirmed: Boolean,
         confirmedPlanId: Long? = null,
     ): CreateResult {
-        val replaced = ctx.analysedRecord?.takeUnless { it.external } ?: return failure(NOT_BUILT_HERE)
+        if (!suggestion.writable) return failure(ADVISORY)
+        val action = requireNotNull(suggestion.action as? SuggestionAction.ReviseForAway) { "not an Away card: ${suggestion.ruleId}" }
+        val replaced = checkNotNull(ctx.analysedRecord) { "a writable Away card's plan has a record" }
+        // Built from what the analysis read; the preflight under the lock refuses it unless that is what is there now.
         val folders = session.ownerFolders()
         val folder = folders.firstOrNull { it.id == ctx.folderId } ?: return failure(CHANGED)
-        val workouts = session.folderWorkouts(folder.id)
-        val prefs = withContext(session.services.ioDispatcher) { session.services.prefs.load() }
-        val unchanged =
-            folder.startDate == ctx.preEditStartDate &&
-                workouts == ctx.analysedWorkouts &&
-                prefs.settings(athleteId).forAccept() == ctx.analysedSettings &&
-                prefs.plans[ctx.folderId.toString()] == replaced
-        if (!unchanged) return failure(CHANGED)
+        val workouts = ctx.analysedWorkouts
         val dated =
-            when (val calendar = CalendarMapper.folderCalendar(folder, workouts)) {
+            when (val calendar = CalendarMapper.folderCalendar(folder.copy(startDate = ctx.preEditStartDate), workouts)) {
                 is FolderCalendar.Aligned -> calendar.dated
                 is FolderCalendar.Misaligned -> return failure(calendar.error)
             }
@@ -70,12 +68,13 @@ class RevisionService(
         val revised = PlanRevision.workouts(dated, action.ops, today, start)
         val plan =
             WorkoutClassifier.classify(
-                folder,
+                folder.copy(startDate = ctx.preEditStartDate),
                 workouts,
                 ctx.method,
                 ctx.raceDate,
                 requestedStartDate = replaced.requestedStartDate?.let(LocalDate::parse),
             )
+        val ownerId = session.ownerId
         val revision =
             FolderToWrite(
                 name = RevisionNames.name(folder.name, REVISED, today, folders.map { it.name }.toSet()),
@@ -84,9 +83,22 @@ class RevisionService(
                 workouts = revised,
                 method = ctx.method,
                 raceDate = ctx.raceDate,
-                record = { folderId -> revisedRecord(replaced, plan, folderId, start, tomorrow, revised, action, ctx.athleteBasis) },
+                record = { folderId ->
+                    revisedRecord(replaced, plan, folderId, start, tomorrow, revised, action, ctx.athleteBasis, athleteId, ownerId)
+                },
+                revises = ctx.folderId,
+                preflight = { unchanged(ctx, athleteId) },
             )
         return writer.write(revision, CreateMode.CREATE_AND_APPLY, replaceConfirmed, confirmedPlanId, athleteId)
+    }
+
+    /** Why [ctx]'s folder may not be revised for [athleteId] now: changed since the analysis, or another athlete's plan. */
+    private suspend fun unchanged(
+        ctx: AcceptContext,
+        athleteId: String,
+    ): String? {
+        val record = session.analysedFolder(ctx, athleteId)?.record ?: return CHANGED
+        return OTHER_ATHLETE.takeUnless { record.athleteId == athleteId && record.ownerId == session.ownerId }
     }
 
     companion object {
@@ -96,8 +108,11 @@ class RevisionService(
         /** [CreateResult.Failure.message] when the plan, its settings or its record changed since the analysis. */
         const val CHANGED = "the plan changed since the analysis; it is being analysed again"
 
-        /** [CreateResult.Failure.message] for a plan with no record of being built here (SPEC AC 75). */
-        const val NOT_BUILT_HERE = "the plan was not built in RunningCoach, so it is not revised here"
+        /** [CreateResult.Failure.message] for an advisory card (SPEC AC 61, 75). */
+        const val ADVISORY = "the suggestion is advisory only"
+
+        /** [CreateResult.Failure.message] for a plan whose record names another athlete or owner (SPEC AC 61). */
+        const val OTHER_ATHLETE = "the plan was built for another athlete, so it is not revised for this one"
 
         private fun failure(message: String) = CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, message)
 
@@ -106,7 +121,8 @@ class RevisionService(
          * [workouts] and the requested start [tomorrow] (SPEC AC 72): the plan description copied; the athlete's [basis]
          * as of today; the replaced down weeks re-based to [start]; the levels of the same calendar weeks (AC 219); the
          * replaced away and limited stretches touching the folder or, for an away one, its return window, with the
-         * accepted stretch; the card's moved goal when it has one (AC 215); and the replaced folder as its origin.
+         * accepted stretch; the card's moved goal when it has one (AC 215); and the replaced folder as its origin. It
+         * names [athleteId] and [ownerId], those it is written for, never copied from [replaced].
          */
         internal fun revisedRecord(
             replaced: PlanRecord,
@@ -117,6 +133,8 @@ class RevisionService(
             workouts: List<FolderWorkout>,
             action: SuggestionAction.ReviseForAway,
             basis: ProgressionBasis?,
+            athleteId: String,
+            ownerId: String,
         ): PlanRecord {
             val replacedStart = checkNotNull(plan.folder.startDate)
             val shift = { index: Int -> weekIndexFrom(start, replacedStart.plusWeeks(index.toLong())) }
@@ -125,6 +143,8 @@ class RevisionService(
             val goal = action.goal
             return replaced.copy(
                 folderId = folderId,
+                ownerId = ownerId,
+                athleteId = athleteId,
                 requestedStartDate = tomorrow.toString(),
                 basis = basis?.let(DtoMapping::progressionBasisRecord),
                 goalTimeSec = goal?.goalSec ?: replaced.goalTimeSec,

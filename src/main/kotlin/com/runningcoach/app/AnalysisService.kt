@@ -20,6 +20,7 @@ import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.RUN_TYPES
+import com.runningcoach.domain.Revisable
 import com.runningcoach.domain.RulesEngine
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.Suggestion
@@ -189,6 +190,14 @@ class AnalysisService(
         val generated = record?.takeUnless { it.external }
         val planBasis = generated?.basis?.let(DtoMapping::progressionBasis)
         val planIntent = generated?.let(DtoMapping::planIntent) ?: PlanIntent.NONE
+        // A revision replaces the athlete's applied plan, so only that plan, built here for them, is revised (SPEC AC 61).
+        val revisable =
+            when {
+                generated == null -> Revisable.NOT_BUILT_HERE
+                !applied -> Revisable.NOT_APPLIED
+                generated.athleteId != athleteId || generated.ownerId != session.ownerId -> Revisable.OTHER_ATHLETE
+                else -> Revisable.YES
+            }
         val suggestions =
             RulesEngine.analyse(
                 AnalysisInput(
@@ -216,7 +225,7 @@ class AnalysisService(
                     anchorName = anchor?.activityId?.let { id -> runs.firstOrNull { it.id == id }?.name },
                     thresholdSettingsId = DtoMapping.runSportSettings(athlete)?.id,
                     planIntent = planIntent,
-                    generated = generated != null,
+                    revisable = revisable,
                 ),
             )
         val accept =

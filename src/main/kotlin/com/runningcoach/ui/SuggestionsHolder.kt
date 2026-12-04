@@ -42,10 +42,10 @@ data class PendingThreshold(
     val write: SuggestionAction.WriteThreshold,
 )
 
-/** An Away card's [action] awaiting the user's go-ahead to replace the applied plan [planId], for [athleteId] and [ctx]. */
+/** An Away card, [suggestion], awaiting the user's go-ahead to replace the applied plan [planId], for [athleteId] and [ctx]. */
 private class PendingRevision(
     val athleteId: String,
-    val action: SuggestionAction.ReviseForAway,
+    val suggestion: Suggestion,
     val ctx: AcceptContext,
     val planId: Long,
 )
@@ -166,7 +166,7 @@ class SuggestionsHolder(
             SuggestionAction.WorkoutEdit, null -> acceptEdit(s)
             is SuggestionAction.ReviseForAway -> {
                 val ctx = state.value.context?.accept
-                if (ctx == null || state.value.writing) completedJob() else revise(session.selectedAthleteId.value, action, ctx, null)
+                if (ctx == null || state.value.writing) completedJob() else revise(session.selectedAthleteId.value, s, ctx, null)
             }
         }
 
@@ -176,7 +176,7 @@ class SuggestionsHolder(
         pendingRevision = null
         mutableState.update { it.copy(replacePrompt = null) }
         if (pending.athleteId != session.selectedAthleteId.value) return completedJob()
-        return revise(pending.athleteId, pending.action, pending.ctx, pending.planId)
+        return revise(pending.athleteId, pending.suggestion, pending.ctx, pending.planId)
     }
 
     /** Dismisses the replace prompt without sending anything (SPEC AC 69). */
@@ -186,20 +186,20 @@ class SuggestionsHolder(
     }
 
     /**
-     * Writes the plan [action] revises from [ctx]'s analysis for [athleteId], replacing the applied plan
-     * [confirmedPlanId] when set; without it a plan to replace raises [SuggestionsState.replacePrompt] instead.
+     * Writes the plan the Away card [s] revises from [ctx]'s analysis for [athleteId], replacing the applied plan
+     * [confirmedPlanId] when set; without it the plan to replace raises [SuggestionsState.replacePrompt] instead.
      */
     private fun revise(
         athleteId: String,
-        action: SuggestionAction.ReviseForAway,
+        s: Suggestion,
         ctx: AcceptContext,
         confirmedPlanId: Long?,
     ): Job =
         launchWrite(athleteId, CHECK_INTERVALS_MESSAGE, {
-            revisions.acceptAway(action, ctx, athleteId, confirmedPlanId != null, confirmedPlanId)
+            revisions.acceptAway(s, ctx, athleteId, confirmedPlanId != null, confirmedPlanId)
         }) { result ->
             if (result is CreateResult.NeedsReplaceConfirmation) {
-                pendingRevision = PendingRevision(athleteId, action, ctx, result.info.currentPlanId)
+                pendingRevision = PendingRevision(athleteId, s, ctx, result.info.currentPlanId)
                 mutableState.update { it.copy(replacePrompt = result.info) }
                 false
             } else {

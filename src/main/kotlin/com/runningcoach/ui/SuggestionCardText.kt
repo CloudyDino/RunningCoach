@@ -106,8 +106,12 @@ internal fun suggestionMeta(
 private const val ACTIONABLE = "actionable"
 private const val ADVISORY = "advisory"
 
-/** The notice on advisory card [s], saying where its change can be made instead (SU-6), from its rule's entry in the rule table. */
-internal fun advisoryNotice(s: Suggestion): String = Rule.of(s.ruleId)?.advisoryNotice ?: WORKOUT_ADVISORY_NOTICE
+/**
+ * The notice on advisory card [s]: why it cannot be accepted when the card says ([Suggestion.advisoryReason]), else where
+ * its change can be made instead (SU-6), from its rule's entry in the rule table.
+ */
+internal fun advisoryNotice(s: Suggestion): String =
+    s.advisoryReason?.let { "Advisory only: $it." } ?: Rule.of(s.ruleId)?.advisoryNotice ?: WORKOUT_ADVISORY_NOTICE
 
 /**
  * The lines under a threshold card's title (SPEC AC 87), in [units]: its anchor, and the analysed plan's own T band

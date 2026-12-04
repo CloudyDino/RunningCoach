@@ -188,9 +188,23 @@ data class AnalysisInput(
      * record), a Race plan with nothing judged as intended.
      */
     val planIntent: PlanIntent = PlanIntent.NONE,
-    /** Whether [plan] was built here (its record's origin is GENERATED), so a revision of it can be written (SPEC AC 75). */
-    val generated: Boolean = false,
+    /** Whether a revision of [plan] can be written, and if not why (SPEC AC 61, 75). */
+    val revisable: Revisable = Revisable.NOT_BUILT_HERE,
 )
+
+/**
+ * Whether an Away card's revision of the analysed plan can be written, else why not ([reason], which its advisory card
+ * states): a revision is written only for the athlete's applied plan, built here (its record's origin GENERATED), whose
+ * record names that athlete and the owner (SPEC AC 61, 75).
+ */
+enum class Revisable(
+    val reason: String?,
+) {
+    YES(null),
+    NOT_BUILT_HERE("the plan was not built in RunningCoach, so RunningCoach does not revise it"),
+    NOT_APPLIED("this plan is not the athlete's applied plan, so RunningCoach does not revise it; analyse the applied plan"),
+    OTHER_ATHLETE("this plan was built for another athlete, so RunningCoach does not revise it for this one"),
+}
 
 /**
  * A workout as a suggestion shows it: its title, its steps (null when unparsed) and its workout text. [shown] is the
@@ -308,6 +322,8 @@ private fun nonEmpty(range: IntRange): List<IntRange> = if (range.isEmpty()) emp
  * [afterVolume] is its running outside repeat blocks, the figure its derived title leads with, in [volumeUnit], the
  * analysed plan method's; [change] is the edit it makes. All three are null without one. [planDiff] lists each workout
  * a plan revision changes and [notes] what else the card says, such as its goal line (SPEC AC 62, 214).
+ * [advisoryReason] says why an advisory card cannot be accepted when the rule's usual notice does not (an Away card on a
+ * plan RunningCoach does not revise, SPEC AC 61, 75).
  */
 data class Suggestion(
     val ruleId: String,
@@ -330,6 +346,7 @@ data class Suggestion(
     val change: ProposedChange? = null,
     val planDiff: List<PlanDiffLine> = emptyList(),
     val notes: List<String> = emptyList(),
+    val advisoryReason: String? = null,
 ) {
     /** Line diff of title plus workout text as shown ([WorkoutSnapshot.shown]), before against after; empty without both (AC 64). */
     fun diff(): List<DiffLine> {

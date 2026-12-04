@@ -18,6 +18,7 @@ import com.runningcoach.data.WeekLevelsRecord
 import com.runningcoach.data.WorkoutCreateDto
 import com.runningcoach.data.WorkoutDocDto
 import com.runningcoach.data.WorkoutDto
+import com.runningcoach.data.WorkoutUpdateDto
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.FolderWorkout
 import com.runningcoach.domain.GeneratedPlan
@@ -26,6 +27,7 @@ import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.PlanRevision
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RepeatBlock
+import com.runningcoach.domain.Revisable
 import com.runningcoach.domain.RevisionNames
 import com.runningcoach.domain.RevisionOp
 import com.runningcoach.domain.RuleIds
@@ -43,6 +45,8 @@ import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
 import com.runningcoach.ui.SuggestionsHolder
 import io.ktor.http.HttpMethod
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -51,11 +55,14 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 import java.nio.file.Path
 import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -98,7 +105,7 @@ class RevisionServiceTest {
     private inner class Library {
         val folders = mutableListOf(FolderDto(OLD_ID, NAME, "PLAN", "${start}T00:00:00"))
         val workouts = oldWorkouts.toMutableList()
-        var applied = OLD_ID
+        var applied: Long? = OLD_ID
         var appliedStart: LocalDate = start
         private var nextFolderId = REVISED_ID
         private var nextWorkoutId = REVISED_WORKOUT_BASE
@@ -126,17 +133,34 @@ class RevisionServiceTest {
                 respondJson(json(workout))
             }
             server.on(HttpMethod.Get, "/athlete/$OWNER/training-plan") {
-                val name = folders.single { it.id == applied }.name
+                heldTrainingPlan?.let { hold ->
+                    heldTrainingPlan = null
+                    hold.reached.complete(Unit)
+                    hold.release.await()
+                }
+                val plan = applied?.let { id -> FolderDto(id, folders.single { it.id == id }.name) }
                 respondJson(
                     json(
                         TrainingPlanDto(
                             trainingPlanId = applied,
-                            trainingPlanStartDate = "$appliedStart",
+                            trainingPlanStartDate = "$appliedStart".takeIf { plan != null },
                             timezone = "UTC",
-                            trainingPlan = FolderDto(applied, name),
+                            trainingPlan = plan,
                         ),
                     ),
                 )
+            }
+            server.on(HttpMethod.Put, "/athlete/$OWNER/workouts/\\d+") { request ->
+                val id =
+                    request.url.encodedPath
+                        .substringAfterLast('/')
+                        .toLong()
+                val body = IntervalsJson.decodeFromString(WorkoutUpdateDto.serializer(), server.requests.last().body)
+                val i = workouts.indexOfFirst { it.id == id }
+                val old = workouts[i]
+                val doc = runCatching { parsed(body.description) }.getOrDefault(old.workoutDoc)
+                workouts[i] = old.copy(name = body.name, description = body.description, workoutDoc = doc)
+                respondJson(json(workouts[i]))
             }
             server.on(HttpMethod.Put, "/athlete/$OWNER/training-plan") {
                 val body = lastBody()
@@ -224,6 +248,15 @@ class RevisionServiceTest {
 
     private lateinit var session: AthleteSession
 
+    /** A request held: [reached] once it arrives, answered once [release] completes. */
+    private class Hold {
+        val reached = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+    }
+
+    /** When set, the next training-plan read is held by it, and it is cleared. */
+    private var heldTrainingPlan: Hold? = null
+
     private fun TestScope.services(): AppServices =
         AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler))
 
@@ -252,11 +285,11 @@ class RevisionServiceTest {
         val ctx = checkNotNull(context.accept)
         val prompt =
             assertIs<CreateResult.NeedsReplaceConfirmation>(
-                revisions.acceptAway(context.away().revise, ctx, OWNER, replaceConfirmed = false),
+                revisions.acceptAway(context.away(), ctx, OWNER, replaceConfirmed = false),
             )
         val result =
             revisions.acceptAway(
-                context.away().revise,
+                context.away(),
                 ctx,
                 OWNER,
                 replaceConfirmed = true,
@@ -275,14 +308,14 @@ class RevisionServiceTest {
             val card = context.away()
             assertTrue(card.writable, "$card")
 
-            val prompt = revisions.acceptAway(card.revise, checkNotNull(context.accept), OWNER, replaceConfirmed = false)
+            val prompt = revisions.acceptAway(card, checkNotNull(context.accept), OWNER, replaceConfirmed = false)
 
             assertEquals(OLD_ID, assertIs<CreateResult.NeedsReplaceConfirmation>(prompt).info.currentPlanId)
             assertTrue(server.writes().isEmpty(), "nothing before the prompt is confirmed: ${server.writes()}")
 
             val result =
                 revisions.acceptAway(
-                    card.revise,
+                    card,
                     checkNotNull(context.accept),
                     OWNER,
                     replaceConfirmed = true,
@@ -429,7 +462,7 @@ class RevisionServiceTest {
         }
 
     @Test
-    fun `AC 70 a taken revised name gets the first free number, and a stale or external plan writes nothing`() =
+    fun `AC 70 a taken revised name gets the first free number, and an advisory card or a write in flight writes nothing`() =
         runTest {
             val library = Library()
             library.folders += FolderDto(TAKEN_ID, "$NAME (revised $today)", "PLAN", "${start}T00:00:00")
@@ -439,28 +472,155 @@ class RevisionServiceTest {
             val context = analyse()
             val ctx = checkNotNull(context.accept)
 
-            // The folder changed since the analysis.
-            library.workouts[0] = library.workouts[0].copy(name = "Renamed")
+            // An advisory card is never written, whatever its context (AC 75).
             assertEquals(
-                CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, RevisionService.CHANGED),
-                revisions.acceptAway(context.away().revise, ctx, OWNER, replaceConfirmed = true, confirmedPlanId = OLD_ID),
-            )
-            library.workouts[0] = oldWorkouts[0]
-            // A plan not built here is never revised (AC 75).
-            val external = ctx.copy(analysedRecord = replacedRecord.copy(origin = PlanOrigin.EXTERNAL))
-            assertEquals(
-                CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, RevisionService.NOT_BUILT_HERE),
-                revisions.acceptAway(context.away().revise, external, OWNER, replaceConfirmed = true, confirmedPlanId = OLD_ID),
+                CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, RevisionService.ADVISORY),
+                revisions.acceptAway(context.away().copy(writable = false), ctx, OWNER, replaceConfirmed = true, confirmedPlanId = OLD_ID),
             )
             // A write in flight for the athlete: Busy, nothing sent.
-            val busy = session.writes.runOrBusy(OWNER, null) { revisions.acceptAway(context.away().revise, ctx, OWNER, true, OLD_ID) }
+            val busy = session.writes.runOrBusy(OWNER, null) { revisions.acceptAway(context.away(), ctx, OWNER, true, OLD_ID) }
             assertEquals(CreateResult.Busy, busy)
             assertTrue(server.writes().isEmpty(), "${server.writes()}")
 
             assertIs<CreateResult.Success>(
-                revisions.acceptAway(context.away().revise, ctx, OWNER, replaceConfirmed = true, confirmedPlanId = OLD_ID),
+                revisions.acceptAway(context.away(), ctx, OWNER, replaceConfirmed = true, confirmedPlanId = OLD_ID),
             )
             assertEquals("$NAME (revised $today) 3", library.folders.last().name)
+        }
+
+    /** What changes after the analysis and before Accept: each makes the Accept a preflight failure that writes nothing. */
+    enum class StaleChange { WORKOUT_RENAMED, FOLDER_START_MOVED, SETTINGS_CHANGED, RECORD_CHANGED, FOLDER_GONE }
+
+    @ParameterizedTest
+    @EnumSource(StaleChange::class)
+    fun `a plan, setting or record changed since the analysis is a preflight failure with no write`(change: StaleChange) =
+        runTest {
+            val library = Library()
+            storePrefs()
+            val revisions = revisions()
+            val context = analyse()
+
+            when (change) {
+                StaleChange.WORKOUT_RENAMED -> library.workouts[0] = library.workouts[0].copy(name = "Renamed")
+                StaleChange.FOLDER_START_MOVED ->
+                    library.folders[0] =
+                        library.folders[0].copy(startDateLocal = "${start.plusWeeks(1)}T00:00:00")
+                StaleChange.SETTINGS_CHANGED ->
+                    store.update { p -> p.withAthlete(OWNER) { it.copy(volumeCeilingMeters = 40 * METERS_PER_MILE) } }
+                StaleChange.RECORD_CHANGED ->
+                    store.update {
+                        it.copy(
+                            plans =
+                                it.plans + ("$OLD_ID" to replacedRecord.copy(goalTimeSec = 2990)),
+                        )
+                    }
+                StaleChange.FOLDER_GONE -> library.folders.removeAt(0)
+            }
+
+            assertEquals(
+                CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, RevisionService.CHANGED),
+                revisions.acceptAway(
+                    context.away(),
+                    checkNotNull(context.accept),
+                    OWNER,
+                    replaceConfirmed = true,
+                    confirmedPlanId = OLD_ID,
+                ),
+            )
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+        }
+
+    @Test
+    fun `an edit accepted while the revision reads its inputs makes it stale, since it checks them under the write lock`() =
+        runTest {
+            Library()
+            storePrefs()
+            // A ceiling under the plan's later weeks, so the analysis has writable rule 1 cuts beside the Away card.
+            store.update { p -> p.withAthlete(OWNER) { it.copy(volumeCeilingMeters = plan.weeks[FIRST_TAPER_WEEK].volume) } }
+            val revisions = revisions()
+            val context = analyse()
+            val ctx = checkNotNull(context.accept)
+            val cut = context.suggestions.first { it.ruleId == RuleIds.rule(1) && it.writable }
+            val hold = Hold()
+            heldTrainingPlan = hold
+
+            val revision = async { revisions.acceptAway(context.away(), ctx, OWNER, replaceConfirmed = true, confirmedPlanId = OLD_ID) }
+            hold.reached.await()
+            val edit = AcceptService(session, VerificationRunner(session)).accept(cut, ctx, OWNER)
+            assertTrue(edit is AcceptResult.Success || edit is AcceptResult.VerificationFailed, "$edit")
+            hold.release.complete(Unit)
+
+            assertEquals(CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, RevisionService.CHANGED), revision.await())
+            assertTrue(server.writes().none { it.method == "POST" }, "${server.writes()}")
+        }
+
+    @Test
+    fun `a folder that is not the applied plan gets an advisory Away card, and its revision is refused (AC 61, 69)`() =
+        runTest {
+            val library = Library()
+            library.folders += FolderDto(SPARE_ID, "Other plan", "PLAN", "${start}T00:00:00")
+            library.applied = SPARE_ID
+            storePrefs()
+            val revisions = revisions()
+
+            val context = AnalysisService(session).analyse(OLD_ID, null)
+            val card = context.away()
+
+            assertFalse(card.writable)
+            assertEquals(Revisable.NOT_APPLIED.reason, card.advisoryReason)
+            val forced = card.copy(writable = true)
+            val ctx = checkNotNull(context.accept)
+            val refused = CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, PlanWriter.NOT_APPLIED)
+            assertEquals(refused, revisions.acceptAway(forced, ctx, OWNER, replaceConfirmed = false))
+            assertEquals(refused, revisions.acceptAway(forced, ctx, OWNER, replaceConfirmed = true, confirmedPlanId = SPARE_ID))
+            // With no plan applied at all, there is nothing to replace, so no prompt and nothing written either.
+            library.applied = null
+            assertEquals(refused, revisions.acceptAway(forced, ctx, OWNER, replaceConfirmed = false))
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+        }
+
+    @Test
+    fun `a record naming another athlete or owner gets an advisory Away card, and its revision is refused (AC 61)`() =
+        runTest {
+            Library()
+            for (record in listOf(replacedRecord.copy(athleteId = "i900072"), replacedRecord.copy(ownerId = "i900072"))) {
+                storePrefs(record)
+                val revisions = revisions()
+                val context = analyse()
+                val card = context.away()
+
+                assertFalse(card.writable)
+                assertEquals(Revisable.OTHER_ATHLETE.reason, card.advisoryReason)
+                assertEquals(
+                    CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, RevisionService.OTHER_ATHLETE),
+                    revisions.acceptAway(card.copy(writable = true), checkNotNull(context.accept), OWNER, true, OLD_ID),
+                )
+            }
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+        }
+
+    @Test
+    fun `after an Accept the replaced folder's Away card cannot be accepted again, and the revised record names this athlete`() =
+        runTest {
+            Library()
+            storePrefs()
+            val revisions = revisions()
+            val (before, _, result) = accepted(revisions)
+            assertIs<CreateResult.Success>(result)
+            val written = server.writes().size
+
+            val old = AnalysisService(session).analyse(OLD_ID, null)
+            val card = old.away()
+
+            assertFalse(card.writable, "the old folder is no longer applied")
+            assertEquals(before.away().revise, card.revise)
+            assertEquals(
+                CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, PlanWriter.NOT_APPLIED),
+                revisions.acceptAway(card.copy(writable = true), checkNotNull(old.accept), OWNER, true, REVISED_ID),
+            )
+            assertEquals(written, server.writes().size)
+            val record = store.load().plans.getValue("$REVISED_ID")
+            assertEquals(OWNER to OWNER, record.athleteId to record.ownerId)
         }
 
     @Test
@@ -470,7 +630,9 @@ class RevisionServiceTest {
             storePrefs(replacedRecord.copy(origin = PlanOrigin.EXTERNAL))
             revisions()
 
-            assertTrue(!analyse().away().writable)
+            val card = analyse().away()
+            assertFalse(card.writable)
+            assertEquals(Revisable.NOT_BUILT_HERE.reason, card.advisoryReason)
         }
 
     @Test
@@ -577,8 +739,66 @@ class RevisionServiceTest {
             assertTrue(server.writes().isEmpty())
         }
 
-    private fun TestScope.holder(): SuggestionsHolder {
-        session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services())
+    @Test
+    fun `an athlete switch between the replace prompt and its confirmation writes nothing and drops the prompt`() =
+        runTest {
+            Library()
+            storePrefs()
+            val holder = holder(listOf(OWNER, COACHED))
+            holder.analyse().join()
+            holder
+                .accept(
+                    holder.state.value.context!!
+                        .away(),
+                ).join()
+            assertEquals(
+                OLD_ID,
+                holder.state.value.replacePrompt
+                    ?.currentPlanId,
+            )
+            testScheduler.runCurrent()
+
+            session.select(COACHED)
+            // Confirmed before the holder hears of the switch: the prompt was raised for the athlete selected before.
+            holder.confirmReplace().join()
+            testScheduler.runCurrent()
+
+            assertNull(holder.state.value.replacePrompt)
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+        }
+
+    @Test
+    fun `a revision found stale at its confirmation shows the refusal and analyses again`() =
+        runTest {
+            val library = Library()
+            storePrefs()
+            val holder = holder()
+            holder.analyse().join()
+            holder
+                .accept(
+                    holder.state.value.context!!
+                        .away(),
+                ).join()
+            testScheduler.runCurrent()
+
+            library.workouts[0] = library.workouts[0].copy(name = "Renamed")
+            holder.confirmReplace().join()
+
+            assertEquals(CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, RevisionService.CHANGED), holder.state.value.revision)
+            assertEquals(
+                "Renamed",
+                holder.state.value.context
+                    ?.accept
+                    ?.analysedWorkouts
+                    ?.first()
+                    ?.name,
+                "analysed again",
+            )
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+        }
+
+    private fun TestScope.holder(athletes: List<String> = listOf(OWNER)): SuggestionsHolder {
+        session = AthleteSession(testClient(server), OWNER, athletes, services())
         val writer = PlanWriter(session, VerificationRunner(session))
         return SuggestionsHolder(
             session,
@@ -595,6 +815,8 @@ class RevisionServiceTest {
         const val OLD_ID = 610L
         const val REVISED_ID = 620L
         const val TAKEN_ID = 700L
+        const val SPARE_ID = 630L
+        const val COACHED = "i900073"
         const val OLD_WORKOUT_BASE = 6100L
         const val REVISED_WORKOUT_BASE = 6200L
         const val EVENT_BASE = 90000L

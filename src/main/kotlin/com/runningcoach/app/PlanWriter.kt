@@ -57,7 +57,9 @@ sealed interface CreateResult {
 /**
  * A plan folder to write: its [name], Monday [folderStart] and requested [startDate], its [workouts], the [method] and
  * [raceDate] it is verified against, and the [record] stored for it once created, given its folder id. A generated plan
- * ([of]), a plan revised from the applied one (SPEC AC 69) and a realigned plan are each written as one.
+ * ([of]), a plan revised from the applied one (SPEC AC 69) and a realigned plan are each written as one. A folder that
+ * [revises] a plan is written only while that plan is applied, in its place once the user confirmed replacing it.
+ * [preflight] runs first under the athlete's write lock: a message it returns refuses the write with it.
  */
 data class FolderToWrite(
     val name: String,
@@ -67,6 +69,8 @@ data class FolderToWrite(
     val method: TrainingMethod,
     val raceDate: LocalDate?,
     val record: (folderId: Long) -> PlanRecord,
+    val revises: Long? = null,
+    val preflight: (suspend () -> String?)? = null,
 ) {
     companion object {
         /** [plan] as a folder to write, named, dated and verified as its spec says, storing [record] once created. */
@@ -130,7 +134,9 @@ class PlanWriter(
      * [replaceConfirmed] covers only the applied plan [confirmedPlanId], by default the one the last
      * [CreateResult.NeedsReplaceConfirmation] for [athleteId] named, and any other applied plan is prompted for again.
      * The first failed write stops the sequence. It only creates: nothing is ever removed from intervals.icu, and no
-     * workout or folder that exists is written to (SPEC AC 71).
+     * workout or folder that exists is written to (SPEC AC 71). A folder that [FolderToWrite.revises] a plan is refused
+     * unless that plan is the one applied, and always raises the replace prompt first; its [FolderToWrite.preflight]
+     * runs before anything else under the lock.
      */
     suspend fun write(
         folder: FolderToWrite,
@@ -143,13 +149,17 @@ class PlanWriter(
         return session.writes.runOrBusy(athleteId, CreateResult.Busy) { createExclusive(folder, mode, confirmed, athleteId) }
     }
 
-    /** Runs [createUnderNameLock] holding the owner's folder-name lock until its folder POST ends (or it returns). */
+    /**
+     * Runs [folder]'s preflight, then [createUnderNameLock] holding the owner's folder-name lock until its folder POST
+     * ends (or it returns).
+     */
     private suspend fun createExclusive(
         folder: FolderToWrite,
         mode: CreateMode,
         confirmedPlanId: Long?,
         athleteId: String,
     ): CreateResult {
+        folder.preflight?.invoke()?.let { return CreateResult.Failure(PREFLIGHT_CALL, it) }
         val names = session.ownerFolderNames
         var held = true
         names.lock()
@@ -181,13 +191,18 @@ class PlanWriter(
         val planDto = session.trainingPlan(athleteId)
         val today = session.today(planDto)
         val applying = mode == CreateMode.CREATE_AND_APPLY
-        if (applying && planDto.trainingPlanId != null && planDto.trainingPlanId != confirmedPlanId) {
+        val applied = planDto.trainingPlanId
+        // A revision replaces the plan it revises and no other, so that plan must still be the athlete's applied one.
+        if (folder.revises != null && applied != folder.revises) return CreateResult.Failure(PREFLIGHT_CALL, NOT_APPLIED)
+        if (applying && applied != null && applied != confirmedPlanId) {
             val info = replaceInfo(athleteId, planDto, today)
             if (info != null) {
                 promptedPlanIds[athleteId] = info.currentPlanId
                 return CreateResult.NeedsReplaceConfirmation(info)
             }
         }
+        // So a revision is only ever written once the user confirmed it in place of that plan (SPEC AC 69).
+        check(folder.revises == null || (applying && confirmedPlanId == folder.revises)) { "A revision is written only once confirmed" }
         if (folder.startDate < today || folder.workouts.any { it.date < today }) {
             return CreateResult.Failure(PREFLIGHT_CALL, "plan contains dates before today")
         }
@@ -282,6 +297,9 @@ class PlanWriter(
     companion object {
         /** [CreateResult.Failure.failedCall] when the plan was rejected before any write. */
         const val PREFLIGHT_CALL = "preflight"
+
+        /** [CreateResult.Failure.message] when a revised plan's original is not the athlete's applied plan (SPEC AC 61, 69). */
+        const val NOT_APPLIED = "the plan is not the athlete's applied plan, so it is not revised; analyse the applied plan"
 
         /** The last sentence of a failure message once a folder was created (AC 93). */
         const val PARTIAL_FOLDER_NOTICE = "The partial folder remains in intervals.icu."

@@ -8,7 +8,6 @@ import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.VerificationScope
 import com.runningcoach.domain.WorkoutSnapshot
-import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
 import java.time.LocalDate
 
@@ -84,22 +83,16 @@ class AcceptService(
         // Checked under the lock, so a Busy accept sends nothing; today reuses the pre-edit read.
         val date = suggestion.targetDate
         if (date == null || date < session.today(pre)) return AcceptResult.NotWritable(PAST_WORKOUT_REASON)
-        // An edit built from inputs that changed since [ctx]'s analysis (any workout, notes included) must not be written.
-        val folder = session.ownerFolders().firstOrNull { it.id == ctx.folderId } ?: return AcceptResult.Stale
-        val workouts = session.folderWorkouts(folder.id)
-        val current = workouts.firstOrNull { it.id == workoutId } ?: return AcceptResult.Stale
+        // An edit built from inputs that changed since [ctx]'s analysis (any workout, notes included, the athlete's settings
+        // or the folder's record) must not be written, nor one whose workout no longer reads as the suggestion saw it.
+        val read = session.analysedFolder(ctx, athleteId) ?: return AcceptResult.Stale
+        val current = read.workouts.firstOrNull { it.id == workoutId } ?: return AcceptResult.Stale
         val before = RulesEngine.snapshot(current)
         val unchanged =
-            folder.startDate == ctx.preEditStartDate &&
-                workouts == ctx.analysedWorkouts &&
-                folder.startDate?.plusDays(current.day.toLong()) == date &&
+            read.folder.startDate?.plusDays(current.day.toLong()) == date &&
                 before.name == suggestion.before?.name &&
                 before.text == suggestion.before?.text
         if (!unchanged) return AcceptResult.Stale
-        // So are the athlete's settings (ceiling, races, injury reports) and the folder's record (method, race date).
-        val prefs = withContext(session.services.ioDispatcher) { session.services.prefs.load() }
-        val settings = prefs.settings(athleteId).forAccept()
-        if (settings != ctx.analysedSettings || prefs.plans[ctx.folderId.toString()] != ctx.analysedRecord) return AcceptResult.Stale
         // The applied plan is re-applied from the start it is applied at, so the edit never moves its calendar; without
         // a Monday applied start there is no start to re-apply it from that is not a guess (docs/DOMAIN.md).
         val appliedStart =

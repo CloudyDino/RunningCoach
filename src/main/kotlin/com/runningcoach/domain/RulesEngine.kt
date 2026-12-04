@@ -152,7 +152,8 @@ object RulesEngine {
                 null -> false
                 SuggestionAction.WorkoutEdit -> edited != null && input.methodKnown && input.fullyLabelled
                 is SuggestionAction.StoreGoal, is SuggestionAction.WriteThreshold -> true
-                is SuggestionAction.ReviseForAway -> input.methodKnown && input.fullyLabelled && input.generated && draft.encodable
+                is SuggestionAction.ReviseForAway ->
+                    input.methodKnown && input.fullyLabelled && input.revisable == Revisable.YES && draft.encodable
             }
         return Suggestion(
             ruleId = draft.ruleId,
@@ -175,6 +176,7 @@ object RulesEngine {
             change = (draft.change ?: Rule.of(draft.ruleId)?.change).takeIf { after != null },
             planDiff = draft.planDiff,
             notes = draft.notes,
+            advisoryReason = input.revisable.reason.takeIf { action is SuggestionAction.ReviseForAway },
         )
     }
 
