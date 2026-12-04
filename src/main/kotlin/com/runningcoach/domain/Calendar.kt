@@ -11,12 +11,35 @@ import java.time.temporal.TemporalAdjusters
  */
 fun mondayOnOrBefore(date: LocalDate): LocalDate = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
 
+/** Days in a Monday-to-Sunday week. */
+const val DAYS_PER_WEEK = 7
+
+/** [date]'s week index counted from the Monday [folderStart]: 0 for that week, negative before it. */
+fun weekIndexFrom(
+    folderStart: LocalDate,
+    date: LocalDate,
+): Int = Math.floorDiv(ChronoUnit.DAYS.between(folderStart, date), DAYS_PER_WEEK.toLong()).toInt()
+
 /** The days [first] through [last] inclusive: an away stretch, a layoff, or what a return window follows. */
 data class DateStretch(
     val first: LocalDate,
     val last: LocalDate,
 ) {
     val days: Int get() = ChronoUnit.DAYS.between(first, last).toInt() + 1
+}
+
+/** [dates] grouped into maximal stretches of consecutive days, earliest first. */
+fun stretchesOf(dates: Collection<LocalDate>): List<DateStretch> {
+    val stretches = mutableListOf<DateStretch>()
+    for (date in dates.toSortedSet()) {
+        val last = stretches.lastOrNull()
+        if (last != null && last.last.plusDays(1) == date) {
+            stretches[stretches.lastIndex] = last.copy(last = date)
+        } else {
+            stretches += DateStretch(date, date)
+        }
+    }
+    return stretches
 }
 
 /**

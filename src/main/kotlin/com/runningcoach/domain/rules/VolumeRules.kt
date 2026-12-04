@@ -3,6 +3,7 @@ package com.runningcoach.domain.rules
 import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.AnalysisInput
 import com.runningcoach.domain.ClassifiedWorkout
+import com.runningcoach.domain.DAYS_PER_WEEK
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.ProgressionRule
@@ -14,13 +15,11 @@ import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatVolume
+import com.runningcoach.domain.weekIndexFrom
 import java.time.LocalDate
-import java.time.temporal.ChronoUnit
 
 /** `R/AGENTS.md` §6 rules 1 (weekly volume ceiling and progression), 2 (long-run share) and 5 (peak three weeks out). */
 internal object VolumeRules {
-    private const val DAYS_PER_WEEK = 7
-
     // Float tolerance on volume comparisons, so a week built exactly at a limit is not over it.
     private const val VOLUME_EPSILON = 1e-6
 
@@ -368,7 +367,7 @@ internal object VolumeRules {
         val raceDate = input.raceDate ?: return emptyList()
         val start = plan.folder.startDate ?: return emptyList()
         if (!Rule.R5.appliesTo(plan.method.id)) return emptyList()
-        val raceWeek = Math.floorDiv(ChronoUnit.DAYS.between(start, raceDate), DAYS_PER_WEEK.toLong()).toInt()
+        val raceWeek = weekIndexFrom(start, raceDate)
         val peak = raceWeek - PEAK_WEEKS_BEFORE_RACE
         val last = minOf(raceWeek, plan.weekCount - 1)
         if (peak < 0 || peak > last) return emptyList()

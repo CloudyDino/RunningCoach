@@ -119,17 +119,17 @@ class PlanChecksTest {
     }
 
     @Test
-    fun `AC 181 rule 5 leaves a taper week holding a limited span out of the fall after the peak`() {
+    fun `AC 181 rule 5 leaves a taper week holding an away day out of the fall after the peak`() {
         val plan = planAtDefault(DanielsMethod(), HALF_MARATHON_M)
         val peak = plan.weekVolume(plan.spec.peakWeekIndex)
         // Taper week F-1 lengthened above week F-2, still under the peak.
         val week = plan.spec.peakWeekIndex + 2
         val raised = lengthenedEasyRun(plan, week, plan.weekVolume(week - 1) - plan.weekVolume(week) + 0.05 * peak)
         val day = plan.spec.folderStart.plusWeeks(week.toLong())
-        val limited = AwayStretch(day, day, Availability.LIMITED, capSec = 1800)
+        val away = DateStretch(day, day)
 
         val flagged = RulesEngine.planChecks(raised, PlanFixtures.TODAY).filter { it.finding != null }.map { it.rule }
-        val intended = raised.copy(intent = raised.intent.copy(awayStretches = listOf(limited)))
+        val intended = raised.copy(intent = raised.intent.copy(awayStretches = listOf(away)))
         val exempt = RulesEngine.planChecks(intended, PlanFixtures.TODAY).filter { it.finding != null }.map { it.rule }
 
         assertTrue(raised.weekVolume(week) < peak, "${raised.weekVolume(week)} under $peak")

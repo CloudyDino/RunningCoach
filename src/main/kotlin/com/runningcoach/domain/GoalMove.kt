@@ -14,7 +14,6 @@ object GoalMove {
     /** A stretch longer than this calls for a new race rather than a moved goal. */
     const val NEW_RACE_AFTER_DAYS = 28
 
-    private const val DAYS_PER_WEEK = 7
     private const val PERCENT = 100
 
     fun weeksAway(stretchDays: Int): Int = stretchDays / DAYS_PER_WEEK

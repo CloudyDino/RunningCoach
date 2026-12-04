@@ -16,6 +16,7 @@ import com.runningcoach.domain.Zone
 import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.formatVolume
 import com.runningcoach.domain.mondayOnOrBefore
+import com.runningcoach.domain.stretchesOf
 import java.time.LocalDate
 import kotlin.math.roundToInt
 
@@ -105,20 +106,14 @@ internal object LayoffRule {
                 .filter { it.stopsTraining }
                 .flatMap { it.days(input.activitiesFrom, yesterday) }
                 .toSet()
-        val stretches = mutableListOf<DateStretch>()
-        var last: LocalDate? = null
-        var day = yesterday
-        while (day >= input.activitiesFrom) {
-            if (day !in runDays || day in illDays) {
-                last = last ?: day
-            } else if (last != null) {
-                stretches += DateStretch(day.plusDays(1), last)
-                last = null
-            }
-            day = day.minusDays(1)
-        }
-        if (last != null && input.activitiesFrom in illDays) stretches += DateStretch(input.activitiesFrom, last)
-        return stretches
+        val missed =
+            generateSequence(input.activitiesFrom) { it.plusDays(1) }
+                .takeWhile { it <= yesterday }
+                .filter { it !in runDays || it in illDays }
+                .toList()
+        return stretchesOf(missed)
+            .filter { it.first != input.activitiesFrom || input.activitiesFrom in illDays }
+            .reversed()
     }
 
     /** Mean volume of the up to four complete Monday–Sunday weeks right before [layoffStart] inside the window; null if none. */

@@ -5,6 +5,7 @@ import com.runningcoach.domain.AnalysisInput
 import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.ClassifiedWorkout
+import com.runningcoach.domain.DAYS_PER_WEEK
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.RepeatBlock
@@ -26,14 +27,12 @@ import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatPace
 import com.runningcoach.domain.hasLabel
 import com.runningcoach.domain.label
-import java.time.temporal.ChronoUnit
+import com.runningcoach.domain.weekIndexFrom
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** `R/AGENTS.md` §6 rules 3 (per-session caps), 4 (no I work before the taper), 6 (quality days) and the threshold check. */
 internal object QualityRules {
-    private const val DAYS_PER_WEEK = 7
-
     // Float tolerance on cap comparisons, so a session built exactly at a cap is not over it.
     private const val CAP_EPSILON = 1e-6
 
@@ -140,7 +139,7 @@ internal object QualityRules {
         val start = plan.folder.startDate ?: return emptyList()
         if (!Rule.R4.appliesTo(plan.method.id)) return emptyList()
         val t = plan.paces[Zone.T]
-        val raceWeek = Math.floorDiv(ChronoUnit.DAYS.between(start, raceDate), DAYS_PER_WEEK.toLong()).toInt()
+        val raceWeek = weekIndexFrom(start, raceDate)
         val weeks = raceWeek - NO_INTERVAL_WEEKS until raceWeek
 
         fun repaced(leaf: LeafStep) =

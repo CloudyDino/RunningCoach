@@ -1,6 +1,5 @@
 package com.runningcoach.domain
 
-import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import kotlin.math.abs
@@ -69,8 +68,6 @@ data class AnalysedPlan(
     /** Week [i]'s volume in the method's unit. */
     fun weekVolume(i: Int): Double = week(i).sumOf { it.volume }
 }
-
-private val DAYS_PER_WEEK = DayOfWeek.entries.size
 
 /**
  * 1 when a plan applied from [folderStart] was asked to start on [requestedStart], a later day in that first week, so

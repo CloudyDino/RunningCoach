@@ -103,22 +103,7 @@ object PlanGenerator {
                 )
             }
         val longestWeek1Run = layout.plan.guardedLongestRun(layout.training[spec.weekIndex(1)])
-        // The stretches over the plan's days, and those before it whose return window reaches its start.
-        val awayStretches =
-            spec.availability.awayStretches().filter { stretch ->
-                (stretch.last >= spec.startDate && stretch.first <= spec.raceDate) ||
-                    GradedReturn.window(stretch.dates)?.let { it.last >= spec.startDate } == true
-            }
-        val intent =
-            PlanIntent(
-                downWeekEvery = spec.downWeekEvery,
-                downWeekIndexes = downWeeks,
-                awayStretches = awayStretches,
-                runDays = layout.plan.schedule.runDays,
-                longRunDay = spec.longRunDay,
-                weekLevels = levels,
-                levelBeforeWeek1 = spec.currentVolume,
-            )
+        val intent = layout.plan.intent.copy(downWeekIndexes = downWeeks)
         return GeneratedPlan(spec, layout.plan.bands, workouts, weeks, longestWeek1Run, intent)
     }
 
@@ -296,8 +281,6 @@ private const val HALF = 0.5
 // Float tolerance on volume comparisons in [PlanContext.fits].
 private const val VOLUME_EPSILON = 1e-6
 
-private val DAYS_PER_WEEK = DayOfWeek.entries.size
-
 /** One spec's plan under construction: the shared week skeleton, taper and race week around a method's builder. */
 internal class PlanContext(
     val spec: PlanSpec,
@@ -314,6 +297,12 @@ internal class PlanContext(
 
     /** A training week's roles: the long run on its day and the schedule's quality sessions. */
     private val fullWeekRoles = Roles(spec.longRunDay, schedule.qualityDays)
+
+    /** The plan's intent before its down weeks are placed: the away stretches it is built around. */
+    val intent = PlanIntent(awayStretches = spec.availability.awayStretches())
+
+    /** The week indexes holding a day of an away stretch or its return window ([PlanIntent.heldWeekIndexes]). */
+    private val heldWeeks = intent.heldWeekIndexes(spec.folderStart, spec.startDate)
 
     /** One run's share of a build rise and of the per-run guard's headroom (SPEC AC 48, 56). */
     val perSessionStep = ProgressionRule.perSessionStep(volumeUnit, bands.e.fastSecPerMi)
@@ -368,7 +357,7 @@ internal class PlanContext(
             val index = spec.weekIndex(fullWeek)
             val week = weekUnder(index, target(fullWeek, runs), perRunLimit(runs))
             // A candidate is never full week 1, so the week before it is a full week too.
-            val down = fullWeek in downWeeks && !holdsAway(index) && !holdsAway(index - 1)
+            val down = fullWeek in downWeeks && index !in heldWeeks && index - 1 !in heldWeeks
             build += (if (down) downWeek(week, build.last()) else null) ?: scaled(week)
             runs += build.last().workouts.map { it.volume }
         }
@@ -386,12 +375,12 @@ internal class PlanContext(
         return listOfNotNull(leadIn()) + ramp + build.last() + taper
     }
 
-    /** Whether [date] is an away day; race day never is, as the race is exempt (SPEC AC 25, 208). */
+    /** Whether [date] holds no run: an away day other than race day, as the race is exempt (SPEC AC 25, 208). */
     private fun away(date: LocalDate): Boolean =
         date != spec.raceDate && spec.availability.at(date).availability == Availability.UNAVAILABLE
 
-    /** Whether any day of week [index] is an away day. */
-    private fun holdsAway(index: Int): Boolean = DayOfWeek.entries.any { away(dateIn(index, it)) }
+    /** Whether [date] may hold no long run or quality session (SPEC AC 41, 42): an [away] day. */
+    private fun blocked(date: LocalDate): Boolean = away(date)
 
     /** The schedule's run days that are away days in week [index]. */
     private fun awayRunDays(index: Int): Set<DayOfWeek> = schedule.runDays.filter { away(dateIn(index, it)) }.toSet()
@@ -406,7 +395,7 @@ internal class PlanContext(
     private fun rolesFor(index: Int): Roles {
         val skip = awayRunDays(index)
         if (skip.isEmpty()) return fullWeekRoles
-        val open = schedule.runDays - skip
+        val open = schedule.runDays.filterNot { blocked(dateIn(index, it)) }
         val long =
             open
                 .minWithOrNull(compareBy({ abs(it.value - spec.longRunDay.value) }, { it.value }))
@@ -843,8 +832,8 @@ internal class PlanContext(
     /**
      * Whether [training] and [raceWeek] keep the plan's invariants: every run keeps the method minimum, no week passes
      * the ceiling, the longest easy or long run passes the long-run share in no more than the allowed, non-consecutive
-     * full weeks (AC 61, 134), and the method's shape holds over the full weeks, weeks holding an away day left out
-     * of the share and shape checks they cannot keep (AC 39, 182).
+     * full weeks (AC 61, 134), and the method's shape holds over the full weeks, the weeks built around time away
+     * ([PlanIntent.heldWeekIndexes]) left out of the share and shape checks they cannot keep (AC 39, 182).
      */
     fun fits(
         training: List<Week>,
@@ -857,8 +846,8 @@ internal class PlanContext(
                 raceWeek
                     .filterNot { it.kind == WorkoutKind.RACE && ProgressionRule.raceLeftOutOfVolume(it.volume, spec.currentVolume) }
                     .sumOf { it.volume }
-        // Full-week positions of the weeks holding an away day, race week included.
-        val away = (spec.leadInWeeks..training.size).filter(::holdsAway).map { it - spec.leadInWeeks }.toSet()
+        // Full-week positions of the weeks built around time away, race week included.
+        val away = heldWeeks.filter { it >= spec.leadInWeeks }.map { it - spec.leadInWeeks }.toSet()
         val exceptions =
             (
                 training.drop(spec.leadInWeeks).map { it.workouts } +

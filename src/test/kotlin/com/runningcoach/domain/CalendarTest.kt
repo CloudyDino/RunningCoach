@@ -22,6 +22,20 @@ class CalendarTest {
     ) = RunActivity(id, monday.atTime(7, 0), "Run", 5000.0, 1500, 1500, race = false, pairedEventId = pairedEventId)
 
     @Test
+    fun `dates group into maximal stretches of consecutive days, earliest first, whatever their order`() {
+        val day = { offset: Long -> monday.plusDays(offset) }
+        val dates = listOf(5L, 0L, 1L, 4L, 2L, 9L).map(day)
+
+        assertEquals(listOf(DateStretch(day(0), day(2)), DateStretch(day(4), day(5)), DateStretch(day(9), day(9))), stretchesOf(dates))
+        assertEquals(emptyList(), stretchesOf(emptyList()))
+    }
+
+    @Test
+    fun `a date's week index counts Monday-to-Sunday weeks from the folder Monday, negative before it`() {
+        assertEquals(listOf(-1, 0, 0, 1), listOf(-1L, 0L, 6L, 7L).map { weekIndexFrom(monday, monday.plusDays(it)) })
+    }
+
+    @Test
     fun `a workout is dated at the folder start plus its day, day 0 on the start (AC 5)`() {
         val calendar = CalendarMapper.folderCalendar(FolderSnapshot(9, "Spring", monday), workouts)
 

@@ -199,20 +199,16 @@ class AwayPlanTest {
     }
 
     @Test
-    fun `the plan's intent holds the away stretches over its days and those whose return reaches its start`() {
+    fun `the plan's intent holds the away stretches over its days and those before it the request names`() {
         val method = DanielsMethod()
         val start = day(0, MONDAY)
-        val earlier = AwayStretch(start.minusDays(10), start.minusDays(1), Availability.UNAVAILABLE)
-        val stale = AwayStretch(start.minusDays(40), start.minusDays(35), Availability.UNAVAILABLE)
+        val earlier = DateStretch(start.minusDays(10), start.minusDays(1))
         val away = PlanFixtures.away(day(2, TUESDAY)..day(2, THURSDAY), day(2, FRIDAY)..day(2, FRIDAY))
-        val request = request(method, availability = away.copy(earlierStretches = listOf(stale, earlier)))
+        val request = request(method, availability = away.copy(earlierStretches = listOf(earlier)))
 
         val plan = PlanGenerator.generate(spec(request))
 
-        assertEquals(
-            listOf(earlier, AwayStretch(day(2, TUESDAY), day(2, FRIDAY), Availability.UNAVAILABLE)),
-            plan.intent.awayStretches,
-        )
+        assertEquals(listOf(earlier, DateStretch(day(2, TUESDAY), day(2, FRIDAY))), plan.intent.awayStretches)
         assertNull(
             PlanGenerator
                 .generate(spec(request(method)))
