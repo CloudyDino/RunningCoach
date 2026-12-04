@@ -182,8 +182,9 @@ class RevisionService(
         const val FAILS_CHECKS = "$REALIGNED_FAILS its checks"
 
         /**
-         * [CreateResult.Failure.message] for a realigned plan proposed before today, which holds a workout dated today
-         * or earlier (SPEC AC 225); it is proposed again for today.
+         * [CreateResult.Failure.message] for a revised or realigned plan built before today, which holds a workout dated
+         * today or earlier (SPEC AC 225), refused here or by [PlanWriter] just before its first write; a realigned one is
+         * proposed again for today.
          */
         const val NEW_DAY = "the day changed since the plan was proposed; it is proposed again for today"
 

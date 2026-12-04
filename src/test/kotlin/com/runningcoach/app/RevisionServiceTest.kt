@@ -178,6 +178,7 @@ class RevisionServiceTest {
         var applied: Long? = OLD_ID
         var appliedStart: LocalDate = start
         val deletedEvents = mutableListOf<Long>()
+        var onTrainingPlanRead: () -> Unit = {}
         private var nextFolderId = REVISED_ID
         private var nextWorkoutId = REVISED_WORKOUT_BASE
 
@@ -204,6 +205,7 @@ class RevisionServiceTest {
                 respondJson(json(workout))
             }
             server.on(HttpMethod.Get, "/athlete/$OWNER/training-plan") {
+                onTrainingPlanRead()
                 heldTrainingPlan?.let { hold ->
                     heldTrainingPlan = null
                     hold.reached.complete(Unit)
@@ -1610,6 +1612,37 @@ class RevisionServiceTest {
                 val written = server.writes().filter { it.path.endsWith("/workouts") }
                 assertEquals(todays.plan?.workouts?.size, written.size)
                 assertTrue(checkNotNull(todays.plan).workouts.all { it.date > today })
+            }
+
+        @Test
+        fun `G RR-1 midnight between the stale-day check and the writer's read of today writes nothing and proposes again`() =
+            runTest {
+                val library = Library()
+                layoff()
+                storePrefs()
+                storeAnchor()
+                val holder = realignHolder()
+                holder.open().join()
+                testScheduler.advanceUntilIdle()
+                known(assertNotNull(holder.state.value.proposal))
+                holder.accept().join()
+                testScheduler.runCurrent()
+                assertNotNull(holder.state.value.replacePrompt)
+                // The day turns once RevisionService has judged the proposal current, as the writer reads today under its lock.
+                library.onTrainingPlanRead = {
+                    if (OWNER in session.writes.inFlight.value) {
+                        today = today.plusDays(1)
+                        library.onTrainingPlanRead = {}
+                    }
+                }
+
+                holder.confirmReplace().join()
+                testScheduler.advanceUntilIdle()
+
+                assertEquals(CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, RevisionService.NEW_DAY), holder.state.value.result)
+                assertTrue(server.writes().isEmpty(), "${server.writes()}")
+                val todays = known(assertNotNull(holder.state.value.proposal, "proposed again"))
+                assertEquals(tomorrow, todays.plan?.spec?.startDate)
             }
 
         @Test

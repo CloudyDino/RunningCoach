@@ -175,7 +175,8 @@ class PlanWriter(
      * ([CreateResult.Success.deleteFailure]); nothing else is ever removed from intervals.icu, and no workout or folder
      * that exists is written to (SPEC AC 71). A folder that [FolderToWrite.revises] a plan is refused unless that plan is
      * the one applied, and always raises the replace prompt first; its [FolderToWrite.preflight] runs before anything
-     * else under the lock.
+     * else under the lock, and one holding a day on or before today, read just before the first write, is refused with
+     * [RevisionService.NEW_DAY] (SPEC AC 225).
      */
     suspend fun write(
         folder: FolderToWrite,
@@ -243,6 +244,11 @@ class PlanWriter(
         check(folder.revises == null || (applying && confirmedPlanId == folder.revises)) { "A revision is written only once confirmed" }
         if (folder.startDate < today || folder.workouts.any { it.date < today }) {
             return CreateResult.Failure(PREFLIGHT_CALL, "plan contains dates before today")
+        }
+        // Midnight may have passed since the revision was built, so today is read again just before the first write.
+        val writeDay = session.today(planDto)
+        if (folder.revises != null && (folder.startDate <= writeDay || folder.workouts.any { it.date <= writeDay })) {
+            return CreateResult.Failure(PREFLIGHT_CALL, RevisionService.NEW_DAY)
         }
 
         val ownerId = session.ownerId
