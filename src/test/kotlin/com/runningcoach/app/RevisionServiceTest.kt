@@ -20,12 +20,16 @@ import com.runningcoach.data.WorkoutDocDto
 import com.runningcoach.data.WorkoutDto
 import com.runningcoach.data.WorkoutUpdateDto
 import com.runningcoach.domain.DanielsMethod
+import com.runningcoach.domain.DateStretch
+import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.FolderWorkout
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.PlanRevision
 import com.runningcoach.domain.PlanWorkout
+import com.runningcoach.domain.ProgressionBasis
+import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.RepeatBlock
 import com.runningcoach.domain.Revisable
 import com.runningcoach.domain.RevisionNames
@@ -35,6 +39,7 @@ import com.runningcoach.domain.StepAmount
 import com.runningcoach.domain.StepNode
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
+import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.statedAmount
 import com.runningcoach.domain.weekIndexFrom
@@ -57,6 +62,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
+import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Path
 import java.time.Clock
 import java.time.LocalDate
@@ -64,14 +70,15 @@ import java.time.ZoneOffset
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
  * Away Accept end to end on [FakeIntervalsServer] (SPEC AC 69–73, 215, 219–221, 225): an applied 12-week Daniels plan,
- * built here with down weeks, analysed on Wednesday of its fourth week by an athlete who ran every workout so far, with
- * a 14-day away period in its weeks 6 and 7.
+ * built here with a down week (its fourth), by an athlete who ran every workout so far. By default it is analysed on
+ * Wednesday of that down week with a 14-day away period in its weeks 6 and 7; a test may move [today] and the period.
  */
 class RevisionServiceTest {
     @TempDir
@@ -84,12 +91,12 @@ class RevisionServiceTest {
             PlanFixtures.athleteRequest(method, ceilingFactor = RISING_CEILING, downWeekEvery = method.defaultDownWeekEvery),
         )
     private val start = plan.spec.folderStart
-    private val today: LocalDate = start.plusWeeks(3).plusDays(2)
-    private val tomorrow: LocalDate = today.plusDays(1)
-    private val revisedStart: LocalDate = start.plusWeeks(3)
-    private val awayFirst: LocalDate = start.plusWeeks(5)
-    private val awayLast: LocalDate = awayFirst.plusDays(13)
-    private val clock = Clock.fixed(today.atStartOfDay(ZoneOffset.UTC).toInstant(), ZoneOffset.UTC)
+    private var today: LocalDate = start.plusWeeks(3).plusDays(2)
+    private val tomorrow: LocalDate get() = today.plusDays(1)
+    private val revisedStart: LocalDate get() = mondayOnOrBefore(tomorrow)
+    private var awayFirst: LocalDate = start.plusWeeks(5)
+    private var awayLast: LocalDate = awayFirst.plusDays(13)
+    private val clock: Clock get() = Clock.fixed(today.atStartOfDay(ZoneOffset.UTC).toInstant(), ZoneOffset.UTC)
     private val store by lazy { PreferencesStore(dir.resolve("preferences.json")) }
 
     private val replacedRecord: PlanRecord =
@@ -279,6 +286,9 @@ class RevisionServiceTest {
 
     private val Suggestion.revise: SuggestionAction.ReviseForAway get() = action as SuggestionAction.ReviseForAway
 
+    /** The date of the replaced folder's workout [id]. */
+    private fun oldDate(id: Long): LocalDate = start.plusDays(checkNotNull(oldWorkouts.single { it.id == id }.day).toLong())
+
     /** Analyses, then accepts the Away card: the replace prompt, then the confirmed write. */
     private suspend fun accepted(revisions: RevisionService): Triple<AnalysisContext, CreateResult.NeedsReplaceConfirmation, CreateResult> {
         val context = analyse()
@@ -386,7 +396,14 @@ class RevisionServiceTest {
                     replacedVolumes = rebased(replacedRecord.replacedVolumes),
                     stretches = listOf(StretchRecord("$awayFirst", "$awayLast", "UNAVAILABLE")),
                     runCaps = null,
-                    levels = WeekLevelsRecord(replacedLevels.weeks[shift], replacedLevels.weeks.drop(shift + 1).take(revisedWeeks)),
+                    // The lead-in, this week's rest, is held whole to this week's level, rising from last week's.
+                    levels =
+                        WeekLevelsRecord(
+                            replacedLevels.weeks[shift],
+                            replacedLevels.weeks.drop(shift + 1).take(revisedWeeks),
+                            leadIn = replacedLevels.weeks[shift],
+                            beforeLeadIn = replacedLevels.weeks[shift - 1],
+                        ),
                     revisedFrom = OLD_ID,
                 ),
                 record,
@@ -402,8 +419,78 @@ class RevisionServiceTest {
             }
         }
 
+    /** The discriminating fixture of AC 220/221: today [day] days from the folder start, away Tuesday to Thursday of week 6. */
+    private fun shortTrip(day: Int) {
+        today = start.plusDays(day.toLong())
+        awayFirst = start.plusWeeks(6).plusDays(1)
+        awayLast = awayFirst.plusDays(2)
+    }
+
+    private val volumeRules = setOf(RuleIds.rule(1), RuleIds.rule(2), RuleIds.rule(5))
+
     @Test
-    fun `AC 73, 220, 221 analysing the revised plan right after Accept gives no Away card and no rule 1, 2 or 5 suggestion`() =
+    fun `AC 219 a record without stored levels gets those recomputed from its own basis, not today's, by calendar week`() =
+        runTest {
+            Library()
+            storePrefs(replacedRecord.copy(levels = null))
+            val (context, _, result) = accepted(revisions())
+            assertIs<CreateResult.Success>(result)
+
+            val spec = plan.spec
+            val step = ProgressionRule.perSessionStep(method.volumeUnit, plan.bands.e.fastSecPerMi)
+            val levelsOf = { basis: ProgressionBasis ->
+                ProgressionRule.levels(checkNotNull(basis.currentVolume), basis.regainVolume, spec.runsPerWeek, step, spec.fullWeeks)
+            }
+            val built = levelsOf(DtoMapping.progressionBasis(checkNotNull(replacedRecord.basis)))
+            assertNotEquals(built, levelsOf(checkNotNull(context.accept?.athleteBasis)), "today's basis is not the plan's")
+            val shift = 3
+            val revisedWeeks = weekIndexFrom(revisedStart, checkNotNull(spec.raceDate))
+            assertEquals(
+                WeekLevelsRecord(built[shift], built.drop(shift + 1).take(revisedWeeks), built[shift], built[shift - 1]),
+                store
+                    .load()
+                    .plans
+                    .getValue("$REVISED_ID")
+                    .levels,
+            )
+        }
+
+    @Test
+    fun `AC 72 the record keeps the replaced stretches touching the revised folder or, for an away one, its return window`() {
+        val first = revisedStart
+        val stretch = { from: LocalDate, to: LocalDate, availability: String -> StretchRecord("$from", "$to", availability) }
+        // A 6-day trip ending two days before the folder, whose 6-day window reaches into it, and a LIMITED day on its start.
+        val windowIn = stretch(first.minusDays(7), first.minusDays(2), "UNAVAILABLE")
+        val onStart = stretch(first, first, "LIMITED")
+        val later = stretch(tomorrow.plusDays(2), tomorrow.plusDays(2), "LIMITED")
+        // Wholly before the folder: a 2-day trip, with no window, a 1-day one and a LIMITED day.
+        val before =
+            listOf(
+                stretch(first.minusDays(3), first.minusDays(2), "UNAVAILABLE"),
+                stretch(first.minusDays(1), first.minusDays(1), "UNAVAILABLE"),
+                stretch(first.minusDays(1), first.minusDays(1), "LIMITED"),
+            )
+        val replaced = replacedRecord.copy(stretches = before + windowIn + onStart + later)
+        val analysed =
+            WorkoutClassifier.classify(
+                FolderSnapshot(OLD_ID, NAME, start),
+                oldWorkouts.map(DtoMapping::workout),
+                method,
+                plan.spec.raceDate,
+                requestedStartDate = plan.spec.startDate,
+            )
+        val accepted = SuggestionAction.ReviseForAway(DateStretch(awayFirst, awayLast), emptyList(), null)
+        // The revised folder runs through this workout's day.
+        val lastRun = listOf(FolderWorkout(7, first.plusWeeks(1), "Easy", "- E 3mi"))
+
+        val record =
+            RevisionService.revisedRecord(replaced, analysed, REVISED_ID, first, tomorrow, lastRun, accepted, null, 5, OWNER, OWNER)
+
+        assertEquals(listOf(windowIn, onStart, later, StretchRecord("$awayFirst", "$awayLast", "UNAVAILABLE")), record.stretches)
+    }
+
+    @Test
+    fun `AC 73, 221 the 14-day trip's revised plan gives no Away card and no rule 1, 2 or 5 suggestion`() =
         runTest {
             Library()
             storePrefs()
@@ -414,14 +501,64 @@ class RevisionServiceTest {
 
             assertEquals(REVISED_ID, after.folderId)
             assertTrue(after.suggestions.none { it.ruleId == RuleIds.AWAY }, "AC 73: ${after.suggestions}")
-            val volume = setOf(RuleIds.rule(1), RuleIds.rule(2), RuleIds.rule(5))
-            assertEquals(emptyList(), before.suggestions.filter { it.ruleId in volume }.map { it.reason }, "the replaced plan, followed")
-            assertEquals(emptyList(), after.suggestions.filter { it.ruleId in volume }.map { it.reason }, "AC 221")
+            assertEquals(
+                emptyList(),
+                before.suggestions.filter { it.ruleId in volumeRules }.map { it.reason },
+                "the replaced plan, followed",
+            )
+            assertEquals(emptyList(), after.suggestions.filter { it.ruleId in volumeRules }.map { it.reason }, "AC 221")
+        }
+
+    /**
+     * Accepted on each weekday Monday to Saturday of the week after the down week and of the week after that (weeks 5
+     * and 6, outside down weeks), a 3-day trip in week 7 leaves the build weeks 8 and 9 judged against the stored levels,
+     * and the revised folder's lead-in, the rest of this week, judged as the replaced plan judged the week.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = [28, 29, 30, 31, 32, 33, 35, 36, 37, 38, 39, 40])
+    fun `AC 73, 220, 221 accepted on any weekday, the revised plan gives no Away card and no rule 1, 2 or 5 suggestion`(day: Int) =
+        runTest {
+            shortTrip(day)
+            Library()
+            storePrefs()
+            val (before, _, result) = accepted(revisions())
+            assertIs<CreateResult.Success>(result)
+
+            val after = analyse()
+
+            assertEquals(REVISED_ID, after.folderId)
+            assertTrue(after.suggestions.none { it.ruleId == RuleIds.AWAY }, "AC 73: ${after.suggestions}")
+            assertEquals(
+                emptyList(),
+                before.suggestions.filter { it.ruleId in volumeRules }.map { it.reason },
+                "the replaced plan, followed",
+            )
+            assertEquals(emptyList(), after.suggestions.filter { it.ruleId in volumeRules }.map { it.reason }, "AC 221 on $today")
+            val record = store.load().plans.getValue("$REVISED_ID")
+            // The down week ended the Sunday before week 5's Monday: kept as week -1, so week 0 stays the week after it.
+            if (mondayOnOrBefore(tomorrow) == start.plusWeeks(4)) assertTrue(-1 in record.downWeekIndexes, "${record.downWeekIndexes}")
+        }
+
+    @Test
+    fun `the 3-day trip's revised plan held to the replaced plan's levels un-rebased gets rule 1 cuts, so the fixture discriminates`() =
+        runTest {
+            shortTrip(WEDNESDAY_OF_WEEK_6)
+            Library()
+            storePrefs()
+            assertIs<CreateResult.Success>(accepted(revisions()).third)
+            val record = store.load().plans.getValue("$REVISED_ID")
+            val rule1 = { analysis: AnalysisContext -> analysis.suggestions.filter { it.ruleId == RuleIds.rule(1) } }
+
+            store.update { it.copy(plans = it.plans + ("$REVISED_ID" to record.copy(levels = replacedRecord.levels))) }
+            assertTrue(rule1(analyse()).isNotEmpty(), "un-rebased levels flag the build weeks")
+            store.update { it.copy(plans = it.plans + ("$REVISED_ID" to record)) }
+            assertEquals(emptyList(), rule1(analyse()).map { it.reason })
         }
 
     @Test
     fun `AC 220 under a lower ceiling the revised plan's unchanged weeks get exactly the replaced plan's rule 1 cuts`() =
         runTest {
+            shortTrip(WEDNESDAY_OF_WEEK_6)
             Library()
             storePrefs()
             // Under the first taper week, after the card's stretch and window, and under the weeks before them.
@@ -429,36 +566,29 @@ class RevisionServiceTest {
             store.update { p -> p.withAthlete(OWNER) { it.copy(volumeCeilingMeters = ceiling) } }
             val (before, _, result) = accepted(revisions())
             assertIs<CreateResult.Success>(result)
-            val changed =
+            val changedWeeks =
                 before
                     .away()
                     .revise.ops
-                    .map { it.workoutId }
+                    .map { op -> mondayOnOrBefore(oldDate(op.workoutId)) }
                     .toSet()
 
             val after = analyse()
 
-            fun cutDates(context: AnalysisContext) =
+            // Each cut by its date and the volume it leaves, and each leftover advisory by its week, in the weeks the card
+            // left as they were and from tomorrow, which is all the revised plan holds.
+            fun cuts(context: AnalysisContext): Set<Pair<LocalDate?, Any?>> =
                 context.suggestions
-                    .filter {
-                        it.ruleId ==
-                            RuleIds.rule(
-                                1,
-                            ) &&
-                            it.targetWorkoutId != null
-                    }.map { checkNotNull(it.targetDate) }
+                    .filter { it.ruleId == RuleIds.rule(1) }
+                    .filter { s -> s.targetDate.let { it == null || (it > today && mondayOnOrBefore(it) !in changedWeeks) } }
+                    .map { if (it.targetWorkoutId == null) null to it.groupId else it.targetDate to it.afterVolume }
+                    .filterNot { (_, key) -> key is String && LocalDate.parse(key.substringAfter('|')) in changedWeeks }
                     .toSet()
-            val unchangedBefore =
-                before.suggestions
-                    .filter {
-                        it.ruleId == RuleIds.rule(1) &&
-                            it.targetWorkoutId != null &&
-                            it.targetWorkoutId !in changed &&
-                            it.targetDate!! > today
-                    }.map { checkNotNull(it.targetDate) }
-                    .toSet()
-            assertTrue(unchangedBefore.isNotEmpty(), "the ceiling cuts some week of the replaced plan")
-            assertEquals(unchangedBefore, cutDates(after).filter { it !in awayFirst..awayLast.plusDays(14) }.toSet())
+            assertTrue(cuts(before).any { it.first != null }, "the ceiling cuts some week of the replaced plan")
+            // The lead-in holds only the rest of this week, so it is cut no more than the whole week was.
+            val leadIn = { c: Pair<LocalDate?, Any?> -> c.first?.let { mondayOnOrBefore(it) == revisedStart } == true }
+            assertEquals(cuts(before).filterNot(leadIn), cuts(after).filterNot(leadIn))
+            assertTrue(cuts(before).filter(leadIn).containsAll(cuts(after).filter(leadIn)), "${cuts(after)}")
         }
 
     @Test
@@ -825,6 +955,7 @@ class RevisionServiceTest {
         // A ceiling over the athlete's volume, so the plan's weeks rise with its levels.
         const val RISING_CEILING = 1.4
         const val FIRST_TAPER_WEEK = 9
+        const val WEDNESDAY_OF_WEEK_6 = 37
         const val EASY_PACE_SEC = 540.0
         const val SECONDS_PER_MINUTE = 60
         const val DATE_LENGTH = 10

@@ -259,7 +259,7 @@ object DtoMapping {
             runCaps = intent.runCaps?.mapKeys { it.key.toString() },
             runDays = schedule(spec).runDays.map { it.name },
             longRunDay = spec.longRunDay.name,
-            levels = intent.levels?.let { WeekLevelsRecord(it.beforeWeek1, it.weeks) },
+            levels = intent.levels?.let(::weekLevelsRecord),
             revisedFrom = revisedFrom,
             realignedLayoff = intent.realignedLayoff?.let { DateRangeRecord(it.first.toString(), it.last.toString()) },
             postRaceVolume = spec.currentVolume.takeIf { spec.goal is PlanGoal.PostRace },
@@ -284,10 +284,14 @@ object DtoMapping {
             cappedStretches = stretchesOf(limited.filter { it.capSec != null }.flatMap(dates)),
             limitedWeekdays = record.limitedWeekdays.mapKeys { DayOfWeek.valueOf(it.key) },
             runCaps = record.runCaps?.mapKeys { LocalDate.parse(it.key) },
-            levels = record.levels?.let { WeekLevels(it.beforeWeek1, it.weeks) },
+            levels = record.levels?.let { WeekLevels(it.beforeWeek1, it.weeks, it.leadIn, it.beforeLeadIn) },
             realignedLayoff = record.realignedLayoff?.let { DateStretch(LocalDate.parse(it.first), LocalDate.parse(it.last)) },
         )
     }
+
+    /** [levels] as a record stores them. */
+    fun weekLevelsRecord(levels: WeekLevels): WeekLevelsRecord =
+        WeekLevelsRecord(levels.beforeWeek1, levels.weeks, levels.leadIn, levels.beforeLeadIn)
 
     /** [dates] as a record stores a stretch with its [availability] and, for a limited one, its cap in seconds. */
     internal fun stretchRecord(

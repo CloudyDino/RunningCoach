@@ -42,7 +42,8 @@ private const val ANALYSIS_EVENTS_AHEAD_DAYS = 366L
 /**
  * What an Accept on the analysed folder needs: the read-back inputs (`VerificationScope.AfterAccept`), and the analysed
  * workouts, start date, settings and record, so an Accept after any of them changed is refused. [athleteBasis] is the
- * athlete's basis the analysis read, which a revised plan's record stores (SPEC AC 72).
+ * athlete's basis the analysis read, which a revised plan's record stores (SPEC AC 72), and [runsPerWeek] the weekly
+ * runs rule 1 judged the plan by, which its levels are rebuilt with (AC 219).
  */
 data class AcceptContext(
     val folderId: Long,
@@ -55,6 +56,7 @@ data class AcceptContext(
     val analysedSettings: AthleteSettings = AthleteSettings(),
     val analysedRecord: PlanRecord? = null,
     val athleteBasis: ProgressionBasis? = null,
+    val runsPerWeek: Int = 1,
 )
 
 /** The settings an Accept must find unchanged: all but the rejected fingerprints, which only hide other suggestions. */
@@ -171,7 +173,8 @@ class AnalysisService(
         val plan = folder?.let { classify(it, workouts, method, record) }
         val raceDate = storedRaceDate ?: plan?.workouts?.filter { it.kind == WorkoutKind.RACE }?.minOfOrNull { it.date }
         // An empty folder has no runs to share a week's volume between; one keeps the per-run division defined.
-        val runsPerWeek = record?.runsPerWeek ?: plan?.let { p -> (0 until p.weekCount).maxOfOrNull { p.week(it).size } } ?: 1
+        val runsPerWeek =
+            (record?.runsPerWeek ?: plan?.let { p -> (0 until p.weekCount).maxOfOrNull { p.week(it).size } } ?: 1).coerceAtLeast(1)
         val unit = method.volumeUnit
         val applied = folder != null && folder.id == planDto.trainingPlanId
         val ceiling = effectiveCeiling(settings, unit, plan?.takeIf { applied }, record)
@@ -204,7 +207,7 @@ class AnalysisService(
                     today = today,
                     plan = plan,
                     methodKnown = methodId != null,
-                    runsPerWeek = runsPerWeek.coerceAtLeast(1),
+                    runsPerWeek = runsPerWeek,
                     volumeCeiling = ceiling,
                     activities = activities,
                     activitiesFrom = from,
@@ -243,6 +246,7 @@ class AnalysisService(
                     analysedSettings = settings.forAccept(),
                     analysedRecord = record,
                     athleteBasis = athleteBasis,
+                    runsPerWeek = runsPerWeek,
                 )
             }
         val activeInjury = injuryReports.filter { it.active }.maxByOrNull { it.startDate }

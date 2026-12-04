@@ -2,7 +2,6 @@ package com.runningcoach.app
 
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.StretchRecord
-import com.runningcoach.data.WeekLevelsRecord
 import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.Availabilities
 import com.runningcoach.domain.Availability
@@ -18,7 +17,7 @@ import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.WeekLevels
 import com.runningcoach.domain.WorkoutClassifier
-import com.runningcoach.domain.Zone
+import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.leadInWeeks
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.weekIndexFrom
@@ -84,7 +83,19 @@ class RevisionService(
                 method = ctx.method,
                 raceDate = ctx.raceDate,
                 record = { folderId ->
-                    revisedRecord(replaced, plan, folderId, start, tomorrow, revised, action, ctx.athleteBasis, athleteId, ownerId)
+                    revisedRecord(
+                        replaced,
+                        plan,
+                        folderId,
+                        start,
+                        tomorrow,
+                        revised,
+                        action,
+                        ctx.athleteBasis,
+                        ctx.runsPerWeek,
+                        athleteId,
+                        ownerId,
+                    )
                 },
                 revises = ctx.folderId,
                 preflight = { unchanged(ctx, athleteId) },
@@ -114,12 +125,16 @@ class RevisionService(
         /** [CreateResult.Failure.message] for a plan whose record names another athlete or owner (SPEC AC 61). */
         const val OTHER_ATHLETE = "the plan was built for another athlete, so it is not revised for this one"
 
+        // The index, from a revised folder's start, of the calendar week before it.
+        private const val LAST_WEEK = -1
+
         private fun failure(message: String) = CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, message)
 
         /**
          * The fresh record of the folder [folderId] revised from [replaced], the record of [plan], from [start] with
          * [workouts] and the requested start [tomorrow] (SPEC AC 72): the plan description copied; the athlete's [basis]
-         * as of today; the replaced down weeks re-based to [start]; the levels of the same calendar weeks (AC 219); the
+         * as of today; the replaced down weeks re-based to [start], one that ended the week before it kept as week -1, whose
+         * week after it is exempt as it was; the levels of the same calendar weeks at [runsPerWeek] (AC 219); the
          * replaced away and limited stretches touching the folder or, for an away one, its return window, with the
          * accepted stretch; the card's moved goal when it has one (AC 215); and the replaced folder as its origin. It
          * names [athleteId] and [ownerId], those it is written for, never copied from [replaced].
@@ -133,6 +148,7 @@ class RevisionService(
             workouts: List<FolderWorkout>,
             action: SuggestionAction.ReviseForAway,
             basis: ProgressionBasis?,
+            runsPerWeek: Int,
             athleteId: String,
             ownerId: String,
         ): PlanRecord {
@@ -149,7 +165,7 @@ class RevisionService(
                 basis = basis?.let(DtoMapping::progressionBasisRecord),
                 goalTimeSec = goal?.goalSec ?: replaced.goalTimeSec,
                 goalBeforeLayoff = goal?.from?.let(DtoMapping::goalBeforeLayoffRecord) ?: replaced.goalBeforeLayoff,
-                downWeekIndexes = replaced.downWeekIndexes.map(shift).filter { it >= 0 },
+                downWeekIndexes = replaced.downWeekIndexes.map(shift).filter { it >= LAST_WEEK },
                 replacedLongestRuns = rebased(replaced.replacedLongestRuns),
                 replacedVolumes = rebased(replaced.replacedVolumes),
                 stretches =
@@ -157,7 +173,7 @@ class RevisionService(
                         DtoMapping.stretchRecord(action.stretch, Availability.UNAVAILABLE),
                 // Its capped days are judged by date, its accepted stretch's return window among them.
                 runCaps = null,
-                levels = levels(replaced, plan, start, tomorrow, last)?.let { WeekLevelsRecord(it.beforeWeek1, it.weeks) },
+                levels = levels(replaced, plan, runsPerWeek, start, tomorrow, last)?.let(DtoMapping::weekLevelsRecord),
                 revisedFrom = replaced.folderId,
             )
         }
@@ -175,31 +191,36 @@ class RevisionService(
         }
 
         /**
-         * The levels of the revised folder from [start] through [last], requested from [tomorrow], rebased from the
-         * replaced record's stored levels, or those rule 1 recomputes for [plan] from its basis (SPEC AC 219).
+         * The levels of the revised folder from [start] through [last], requested from [tomorrow] (SPEC AC 219): those
+         * rule 1 holds the replaced [plan] to at [runsPerWeek] ([ProgressionRule.planLevels]), rebased by calendar week.
+         * A lead-in is the rest of a week the replaced plan judged, so it is held as that plan held the week: whole to its
+         * level, or, the rest of the replaced plan's own lead-in, as that lead-in was held (AC 220, 221).
          */
         private fun levels(
             replaced: PlanRecord,
             plan: AnalysedPlan,
+            runsPerWeek: Int,
             start: LocalDate,
             tomorrow: LocalDate,
             last: LocalDate,
         ): WeekLevels? {
-            val step = ProgressionRule.perSessionStep(plan.method.volumeUnit, plan.paces[Zone.E]?.fastSecPerMi)
-            val fullWeeks = (plan.weekCount - plan.leadInWeeks).coerceAtLeast(1)
-            val levels =
-                DtoMapping.planIntent(replaced).levels
-                    ?: replaced.runsPerWeek?.let { runs ->
-                        replaced.basis?.let { ProgressionRule.levels(DtoMapping.progressionBasis(it), runs, step, fullWeeks) }
-                    }
-                    ?: return null
+            val basis = replaced.basis?.let(DtoMapping::progressionBasis)
+            val levels = ProgressionRule.planLevels(plan, DtoMapping.planIntent(replaced), basis, runsPerWeek) ?: return null
             val leadIn = leadInWeeks(start, tomorrow)
-            return PlanRevision.rebaseLevels(
-                levels,
-                checkNotNull(plan.folder.startDate).plusWeeks(plan.leadInWeeks.toLong()),
-                start.plusWeeks(leadIn.toLong()),
-                (weekIndexFrom(start, last) + 1 - leadIn).coerceAtLeast(0),
-            )
+            val replacedStart = checkNotNull(plan.folder.startDate)
+            val rebased =
+                PlanRevision.rebaseLevels(
+                    levels,
+                    replacedStart.plusWeeks(plan.leadInWeeks.toLong()),
+                    start.plusWeeks(leadIn.toLong()),
+                    (weekIndexFrom(start, last) + 1 - leadIn).coerceAtLeast(0),
+                    leadIn = leadIn > 0,
+                )
+            val week = weekIndexFrom(replacedStart, start)
+            if (leadIn == 0 || week !in 0 until plan.leadInWeeks) return rebased
+            val runs = plan.week(week).count { it.kind != WorkoutKind.RACE }
+            val held = levels.leadIn ?: ((levels.weeks.firstOrNull() ?: levels.beforeWeek1) * runs / runsPerWeek)
+            return rebased.copy(leadIn = held, beforeLeadIn = levels.beforeLeadIn ?: levels.beforeWeek1)
         }
     }
 }

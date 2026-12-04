@@ -64,17 +64,25 @@ object PlanRevision {
      * The levels a revised plan whose full week 1 starts on [revisedWeek1] and which has [revisedWeeks] full weeks is held
      * to (SPEC AC 219): each week takes the [replaced] plan's level for the same Mon–Sun calendar week, that plan's full
      * week 1 starting on [replacedWeek1]; a week before it takes its level before week 1, one past its last its last.
-     * The level before the revised week 1 is the replaced plan's for the calendar week before it.
+     * The level before the revised week 1 is the replaced plan's for the calendar week before it. With a [leadIn], the
+     * rest of the calendar week before the revised week 1, that week's level is also the one the lead-in is held to
+     * whole ([WeekLevels.leadIn]), rising from the level of the week before it (AC 220, 221).
      */
     fun rebaseLevels(
         replaced: WeekLevels,
         replacedWeek1: LocalDate,
         revisedWeek1: LocalDate,
         revisedWeeks: Int,
+        leadIn: Boolean = false,
     ): WeekLevels {
         val offset = ChronoUnit.WEEKS.between(replacedWeek1, revisedWeek1).toInt()
         val last = replaced.weeks.lastOrNull() ?: replaced.beforeWeek1
         val level = { week: Int -> if (week < 0) replaced.beforeWeek1 else replaced.weeks.getOrElse(week) { last } }
-        return WeekLevels(level(offset - 1), List(revisedWeeks) { level(offset + it) })
+        return WeekLevels(
+            level(offset - 1),
+            List(revisedWeeks) { level(offset + it) },
+            level(offset - 1).takeIf { leadIn },
+            level(offset - 2).takeIf { leadIn },
+        )
     }
 }

@@ -11,6 +11,7 @@ import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.Rule
 import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.TrainingMethod
+import com.runningcoach.domain.WeekLevels
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.Zone
@@ -54,11 +55,10 @@ internal object VolumeRules {
         val planBasis = input.planBasis
         val basis = planBasis ?: input.athleteBasis
         val exempt = exemptWeeks(input, plan, start)
-        val fullWeeks = (plan.weekCount - plan.leadInWeeks).coerceAtLeast(1)
-        val levels = intent.levels ?: planBasis?.let { ProgressionRule.levels(it, input.runsPerWeek, step, fullWeeks) }
+        val levels = ProgressionRule.planLevels(plan, intent, planBasis, input.runsPerWeek)
         val rises =
             if (levels != null) {
-                plannedRises(input, plan, levels.weeks, levels.beforeWeek1, exempt)
+                plannedRises(input, plan, levels, exempt)
             } else {
                 walkedRises(input, plan, start, step, exempt)
             }
@@ -74,23 +74,25 @@ internal object VolumeRules {
 
     /**
      * Each week's [Rise] for a generated plan: the [levels] of its full weeks it was built under, from its record's
-     * stored levels or its basis (`ProgressionRule.levels`, holds included), full week 1 rising from [before], so neither
-     * its planned step-ups nor later changes in the athlete's history flag it. A full week past [levels] takes the last
-     * one. The lead-in is held to full week 1's level for the runs it has.
+     * stored levels or its basis (`ProgressionRule.planLevels`, holds included), full week 1 rising from the level before
+     * it, so neither its planned step-ups nor later changes in the athlete's history flag it. A full week past [levels]
+     * takes the last one. The lead-in is held to full week 1's level for the runs it has, or, in a revised plan, whole to
+     * the level the replaced plan held its calendar week to ([WeekLevels.leadIn]): its runs left are that week's.
      */
     private fun plannedRises(
         input: AnalysisInput,
         plan: AnalysedPlan,
-        levels: List<Double>,
-        before: Double,
+        levels: WeekLevels,
         exempt: Set<Int>,
     ): List<Rise?> {
-        val level = { w: Int -> levels.getOrElse(w) { levels.last() } }
+        val level = { w: Int -> levels.weeks.getOrElse(w) { levels.weeks.lastOrNull() ?: levels.beforeWeek1 } }
+        val leadIn = levels.leadIn
         return (0 until plan.weekCount).map { i ->
             if (i in exempt) return@map null
+            if (i < plan.leadInWeeks && leadIn != null) return@map riseOf(plan, i, leadIn, levels.beforeLeadIn ?: leadIn)
             val share = fullWeekShare(input, plan, i) ?: return@map null
             val w = (i - plan.leadInWeeks).coerceAtLeast(0)
-            riseOf(plan, i, level(w) * share, if (w == 0) before else level(w - 1))
+            riseOf(plan, i, level(w) * share, if (w == 0) levels.beforeWeek1 else level(w - 1))
         }
     }
 

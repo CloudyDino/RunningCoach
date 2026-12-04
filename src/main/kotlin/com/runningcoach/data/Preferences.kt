@@ -188,6 +188,8 @@ data class DateRangeRecord(
 data class WeekLevelsRecord(
     val beforeWeek1: Double,
     val weeks: List<Double>,
+    val leadIn: Double? = null,
+    val beforeLeadIn: Double? = null,
 )
 
 /**
