@@ -259,8 +259,8 @@ class RealignHolder(
 
     /**
      * Shows [result], the write for [athleteId]: whatever was written, or found changed, the shown proposal no longer
-     * stands, and the suggestions are analysed again. One proposed before today is proposed again from today's analysis,
-     * with the race date and option it had (SPEC AC 225).
+     * stands, and the suggestions are analysed again. One proposed before today, refused before its first write or
+     * before its apply, is proposed again from today's analysis, with the race date and option it had (SPEC AC 225).
      */
     private suspend fun written(
         athleteId: String,
@@ -273,7 +273,7 @@ class RealignHolder(
         }
         val shown = state.value.proposal
         mutableState.update { it.copy(result = result, proposal = null) }
-        if ((result as? CreateResult.Failure)?.message == RevisionService.NEW_DAY) {
+        if ((result as? CreateResult.Failure)?.message?.startsWith(RevisionService.NEW_DAY) == true) {
             reanalysed { Realigner.propose(it, shown?.raceDate, shown?.option) }.join()
         }
         onChanged()

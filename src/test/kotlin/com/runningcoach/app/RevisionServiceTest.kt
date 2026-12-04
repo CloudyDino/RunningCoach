@@ -179,6 +179,7 @@ class RevisionServiceTest {
         var appliedStart: LocalDate = start
         val deletedEvents = mutableListOf<Long>()
         var onTrainingPlanRead: () -> Unit = {}
+        var onWorkoutPost: () -> Unit = {}
         private var nextFolderId = REVISED_ID
         private var nextWorkoutId = REVISED_WORKOUT_BASE
 
@@ -198,6 +199,7 @@ class RevisionServiceTest {
             }
             server.on(HttpMethod.Get, "/athlete/$OWNER/workouts") { respondJson(json(workouts.toList())) }
             server.on(HttpMethod.Post, "/athlete/$OWNER/workouts") {
+                onWorkoutPost()
                 val body = IntervalsJson.decodeFromString(WorkoutCreateDto.serializer(), server.requests.last().body)
                 val workout =
                     WorkoutDto(nextWorkoutId++, body.folderId, body.day, body.name, body.description, "Run", parsed(body.description))
@@ -1688,6 +1690,40 @@ class RevisionServiceTest {
 
                 assertEquals(CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, RevisionService.NEW_DAY), holder.state.value.result)
                 assertTrue(server.writes().isEmpty(), "${server.writes()}")
+                val todays = known(assertNotNull(holder.state.value.proposal, "proposed again"))
+                assertEquals(firstDay(), todays.plan?.spec?.startDate)
+            }
+
+        @Test
+        fun `H RR-1 midnight during the POSTs leaves the realigned folder unapplied and proposes again for the new day`() =
+            runTest {
+                val library = Library()
+                layoff()
+                // Not yet run today, so the proposal starts today (REQUEST 14).
+                rested = setOf(today)
+                storePrefs()
+                storeAnchor()
+                val holder = realignHolder()
+                holder.open().join()
+                testScheduler.advanceUntilIdle()
+                known(assertNotNull(holder.state.value.proposal))
+                holder.accept().join()
+                testScheduler.runCurrent()
+                assertNotNull(holder.state.value.replacePrompt)
+                // The day turns after the checks before the first write, while the workouts are posted.
+                library.onWorkoutPost = {
+                    today = today.plusDays(1)
+                    library.onWorkoutPost = {}
+                }
+
+                holder.confirmReplace().join()
+                testScheduler.advanceUntilIdle()
+
+                val refused = assertIs<CreateResult.Failure>(holder.state.value.result)
+                assertTrue(refused.message.startsWith("${RevisionService.NEW_DAY}. Created folder $REVISED_ID"), refused.message)
+                assertTrue(refused.message.endsWith(PlanWriter.UNAPPLIED_NOTICE), refused.message)
+                assertTrue(server.writes().none { it.method == "PUT" || it.method == "DELETE" }, "${server.writes()}")
+                assertEquals(OLD_ID, library.applied)
                 val todays = known(assertNotNull(holder.state.value.proposal, "proposed again"))
                 assertEquals(firstDay(), todays.plan?.spec?.startDate)
             }

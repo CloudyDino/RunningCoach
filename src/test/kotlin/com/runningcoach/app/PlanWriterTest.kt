@@ -41,7 +41,9 @@ import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Path
 import java.time.Clock
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.ZoneOffset
 import kotlin.io.path.readText
 import kotlin.random.Random
@@ -56,7 +58,17 @@ class PlanWriterTest {
 
     private val server = FakeIntervalsServer()
     private val today = PlanFixtures.TODAY
-    private val clock = Clock.fixed(today.atStartOfDay(ZoneOffset.UTC).toInstant(), ZoneOffset.UTC)
+
+    // The day the app clock reads, so a test may move it on (past midnight) mid-write.
+    private var clockDay = today
+    private val clock: Clock =
+        object : Clock() {
+            override fun getZone(): ZoneId = ZoneOffset.UTC
+
+            override fun withZone(zone: ZoneId): Clock = fixed(instant(), zone)
+
+            override fun instant(): Instant = clockDay.atStartOfDay(ZoneOffset.UTC).toInstant()
+        }
     private val plan: GeneratedPlan = PlanFixtures.plan(PlanFixtures.request(DanielsMethod()), 1.2)
     private val store by lazy { PreferencesStore(dir.resolve("preferences.json")) }
 
@@ -79,6 +91,7 @@ class PlanWriterTest {
         var onFolderList: () -> Unit = {}
         var onWorkoutPost: () -> Unit = {}
         val deleted = mutableListOf<Long>()
+        var failActivities = false
         private var nextWorkoutId = WORKOUT_ID_BASE
 
         init {
@@ -117,7 +130,9 @@ class PlanWriterTest {
                 appliedStart = body["training_plan_start_date"]!!.jsonPrimitive.content
                 respondJson(server.requests.last().body)
             }
-            server.on(HttpMethod.Get, "/athlete/$COACHED/activities") { respondJson(activities) }
+            server.on(HttpMethod.Get, "/athlete/$COACHED/activities") {
+                if (failActivities) respondJson("{}", HttpStatusCode.ServiceUnavailable) else respondJson(activities)
+            }
             server.on(HttpMethod.Get, "/athlete/$COACHED/events") {
                 val left = Json.parseToJsonElement(events).jsonArray.filter { it.jsonObject["id"]!!.jsonPrimitive.long !in deleted }
                 respondJson(JsonArray(left).toString())
@@ -427,6 +442,111 @@ class PlanWriterTest {
                     .jsonObject["start_date_local"]!!
                     .jsonPrimitive.content,
             )
+        }
+
+    /** A revision of the applied plan, from today, applied once confirmed. */
+    private fun revisionFromToday(): FolderToWrite {
+        val fromToday = PlanFixtures.plan(PlanFixtures.request(DanielsMethod()).copy(startDate = today), 1.2)
+        return FolderToWrite.of(fromToday) { DtoMapping.planRecord(fromToday, it, OWNER, COACHED) }.copy(revises = APPLIED_ID)
+    }
+
+    /** The apply PUTs sent so far. */
+    private fun applies() = server.writes().filter { it.method == "PUT" && it.path == "/athlete/$COACHED/training-plan" }
+
+    @Test
+    fun `RR-1 midnight passing during the POSTs refuses the apply as a new day and leaves the created folder unapplied`() =
+        runTest {
+            val events = listOf(event(1, today.plusDays(1), APPLIED_ID)).joinToString(",", "[", "]")
+            val intervals = Intervals(appliedPlanId = APPLIED_ID, events = events)
+            val writer = writer()
+            intervals.onWorkoutPost = { clockDay = today.plusDays(1) }
+
+            val result =
+                writer.write(
+                    revisionFromToday(),
+                    CreateMode.CREATE_AND_APPLY,
+                    replaceConfirmed = true,
+                    confirmedPlanId = APPLIED_ID,
+                )
+
+            val failure = assertIs<CreateResult.Failure>(result)
+            assertEquals("PUT /athlete/$COACHED/training-plan", failure.failedCall)
+            assertTrue(failure.message.startsWith(RevisionService.NEW_DAY), failure.message)
+            assertTrue(failure.message.startsWith("${RevisionService.NEW_DAY}. Created folder $FOLDER_ID and workouts $WORKOUT_ID_BASE, "))
+            assertTrue(failure.message.endsWith(PlanWriter.UNAPPLIED_NOTICE), failure.message)
+            assertTrue(applies().isEmpty(), "${server.writes()}")
+            assertTrue(server.requests.none { it.method == "DELETE" }, "${server.writes()}")
+            assertEquals(APPLIED_ID, intervals.appliedPlanId)
+            assertTrue(server.writes().any { it.path == "/athlete/$OWNER/folders" })
+        }
+
+    @Test
+    fun `RR-1 a run recorded today during the POSTs refuses applying a revision holding today`() =
+        runTest {
+            val intervals = Intervals(appliedPlanId = APPLIED_ID)
+            val writer = writer()
+            intervals.onWorkoutPost = {
+                intervals.activities =
+                    """[{"id":"r1","start_date_local":"${today}T07:00:00","type":"Run","distance":5000,"moving_time":1500}]"""
+            }
+
+            val result =
+                writer.write(
+                    revisionFromToday(),
+                    CreateMode.CREATE_AND_APPLY,
+                    replaceConfirmed = true,
+                    confirmedPlanId = APPLIED_ID,
+                )
+
+            val failure = assertIs<CreateResult.Failure>(result)
+            assertTrue(failure.message.startsWith("${RevisionService.NEW_DAY}. Created folder $FOLDER_ID"), failure.message)
+            assertTrue(applies().isEmpty(), "${server.writes()}")
+            assertEquals(APPLIED_ID, intervals.appliedPlanId)
+            // Today's runs were read again after the last workout POST.
+            val lastPost = server.requests.indexOfLast { it.method == "POST" }
+            assertTrue(server.requests.drop(lastPost).any { it.path == "/athlete/$COACHED/activities" })
+        }
+
+    @Test
+    fun `RR-1 today's runs failing to load before the apply fail closed - nothing applied, the folder reported unapplied`() =
+        runTest {
+            val intervals = Intervals(appliedPlanId = APPLIED_ID)
+            val writer = writer()
+            intervals.onWorkoutPost = { intervals.failActivities = true }
+
+            val result =
+                writer.write(
+                    revisionFromToday(),
+                    CreateMode.CREATE_AND_APPLY,
+                    replaceConfirmed = true,
+                    confirmedPlanId = APPLIED_ID,
+                )
+
+            val failure = assertIs<CreateResult.Failure>(result)
+            assertTrue(failure.message.startsWith("today's run couldn't be checked ("), failure.message)
+            assertTrue(failure.message.endsWith(PlanWriter.UNAPPLIED_NOTICE), failure.message)
+            assertTrue(applies().isEmpty(), "${server.writes()}")
+            assertEquals(APPLIED_ID, intervals.appliedPlanId)
+        }
+
+    @Test
+    fun `RR-1 a time zone lost during the POSTs refuses the apply, and a revision for an athlete without one writes nothing`() =
+        runTest {
+            val intervals = Intervals(appliedPlanId = APPLIED_ID)
+            val writer = writer()
+            intervals.onWorkoutPost = { intervals.timezone = null }
+
+            val lost = assertIs<CreateResult.Failure>(writer.write(revisionFromToday(), CreateMode.CREATE_AND_APPLY, true, APPLIED_ID))
+
+            assertTrue(lost.message.startsWith(PlanWriter.REVISION_TIMEZONE_UNKNOWN), lost.message)
+            assertTrue(applies().isEmpty(), "${server.writes()}")
+            assertEquals(APPLIED_ID, intervals.appliedPlanId)
+
+            val writes = server.writes().size
+            val none = writer.write(revisionFromToday().copy(name = "Another"), CreateMode.CREATE_AND_APPLY, true, APPLIED_ID)
+
+            assertEquals(CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, PlanWriter.REVISION_TIMEZONE_UNKNOWN), none)
+            assertEquals(writes, server.writes().size)
         }
 
     @Test

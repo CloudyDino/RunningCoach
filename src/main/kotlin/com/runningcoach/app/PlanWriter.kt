@@ -193,8 +193,10 @@ class PlanWriter(
      * ([CreateResult.Success.deleteFailure]); nothing else is ever removed from intervals.icu, and no workout or folder
      * that exists is written to (SPEC AC 71). A folder that [FolderToWrite.revises] a plan is refused unless that plan is
      * the one applied, and always raises the replace prompt first; its [FolderToWrite.preflight] runs before anything
-     * else under the lock, and one holding a day before today, read just before the first write, or holding today once
-     * the athlete has run today, is refused with [RevisionService.NEW_DAY] (SPEC AC 225, REQUEST 14).
+     * else under the lock, and one holding a day before today, or holding today once the athlete has run today, is refused
+     * with [RevisionService.NEW_DAY] (SPEC AC 225, REQUEST 14). That today, in the athlete's own time zone, and today's run
+     * are read just before the first write and again just before the apply PUT; refused there, or when the zone is unknown
+     * or the runs can't be read, the revision is not applied and its created folder stays unapplied ([UNAPPLIED_NOTICE]).
      */
     suspend fun write(
         folder: FolderToWrite,
@@ -282,14 +284,7 @@ class PlanWriter(
         }
         // Midnight may have passed since the revision was built, so today is read again just before the first write; a
         // revision holding today is refused, too, once the athlete has run today (REQUEST 14).
-        if (folder.revises != null) {
-            val writeDay = session.today(planDto)
-            val holdsToday = folder.startDate <= writeDay || folder.workouts.any { it.date <= writeDay }
-            val first = if (holdsToday) session.firstChangeableDay(writeDay, athleteId) else writeDay
-            if (folder.startDate < first || folder.workouts.any { it.date < first }) {
-                return CreateResult.Failure(PREFLIGHT_CALL, RevisionService.NEW_DAY)
-            }
-        }
+        if (folder.revises != null) revisionDayRefusal(folder, planDto, athleteId)?.let { return CreateResult.Failure(PREFLIGHT_CALL, it) }
 
         val ownerId = session.ownerId
         var createdFolderId: Long? = null
@@ -311,12 +306,23 @@ class PlanWriter(
                     // Another client may have applied a plan during the POSTs; never replace one the user did not confirm.
                     call = "GET /athlete/$athleteId/training-plan"
                     callWrites = false
-                    val current = session.trainingPlan(athleteId).trainingPlanId
+                    val currentDto = session.trainingPlan(athleteId)
+                    val current = currentDto.trainingPlanId
                     call = "PUT /athlete/$athleteId/training-plan"
                     callWrites = true
                     if (current != planDto.trainingPlanId) {
                         val changed = "the applied plan changed from ${planDto.trainingPlanId ?: "none"} to ${current ?: "none"}"
                         return failure(call, id, workoutIds, "was not sent ($changed)")
+                    }
+                    // The POSTs take time: midnight, or today's run, may have come since the check before them (REQUEST 14).
+                    if (folder.revises != null) {
+                        val refusal =
+                            try {
+                                revisionDayRefusal(folder, currentDto, athleteId)
+                            } catch (e: IntervalsApiException) {
+                                "today's run couldn't be checked (${e.message})"
+                            }
+                        if (refusal != null) return unapplied(call, id, workoutIds, refusal)
                     }
                     session.client.applyTrainingPlan(athleteId, id, folderStart)
                 }
@@ -363,6 +369,37 @@ class PlanWriter(
                 else -> "Created folder $folderId and workouts ${workoutIds.joinToString(", ")}. $maybe$PARTIAL_FOLDER_NOTICE"
             }
         return CreateResult.Failure(call, "$call $reason. $created")
+    }
+
+    /**
+     * Why the revision [folder] may not be applied for [athleteId] now, or null: [RevisionService.NEW_DAY] when it holds a
+     * day before their first changeable day, today in their own time zone as [plan] gives it, or tomorrow once they have
+     * a run dated today and it holds today (REQUEST 14); [REVISION_TIMEZONE_UNKNOWN] when that zone is missing or invalid,
+     * so today can't be told. Today's runs are read only when it holds today; a failed read throws.
+     */
+    private suspend fun revisionDayRefusal(
+        folder: FolderToWrite,
+        plan: TrainingPlanDto,
+        athleteId: String,
+    ): String? {
+        val today = session.athleteToday(plan) ?: return REVISION_TIMEZONE_UNKNOWN
+        val holdsToday = folder.startDate <= today || folder.workouts.any { it.date <= today }
+        val first = if (holdsToday) session.firstChangeableDay(today, athleteId) else today
+        return RevisionService.NEW_DAY.takeIf { folder.startDate < first || folder.workouts.any { it.date < first } }
+    }
+
+    /**
+     * A revision refused for [reason] once its folder [folderId] and [workoutIds] were created, with [call], the apply,
+     * not sent: the folder stays in the library unapplied, which changes nothing on the calendar.
+     */
+    private fun unapplied(
+        call: String,
+        folderId: Long,
+        workoutIds: List<Long>,
+        reason: String,
+    ): CreateResult.Failure {
+        val created = if (workoutIds.isEmpty()) "folder $folderId" else "folder $folderId and workouts ${workoutIds.joinToString(", ")}"
+        return CreateResult.Failure(call, "$reason. Created $created; $UNAPPLIED_NOTICE")
     }
 
     /** The planned workouts replacing a plan deletes, [events], dated [from] or later. */
@@ -436,6 +473,17 @@ class PlanWriter(
         /** [CreateResult.Success.deleteFailure] when the athlete's time zone is missing or invalid, so nothing was deleted. */
         const val TIMEZONE_UNKNOWN =
             "Old workouts weren't deleted because the athlete's time zone is unknown; remove them in intervals.icu."
+
+        /**
+         * [CreateResult.Failure.message] for a revision when the athlete's time zone is missing or invalid, so their today,
+         * which decides what the revision may hold, can't be told; nothing is applied.
+         */
+        const val REVISION_TIMEZONE_UNKNOWN =
+            "the athlete's time zone is unknown, so today can't be checked and the revised plan was not applied; set it in intervals.icu"
+
+        /** The end of a failure message for a revision whose created folder was not applied. */
+        const val UNAPPLIED_NOTICE =
+            "it was not applied, so the calendar is unchanged and the folder is harmless; remove it in intervals.icu if you like."
 
         /** The last sentence of a failure message once a folder was created (AC 93). */
         const val PARTIAL_FOLDER_NOTICE = "The partial folder remains in intervals.icu."
