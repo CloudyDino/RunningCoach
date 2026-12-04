@@ -9,32 +9,90 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.runningcoach.app.AcceptResult
 import com.runningcoach.app.CreateResult
+import com.runningcoach.app.ReplaceInfo
+import com.runningcoach.app.WrittenObject
 import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.VerificationReport
-import com.runningcoach.ui.components.AppIcons
+import com.runningcoach.ui.components.AppButton
+import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Notice
 import com.runningcoach.ui.components.Panel
+import com.runningcoach.ui.components.Receipt
 import com.runningcoach.ui.components.Tag
 import com.runningcoach.ui.components.Tone
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.ext
 
-/** What a plan write did: the created folder and its checks, or why nothing (or only part) was written. */
+/** The receipt's headline once a plan or an edit is on [athleteName]'s calendar: "Applied to Alex Rivera's calendar." */
+internal fun appliedHeadline(athleteName: String?): String = "Applied to ${calendarOf(athleteName)}."
+
+/**
+ * The receipt's muted line for a plan write [result]: how many workouts it wrote and, once it was applied in the place of
+ * the plan the confirmed prompt [replaced] named with none left behind, how many of that plan's workouts it removed; then
+ * the checks when all pass.
+ */
+internal fun createdDetail(
+    result: CreateResult.Success,
+    replaced: ReplaceInfo?,
+): String {
+    val written = result.workoutIds.size
+    val removed =
+        replaced
+            ?.takeIf { result.applied && result.deleteFailure == null && it.deleteFrom != null }
+            ?.futureWorkoutEventCount
+            ?.takeIf { it > 0 }
+    return listOfNotNull(
+        "$written ${if (written == 1) "workout" else "workouts"} written",
+        removed?.let { "$it old ${if (it == 1) "workout" else "workouts"} removed" },
+        checksPassed(result.report),
+    ).joinToString(" · ")
+}
+
+/** The receipt's muted line for an Accept that wrote [written]: the workout, the plan applied again, or the threshold setting. */
+internal fun acceptedDetail(
+    written: List<WrittenObject>,
+    report: VerificationReport,
+): String {
+    val workouts = written.count { it.type == WrittenObject.WORKOUT }
+    return listOfNotNull(
+        workouts.takeIf { it > 0 }?.let { "$it ${if (it == 1) "workout" else "workouts"} written" },
+        "plan applied again".takeIf { written.any { it.type == WrittenObject.TRAINING_PLAN } },
+        "Run threshold pace changed".takeIf { written.any { it.type == WrittenObject.SPORT_SETTINGS } },
+        checksPassed(report),
+    ).joinToString(" · ")
+}
+
+/** "12 of 12 checks pass" when every check of [report] does; null otherwise, as the failing ones are listed instead. */
+private fun checksPassed(report: VerificationReport): String? {
+    val n = report.checks.size
+    return if (report.passed && n > 0) "$n of $n ${if (n == 1) "check passes" else "checks pass"}" else null
+}
+
+/**
+ * What a plan write did: once applied, a receipt naming [athleteName]'s calendar, with what it wrote and removed of the
+ * plan the confirmed prompt [replaced] named, and [onViewCalendar] when set; created only, the folder; or why nothing (or
+ * only part) was written. Old workouts left behind and failing checks stay listed.
+ */
 @Composable
-fun CreateResultView(result: CreateResult) {
+fun CreateResultView(
+    result: CreateResult,
+    athleteName: String? = null,
+    replaced: ReplaceInfo? = null,
+    onViewCalendar: (() -> Unit)? = null,
+) {
     when (result) {
         is CreateResult.Success -> {
-            Panel(Modifier.fillMaxWidth()) {
-                val applied = if (result.applied) " and applied it" else ""
-                Notice(
-                    "Created the plan folder with ${result.workoutIds.size} workouts$applied.",
-                    tone = Tone.SUCCESS,
-                    icon = AppIcons.Check,
-                )
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                val headline =
+                    if (result.applied) appliedHeadline(athleteName) else "Created the plan folder with ${result.workoutIds.size} workouts."
+                Receipt(headline, createdDetail(result, replaced)) {
+                    if (result.applied && onViewCalendar != null) AppButton("View in Calendar", onViewCalendar, kind = ButtonKind.PRIMARY)
+                }
                 result.deleteFailure?.let { Notice(it, tone = Tone.ATTENTION) }
-                VerificationReportView(result.report)
+                if (!result.report.passed) Panel(Modifier.fillMaxWidth()) { VerificationReportView(result.report) }
             }
         }
         is CreateResult.FolderExists ->
@@ -46,6 +104,62 @@ fun CreateResultView(result: CreateResult) {
         CreateResult.Busy -> Notice("Another write for this athlete is still running.", tone = Tone.ATTENTION)
         // The holder turns this into the replace dialog and never stores it as a result.
         is CreateResult.NeedsReplaceConfirmation -> Unit
+    }
+}
+
+/**
+ * What an Accept did: once written and verified, a receipt naming [athleteName]'s calendar and [onViewCalendar] when set;
+ * else what was written before it stopped, what may have changed, and the failing checks, each listed, as they are what
+ * to look at in intervals.icu.
+ */
+@Composable
+fun AcceptResultView(
+    result: AcceptResult,
+    athleteName: String? = null,
+    onViewCalendar: (() -> Unit)? = null,
+) {
+    when (result) {
+        is AcceptResult.Success -> {
+            val settings = result.written.any { it.type == WrittenObject.SPORT_SETTINGS }
+            val headline =
+                if (settings) {
+                    "Written to ${athleteName ?: "the athlete"}'s intervals.icu settings."
+                } else {
+                    appliedHeadline(
+                        athleteName,
+                    )
+                }
+            Receipt(headline, acceptedDetail(result.written, result.report)) {
+                if (!settings && onViewCalendar != null) AppButton("View in Calendar", onViewCalendar, kind = ButtonKind.PRIMARY)
+            }
+            if (!result.report.passed) Panel(Modifier.fillMaxWidth()) { VerificationReportView(result.report) }
+        }
+        is AcceptResult.VerificationFailed ->
+            Panel(Modifier.fillMaxWidth()) {
+                Notice("Written, but verification failed: ${result.failingChecks.joinToString(", ")}", tone = Tone.DANGER)
+                result.written.forEach { Muted("${it.type} ${it.id}") }
+                VerificationReportView(result.report)
+            }
+        is AcceptResult.Failure ->
+            Panel(Modifier.fillMaxWidth()) {
+                Notice(result.message, tone = Tone.DANGER)
+                if (result.written.isNotEmpty()) {
+                    Muted("Already written to intervals.icu before it stopped:")
+                    result.written.forEach { Muted("${it.type} ${it.id}") }
+                }
+                if (result.uncertain.isNotEmpty()) {
+                    Muted("May have been changed in intervals.icu; check the workout and the applied plan:")
+                    result.uncertain.forEach { Muted("${it.type} ${it.id}") }
+                }
+            }
+        is AcceptResult.NotWritable -> Notice("Not written: ${result.reason}.", tone = Tone.ATTENTION)
+        AcceptResult.Busy -> Notice("Another write for this athlete is still running.", tone = Tone.ATTENTION)
+        AcceptResult.Stale ->
+            Notice(
+                "Not written: this suggestion is out of date (the plan, its settings, the fitness anchor or the threshold " +
+                    "setting changed since the analysis); it is being analysed again.",
+                tone = Tone.ATTENTION,
+            )
     }
 }
 

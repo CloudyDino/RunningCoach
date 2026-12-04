@@ -57,4 +57,5 @@ object AppIcons {
     val Copy = icon("copy", "M11 9h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z", "M5 15V5a2 2 0 0 1 2-2h10")
     val Plus = icon("plus", "M12 5v14", "M5 12h14")
     val ArrowRight = icon("arrowRight", "M5 12h14", "M13 6l6 6-6 6")
+    val Warning = icon("warning", "M12 3l9 16H3z", "M12 10v4", "M12 17h.01")
 }

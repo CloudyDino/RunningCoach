@@ -7,7 +7,8 @@ import com.runningcoach.domain.Suggestion
 import com.runningcoach.ui.components.AppButton
 
 /**
- * An Away card's plan diff (SPEC AC 62): each workout it changes with its date ([PlanDiff]); then its notes
+ * An Away card's plan diff (SPEC AC 62): each workout it changes with its date, struck through and then what it becomes
+ * ([PlanDiffChips]); then its notes
  * ([awayCardNotes]), such as its goal line (AC 214) and the later-race note, and, when [onRealign] is set, the Realign
  * action that opens the Realign card instead (AC 77).
  */
@@ -16,7 +17,9 @@ internal fun AwayCardBody(
     suggestion: Suggestion,
     onRealign: (() -> Unit)? = null,
 ) {
-    PlanDiff(suggestion.planDiff, "Date")
-    awayCardNotes(suggestion).forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+    PlanDiffChips(suggestion.planDiff, "Date")
+    awayCardNotes(suggestion).forEach {
+        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
     onRealign?.let { AppButton("Realign", it) }
 }

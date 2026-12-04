@@ -29,7 +29,8 @@ plan adjustments that you can accept or reject.
   moved later by whole weeks. Accepting writes a new plan folder from today and applies it after you confirm the
   replace prompt; if you've already run today, today's workout stays and the new plan starts tomorrow.
 - **Replacing a plan**: applying a plan in place of the applied one, from the **Plan** screen, an Away card or a
-  Realign card, asks first and says how many of the old plan's planned workouts will be deleted. Once the new plan is
+  Realign card, asks first in a review that says what it adds and how many of the old plan's planned workouts will be
+  deleted. Once the new plan is
   applied, those workouts from today on are deleted from intervals.icu; if you've already run today, today's workout
   stays. That is the only thing RunningCoach ever deletes: earlier workouts, completed activities, races, notes, sick,
   injured and holiday days, and other plans' workouts stay, as do the old plan's folder and its workouts in your
@@ -41,7 +42,10 @@ plan adjustments that you can accept or reject.
   the plan.
 - **Goal time**: a race plan's goal time prefills with the time your fitness anchor predicts, plus 1 VDOT for every 8
   weeks of training (at most +2). Edit or clear it; an edited goal is kept for that athlete while the app runs.
-- **Suggestions**: rule-based adjustments to the applied plan, each accepted or rejected on its own.
+- **Suggestions**: rule-based adjustments to the applied plan, each accepted or rejected on its own. They're grouped by
+  kind (Realign, Away, Volume and the rest), and only the ones you can accept are counted; advisory ones sit under
+  **For information**. Replacing a plan first shows a review of what is added and deleted, and a write ends with a
+  receipt and **View in Calendar**.
 
 How the app reasons, and the book or app default behind each rule, is in [docs/DOMAIN.md](docs/DOMAIN.md).
 

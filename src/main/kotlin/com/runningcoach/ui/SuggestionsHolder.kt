@@ -52,7 +52,8 @@ private class Revision(
  * flight (AC 101); [confirming] is the threshold write awaiting the user's confirmation. [analysedAt] is when the shown
  * analysis finished, on the app clock. [stale] marks an analysis whose inputs changed on another tab since it began.
  * [revision] is the last revised plan's write and [replacePrompt] the applied plan an Away card's revision would replace,
- * awaiting the user's go-ahead (SPEC AC 69).
+ * awaiting the user's go-ahead (SPEC AC 69), [replaced] the one the user confirmed replacing, and [reviewing] the Away
+ * card the prompt was raised for.
  */
 data class SuggestionsState(
     val loading: Boolean = false,
@@ -66,6 +67,8 @@ data class SuggestionsState(
     val stale: Boolean = false,
     val revision: CreateResult? = null,
     val replacePrompt: ReplaceInfo? = null,
+    val replaced: ReplaceInfo? = null,
+    val reviewing: Suggestion? = null,
 )
 
 /**
@@ -183,8 +186,14 @@ class SuggestionsHolder(
             is SuggestionAction.Realign -> completedJob()
         }
 
-    /** Writes the revised plan the pending replace prompt was raised for; nothing when it belongs to another athlete. */
-    fun confirmReplace(): Job = revisionWrite.confirm()
+    /**
+     * Writes the revised plan the pending replace prompt was raised for, keeping that prompt as
+     * [SuggestionsState.replaced] for the receipt; nothing when it belongs to another athlete.
+     */
+    fun confirmReplace(): Job {
+        mutableState.update { it.copy(replaced = it.replacePrompt) }
+        return revisionWrite.confirm()
+    }
 
     /** Dismisses the replace prompt without sending anything (SPEC AC 69). */
     fun declineReplace() = revisionWrite.decline()
@@ -197,7 +206,10 @@ class SuggestionsHolder(
         athleteId: String,
         s: Suggestion,
         ctx: AcceptContext,
-    ): Job = revisionWrite.launch(athleteId, Revision(s, ctx))
+    ): Job {
+        mutableState.update { it.copy(replaced = null, reviewing = s) }
+        return revisionWrite.launch(athleteId, Revision(s, ctx))
+    }
 
     /** Shows [result], the revised plan's write for [athleteId], then analyses again unless it was Busy. */
     private suspend fun showRevision(

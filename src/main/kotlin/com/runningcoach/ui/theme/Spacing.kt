@@ -33,6 +33,27 @@ object Spacing {
 object Hatch {
     val spacing = 6.dp
     val stroke = 1.dp
+
+    /** A hatched chart bar's height when it has none, so an away week with nothing planned still shows. */
+    val stub = 10.dp
+}
+
+/** Line widths: the hairline border of a pill, a group card, a keyboard hint and a receipt. */
+object Strokes {
+    val hairline = 1.dp
+}
+
+/**
+ * Sizes the suggestions triage list and its review sheet use: the keyboard hint's corner, the review sheet's width and
+ * shadow, a changed-week row's label and figure columns, and the date column of the replaced days.
+ */
+object TriageSize {
+    val kbdCorner = 5.dp
+    val sheetWidth = 640.dp
+    val sheetElevation = 16.dp
+    val weekLabel = 110.dp
+    val weekFigure = 120.dp
+    val dayLabel = 96.dp
 }
 
 /** The app's icon sizes. */

@@ -8,13 +8,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -27,13 +30,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.IconSize
 import com.runningcoach.ui.theme.Spacing
+import com.runningcoach.ui.theme.Strokes
+import com.runningcoach.ui.theme.TriageSize
 import com.runningcoach.ui.theme.caption
+import com.runningcoach.ui.theme.control
 import com.runningcoach.ui.theme.ext
 import com.runningcoach.ui.theme.notice
 
@@ -118,11 +127,14 @@ fun Muted(
     modifier: Modifier = Modifier,
     small: Boolean = true,
     color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    maxLines: Int = Int.MAX_VALUE,
 ) = Text(
     text,
     modifier = modifier,
     style = if (small) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
     color = color,
+    maxLines = maxLines,
+    overflow = TextOverflow.Ellipsis,
 )
 
 @Composable
@@ -285,3 +297,146 @@ fun athleteColor(index: Int): Color {
     val palette = listOf(ext.data1, ext.data2, ext.data3, ext.success, ext.attention, ext.zoneT)
     return palette[index.mod(palette.size)]
 }
+
+/** A keyboard key as a hint shows it, such as `J`: monospaced in a small bordered box. */
+@Composable
+fun Kbd(key: String) {
+    val shape = RoundedCornerShape(TriageSize.kbdCorner)
+    Text(
+        key,
+        Modifier
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(Strokes.hairline, ext.hairline, shape)
+            .padding(horizontal = Spacing.xs),
+        style = DataStyles.small,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+    )
+}
+
+/**
+ * A filter pill with its [count], such as "Volume 9": outlined, or tinted in the primary colour while [selected]; a tab
+ * to assistive technology.
+ */
+@Composable
+fun FilterPill(
+    label: String,
+    count: Int,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .clip(CircleShape)
+            .background(if (selected) colors.primary.copy(alpha = SELECTED_TINT_ALPHA) else colors.surface)
+            .border(Strokes.hairline, if (selected) colors.primary else ext.hairline, CircleShape)
+            .selectable(selected, role = Role.Tab, onClick = onClick)
+            .padding(horizontal = Spacing.ml, vertical = Spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.control,
+            color = if (selected) colors.onSurface else colors.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text("$count", style = DataStyles.small, color = colors.onSurfaceVariant, maxLines = 1)
+    }
+}
+
+/** How strongly a selected pill is tinted with the primary colour. */
+private const val SELECTED_TINT_ALPHA = 0.12f
+
+/**
+ * A card of rows under a header band: [title], its [count], an optional muted [note] and [trailing] content on the right;
+ * [content] holds the rows, each set apart by a [Hairline].
+ */
+@Composable
+fun GroupCard(
+    title: String,
+    count: Int?,
+    modifier: Modifier = Modifier,
+    note: String? = null,
+    trailing: (@Composable RowScope.() -> Unit)? = null,
+    content: (@Composable ColumnScope.() -> Unit)? = null,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(Strokes.hairline, MaterialTheme.colorScheme.outline),
+    ) {
+        Column {
+            FlowRow(
+                Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .padding(horizontal = Spacing.section, vertical = Spacing.l),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.ml),
+                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                count?.let { Text("$it", style = DataStyles.small, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                note?.let { Muted(it) }
+                if (trailing != null) {
+                    Row(
+                        Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.m, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
+                        content = trailing,
+                    )
+                }
+            }
+            if (content != null) {
+                Hairline(color = MaterialTheme.colorScheme.outline)
+                Column(content = content)
+            }
+        }
+    }
+}
+
+/**
+ * What a write did, in the success tone: a check, the [headline], a muted [detail] and [actions], such as "View in
+ * Calendar".
+ */
+@Composable
+fun Receipt(
+    headline: String,
+    detail: String?,
+    modifier: Modifier = Modifier,
+    actions: (@Composable RowScope.() -> Unit)? = null,
+) {
+    val success = ext.success
+    FlowRow(
+        modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .background(success.copy(alpha = RECEIPT_TINT_ALPHA))
+            .border(Strokes.hairline, success.copy(alpha = RECEIPT_BORDER_ALPHA), MaterialTheme.shapes.medium)
+            .padding(horizontal = Spacing.xxl, vertical = Spacing.l),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.l),
+        verticalArrangement = Arrangement.spacedBy(Spacing.m),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            AppIcons.Check,
+            "Done",
+            Modifier.clip(CircleShape).background(success).padding(Spacing.xs),
+            tint = MaterialTheme.colorScheme.surface,
+        )
+        Column(Modifier.weight(1f)) {
+            Text(headline, style = MaterialTheme.typography.titleSmall)
+            detail?.let { Muted(it) }
+        }
+        if (actions != null) Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m), content = actions)
+    }
+}
+
+/** A receipt's tint and border, from the success colour. */
+private const val RECEIPT_TINT_ALPHA = 0.1f
+private const val RECEIPT_BORDER_ALPHA = 0.5f

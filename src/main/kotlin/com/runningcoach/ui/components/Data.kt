@@ -11,6 +11,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -41,6 +43,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -64,7 +68,9 @@ enum class BarKind { PAST, NOW, PLANNED }
 
 /**
  * One bar; [label] is printed under it, [target] (NOW only) draws a soft cap up to the planned value, and [color]
- * overrides the PAST/NOW fill, for example with a plan phase's colour.
+ * overrides the PAST/NOW fill, for example with a plan phase's colour. [outline] draws a dashed outline up to a value
+ * the bar is compared with, the filled bar then narrower inside it; a [hatched] bar is striped in the away hatch instead
+ * of filled, a short stub when its value is zero.
  */
 data class ChartBar(
     val label: String?,
@@ -72,7 +78,12 @@ data class ChartBar(
     val kind: BarKind,
     val target: Double? = null,
     val color: Color? = null,
+    val outline: Double? = null,
+    val hatched: Boolean = false,
 )
+
+/** How far a compared bar sits inside its outline, as a share of the outline's width on each side. */
+private const val COMPARED_INSET = 0.2f
 
 /** The chart's left margin, where the axis labels sit; bars share the width right of it. */
 private val AxisWidth = 34.dp
@@ -117,7 +128,7 @@ fun BarChart(
         val bottom = Spacing.wide.toPx()
         val top = Spacing.xl.toPx()
         val plotH = size.height - bottom - top
-        val rawMax = max(bars.maxOf { max(it.value, it.target ?: 0.0) }, ceiling ?: 0.0).coerceAtLeast(1.0)
+        val rawMax = max(bars.maxOf { maxOf(it.value, it.target ?: 0.0, it.outline ?: 0.0) }, ceiling ?: 0.0).coerceAtLeast(1.0)
         val step = niceStep(rawMax / 4)
         val max = ceil(rawMax / step) * step
 
@@ -151,7 +162,27 @@ fun BarChart(
                         drawRoundRect(colors.barNow.copy(alpha = 0.2f), Offset(x, y(t)), Size(w, y(0.0) - y(t)), radius)
                     }
                     val c = bar.color ?: if (bar.kind == BarKind.NOW) colors.barNow else colors.barPast
-                    drawRoundRect(c, Offset(x, y(bar.value)), Size(w, h), radius)
+                    val outline = bar.outline
+                    if (outline != null && outline > 0) {
+                        drawRoundRect(
+                            muted,
+                            Offset(x + PlannedStroke.toPx() / 2, y(outline)),
+                            Size(w - PlannedStroke.toPx(), y(0.0) - y(outline)),
+                            radius,
+                            style = Stroke(PlannedStroke.toPx(), pathEffect = PathEffect.dashPathEffect(PlannedDash)),
+                        )
+                    }
+                    val inset = if (outline != null) w * COMPARED_INSET else 0f
+                    val fill = Rect(Offset(x + inset, y(bar.value)), Size(w - 2 * inset, h))
+                    if (bar.hatched) {
+                        hatchedBar(
+                            fill,
+                            colors.spanHoliday,
+                            colors.spanHatch,
+                        )
+                    } else {
+                        drawRoundRect(c, fill.topLeft, fill.size, radius)
+                    }
                 }
             }
             if (i == selected) {
@@ -356,12 +387,32 @@ fun SpanBar(
     )
 }
 
+/**
+ * A hatched bar over [area]: the away tint of [tint] striped in [hatch], as an away period's span bar is; a bar with no
+ * height stands [Hatch.stub] tall, so an away week with nothing planned still shows.
+ */
+private fun DrawScope.hatchedBar(
+    area: Rect,
+    tint: Color,
+    hatch: Color,
+) {
+    val stub = Hatch.stub.toPx()
+    val bar = if (area.height >= stub) area else Rect(Offset(area.left, area.bottom - stub), Size(area.width, stub))
+    drawRect(tint.copy(alpha = SPAN_TINT_ALPHA), bar.topLeft, bar.size)
+    clipRect(bar.left, bar.top, bar.right, bar.bottom) {
+        translate(bar.left, bar.top) { stripes(hatch, bar.size) }
+    }
+}
+
 /** Diagonal [color] stripes across the whole area, [Hatch.spacing] apart. */
-private fun DrawScope.stripes(color: Color) {
+private fun DrawScope.stripes(
+    color: Color,
+    area: Size = size,
+) {
     val step = Hatch.spacing.toPx()
-    var x = -size.height
-    while (x < size.width) {
-        drawLine(color, Offset(x, size.height), Offset(x + size.height, 0f), Hatch.stroke.toPx())
+    var x = -area.height
+    while (x < area.width) {
+        drawLine(color, Offset(x, area.height), Offset(x + area.height, 0f), Hatch.stroke.toPx())
         x += step
     }
 }
@@ -483,8 +534,14 @@ fun DataTable(
     }
 }
 
-/** How a legend item marks its series: a filled swatch, a dashed box (planned bars) or a dashed line (a limit). */
-enum class LegendMark { SWATCH, DASHED_BOX, DASHED_LINE }
+/**
+ * How a legend item marks its series: a filled swatch, a dashed box (planned bars), a dashed line (a limit) or a hatched
+ * swatch (away weeks).
+ */
+enum class LegendMark { SWATCH, DASHED_BOX, DASHED_LINE, HATCHED }
+
+/** A hatched legend swatch's size. */
+private val LegendSwatch = Spacing.ml
 
 /** A limit line's dash intervals (px) and stroke: the weekly chart's ceiling and its legend mark. */
 private val LimitDash = floatArrayOf(8f, 8f)
@@ -527,6 +584,16 @@ fun LegendItem(
                         )
                     },
                 )
+            LegendMark.HATCHED -> {
+                val hatch = ext.spanHatch
+                Box(
+                    Modifier
+                        .size(LegendSwatch)
+                        .clip(MaterialTheme.shapes.extraSmall)
+                        .background(color.copy(alpha = SPAN_TINT_ALPHA))
+                        .drawBehind { stripes(hatch) },
+                )
+            }
         }
         Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -576,5 +643,40 @@ fun MiniFigure(
                 )
             }
         }
+    }
+}
+
+/** A workout chip's [title] and the zone [color] it is drawn in. */
+data class ChipSpec(
+    val title: String,
+    val color: Color,
+)
+
+/**
+ * A change of workouts as chips: [removed] struck through, an arrow, then [added]; [emptyText] in their place when the
+ * change adds nothing, as for a day the athlete is away. At most [limit] chips a side, the rest counted.
+ */
+@Composable
+fun WorkoutChange(
+    removed: List<ChipSpec>,
+    added: List<ChipSpec>,
+    modifier: Modifier = Modifier,
+    emptyText: String = "nothing",
+    limit: Int = Int.MAX_VALUE,
+) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    FlowRow(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        val chips = @Composable { list: List<ChipSpec>, look: ChipLook ->
+            list.take(limit).forEach { WorkoutChip(it.title, null, it.color, look, singleLine = true) }
+            if (list.size > limit) Text("+${list.size - limit} more", style = MaterialTheme.typography.bodySmall, color = muted)
+        }
+        chips(removed, ChipLook.MISSED)
+        Text("→", style = MaterialTheme.typography.bodyMedium, color = muted)
+        if (added.isEmpty()) Text(emptyText, style = MaterialTheme.typography.bodySmall, color = muted) else chips(added, ChipLook.PLANNED)
     }
 }

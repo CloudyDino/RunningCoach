@@ -208,12 +208,18 @@ private fun Shell(
     LaunchedEffect(session) { connect.refreshNames() }
     // Below the Expanded width the sidebar becomes an icon rail.
     val rail = LocalWindowWidth.current < Breakpoints.Expanded
+    // Only what can be accepted counts; advisory suggestions are for information (SPEC AC 102).
     val suggestionCount =
         suggestions.state
             .collectAsState()
             .value.context
             ?.suggestions
-            ?.size ?: 0
+            ?.let(::actionableCount) ?: 0
+    val athleteName =
+        connect.state
+            .collectAsState()
+            .value
+            .nameOf(session.selectedAthleteId.collectAsState().value)
     Row(Modifier.fillMaxSize()) {
         Sidebar(session, connect, summaries, tab, onTab, rail, suggestionCount)
         VerticalDivider(color = MaterialTheme.colorScheme.outline)
@@ -222,7 +228,7 @@ private fun Shell(
                 AppTab.DASHBOARD -> DashboardScreen(dashboard, suggestions, connect, onTab)
                 AppTab.CALENDAR -> CalendarScreen(calendar)
                 AppTab.GENERATE -> GeneratorScreen(generator, connect, realign)
-                AppTab.SUGGESTIONS -> SuggestionsScreen(suggestions, realign)
+                AppTab.SUGGESTIONS -> SuggestionsScreen(suggestions, realign, athleteName) { onTab(AppTab.CALENDAR) }
                 AppTab.SETTINGS -> SettingsScreen(connect, display, awayPeriods)
             }
         }

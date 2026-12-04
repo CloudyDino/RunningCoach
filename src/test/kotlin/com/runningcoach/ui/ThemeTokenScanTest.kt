@@ -98,8 +98,20 @@ class ThemeTokenScanTest {
         /** The literal lines the scanned files held before this run, one per occurrence. */
         const val BASELINE = "src/test/resources/ui-literal-baseline.txt"
 
-        /** The Away periods section, plan-type fields, Down weeks select, plan notes and the Away and Realign cards. */
-        val NEW_UI_FILES = listOf("AwayPeriodsSection.kt", "PlanTypeFields.kt", "PlanNoticeRows.kt", "AwayCards.kt", "RealignCard.kt")
+        /**
+         * The Away periods section, plan-type fields, Down weeks select, plan notes, the Away and Realign cards, and the
+         * suggestions triage and Realign chart data.
+         */
+        val NEW_UI_FILES =
+            listOf(
+                "AwayPeriodsSection.kt",
+                "PlanTypeFields.kt",
+                "PlanNoticeRows.kt",
+                "AwayCards.kt",
+                "RealignCard.kt",
+                "SuggestionTriage.kt",
+                "RealignWeeks.kt",
+            )
 
         /**
          * Every UI file the availability run (feat 1.1 onwards) changed, scanned whole; the theme's own files, which
@@ -127,6 +139,7 @@ class ThemeTokenScanTest {
                     "PlanDiff.kt",
                     "PlanPhase.kt",
                     "PlanPreview.kt",
+                    "RealignChartView.kt",
                     "RealignHolder.kt",
                     "ReplacePlanDialog.kt",
                     "ReplaceWrite.kt",

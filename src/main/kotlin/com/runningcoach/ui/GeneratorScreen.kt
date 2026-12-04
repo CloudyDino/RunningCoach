@@ -59,15 +59,18 @@ fun GeneratorScreen(
         footer = { WriteBar(state, holder, athlete?.let(names::nameOf)) },
     ) {
         state.error?.let { ErrorText(it) }
-        if (realigning.open || realigning.result != null) RealignCard(realign)
+        if (realigning.open || realigning.result != null) RealignCard(realign, athlete?.let(names::nameOf))
         Split(stack, 5f, 6f, { FormCard(state, holder) }, {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.section)) {
                 PreviewCard(state, holder)
-                state.result?.let { CreateResultView(it) }
+                state.result?.let { CreateResultView(it, athlete?.let(names::nameOf)) }
             }
         })
     }
-    state.replacePrompt?.let { info -> ReplacePlanDialog(info, NEW_PLAN_REPLACES, { holder.confirmReplace() }, holder::declineReplace) }
+    state.replacePrompt?.let { info ->
+        val review = ReplaceReview(athleteName = athlete?.let(names::nameOf))
+        ReplacePlanDialog(info, NEW_PLAN_REPLACES, { holder.confirmReplace() }, holder::declineReplace, review)
+    }
 }
 
 @Composable

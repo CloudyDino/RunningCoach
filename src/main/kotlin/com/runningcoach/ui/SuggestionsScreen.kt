@@ -1,9 +1,9 @@
 package com.runningcoach.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -32,10 +32,12 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.runningcoach.app.AcceptResult
 import com.runningcoach.app.aiPrompt
 import com.runningcoach.app.methodId
+import com.runningcoach.app.shortReason
 import com.runningcoach.app.valueChange
 import com.runningcoach.domain.Change
 import com.runningcoach.domain.DiffLine
@@ -50,54 +52,62 @@ import com.runningcoach.domain.parseGoalTime
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
 import com.runningcoach.ui.components.ButtonKind
+import com.runningcoach.ui.components.ChipSpec
 import com.runningcoach.ui.components.ConfirmDialog
 import com.runningcoach.ui.components.DateField
 import com.runningcoach.ui.components.Dropdown
 import com.runningcoach.ui.components.ErrorText
 import com.runningcoach.ui.components.Field
+import com.runningcoach.ui.components.FilterPill
+import com.runningcoach.ui.components.GroupCard
+import com.runningcoach.ui.components.Hairline
+import com.runningcoach.ui.components.IconAction
 import com.runningcoach.ui.components.Inset
+import com.runningcoach.ui.components.Kbd
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Notice
 import com.runningcoach.ui.components.Panel
 import com.runningcoach.ui.components.Tag
 import com.runningcoach.ui.components.Tone
+import com.runningcoach.ui.components.WorkoutChange
 import com.runningcoach.ui.components.withCurrentDate
-import com.runningcoach.ui.theme.DataStyle
 import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.IconSize
 import com.runningcoach.ui.theme.Spacing
-import com.runningcoach.ui.theme.cardTitle
+import com.runningcoach.ui.theme.TriageSize
 import com.runningcoach.ui.theme.ext
 import java.time.LocalDate
+
+private const val REPORT_INJURY = "Report injury or illness"
 
 private const val EXTERNAL_PLAN_TEXT =
     "This plan wasn't built by RunningCoach, or intervals.icu could not read some of its workouts (a paced step has no " +
         "zone label, or a workout has no steps), so its zones and volume are uncertain and its suggestions are advisory only."
 
 /**
- * The suggestions page: folder and method choice, injury reports, suggestion cards with Accept/Reject, and the last
- * result. The Realign card, automatic or opened from an Away card, is [realign]'s (SPEC AC 77, 133).
+ * The suggestions page as a triage list (DESIGN "Suggestions"): the write rule, stated once for [athleteName], and the
+ * one method question; then the suggestions that can be accepted, grouped by kind behind a filter row ([triage]), several
+ * volume trims as one row, and the advisory rest collapsed under "For information". Each row opens to its card, with
+ * Accept and Reject. The Realign card, automatic or opened from an Away card, is [realign]'s (SPEC AC 77, 133); each
+ * receipt offers [onViewCalendar].
  */
 @Composable
 fun SuggestionsScreen(
     holder: SuggestionsHolder,
     realign: RealignHolder,
+    athleteName: String? = null,
+    onViewCalendar: (() -> Unit)? = null,
 ) {
     val state by holder.state.collectAsState()
     val realigning by realign.state.collectAsState()
     // An analysis whose inputs changed on another tab runs again as soon as it is shown.
     LaunchedEffect(state.stale) { holder.analyseIfStale() }
     val context = state.context
-    val count = context?.suggestions?.size
+    var reporting by remember { mutableStateOf(false) }
+    val planName = context?.folders?.firstOrNull { it.id == (state.selectedFolderId ?: context.folderId) }?.name
     Page(
         "Suggestions",
-        context =
-            count?.let {
-                "$it for ${context.folders
-                    .firstOrNull { f ->
-                        f.id == state.selectedFolderId ?: context.folderId
-                    }?.name ?: "this plan"}"
-            },
+        context = listOfNotNull(athleteName, planName).joinToString(" · ").ifBlank { null },
         loading = state.loading || state.writing,
         actions = {
             state.analysedAt?.let { Muted("Analysed ${it.format(Dates.time)}") }
@@ -114,40 +124,51 @@ fun SuggestionsScreen(
                     prefix = "Plan",
                 )
             }
+            if (context?.activeInjury == null && !reporting) {
+                // Below the Expanded width the header keeps only the icon, with its name as the tooltip.
+                if (LocalWindowWidth.current >= Breakpoints.Expanded) {
+                    AppButton(REPORT_INJURY, { reporting = true }, kind = ButtonKind.GHOST, icon = AppIcons.Heart)
+                } else {
+                    IconAction(AppIcons.Heart, REPORT_INJURY, { reporting = true })
+                }
+            }
             AppButton("Analyse again", { holder.analyse() }, icon = AppIcons.Refresh, enabled = !state.loading)
         },
     ) {
         state.error?.let { ErrorText(it) }
         if (context != null) {
-            if (context.folderId != null && !context.methodKnown) MethodChooser(holder)
-            if (!context.fullyLabelled) Notice(EXTERNAL_PLAN_TEXT, tone = Tone.ATTENTION)
+            WriteRule(athleteName)
+            if (context.folderId != null && !context.methodKnown) MethodQuestion(planName, holder)
         }
-        context?.record?.let { GoalPanel(it.goalTimeSec, holder) }
-        InjuryPanel(context?.activeInjury, holder)
-        state.result?.let { AcceptResultView(it) }
-        state.revision?.let { CreateResultView(it) }
-        if (realigning.open || realigning.result != null) RealignCard(realign)
+        InjuryRow(context?.activeInjury, reporting, { reporting = it }, holder)
+        context?.record?.let { GoalRow(it.goalTimeSec, holder) }
+        state.result?.let { AcceptResultView(it, athleteName, onViewCalendar) }
+        state.revision?.let { CreateResultView(it, athleteName, state.replaced, onViewCalendar) }
+        val realignShown = realigning.open || realigning.result != null
         if (context != null && !state.loading) {
-            if (context.suggestions.isEmpty()) {
-                Panel(Modifier.fillMaxWidth()) {
-                    Text("No suggestions", style = MaterialTheme.typography.titleMedium)
-                    Muted("The plan passes every rule for the runs and wellness on record.", small = false)
-                }
+            // The automatic card is the Realign card, with its race date or options, gate and write; shown again after
+            // each analysis, it stays as the user left it for the same layoff.
+            context.suggestions.filter { it.action is SuggestionAction.Realign }.forEach { suggestion ->
+                LaunchedEffect(suggestion.fingerprint) { realign.show(context, suggestion) }
             }
-            context.suggestions.forEach { suggestion ->
-                if (suggestion.action is SuggestionAction.Realign) {
-                    // The automatic card is the Realign card, with its race date or options, gate and write; shown again
-                    // after each analysis, it stays as the user left it for the same layoff.
-                    LaunchedEffect(suggestion.fingerprint) { realign.show(context, suggestion) }
-                } else {
-                    val onRealign = awayRealignAction(suggestion) { realign.show(context, null) }
-                    SuggestionCard(suggestion, canAccept = suggestion.writable && !state.writing, holder, onRealign)
-                }
+            val onRealign: () -> Unit = { realign.show(context, null) }
+            TriageList(context.suggestions, context.fullyLabelled, state.writing, holder, onRealign) { showRealign ->
+                if (showRealign && realignShown) RealignCard(realign, athleteName, onViewCalendar)
             }
+        } else if (realignShown) {
+            RealignCard(realign, athleteName, onViewCalendar)
         }
     }
     state.confirming?.let { ThresholdConfirm(it, holder) }
-    state.replacePrompt?.let { ReplacePlanDialog(it, REVISION_REPLACES, { holder.confirmReplace() }, holder::declineReplace) }
+    state.replacePrompt?.let {
+        ReplacePlanDialog(
+            it,
+            REVISION_REPLACES,
+            { holder.confirmReplace() },
+            holder::declineReplace,
+            awayReview(state.reviewing, context?.record?.goalTimeSec, athleteName),
+        )
+    }
 }
 
 /** An Away card's Realign action, [open], when the card offers it (SPEC AC 77): only on a plan that is realigned. */
@@ -156,10 +177,41 @@ internal fun awayRealignAction(
     open: () -> Unit,
 ): (() -> Unit)? = open.takeIf { (suggestion.action as? SuggestionAction.ReviseForAway)?.realignOffered == true }
 
-/** Shown while the folder's method is unknown: its suggestions cannot be accepted until one is chosen (AC 63). */
+/** The write rule, stated once: Accept writes to [athleteName]'s calendar, after showing what it adds and removes; then the keys. */
 @Composable
-private fun MethodChooser(holder: SuggestionsHolder) {
-    Notice("This plan's training method is unknown; choose it to enable the suggestion's \"Accept\" option.", tone = Tone.ATTENTION) {
+private fun WriteRule(athleteName: String?) {
+    val text =
+        buildAnnotatedString {
+            val rule = writeRuleText(athleteName)
+            val name = calendarOf(athleteName).removeSuffix(" calendar")
+            val at = rule.indexOf(name)
+            append(rule)
+            if (athleteName != null && at >= 0) addStyle(SpanStyle(fontWeight = FontWeight.Medium), at, at + name.length)
+        }
+    Notice(text) {
+        if (LocalWindowWidth.current >= Breakpoints.Medium) KeyHints()
+    }
+}
+
+/** The list's keys, as hints: J and K move, A accepts, R rejects. */
+@Composable
+private fun KeyHints() {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        listOf(listOf("J", "K") to "move", listOf("A") to "accept", listOf("R") to "reject").forEachIndexed { i, (keys, what) ->
+            if (i > 0) Muted("·")
+            keys.forEach { Kbd(it) }
+            Muted(what)
+        }
+    }
+}
+
+/** Asked while the folder's method is unknown, once: its suggestions cannot be accepted until one is chosen (AC 63). */
+@Composable
+private fun MethodQuestion(
+    planName: String?,
+    holder: SuggestionsHolder,
+) {
+    Notice(methodQuestion(planName), tone = Tone.ATTENTION, icon = AppIcons.Warning) {
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
             MethodId.entries.forEach { method ->
                 AppButton(method.displayName, { holder.chooseMethod(method) })
@@ -168,32 +220,293 @@ private fun MethodChooser(holder: SuggestionsHolder) {
     }
 }
 
-/** Reports an injury from a start date, or resolves the active one on a date; neither date can be after today. */
+/**
+ * The filter row and the groups it shows of [suggestions] ([triage]): [realign] the Realign card's slot, first; each
+ * kind of actionable suggestion; and the advisory ones collapsed under "For information", its one line saying why
+ * ([informationReason], from whether the plan is [fullyLabelled]). [onRealign] opens the Realign card from an Away card.
+ */
 @Composable
-private fun InjuryPanel(
-    active: InjuryReport?,
+private fun TriageList(
+    suggestions: List<Suggestion>,
+    fullyLabelled: Boolean,
+    writing: Boolean,
     holder: SuggestionsHolder,
+    onRealign: () -> Unit,
+    realign: @Composable (shown: Boolean) -> Unit,
+) {
+    val sorted = remember(suggestions) { triage(suggestions) }
+    // The Realign card stands for its suggestion, so no row repeats it.
+    val groups = sorted.groups.filter { it.kind != REALIGN_KIND }
+    val information = sorted.information.filter { it.action !is SuggestionAction.Realign }
+    val realigns =
+        sorted.groups
+            .firstOrNull { it.kind == REALIGN_KIND }
+            ?.suggestions
+            ?.size ?: 0
+    var filter by remember { mutableStateOf<TriageFilter>(TriageFilter.ToReview) }
+    var opened by remember { mutableStateOf(emptySet<String>()) }
+    val rows =
+        RowActions(writing, holder, onRealign, opened) { s ->
+            opened =
+                if (s.fingerprint in opened) opened - s.fingerprint else opened + s.fingerprint
+        }
+    if (suggestions.isEmpty()) {
+        realign(true)
+        Panel(Modifier.fillMaxWidth()) {
+            Text("No suggestions", style = MaterialTheme.typography.titleMedium)
+            Muted("The plan passes every rule for the runs and wellness on record.", small = false)
+        }
+        return
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+        FilterPill("To review", sorted.toReview, filter == TriageFilter.ToReview) { filter = TriageFilter.ToReview }
+        if (realigns > 0) {
+            val kind = TriageFilter.Kind(REALIGN_KIND)
+            FilterPill(REALIGN_KIND, realigns, filter == kind) { filter = kind }
+        }
+        groups.forEach { group ->
+            val kind = TriageFilter.Kind(group.kind)
+            FilterPill(group.kind, group.suggestions.size, filter == kind) { filter = kind }
+        }
+        if (information.isNotEmpty()) {
+            FilterPill("For information", information.size, filter == TriageFilter.Information) { filter = TriageFilter.Information }
+        }
+    }
+    realign(filter == TriageFilter.ToReview || filter == TriageFilter.Kind(REALIGN_KIND))
+    val shown = visibleGroups(sorted.copy(groups = groups), filter)
+    if (filter == TriageFilter.ToReview && sorted.toReview == 0) {
+        Muted("Nothing to accept for this plan; what the analysis found is under For information.", small = false)
+    }
+    shown.forEach { group ->
+        GroupCard(group.title, group.suggestions.size) {
+            val batch = trimBatch(group)
+            batch?.let { TrimBatchRow(it, rows) }
+            val rest = group.suggestions.filterNot { batch != null && it in batch.suggestions }
+            rest.forEachIndexed { i, s ->
+                if (i > 0 || batch != null) Hairline()
+                SuggestionRow(s, rows)
+            }
+        }
+    }
+    if (information.isNotEmpty() && filter !is TriageFilter.Kind) {
+        InformationGroup(information, fullyLabelled, filter == TriageFilter.Information, rows) {
+            filter = if (filter == TriageFilter.Information) TriageFilter.ToReview else TriageFilter.Information
+        }
+    }
+}
+
+/**
+ * What every row of the list shares: whether a write is in flight ([writing]), the [holder] its Accept and Reject call,
+ * the Away card's [onRealign], which rows are [opened] and how one is opened or closed ([toggle]).
+ */
+private class RowActions(
+    val writing: Boolean,
+    val holder: SuggestionsHolder,
+    val onRealign: () -> Unit,
+    val opened: Set<String>,
+    val toggle: (Suggestion) -> Unit,
+)
+
+/**
+ * The advisory suggestions, collapsed under one line saying why RunningCoach writes none of them ([informationReason]);
+ * [expanded] lists them, and [onToggle] shows or hides them.
+ */
+@Composable
+private fun InformationGroup(
+    advisory: List<Suggestion>,
+    fullyLabelled: Boolean,
+    expanded: Boolean,
+    rows: RowActions,
+    onToggle: () -> Unit,
+) {
+    val reason = informationReason(advisory, fullyLabelled)
+    val content: (@Composable ColumnScope.() -> Unit)? =
+        if (!expanded) {
+            null
+        } else {
+            {
+                if (!fullyLabelled) Muted(EXTERNAL_PLAN_TEXT, Modifier.padding(horizontal = Spacing.section, vertical = Spacing.l))
+                advisory.forEachIndexed { i, s ->
+                    if (i > 0 || !fullyLabelled) Hairline()
+                    SuggestionRow(s, rows, groupReason = reason)
+                }
+            }
+        }
+    GroupCard("For information", advisory.size, note = reason, trailing = {
+        AppButton(if (expanded) "Hide" else "Show", onToggle, kind = ButtonKind.GHOST)
+    }, content = content)
+}
+
+/**
+ * Several volume trims as one row ([trimBatchTitle]): the first trim's chips, how many more, and Review, which lists
+ * each trim to accept on its own ([TRIM_BATCH_NOTE]).
+ */
+@Composable
+private fun TrimBatchRow(
+    batch: TrimBatch,
+    rows: RowActions,
 ) {
     var open by remember { mutableStateOf(false) }
+    val first = batch.suggestions.first()
+    val neutral = ext.zoneE
+    Column {
+        FlowRow(
+            Modifier.fillMaxWidth().padding(horizontal = Spacing.section, vertical = Spacing.l),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.l),
+            verticalArrangement = Arrangement.spacedBy(Spacing.m),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f).widthIn(min = Spacing.section * ROW_TITLE_MIN)) {
+                Text(
+                    trimBatchTitle(batch, LocalUnits.current),
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Muted(if (open) TRIM_BATCH_NOTE else TRIM_BATCH_RULE)
+            }
+            val before = first.before?.name
+            val after = first.after?.name
+            if (before != null && after != null) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                    WorkoutChange(listOf(ChipSpec(before, neutral)), listOf(ChipSpec(after, neutral)))
+                    Muted("+${batch.runs - 1} more")
+                }
+            }
+            AppButton(if (open) "Hide" else "Review", { open = !open })
+        }
+        if (open) {
+            batch.suggestions.forEach { s ->
+                Hairline()
+                SuggestionRow(s, rows)
+            }
+        }
+    }
+}
+
+/** A row's title column is at least this many section gaps wide before the row wraps. */
+private const val ROW_TITLE_MIN = 14
+
+/**
+ * One suggestion's row: its date, its plain title and short reason, and Review, which opens its card; an advisory card
+ * opened in the "For information" group says why only when its group's line, [groupReason], does not.
+ */
+@Composable
+private fun SuggestionRow(
+    s: Suggestion,
+    rows: RowActions,
+    groupReason: String? = null,
+) {
+    val open = s.fingerprint in rows.opened
+    Column {
+        FlowRow(
+            Modifier.fillMaxWidth().padding(horizontal = Spacing.section, vertical = Spacing.l),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.l),
+            verticalArrangement = Arrangement.spacedBy(Spacing.m),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            // A fixed slot, so the titles of a group line up.
+            Box(Modifier.width(TriageSize.dayLabel)) { rowTag(s)?.let { Tag(it) } }
+            Column(Modifier.weight(1f).widthIn(min = Spacing.section * ROW_TITLE_MIN)) {
+                Text(
+                    rowTitle(s, LocalUnits.current),
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Muted(shortReason(s), maxLines = 1)
+            }
+            AppButton(if (open) "Hide" else "Review", { rows.toggle(s) })
+        }
+        if (open) {
+            Column(
+                Modifier.fillMaxWidth().padding(start = Spacing.section, end = Spacing.section, bottom = Spacing.xxl),
+                verticalArrangement = Arrangement.spacedBy(Spacing.l),
+            ) {
+                SuggestionDetail(s, rows, showWhy = groupReason == null || cardSaysWhy(s, groupReason))
+            }
+        }
+    }
+}
+
+/**
+ * An opened suggestion: its reason, its change ([ThresholdBasisView], [AwayCardBody], [DiffView] or its value change), its
+ * citation in small muted text, why it is advisory when [showWhy], and the button its action asks for ([cardButton]),
+ * Reject, and Copy for AI.
+ */
+@Composable
+private fun SuggestionDetail(
+    suggestion: Suggestion,
+    rows: RowActions,
+    showWhy: Boolean,
+) {
+    val clipboard = LocalClipboardManager.current
+    val holder = rows.holder
+    Text(suggestion.reason, Modifier.widthIn(max = 760.dp), style = MaterialTheme.typography.bodyMedium)
+    val threshold = suggestion.threshold
+    if (threshold != null) {
+        // The title already shows the setting and the anchor's T pace, in the display unit.
+        ThresholdBasisView(threshold)
+    } else if (suggestion.planDiff.isNotEmpty()) {
+        AwayCardBody(suggestion, awayRealignAction(suggestion, rows.onRealign))
+    } else if (suggestion.before != null && suggestion.after != null) {
+        DiffView(suggestion)
+    } else if (suggestion.currentValue != null || suggestion.proposedValue != null) {
+        Text(valueChange(suggestion), style = DataStyles.table)
+    }
+    Muted(suggestion.citation)
+    if (!suggestion.writable && showWhy) Notice(advisoryNotice(suggestion), transparent = true)
+    FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+        verticalArrangement = Arrangement.spacedBy(Spacing.m),
+        itemVerticalAlignment = Alignment.Bottom,
+    ) {
+        when (cardButton(suggestion)) {
+            CardButton.ACCEPT ->
+                if (suggestion.writable) {
+                    val label = if (suggestion.action is SuggestionAction.ReviseForAway) "Review and apply…" else "Accept"
+                    AppButton(label, { holder.accept(suggestion) }, kind = ButtonKind.PRIMARY, enabled = !rows.writing)
+                }
+            CardButton.NONE -> Unit
+        }
+        // Reject is secondary; an advisory card is only set aside, as it was never going to be written.
+        AppButton(if (suggestion.writable) "Reject" else "Dismiss", { holder.reject(suggestion) }, kind = ButtonKind.GHOST)
+        // From the Medium width the AI action sits apart, at the row's end.
+        if (LocalWindowWidth.current >= Breakpoints.Medium) Spacer(Modifier.weight(1f))
+        AppButton(
+            "Copy for AI",
+            { clipboard.setText(AnnotatedString(aiPrompt(suggestion))) },
+            kind = ButtonKind.GHOST,
+            icon = AppIcons.Copy,
+        )
+    }
+}
+
+/**
+ * The athlete's injury or illness, compact: an active one with Mark resolved; while [reporting], the form that reports
+ * one from a start date or resolves the active one on a date, neither after today. Report sits in the page header.
+ */
+@Composable
+private fun InjuryRow(
+    active: InjuryReport?,
+    reporting: Boolean,
+    setReporting: (Boolean) -> Unit,
+    holder: SuggestionsHolder,
+) {
     val date = remember { mutableStateOf<LocalDate?>(null) }
     var note by remember { mutableStateOf("") }
-    if (!open) {
-        if (active == null) {
-            Notice(
-                "No injury or illness reported. Reporting one pauses quality sessions and adds return-to-run suggestions.",
-                icon = AppIcons.Heart,
-            ) {
-                AppButton("Report injury or illness", { open = true })
-            }
-        } else {
+    if (!reporting) {
+        if (active != null) {
             Notice("Injury or illness since ${active.startDate}: ${active.note}", tone = Tone.ATTENTION, icon = AppIcons.Heart) {
-                AppButton("Mark resolved", { open = true })
+                AppButton("Mark resolved", { setReporting(true) })
             }
         }
         return
     }
     Panel(Modifier.fillMaxWidth()) {
-        Text(if (active == null) "Report injury or illness" else "Mark resolved", style = MaterialTheme.typography.titleSmall)
+        Text(if (active == null) REPORT_INJURY else "Mark resolved", style = MaterialTheme.typography.titleSmall)
+        Muted("Reporting one pauses quality sessions and adds return-to-run suggestions.")
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.l)) {
             DateField(
                 if (active == null) "Start date" else "Resolved on",
@@ -213,19 +526,19 @@ private fun InjuryPanel(
                     }
                     date.value = null
                     note = ""
-                    open = false
+                    setReporting(false)
                 },
                 kind = ButtonKind.PRIMARY,
                 enabled = date.value != null,
             )
-            AppButton("Cancel", { open = false }, kind = ButtonKind.GHOST)
+            AppButton("Cancel", { setReporting(false) }, kind = ButtonKind.GHOST)
         }
     }
 }
 
-/** The analysed plan's goal, which it can be given or changed at any time (SPEC AC 83); shown when its record keeps one. */
+/** The analysed plan's goal as one compact row, which it can be given or changed at any time (SPEC AC 83). */
 @Composable
-private fun GoalPanel(
+private fun GoalRow(
     goalSec: Int?,
     holder: SuggestionsHolder,
 ) {
@@ -237,10 +550,20 @@ private fun GoalPanel(
         }
         return
     }
-    val text =
-        goalSec?.let { "Race goal ${formatDuration(it.toLong())}. A layoff moves the goal, never the pace bands." }
-            ?: "No race goal is set for this plan."
-    Notice(text) { AppButton(if (goalSec == null) "Set goal" else "Edit goal", { editing = true }) }
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (goalSec != null) {
+            Text("Race goal", style = MaterialTheme.typography.bodyMedium)
+            Text(formatDuration(goalSec.toLong()), style = DataStyles.table)
+            Muted("A layoff moves the goal, never the pace bands.")
+        } else {
+            Muted("No race goal is set for this plan.", small = false)
+        }
+        AppButton(if (goalSec == null) "Set goal" else "Edit goal", { editing = true }, kind = ButtonKind.GHOST)
+    }
 }
 
 /** An `h:mm:ss` or `m:ss` field storing the plan's goal, starting from [goalSec]; [onDone] closes it. */
@@ -264,64 +587,6 @@ private fun GoalEditor(
             enabled = seconds != null,
         )
         AppButton("Cancel", onDone, kind = ButtonKind.GHOST)
-    }
-}
-
-/** One suggestion, with the button its action asks for ([cardButton]). */
-@Composable
-private fun SuggestionCard(
-    suggestion: Suggestion,
-    canAccept: Boolean,
-    holder: SuggestionsHolder,
-    onRealign: (() -> Unit)?,
-) {
-    val clipboard = LocalClipboardManager.current
-    Panel(Modifier.fillMaxWidth()) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(Spacing.ml),
-            verticalArrangement = Arrangement.spacedBy(Spacing.s),
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(cardTitle(suggestion, LocalUnits.current), style = MaterialTheme.typography.cardTitle)
-            // Amber only where the user can act on it.
-            Tag(categoryTag(suggestion), if (suggestion.writable) Tone.ATTENTION else Tone.NEUTRAL)
-            Text(suggestionMeta(suggestion, onCard = true), style = DataStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Text(suggestion.reason, Modifier.widthIn(max = 760.dp), style = MaterialTheme.typography.bodyMedium)
-        val threshold = suggestion.threshold
-        if (threshold != null) {
-            // The title already shows the setting and the anchor's T pace, in the display unit.
-            ThresholdBasisView(threshold)
-        } else if (suggestion.planDiff.isNotEmpty()) {
-            AwayCardBody(suggestion, onRealign)
-        } else if (suggestion.before != null && suggestion.after != null) {
-            DiffView(suggestion)
-        } else if (suggestion.currentValue != null || suggestion.proposedValue != null) {
-            Text(valueChange(suggestion), style = DataStyles.table)
-        }
-        Muted(suggestion.citation)
-        if (!suggestion.writable) Notice(advisoryNotice(suggestion), transparent = true)
-        FlowRow(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.m),
-            verticalArrangement = Arrangement.spacedBy(Spacing.m),
-            itemVerticalAlignment = Alignment.Bottom,
-        ) {
-            when (cardButton(suggestion)) {
-                CardButton.ACCEPT -> AppButton("Accept", { holder.accept(suggestion) }, kind = ButtonKind.PRIMARY, enabled = canAccept)
-                CardButton.NONE -> Unit
-            }
-            // An advisory card is only set aside; it was never going to be written.
-            AppButton(if (suggestion.writable) "Reject" else "Dismiss", { holder.reject(suggestion) })
-            // From the Medium width the AI action sits apart, at the row's end.
-            if (LocalWindowWidth.current >= Breakpoints.Medium) Spacer(Modifier.weight(1f))
-            AppButton(
-                "Copy for AI",
-                { clipboard.setText(AnnotatedString(aiPrompt(suggestion))) },
-                kind = ButtonKind.GHOST,
-                icon = AppIcons.Copy,
-            )
-        }
     }
 }
 
@@ -410,42 +675,4 @@ private fun DiffText(line: DiffLine) {
             }
         }
     Text(text, style = DataStyles.text, color = MaterialTheme.colorScheme.onSurface)
-}
-
-@Composable
-private fun AcceptResultView(result: AcceptResult) {
-    when (result) {
-        is AcceptResult.Success ->
-            Panel(Modifier.fillMaxWidth()) {
-                Notice("Accepted and written to intervals.icu.", tone = Tone.SUCCESS, icon = AppIcons.Check)
-                result.written.forEach { Muted("${it.type} ${it.id}") }
-                VerificationReportView(result.report)
-            }
-        is AcceptResult.VerificationFailed ->
-            Panel(Modifier.fillMaxWidth()) {
-                Notice("Written, but verification failed: ${result.failingChecks.joinToString(", ")}", tone = Tone.DANGER)
-                result.written.forEach { Muted("${it.type} ${it.id}") }
-                VerificationReportView(result.report)
-            }
-        is AcceptResult.Failure ->
-            Panel(Modifier.fillMaxWidth()) {
-                Notice(result.message, tone = Tone.DANGER)
-                if (result.written.isNotEmpty()) {
-                    Muted("Already written to intervals.icu before it stopped:")
-                    result.written.forEach { Muted("${it.type} ${it.id}") }
-                }
-                if (result.uncertain.isNotEmpty()) {
-                    Muted("May have been changed in intervals.icu; check the workout and the applied plan:")
-                    result.uncertain.forEach { Muted("${it.type} ${it.id}") }
-                }
-            }
-        is AcceptResult.NotWritable -> Notice("Not written: ${result.reason}.", tone = Tone.ATTENTION)
-        AcceptResult.Busy -> Notice("Another write for this athlete is still running.", tone = Tone.ATTENTION)
-        AcceptResult.Stale ->
-            Notice(
-                "Not written: this suggestion is out of date (the plan, its settings, the fitness anchor or the threshold " +
-                    "setting changed since the analysis); it is being analysed again.",
-                tone = Tone.ATTENTION,
-            )
-    }
 }

@@ -6,13 +6,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.runningcoach.app.REMOVED_WORKOUT
 import com.runningcoach.domain.PlanDiffLine
+import com.runningcoach.ui.components.ChipSpec
 import com.runningcoach.ui.components.Inset
 import com.runningcoach.ui.components.Muted
+import com.runningcoach.ui.components.WorkoutChange
 import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.Spacing
+import com.runningcoach.ui.theme.ext
 
 // Column weights of the diff's label (a date or a week), Now and Proposed columns.
 private const val LABEL_WEIGHT = 1.5f
@@ -50,6 +54,59 @@ internal fun PlanDiff(
         }
     }
 }
+
+/**
+ * An Away card's diff by date as chips (SPEC AC 62): each workout it changes, under its [labelHeader] column, struck
+ * through and then what it becomes, [REMOVED_WORKOUT] for a removal; below the Medium width each date sits above its
+ * change.
+ */
+@Composable
+internal fun PlanDiffChips(
+    lines: List<PlanDiffLine>,
+    labelHeader: String,
+) {
+    val stacked = LocalWindowWidth.current < Breakpoints.Medium
+    val neutral = MaterialTheme.colorScheme.outline
+    Inset {
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            if (!stacked) Muted(labelHeader)
+            lines.forEach { line ->
+                val change =
+                    @Composable { m: Modifier ->
+                        WorkoutChange(
+                            listOf(ChipSpec(line.now, neutral)),
+                            listOfNotNull(line.proposed?.let { ChipSpec(it, neutral) }),
+                            m,
+                            emptyText = REMOVED_WORKOUT,
+                        )
+                    }
+                if (stacked) {
+                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+                        Text(line.label, style = DataStyles.table)
+                        change(Modifier)
+                    }
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                        Text(line.label, Modifier.weight(LABEL_WEIGHT), style = DataStyles.table, maxLines = 1)
+                        change(Modifier.weight(2 * TITLE_WEIGHT))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** [this] chip as drawn: in its zone's colour, the race colour for a race, else the neutral outline colour. */
+@Composable
+internal fun ChipWorkout.spec(): ChipSpec =
+    ChipSpec(
+        title,
+        when {
+            race -> ext.race
+            zone != null -> ext.zone(zone)
+            else -> MaterialTheme.colorScheme.outline
+        },
+    )
 
 /** One diff row at a narrow width: its label, then what it is now above what it becomes. */
 @Composable

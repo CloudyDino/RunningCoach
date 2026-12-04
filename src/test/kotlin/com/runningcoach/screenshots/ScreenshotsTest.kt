@@ -24,7 +24,11 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.runningcoach.app.AcceptResult
 import com.runningcoach.app.AppServices
+import com.runningcoach.app.CreateResult
+import com.runningcoach.app.ReplaceInfo
+import com.runningcoach.app.WrittenObject
 import com.runningcoach.data.API_KEY_ACCOUNT
 import com.runningcoach.data.ActivityDto
 import com.runningcoach.data.AppPreferences
@@ -44,21 +48,33 @@ import com.runningcoach.data.StepDto
 import com.runningcoach.data.TrainingPlanDto
 import com.runningcoach.data.WorkoutDocDto
 import com.runningcoach.data.WorkoutDto
+import com.runningcoach.domain.CheckResult
+import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.HALF_MARATHON_M
 import com.runningcoach.domain.MARATHON_M
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.TEN_K_M
+import com.runningcoach.domain.VerificationReport
+import com.runningcoach.domain.Zone
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.TEST_API_KEY
+import com.runningcoach.ui.AcceptResultView
+import com.runningcoach.ui.AddedWorkouts
 import com.runningcoach.ui.App
 import com.runningcoach.ui.AppTab
+import com.runningcoach.ui.ChipWorkout
 import com.runningcoach.ui.ConnectionFooter
+import com.runningcoach.ui.CreateResultView
+import com.runningcoach.ui.DayChange
 import com.runningcoach.ui.OLD_WORKOUTS_DELETED
 import com.runningcoach.ui.PlanPreview
+import com.runningcoach.ui.REALIGN_REPLACES
+import com.runningcoach.ui.ReplaceReview
+import com.runningcoach.ui.ReplaceReviewSheet
 import com.runningcoach.ui.components.AppMenu
 import com.runningcoach.ui.components.Inset
 import com.runningcoach.ui.components.Muted
@@ -272,8 +288,10 @@ class ScreenshotsTest {
                 AppTab.SUGGESTIONS,
                 ownerSettings = AthleteSettings(awayPeriods = listOf(AwayPeriodRecord("$AWAY_FIRST", "${AWAY_FIRST.plusDays(6)}"))),
                 plans = mapOf("$FOLDER" to record),
+                // The injury's row opens to its card, then the away period's, each its first row still closed.
+                steps = listOf({ it.click(it.bounds("Review").center) }, { it.click(it.bounds("Review").center) }),
                 inspect = { scene ->
-                    shown = scene.has("Away 21 Dec – 27 Dec") && scene.nodes().any { n -> n.labels().any { OLD_WORKOUTS_DELETED in it } }
+                    shown = scene.has("21–27 Dec") && scene.nodes().any { n -> n.labels().any { OLD_WORKOUTS_DELETED in it } }
                     columns = scene.has("Date")
                 },
             )
@@ -320,8 +338,8 @@ class ScreenshotsTest {
             ownerSettings = anchored,
             plans = mapOf("$FOLDER" to realignable),
             steps = listOf { it.click(it.bounds("Realign").center) },
-            until = { it.has("Realign the plan") && it.has("Week of") },
-            inspect = { shown = it.has("Race date") && it.has("Week of") && it.has("Accept") },
+            until = { it.has("Race date") && it.has("Review and apply…") },
+            inspect = { shown = it.has("Race date") && it.has("BIGGEST CHANGES") && it.has("Review and apply…") },
         )
         assertTrue(shown)
     }
@@ -342,11 +360,107 @@ class ScreenshotsTest {
             ownerSettings =
                 anchored.copy(awayPeriods = listOf(AwayPeriodRecord("$TAPER_AWAY_FIRST", "${TAPER_AWAY_FIRST.plusDays(9)}"))),
             plans = mapOf("$FOLDER" to realignable),
-            steps = listOf { it.click(it.bounds("Realign").center) },
-            until = { it.has("Realign the plan") && it.has("Week of") },
+            // The injury's and the away period's rows open to their cards; the away period's Realign action opens the card.
+            steps =
+                listOf(
+                    { it.click(it.bounds("Review").center) },
+                    { it.click(it.bounds("Review").center) },
+                    { it.click(it.bounds("Realign").center) },
+                ),
+            until = { it.has("Race date") },
             inspect = { shown = it.has("Race date") && it.nodes().any { n -> n.labels().any { "consider a later race" in it } } },
         )
         assertTrue(shown)
+    }
+
+    /**
+     * The Suggestions triage list on a plan built here (DESIGN "Suggestions"): the write rule, the filter row, the Away and
+     * Volume groups with several trims as one row, and the advisory rest under "For information"; wide and narrow, in
+     * both themes. The Realign card's chart is captured light and narrow too.
+     */
+    @Test
+    fun `render the grouped suggestions and the Realign chart`() {
+        for (theme in listOf("DARK", "LIGHT")) {
+            for ((width, height) in listOf(1440 to AWAY_CARD_HEIGHT, 720 to AWAY_CARD_HEIGHT)) {
+                var grouped = false
+                render(
+                    "${theme.lowercase()}-$width-suggestions-grouped",
+                    width,
+                    height,
+                    theme,
+                    AppTab.SUGGESTIONS,
+                    ownerSettings = anchored.copy(awayPeriods = listOf(AwayPeriodRecord("$AWAY_FIRST", "${AWAY_FIRST.plusDays(6)}"))),
+                    plans = mapOf("$FOLDER" to realignable),
+                    inspect = { grouped = it.has("To review") && it.has("Away periods") },
+                )
+                assertTrue(grouped, "$theme $width")
+            }
+        }
+        for ((name, width, theme) in listOf(Triple("light-1440", 1440, "LIGHT"), Triple("dark-720", 720, "DARK"))) {
+            var charted = false
+            render(
+                "$name-generate-realign",
+                width,
+                REALIGN_HEIGHT,
+                theme,
+                AppTab.GENERATE,
+                ownerSettings = anchored,
+                plans = mapOf("$FOLDER" to realignable),
+                steps = listOf { it.click(it.bounds("Realign").center) },
+                until = { it.has("Race date") && it.has("Review and apply…") },
+                inspect = { charted = it.has("BIGGEST CHANGES") },
+            )
+            assertTrue(charted, name)
+        }
+    }
+
+    /**
+     * The review sheet a replace raises before anything is written (DESIGN "Review before writing"), and the receipts
+     * after a plan write and an Accept, in both themes, wide and narrow.
+     */
+    @Test
+    fun `render the review sheet and the receipts`() {
+        val info = ReplaceInfo(FOLDER, PLAN_NAME, REPLACED_COUNT, today.plusDays(1))
+        val chip = { title: String, zone: Zone -> ChipWorkout(title, zone) }
+        val days =
+            listOf(
+                DayChange("Thu 10 Dec", listOf(chip("Easy 4.0 mi", Zone.E)), listOf(chip("Easy 4.6 mi + 6 Strides", Zone.E))),
+                DayChange("Sat 12 Dec", listOf(chip("5 × 1000 m I", Zone.I)), emptyList()),
+                DayChange("Tue 15 Dec", listOf(chip("Easy 4.0 mi + strides", Zone.E)), listOf(chip("Easy 5.2 mi", Zone.E))),
+                DayChange("Wed 16 Dec", listOf(chip("2 × 15 min T", Zone.T)), listOf(chip("Easy 5.2 mi", Zone.E))),
+                DayChange("Sat 19 Dec", listOf(chip("5 × 1000 m I", Zone.I)), listOf(chip("5 × 400 m R", Zone.R))),
+            )
+        val review =
+            ReplaceReview(
+                "Realign",
+                "realigned",
+                NAMES.getValue(OWNER),
+                AddedWorkouts(ADDED_COUNT, today.plusDays(1), LocalDate.of(2027, 3, 21)),
+                HALF_GOAL_SEC to HALF_GOAL_SEC + GOAL_MOVE_SEC,
+                days,
+            )
+        val report = VerificationReport(listOf(CheckResult("Weekly volume within the ceiling", CheckStatus.PASS, "")))
+        val created = CreateResult.Success(FOLDER + 1, List(ADDED_COUNT) { it.toLong() }, applied = true, report = report)
+        val accepted =
+            AcceptResult.Success(
+                listOf(WrittenObject(WrittenObject.WORKOUT, "1001"), WrittenObject(WrittenObject.TRAINING_PLAN, OWNER)),
+                report,
+            )
+        for (theme in ThemeMode.entries.filter { it != ThemeMode.SYSTEM }) {
+            for ((width, height) in listOf(1000 to 760, 420 to 1000)) {
+                renderComponent("${theme.name.lowercase()}-$width-review-sheet", width, height, theme) {
+                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.section)) {
+                        ReplaceReviewSheet(info, REALIGN_REPLACES, review, {}, {})
+                    }
+                }
+                renderComponent("${theme.name.lowercase()}-$width-receipts", width, height / 2, theme) {
+                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.section)) {
+                        CreateResultView(created, NAMES.getValue(OWNER), info) {}
+                        AcceptResultView(accepted, NAMES.getValue(OWNER)) {}
+                    }
+                }
+            }
+        }
     }
 
     /**
@@ -871,6 +985,11 @@ class ScreenshotsTest {
 
         // A 1:45:00 half-marathon goal; tall enough for the injury's card and the away period's below it.
         const val HALF_GOAL_SEC = 6300
+
+        // The review sheet's synthetic figures: workouts added and removed, and the goal moved by 63 s.
+        const val ADDED_COUNT = 63
+        const val REPLACED_COUNT = 68
+        const val GOAL_MOVE_SEC = 63
         const val AWAY_CARD_HEIGHT = 1800
 
         /** A frame's length; also the real time each frame waits for intervals.icu fakes answering on other threads. */

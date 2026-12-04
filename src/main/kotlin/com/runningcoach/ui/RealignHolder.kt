@@ -30,8 +30,9 @@ import java.time.LocalDate
 /**
  * The Realign card (SPEC AC 133, 139–147, 226, 227): [enabled] while the selected athlete's applied plan can be
  * realigned; [open] while the card shows, its [proposal] once computed, while [loading] it; [writing] while a write for
- * the athlete is in flight; [replacePrompt] the applied plan Accept would replace, awaiting the go-ahead; [result] the
- * last write and [error] the last failure.
+ * the athlete is in flight; [replacePrompt] the applied plan Accept would replace, awaiting the go-ahead, and [replaced]
+ * the one the user confirmed replacing; [result] the last write and [error] the last failure. [chart] is what the card
+ * draws of the proposal ([realignChart]).
  */
 data class RealignState(
     val enabled: Boolean = false,
@@ -42,6 +43,8 @@ data class RealignState(
     val replacePrompt: ReplaceInfo? = null,
     val result: CreateResult? = null,
     val error: String? = null,
+    val chart: RealignChart? = null,
+    val replaced: ReplaceInfo? = null,
 )
 
 /** A realigned plan, [proposal] of [ctx]'s analysis, to write. */
@@ -126,7 +129,7 @@ class RealignHolder(
      * automatic card does not keep it from showing (SPEC AC 147, 226).
      */
     fun open(): Job {
-        mutableState.update { it.copy(open = true, proposal = null, result = null) }
+        mutableState.update { it.copy(open = true, proposal = null, chart = null, result = null) }
         replace.clear()
         return reanalysed { Realigner.propose(it) }
     }
@@ -191,11 +194,18 @@ class RealignHolder(
         val proposal = state.value.proposal ?: return completedJob()
         val ctx = context?.accept ?: return completedJob()
         if (!proposal.acceptable || state.value.writing) return completedJob()
+        mutableState.update { it.copy(replaced = null) }
         return replace.launch(session.selectedAthleteId.value, RealignWrite(proposal, ctx))
     }
 
-    /** Writes the proposal the pending replace prompt was raised for; nothing when it belongs to another athlete. */
-    fun confirmReplace(): Job = replace.confirm()
+    /**
+     * Writes the proposal the pending replace prompt was raised for, keeping that prompt as [RealignState.replaced] for
+     * the receipt; nothing when it belongs to another athlete.
+     */
+    fun confirmReplace(): Job {
+        mutableState.update { it.copy(replaced = it.replacePrompt) }
+        return replace.confirm()
+    }
 
     /** Dismisses the replace prompt without sending anything. */
     fun declineReplace() = replace.decline()
@@ -220,17 +230,20 @@ class RealignHolder(
         }
     }
 
-    /** Shows [proposal] of [analysed] on its card, computed on [compute], with the automatic card's [cardFingerprint]. */
+    /**
+     * Shows [proposal] of [analysed] on its card, with the chart it draws, both computed on [compute], and the automatic
+     * card's [cardFingerprint].
+     */
     private suspend fun propose(
         analysed: AnalysisContext,
         cardFingerprint: String?,
         proposal: (AnalysisInput) -> RealignProposal,
     ) {
         val input = checkNotNull(analysed.realignableInput)
-        val proposed = withContext(compute) { proposal(input) }
+        val (proposed, chart) = withContext(compute) { proposal(input).let { it to realignChart(input, it) } }
         context = analysed
         fingerprint = cardFingerprint ?: proposed.layoff?.let(Realigner::fingerprint)
-        mutableState.update { it.copy(proposal = proposed) }
+        mutableState.update { it.copy(proposal = proposed, chart = chart) }
     }
 
     /** The open card's plan realigned again by [proposal] from what its analysis read. */
