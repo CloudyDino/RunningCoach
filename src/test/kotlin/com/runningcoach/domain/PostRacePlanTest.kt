@@ -37,11 +37,11 @@ class PostRacePlanTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("methods")
+    @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
     fun `every distance's recovery keeps AC 122-128 at 7 and 3 runs a week, with no check finding or FAIL`(method: TrainingMethod) {
         for (distance in PostRaceChecks.RECOVERY_DAYS.keys) {
             for (runs in listOf(7, 3)) {
-                val plan = generate(PlanFixtures.postRaceRequest(method, distance, runsPerWeek = runs))
+                val plan = PlanFixtures.generate(PlanFixtures.postRaceRequest(method, distance, runsPerWeek = runs))
                 try {
                     PostRaceChecks.assertRecoveryPlan(plan)
                     PlanFixtures.assertIntentHolds(plan)
@@ -57,7 +57,7 @@ class PostRacePlanTest {
         // Race Sunday 7 Mar, 40 mi a week over 5 runs: days 1-4 (Mon-Thu) at 4.0 mi a run, days 5-7 (Fri-Sun) at 6.0 mi.
         val method = DanielsMethod()
         val request = PlanFixtures.postRaceRequest(method, FIVE_K_M)
-        val plan = generate(request.copy(postRace = request.postRace?.copy(vRace = 40 * METERS_PER_MILE)))
+        val plan = PlanFixtures.generate(request.copy(postRace = request.postRace?.copy(vRace = 40 * METERS_PER_MILE)))
         val miles = plan.workouts.map { it.date.dayOfWeek to PlanFixtures.stepVolume(it, VolumeUnit.DISTANCE_M) / METERS_PER_MILE }
         val runDays = schedule(plan.spec).runDays
 
@@ -75,7 +75,7 @@ class PostRacePlanTest {
         // Race Sunday 7 Mar, 60 mi a week, 5 runs Mon, Tue, Wed, Fri, Sun: every recovery week is a calendar week.
         val method = DanielsMethod()
         val miles = { distance: Double ->
-            generate(PlanFixtures.postRaceRequest(method, distance)).workouts.associate {
+            PlanFixtures.generate(PlanFixtures.postRaceRequest(method, distance)).workouts.associate {
                 ChronoUnit.DAYS.between(PlanFixtures.START.minusDays(1), it.date).toInt() to
                     PlanFixtures.stepVolume(it, VolumeUnit.DISTANCE_M) / METERS_PER_MILE
             }
@@ -100,7 +100,7 @@ class PostRacePlanTest {
         val method = DanielsMethod()
         val plan = { distance: Double ->
             val request = PlanFixtures.postRaceRequest(method, distance, runsPerWeek = 3)
-            generate(request.copy(postRace = request.postRace?.copy(vRace = 40 * METERS_PER_MILE)))
+            PlanFixtures.generate(request.copy(postRace = request.postRace?.copy(vRace = 40 * METERS_PER_MILE)))
         }
         val milesOn = { p: GeneratedPlan, day: Long ->
             PlanFixtures.stepVolume(p.workouts.single { it.date == PlanFixtures.START.plusDays(day - 1) }, VolumeUnit.DISTANCE_M) /
@@ -160,7 +160,7 @@ class PostRacePlanTest {
             (1..1000).forEach { k -> assertEquals(k, limitUnits(k * whole, whole), "$unit $k units") }
         }
         val request = PlanFixtures.postRaceRequest(DanielsMethod(), HALF_MARATHON_M, runsPerWeek = 7)
-        val plan = generate(request.copy(postRace = request.postRace?.copy(vRace = 40 * METERS_PER_MILE)))
+        val plan = PlanFixtures.generate(request.copy(postRace = request.postRace?.copy(vRace = 40 * METERS_PER_MILE)))
         val cap = GradedReturn.cap(0.5, 40 * METERS_PER_MILE, 7, VolumeUnit.DISTANCE_M)
 
         assertEquals(2.8, cap / METERS_PER_MILE, 1e-9)
@@ -169,10 +169,10 @@ class PostRacePlanTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("methods")
+    @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
     fun `a marathon's recovery weeks hold 3, 3, 4, 4 and 5 runs, never more than the runs per week (AC 125)`(method: TrainingMethod) {
         val counts = { runs: Int ->
-            val plan = generate(PlanFixtures.postRaceRequest(method, MARATHON_M, runsPerWeek = runs))
+            val plan = PlanFixtures.generate(PlanFixtures.postRaceRequest(method, MARATHON_M, runsPerWeek = runs))
             val race = checkNotNull(plan.spec.postRace).raceDate
             (1..5).map { r -> plan.workouts.count { Math.ceilDiv(ChronoUnit.DAYS.between(race, it.date).toInt(), 7) == r } }
         }
@@ -205,13 +205,13 @@ class PostRacePlanTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("methods")
+    @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
     fun `a start days after the race leaves the recovery days before it empty and ends on the last recovery day (AC 128)`(
         method: TrainingMethod,
     ) {
         val start = PlanRequestValidator.defaultStartDate(PlanFixtures.TODAY).plusDays(3)
         val race = start.minusDays(5)
-        val plan = generate(PlanFixtures.postRaceRequest(method, FIFTEEN_K_M, start = start, runsPerWeek = 7, raceDate = race))
+        val plan = PlanFixtures.generate(PlanFixtures.postRaceRequest(method, FIFTEEN_K_M, start = start, runsPerWeek = 7, raceDate = race))
 
         assertEquals(start, plan.workouts.first().date)
         assertEquals(race.plusDays(14), plan.workouts.last().date)
@@ -257,20 +257,12 @@ class PostRacePlanTest {
     @Test
     fun `a V_race too low for any run at the method minimum is a valid empty plan the verifier passes`() {
         val request = PlanFixtures.postRaceRequest(DanielsMethod(), MARATHON_M)
-        val plan = generate(request.copy(postRace = request.postRace?.copy(vRace = 5 * METERS_PER_MILE)))
+        val plan = PlanFixtures.generate(request.copy(postRace = request.postRace?.copy(vRace = 5 * METERS_PER_MILE)))
         val report = PlanVerifier.preWrite(plan, PlanFixtures.TODAY)
 
         assertEquals(emptyList(), plan.workouts)
         assertEquals(CheckStatus.PASS, report.checks.single { it.name == CheckNames.WORKOUT_COUNT }.status)
         assertEquals(CheckStatus.SKIPPED, report.checks.single { it.name == CheckNames.RACE_DATE }.status)
         assertTrue(report.passed)
-    }
-
-    private fun generate(request: PlanRequest): GeneratedPlan =
-        PlanGenerator.generate(assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec)
-
-    companion object {
-        @JvmStatic
-        fun methods(): List<TrainingMethod> = listOf(DanielsMethod(), SinglesMethod())
     }
 }

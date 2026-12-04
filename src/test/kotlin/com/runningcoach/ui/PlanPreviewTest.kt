@@ -3,16 +3,12 @@ package com.runningcoach.ui
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.FIVE_K_M
 import com.runningcoach.domain.GeneratedPlan
-import com.runningcoach.domain.PlanGenerator
-import com.runningcoach.domain.PlanRequestValidator
-import com.runningcoach.domain.PlanValidation
 import com.runningcoach.domain.SinglesMethod
 import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.testing.PlanFixtures
 import org.junit.jupiter.api.Test
 import java.time.DayOfWeek
 import kotlin.test.assertEquals
-import kotlin.test.assertIs
 import kotlin.test.assertNull
 
 class PlanPreviewTest {
@@ -21,7 +17,7 @@ class PlanPreviewTest {
         start: DayOfWeek,
     ): GeneratedPlan {
         val request = PlanFixtures.requestAtMiles(method, 5, weeks = 12, runsPerWeek = 5, raceDistanceM = FIVE_K_M, start)
-        return PlanGenerator.generate(assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec)
+        return PlanFixtures.generate(request)
     }
 
     @Test

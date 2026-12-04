@@ -729,7 +729,7 @@ class PlanGeneratorPropertiesTest {
         // 5 mi over 5 runs from a Saturday: the lead-in has only Sunday's long run. Its share of 5 mi is a mile, the
         // Daniels minimum, so it keeps it; Singles' 50 min share 10 min a run, under its 20 min minimum, so keeps none.
         val request = PlanFixtures.requestAtMiles(method, 5, weeks = 12, runsPerWeek = 5, raceDistanceM = FIVE_K_M, DayOfWeek.SATURDAY)
-        val plan = PlanGenerator.generate(assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec)
+        val plan = PlanFixtures.generate(request)
         val leadIn = plan.workouts.filter { it.weekIndex == 0 }
 
         assertEquals(1, plan.spec.leadInWeeks)
@@ -834,7 +834,7 @@ class PlanGeneratorPropertiesTest {
     @Test
     fun `a low-volume week keeps the most easy runs that each keep the minimum, so 5 mi over 5 runs keeps 4`() {
         val request = PlanFixtures.requestAtMiles(DanielsMethod(), 5, weeks = 12, runsPerWeek = 5, raceDistanceM = FIVE_K_M)
-        val plan = PlanGenerator.generate(assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec)
+        val plan = PlanFixtures.generate(request)
         val week1 = plan.workouts.filter { it.weekIndex == plan.spec.weekIndex(1) }
 
         // 4.9 mi: five runs cannot each take a mile, four can, with a long run of 30% of the week beside three easy runs.
@@ -913,7 +913,7 @@ class PlanGeneratorPropertiesTest {
     ) {
         val runs = 5
         val request = PlanFixtures.requestAtMiles(methodFor(id), miles, weeks = 16, runsPerWeek = runs, raceDistanceM = FIVE_K_M)
-        val plan = PlanGenerator.generate(assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec)
+        val plan = PlanFixtures.generate(request)
         val counts = (0 until plan.spec.weeks).map { week -> plan.workouts.count { it.weekIndex == week } }
 
         assertTrue(counts.first() < runs, "week 1 runs $counts")

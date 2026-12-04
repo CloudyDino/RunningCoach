@@ -221,6 +221,9 @@ object PlanFixtures {
     /** [request]'s validated spec; the request must validate Ok. */
     fun spec(request: PlanRequest): PlanSpec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request), "$request").spec
 
+    /** The plan for [request] as the plan builder generates it: validated, which it must be Ok, then generated. */
+    fun generate(request: PlanRequest): GeneratedPlan = PlanGenerator.generate(spec(request))
+
     /** The plan for [request] and the plan for the same spec without its availability. */
     fun plans(request: PlanRequest): Pair<GeneratedPlan, GeneratedPlan> {
         val spec = spec(request)

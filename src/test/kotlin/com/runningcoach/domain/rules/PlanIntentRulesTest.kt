@@ -8,9 +8,7 @@ import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.PlanGenerator
 import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanRequest
-import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanType
-import com.runningcoach.domain.PlanValidation
 import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.RepeatBlock
 import com.runningcoach.domain.Rule
@@ -26,7 +24,6 @@ import org.junit.jupiter.api.Test
 import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlin.test.assertEquals
-import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 /** Rules 1, 2, 4 and 5 judging a plan by its intent (SPEC AC 180, 181, 183, 218, 223, 234; RR-2). */
@@ -34,7 +31,7 @@ class PlanIntentRulesTest {
     private val daniels = DanielsMethod()
 
     /** A 12-week, 5-run Daniels race plan from 30 mi a week, under no effective ceiling. */
-    private val plain = plan(request(daniels))
+    private val plain = PlanFixtures.generate(request(daniels))
 
     @Test
     fun `rule 1 proposes nothing for a down week, the week after, an away, return-window or limited week, or a Post-race plan (AC 180)`() {
@@ -88,7 +85,7 @@ class PlanIntentRulesTest {
             assertEquals(1, rule5(plan, plain.intent).size, "$kind: a break without it")
             assertEquals(emptyList(), rule5(plan, intent), kind)
         }
-        val downWeeks = plan(request(daniels, downWeekEvery = daniels.defaultDownWeekEvery))
+        val downWeeks = PlanFixtures.generate(request(daniels, downWeekEvery = daniels.defaultDownWeekEvery))
         assertTrue(downWeeks.weeks.any { it.downWeek && it.index < downWeeks.spec.peakWeekIndex }, "a pre-peak down week")
         assertEquals(emptyList(), rule5(downWeeks, downWeeks.intent))
     }
@@ -96,7 +93,7 @@ class PlanIntentRulesTest {
     @Test
     fun `rules 4 and 5 judge nothing in a Base, Maintenance or Post-race plan, even with a race-dated workout (AC 183)`() {
         // A 10-week Daniels Base plan whose T sessions are hand-edited to I, judged against a race on its last Sunday.
-        val base = plan(request(daniels, planType = PlanType.BASE))
+        val base = PlanFixtures.generate(request(daniels, planType = PlanType.BASE))
         val raceDate = base.spec.endDate
         val intervals =
             base.copy(
@@ -188,9 +185,9 @@ class PlanIntentRulesTest {
         val plans =
             listOf(
                 plain,
-                plan(request(SinglesMethod(), downWeekEvery = 4)),
-                plan(request(daniels, planType = PlanType.BASE)),
-                plan(request(SinglesMethod(), planType = PlanType.MAINTENANCE)),
+                PlanFixtures.generate(request(SinglesMethod(), downWeekEvery = 4)),
+                PlanFixtures.generate(request(daniels, planType = PlanType.BASE)),
+                PlanFixtures.generate(request(SinglesMethod(), planType = PlanType.MAINTENANCE)),
             )
         for (plan in plans) {
             val raised = raised(plan, WEEK)
@@ -234,7 +231,7 @@ class PlanIntentRulesTest {
     fun `a hand-edited run one step above the generator's guard after a down week is flagged by the replaced week's longest run (RR-2)`() {
         // 30 mi a week with an 18 mi recent long run: every guard is 19 mi, above the plan's own long runs.
         val request = request(daniels, downWeekEvery = daniels.defaultDownWeekEvery).copy(recentLongestRun = 18 * METERS_PER_MILE)
-        val plan = plan(request)
+        val plan = PlanFixtures.generate(request)
         val off = PlanGenerator.generate(plan.spec.copy(downWeekEvery = null))
         val down = plan.weeks.first { it.downWeek }.index
         val after = down + 1
@@ -312,9 +309,6 @@ class PlanIntentRulesTest {
             downWeekEvery = downWeekEvery,
             planType = planType,
         )
-
-    private fun plan(request: PlanRequest): GeneratedPlan =
-        PlanGenerator.generate(assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec)
 
     private companion object {
         // The week the rule 1 cases raise, a full week before any down week, and how much they add to it.

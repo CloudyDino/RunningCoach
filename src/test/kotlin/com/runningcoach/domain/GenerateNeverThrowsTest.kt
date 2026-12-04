@@ -67,7 +67,7 @@ class GenerateNeverThrowsTest {
                     baseWeeks = 8,
                     limitedWeekdays = mapOf(DayOfWeek.TUESDAY to 19 * SECONDS_PER_MINUTE),
                 )
-        val plan = PlanGenerator.generate(assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec)
+        val plan = PlanFixtures.generate(request)
 
         for (week in plan.weeks) {
             val runs = plan.workouts.filter { it.weekIndex == week.index }

@@ -16,7 +16,6 @@ import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanRequest
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanType
-import com.runningcoach.domain.PlanValidation
 import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.Rule
 import com.runningcoach.domain.RulesEngine
@@ -30,7 +29,6 @@ import org.junit.jupiter.api.Test
 import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlin.test.assertEquals
-import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -41,10 +39,10 @@ class PlanRecordMappingTest {
     @Test
     fun `Base, Maintenance and Post-race records store their type and no race, a Post-race record its race in its own fields (AC 131)`() {
         val method = DanielsMethod()
-        val base = record(plan(athleteRequest(method).copy(planType = PlanType.BASE, raceDate = null, baseWeeks = 10)))
-        val maintenance = record(plan(athleteRequest(method).copy(planType = PlanType.MAINTENANCE, raceDate = null)))
+        val base = record(PlanFixtures.generate(athleteRequest(method).copy(planType = PlanType.BASE, raceDate = null, baseWeeks = 10)))
+        val maintenance = record(PlanFixtures.generate(athleteRequest(method).copy(planType = PlanType.MAINTENANCE, raceDate = null)))
         val raceDay = start.minusDays(1)
-        val postRace = record(plan(PlanFixtures.postRaceRequest(method, HALF_MARATHON_M)))
+        val postRace = record(PlanFixtures.generate(PlanFixtures.postRaceRequest(method, HALF_MARATHON_M)))
 
         assertEquals(listOf("BASE", "MAINTENANCE", "POST_RACE"), listOf(base, maintenance, postRace).map { it.planType })
         for (record in listOf(base, maintenance, postRace)) {
@@ -77,7 +75,7 @@ class PlanRecordMappingTest {
                 availability = availability,
                 limitedWeekdays = mapOf(DayOfWeek.THURSDAY to null),
             )
-        val plan = plan(request)
+        val plan = PlanFixtures.generate(request)
         val spec = plan.spec
         val off = PlanGenerator.generate(spec.copy(downWeekEvery = null))
         val downWeeks = plan.weeks.filter { it.downWeek }.map { it.index }
@@ -139,7 +137,7 @@ class PlanRecordMappingTest {
                 requestedStartDate = start.toString(),
                 runsPerWeek = 5,
             )
-        val plan = edited(plan(athleteRequest(DanielsMethod()).copy(downWeekEvery = 3)))
+        val plan = edited(PlanFixtures.generate(athleteRequest(DanielsMethod()).copy(downWeekEvery = 3)))
 
         assertEquals(PlanIntent.NONE, DtoMapping.planIntent(legacy))
         val suggestions = PlanFixtures.analyse(plan, DtoMapping.planIntent(legacy))
@@ -162,7 +160,10 @@ class PlanRecordMappingTest {
                                 capSec = LIMITED_CAP_SEC,
                             ).days,
                 )
-            val built = plan(athleteRequest(method).copy(downWeekEvery = method.defaultDownWeekEvery, availability = availability))
+            val built =
+                PlanFixtures.generate(
+                    athleteRequest(method).copy(downWeekEvery = method.defaultDownWeekEvery, availability = availability),
+                )
             // The edit in week 8, which its limited days hold, is left unjudged only through the recorded intent.
             for (plan in listOf(built, edited(built), edited(built, raisedWeek = 8))) {
                 val written = writtenChecks(plan, DtoMapping.planRecord(plan, FOLDER_ID, OWNER, ATHLETE))
@@ -246,9 +247,6 @@ class PlanRecordMappingTest {
             currentVolume = PlanFixtures.athleteVolume(method),
             recentLongestRun = PlanFixtures.athleteLongestRun(method),
         )
-
-    private fun plan(request: PlanRequest): GeneratedPlan =
-        PlanGenerator.generate(assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec)
 
     private fun record(plan: GeneratedPlan): PlanRecord = DtoMapping.planRecord(plan, FOLDER_ID, OWNER, ATHLETE)
 

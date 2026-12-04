@@ -4,7 +4,6 @@ import com.runningcoach.testing.PlanFixtures
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import kotlin.test.assertEquals
-import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class PlanVerifierTest {
@@ -411,7 +410,7 @@ class PlanVerifierTest {
                 PlanFixtures.postRaceRequest(method, MARATHON_M),
             )
         for (request in requests) {
-            val plan = PlanGenerator.generate(assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec)
+            val plan = PlanFixtures.generate(request)
             val written = plan.written().map { it.copy(folderId = FOLDER_ID) }
             // As read back after the create: zoned by labels, with the record's null race date.
             val report =
