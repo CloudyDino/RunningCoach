@@ -3,6 +3,8 @@ package com.runningcoach.ui
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.data.AppPreferences
+import com.runningcoach.data.AthleteSettings
+import com.runningcoach.data.AwayPeriodRecord
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.FolderCalendar
@@ -597,6 +599,28 @@ class CalendarHolderTest {
             holder.refresh().join()
 
             assertEquals(mapOf(8L to MethodId.SINGLES), holder.state.value.methods)
+            session.close()
+        }
+
+    @Test
+    fun `the selected athlete's prefs away periods reach the grid (AC 21)`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":8}""")
+            ownerFolders()
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
+            val away = AwayPeriodRecord("2027-03-08", "2027-03-10", "LIMITED", maxMinutes = 30, note = "Conference")
+            PreferencesStore(dir.resolve("preferences.json"))
+                .save(AppPreferences(athletes = mapOf(OWNER to AthleteSettings(awayPeriods = listOf(away)))))
+            val session = session()
+            val holder = CalendarHolder(session, backgroundScope)
+
+            holder.refresh().join()
+
+            val spans = holder.state.value.spans()
+            assertEquals((8..10).map { LocalDate.of(2027, 3, it) }, spans.map { it.date })
+            assertEquals(setOf("Away · Conference · Limited ≤ 30 min"), spans.map { it.label }.toSet())
+            assertTrue(spans.all { it.hatched })
             session.close()
         }
 

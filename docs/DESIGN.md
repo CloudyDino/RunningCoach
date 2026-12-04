@@ -12,12 +12,16 @@ read them through the theme (`ext.<role>`), never as literals, and this file nam
 | `hairline` | 1 dp borders and dividers instead of shadows; the Material `outline` slot takes the same colour. Also the plan preview's down-week bar (`weekBarColor`), so a down week reads as a gap in the phase colours |
 | `spanInjured` | An INJURED calendar span: a tinted bar across every day it covers |
 | `spanSick` | A SICK calendar span: a tinted bar across every day it covers |
-| `spanHoliday` | A HOLIDAY calendar span: a tinted bar across every day it covers |
+| `spanHoliday` | A HOLIDAY calendar span, or an away period kept in the app: a tinted bar across every day it covers |
+| `spanLightAlpha` | The lighter tint of a span whose training availability is NORMAL, about half the usual span tint, since it restricts nothing |
+| `spanHatch` | Diagonal stripes over an away period kept in the app, drawn on its `spanHoliday` bar so it reads apart from a HOLIDAY event |
 
-A span bar is the role's colour tinted at `SPAN_TINT_ALPHA` (components/Data.kt) behind its label ("Injured · Calf
-strain"). The label shows on the span's first day and at the start of each week row it continues into. Planned
-workouts on a day an INJURED or SICK span covers keep their chips, drawn at `DE_EMPHASISED_ALPHA` (CalendarScreen.kt);
-a holiday alone leaves them as they are.
+A span bar is the role's colour tinted at `SPAN_TINT_ALPHA` (components/Data.kt), or at `spanLightAlpha` for a NORMAL
+span, behind its label ("Injured · Calf strain"). An away period is labelled "Away", then its note; a LIMITED span adds
+"Limited", with its cap when it has one ("Away · Limited ≤ 45 min"). The label shows on the span's first day and at the
+start of each week row it continues into. Planned workouts on a day a LIMITED or UNAVAILABLE INJURED or SICK span covers
+keep their chips, drawn at `DE_EMPHASISED_ALPHA` (CalendarScreen.kt); a NORMAL one, a holiday or an away period alone
+leaves them as they are.
 
 ## Sizes
 

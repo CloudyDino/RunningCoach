@@ -1,5 +1,6 @@
 package com.runningcoach.ui
 
+import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CalendarMapper
 import com.runningcoach.domain.CalendarSpan
@@ -9,10 +10,12 @@ import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RUN_TYPES
 import com.runningcoach.domain.RunActivity
+import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.Zone
+import com.runningcoach.domain.formatMinutes
 import com.runningcoach.domain.leaves
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.volume
@@ -39,8 +42,8 @@ enum class EntryState(
 /**
  * One chip on the month grid. [zone] is the workout's main training zone, null when the workout is unknown;
  * [plannedDistanceM] / [plannedTimeSec] are the workout's volume as the domain estimates it, each present only when
- * the workout states that kind of volume; [activity] is the run that completed it. A planned workout on a day a SICK or
- * INJURED span covers is [deEmphasised] (AC 28, 29).
+ * the workout states that kind of volume; [activity] is the run that completed it. A planned workout on a day a LIMITED
+ * or UNAVAILABLE SICK or INJURED span covers is [deEmphasised] (AC 28, 29; SPEC AC 20).
  */
 data class DayEntry(
     val date: LocalDate,
@@ -61,15 +64,31 @@ data class DayEntry(
 }
 
 /**
- * A SICK, INJURED or HOLIDAY span on [date], one of the days it covers, labelled by its category and name, never as a
- * note (AC 25). Its piece of the bar [starts] and [ends] the bar on the span's first and last day, and [showsLabel] on
- * the first day and at the start of each week row it continues into.
+ * A SICK, INJURED, HOLIDAY or away span on [date], one of the days it covers, labelled by its category and name, never
+ * as a note (AC 25); an away period has no name, so its note stands in. Its piece of the bar [starts] and [ends] the bar
+ * on the span's first and last day, and [showsLabel] on the first day and at the start of each week row it continues
+ * into. A NORMAL span is [light], and an away period is [hatched] (AC 21, 22).
  */
 data class SpanEntry(
     val span: CalendarSpan,
     val date: LocalDate,
 ) {
-    val label: String get() = listOf(span.kind.displayName, span.name).filter { it.isNotBlank() }.joinToString(" · ")
+    val label: String
+        get() {
+            val limit =
+                if (span.effectiveAvailability == Availability.LIMITED) {
+                    Availability.LIMITED.displayName + span.capSec?.let { " ≤ ${formatMinutes(it.toDouble())}" }.orEmpty()
+                } else {
+                    null
+                }
+            return listOfNotNull(span.kind.displayName, if (span.kind == SpanKind.AWAY) note else span.name, limit)
+                .filter { it.isNotBlank() }
+                .joinToString(" · ")
+        }
+
+    val light: Boolean get() = !span.restricts
+
+    val hatched: Boolean get() = span.kind == SpanKind.AWAY
 
     val starts: Boolean get() = date == span.first
 
@@ -93,7 +112,7 @@ data class SpanEntry(
             }
 }
 
-/** One grid day: its chips, and the [spans] covering it, INJURED then SICK then HOLIDAY. */
+/** One grid day: its chips, and the [spans] covering it, INJURED then SICK then HOLIDAY then away. */
 data class CalendarDay(
     val date: LocalDate,
     val inMonth: Boolean,
@@ -135,8 +154,9 @@ object MonthGrid {
 
     /**
      * The week rows of [month]. [events] and [activities] may reach past the grid (see [readSpan]): they pair with each
-     * other across its edges, but only chips and runs dated on the grid are shown and counted. A span shows on every
-     * grid day it covers, however long before the grid it started (AC 24, 26).
+     * other across its edges, but only chips and runs dated on the grid are shown and counted. A span, the athlete's
+     * [awaySpans] among them, shows on every grid day it covers, however long before the grid it started (AC 21, 24, 26);
+     * a planned workout is dimmed only under an illness span that restricts training (AC 20).
      */
     fun build(
         month: YearMonth,
@@ -144,10 +164,11 @@ object MonthGrid {
         activities: List<RunActivity>,
         workouts: Map<Long, PlanWorkout>,
         today: LocalDate,
+        awaySpans: List<CalendarSpan> = emptyList(),
     ): List<CalendarWeek> {
         val (first, last) = span(month)
         val byDate = entries(events, activities, workouts, today).groupBy { it.date }
-        val spans = EventSpans.spans(events)
+        val spans = EventSpans.spans(events) + awaySpans
         val runDistance =
             activities
                 .filter { it.type in RUN_TYPES }
@@ -160,7 +181,7 @@ object MonthGrid {
                     (0L until DayOfWeek.entries.size).map { offset ->
                         val date = monday.plusDays(offset)
                         val covering = EventSpans.covering(spans, date)
-                        val ill = covering.any { it.kind.illness }
+                        val ill = covering.any { it.kind.illness && it.restricts }
                         val entries = byDate[date].orEmpty().map { if (ill && it.state.planned) it.copy(deEmphasised = true) else it }
                         CalendarDay(date, YearMonth.from(date) == month, date == today, entries, covering.map { SpanEntry(it, date) })
                     }

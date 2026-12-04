@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.drawText
@@ -318,9 +319,14 @@ fun WorkoutChip(
 // A span's tint, stronger than a done chip's so a bar reads behind the chips of its days.
 private const val SPAN_TINT_ALPHA = 0.24f
 
+// The gap between a hatched span bar's stripes, and their width.
+private val HatchSpacing = 6.dp
+private val HatchStroke = 1.dp
+
 /**
  * One day's piece of a multi-day span bar tinted in [color]: its corners are rounded only where the span [starts] or
- * [ends], so the pieces of one span read as one bar; [label] names it on the pieces that carry it.
+ * [ends], so the pieces of one span read as one bar; [label] names it on the pieces that carry it. A [light] bar takes
+ * the lighter tint and a [hatched] one is striped, both theme roles.
  */
 @Composable
 fun SpanBar(
@@ -330,16 +336,20 @@ fun SpanBar(
     ends: Boolean,
     modifier: Modifier = Modifier,
     selected: Boolean = false,
+    light: Boolean = false,
+    hatched: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) {
     val start = if (starts) ChipCorner else 0.dp
     val end = if (ends) ChipCorner else 0.dp
     val shape = RoundedCornerShape(topStart = start, bottomStart = start, topEnd = end, bottomEnd = end)
+    val tint = color.copy(alpha = if (light) ext.spanLightAlpha else SPAN_TINT_ALPHA)
+    val hatch = ext.spanHatch
     Text(
         label.orEmpty(),
         modifier.chipFrame(
             shape,
-            Modifier.background(color.copy(alpha = SPAN_TINT_ALPHA)),
+            Modifier.background(tint).then(if (hatched) Modifier.drawBehind { stripes(hatch) } else Modifier),
             selected,
             MaterialTheme.colorScheme.primary,
             onClick,
@@ -349,6 +359,16 @@ fun SpanBar(
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
     )
+}
+
+/** Diagonal [color] stripes across the whole area, [HatchSpacing] apart. */
+private fun DrawScope.stripes(color: Color) {
+    val step = HatchSpacing.toPx()
+    var x = -size.height
+    while (x < size.width) {
+        drawLine(color, Offset(x, size.height), Offset(x + size.height, 0f), HatchStroke.toPx())
+        x += step
+    }
 }
 
 /** How a [DataTable] cell is drawn. */

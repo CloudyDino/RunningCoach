@@ -92,7 +92,7 @@ private val WeekColumnWidth = 116.dp
 /** How far below the page top the overlaid detail opens, clear of the header. */
 private val DrawerTop = 72.dp
 
-/** How strongly a planned workout on a sick or injured day shows (AC 28). */
+/** How strongly a planned workout on a sick or injured day that restricts training shows (AC 28; SPEC AC 20). */
 private const val DE_EMPHASISED_ALPHA = 0.4f
 
 /** The zones the legend explains, in order; strides join them only when the month has a strides chip (CA-7). */
@@ -321,6 +321,8 @@ private fun DayCell(
                 ends = entry.ends,
                 modifier = Modifier.fillMaxWidth(),
                 selected = entry.span.eventId == selectedSpanId,
+                light = entry.light,
+                hatched = entry.hatched,
                 onClick = { onSelect(CalendarSelection.Span(entry)) },
             )
         }

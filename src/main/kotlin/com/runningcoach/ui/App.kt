@@ -196,9 +196,11 @@ private fun Shell(
         remember { GeneratorHolder(session, writer, sessionScope, Dispatchers.Default).also { it.load() } }
     val awayPeriods =
         remember {
-            // The plan builder's inputs and the analysis read away periods, so each change reloads one and stales the other.
+            // The plan builder's inputs, the calendar and the analysis read away periods, so each change reloads the first
+            // two and stales the analysis.
             val onChanged = {
                 generator.load()
+                calendar.refresh()
                 suggestions.markStale()
             }
             AwayPeriodsHolder(session, sessionScope, onChanged).also { it.load() }

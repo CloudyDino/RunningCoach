@@ -53,6 +53,10 @@ data class ExtendedColors(
     val spanSick: Color,
     val spanInjured: Color,
     val spanHoliday: Color,
+    /** The tint of a span whose training availability is NORMAL: a lighter bar, since it restricts nothing. */
+    val spanLightAlpha: Float,
+    /** The stripes over an away period kept in the app's preferences, so it reads apart from a HOLIDAY event. */
+    val spanHatch: Color,
     /** Text drawn on a data or athlete colour, such as avatar initials. */
     val onData: Color,
 )
@@ -83,6 +87,8 @@ internal val DarkExtended =
         spanSick = Color(0xFF60A5FA),
         spanInjured = Color(0xFFFF8A9A),
         spanHoliday = Color(0xFF2DD4BF),
+        spanLightAlpha = 0.12f,
+        spanHatch = Color(0x732DD4BF),
         onData = Color(0xFF0F0F1A),
     )
 
@@ -112,6 +118,8 @@ internal val LightExtended =
         spanSick = Color(0xFF1E66F5),
         spanInjured = Color(0xFFE64553),
         spanHoliday = Color(0xFF179299),
+        spanLightAlpha = 0.12f,
+        spanHatch = Color(0x73179299),
         onData = Color(0xFF0F0F1A),
     )
 

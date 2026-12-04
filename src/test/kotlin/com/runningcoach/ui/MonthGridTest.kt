@@ -1,5 +1,8 @@
 package com.runningcoach.ui
 
+import com.runningcoach.app.DtoMapping
+import com.runningcoach.data.AwayPeriodRecord
+import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.DistanceUnit
@@ -385,6 +388,106 @@ class MonthGridTest {
         assertEquals(setOf(EntryState.NOTE, EntryState.UNPLANNED), onInjuredDay.map { it.state }.toSet())
         assertEquals(3, onInjuredDay.size)
         assertTrue(onInjuredDay.none { it.deEmphasised })
+    }
+
+    @Test
+    fun `a planned workout is dimmed only under a LIMITED or UNAVAILABLE sick or injured span (AC 20)`() {
+        val days = (14..18).map { LocalDate.of(2026, 12, it) }
+        val events =
+            listOf(
+                spanEvent(90, "SICK", days[0], days[0]).copy(trainingAvailability = "NORMAL"),
+                spanEvent(91, "INJURED", days[1], days[1]).copy(trainingAvailability = "NORMAL"),
+                spanEvent(92, "SICK", days[2], days[2]).copy(trainingAvailability = "LIMITED", maxTrainingTimeSec = 1800),
+                spanEvent(93, "INJURED", days[3], days[3]).copy(trainingAvailability = "UNAVAILABLE"),
+                // No availability on the event: UNAVAILABLE, dimmed as before.
+                spanEvent(94, "INJURED", days[4], days[4]),
+            ) + days.mapIndexed { i, day -> event(100L + i, day, easy.id) }
+        val entries =
+            MonthGrid
+                .build(december, events, emptyList(), mapOf(easy.id to easy), today)
+                .flatMap { w -> w.days.flatMap { it.entries } }
+                .associateBy { it.event?.id }
+
+        assertEquals(listOf(false, false, true, true, true), (100L..104L).map { entries.getValue(it).deEmphasised })
+    }
+
+    @Test
+    fun `a prefs away period shows on every visible day it covers, labelled Away with its note and hatched (AC 21)`() {
+        // Thursday 24 Dec through Tuesday 5 Jan: two week rows and a month boundary.
+        val away =
+            DtoMapping.awaySpans(
+                listOf(
+                    AwayPeriodRecord("2026-12-24", "2027-01-05", note = "trip"),
+                    AwayPeriodRecord("2026-12-08", "2026-12-09"),
+                ),
+            )
+        val trip = away.first().eventId
+        val weeks = MonthGrid.build(december, emptyList(), emptyList(), emptyMap(), today, away)
+        val january = MonthGrid.build(YearMonth.of(2027, 1), emptyList(), emptyList(), emptyMap(), today, away)
+
+        // December's grid ends on Sunday 3 Jan; January's starts on Monday 28 Dec.
+        assertEquals(dates(LocalDate.of(2026, 12, 24), LocalDate.of(2027, 1, 3)), daysWith(weeks, trip))
+        assertEquals(dates(LocalDate.of(2026, 12, 28), LocalDate.of(2027, 1, 5)), daysWith(january, trip))
+        val pieces = (weeks + january).flatMap { w -> w.days.flatMap { it.spans } }
+        assertEquals(setOf("Away · trip", "Away"), pieces.map { it.label }.toSet())
+        assertEquals(listOf("Away"), pieces.filter { it.span.eventId == away.last().eventId }.map { it.label }.distinct())
+        assertTrue(pieces.all { it.hatched && !it.light && it.span.kind == SpanKind.AWAY })
+        for (colors in listOf(DarkExtended, LightExtended)) {
+            assertTrue(pieces.all { colors.span(it.span.kind) == colors.spanHoliday })
+        }
+        // A HOLIDAY event on an away day shows too, before the away period; only the away period is hatched.
+        val holiday = spanEvent(95, "HOLIDAY", LocalDate.of(2026, 12, 24), LocalDate.of(2026, 12, 24), "Lisbon")
+        val both =
+            MonthGrid
+                .build(december, listOf(holiday), emptyList(), emptyMap(), today, away)
+                .flatMap { it.days }
+                .single { it.date == holiday.date }
+                .spans
+        assertEquals(listOf("Holiday · Lisbon" to false, "Away · trip" to true), both.map { it.label to it.hatched })
+    }
+
+    @Test
+    fun `a span carries its availability, NORMAL light, LIMITED names its cap, UNAVAILABLE is unchanged (AC 22)`() {
+        val day = LocalDate.of(2026, 12, 15)
+
+        fun entry(
+            availability: String?,
+            capSec: Int? = null,
+            sports: List<String>? = null,
+        ) = MonthGrid
+            .build(
+                december,
+                listOf(
+                    spanEvent(96, "SICK", day, day, "Flu").copy(
+                        trainingAvailability = availability,
+                        maxTrainingTimeSec = capSec,
+                        canTrainSports = sports,
+                    ),
+                ),
+                emptyList(),
+                emptyMap(),
+                today,
+            ).flatMap { it.days }
+            .single { it.date == day }
+            .spans
+            .single()
+
+        assertEquals("Sick · Flu" to true, entry("NORMAL").let { it.label to it.light })
+        assertEquals("Sick · Flu · Limited" to false, entry("LIMITED").let { it.label to it.light })
+        assertEquals("Sick · Flu · Limited ≤ 45 min", entry("LIMITED", capSec = 2700).label)
+        assertEquals("Sick · Flu · Limited", entry("LIMITED", sports = listOf("Run", "Ride")).label)
+        // Limited to sports that are not running is UNAVAILABLE for a runner (AC 12).
+        assertEquals("Sick · Flu" to false, entry("LIMITED", capSec = 2700, sports = listOf("Ride")).let { it.label to it.light })
+        assertEquals("Sick · Flu" to false, entry("UNAVAILABLE").let { it.label to it.light })
+        assertEquals("Sick · Flu" to false, entry(null).let { it.label to it.light })
+        assertTrue(listOf("NORMAL", "LIMITED", "UNAVAILABLE").none { entry(it).hatched })
+        // A prefs Limited period: its note, then its cap.
+        val limited = DtoMapping.awaySpans(listOf(AwayPeriodRecord("$day", "$day", "LIMITED", maxMinutes = 45, note = "trip")))
+        val away = SpanEntry(limited.single(), day)
+        assertEquals("Away · trip · Limited ≤ 45 min", away.label)
+        assertEquals("Away · Limited ≤ 45 min", SpanEntry(limited.single().copy(note = null), day).label)
+        assertFalse(away.light)
+        assertTrue(SpanEntry(limited.single().copy(availability = Availability.NORMAL), day).light)
     }
 
     @Test

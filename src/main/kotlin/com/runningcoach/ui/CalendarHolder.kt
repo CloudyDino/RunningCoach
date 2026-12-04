@@ -1,11 +1,13 @@
 package com.runningcoach.ui
 
 import com.runningcoach.app.AthleteSession
+import com.runningcoach.app.DtoMapping
 import com.runningcoach.app.PreferencesException
 import com.runningcoach.app.methodId
 import com.runningcoach.app.prefsIo
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CalendarMapper
+import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.FolderCalendar
 import com.runningcoach.domain.FolderSnapshot
@@ -91,6 +93,7 @@ class CalendarHolder(
     private val monthLoads = runner(Kind.MONTH)
     private var monthEvents: List<CalendarEvent> = emptyList()
     private var monthActivities: List<RunActivity> = emptyList()
+    private var awaySpans: List<CalendarSpan> = emptyList()
     private var folderWorkouts: Map<Long, PlanWorkout> = emptyMap()
 
     init {
@@ -102,6 +105,7 @@ class CalendarHolder(
             mutableState.update { CalendarState(folders = it.folders, methods = it.methods, month = it.month) }
             monthEvents = emptyList()
             monthActivities = emptyList()
+            awaySpans = emptyList()
             folderWorkouts = emptyMap()
             refresh()
         }
@@ -189,10 +193,19 @@ class CalendarHolder(
     private suspend fun today(): LocalDate =
         state.value.today ?: session.today().also { today -> mutableState.update { it.copy(today = it.today ?: today) } }
 
-    /** Reads the events and runs around the month on the grid now, and builds it. */
+    /** Reads the events and runs around the month on the grid now, and the athlete's away periods, and builds it. */
     private suspend fun loadMonth() {
         val month = state.value.month ?: return
         val today = today()
+        val athleteId = session.selectedAthleteId.value
+        val away =
+            try {
+                session.services.prefsIo("read") { it.load().settings(athleteId).awayPeriods }
+            } catch (e: PreferencesException) {
+                // The away periods only shade the grid; the calendar shows without them.
+                session.services.logger("Calendar away periods unreadable: ${e.message}")
+                emptyList()
+            }
         val (from, to) = MonthGrid.readSpan(month)
         // The read span's own events, and in a read of their own those that began up to a year before the grid and may
         // still cover it (AC 148).
@@ -202,6 +215,7 @@ class CalendarHolder(
         if (state.value.month != month) return
         monthEvents = events
         monthActivities = activities
+        awaySpans = DtoMapping.awaySpans(away)
         rebuildGrid()
     }
 
@@ -220,7 +234,7 @@ class CalendarHolder(
         val st = state.value
         val month = st.month ?: return
         val today = st.today ?: return
-        val weeks = MonthGrid.build(month, monthEvents, monthActivities, folderWorkouts, today)
+        val weeks = MonthGrid.build(month, monthEvents, monthActivities, folderWorkouts, today, awaySpans)
         mutableState.update { s ->
             val days = weeks.flatMap { it.days }
             val rebuilt =
