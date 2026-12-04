@@ -272,13 +272,13 @@ class RevisionServiceTest {
         return RevisionService(session, PlanWriter(session, VerificationRunner(session)))
     }
 
-    /** Stores the replaced plan's record, as [record], and the athlete's away period. */
-    private fun storePrefs(record: PlanRecord = replacedRecord) =
-        store.update {
-            it
-                .copy(plans = mapOf("$OLD_ID" to record))
-                .withAthlete(OWNER) { s -> s.copy(awayPeriods = listOf(AwayPeriodRecord("$awayFirst", "$awayLast"))) }
-        }
+    /** Stores the replaced plan's record, as [record], and the athlete's away [periods], by default the one away period. */
+    private fun storePrefs(
+        record: PlanRecord = replacedRecord,
+        periods: List<AwayPeriodRecord> = listOf(AwayPeriodRecord("$awayFirst", "$awayLast")),
+    ) = store.update {
+        it.copy(plans = mapOf("$OLD_ID" to record)).withAthlete(OWNER) { s -> s.copy(awayPeriods = periods) }
+    }
 
     private suspend fun analyse(): AnalysisContext = AnalysisService(session).analyse(null, null)
 
@@ -589,6 +589,29 @@ class RevisionServiceTest {
             val leadIn = { c: Pair<LocalDate?, Any?> -> c.first?.let { mondayOnOrBefore(it) == revisedStart } == true }
             assertEquals(cuts(before).filterNot(leadIn), cuts(after).filterNot(leadIn))
             assertTrue(cuts(before).filter(leadIn).containsAll(cuts(after).filter(leadIn)), "${cuts(after)}")
+        }
+
+    @Test
+    fun `two short trips in consecutive weeks accepted one after the other write revisions that verify, as rule 2 judges them`() =
+        runTest {
+            // Sunday of the down week; away Monday and Tuesday of each of the next two weeks but one.
+            today = start.plusWeeks(3).plusDays(6)
+            val trips = listOf(start.plusWeeks(5), start.plusWeeks(6)).map { DateStretch(it, it.plusDays(1)) }
+            Library()
+            storePrefs(periods = trips.map { AwayPeriodRecord("${it.first}", "${it.last}") })
+            val revisions = revisions()
+
+            for ((i, trip) in trips.withIndex()) {
+                val context = analyse()
+                val card = context.suggestions.single { it.ruleId == RuleIds.AWAY && it.revise.stretch == trip }
+                val ctx = checkNotNull(context.accept)
+                val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(revisions.acceptAway(card, ctx, OWNER, false))
+                val result = revisions.acceptAway(card, ctx, OWNER, true, prompt.info.currentPlanId)
+
+                val success = assertIs<CreateResult.Success>(result, "trip $i")
+                assertTrue(success.report.passed, "trip $i: ${success.report}")
+                assertTrue(analyse().suggestions.none { it.ruleId == RuleIds.rule(2) }, "trip $i")
+            }
         }
 
     @Test

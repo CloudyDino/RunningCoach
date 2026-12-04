@@ -246,7 +246,8 @@ object PlanVerifier {
     }
 
     /**
-     * After a create, no week is flagged beyond the method's exceptions (AC 21); after an accept, the edit adds no
+     * After a create, no week rule 2 judges is flagged beyond the method's exceptions (AC 21, SPEC AC 223); after an
+     * accept, the edit adds no
      * violating week beyond the larger of the pre-edit violating-week count and the allowance (AC 26). A plan whose
      * type has no long runs passes: its largest run is no long run (SPEC AC 126, [PlanType.hasLongRuns]).
      */
@@ -262,7 +263,8 @@ object PlanVerifier {
         val share = "long run above ${method.longRunMaxShare} of its week in weeks $violations"
         return when (val scope = input.scope) {
             VerificationScope.AfterCreate -> {
-                val flagged = WorkoutClassifier.flaggedLongRunWeeks(plan, intent = input.intent)
+                // Weeks around recorded time away are left out, as rule 2 leaves them out (SPEC AC 223).
+                val flagged = WorkoutClassifier.judgedLongRunWeeks(plan, input.intent)
                 result(CheckNames.LONG_RUN, flagged.isEmpty(), "$share; beyond ${method.longRunExceptionAllowance} exceptions: $flagged")
             }
             is VerificationScope.AfterAccept -> {

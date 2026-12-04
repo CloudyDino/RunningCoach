@@ -228,7 +228,7 @@ private class Away(
                 plan.requestedStartDate,
             )
         val placed = revised.workouts.single { it.workout.id == targetId }
-        val share = placed.weekIndex !in WorkoutClassifier.flaggedLongRunWeeks(revised, intent = input.planIntent)
+        val share = placed.weekIndex !in WorkoutClassifier.judgedLongRunWeeks(revised, input.planIntent)
         val caps = revised.week(placed.weekIndex).filter { it.kind == WorkoutKind.QUALITY }.all { QualityRules.withinCaps(revised, it) }
         val spaced =
             revised.workouts.none {

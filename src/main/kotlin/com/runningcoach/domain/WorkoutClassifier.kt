@@ -291,6 +291,21 @@ object WorkoutClassifier {
         return violations - exempt.toSet()
     }
 
+    /**
+     * The [flaggedLongRunWeeks] of [plan] as rule 2 judges them, so every check of a plan's long runs agrees with it:
+     * the weeks holding a day of an away stretch [intent] records, or of its return window, left out (SPEC AC 223).
+     */
+    fun judgedLongRunWeeks(
+        plan: AnalysedPlan,
+        intent: PlanIntent,
+    ): List<Int> {
+        val away =
+            plan.folder.startDate
+                ?.let { intent.awayWeekIndexes(it, plan.requestedStartDate) }
+                .orEmpty()
+        return flaggedLongRunWeeks(plan, away, intent)
+    }
+
     private fun classifyWorkout(
         workout: PlanWorkout,
         start: LocalDate,

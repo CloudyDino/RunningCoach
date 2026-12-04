@@ -314,11 +314,7 @@ internal object VolumeRules {
         if (!input.planIntent.planType.hasLongRuns) return emptyList()
         val method = plan.method
         val cap = method.longRunMaxShare
-        val away =
-            plan.folder.startDate
-                ?.let { input.planIntent.awayWeekIndexes(it, plan.requestedStartDate) }
-                .orEmpty()
-        return WorkoutClassifier.flaggedLongRunWeeks(plan, away, input.planIntent).flatMap { i ->
+        return WorkoutClassifier.judgedLongRunWeeks(plan, input.planIntent).flatMap { i ->
             val weekVolume = plan.weekVolume(i)
             plan.week(i).filter { it.kind == WorkoutKind.LONG && it.date >= input.today && it.workout.doc != null }.mapNotNull { long ->
                 val rest = weekVolume - long.volume
