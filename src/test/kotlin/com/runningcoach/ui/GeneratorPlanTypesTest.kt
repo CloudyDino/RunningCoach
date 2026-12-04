@@ -11,6 +11,7 @@ import com.runningcoach.domain.DayAvailability
 import com.runningcoach.domain.FIVE_K_M
 import com.runningcoach.domain.GoalPrediction
 import com.runningcoach.domain.GradedReturn
+import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanGoal
 import com.runningcoach.domain.PlanRequestValidator
@@ -27,6 +28,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
+import java.time.DayOfWeek.THURSDAY
 import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -145,6 +147,36 @@ class GeneratorPlanTypesTest {
             holder.setRaceDate(race.minusWeeks(2))
             testScheduler.runCurrent()
             assertFalse(holder.state.value.loading)
+            session.close()
+        }
+
+    @Test
+    fun `AC 24 a period after race day, an earlier stretch whose window is over and a 2-day one are left out, until the race moves`() =
+        runTest {
+            val afterRace = bed.raceDate.plusDays(1)
+            // Four days ending 10 days before the start: their 4-day window ends 6 days before it.
+            val over = DateStretch(bed.start.minusDays(13), bed.start.minusDays(10))
+            // Two days ending the day before the start: too short for a return window.
+            val short = DateStretch(bed.start.minusDays(2), bed.start.minusDays(1))
+            awayPeriods(
+                AwayPeriodRecord("$afterRace", "$afterRace"),
+                AwayPeriodRecord("${over.first}", "${over.last}"),
+                AwayPeriodRecord("${short.first}", "${short.last}"),
+            )
+            bed.athlete(OWNER)
+            val (session, holder) = bed.holder(this)
+            holder.load().join()
+            bed.fillRace(holder)
+            holder.previewNow().join()
+
+            val availability = assertNotNull(holder.state.value.preview, "${holder.state.value.fieldErrors}").spec.availability
+            assertEquals(emptyMap(), availability.days)
+            assertEquals(emptyList(), availability.earlierStretches)
+
+            holder.setRaceDate(bed.raceDate.plusWeeks(1))
+            holder.previewNow().join()
+            val moved = assertNotNull(holder.state.value.preview, "${holder.state.value.fieldErrors}").spec.availability
+            assertEquals(mapOf(afterRace to DayAvailability(Availability.UNAVAILABLE)), moved.days, "inside the longer plan")
             session.close()
         }
 
@@ -278,18 +310,27 @@ class GeneratorPlanTypesTest {
     @Test
     fun `AC 104 to 109 the four plan types build their own goals and switching keeps every other field`() =
         runTest {
-            bed.athlete(OWNER)
+            // Thursday limited, with no cap, in the athlete's intervals.icu weekdays.
+            bed.athlete(
+                OWNER,
+                profile = """{"id":"$OWNER","training_availability":[{"day_of_week":4,"training_availability":"LIMITED"}]}""",
+            )
             val (session, holder) = bed.holder(this)
             holder.load().join()
             assertEquals(listOf("Race", "Base building", "Maintenance", "Post-race recovery"), PlanType.entries.map { it.displayName })
             assertEquals(PlanType.RACE, holder.state.value.planType)
             bed.fillRace(holder)
             holder.setRunsPerWeek(RUNS)
+            holder.setCurrentVolumeIn(CURRENT_MILES, METERS_PER_MILE)
+            holder.setGoalTime(TYPED_GOAL)
             val kept = holder.state.value
+            assertEquals(mapOf(THURSDAY to null), kept.limitedWeekdays)
 
             holder.setPlanType(PlanType.BASE)
             holder.previewNow().join()
-            assertEquals(PlanGoal.Base(PlanRequestValidator.DEFAULT_BASE_WEEKS), assertNotNull(holder.state.value.preview).spec.goal)
+            val base = assertNotNull(holder.state.value.preview, "${holder.state.value.fieldErrors}").spec
+            assertEquals(PlanGoal.Base(PlanRequestValidator.DEFAULT_BASE_WEEKS), base.goal)
+            assertEquals(mapOf(THURSDAY to null), base.limitedWeekdays, "the Base plan keeps the limited Thursday")
             holder.setBaseWeeks("12")
             holder.previewNow().join()
             assertEquals(PlanGoal.Base(BASE_WEEKS), assertNotNull(holder.state.value.preview).spec.goal)
@@ -314,11 +355,26 @@ class GeneratorPlanTypesTest {
             holder.previewNow().join()
             val back = holder.state.value
             assertEquals(PlanGoal.Race(bed.raceDate, TEN_K_M), assertNotNull(back.preview).spec.goal)
-            assertEquals(
-                listOf(kept.name, kept.method, kept.startDate, kept.runsPerWeek, kept.unavailableDays, kept.longRunDay, kept.ceiling),
-                listOf(back.name, back.method, back.startDate, back.runsPerWeek, back.unavailableDays, back.longRunDay, back.ceiling),
-            )
-            assertEquals(kept.selectedAnchor, back.selectedAnchor)
+            val fields = { s: GeneratorState ->
+                listOf(
+                    s.name,
+                    s.method,
+                    s.startDate,
+                    s.runsPerWeek,
+                    s.unavailableDays,
+                    s.limitedWeekdays,
+                    s.longRunDay,
+                    s.ceiling,
+                    s.currentVolume,
+                    s.selectedAnchor,
+                    s.raceDistanceM,
+                    s.raceDate,
+                    s.goalTime,
+                )
+            }
+            assertEquals(fields(kept), fields(back))
+            assertEquals(TYPED_GOAL to null, back.goalTime to back.prefillHelp[Prefill.GOAL], "the typed goal, not a prediction")
+            assertEquals(CURRENT_MILES, back.currentVolume.typed?.text)
             session.close()
         }
 
@@ -447,6 +503,38 @@ class GeneratorPlanTypesTest {
         }
 
     @Test
+    fun `AC 130 a Singles recovery hands off in Singles, its V_race read in minutes, and a plan type picked first gets no hand-off`() =
+        runTest {
+            appliedRecord(
+                PlanType.POST_RACE,
+                bed.today.minusDays(TOO_LATE_DAYS),
+                TEN_K_M,
+                postRaceVolume = V_RACE_SEC,
+                method = MethodId.SINGLES,
+            )
+            bed.athlete(OWNER, appliedPlanId = APPLIED_ID)
+            val (session, holder) = bed.holder(this)
+            holder.load().join()
+            assertEquals(MethodId.DANIELS, holder.state.value.method)
+
+            holder.handOff(PlanType.BASE).join()
+
+            val handed = holder.state.value
+            assertEquals(
+                listOf(PlanType.BASE, MethodId.SINGLES, bed.today.plusDays(1)),
+                listOf(handed.planType, handed.method, handed.startDate),
+            )
+            assertEquals(V_RACE_SEC, handed.ceiling.number, "seconds, in the Singles unit")
+            session.close()
+
+            val (picked, pickedHolder) = bed.holder(this)
+            pickedHolder.setPlanType(PlanType.MAINTENANCE)
+            pickedHolder.load().join()
+            assertEquals(PlanType.MAINTENANCE to null, pickedHolder.state.value.let { it.planType to it.handOff })
+            picked.close()
+        }
+
+    @Test
     fun `AC 130 and 82 Base building's V_race target stays a session draft, never saved over the athlete's stored ceiling`() =
         runTest {
             val stored = AthleteSettings(volumeCeilingMeters = STORED_CEILING_M)
@@ -481,6 +569,9 @@ class GeneratorPlanTypesTest {
 
     private companion object {
         const val STORED_CEILING_M = 96_000.0
+        const val V_RACE_SEC = 9000.0
+        const val CURRENT_MILES = "25"
+        const val TYPED_GOAL = "45:00"
         const val CAP_SEC = 1800
         const val DANIELS_DOWN = 3
         const val SINGLES_DOWN = 4

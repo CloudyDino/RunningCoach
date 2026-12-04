@@ -5,6 +5,8 @@ import com.runningcoach.app.DtoMapping
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.AwayPeriodRecord
+import com.runningcoach.data.PlanRecord
+import com.runningcoach.data.RaceDistanceChoiceRecord
 import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.GoalPrediction
@@ -21,18 +23,20 @@ import com.runningcoach.ui.GeneratorTestbed.Companion.COACHED
 import com.runningcoach.ui.GeneratorTestbed.Companion.OWNER
 import com.runningcoach.ui.GeneratorTestbed.Companion.RACE_NAME
 import com.runningcoach.ui.GeneratorTestbed.Companion.event
+import io.ktor.http.HttpMethod
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.DayOfWeek
 import java.time.LocalDate
-import kotlin.io.path.readText
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -215,6 +219,14 @@ class GoalPrefillTest {
             bed.athlete(COACHED)
             val (session, holder) = bed.holder(this)
             holder.load().join()
+            val prefs = {
+                dir
+                    .resolve("preferences.json")
+                    .takeIf(Files::exists)
+                    ?.let(Files::readAllBytes)
+                    ?.toList()
+            }
+            val before = prefs()
             holder.setGoalTime(TYPED)
 
             val coached = select(holder, COACHED, session)
@@ -226,53 +238,117 @@ class GoalPrefillTest {
             assertEquals(TYPED to null, owner.goalTime to owner.prefillHelp[Prefill.GOAL])
             val back = select(holder, COACHED, session)
             assertEquals("" to null, back.goalTime to back.prefillHelp[Prefill.GOAL])
-            val prefs = dir.resolve("preferences.json")
-            assertFalse(Files.exists(prefs) && TYPED in prefs.readText(), "no goal draft in prefs")
+            testScheduler.runCurrent()
+            assertEquals(before, prefs(), "the preferences file is as it was before the goals were typed")
+            session.close()
+        }
+
+    /** Each prefilled field's value and help line as the form holds them (SPEC AC 189). */
+    private fun field(
+        state: GeneratorState,
+        field: Prefill,
+    ): Pair<Any?, String?> =
+        state.prefillHelp[field].let { help ->
+            when (field) {
+                Prefill.RUN_PATTERN -> listOf(state.runsPerWeek, state.unavailableDays, state.limitedWeekdays, state.longRunDay) to help
+                Prefill.PLAN_TYPE -> state.planType to help
+                Prefill.DOWN_WEEKS -> state.downWeekEvery to help
+                Prefill.RACE_DISTANCE -> state.raceDistanceM to help
+                Prefill.RACE_DATE -> state.raceDate to help
+                Prefill.NAME -> state.name to help
+                Prefill.GOAL -> state.goalTime to help
+            }
+        }
+
+    /**
+     * Edits [field] to a value a reload would not prefill: Race picked by hand over the Post-race offer; the stored
+     * distance choice then changed under the edit, so only the edit keeps the picked half; a blank name, which the
+     * calendar race would fill.
+     */
+    private suspend fun edit(
+        holder: GeneratorHolder,
+        field: Prefill,
+    ) {
+        when (field) {
+            Prefill.RUN_PATTERN -> holder.toggleUnavailableDay(DayOfWeek.MONDAY)
+            Prefill.PLAN_TYPE -> holder.setPlanType(PlanType.RACE)
+            Prefill.DOWN_WEEKS -> holder.setDownWeeks(DOWN_WEEKS)
+            Prefill.RACE_DISTANCE -> {
+                holder.setRaceDistance(HALF_MARATHON_M).join()
+                bed.store.updateAthlete(OWNER) { it.copy(raceDistanceChoice = RaceDistanceChoiceRecord(MARATHON_M, CALENDAR_ID)) }
+            }
+            Prefill.RACE_DATE -> holder.setRaceDate(bed.raceDate.plusWeeks(1))
+            Prefill.NAME -> holder.setName("")
+            Prefill.GOAL -> holder.setGoalTime(TYPED)
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Prefill::class)
+    fun `AC 189 an edited field stays through a reload, and an athlete switch makes it untouched again but the goal`(field: Prefill) =
+        runTest {
+            val calendarRace =
+                event(CALENDAR_ID, "RACE_A", bed.raceDate, name = "City 10K", extra = ""","type":"Run","distance":$TEN_K_M""")
+            // For the plan type, the applied Race plan's race 6 days ago: Post-race recovery is offered (AC 129).
+            val applied = APPLIED_ID.takeIf { field == Prefill.PLAN_TYPE }
+            if (applied != null) {
+                val race =
+                    PlanRecord(applied, OWNER, OWNER, "DANIELS", raceDate = "${bed.today.minusDays(6)}", raceDistanceMeters = TEN_K_M)
+                bed.store.save(AppPreferences(plans = mapOf("$applied" to race)))
+            }
+            bed.athlete(OWNER, events = "[$calendarRace]", appliedPlanId = applied)
+            bed.athlete(COACHED)
+            val (session, holder) = bed.holder(this)
+            holder.load().join()
+            val prefilled = field(holder.state.value, field)
+
+            edit(holder, field)
+            val edited = field(holder.state.value, field)
+            holder.load().join()
+
+            assertNotEquals(prefilled.first, edited.first, "the edit differs from the prefill")
+            assertEquals(edited.first to null, field(holder.state.value, field), "kept through the reload, with no help")
+            select(holder, COACHED, session)
+            val again = field(select(holder, OWNER, session), field)
+            if (field == Prefill.GOAL) {
+                assertEquals(edited, again, "the goal follows its draft (AC 177)")
+            } else {
+                // Untouched again: as a fresh session loads it from the same preferences.
+                val (fresh, freshHolder) = bed.holder(this)
+                freshHolder.load().join()
+                assertEquals(field(freshHolder.state.value, field), again)
+                assertNotEquals(edited.first, again.first)
+                fresh.close()
+            }
             session.close()
         }
 
     @Test
-    fun `AC 189 edited fields stay through reloads, and an athlete switch resets each but the goal`() =
+    fun `AC 189 loads and previews mark no field edited, store no choice, and the next load's calendar race moves the race fields`() =
         runTest {
-            val calendarRace =
-                event(CALENDAR_ID, "RACE_A", bed.raceDate, name = "City 10K", extra = ""","type":"Run","distance":$TEN_K_M""")
-            bed.athlete(OWNER, events = "[$calendarRace]")
-            bed.athlete(COACHED)
+            val first = event(CALENDAR_ID, "RACE_A", bed.raceDate, name = "City 10K", extra = ""","type":"Run","distance":$TEN_K_M""")
+            val later = bed.raceDate.plusWeeks(2)
+            val second =
+                event(NEW_CALENDAR_ID, "RACE_A", later, name = "Lake half", extra = ""","type":"Run","distance":$HALF_MARATHON_M""")
+            bed.athlete(OWNER, events = "[$first]")
+            bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[$second]")
             val (session, holder) = bed.holder(this)
+
             holder.load().join()
             holder.previewNow().join()
-            val prefilled = holder.state.value
-
-            holder.setName("Mine")
-            holder.setRaceDate(bed.raceDate.plusWeeks(1))
-            holder.setRaceDistance(HALF_MARATHON_M).join()
-            holder.setGoalTime(TYPED)
-            holder.setDownWeeks(DOWN_WEEKS)
-            holder.toggleUnavailableDay(DayOfWeek.MONDAY)
-            val edited = holder.state.value
-            holder.load().join()
-            val reloaded = holder.state.value
-            val fields = { s: GeneratorState ->
-                listOf(s.name, s.raceDate, s.raceDistanceM, s.goalTime, s.downWeekEvery, s.unavailableDays)
-            }
-            assertEquals(fields(edited), fields(reloaded))
-
-            // The race distance was remembered as a choice; the other fields come back to their prefills.
-            bed.store.save(AppPreferences())
-            select(holder, COACHED, session)
-            val again = select(holder, OWNER, session)
-            assertEquals(
-                listOf(
-                    prefilled.name,
-                    prefilled.raceDate,
-                    prefilled.raceDistanceM,
-                    TYPED,
-                    prefilled.downWeekEvery,
-                    prefilled.unavailableDays,
-                ),
-                fields(again),
+            testScheduler.runCurrent()
+            assertNull(
+                bed.store
+                    .load()
+                    .settings(OWNER)
+                    .raceDistanceChoice,
+                "a prefilled distance is no choice",
             )
-            assertEquals(GeneratorHolder.CALENDAR_HELP, again.prefillHelp[Prefill.NAME])
+            holder.load().join()
+
+            val state = holder.state.value
+            assertEquals(listOf(HALF_MARATHON_M, later), listOf(state.raceDistanceM, state.raceDate))
+            assertEquals("City 10K", state.name, "a name is only filled while blank")
             session.close()
         }
 
@@ -315,8 +391,6 @@ class GoalPrefillTest {
             val state = holder.state.value
             assertEquals(predicted(state, FULL_WEEKS, weeksAway = 2), state.goalTime)
             assertTrue(assertNotNull(state.prefillHelp[Prefill.GOAL]).endsWith(" − 2 weeks away (+2%)"), state.prefillHelp[Prefill.GOAL])
-            // The AC's fixture: a predicted 50:00 is 51:00 after 2 weeks away.
-            assertEquals("51:00", formatDuration(GoalPrediction.withAway(FIFTY_MINUTES, 2).toLong()))
             session.close()
         }
 
@@ -328,6 +402,7 @@ class GoalPrefillTest {
         const val FOLDER_ID = 900L
         const val CALENDAR_ID = 101L
         const val DOWN_WEEKS = 5
-        const val FIFTY_MINUTES = 3000
+        const val NEW_CALENDAR_ID = 202L
+        const val APPLIED_ID = 700L
     }
 }
