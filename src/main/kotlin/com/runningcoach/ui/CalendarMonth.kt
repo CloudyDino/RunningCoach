@@ -7,6 +7,7 @@ import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.EventState
 import com.runningcoach.domain.LeafStep
+import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RUN_TYPES
 import com.runningcoach.domain.RunActivity
@@ -23,6 +24,7 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.temporal.TemporalAdjusters
+import kotlin.math.abs
 
 /**
  * What one calendar chip shows: a planned workout and its outcome, a run with no planned workout, or a calendar event
@@ -273,6 +275,46 @@ fun profileBars(doc: WorkoutDoc?): List<Pair<Zone, Double>> =
         .orEmpty()
         .map { WorkoutClassifier.leafZone(it) to it.volume(VolumeUnit.TIME_SEC) }
         .filter { it.second > 0 }
+
+/** The zones whose work a done workout is held to its pace for: everything harder than easy running. */
+private val PACED_WORK_ZONES = setOf(Zone.M, Zone.SUB_T, Zone.T, Zone.I, Zone.R)
+
+/** The interval type intervals.icu gives a run's efforts, as against its recoveries. */
+private const val WORK_INTERVAL_TYPE = "WORK"
+
+/** How far past its pace band a workout's work may run, in seconds per mile, and still count as on target. */
+internal const val PACE_MISS_TOLERANCE_SEC = 5.0
+
+/**
+ * How far a done workout's work ran off its planned pace, in seconds per mile from the nearer edge of its band: negative
+ * when faster, positive when slower. The work is the run's WORK intervals, held to the band its main-zone steps span;
+ * null for an easy run, a workout with no paced main-zone steps, a run with no recorded work, or work within
+ * [PACE_MISS_TOLERANCE_SEC] of the band.
+ */
+val DayEntry.paceMissSecPerMi: Double?
+    get() {
+        if (state != EntryState.COMPLETED || zone !in PACED_WORK_ZONES) return null
+        val bands =
+            workout
+                ?.doc
+                ?.leaves()
+                .orEmpty()
+                .filter { WorkoutClassifier.leafZone(it) == zone }
+                .mapNotNull { it.pace }
+        val work = activity?.intervals.orEmpty().filter { it.type == WORK_INTERVAL_TYPE && it.distanceM > 0 }
+        val miles = work.sumOf { it.distanceM } / METERS_PER_MILE
+        if (bands.isEmpty() || miles <= 0) return null
+        val pace = work.sumOf { it.elapsedTimeSec } / miles
+        val fast = bands.minOf { it.fastSecPerMi }
+        val slow = bands.maxOf { it.slowSecPerMi }
+        val miss =
+            when {
+                pace < fast -> pace - fast
+                pace > slow -> pace - slow
+                else -> 0.0
+            }
+        return miss.takeIf { abs(it) > PACE_MISS_TOLERANCE_SEC }
+    }
 
 /**
  * The entry the docked drawer shows before any is chosen (CA-12): when [weeks] hold [today], today's first planned

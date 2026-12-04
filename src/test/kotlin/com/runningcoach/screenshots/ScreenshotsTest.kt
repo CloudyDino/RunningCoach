@@ -30,6 +30,7 @@ import com.runningcoach.app.CreateResult
 import com.runningcoach.app.ReplaceInfo
 import com.runningcoach.app.WrittenObject
 import com.runningcoach.data.API_KEY_ACCOUNT
+import com.runningcoach.data.ActivityDetailDto
 import com.runningcoach.data.ActivityDto
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AthleteDto
@@ -39,6 +40,7 @@ import com.runningcoach.data.ConnectionStatus
 import com.runningcoach.data.DisplayPrefs
 import com.runningcoach.data.EventDto
 import com.runningcoach.data.FolderDto
+import com.runningcoach.data.IntervalDto
 import com.runningcoach.data.IntervalsJson
 import com.runningcoach.data.ManualRaceRecord
 import com.runningcoach.data.PaceTargetDto
@@ -209,6 +211,18 @@ class ScreenshotsTest {
             inspect = { open = it.has("Close") },
         )
         assertTrue(open)
+        // The done threshold session ran its reps fast: its chip and drawer say so with a warning triangle.
+        var offTarget = false
+        render(
+            "light-1440-calendar-offtarget",
+            1440,
+            960,
+            "LIGHT",
+            AppTab.CALENDAR,
+            steps = listOf({ it.click(it.bounds(TEMPO).center) }),
+            inspect = { offTarget = it.has("12 s/mi fast") && it.has("Off target: 12 s/mi fast") },
+        )
+        assertTrue(offTarget)
     }
 
     /**
@@ -783,6 +797,7 @@ class ScreenshotsTest {
             server.onJson(HttpMethod.Get, "/athlete/$id/training-plan", body = json(plan))
             server.onJson(HttpMethod.Get, "/athlete/$id/events", body = json(events() + extraEvents))
             server.onJson(HttpMethod.Get, "/athlete/$id/activities", body = json(activities()))
+            server.onJson(HttpMethod.Get, "/athlete/$id/activities/.+", body = json(activityDetails()))
             server.onJson(HttpMethod.Get, "/athlete/$id/wellness", body = wellnessJson())
         }
         server.onJson(
@@ -926,6 +941,17 @@ class ScreenshotsTest {
         return runs
     }
 
+    /**
+     * The first threshold session's recorded intervals: its two T reps run [FAST_T_PACE] against a 7:05–7:15 band, so
+     * the calendar marks it off target.
+     */
+    private fun activityDetails(): List<ActivityDetailDto> {
+        val rep = IntervalDto("WORK", T_REP_SEC, T_REP_SEC / FAST_T_PACE * METERS_PER_MILE)
+        val jog = IntervalDto("RECOVERY", JOG_SEC, JOG_METRES)
+        // The run of week 0's Wednesday workout, day 2 of the plan.
+        return listOf(ActivityDetailDto("p2", listOf(rep, jog, rep)))
+    }
+
     private fun run(
         id: String,
         date: LocalDate,
@@ -1029,6 +1055,12 @@ class ScreenshotsTest {
 
         /** A chip on the December grid that opens the drawer. */
         const val TEMPO = "2 × 15 min T"
+
+        // The first threshold session's T reps, 12 s/mi faster than its band's fast end, and the jog between them.
+        const val T_REP_SEC = 900
+        const val FAST_T_PACE = 413.0
+        const val JOG_SEC = 180
+        const val JOG_METRES = 300.0
 
         // A 48:30 10K, entered by hand.
         const val MANUAL_TEN_K_SEC = 2910.0

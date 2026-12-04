@@ -1,8 +1,16 @@
 package com.runningcoach.ui
 
+import com.runningcoach.domain.ActivityInterval
 import com.runningcoach.domain.CalendarEvent
+import com.runningcoach.domain.LeafStep
+import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.PaceBand
+import com.runningcoach.domain.PlanWorkout
+import com.runningcoach.domain.RepeatBlock
 import com.runningcoach.domain.RunActivity
+import com.runningcoach.domain.StepIntensity
+import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.Zone
 import com.runningcoach.ui.components.ChipLook
 import org.junit.jupiter.api.Test
@@ -21,6 +29,7 @@ class EntriesTest {
         timeSec: Double? = null,
         activity: RunActivity? = null,
         zone: Zone? = null,
+        workout: PlanWorkout? = null,
     ) = DayEntry(
         date,
         "Easy",
@@ -30,9 +39,64 @@ class EntriesTest {
         distanceM,
         timeSec,
         CalendarEvent(501, CalendarEvent.WORKOUT, date, "", null, null),
-        null,
+        workout,
         activity,
     )
+
+    /** 2 × 15 min T at 7:05–7:15 /mi with a jog between, after an easy warm-up. */
+    private val tempo =
+        PlanWorkout(
+            1,
+            7,
+            1,
+            "2 × 15 min T",
+            null,
+            WorkoutDoc(
+                listOf(
+                    LeafStep("warm up", null, 2 * METERS_PER_MILE, null, PaceBand(530.0, 580.0), StepIntensity.WARMUP),
+                    RepeatBlock(
+                        2,
+                        listOf(
+                            LeafStep("T", 900, null, null, PaceBand(425.0, 435.0), StepIntensity.INTERVAL),
+                            LeafStep("jog", 180, null, null, null, StepIntensity.REST),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+    /** The tempo done with two 15-minute WORK reps at [paceSecPerMi], and a slow jog between them. */
+    private fun tempoRun(paceSecPerMi: Double) =
+        run.copy(
+            intervals =
+                listOf(
+                    ActivityInterval("WORK", 900, 900 / paceSecPerMi * METERS_PER_MILE),
+                    ActivityInterval("RECOVERY", 180, 200.0),
+                    ActivityInterval("WORK", 900, 900 / paceSecPerMi * METERS_PER_MILE),
+                ),
+        )
+
+    private fun doneTempo(paceSecPerMi: Double) =
+        entry(EntryState.COMPLETED, activity = tempoRun(paceSecPerMi), zone = Zone.T, workout = tempo)
+
+    @Test
+    fun `a done workout whose work ran past its band by more than the tolerance is off target, by the nearer edge`() {
+        assertEquals(-12.0, doneTempo(413.0).paceMissSecPerMi!!, 0.01)
+        assertEquals("12 s/mi fast", doneTempo(413.0).offTargetLabel(Units.MILES))
+        assertEquals("5 s/km slow", doneTempo(443.0).offTargetLabel(Units.KILOMETRES))
+        // Inside the band, and just past it within the tolerance, it is on target.
+        assertNull(doneTempo(430.0).paceMissSecPerMi)
+        assertNull(doneTempo(425.0 - PACE_MISS_TOLERANCE_SEC).paceMissSecPerMi)
+    }
+
+    @Test
+    fun `only a done quality workout with recorded work and paced work steps can be off target`() {
+        assertNull(entry(EntryState.PLANNED, activity = tempoRun(400.0), zone = Zone.T, workout = tempo).paceMissSecPerMi)
+        assertNull(entry(EntryState.COMPLETED, activity = tempoRun(400.0), zone = Zone.E, workout = tempo).paceMissSecPerMi)
+        // A run read without its intervals, as when that read fails, says nothing.
+        assertNull(entry(EntryState.COMPLETED, activity = run, zone = Zone.T, workout = tempo).paceMissSecPerMi)
+        assertNull(entry(EntryState.COMPLETED, activity = tempoRun(400.0), zone = Zone.T).offTargetLabel(Units.MILES))
+    }
 
     @Test
     fun `a chip shows the run once done, else the planned distance or time, and says missed under a missed title`() {

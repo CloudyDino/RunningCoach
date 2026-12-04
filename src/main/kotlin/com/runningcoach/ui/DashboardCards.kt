@@ -150,8 +150,8 @@ internal fun ReadinessCard(
 ) {
     val tone =
         when (view.verdict) {
-            ReadinessVerdict.READY -> ext.success
-            ReadinessVerdict.EASIER -> ext.attention
+            ReadinessVerdict.READY -> ext.successText
+            ReadinessVerdict.EASIER -> ext.attentionText
             ReadinessVerdict.UNKNOWN -> MaterialTheme.colorScheme.onSurfaceVariant
         }
     val icon =
@@ -198,7 +198,7 @@ internal fun ReadinessCard(
                     style = DataStyles.table,
                     textAlign = TextAlign.End,
                     maxLines = 1,
-                    color = if (row.worse) ext.attention else MaterialTheme.colorScheme.onSurface,
+                    color = if (row.worse) ext.attentionText else MaterialTheme.colorScheme.onSurface,
                 )
             }
         }

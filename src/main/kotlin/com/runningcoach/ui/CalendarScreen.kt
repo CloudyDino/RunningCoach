@@ -2,9 +2,12 @@ package com.runningcoach.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -17,7 +20,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -40,6 +45,9 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.runningcoach.domain.FolderCalendar
@@ -74,6 +82,7 @@ import com.runningcoach.ui.components.WithTooltip
 import com.runningcoach.ui.components.WorkoutProfile
 import com.runningcoach.ui.components.ZoneDot
 import com.runningcoach.ui.theme.DataStyles
+import com.runningcoach.ui.theme.Elevation
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.caption
 import com.runningcoach.ui.theme.detailTitle
@@ -100,14 +109,19 @@ private const val DE_EMPHASISED_ALPHA = 0.4f
 private val LEGEND_ZONES = listOf(Zone.E, Zone.M, Zone.SUB_T, Zone.T, Zone.I, Zone.R)
 
 /**
- * The month grid (Monday first) with week totals, plan folder choice and a workout detail panel; docked, the panel
- * shows today's or the next workout until one is chosen (CA-12), and overlaid, Esc closes it (SPEC AC 112).
+ * The month grid (Monday first) with week totals, plan folder choice and a workout detail panel, under [athleteName];
+ * docked, the panel shows today's or the next workout until one is chosen (CA-12), and overlaid over a scrim, Esc or a
+ * click on the scrim closes it (SPEC AC 112).
  */
 @Composable
-fun CalendarScreen(holder: CalendarHolder) {
+fun CalendarScreen(
+    holder: CalendarHolder,
+    athleteName: String? = null,
+) {
     val state by holder.state.collectAsState()
     val width = LocalWindowWidth.current
-    // From the Wide width the detail docks beside the grid; below it, it overlays the grid.
+    // From the Wide width the detail docks beside the grid; below it, it overlays the grid, whose weeks become strips so
+    // the drawer leaves each week's summary in view.
     val docked = width >= Breakpoints.Wide
     val selection = state.shownSelection(docked)
     val detail: (@Composable () -> Unit)? =
@@ -124,6 +138,7 @@ fun CalendarScreen(holder: CalendarHolder) {
     Box(Modifier.fillMaxHeight()) {
         Page(
             month?.format(Dates.monthYear) ?: "Calendar",
+            context = athleteName,
             loading = state.loading,
             // Month navigation sits by the title it changes, the plan picker at the far right (SPEC AC 111).
             titleActions = {
@@ -154,7 +169,7 @@ fun CalendarScreen(holder: CalendarHolder) {
             if (state.awayUnreadable) Notice(AWAY_UNREADABLE_NOTE, tone = Tone.ATTENTION)
             (state.calendar as? FolderCalendar.Misaligned)?.let { Notice(it.error, tone = Tone.ATTENTION) }
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.section)) {
-                MonthGridView(state.weeks, selection, Modifier.weight(1f), holder::select)
+                MonthGridView(state.weeks, selection, strips = !docked, Modifier.weight(1f), holder::select)
                 if (docked) {
                     Box(Modifier.width(DrawerWidth)) {
                         if (detail == null) {
@@ -171,10 +186,15 @@ fun CalendarScreen(holder: CalendarHolder) {
             if (state.weeks.isEmpty() && !state.loading) Muted("Nothing on the calendar for this month.")
         }
         if (!docked && selection != null && detail != null) {
+            Scrim(holder::clearSelection)
+            val pad = pagePadding()
             OverlayDrawer(
                 selection,
                 holder::clearSelection,
-                Modifier.align(Alignment.TopEnd).padding(top = DrawerTop, end = pagePadding()).width(DrawerWidth),
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(start = pad, top = DrawerTop, end = pad, bottom = pad)
+                    .widthIn(max = DrawerWidth),
                 detail,
             )
         }
@@ -187,7 +207,27 @@ internal fun dismissesDrawer(
     type: KeyEventType,
 ): Boolean = key == Key.Escape && type == KeyEventType.KeyDown
 
-/** The drawer over the grid: it takes focus as [selection] opens, so Esc reaches it and calls [onDismiss] (SPEC AC 112). */
+/** The theme's scrim over the page behind the overlaid drawer; a click on it calls [onDismiss]. */
+@Composable
+private fun BoxScope.Scrim(onDismiss: () -> Unit) {
+    Box(
+        Modifier
+            .matchParentSize()
+            .background(MaterialTheme.colorScheme.scrim)
+            .clickable(
+                remember { MutableInteractionSource() },
+                null,
+                role = Role.Button,
+                onClickLabel = "Close details",
+                onClick = onDismiss,
+            ).semantics { contentDescription = "Close details" },
+    )
+}
+
+/**
+ * The drawer over the grid, scrolling when taller than the window: it takes focus as [selection] opens, so Esc reaches
+ * it and calls [onDismiss] (SPEC AC 112).
+ */
 @Composable
 private fun OverlayDrawer(
     selection: CalendarSelection,
@@ -204,8 +244,8 @@ private fun OverlayDrawer(
                 dismissesDrawer(event.key, event.type).also { if (it) onDismiss() }
             },
     ) {
-        Surface(shape = MaterialTheme.shapes.large, shadowElevation = 16.dp, color = MaterialTheme.colorScheme.surface) {
-            content()
+        Surface(shape = MaterialTheme.shapes.large, shadowElevation = Elevation.overlay, color = MaterialTheme.colorScheme.surface) {
+            Box(Modifier.verticalScroll(rememberScrollState())) { content() }
         }
     }
     LaunchedEffect(selection) { focus.requestFocus() }
@@ -230,13 +270,12 @@ private fun Legend(
 private fun MonthGridView(
     weeks: List<CalendarWeek>,
     selection: CalendarSelection?,
+    strips: Boolean,
     modifier: Modifier,
     onSelect: (CalendarSelection) -> Unit,
 ) {
-    val width = LocalWindowWidth.current
-    // Below the Medium width the week column becomes a strip above each week; below Compact chips show their title only.
-    val strips = width < Breakpoints.Medium
-    val compact = width < Breakpoints.Compact
+    // With [strips] the week column becomes a strip above each week; below Compact chips show their title only.
+    val compact = LocalWindowWidth.current < Breakpoints.Compact
     val colors = MaterialTheme.colorScheme
     Column(
         modifier
@@ -330,7 +369,7 @@ private fun DayCell(
         }
         val selectedEntry = (selection as? CalendarSelection.Entry)?.entry
         day.entries.forEach { entry ->
-            WithTooltip("${entry.kindLabel} · ${entry.title}") {
+            WithTooltip(listOfNotNull(entry.kindLabel, entry.title, entry.offTargetLabel(LocalUnits.current)).joinToString(" · ")) {
                 EntryChip(
                     entry,
                     Modifier.fillMaxWidth().alpha(if (entry.deEmphasised) DE_EMPHASISED_ALPHA else 1f),
@@ -358,7 +397,7 @@ private fun WeekSummary(
         Cap(week.monday.format(Dates.dayMonth))
         WeekFigure(week)
         if (week.plannedDistanceM > 0) ThinBar((week.doneDistanceM / week.plannedDistanceM).toFloat(), ext.data1)
-        if (week.missed > 0) Tag("${week.missed} missed", Tone.DANGER)
+        if (week.missed > 0) Tag("${week.missed} missed")
         if (week.planned > 0) Muted("${week.done} of ${week.planned} done")
         if (week.planned == 0 && week.doneDistanceM == 0.0) Muted("Rest week", color = ext.faint)
     }
@@ -398,7 +437,7 @@ private fun WeekStrip(week: CalendarWeek) {
         if (week.plannedDistanceM > 0) {
             Box(Modifier.width(90.dp)) { ThinBar((week.doneDistanceM / week.plannedDistanceM).toFloat(), ext.data1) }
         }
-        if (week.missed > 0) Tag("${week.missed} missed", Tone.DANGER)
+        if (week.missed > 0) Tag("${week.missed} missed")
     }
 }
 
@@ -433,10 +472,12 @@ private fun WorkoutDetail(
             when (entry.state) {
                 EntryState.COMPLETED -> Tag("Done", Tone.SUCCESS)
                 EntryState.MISSED -> Tag("Missed", Tone.DANGER)
-                EntryState.PLANNED -> Tag("Planned", Tone.PRIMARY)
+                EntryState.PLANNED -> Tag("Planned")
                 EntryState.UNPLANNED -> Tag("Not in the plan")
                 EntryState.NOTE -> Tag("Calendar note")
             }
+            // Off target is a neutral tag led by a warning triangle, never a colour alone.
+            entry.offTargetLabel(units)?.let { Tag(it, icon = AppIcons.Warning, iconTone = Tone.ATTENTION) }
         }
         val bars = profileBars(doc)
         if (bars.isNotEmpty()) WorkoutProfile(bars)

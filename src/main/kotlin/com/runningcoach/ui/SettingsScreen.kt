@@ -206,7 +206,7 @@ private fun Account(
     }
     when (open) {
         AccountPanel.NONE -> {
-            if (state.keyReplaced) Muted("Key replaced. RunningCoach now uses the new key.", color = ext.success)
+            if (state.keyReplaced) Muted("Key replaced. RunningCoach now uses the new key.", color = ext.successText)
             logoutBlocked?.let { Muted(it) }
         }
         AccountPanel.REPLACE_KEY -> {
@@ -325,7 +325,7 @@ private fun AddAthlete(
                 enabled = canAdd,
             )
         }
-        state.lookupLabel(ids)?.let { Muted(it, color = ext.success) }
+        state.lookupLabel(ids)?.let { Muted(it, color = ext.successText) }
         state.lookupError?.let { ErrorText(it) }
         state.athleteError?.let { ErrorText(it) }
     }

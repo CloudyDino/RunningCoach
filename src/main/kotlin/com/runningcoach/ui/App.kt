@@ -44,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
@@ -65,6 +66,7 @@ import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.SelectButton
 import com.runningcoach.ui.components.WithTooltip
 import com.runningcoach.ui.components.athleteColor
+import com.runningcoach.ui.components.firstName
 import com.runningcoach.ui.components.topGlow
 import com.runningcoach.ui.theme.ExtendedColors
 import com.runningcoach.ui.theme.Motion
@@ -72,6 +74,7 @@ import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.badge
 import com.runningcoach.ui.theme.brand
+import com.runningcoach.ui.theme.caption
 import com.runningcoach.ui.theme.ext
 import kotlinx.coroutines.Dispatchers
 
@@ -226,7 +229,7 @@ private fun Shell(
         Box(Modifier.weight(1f).fillMaxHeight()) {
             when (tab) {
                 AppTab.DASHBOARD -> DashboardScreen(dashboard, suggestions, connect, onTab)
-                AppTab.CALENDAR -> CalendarScreen(calendar)
+                AppTab.CALENDAR -> CalendarScreen(calendar, athleteName)
                 AppTab.GENERATE -> GeneratorScreen(generator, connect, realign)
                 AppTab.SUGGESTIONS -> SuggestionsScreen(suggestions, realign, athleteName) { onTab(AppTab.CALENDAR) }
                 AppTab.SETTINGS -> SettingsScreen(connect, display, awayPeriods)
@@ -407,7 +410,7 @@ fun AthleteSwitcher(
     val flagged = othersFlagged(summaries, selected)
     Box {
         if (rail) {
-            // The rail has room only for the avatar over a chevron.
+            // The rail has room only for the avatar over the first name and a chevron.
             Column(
                 Modifier
                     .width(48.dp)
@@ -419,6 +422,14 @@ fun AthleteSwitcher(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Avatar(names.nameOf(selected), athleteColor(index), flag = flagged)
+                Text(
+                    firstName(names.nameOf(selected)),
+                    Modifier.padding(top = Spacing.xxs),
+                    style = MaterialTheme.typography.caption,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 ExpandChevron(expanded, 12.dp, "Switch athlete")
             }
         } else {
@@ -441,7 +452,7 @@ fun AthleteSwitcher(
                     { session.select(id) },
                     selected = id == selected,
                     subtitle = switcherLine(id == session.ownerId, summary),
-                    subtitleColor = if (summary?.missedRuns == true) ext.attention else Color.Unspecified,
+                    subtitleColor = if (summary?.missedRuns == true) ext.attentionText else MaterialTheme.colorScheme.onSurfaceVariant,
                     leading = { Avatar(names.nameOf(id), athleteColor(i), size = 24.dp, flag = summary?.flagged == true) },
                 )
             }

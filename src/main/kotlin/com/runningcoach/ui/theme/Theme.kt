@@ -37,7 +37,11 @@ private val LightSpanHoliday = Color(0xFF179299)
 /** How the app picks light or dark; saved in the preferences file. */
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
-/** Colours the Material scheme has no slot for: data series, attention, zones, the brand dot and ink on data colours. */
+/**
+ * Colours the Material scheme has no slot for: data series, attention, zones, the brand dot and ink on data colours.
+ * Bright colours are for data (dots, chip fills, bars, zones); words and meaningful icons in a warning or success tone
+ * take [attentionText] or [successText], which stay at least 4.5:1 on the light surfaces.
+ */
 @Immutable
 data class ExtendedColors(
     val faint: Color,
@@ -53,6 +57,10 @@ data class ExtendedColors(
     val brand: Color,
     val attention: Color,
     val success: Color,
+    /** [attention] as words or a meaningful icon: darker in light, where the bright amber is under 3:1 on white. */
+    val attentionText: Color,
+    /** [success] as words or a meaningful icon: darker in light, where the bright green is under 3.5:1 on white. */
+    val successText: Color,
     val zoneE: Color,
     val zoneM: Color,
     val zoneSubT: Color,
@@ -88,6 +96,8 @@ internal val DarkExtended =
         brand = Color(0xFFDD0447),
         attention = Color(0xFFF5B942),
         success = Color(0xFF4ADE80),
+        attentionText = Color(0xFFF5B942),
+        successText = Color(0xFF4ADE80),
         zoneE = Color(0xFF22D3EE),
         zoneM = Color(0xFF4ADE80),
         zoneSubT = Color(0xFFFACC15),
@@ -108,8 +118,8 @@ internal val DarkExtended =
 internal val LightExtended =
     ExtendedColors(
         faint = Color(0xFF6B6B8A),
-        sidebar = Color(0xFFF8F8FC),
-        hairline = Color(0xFFDDDDE8),
+        sidebar = Color(0xFFF6F7FB),
+        hairline = Color(0xFFD3D3E2),
         data1 = Color(0xFF209FB5),
         data2 = Color(0xFF8839EF),
         data3 = Color(0xFFEA76CB),
@@ -119,6 +129,8 @@ internal val LightExtended =
         brand = Color(0xFFDD0447),
         attention = Color(0xFFDF8E1D),
         success = Color(0xFF40A02B),
+        attentionText = Color(0xFFA15C07),
+        successText = Color(0xFF2F7D1F),
         zoneE = Color(0xFF209FB5),
         zoneM = Color(0xFF40A02B),
         zoneSubT = Color(0xFFDF8E1D),
@@ -159,9 +171,10 @@ internal val DarkScheme: ColorScheme =
         outlineVariant = Color(0xFF2C2C44),
         error = Color(0xFFFF6B7F),
         onError = Color(0xFF0F0F1A),
+        scrim = Color(0x8C05050C),
     )
 
-private val LightScheme: ColorScheme =
+internal val LightScheme: ColorScheme =
     lightColorScheme(
         primary = Color(0xFF2A1C89),
         onPrimary = Color(0xFFFFFFFF),
@@ -176,14 +189,15 @@ private val LightScheme: ColorScheme =
         surfaceVariant = Color(0xFFEDEDF5),
         onSurfaceVariant = Color(0xFF4A4A6A),
         surfaceContainerLowest = Color(0xFFFFFFFF),
-        surfaceContainerLow = Color(0xFFF8F8FC),
+        surfaceContainerLow = LightExtended.sidebar,
         surfaceContainer = Color(0xFFFFFFFF),
         surfaceContainerHigh = Color(0xFFF3F3F9),
         surfaceContainerHighest = Color(0xFFEDEDF5),
         outline = LightExtended.hairline,
-        outlineVariant = Color(0xFFE8E8F0),
+        outlineVariant = Color(0xFFE5E5EE),
         error = Color(0xFFD20F39),
         onError = Color(0xFFFFFFFF),
+        scrim = Color(0x661A1A2E),
     )
 
 private fun bundledFont(

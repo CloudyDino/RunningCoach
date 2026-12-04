@@ -5,11 +5,21 @@ accents, and light mode uses the matching Catppuccin Latte colour. The colour va
 [Theme.kt](/src/main/kotlin/com/runningcoach/ui/theme/Theme.kt), the `ExtendedColors` roles below among them; screens
 read them through the theme (`ext.<role>`), never as literals, and this file names roles, not values.
 
+Light mode stays bright: a white page and cards, the saturated Latte colours for data, and a slightly firmer `hairline`
+so white cards read as cards; the sidebar, header bands and the calendar's week column take the near-white
+`sidebar`/`surfaceContainerLow`. **Bright colours are for data, darker text variants for words**: the bright light
+amber and green are under 3.5:1 on white, so anything that reads as a word or a meaningful icon in those tones takes
+`attentionText` or `successText`. The `error` colour is readable as is. A status tag such as "1 missed" is neutral, since
+colour is kept for data, and a meaning never rests on colour alone: an off-target run carries a warning triangle.
+
 ## Colour roles
 
 | Role | Purpose |
 |---|---|
 | `hairline` | 1 dp borders and dividers instead of shadows; the Material `outline` slot takes the same colour. Also the plan preview's down-week bar (`weekBarColor`), so a down week reads as a gap in the phase colours |
+| `attention`, `success` | Bright warning and success colours for data: dots, chip and tag tints, outlines, bars and range bands |
+| `attentionText`, `successText` | The same roles as words or a meaningful icon: notice and tag text and icons, a receipt's check, check marks, a diff's added words, an off-target triangle. In dark they equal `attention` and `success`; in light they are darker shades of the same hue, at least 4.5:1 on every light surface (ThemeContrastTest) |
+| `scrim` (Material) | The backdrop behind a panel laid over the page, such as the calendar's overlaid drawer |
 | `spanInjured` | An INJURED calendar span: a tinted bar across every day it covers |
 | `spanSick` | A SICK calendar span: a tinted bar across every day it covers |
 | `spanHoliday` | A HOLIDAY calendar span, or an away period kept in the app: a tinted bar across every day it covers |
@@ -28,8 +38,9 @@ leaves them as they are.
 ## Sizes
 
 Spacing and icon sizes are tokens in [Spacing.kt](/src/main/kotlin/com/runningcoach/ui/theme/Spacing.kt), never
-literals: `Spacing` for every padding and gap, and `IconSize.inline` for an icon set in a line of text or a button
-(check marks, chevrons, arrows, button icons).
+literals: `Spacing` for every padding and gap, `IconSize.inline` for an icon set in a line of text or a button
+(check marks, chevrons, arrows, button icons), `IconSize.small` for one the height of a tag's or chip's small text, and
+`Elevation.overlay` for the shadow of a panel laid over the page.
 `Strokes` holds line widths (the hairline border of pills, group cards and receipts), `Hatch.stub` the height of a hatched
 chart bar with no volume, `TriageSize` the fixed sizes of the suggestions list and its review sheet (the keyboard
 hint's corner, the sheet's width and shadow, the week and day label columns), and `StripSize` the Dashboard's strips
@@ -93,9 +104,28 @@ the Medium width every card stacks.
 - **Today** shows the workout's shape: `WorkoutProfile` blocks as wide as each step's time and as tall as its zone is
   hard, in its zone's colour (the calendar drawer draws the same component), then the steps on one muted line.
 - **Readiness** (`ReadinessCard`, data from `readinessView`, DashboardReadiness.kt): one verdict with a badge (check in
-  `success`, warning in `attention`, info when unknown), a line saying which fields sit where, then HRV, resting HR and
-  sleep as `RangeBar`s, the normal range shaded in `success`, the 7-day value marked (in `attention` when worse) and
+  `successText`, warning in `attentionText`, info when unknown), a line saying which fields sit where, then HRV, resting
+  HR and sleep as `RangeBar`s, the normal range shaded in `success`, the 7-day value marked (in `attention` when worse,
+  its figure then in `attentionText`) and
   right-aligned in the data type. "Show 14-day trends" opens the wellness sparkline tiles below the row.
 - **Suggestions** (`SuggestionsSummaryCard`, data from `suggestionSummary`): the actionable count, then up to three
   rows, one per kind as the triage list groups them ("Realign the plan · Peak 47.1 → 37.6 mi", "3 away periods · 12–15
   Dec next", "Trim 9 easy runs · −14.6 mi over 4 weeks"), each opening Suggestions.
+
+## Calendar
+
+- From the Wide width the detail drawer docks beside the grid and always shows a workout: the chosen one, else today's
+  or the next (steps, paces, planned against done). Its date and type caption stays muted, never in the zone colour.
+- Below the Wide width the weeks become strips above their days and the drawer opens over the grid, on the right, over
+  the theme's `scrim`, so the left of the grid and each week's summary stay in view; Esc or a click on the scrim closes
+  it, and it scrolls when taller than the window. Below the Compact width chips show their title only.
+- A done workout whose work (its recorded WORK intervals) ran more than `PACE_MISS_TOLERANCE_SEC` past the pace band of
+  its main-zone steps (`paceMissSecPerMi`, CalendarMonth.kt) is off target: its chip shows a small warning triangle in
+  `attentionText` after its check, the chip's tooltip adds the miss ("12 s/mi fast"), and the drawer adds a neutral tag
+  led by the triangle beside "Done".
+
+## Narrow windows
+
+- The page header keeps the athlete's name at every width; the detail after it, such as the plan, shortens first.
+- Below the Expanded width the sidebar becomes an icon rail; its athlete button shows the avatar, the first name
+  (ellipsized) and the chevron.

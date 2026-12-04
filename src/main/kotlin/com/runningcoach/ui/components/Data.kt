@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.Hatch
+import com.runningcoach.ui.theme.IconSize
 import com.runningcoach.ui.theme.SPAN_TINT_ALPHA
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.caption
@@ -308,8 +309,9 @@ private fun Modifier.chipFrame(
 
 /**
  * A workout chip in [color]: [look] sets how it is drawn; [meta] is the line under the title, or beside it when
- * [singleLine]; [compact] drops that line. A clickable chip is outlined in [color] under the pointer. Callers size it
- * with [modifier].
+ * [singleLine]; [compact] drops that line. A done workout that ran [offTarget] (its pace miss in words) shows a warning
+ * triangle after that line, so the miss never rests on colour alone. A clickable chip is outlined in [color] under the
+ * pointer. Callers size it with [modifier].
  */
 @Composable
 fun WorkoutChip(
@@ -318,6 +320,7 @@ fun WorkoutChip(
     color: Color,
     look: ChipLook,
     modifier: Modifier = Modifier,
+    offTarget: String? = null,
     compact: Boolean = false,
     singleLine: Boolean = false,
     selected: Boolean = false,
@@ -325,6 +328,9 @@ fun WorkoutChip(
 ) {
     val colors = MaterialTheme.colorScheme
     val missed = look == ChipLook.MISSED
+    val warning: @Composable () -> Unit = {
+        offTarget?.let { Icon(AppIcons.Warning, "Off target: $it", Modifier.size(IconSize.small), tint = ext.attentionText) }
+    }
     val dashed = colors.outline
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
@@ -358,6 +364,7 @@ fun WorkoutChip(
                 overflow = TextOverflow.Ellipsis,
             )
             meta?.let { Text(it, style = DataStyles.small, color = colors.onSurfaceVariant, maxLines = 1) }
+            warning()
         } else {
             Column(Modifier.weight(1f)) {
                 Text(
@@ -369,10 +376,19 @@ fun WorkoutChip(
                 )
                 if (!compact) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                        // The figure shortens first, so a narrow chip keeps its check and any off-target triangle.
                         meta?.let {
-                            Text(it, style = DataStyles.tiny, color = colors.onSurfaceVariant, maxLines = 1)
+                            Text(
+                                it,
+                                Modifier.weight(1f, fill = false),
+                                style = DataStyles.tiny,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                         if (look == ChipLook.DONE) Icon(AppIcons.Check, "done", Modifier.size(11.dp), tint = color)
+                        warning()
                     }
                 }
             }

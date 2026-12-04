@@ -145,8 +145,11 @@ internal fun ReplaceReviewSheet(
         ) {
             Cap(reviewCaption(review))
             Text(reviewTitle(review), style = MaterialTheme.typography.titleMedium)
-            review.adds?.let { Fact(AppIcons.Plus, ext.success) { Text(addsText(it), style = MaterialTheme.typography.bodyMedium) } }
-            Fact(AppIcons.Warning, ext.attention) { Text(replacePlanText(info, consequence), style = MaterialTheme.typography.bodyMedium) }
+            review.adds?.let { Fact(AppIcons.Plus, ext.successText) { Text(addsText(it), style = MaterialTheme.typography.bodyMedium) } }
+            Fact(
+                AppIcons.Warning,
+                ext.attentionText,
+            ) { Text(replacePlanText(info, consequence), style = MaterialTheme.typography.bodyMedium) }
             review.goal?.let { Fact(AppIcons.Info, MaterialTheme.colorScheme.onSurfaceVariant) { Muted(goalMoveText(it), small = false) } }
             if (review.days.isNotEmpty()) {
                 val shown = if (allDays) review.days else review.days.take(REVIEW_DAYS)

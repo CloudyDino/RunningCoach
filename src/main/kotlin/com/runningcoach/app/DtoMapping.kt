@@ -96,13 +96,16 @@ object DtoMapping {
             elapsedTimeSec = dto.elapsedTime,
             race = dto.race ?: false,
             pairedEventId = dto.pairedEventId,
-            intervals =
-                detail?.icuIntervals.orEmpty().mapNotNull { interval ->
-                    interval.elapsedTime?.let { ActivityInterval(interval.type.orEmpty(), it, interval.distance ?: 0.0) }
-                },
+            intervals = intervals(detail),
             name = dto.name,
             averageHeartrate = dto.averageHeartrate,
         )
+
+    /** [detail]'s recorded intervals; an interval without `elapsed_time` is dropped. */
+    fun intervals(detail: ActivityDetailDto?): List<ActivityInterval> =
+        detail?.icuIntervals.orEmpty().mapNotNull { interval ->
+            interval.elapsedTime?.let { ActivityInterval(interval.type.orEmpty(), it, interval.distance ?: 0.0) }
+        }
 
     /** One day of wellness data, dated by the record's `id`. */
     fun wellness(dto: WellnessDto): WellnessRecord = WellnessRecord(date(dto.date), dto.values)

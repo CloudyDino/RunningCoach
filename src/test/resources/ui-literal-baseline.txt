@@ -21,13 +21,11 @@ App.kt	.width(48.dp)
 App.kt	.border(1.dp, if (expanded) colors.primary else colors.outline, MaterialTheme.shapes.medium)
 App.kt	ExpandChevron(expanded, 12.dp, "Switch athlete")
 App.kt	AppMenu(expanded, { expanded = false }, offset = DpOffset(0.dp, Spacing.s), header = "Athletes") {
-App.kt	subtitleColor = if (summary?.missedRuns == true) ext.attention else Color.Unspecified,
 App.kt	leading = { Avatar(names.nameOf(id), athleteColor(i), size = 24.dp, flag = summary?.flagged == true) },
 CalendarScreen.kt	private val DrawerWidth = 300.dp
 CalendarScreen.kt	private val WeekColumnWidth = 116.dp
 CalendarScreen.kt	private val DrawerTop = 72.dp
 CalendarScreen.kt	Modifier.widthIn(max = 340.dp),
-CalendarScreen.kt	Surface(shape = MaterialTheme.shapes.large, shadowElevation = 16.dp, color = MaterialTheme.colorScheme.surface) {
 CalendarScreen.kt	.border(1.dp, ext.hairline, MaterialTheme.shapes.large)
 CalendarScreen.kt	.heightIn(min = if (compact) 92.dp else 112.dp)
 CalendarScreen.kt	.border(0.5.dp, colors.outlineVariant)

@@ -107,7 +107,8 @@ fun SuggestionsScreen(
     val planName = context?.folders?.firstOrNull { it.id == (state.selectedFolderId ?: context.folderId) }?.name
     Page(
         "Suggestions",
-        context = listOfNotNull(athleteName, planName).joinToString(" · ").ifBlank { null },
+        context = athleteName,
+        contextDetail = planName,
         loading = state.loading || state.writing,
         actions = {
             state.analysedAt?.let { Muted("Analysed ${it.format(Dates.time)}") }
@@ -660,17 +661,18 @@ private fun DiffView(suggestion: Suggestion) {
 /** One diff line, its changed spans in the change's colour on a tint of it. */
 @Composable
 private fun DiffText(line: DiffLine) {
-    val color =
+    // The changed words take the text variant; their tint keeps the bright colour.
+    val colors =
         when (line.change) {
-            Change.ADDED -> ext.success
-            Change.REMOVED -> MaterialTheme.colorScheme.error
+            Change.ADDED -> ext.successText to ext.success
+            Change.REMOVED -> MaterialTheme.colorScheme.error to MaterialTheme.colorScheme.error
             Change.SAME -> null
         }
     val text =
         buildAnnotatedString {
             append(line.text.ifEmpty { " " })
-            if (color != null) {
-                val mark = SpanStyle(color = color, background = color.copy(alpha = DIFF_TINT_ALPHA))
+            if (colors != null) {
+                val mark = SpanStyle(color = colors.first, background = colors.second.copy(alpha = DIFF_TINT_ALPHA))
                 line.spans.forEach { addStyle(mark, it.first, it.last + 1) }
             }
         }

@@ -7,6 +7,7 @@ import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.AwayPeriodRecord
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
+import com.runningcoach.domain.ActivityInterval
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.FolderCalendar
 import com.runningcoach.domain.MethodId
@@ -197,6 +198,49 @@ class CalendarHolderTest {
                     .entries()
                     .map { it.state },
             )
+            session.close()
+        }
+
+    @Test
+    fun `the grid reads the recorded intervals of runs paired with a workout, so a done one can say it ran off target`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":8}""")
+            ownerFolders()
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/events",
+                body = """[{"id":501,"category":"WORKOUT","start_date_local":"2027-03-01T00:00:00"}]""",
+            )
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/activities",
+                body =
+                    """[{"id":"a1","start_date_local":"2027-03-01T07:00:00","type":"Run","paired_event_id":501},""" +
+                        """{"id":"a2","start_date_local":"2027-03-02T07:00:00","type":"Run"}]""",
+            )
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/activities/.+",
+                body = """[{"id":"a1","icu_intervals":[{"type":"WORK","elapsed_time":900,"distance":3500.0}]}]""",
+            )
+            val session = session()
+            val holder = CalendarHolder(session, backgroundScope)
+
+            holder.refresh().join()
+
+            // Only the paired run's intervals are read.
+            assertEquals(
+                listOf("/athlete/$OWNER/activities/a1"),
+                server.requests
+                    .map {
+                        it.path
+                    }.filter { it.startsWith("/athlete/$OWNER/activities/") },
+            )
+            val done =
+                holder.state.value
+                    .entries()
+                    .single { it.state == EntryState.COMPLETED }
+            assertEquals(listOf(ActivityInterval("WORK", 900, 3500.0)), done.activity?.intervals)
             session.close()
         }
 

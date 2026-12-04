@@ -152,33 +152,49 @@ fun Hairline(
 
 enum class Tone { NEUTRAL, ATTENTION, SUCCESS, DANGER, PRIMARY }
 
+/** [this] tone's words and meaningful icons: the darker text variant of a warning or success colour. */
 @Composable
 private fun Tone.color(): Color =
     when (this) {
         Tone.NEUTRAL -> MaterialTheme.colorScheme.onSurfaceVariant
-        Tone.ATTENTION -> ext.attention
-        Tone.SUCCESS -> ext.success
+        Tone.ATTENTION -> ext.attentionText
+        Tone.SUCCESS -> ext.successText
         Tone.DANGER -> MaterialTheme.colorScheme.error
         Tone.PRIMARY -> MaterialTheme.colorScheme.primary
     }
 
-/** A small rounded label, for example a state or a rule category. */
+/** [this] tone's bright colour, which tints and outlines take. */
+@Composable
+private fun Tone.fill(): Color =
+    when (this) {
+        Tone.ATTENTION -> ext.attention
+        Tone.SUCCESS -> ext.success
+        else -> color()
+    }
+
+/**
+ * A small rounded label, for example a state or a rule category; an [icon] in [iconTone] leads it, such as a warning
+ * triangle on a neutral tag, so its meaning never rests on colour alone.
+ */
 @Composable
 fun Tag(
     text: String,
     tone: Tone = Tone.NEUTRAL,
+    icon: ImageVector? = null,
+    iconTone: Tone = tone,
 ) {
     val c = tone.color()
-    Text(
-        text,
+    Row(
         Modifier
             .clip(CircleShape)
-            .background(if (tone == Tone.NEUTRAL) MaterialTheme.colorScheme.surfaceVariant else c.copy(alpha = 0.15f))
+            .background(if (tone == Tone.NEUTRAL) MaterialTheme.colorScheme.surfaceVariant else tone.fill().copy(alpha = 0.15f))
             .padding(horizontal = Spacing.m, vertical = Spacing.xxs),
-        style = MaterialTheme.typography.caption,
-        color = c,
-        maxLines = 1,
-    )
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        icon?.let { Icon(it, null, Modifier.size(IconSize.small), tint = iconTone.color()) }
+        Text(text, style = MaterialTheme.typography.caption, color = c, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 }
 
 /**
@@ -228,18 +244,19 @@ fun Notice(
 ) {
     val colors = MaterialTheme.colorScheme
     val accent = tone.color()
+    val bright = tone.fill()
     val fill =
         when {
             transparent -> Color.Transparent
             tone == Tone.NEUTRAL -> colors.surfaceContainerLow
-            else -> accent.copy(alpha = 0.1f)
+            else -> bright.copy(alpha = 0.1f)
         }
     Row(
         modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
             .background(fill)
-            .border(1.dp, if (tone == Tone.NEUTRAL) colors.outline else accent.copy(alpha = 0.45f), MaterialTheme.shapes.medium)
+            .border(1.dp, if (tone == Tone.NEUTRAL) colors.outline else bright.copy(alpha = 0.45f), MaterialTheme.shapes.medium)
             .padding(horizontal = Spacing.xl, vertical = Spacing.l),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.ml),
@@ -290,6 +307,9 @@ fun initials(name: String): String {
         else -> "?"
     }.uppercase()
 }
+
+/** The first word of [name], as the icon rail shows the athlete; an id like `i123456` stays whole. */
+fun firstName(name: String): String = name.trim().split(Regex("""\s+""")).first()
 
 /** Avatar colour for the athlete at [index] in the switcher. */
 @Composable
@@ -426,7 +446,7 @@ fun Receipt(
         Icon(
             AppIcons.Check,
             "Done",
-            Modifier.clip(CircleShape).background(success).padding(Spacing.xs),
+            Modifier.clip(CircleShape).background(ext.successText).padding(Spacing.xs),
             tint = MaterialTheme.colorScheme.surface,
         )
         Column(Modifier.weight(1f)) {

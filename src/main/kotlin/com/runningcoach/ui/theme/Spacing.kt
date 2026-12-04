@@ -56,10 +56,18 @@ object TriageSize {
     val dayLabel = 96.dp
 }
 
+/** Shadows: a panel laid over the page, such as the calendar's overlaid drawer. */
+object Elevation {
+    val overlay = 16.dp
+}
+
 /** The app's icon sizes. */
 object IconSize {
     /** An icon set in a line of text or a button: check marks, chevrons, arrows, button icons. */
     val inline = 16.dp
+
+    /** An icon the height of a tag's or a chip's small text: a chip's check and off-target triangle, a tag's icon. */
+    val small = 11.dp
 }
 
 /**

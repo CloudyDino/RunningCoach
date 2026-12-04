@@ -7,6 +7,7 @@ import com.runningcoach.app.methodId
 import com.runningcoach.app.prefsIo
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AwayPeriodRecord
+import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CalendarMapper
 import com.runningcoach.domain.CalendarSpan
@@ -230,11 +231,29 @@ class CalendarHolder(
         // still cover it (AC 148).
         val earlier = session.eventsWithLookback(MonthGrid.span(month).first, from.minusDays(1))
         val events = EventSpans.overlapping((earlier + session.events(from, to)).distinctBy { it.id }, from, to)
-        val activities = if (from <= today) session.activities(from, minOf(to, today)) else emptyList()
+        val listed = if (from <= today) session.activities(from, minOf(to, today)) else emptyList()
+        val activities = withWorkIntervals(listed, events)
         if (state.value.month != month) return
         monthEvents = events
         monthActivities = activities
         rebuildGrid()
+    }
+
+    /**
+     * [runs] with the recorded intervals of those paired with one of [events], so a done workout can say how far off its
+     * pace it ran ([paceMissSecPerMi]); without them when that read fails, since the grid needs none to show.
+     */
+    private suspend fun withWorkIntervals(
+        runs: List<RunActivity>,
+        events: List<CalendarEvent>,
+    ): List<RunActivity> {
+        val eventIds = events.filter { it.category == CalendarEvent.WORKOUT }.map { it.id }.toSet()
+        val paired = runs.filter { it.pairedEventId in eventIds }.map { it.id }.toSet()
+        return try {
+            session.withIntervals(runs, paired)
+        } catch (e: IntervalsApiException) {
+            runs
+        }
     }
 
     /** Reads [folderId]'s workouts for zones and volumes and dates them; dropped when another folder was chosen meanwhile. */

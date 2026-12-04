@@ -139,6 +139,17 @@ class AthleteSession(
         return activities.map { DtoMapping.activity(it, details[it.id]) }
     }
 
+    /** [runs] of the selected athlete with the recorded intervals of those in [ids] read in; the rest as they are. */
+    suspend fun withIntervals(
+        runs: List<RunActivity>,
+        ids: Set<String>,
+    ): List<RunActivity> {
+        val detailIds = runs.map { it.id }.filter { it in ids }
+        if (detailIds.isEmpty()) return runs
+        val details = client.getActivityDetails(selected.value, detailIds).associateBy { it.id }
+        return runs.map { run -> details[run.id]?.let { run.copy(intervals = DtoMapping.intervals(it)) } ?: run }
+    }
+
     /**
      * The selected athlete's activities before [from] in the [Analytics.ESTABLISHED_LOOKBACK_WEEKS] weeks before
      * [today]'s week: what a caller that read from [from] needs added for the progression basis (`Analytics.volumeBasis`).

@@ -93,15 +93,15 @@ fun DashboardScreen(
     val stack = width < Breakpoints.Expanded
     val plan = state.plan
     val planText = plan?.planName?.let { name -> listOfNotNull(name, plan.planWeek).joinToString(", ") }
-    val context = listOfNotNull(selected?.let(names::nameOf), planText).joinToString(" · ")
     val tiles = wellnessSummaries(state.wellness)
     var trends by remember { mutableStateOf(false) }
     Page(
         "Dashboard",
-        context = context,
+        context = selected?.let(names::nameOf),
+        contextDetail = planText,
         loading = state.loading,
         actions = {
-            // The stamp shows from the Medium width, as the context line does.
+            // The stamp shows from the Medium width.
             if (width >= Breakpoints.Medium) state.loadedAt?.let { UpdatedStamp(it, holder::now) }
             IconAction(AppIcons.Refresh, "Refresh", { holder.refresh() }, enabled = !state.loading)
         },
@@ -352,7 +352,7 @@ private fun WellnessTile(
         if (tile.baseline != null && change != null) {
             Text(
                 buildAnnotatedString {
-                    withStyle(SpanStyle(color = if (tile.improving == true) ext.success else ext.attention)) { append(change) }
+                    withStyle(SpanStyle(color = if (tile.improving == true) ext.successText else ext.attentionText)) { append(change) }
                     append(" vs ${tile.field.format(tile.baseline)} baseline")
                 },
                 style = MaterialTheme.typography.bodySmall,

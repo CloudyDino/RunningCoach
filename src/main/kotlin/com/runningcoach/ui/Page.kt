@@ -31,13 +31,15 @@ import com.runningcoach.ui.theme.Spacing
 fun pagePadding(): Dp = if (LocalWindowWidth.current < Breakpoints.Expanded) Spacing.pageCompact else Spacing.page
 
 /**
- * A scrolling page: title, muted context, [titleActions] right after them and right-aligned [actions], a thin loading
- * line, then [content] in a column. [footer] stays pinned below the scroll area.
+ * A scrolling page: title, muted [context] (the athlete) and [contextDetail] (such as the plan), [titleActions] right
+ * after them and right-aligned [actions], a thin loading line, then [content] in a column. [footer] stays pinned below
+ * the scroll area.
  */
 @Composable
 fun Page(
     title: String,
     context: String? = null,
+    contextDetail: String? = null,
     loading: Boolean = false,
     titleActions: @Composable RowScope.() -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
@@ -56,7 +58,7 @@ fun Page(
                     ).padding(PaddingValues(start = pad, end = pad, top = Spacing.wide, bottom = Spacing.pageEnd)),
                 verticalArrangement = Arrangement.spacedBy(Spacing.section),
             ) {
-                PageHeader(title, context, loading, titleActions, actions)
+                PageHeader(title, listOfNotNull(context, contextDetail), loading, titleActions, actions)
                 content()
             }
             VerticalScrollbar(
@@ -71,7 +73,7 @@ fun Page(
 @Composable
 private fun PageHeader(
     title: String,
-    context: String?,
+    context: List<String>,
     loading: Boolean,
     titleActions: @Composable RowScope.() -> Unit,
     actions: @Composable RowScope.() -> Unit,
@@ -83,10 +85,15 @@ private fun PageHeader(
             verticalArrangement = Arrangement.spacedBy(Spacing.m),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(title, style = MaterialTheme.typography.titleLarge)
-            // The context line shows from the Medium width.
-            if (context != null && LocalWindowWidth.current >= Breakpoints.Medium) {
-                Muted(context, small = false)
+            // The context shows at every width: the athlete stays whole, and the detail after it shortens first.
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.l)) {
+                Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1)
+                if (context.isNotEmpty()) {
+                    Row(Modifier.weight(1f, fill = false)) {
+                        Muted(context.first(), small = false, maxLines = 1)
+                        context.getOrNull(1)?.let { Muted(" · $it", Modifier.weight(1f, fill = false), small = false, maxLines = 1) }
+                    }
+                }
             }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.m),

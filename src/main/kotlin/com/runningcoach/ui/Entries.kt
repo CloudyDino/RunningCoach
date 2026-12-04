@@ -3,11 +3,14 @@ package com.runningcoach.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.formatMinutes
 import com.runningcoach.ui.components.ChipLook
 import com.runningcoach.ui.components.WorkoutChip
 import com.runningcoach.ui.theme.ext
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** How [this] chip is drawn: a done or unplanned run is tinted, a missed workout dashed, anything else outlined. */
 val DayEntry.look: ChipLook
@@ -45,6 +48,13 @@ val DayEntry.kindLabel: String
             else -> "Workout"
         }
 
+/** [this] done workout's [paceMissSecPerMi] in words and [units], as in `12 s/mi fast`; null when it ran on target. */
+fun DayEntry.offTargetLabel(units: Units): String? =
+    paceMissSecPerMi?.let { miss ->
+        val seconds = (abs(miss) * units.metres / METERS_PER_MILE).roundToInt()
+        "$seconds s/${units.distanceLabel} ${if (miss < 0) "fast" else "slow"}"
+    }
+
 /** The colour of [entry]'s chip: race, zone, easy for an unplanned run, neutral for an unknown workout or a note. */
 @Composable
 fun entryColor(entry: DayEntry): Color =
@@ -70,6 +80,7 @@ fun EntryChip(
     entryColor(entry),
     entry.look,
     modifier,
+    offTarget = entry.offTargetLabel(LocalUnits.current),
     compact = compact,
     singleLine = singleLine,
     selected = selected,

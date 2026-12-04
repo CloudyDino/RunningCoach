@@ -180,7 +180,7 @@ fun VerificationReportView(report: VerificationReport) {
                 when (check.status) {
                     CheckStatus.FAIL -> "✕" to MaterialTheme.colorScheme.error
                     CheckStatus.INFO -> "ℹ" to MaterialTheme.colorScheme.onSurfaceVariant
-                    CheckStatus.PASS, CheckStatus.SKIPPED -> "✓" to ext.success
+                    CheckStatus.PASS, CheckStatus.SKIPPED -> "✓" to ext.successText
                 }
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
                 Text(mark, style = MaterialTheme.typography.bodySmall, color = tone)

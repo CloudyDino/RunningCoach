@@ -243,7 +243,7 @@ private fun ChecksCard(checks: List<CheckRow>) {
                     if (check.passed) AppIcons.Check else AppIcons.Close,
                     if (check.passed) "Passes" else "Fails",
                     Modifier.size(IconSize.inline),
-                    tint = if (check.passed) ext.success else MaterialTheme.colorScheme.error,
+                    tint = if (check.passed) ext.successText else MaterialTheme.colorScheme.error,
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
                     Text(check.name, style = MaterialTheme.typography.bodySmall)
