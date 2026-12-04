@@ -313,7 +313,7 @@ internal object VolumeRules {
      * Rule 2: each week [WorkoutClassifier.flaggedLongRunWeeks] flags (AC 48, 49) has its long runs from today shortened
      * to the method's share of the rest of the week, `cap × rest / (1 − cap)`. A week holding a day of an away stretch
      * the plan's intent records, or of its return window, is not judged (SPEC AC 223), a run the intent caps counts as a
-     * run fewer ([PlanIntent.capsRunOn]), and no week is judged in a plan whose type has
+     * run fewer ([PlanIntent.capsRun]), and no week is judged in a plan whose type has
      * no long runs ([PlanType.hasLongRuns]): a Post-race plan's largest recovery run is no long run (AC 126).
      */
     fun rule2(input: AnalysisInput): List<RuleDraft> {

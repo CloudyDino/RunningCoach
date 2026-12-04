@@ -255,7 +255,7 @@ object WorkoutClassifier {
     /**
      * Ascending indices of full weeks with volume in which some LONG run fails the method's long-run share
      * ([TrainingMethod.longRunPassesShare], as the generator judges it), each easy run [intent] holds to a cap
-     * ([PlanIntent.capsRunOn]) counted as a run fewer; a partial lead-in week ([AnalysedPlan.leadInWeeks]) is not held to
+     * ([PlanIntent.capsRun]) counted as a run fewer; a partial lead-in week ([AnalysedPlan.leadInWeeks]) is not held to
      * the share, as the generator does not hold it (SPEC AC 134).
      */
     fun longRunShareViolations(
@@ -265,7 +265,8 @@ object WorkoutClassifier {
         (plan.leadInWeeks until plan.weekCount).filter { i ->
             val week = plan.week(i)
             val volumes = week.map { it.volume }
-            val capped = week.count { it.kind == WorkoutKind.EASY && intent.capsRunOn(it.date, plan.requestedStartDate) }
+            val unit = plan.method.volumeUnit
+            val capped = week.count { it.kind == WorkoutKind.EASY && intent.capsRun(it.date, it.volume, plan.requestedStartDate, unit) }
             plan.weekVolume(i) > 0 &&
                 week.any { it.kind == WorkoutKind.LONG && !plan.method.longRunPassesShare(it.volume, volumes, capped) }
         }

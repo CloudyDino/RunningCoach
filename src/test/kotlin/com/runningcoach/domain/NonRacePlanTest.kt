@@ -143,6 +143,20 @@ class NonRacePlanTest {
     }
 
     @Test
+    fun `a Daniels Base week its capped Tuesday leaves two uncapped runs carries no hill sprints on them (AC 39, 115)`() {
+        // Runs Tue, Thu and Sun: uncapped, week 3 carries hill sprints; Tuesday capped leaves the long run and Thursday,
+        // split evenly, so neither carries an extra.
+        val request = base(DanielsMethod(), runs = 3)
+        val plain = PlanGenerator.generate(spec(request))
+        val plan = PlanGenerator.generate(spec(request.copy(limitedWeekdays = mapOf(TUESDAY to FOUR_HOURS))))
+        val hills = { p: GeneratedPlan -> p.workouts.filter { w -> PlanFixtures.leaves(w).any { it.hasLabel(StepLabels.HILL_SPRINTS) } } }
+
+        assertTrue(hills(plain).any { plain.spec.fullWeekOf(it.weekIndex) == FIRST_HILL_WEEK }, "the uncapped plan's week 3 carries hills")
+        assertEquals(emptyList(), hills(plan).filter { it.date.dayOfWeek != TUESDAY })
+        PlanFixtures.assertIntentHolds(plan)
+    }
+
+    @Test
     fun `a Singles Base plan has one sub-T session in its quality weeks but its down week, and no strides or hill sprints (AC 116, 117)`() {
         val method = SinglesMethod()
         val plan = PlanGenerator.generate(spec(base(method)))
@@ -356,6 +370,8 @@ class NonRacePlanTest {
         private const val HILL_SPRINT_SEC = 8
         private const val WALK_BACK_SEC = 90
         private const val FIRST_HILL_REPS = 2
+        private const val FIRST_HILL_WEEK = 3
+        private const val FOUR_HOURS = 14_400
         private const val MAX_HILL_REPS = 6
         private const val BLOCK_WEEKS = 4
         private val T_BLOCK_WEEKS = setOf(0, 2)

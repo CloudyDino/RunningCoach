@@ -37,6 +37,7 @@ import java.nio.file.Path
 import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlin.io.path.writeText
+import kotlin.math.roundToInt
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
@@ -91,6 +92,9 @@ class PlanRecordMappingTest {
         val step = ProgressionRule.perSessionStep(method.volumeUnit, plan.bands.e.fastSecPerMi)
 
         val record = DtoMapping.planRecord(plan, FOLDER_ID, OWNER, ATHLETE, revisedFrom = REPLACED_ID)
+        // The capped limited day's cap in whole units, as the generator holds its run.
+        val whole = ProgressionRule.roundingUnit(method.volumeUnit)
+        val cap = (ProgressionRule.capVolume(LIMITED_CAP_SEC, method.volumeUnit, plan.bands.e.slowSecPerMi) / whole).roundToInt() * whole
 
         assertTrue(downWeeks.isNotEmpty(), "the plan has down weeks")
         assertEquals(
@@ -116,6 +120,9 @@ class PlanRecordMappingTest {
                         StretchRecord(limitedFirst.plusDays(1).toString(), limitedFirst.plusDays(1).toString(), "LIMITED"),
                     ),
                 limitedWeekdays = mapOf("THURSDAY" to null),
+                // Only the capped limited day holds its run to a cap: Thursday's limit has none, and a 3-day stretch's
+                // window is easy-only.
+                runCaps = mapOf(limitedFirst.toString() to cap),
                 runDays = schedule(spec).runDays.map { it.name },
                 longRunDay = "SUNDAY",
                 levels =

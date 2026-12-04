@@ -259,6 +259,7 @@ object DtoMapping {
                 spec.availability.awayStretches().map { stretchRecord(it, Availability.UNAVAILABLE, null) } +
                     spec.availability.limitedSpans().map { (dates, capSec) -> stretchRecord(dates, Availability.LIMITED, capSec) },
             limitedWeekdays = spec.limitedWeekdays.mapKeys { it.key.name },
+            runCaps = intent.runCaps?.mapKeys { it.key.toString() },
             runDays = schedule(spec).runDays.map { it.name },
             longRunDay = spec.longRunDay.name,
             levels = intent.levels?.let { WeekLevelsRecord(it.beforeWeek1, it.weeks) },
@@ -285,6 +286,7 @@ object DtoMapping {
             limitedStretches = stretchesOf(limited.flatMap(dates)),
             cappedStretches = stretchesOf(limited.filter { it.capSec != null }.flatMap(dates)),
             limitedWeekdays = record.limitedWeekdays.mapKeys { DayOfWeek.valueOf(it.key) },
+            runCaps = record.runCaps?.mapKeys { LocalDate.parse(it.key) },
             levels = record.levels?.let { WeekLevels(it.beforeWeek1, it.weeks) },
             realignedLayoff = record.realignedLayoff?.let { DateStretch(LocalDate.parse(it.first), LocalDate.parse(it.last)) },
         )

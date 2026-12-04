@@ -452,12 +452,33 @@ class ReturnLimitedPlanTest {
         assertSessionsKept(plan, off, training)
         PlanFixtures.assertIntentHolds(plan)
         // The analysis exempts the week only knowing Thursday is capped: without it, rule 2 and the verifier flag it.
-        val uncapped = plan.intent.copy(limitedWeekdays = emptyMap())
+        val uncapped = plan.intent.copy(runCaps = emptyMap())
         assertTrue(PlanFixtures.analyse(plan, uncapped).any { it.ruleId == Rule.R2.id }, "rule 2 without the capped Thursday")
         val longRun = { p: GeneratedPlan -> PlanVerifier.preWrite(p, PlanFixtures.TODAY).checks.single { it.name == CheckNames.LONG_RUN } }
         assertEquals(CheckStatus.FAIL, longRun(plan.copy(intent = uncapped)).status, "the verifier without the capped Thursday")
         assertEquals(CheckStatus.PASS, longRun(plan).status)
         assertTrue(PlanFixtures.analyse(plan, plan.intent).none { it.ruleId == Rule.R1.id || it.ruleId == Rule.R2.id })
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
+    fun `a capped Thursday edited past its cap counts as a run like any other, so rule 2 and the verifier flag its weeks`(
+        method: TrainingMethod,
+    ) {
+        val plan = PlanGenerator.generate(spec(athleteRequest(method, runs = 3, limitedWeekdays = mapOf(THURSDAY to HALF_HOUR))))
+        val unit = method.volumeUnit
+        val cap = ProgressionRule.capVolume(HALF_HOUR, unit, plan.bands.e.slowSecPerMi)
+        // Every training week's Thursday past its cap and the rounding tolerance, too many weeks for the method's exceptions.
+        val over = cap + 2 * ProgressionRule.roundingTolerance(unit)
+        val edited =
+            plan.workouts
+                .filter { it.date.dayOfWeek == THURSDAY && it.weekIndex in plan.spec.leadInWeeks until plan.spec.weeks - 1 }
+                .fold(plan) { p, thursday -> PlanFixtures.withRun(p, thursday.date, over) }
+        val longRun = { p: GeneratedPlan -> PlanVerifier.preWrite(p, PlanFixtures.TODAY).checks.single { it.name == CheckNames.LONG_RUN } }
+
+        assertEquals(CheckStatus.PASS, longRun(plan).status, "the generated plan")
+        assertTrue(PlanFixtures.analyse(edited, plan.intent).any { it.ruleId == Rule.R2.id }, "rule 2 on the edited plan")
+        assertEquals(CheckStatus.FAIL, longRun(edited).status, "the verifier on the edited plan")
     }
 
     @Test

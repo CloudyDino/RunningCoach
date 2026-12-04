@@ -120,6 +120,7 @@ object PlanGenerator {
                 downWeekIndexes = downWeeks,
                 replacedLongestRuns = layout.plan.builtLongestRuns.filterKeys { it in downWeeks },
                 limitedWeekdays = spec.limitedWeekdays,
+                runCaps = layout.plan.runCaps(),
                 levels = WeekLevels(spec.currentVolume, levels),
             )
         val laterRaceNote = LaterRaceNote.of(spec, intent.returnWindows(spec.startDate))
@@ -897,7 +898,7 @@ internal class PlanContext(
     /**
      * Whether a week's longest easy or long run passes the method's long-run share of the week (AC 61), its easy runs
      * held to a cap ([HeldDays.hold]) counted as runs fewer ([TrainingMethod.longRunPassesShare]), as the analysis
-     * counts them ([PlanIntent.capsRunOn]).
+     * counts them ([PlanIntent.capsRun]).
      */
     private fun longRunShareExceeded(workouts: List<Draft>): Boolean {
         val longest =
@@ -1041,8 +1042,8 @@ internal class PlanContext(
     ): Week {
         val runDays = schedule.runDays - roles.held.skip
         val extra = builder.extra(this, spec.fullWeekOf(index))?.takeIf { runDays.size > MIN_NON_QUALITY_RUNS }
-        // A week its caps leave two uncapped run days or fewer is split evenly between them: only a capped run carries it.
-        val evenSplit = runDays.count { it !in roles.held.caps } <= MIN_NON_QUALITY_RUNS
+        // A week split evenly between its uncapped runs: only a capped run carries it.
+        val evenSplit = splitsEvenly(roles.held)
         val padded =
             shape.sessions.zip(distribute(shape.spare, shape.sessions.size)) { steps, units ->
                 padded(steps, minOf(units, floorUnits(shape.runCap * unit - volumeOf(steps, volumeUnit), unit).coerceAtLeast(0)))
@@ -1068,6 +1069,9 @@ internal class PlanContext(
         return Week(index, (listOfNotNull(long) + others).sortedBy { it.date }, shape.qualityDays, runLimit)
     }
 
+    /** Whether a week's [held] caps leave it two uncapped run days or fewer, so it is split evenly between them (AC 39). */
+    private fun splitsEvenly(held: Held): Boolean = (schedule.runDays - held.skip).count { it !in held.caps } <= MIN_NON_QUALITY_RUNS
+
     /**
      * A long run of [units] beside [others], a week's other workouts: in a week with capped runs that leave it too few
      * uncapped runs to be held to the long-run share ([TrainingMethod.longRunPassesShare]) and past the share,
@@ -1088,7 +1092,15 @@ internal class PlanContext(
         return minOf(units, limitUnits(next))
     }
 
-    /** Whether [draft] is an easy run its day holds to a cap (SPEC AC 33, 34, 51, 58; [PlanIntent.capsRunOn]). */
+    /** Each plan day's run cap in the method's unit, as [PlanIntent.runCaps] records it ([HeldDays.hold]). */
+    fun runCaps(): Map<LocalDate, Double> =
+        spec.startDate
+            .datesUntil(spec.endDate.plusDays(1))
+            .toList()
+            .mapNotNull { date -> heldDays.hold(date)?.capUnits?.let { date to it * unit } }
+            .toMap()
+
+    /** Whether [draft] is an easy run its day holds to a cap (SPEC AC 33, 34, 51, 58; [PlanIntent.capsRun]). */
     private fun isCapped(draft: Draft): Boolean = draft.kind == WorkoutKind.EASY && heldDays.hold(draft.date)?.capUnits != null
 
     /** The whole units [step] takes out of the run it rides in. */
@@ -1125,7 +1137,8 @@ internal class PlanContext(
      * down week, on a day its time away and limited days leave alone, spread furthest from the week's other runs. The
      * reps ride inside the run's whole units ([easyWith]), so a week whose run would fall under the method minimum, or
      * whose long run they would take past the share, carries none; the builder's count goes on from the last week that
-     * carried them.
+     * carried them. A week its caps split evenly carries none, as [build] gives it no extra on an uncapped run and a
+     * capped run is held.
      */
     private fun withHillSprints(weeks: List<Week>): List<Week> {
         var hillWeeks = 0
@@ -1135,6 +1148,7 @@ internal class PlanContext(
             val easy = week.workouts.filter { it.kind == WorkoutKind.EASY }
             val hills = builder.hillSprints(fullWeek, hillWeeks, easy.size, bands) ?: return@map week
             val held = held(week.index)
+            if (splitsEvenly(held)) return@map week
             val plain = easy.filter { it.steps.size == 1 && it.date.dayOfWeek !in held.blocked }.ifEmpty { return@map week }
             val others = (week.workouts - plain.toSet()).map { it.date.dayOfWeek }.toSet()
             val day = pickSpaced(plain.map { it.date.dayOfWeek }, 1, others).single()

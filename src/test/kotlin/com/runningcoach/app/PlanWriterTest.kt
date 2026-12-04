@@ -557,6 +557,7 @@ class PlanWriterTest {
                             currentVolumeEdited = spec.currentVolumeEdited,
                         ),
                     planType = "RACE",
+                    runCaps = emptyMap(),
                     runDays = plan.workouts.filter { it.weekIndex == spec.weekIndex(1) }.map { it.date.dayOfWeek.name },
                     longRunDay = "SUNDAY",
                     levels =

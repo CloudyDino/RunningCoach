@@ -123,7 +123,9 @@ object PlanOrigin {
  *
  * A generated plan's intent (SPEC AC 185, `PlanIntent`): its [planType] (a `PlanType` name), its down-week interval and
  * down weeks (week indexes from the folder Monday), each down week's replaced longest run, its away stretches and limited
- * spans, its limited weekdays (`MONDAY`…`SUNDAY` to a cap in seconds, or null for none), run days and long-run day, and
+ * spans, its limited weekdays (`MONDAY`…`SUNDAY` to a cap in seconds, or null for none), each capped day's run cap in
+ * its method's unit ([runCaps], `YYYY-MM-DD` keys; null in a record from before they were stored, whose capped days are
+ * then judged by date alone), run days and long-run day, and
  * the [levels] it was built under. [raceDate] and [raceDistanceMeters] are a Race plan's goal race and a Post-race plan's
  * recovered race ([goalRaceDate] tells them apart), and [postRaceVolume] the latter's V_race. [revisedFrom] names the
  * folder a revised plan replaced, and [realignedLayoff] is a realigned plan's layoff. Every field defaults to what a record
@@ -153,6 +155,7 @@ data class PlanRecord(
     val replacedLongestRuns: Map<Int, Double> = emptyMap(),
     val stretches: List<StretchRecord> = emptyList(),
     val limitedWeekdays: Map<String, Int?> = emptyMap(),
+    val runCaps: Map<String, Double>? = null,
     val runDays: List<String>? = null,
     val longRunDay: String? = null,
     val levels: WeekLevelsRecord? = null,

@@ -8,7 +8,8 @@ import java.time.LocalDate
  * AC 178–185): its type; its down weeks (week indexes from the folder start), each with the longest run of the week it
  * replaced, which guards the runs after it as that week did ([replacedLongestRuns], absent from records written before
  * it); the away stretches and dated limited stretches it was built around, and those of the latter whose days carry a
- * cap ([cappedStretches]); its limited weekdays with their caps in seconds (null: none), which [capsRunOn] reads; the
+ * cap ([cappedStretches]); its limited weekdays with their caps in seconds (null: none); the cap of each day it holds
+ * a run to, in the method's unit ([runCaps], null in a record from before they were stored), which [capsRun] reads; the
  * progression [levels] rule 1 holds it to (AC 218); and a realigned plan's layoff (AC 224).
  */
 data class PlanIntent(
@@ -19,6 +20,7 @@ data class PlanIntent(
     val limitedStretches: List<DateStretch> = emptyList(),
     val cappedStretches: List<DateStretch> = emptyList(),
     val limitedWeekdays: Map<DayOfWeek, Int?> = emptyMap(),
+    val runCaps: Map<LocalDate, Double>? = null,
     val levels: WeekLevels? = null,
     val realignedLayoff: DateStretch? = null,
 ) {
@@ -32,12 +34,27 @@ data class PlanIntent(
             .mapNotNull(GradedReturn::window)
 
     /**
-     * Whether an easy run on [date] is held to a cap, as the generator holds it (SPEC AC 33, 34, 51, 58): a limited
-     * weekday with a cap, a capped dated limited day, or a day of a halves or thirds return window after an away stretch
-     * (the plan starting on [startDate]). Its week's long-run share counts it as a run fewer
+     * Whether an easy run of [volume] on [date] is held to a cap, as the generator holds it (SPEC AC 33, 34, 51, 58): its
+     * day has a cap in [runCaps] and the run is still within it, give or take the rounding tolerance in [unit], so a run
+     * edited past its cap is judged as any other. Its week's long-run share counts it as a run fewer
      * ([TrainingMethod.longRunPassesShare]).
      */
-    fun capsRunOn(
+    fun capsRun(
+        date: LocalDate,
+        volume: Double,
+        startDate: LocalDate?,
+        unit: VolumeUnit,
+    ): Boolean {
+        val caps = runCaps ?: return cappedOn(date, startDate)
+        return caps[date]?.let { volume <= it + ProgressionRule.roundingTolerance(unit) } == true
+    }
+
+    /**
+     * Whether [date] is held to a cap, for a record that stored no cap amounts: a limited weekday with a cap, a capped
+     * dated limited day, or a day of a halves or thirds return window after an away stretch (the plan starting on
+     * [startDate]).
+     */
+    private fun cappedOn(
         date: LocalDate,
         startDate: LocalDate?,
     ): Boolean =
