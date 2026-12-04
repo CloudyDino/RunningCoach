@@ -258,11 +258,11 @@ object PlanVerifier {
         if (input.folder.startDate == null) return skipped(CheckNames.LONG_RUN, NO_START)
         val type = input.intent.planType
         if (!type.hasLongRuns) return result(CheckNames.LONG_RUN, true, "no long run in a $type plan")
-        val violations = WorkoutClassifier.longRunShareViolations(plan)
+        val violations = WorkoutClassifier.longRunShareViolations(plan, input.intent)
         val share = "long run above ${method.longRunMaxShare} of its week in weeks $violations"
         return when (val scope = input.scope) {
             VerificationScope.AfterCreate -> {
-                val flagged = WorkoutClassifier.flaggedLongRunWeeks(plan)
+                val flagged = WorkoutClassifier.flaggedLongRunWeeks(plan, intent = input.intent)
                 result(CheckNames.LONG_RUN, flagged.isEmpty(), "$share; beyond ${method.longRunExceptionAllowance} exceptions: $flagged")
             }
             is VerificationScope.AfterAccept -> {

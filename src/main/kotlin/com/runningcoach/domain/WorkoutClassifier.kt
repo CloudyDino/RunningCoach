@@ -254,26 +254,34 @@ object WorkoutClassifier {
 
     /**
      * Ascending indices of full weeks with volume in which some LONG run fails the method's long-run share
-     * ([TrainingMethod.longRunPassesShare], as the generator judges it); a partial lead-in week
-     * ([AnalysedPlan.leadInWeeks]) is not held to the share, as the generator does not hold it (SPEC AC 134).
+     * ([TrainingMethod.longRunPassesShare], as the generator judges it), each easy run [intent] holds to a cap
+     * ([PlanIntent.capsRunOn]) counted as a run fewer; a partial lead-in week ([AnalysedPlan.leadInWeeks]) is not held to
+     * the share, as the generator does not hold it (SPEC AC 134).
      */
-    fun longRunShareViolations(plan: AnalysedPlan): List<Int> =
+    fun longRunShareViolations(
+        plan: AnalysedPlan,
+        intent: PlanIntent = PlanIntent.NONE,
+    ): List<Int> =
         (plan.leadInWeeks until plan.weekCount).filter { i ->
             val week = plan.week(i)
             val volumes = week.map { it.volume }
-            plan.weekVolume(i) > 0 && week.any { it.kind == WorkoutKind.LONG && !plan.method.longRunPassesShare(it.volume, volumes) }
+            val capped = week.count { it.kind == WorkoutKind.EASY && intent.capsRunOn(it.date, plan.requestedStartDate) }
+            plan.weekVolume(i) > 0 &&
+                week.any { it.kind == WorkoutKind.LONG && !plan.method.longRunPassesShare(it.volume, volumes, capped) }
         }
 
     /**
      * The [longRunShareViolations] left after the method's exceptions: up to [TrainingMethod.longRunExceptionAllowance]
      * violating weeks are exempt, taken earliest first and never next to an already exempt week. The [leftOut] weeks are
-     * not judged at all, so they take no exception either (rule 2's recorded away weeks, SPEC AC 223).
+     * not judged at all, so they take no exception either (rule 2's recorded away weeks, SPEC AC 223). [intent] marks the
+     * capped runs, as for [longRunShareViolations].
      */
     fun flaggedLongRunWeeks(
         plan: AnalysedPlan,
         leftOut: Set<Int> = emptySet(),
+        intent: PlanIntent = PlanIntent.NONE,
     ): List<Int> {
-        val violations = longRunShareViolations(plan) - leftOut
+        val violations = longRunShareViolations(plan, intent) - leftOut
         val exempt = mutableListOf<Int>()
         for (week in violations) {
             if (exempt.size < plan.method.longRunExceptionAllowance && exempt.none { abs(it - week) == 1 }) exempt += week

@@ -185,6 +185,7 @@ class AnalysisService(
         // A generated plan is judged by the basis it was built from and the intent it was built with, not by history read since.
         val generated = record?.takeUnless { it.external }
         val planBasis = generated?.basis?.let(DtoMapping::progressionBasis)
+        val planIntent = generated?.let(DtoMapping::planIntent) ?: PlanIntent.NONE
         val suggestions =
             RulesEngine.analyse(
                 AnalysisInput(
@@ -211,7 +212,7 @@ class AnalysisService(
                     anchor = anchor,
                     anchorName = anchor?.activityId?.let { id -> runs.firstOrNull { it.id == id }?.name },
                     thresholdSettingsId = DtoMapping.runSportSettings(athlete)?.id,
-                    planIntent = generated?.let(DtoMapping::planIntent) ?: PlanIntent.NONE,
+                    planIntent = planIntent,
                 ),
             )
         val accept =
@@ -223,7 +224,7 @@ class AnalysisService(
                     method = method,
                     raceDate = raceDate,
                     expectedWorkoutCount = plan.workouts.size,
-                    preEditLongRunFlagged = WorkoutClassifier.longRunShareViolations(plan).size,
+                    preEditLongRunFlagged = WorkoutClassifier.longRunShareViolations(plan, planIntent).size,
                     preEditStartDate = folder.startDate,
                     analysedWorkouts = workouts,
                     analysedSettings = settings.forAccept(),

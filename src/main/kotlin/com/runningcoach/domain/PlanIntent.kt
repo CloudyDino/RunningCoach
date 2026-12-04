@@ -7,7 +7,8 @@ import java.time.LocalDate
  * What a plan meant its weeks to be, so the rules and checks judge it by that rather than by its bare volumes (SPEC
  * AC 178–185): its type; its down-week interval (null: Off) and down weeks (week indexes from the folder start), each
  * with the longest run of the week it replaced, which guards the runs after it as that week did ([replacedLongestRuns],
- * absent from records written before it); the away stretches and dated limited stretches it was built around; its run
+ * absent from records written before it); the away stretches and dated limited stretches it was built around, and those
+ * of the latter whose days carry a cap ([cappedStretches]); its run
  * days, long-run day and limited weekdays with their caps in seconds (null: none); the progression level of each full
  * week and the level before full week 1 ([weekLevels], [levelBeforeWeek1]), which rule 1 holds it to (AC 218); and a
  * realigned plan's layoff (AC 224). A plan's record stores all of it.
@@ -19,6 +20,7 @@ data class PlanIntent(
     val replacedLongestRuns: Map<Int, Double> = emptyMap(),
     val awayStretches: List<DateStretch> = emptyList(),
     val limitedStretches: List<DateStretch> = emptyList(),
+    val cappedStretches: List<DateStretch> = emptyList(),
     val runDays: List<DayOfWeek> = emptyList(),
     val longRunDay: DayOfWeek? = null,
     val limitedWeekdays: Map<DayOfWeek, Int?> = emptyMap(),
@@ -34,6 +36,20 @@ data class PlanIntent(
         awayStretches
             .filterNot { startDate != null && inLeadIn(it, startDate) && it.days < GradedReturn.LAYOFF_MIN_DAYS }
             .mapNotNull(GradedReturn::window)
+
+    /**
+     * Whether an easy run on [date] is held to a cap, as the generator holds it (SPEC AC 33, 34, 51, 58): a limited
+     * weekday with a cap, a capped dated limited day, or a day of a halves or thirds return window after an away stretch
+     * (the plan starting on [startDate]). Its week's long-run share counts it as a run fewer
+     * ([TrainingMethod.longRunPassesShare]).
+     */
+    fun capsRunOn(
+        date: LocalDate,
+        startDate: LocalDate?,
+    ): Boolean =
+        limitedWeekdays[date.dayOfWeek] != null ||
+            cappedStretches.any { date in it.first..it.last } ||
+            returnWindows(startDate).any { GradedReturn.share(it, date) != null }
 
     /**
      * The week indexes, from [folderStart], holding a day of an away stretch or its return window, which rule 2 leaves

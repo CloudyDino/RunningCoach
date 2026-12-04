@@ -36,7 +36,9 @@ class GenerateNeverThrowsTest {
 
     @Test
     fun `a limited weekday that leaves no ceiling fitting the plan is a validation result, not a throw (AC 48, 233)`() {
-        // Tuesday's 36 min cap holds 3-run weeks to about 10 mi under the long-run share, under the marathon itself.
+        // Tuesday's and Thursday's 36 min caps leave a 3-run week one uncapped run, the long run, which the long-run share
+        // holds to about 10 mi a week with them, under the marathon itself. (One capped day no longer does: a week of two
+        // uncapped runs splits evenly, per the batch D share ruling.)
         val request =
             PlanFixtures
                 .request(
@@ -45,7 +47,7 @@ class GenerateNeverThrowsTest {
                     raceDistanceM = MARATHON_M,
                     currentVolume = 53 * METERS_PER_MILE,
                     downWeekEvery = 3,
-                    limitedWeekdays = mapOf(DayOfWeek.TUESDAY to 36 * SECONDS_PER_MINUTE),
+                    limitedWeekdays = mapOf(DayOfWeek.TUESDAY to 36 * SECONDS_PER_MINUTE, DayOfWeek.THURSDAY to 36 * SECONDS_PER_MINUTE),
                 ).copy(raceDate = LocalDate.of(2027, 6, 19), startDate = LocalDate.of(2027, 3, 14))
 
         assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request.copy(limitedWeekdays = emptyMap())))
@@ -70,7 +72,9 @@ class GenerateNeverThrowsTest {
         for (week in plan.weeks) {
             val runs = plan.workouts.filter { it.weekIndex == week.index }
             val long = runs.singleOrNull { it.kind == WorkoutKind.LONG } ?: continue
-            assertTrue(plan.spec.method.longRunPassesShare(long.volume, runs.map { it.volume }), "AC 39 week ${week.index} $runs")
+            // The capped Tuesday run counts as a run fewer (the share ruling of batch D).
+            val capped = runs.count { it.kind == WorkoutKind.EASY && it.date.dayOfWeek == DayOfWeek.TUESDAY }
+            assertTrue(plan.spec.method.longRunPassesShare(long.volume, runs.map { it.volume }, capped), "AC 39 week ${week.index} $runs")
         }
         PlanFixtures.assertIntentHolds(plan)
     }

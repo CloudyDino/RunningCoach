@@ -425,6 +425,41 @@ class ReturnLimitedPlanTest {
         PlanFixtures.assertIntentHolds(plan)
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
+    fun `a 3-run week with a capped Thursday is judged as a 2-run week, so it keeps the Off week less the cap's loss (batch D ruling)`(
+        method: TrainingMethod,
+    ) {
+        // 60 mi (420 min) a week over Tue, Thu and Sun, Thursday limited to 30 min: the long run and the other uncapped run
+        // split the rest evenly within the share of the week's target, instead of a 35% share over the whole week.
+        val request = athleteRequest(method, runs = 3, limitedWeekdays = mapOf(THURSDAY to HALF_HOUR))
+        val plan = PlanGenerator.generate(spec(request))
+        val off = PlanGenerator.generate(spec(request.copy(limitedWeekdays = emptyMap())))
+        val unit = method.volumeUnit
+        val step = ProgressionRule.perSessionStep(unit, plan.bands.e.fastSecPerMi)
+        val guards = PlanFixtures.perRunGuards(plan)
+        val training = plan.spec.leadInWeeks until plan.spec.weeks - 1
+        val thursday = { p: GeneratedPlan, w: Int -> week(p, w).filter { it.date.dayOfWeek == THURSDAY }.sumOf { it.volume } }
+
+        for (w in training) {
+            val volume = plan.weekVolume(w)
+            val lessTheCap = off.weekVolume(w) - (thursday(off, w) - thursday(plan, w))
+            assertEquals(lessTheCap, volume, step, "week $w: the Off week less the cap's loss")
+            assertTrue(volume <= off.weekVolume(w) + EPSILON, "week $w stays under its target")
+            week(plan, w).forEach { assertTrue(it.volume <= guards[w] + EPSILON, "week $w $it over the per-run guard ${guards[w]}") }
+        }
+        // The session the Off plan puts on Thursday moves to an open day: every week keeps the Off week's sessions.
+        assertSessionsKept(plan, off, training)
+        PlanFixtures.assertIntentHolds(plan)
+        // The analysis exempts the week only knowing Thursday is capped: without it, rule 2 and the verifier flag it.
+        val uncapped = plan.intent.copy(limitedWeekdays = emptyMap())
+        assertTrue(PlanFixtures.analyse(plan, uncapped).any { it.ruleId == Rule.R2.id }, "rule 2 without the capped Thursday")
+        val longRun = { p: GeneratedPlan -> PlanVerifier.preWrite(p, PlanFixtures.TODAY).checks.single { it.name == CheckNames.LONG_RUN } }
+        assertEquals(CheckStatus.FAIL, longRun(plan.copy(intent = uncapped)).status, "the verifier without the capped Thursday")
+        assertEquals(CheckStatus.PASS, longRun(plan).status)
+        assertTrue(PlanFixtures.analyse(plan, plan.intent).none { it.ruleId == Rule.R1.id || it.ruleId == Rule.R2.id })
+    }
+
     @Test
     fun `limited Monday and Tuesday in a 5-run week keep their capped runs, the session and the rest of the week (AC 50, 53)`() {
         val method = DanielsMethod()

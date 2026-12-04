@@ -262,14 +262,13 @@ object DtoMapping {
 
     /**
      * The intent [record] stores (SPEC AC 185–187): every field as [planRecord] wrote it, its limited spans merged back
-     * into maximal limited stretches. A record from before intents were stored reads as a Race plan with down weeks Off
+     * into maximal limited stretches, and those with a cap into maximal capped ones. A record from before intents were stored reads as a Race plan with down weeks Off
      * and nothing else.
      */
     fun planIntent(record: PlanRecord): PlanIntent {
-        val (away, limited) =
-            record.stretches
-                .map { Availabilities.parse(it.availability) to DateStretch(LocalDate.parse(it.first), LocalDate.parse(it.last)) }
-                .partition { it.first == Availability.UNAVAILABLE }
+        val (away, limited) = record.stretches.partition { Availabilities.parse(it.availability) == Availability.UNAVAILABLE }
+        val stretch = { r: StretchRecord -> DateStretch(LocalDate.parse(r.first), LocalDate.parse(r.last)) }
+        val dates = { r: StretchRecord -> stretch(r).let { it.first.datesUntil(it.last.plusDays(1)).toList() } }
         val layoff =
             record.realignedLayoffFirst?.let { first ->
                 record.realignedLayoffLast?.let { last -> DateStretch(LocalDate.parse(first), LocalDate.parse(last)) }
@@ -279,8 +278,9 @@ object DtoMapping {
             downWeekEvery = record.downWeekEvery,
             downWeekIndexes = record.downWeekIndexes.toSet(),
             replacedLongestRuns = record.replacedLongestRuns,
-            awayStretches = away.map { it.second },
-            limitedStretches = stretchesOf(limited.flatMap { (_, dates) -> dates.first.datesUntil(dates.last.plusDays(1)).toList() }),
+            awayStretches = away.map(stretch),
+            limitedStretches = stretchesOf(limited.flatMap(dates)),
+            cappedStretches = stretchesOf(limited.filter { it.capSec != null }.flatMap(dates)),
             runDays = record.runDays.orEmpty().map(DayOfWeek::valueOf),
             longRunDay = record.longRunDay?.let(DayOfWeek::valueOf),
             limitedWeekdays = record.limitedWeekdays.mapKeys { DayOfWeek.valueOf(it.key) },

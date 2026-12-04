@@ -59,6 +59,12 @@ object AwayChecks {
         val inWindow = { date: LocalDate -> windows.any { it.covers(date) } }
         val limited = { date: LocalDate -> date in datedLimited || (date != spec.raceDate && date.dayOfWeek in spec.limitedWeekdays) }
         val blocked = { date: LocalDate -> date in awayDates || limited(date) || inWindow(date) }
+        // A run held to a cap: on a capped limited weekday or dated limited day, or in a halves or thirds window (AC 33, 51, 58).
+        val capped = { date: LocalDate ->
+            spec.limitedWeekdays[date.dayOfWeek] != null ||
+                availability.at(date).let { it.availability == Availability.LIMITED && it.capSec != null } ||
+                windows.any { GradedReturn.share(it, date) != null }
+        }
         val raceWeek = spec.weeks - 1
         val datesOf = { week: Int -> DayOfWeek.entries.map { PlanFixtures.day(week, it, spec.folderStart) } }
         // A week built around time away, which AC 39 holds and AC 182 leaves out; a weekday-limited date is none (AC 233).
@@ -114,10 +120,12 @@ object AwayChecks {
             others(plan, week).filter { it.kind == WorkoutKind.EASY || it.kind == WorkoutKind.LONG }.forEach {
                 assertTrue(PlanFixtures.leaves(it).first().volume(unit) >= method.easyRunMinimum - EPSILON, "AC 39 minimum $it")
             }
-            // Only the last training week may take the share exception the taper allows.
+            // Only the last training week may take the share exception the taper allows. A run capped by its limited day
+            // or return window counts as a run fewer (the share ruling of batch D).
             val long = others(plan, week).singleOrNull { it.kind == WorkoutKind.LONG }
             if (long != null && week < raceWeek - 1) {
-                assertTrue(method.longRunPassesShare(long.volume, others(plan, week).map { it.volume }), "AC 39 share week $week")
+                val capped = others(plan, week).count { it.kind == WorkoutKind.EASY && capped(it.date) }
+                assertTrue(method.longRunPassesShare(long.volume, others(plan, week).map { it.volume }, capped), "AC 39 share week $week")
             }
         }
 

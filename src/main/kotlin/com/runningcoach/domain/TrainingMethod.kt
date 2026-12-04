@@ -79,16 +79,19 @@ interface TrainingMethod {
 
     /**
      * Whether a run of [run] keeps the long-run share of its week, [weekRuns] being every workout's volume in that week,
-     * the run's own included: at most [longRunMaxShare] of the week, or, in a week of too few runs to be held to the
-     * share ([longRunShareBinds]), no longer than another of its runs, as the generator splits such a week evenly. The
-     * generator and the classifier (rule 2, AfterCreate verification) both judge the share by it.
+     * the run's own included, [cappedRuns] of them held to a limited day's or a return window's cap: at most
+     * [longRunMaxShare] of the week, or, in a week of too few uncapped runs to be held to the share ([longRunShareBinds]),
+     * no longer than another of its runs, as the generator splits a week of too few runs evenly. A capped run counts as
+     * a run fewer, so a 3-run week with one capped run is judged as a 2-run week (not an exception). The generator and
+     * the classifier (rule 2, the verifier's long-run check) both judge the share by it.
      */
     fun longRunPassesShare(
         run: Double,
         weekRuns: List<Double>,
+        cappedRuns: Int = 0,
     ): Boolean =
         run <= longRunMaxShare * weekRuns.sum() + SHARE_EPSILON ||
-            (!longRunShareBinds(weekRuns.size) && weekRuns.count { it >= run - SHARE_EPSILON } > 1)
+            (!longRunShareBinds(weekRuns.size - cappedRuns) && weekRuns.count { it >= run - SHARE_EPSILON } > 1)
 
     /** Per-session zone volume cap as a share of the week's volume, by zone. */
     val sessionZoneCaps: Map<Zone, Double>
