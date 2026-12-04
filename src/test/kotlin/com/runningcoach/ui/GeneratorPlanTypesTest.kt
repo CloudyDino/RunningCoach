@@ -21,6 +21,7 @@ import com.runningcoach.domain.formatDuration
 import com.runningcoach.ui.GeneratorTestbed.Companion.COACHED
 import com.runningcoach.ui.GeneratorTestbed.Companion.OWNER
 import com.runningcoach.ui.GeneratorTestbed.Companion.event
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
@@ -350,8 +351,10 @@ class GeneratorPlanTypesTest {
         distanceM: Double?,
         postRaceVolume: Double? = null,
         method: MethodId = MethodId.DANIELS,
+        settings: AthleteSettings? = null,
     ) = bed.store.save(
         AppPreferences(
+            athletes = settings?.let { mapOf(OWNER to it) }.orEmpty(),
             plans =
                 mapOf(
                     "$APPLIED_ID" to
@@ -443,7 +446,41 @@ class GeneratorPlanTypesTest {
             session.close()
         }
 
+    @Test
+    fun `AC 130 and 82 Base building's V_race target stays a session draft, never saved over the athlete's stored ceiling`() =
+        runTest {
+            val stored = AthleteSettings(volumeCeilingMeters = STORED_CEILING_M)
+            appliedRecord(PlanType.POST_RACE, bed.today.minusDays(TOO_LATE_DAYS), TEN_K_M, postRaceVolume = V_RACE_M, settings = stored)
+            bed.athlete(OWNER, appliedPlanId = APPLIED_ID)
+            val (session, holder) = bed.holder(this)
+            holder.load().join()
+            assertEquals(STORED_CEILING_M, holder.state.value.ceiling.number)
+
+            holder.handOff(PlanType.BASE).join()
+            // Past the wait a typed ceiling is saved after.
+            delay(GeneratorHolder.CEILING_SAVE_DELAY_MS * 2)
+
+            assertEquals(V_RACE_M, holder.state.value.ceiling.number)
+            assertEquals(
+                STORED_CEILING_M,
+                bed.store
+                    .load()
+                    .settings(OWNER)
+                    .volumeCeilingMeters,
+            )
+            // This session keeps the target through a reload and, as AC 109 keeps the ceiling text, on switching to Race.
+            holder.load().join()
+            holder.setPlanType(PlanType.RACE)
+            assertEquals(V_RACE_M, holder.state.value.ceiling.number)
+            val (next, nextHolder) = bed.holder(this)
+            nextHolder.load().join()
+            assertEquals(STORED_CEILING_M, nextHolder.state.value.ceiling.number, "the next session opens with the stored ceiling")
+            next.close()
+            session.close()
+        }
+
     private companion object {
+        const val STORED_CEILING_M = 96_000.0
         const val CAP_SEC = 1800
         const val DANIELS_DOWN = 3
         const val SINGLES_DOWN = 4

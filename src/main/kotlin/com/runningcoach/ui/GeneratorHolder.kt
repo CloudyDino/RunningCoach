@@ -450,13 +450,19 @@ class GeneratorHolder(
 
     /**
      * Takes the [GeneratorState.handOff] after a recovery as a [type] plan, Maintenance or Base building (SPEC AC 130):
-     * from its start date and with its method; Base building also builds to its V_race, set as the ceiling is typed.
+     * from its start date and with its method. Base building's target weekly volume is its V_race, kept as this
+     * session's ceiling draft for that unit and never saved, so the athlete's stored ceiling stays as they set it (AC 82).
      */
     fun handOff(type: PlanType): Job {
         val notice = state.value.handOff ?: return completedJob()
+        val vRace = notice.vRace?.takeIf { type == PlanType.BASE }
+        if (vRace != null) {
+            // The latest edit id: a save still pending for a typed ceiling stays current and is written as typed.
+            ceilingDrafts[session.selectedAthleteId.value to methodFor(notice.method).volumeUnit] =
+                CeilingDraft(formatDecimal(vRace), ceilingEdits)
+        }
         touch(Prefill.PLAN_TYPE) { withMethod(it, notice.method).copy(planType = type, startDate = notice.startDate, handOff = null) }
-        val vRace = notice.vRace
-        return if (type == PlanType.BASE && vRace != null) setCeiling(formatDecimal(vRace)) else completedJob()
+        return completedJob()
     }
 
     /** Sets the plan (folder) name, which the default ceiling does not depend on. */
