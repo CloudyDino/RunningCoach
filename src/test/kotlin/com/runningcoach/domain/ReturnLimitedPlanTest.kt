@@ -125,6 +125,23 @@ class ReturnLimitedPlanTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("methods")
+    fun `a down week right before the stretch stands for the week it replaced in V_pre (AC 35, 96)`(method: TrainingMethod) {
+        // Full week 5 (index 4) away; full week 4, the clean week before it, is a down week.
+        val away = PlanFixtures.away(day(4, MONDAY)..day(4, SUNDAY))
+        val (plan, plain) = plans(request(method, weeks = 18, ceilingFactor = UNCAPPED, downWeekEvery = 3, availability = away))
+        val off = PlanGenerator.generate(plan.spec.copy(downWeekEvery = null))
+        val unit = method.volumeUnit
+        val vPre = PlanFixtures.weekStepVolume(off, 3, unit)
+
+        assertEquals(4, plan.weeks[3].fullWeek)
+        assertTrue(plan.weeks[3].downWeek, "full week 4 is a down week")
+        assertTrue(PlanFixtures.weekStepVolume(plan, 3, unit) < vPre, "the down week is under the week it replaced")
+        assertCaps(plan, plan.intent.returnWindows(plan.spec.startDate).single(), vPre, listOf(0.50, 0.75))
+        AwayChecks.assertAwayPlan(plan, plain)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("methods")
     fun `with no clean full week before the stretch, V_pre is the current volume (AC 35)`(method: TrainingMethod) {
         val (plan, plain) =
             plans(

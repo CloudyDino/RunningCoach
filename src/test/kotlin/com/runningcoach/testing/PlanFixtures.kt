@@ -38,12 +38,14 @@ import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.WorkoutEncoder
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.Zone
+import com.runningcoach.domain.hasLabel
 import com.runningcoach.domain.leaves
 import com.runningcoach.domain.volume
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlin.test.assertEquals
 
@@ -54,6 +56,8 @@ object PlanFixtures {
 
     /** A 25:00 5 km, entered by hand. */
     val FIVE_K_ANCHOR = AnchorCandidate(AnchorSource.MANUAL, TODAY.minusDays(10), FIVE_K_M, 1500.0, null)
+
+    private const val EPSILON = 1e-6
 
     /** A ceiling every fixture plan fits under, in either unit. */
     const val GENEROUS_CEILING = PlanGenerator.LARGEST_CEILING
@@ -367,6 +371,22 @@ object PlanFixtures {
                 planIntent = intent,
             ),
         )
+    }
+
+    /**
+     * Week [weekIndex]'s volume in [unit] as planned: from its workouts' leaves, a run carrying hill sprints at the whole
+     * [ProgressionRule.roundingUnit]s it was planned at, as the reps ride inside them (SPEC AC 35, 112, 115).
+     */
+    fun plannedWeekVolume(
+        plan: GeneratedPlan,
+        weekIndex: Int,
+        unit: VolumeUnit,
+    ): Double {
+        val whole = ProgressionRule.roundingUnit(unit)
+        return plan.workouts.filter { it.weekIndex == weekIndex }.sumOf { workout ->
+            val volume = stepVolume(workout, unit)
+            if (leaves(workout).any { it.hasLabel(StepLabels.HILL_SPRINTS) }) ceil(volume / whole - EPSILON) * whole else volume
+        }
     }
 
     /** Week [weekIndex]'s volume in [unit] from its workouts' leaves. */

@@ -7,6 +7,7 @@ import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.GradedReturn
 import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.PlanGenerator
 import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanVerifier
@@ -68,6 +69,10 @@ object AwayChecks {
         val held = { week: Int -> datesOf(week).any { it in awayDates || it in datedLimited || inWindow(it) } }
         val others = { p: GeneratedPlan, week: Int -> p.workouts.filter { it.weekIndex == week && it.kind != WorkoutKind.RACE } }
         val volume = { workouts: List<PlannedWorkout> -> workouts.sumOf { PlanFixtures.stepVolume(it, unit) } }
+        // The plan with down weeks Off: a down week stands for the week it replaced (AC 35), and a week [noAway] makes a
+        // down week that this plan's held weeks keep from being one (AC 96) is measured against the week it replaced.
+        val off = if (plan.weeks.any { it.downWeek } || noAway.weeks.any { it.downWeek }) offPlans(plan, noAway) else plan to noAway
+        val target = { week: Int -> if (noAway.weeks[week].downWeek && !plan.weeks[week].downWeek) off.second else noAway }
 
         plan.workouts.filter { it.kind != WorkoutKind.RACE }.forEach { assertTrue(it.date !in awayDates, "AC 25 $it") }
         val raced = spec.raceDate != null
@@ -100,7 +105,7 @@ object AwayChecks {
             val days = if (raced && week == raceWeek) schedule.raceWeekEasyDays else schedule.runDays
             val away = days.filter { dateIn(plan, week, it) in awayDates }
             if (away.isNotEmpty()) {
-                val bound = volume(others(noAway, week)) * (days.size - away.size) / days.size
+                val bound = volume(others(target(week), week)) * (days.size - away.size) / days.size
                 assertTrue(volume(others(plan, week)) <= bound + EPSILON, "AC 29, 209 week $week ${volume(others(plan, week))} over $bound")
                 others(plan, week).forEach { assertTrue(it.date.dayOfWeek in days - away.toSet(), "AC 29 week $week $it") }
                 if (away.size == days.size) assertEquals(emptyList(), others(plan, week), "AC 40 week $week")
@@ -154,7 +159,7 @@ object AwayChecks {
             assertNull(plan.laterRaceNote, "AC 49 later-race note")
         }
 
-        assertReturnRuns(plan, windows, held, limited)
+        assertReturnRuns(plan, off.first, windows, held, limited)
         assertLimitedRuns(plan, limited)
         assertEasyOnlyKeepsVolume(plan, noAway, windows, held, awayDates, datedLimited)
 
@@ -184,6 +189,7 @@ object AwayChecks {
      */
     private fun assertReturnRuns(
         plan: GeneratedPlan,
+        off: GeneratedPlan,
         windows: List<ReturnWindow>,
         held: (Int) -> Boolean,
         limited: (LocalDate) -> Boolean,
@@ -200,10 +206,11 @@ object AwayChecks {
             val strides =
                 spec.method.id == MethodId.DANIELS && !limited(run.date) && covering.all { GradedReturn.stridesAllowed(it, run.date) }
             leaves.drop(1).forEach { leaf -> assertTrue(strides && STRIDE_LABELS.any { leaf.hasLabel(it) }, "AC 32-34 step $leaf in $run") }
-            // The generator reads V_pre's week as first built, before a rebuild under the peak takes up to the rounding
-            // tolerance off it.
-            val vPre = { w: ReturnWindow -> vPre(plan, w, held) + ProgressionRule.roundingTolerance(unit) }
-            val cap = covering.mapNotNull { w -> GradedReturn.cap(w, run.date, vPre(w), spec.runsPerWeek, unit) }.minOrNull()
+            val cap =
+                covering
+                    .mapNotNull { w ->
+                        GradedReturn.cap(w, run.date, vPre(plan, off, w, held), spec.runsPerWeek, unit)
+                    }.minOrNull()
             if (cap != null) assertTrue(PlanFixtures.stepVolume(run, unit) <= cap + EPSILON, "AC 33, 34, 37 $run over $cap")
         }
         runs
@@ -260,19 +267,27 @@ object AwayChecks {
     }
 
     /**
-     * V_pre (AC 35): the volume of the last full week ending before [window]'s stretch that is not [held], else the
-     * plan's current volume.
+     * V_pre (AC 35): the planned volume of the last full week ending before [window]'s stretch that is not [held], a down
+     * week's the week it replaced, read from [off], the plan with down weeks Off; else the plan's current volume.
      */
-    fun vPre(
+    private fun vPre(
         plan: GeneratedPlan,
+        off: GeneratedPlan,
         window: ReturnWindow,
         held: (Int) -> Boolean,
     ): Double {
         val spec = plan.spec
         val before = weekIndexFrom(spec.folderStart, window.stretch.first)
-        val week = (spec.leadInWeeks until before).lastOrNull { !held(it) }
-        return week?.let { PlanFixtures.weekStepVolume(plan, it, spec.method.volumeUnit) } ?: spec.currentVolume
+        val week = (spec.leadInWeeks until before).lastOrNull { !held(it) } ?: return spec.currentVolume
+        return PlanFixtures.plannedWeekVolume(if (plan.weeks[week].downWeek) off else plan, week, spec.method.volumeUnit)
     }
+
+    /** [plan] and [noAway] with down weeks Off. */
+    private fun offPlans(
+        plan: GeneratedPlan,
+        noAway: GeneratedPlan,
+    ): Pair<GeneratedPlan, GeneratedPlan> =
+        PlanGenerator.generate(plan.spec.copy(downWeekEvery = null)) to PlanGenerator.generate(noAway.spec.copy(downWeekEvery = null))
 
     private fun dateIn(
         plan: GeneratedPlan,

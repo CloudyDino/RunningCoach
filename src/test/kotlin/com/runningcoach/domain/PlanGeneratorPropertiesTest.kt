@@ -69,7 +69,8 @@ class PlanGeneratorPropertiesTest {
 
     /**
      * [stretch] names one of [AWAY_STRETCHES]; [ceiling] is a factor of the athlete's current weekly volume. A Base plan
-     * runs [weeks] full weeks; a Post-race plan recovers from a marathon the day before the default start.
+     * runs [weeks] full weeks; a Post-race plan recovers from a marathon the day before the default start. With
+     * [downWeeks] the plan has the method's default down weeks, else none.
      */
     data class AwayCase(
         val method: TrainingMethod,
@@ -78,8 +79,10 @@ class PlanGeneratorPropertiesTest {
         val stretch: String,
         val ceiling: Double,
         val planType: PlanType = PlanType.RACE,
+        val downWeeks: Boolean = false,
     ) {
-        override fun toString() = "${method.id} $planType runs=$runsPerWeek weeks=$weeks $stretch ceiling ×$ceiling"
+        override fun toString() =
+            "${method.id} $planType runs=$runsPerWeek weeks=$weeks $stretch ceiling ×$ceiling${if (downWeeks) " down" else ""}"
     }
 
     /** A Base plan runs [baseWeeks] full weeks; a Post-race plan recovers from a [raceDistanceM] race. */
@@ -196,6 +199,7 @@ class PlanGeneratorPropertiesTest {
                     ceiling = minOf(case.ceiling * current, PlanFixtures.GENEROUS_CEILING),
                     planType = case.planType,
                     baseWeeks = case.weeks.takeIf { case.planType == PlanType.BASE },
+                    downWeekEvery = case.method.defaultDownWeekEvery.takeIf { case.downWeeks },
                 )
             }
         val end = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(plain)).spec.endDate
@@ -1153,7 +1157,8 @@ class PlanGeneratorPropertiesTest {
 
         /**
          * The away axis (SPEC AC 195), and a 12-week Base, a Maintenance and a marathon's Post-race plan around a 3-day,
-         * a 7-day and a 35-day stretch (AC 49); the ceiling alternates between the athlete's volume and none.
+         * a 7-day and a 35-day stretch (AC 49); the ceiling alternates between the athlete's volume and none, and the
+         * 18-week race plans and the Base plans have down weeks.
          */
         @JvmStatic
         fun awayGrid(): List<AwayCase> {
@@ -1163,12 +1168,15 @@ class PlanGeneratorPropertiesTest {
                     listOf(3, 5).flatMap { runs ->
                         listOf(12, 18).flatMap { weeks ->
                             AWAY_STRETCHES.keys.map {
+                                // The 18-week plans take the method's down weeks, so a down week falls before, in and
+                                // after the stretches (AC 35, 96).
                                 AwayCase(
                                     method,
                                     runs,
                                     weeks,
                                     it,
                                     AWAY_CEILING_FACTORS[index++ % AWAY_CEILING_FACTORS.size],
+                                    downWeeks = weeks == 18,
                                 )
                             }
                         }
@@ -1179,7 +1187,15 @@ class PlanGeneratorPropertiesTest {
                     listOf(3, 5).flatMap { runs ->
                         listOf(PlanType.BASE, PlanType.MAINTENANCE, PlanType.POST_RACE).flatMap { type ->
                             NON_RACE_STRETCHES.map {
-                                AwayCase(method, runs, NON_RACE_WEEKS, it, AWAY_CEILING_FACTORS[index++ % AWAY_CEILING_FACTORS.size], type)
+                                AwayCase(
+                                    method,
+                                    runs,
+                                    NON_RACE_WEEKS,
+                                    it,
+                                    AWAY_CEILING_FACTORS[index++ % AWAY_CEILING_FACTORS.size],
+                                    type,
+                                    downWeeks = type == PlanType.BASE,
+                                )
                             }
                         }
                     }

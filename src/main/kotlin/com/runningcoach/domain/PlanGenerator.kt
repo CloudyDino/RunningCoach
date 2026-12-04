@@ -385,7 +385,10 @@ internal class PlanContext(
     /** The return window after each away stretch (SPEC AC 30–34, 213). */
     private val returnWindows = intent.returnWindows(spec.startDate)
 
-    /** Each full week's volume as [progressionWeeks] builds it, before down weeks replace any: what V_pre reads (AC 35). */
+    /**
+     * Each full week's volume as the last pass of [progressionWeeks] builds it, a down week's the week it replaced, and
+     * the last training week's once tapered: what V_pre reads (AC 35).
+     */
     private val builtVolumes = mutableMapOf<Int, Double>()
 
     /**
@@ -433,14 +436,15 @@ internal class PlanContext(
     /**
      * The [leadIn] week, if any, then full weeks 1..B at their [target]s, so week B peaks (SPEC AC 51, 53), then the
      * taper weeks at [TAPER_SHARES] of that peak (AC 55), each also a unit under the week before. Every full week's
-     * runs keep [perRunLimit] of the full weeks before it. A build week whose rounding lands above the peak is built
-     * again under the peak's volume, in a second pass from week 1, so every later week is guarded by the runs that week
-     * ends with (AC 56); one still above the second pass's peak is rebuilt under it in place. Then each of the
-     * [DownWeeks.placed] weeks, sized from the final week before it, replaces its week; one too small for a down week
-     * stays as built, its flag false (AC 96, 97). The guard of every later week is read from the weeks as built without
-     * down weeks, the week a down week replaced included, so every other week is exactly as with down weeks Off (SPEC
-     * AC 95, 99). Each week is built, and the peak and taper sized, before its away days [scaled] it (AC 29, 44). A Base
-     * plan ends at its peak, with no taper (AC 111); a Maintenance plan holds every full week at its [target] (AC 118).
+     * runs keep [perRunLimit] of the full weeks before it. Build weeks whose rounding lands them above the peak are built
+     * again under the peak's volume, in another pass from week 1, until none is: every later week is then guarded by the
+     * runs the weeks before it end with (AC 56), and V_pre reads the weeks as they end (AC 35). A pass's caps only fall,
+     * so the passes end. Then each of the [DownWeeks.placed] weeks, sized from the week before it, replaces its week; one
+     * too small for a down week stays as built, its flag false (AC 96, 97). The guard of every later week is read from
+     * the weeks as built without down weeks, the week a down week replaced included, so every other week is exactly as
+     * with down weeks Off (SPEC AC 95, 99). Each week is built, and the peak and taper sized, before its away days
+     * [scaled] it (AC 29, 44). A Base plan ends at its peak, with no taper (AC 111); a Maintenance plan holds every full
+     * week at its [target] (AC 118).
      */
     private fun progressionWeeks(): List<Week> {
         val runs = mutableListOf<Double>()
@@ -458,40 +462,44 @@ internal class PlanContext(
             return listOfNotNull(leadIn(full.first())) + full
         }
 
-        // Full weeks 1..B from no earlier run, each week in [under] at most its volume there.
+        // Full weeks 1..B from no earlier run, each week in [under] at most its volume there; a pass replaces the
+        // figures the last one left.
         fun buildWeeks(under: Map<Int, Double>): List<Week> {
             runs.clear()
+            builtVolumes.clear()
+            builtLongestRuns.clear()
             return (1..spec.buildWeeks).map { fullWeek ->
                 val index = spec.weekIndex(fullWeek)
                 next(index, minOf(target(fullWeek, runs), under[index] ?: Double.POSITIVE_INFINITY))
             }
         }
-        val first = buildWeeks(emptyMap())
-        val firstPeak = first.last().unscaled.volume
-        val above = first.dropLast(1).filter { it.unscaled.volume > firstPeak }.associate { it.index to firstPeak }
-        val build = if (above.isEmpty()) first else buildWeeks(above)
-        val peak = build.last().unscaled
-        val clipped =
-            build.dropLast(1).map {
-                if (it.unscaled.volume > peak.volume) scaled(weekUnder(it.index, peak.volume, it.runLimit)) else it
-            }
-        // clipped holds full weeks 1..B − 1 in order; a candidate is never full week 1, so its week before is in it.
+        var under = emptyMap<Int, Double>()
+        var build = buildWeeks(under)
+        while (true) {
+            val peak = build.last().unscaled.volume
+            val over = build.dropLast(1).filter { it.unscaled.volume > peak }
+            if (over.isEmpty()) break
+            under = under + over.associate { it.index to peak }
+            build = buildWeeks(under)
+        }
+        val peak = build.last()
+        // build holds full weeks 1..B in order; a candidate is never full week 1, so its week before is in it.
         val downWeeks =
             DownWeeks.placed(spec, heldWeeks) { previous ->
-                val week = clipped[previous - 1]
+                val week = build[previous - 1]
                 DownWeeks.size(week.volume, week.workouts.firstOrNull { it.kind == WorkoutKind.LONG }?.volume, unit, shakeoutUnits)
             }
         val ramp =
-            clipped.map { week ->
+            build.map { week ->
                 spec.fullWeekOf(week.index)?.let(downWeeks::get)?.let { downWeek(week.index, week.runLimit, it) } ?: week
             }
-        if (spec.planType == PlanType.BASE) return listOfNotNull(leadIn(build.first())) + ramp + build.last()
+        if (spec.planType == PlanType.BASE) return listOfNotNull(leadIn(build.first())) + ramp
         val taper =
             TAPER_SHARES
-                .runningFold(build.last()) { previous, share ->
-                    next(previous.index + 1, minOf(share * peak.volume, previous.unscaled.volume - unit))
+                .runningFold(peak) { previous, share ->
+                    next(previous.index + 1, minOf(share * peak.unscaled.volume, previous.unscaled.volume - unit))
                 }.drop(1)
-        return listOfNotNull(leadIn(build.first())) + ramp + build.last() + taper
+        return listOfNotNull(leadIn(build.first())) + ramp + taper
     }
 
     /** Whether [date] holds no run: an away day other than race day, as the race is exempt (SPEC AC 25, 208). */
@@ -530,8 +538,9 @@ internal class PlanContext(
 
     /**
      * The volume [window]'s caps are shares of, V_pre (SPEC AC 35): that of the last full week ending before its stretch
-     * that holds no away, limited or return-window day, as built before down weeks replace any, so a down week stands
-     * for the week it replaced as it does for the per-run guard; the plan's current volume when there is none.
+     * that holds no away, limited or return-window day, as the plan ends with it; a down week stands for the week it
+     * replaced, as it does for the per-run guard (the week with down weeks Off). The plan's current volume when there is
+     * none.
      */
     private fun vPre(window: ReturnWindow): Double {
         val before = weekIndexFrom(spec.folderStart, window.stretch.first)
@@ -755,6 +764,7 @@ internal class PlanContext(
             spec.raceDate ?: return Layout(this, if (spec.planType == PlanType.BASE) withHillSprints(weeks) else weeks, emptyList())
         val training = weeks.dropLast(1) + taper(weeks.last())
         val last = training.last()
+        builtVolumes[last.index] = last.volume
         val raceStep = LeafStep(StepLabels.RACE, null, spec.raceDistanceM, DistanceUnit.KM, raceBand(), StepIntensity.INTERVAL)
         val race = draft(raceDate, WorkoutKind.RACE, listOf(raceStep), null)
         val budget = builder.raceWeekBudget(this, weeks[spec.peakWeekIndex].unscaled.volume, last.volume, race.volume)
