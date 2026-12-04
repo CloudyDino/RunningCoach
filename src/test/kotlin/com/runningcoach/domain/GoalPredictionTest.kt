@@ -11,7 +11,11 @@ import kotlin.test.assertNull
 class GoalPredictionTest {
     @Test
     fun `the gain is a VDOT per 8 full weeks, at most 2, and none without a race date (AC 168)`() {
-        assertEquals(listOf(0, 1, 1, 2, 2, 0), listOf(7, 8, 15, 16, 30, null).map(GoalPrediction::gain))
+        val anchorVdot = AnchorSelector.anchorVdot(PlanFixtures.FIVE_K_ANCHOR)
+        assertEquals(
+            listOf(0, 1, 1, 2, 2, 0),
+            listOf(7, 8, 15, 16, 30, null).map { assertNotNull(GoalPrediction.predict(anchorVdot, FIVE_K_M, it)).gain },
+        )
     }
 
     @Test

@@ -100,7 +100,7 @@ data class PlanSpec(
     val folderStart: LocalDate get() = mondayOnOrBefore(startDate)
 
     /** 1 when [startDate] is not a Monday, so week 0 is a partial lead-in before full week 1, else 0 (SPEC AC 144). */
-    val leadInWeeks: Int get() = if (startDate == folderStart) 0 else 1
+    val leadInWeeks: Int get() = leadInWeeks(folderStart, startDate)
 
     /** Full weeks F, race week included. */
     val fullWeeks: Int get() = weeks - leadInWeeks
@@ -216,6 +216,15 @@ object PlanRequestValidator {
     ): Int = ChronoUnit.WEEKS.between(mondayOnOrBefore(start), mondayOnOrBefore(raceDate)).toInt() + 1
 
     /**
+     * Full weeks F from [start] to [raceDate], race week included: [planWeeks] less the partial lead-in a start after
+     * its Monday opens with (SPEC AC 144, 159, 160, 168).
+     */
+    fun fullWeeks(
+        start: LocalDate,
+        raceDate: LocalDate,
+    ): Int = planWeeks(start, raceDate) - leadInWeeks(mondayOnOrBefore(start), start)
+
+    /**
      * A missing anchor or current volume blocks; then every invalid field is reported at once; then a missing ceiling
      * blocks, and so does a plan no ceiling fits. Whether the ceiling fits the plan is checked only once every other
      * field is valid, because the plan must be built to know.
@@ -319,7 +328,7 @@ object PlanRequestValidator {
         val race = req.planType.hasRace
         // Maintenance and Post-race plans have no down weeks, so they ignore the setting (SPEC AC 118, 126).
         val downWeeks = req.planType.hasDownWeeks
-        val leadIn = if (start == mondayOnOrBefore(start)) 0 else 1
+        val leadIn = leadInWeeks(mondayOnOrBefore(start), start)
         val baseWeeks = req.baseWeeks ?: DEFAULT_BASE_WEEKS
         val lastRecoveryDay = postRace?.let { PostRace.lastRecoveryDay(it.raceDate, it.raceDistanceM) }
         val weeks =

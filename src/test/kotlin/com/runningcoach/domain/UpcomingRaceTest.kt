@@ -30,18 +30,18 @@ class UpcomingRaceTest {
         val raceB = event(6, CalendarEvent.RACE_B, inRange.minusWeeks(1))
         val raceA = event(7, CalendarEvent.RACE_A, inRange.plusWeeks(1), type = null)
 
-        assertEquals(raceA, UpcomingRace.find(listOf(raceAToday, raceASoon, raceAFar, raceARide, raceC, raceB, raceA), today, defaultStart))
-        assertEquals(raceB, UpcomingRace.find(listOf(raceAToday, raceASoon, raceAFar, raceARide, raceC, raceB), today, defaultStart))
-        assertNull(UpcomingRace.find(listOf(raceAToday, raceASoon, raceAFar, raceARide, raceC), today, defaultStart))
+        assertEquals(raceA, UpcomingRace.find(listOf(raceAToday, raceASoon, raceAFar, raceARide, raceC, raceB, raceA), today))
+        assertEquals(raceB, UpcomingRace.find(listOf(raceAToday, raceASoon, raceAFar, raceARide, raceC, raceB), today))
+        assertNull(UpcomingRace.find(listOf(raceAToday, raceASoon, raceAFar, raceARide, raceC), today))
         // Of two in-range RACE_A events the earlier wins, and a trail run counts.
         val trail = event(8, CalendarEvent.RACE_A, inRange, type = "TrailRun")
-        assertEquals(trail, UpcomingRace.find(listOf(raceA, trail), today, defaultStart))
+        assertEquals(trail, UpcomingRace.find(listOf(raceA, trail), today))
         // The first and last dates of the 6-30 week range are in it.
         val first = event(9, CalendarEvent.RACE_A, defaultStart.plusWeeks(5))
         val last = event(10, CalendarEvent.RACE_A, defaultStart.plusWeeks(29))
-        assertEquals(first, UpcomingRace.find(listOf(first), today, defaultStart))
-        assertEquals(last, UpcomingRace.find(listOf(last), today, defaultStart))
-        assertNull(UpcomingRace.find(listOf(event(11, CalendarEvent.RACE_A, defaultStart.plusWeeks(4))), today, defaultStart))
+        assertEquals(first, UpcomingRace.find(listOf(first), today))
+        assertEquals(last, UpcomingRace.find(listOf(last), today))
+        assertNull(UpcomingRace.find(listOf(event(11, CalendarEvent.RACE_A, defaultStart.plusWeeks(4))), today))
     }
 
     @Test

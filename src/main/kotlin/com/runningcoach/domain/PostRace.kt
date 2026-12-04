@@ -40,11 +40,11 @@ object PostRace {
     private val MARATHON = Recovery(2, listOf(18 to HALF_SHARE, 35 to THREE_QUARTER_SHARE), runsByWeek = listOf(3, 3, 4, 4, 5))
 
     private fun recovery(distanceM: Double): Recovery =
-        when {
-            distanceM <= TEN_K_M -> SHORT
-            distanceM <= FIFTEEN_K_M -> FIFTEEN_K
-            distanceM < MARATHON_M -> HALF_MARATHON
-            else -> MARATHON
+        when (DistanceBand.of(distanceM)) {
+            DistanceBand.UP_TO_5K, DistanceBand.TEN_K -> SHORT
+            DistanceBand.FIFTEEN_K -> FIFTEEN_K
+            DistanceBand.HALF_MARATHON -> HALF_MARATHON
+            DistanceBand.MARATHON -> MARATHON
         }
 
     /** The recovery's length in days (SPEC AC 122). */

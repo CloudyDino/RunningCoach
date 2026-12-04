@@ -8,17 +8,18 @@ import java.time.LocalDate
  */
 object UpcomingRace {
     /**
-     * The earliest RACE_A event after [today] that is a run (its `type` null or a running type) and whose date makes a
-     * plan of [PlanRequestValidator.PLAN_WEEKS] from [defaultStart]; else the earliest such RACE_B; else null.
+     * The earliest RACE_A event that is a run (its `type` null or a running type) and whose date makes a plan of
+     * [PlanRequestValidator.PLAN_WEEKS] from the default start after [today] ([PlanRequestValidator.defaultStartDate]);
+     * else the earliest such RACE_B; else null. Such a date is always after [today].
      */
     fun find(
         events: List<CalendarEvent>,
         today: LocalDate,
-        defaultStart: LocalDate,
     ): CalendarEvent? {
+        val defaultStart = PlanRequestValidator.defaultStartDate(today)
         val races =
             events
-                .filter { it.date > today && (it.type == null || it.type in RUN_TYPES) }
+                .filter { it.type == null || it.type in RUN_TYPES }
                 .filter { PlanRequestValidator.planWeeks(defaultStart, it.date) in PlanRequestValidator.PLAN_WEEKS }
                 .sortedBy { it.date }
         return races.firstOrNull { it.category == CalendarEvent.RACE_A } ?: races.firstOrNull { it.category == CalendarEvent.RACE_B }

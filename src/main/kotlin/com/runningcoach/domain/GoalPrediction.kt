@@ -20,7 +20,7 @@ object GoalPrediction {
     )
 
     /** The VDOT gain over [fullWeeks] full weeks, race week included and the lead-in left out; 0 without a race date. */
-    fun gain(fullWeeks: Int?): Int = fullWeeks?.let { minOf(MAX_GAIN, it / WEEKS_PER_VDOT) } ?: 0
+    private fun gain(fullWeeks: Int?): Int = fullWeeks?.let { minOf(MAX_GAIN, it / WEEKS_PER_VDOT) } ?: 0
 
     /** The race time over [distanceM] at [anchorVdot] plus [gain], rounded up; null when the VDOT tables cannot pace it. */
     fun predict(
