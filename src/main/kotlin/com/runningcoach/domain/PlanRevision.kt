@@ -66,14 +66,12 @@ object PlanRevision {
             .filter { (_, date) -> date > today }
             .sortedBy { (_, date) -> date }
             .mapNotNull { (workout, date) ->
-                val op = byId[workout.id]
-                if (op?.kind == RevisionOpKind.REMOVE) return@mapNotNull null
-                RevisedWorkout(
-                    day = ChronoUnit.DAYS.between(folderStart, date).toInt(),
-                    date = date,
-                    name = op?.name ?: workout.name,
-                    description = op?.description ?: workout.description.orEmpty(),
-                )
+                val day = ChronoUnit.DAYS.between(folderStart, date).toInt()
+                when (val op = byId[workout.id]) {
+                    null -> RevisedWorkout(day, date, workout.name, workout.description.orEmpty())
+                    is RevisionOp.Remove -> null
+                    is RevisionOp.Replace -> RevisedWorkout(day, date, op.name, op.description)
+                }
             }
     }
 

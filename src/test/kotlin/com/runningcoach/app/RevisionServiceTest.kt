@@ -29,7 +29,6 @@ import com.runningcoach.domain.RepeatBlock
 import com.runningcoach.domain.RevisedWorkout
 import com.runningcoach.domain.RevisionNames
 import com.runningcoach.domain.RevisionOp
-import com.runningcoach.domain.RevisionOpKind
 import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.StepAmount
 import com.runningcoach.domain.StepNode
@@ -312,15 +311,15 @@ class RevisionServiceTest {
             val written = library.workouts.filter { it.folderId == REVISED_ID }
             val writtenByDate = written.associateBy { revisedStart.plusDays(checkNotNull(it.day).toLong()) }
             assertTrue(writtenByDate.keys.all { it > today }, "AC 225: ${writtenByDate.keys}")
-            val kept = oldByDate.filter { (date, w) -> date > today && ops[w.id]?.kind != RevisionOpKind.REMOVE }
+            val kept = oldByDate.filter { (date, w) -> date > today && ops[w.id] !is RevisionOp.Remove }
             assertEquals(kept.keys, writtenByDate.keys)
             for ((date, old) in kept) {
-                val op = ops[old.id]
+                val op = ops[old.id] as RevisionOp.Replace?
                 val now = writtenByDate.getValue(date)
                 assertEquals(op?.name ?: old.name, now.name, "$date")
                 assertEquals(op?.description ?: old.description, now.description, "$date")
             }
-            assertTrue(ops.values.any { it.kind == RevisionOpKind.REMOVE } && ops.values.any { it.kind == RevisionOpKind.REPLACE })
+            assertTrue(ops.values.any { it is RevisionOp.Remove } && ops.values.any { it is RevisionOp.Replace })
 
             // The replaced folder reads back as it was, and so does its record.
             assertEquals(oldWorkouts, library.workouts.filter { it.folderId == OLD_ID })
@@ -491,7 +490,7 @@ class RevisionServiceTest {
                 workout(3, wednesday.plusDays(2)),
                 workout(4, wednesday.plusDays(3)),
             )
-        val ops = listOf(RevisionOp(2, RevisionOpKind.REMOVE), RevisionOp(3, RevisionOpKind.REPLACE, "Easy 3.0 mi", "- easy 3mi"))
+        val ops = listOf(RevisionOp.Remove(2), RevisionOp.Replace(3, "Easy 3.0 mi", "- easy 3mi"))
         assertEquals(
             listOf(
                 RevisedWorkout(1, wednesday.plusDays(2), "Easy 3.0 mi", "- easy 3mi"),

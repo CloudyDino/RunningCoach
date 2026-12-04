@@ -22,13 +22,8 @@ import java.time.LocalDate
 
 /** `R/AGENTS.md` §6 rules 1 (weekly volume ceiling and progression), 2 (long-run share) and 5 (peak three weeks out). */
 internal object VolumeRules {
-    // Float tolerance on volume comparisons, so a week built exactly at a limit is not over it.
-    private const val VOLUME_EPSILON = 1e-6
-
     // Daniels peaks volume this many weeks before race week.
     private const val PEAK_WEEKS_BEFORE_RACE = 3
-
-    private const val PERCENT = 100
 
     private const val LONG_RUN_GROUP = "long-run share"
 
@@ -336,7 +331,9 @@ internal object VolumeRules {
                 RuleDraft(
                     ruleId = RuleIds.rule(2),
                     reason =
-                        "The long run is ${percent(long.volume / weekVolume)}% of its week, above ${percent(cap)}%, in more weeks " +
+                        "The long run is ${decimalPercent(
+                            long.volume / weekVolume,
+                        )}% of its week, above ${decimalPercent(cap)}%, in more weeks " +
                             "than the ${method.longRunExceptionAllowance} non-consecutive exceptions allow: shorten it to " +
                             "${formatVolume(method, runningVolume(plan, long, steps))}.",
                     citation = longRunCitation(method),
@@ -361,9 +358,9 @@ internal object VolumeRules {
         RuleDraft(
             ruleId = RuleIds.rule(2),
             reason =
-                "The long run on ${long.date} is ${percent(
+                "The long run on ${long.date} is ${decimalPercent(
                     long.volume / weekVolume,
-                )}% of its week, above ${percent(method.longRunMaxShare)}%, " +
+                )}% of its week, above ${decimalPercent(method.longRunMaxShare)}%, " +
                     "in more weeks than the ${method.longRunExceptionAllowance} non-consecutive exceptions allow, and its easy running " +
                     "cannot be cut to ${formatVolume(method, target)}: restructure the run or add easy volume to the week.",
             citation = longRunCitation(method),
@@ -496,6 +493,4 @@ internal object VolumeRules {
             MethodId.DANIELS -> "Daniels' Running Formula ch. 4 (the long run as a capped share of weekly mileage)"
             MethodId.SINGLES -> "Copeland, The Norwegian Singles Method ch. 2 (easy paces and the long run)"
         }
-
-    private fun percent(share: Double): String = formatDecimal(share * PERCENT)
 }

@@ -24,9 +24,6 @@ internal object LimitedRule {
     private const val CITATION =
         "App default (no book source): a limited day holds easy running only, within its time cap at the slow edge of the E band"
 
-    // Float tolerance on volume comparisons, so a run at its cap is left alone.
-    private const val VOLUME_EPSILON = 1e-6
-
     fun drafts(input: AnalysisInput): List<RuleDraft> {
         val plan = input.plan ?: return emptyList()
         val spans = input.calendarSpans.filter { it.restricts }
@@ -60,7 +57,6 @@ internal object LimitedRule {
             workout,
             listOf(easyLeaf(plan, volume, ownEasyPace(plan, workout))),
             "A limited day$limit holds easy running only: this $kind becomes an easy run of ${formatVolume(plan.method, volume)}.",
-            ProposedChange.EASE,
             cap,
         )
     }
@@ -78,8 +74,8 @@ internal object LimitedRule {
             workout,
             steps,
             "A limited day$limit: this easy run is shortened to ${formatVolume(plan.method, cap)}.",
-            ProposedChange.SHORTEN,
             cap,
+            ProposedChange.SHORTEN,
         )
     }
 
@@ -87,8 +83,8 @@ internal object LimitedRule {
         workout: ClassifiedWorkout,
         steps: List<StepNode>,
         reason: String,
-        change: ProposedChange,
         cap: Double?,
+        change: ProposedChange? = null,
     ): RuleDraft =
         RuleDraft(
             ruleId = RuleIds.LIMITED,

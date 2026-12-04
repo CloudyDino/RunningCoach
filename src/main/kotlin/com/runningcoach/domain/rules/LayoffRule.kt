@@ -16,14 +16,11 @@ import com.runningcoach.domain.formatVolume
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.stretchesOf
 import java.time.LocalDate
-import kotlin.math.roundToInt
 
 /** `R/AGENTS.md` §6 rule 0: after six or more days missed, rebuild with easy running before anything else. */
 internal object LayoffRule {
     // Complete weeks before the layoff whose mean sets the return volume.
     private const val PRE_BREAK_WEEKS = 4L
-
-    private const val PERCENT = 100
 
     // The goal card's value when the goal stands, and past four weeks.
     private const val KEEP_GOAL = "keep the race goal"
@@ -70,7 +67,10 @@ internal object LayoffRule {
                         ruleId = RuleIds.rule(0),
                         reason =
                             "Back from $days missed days: easy running only through ${window.last}, this run at most " +
-                                "${formatVolume(method, cap)} (${percent(share)}% of the pre-break ${formatVolume(method, mean)} week " +
+                                "${formatVolume(
+                                    method,
+                                    cap,
+                                )} (${wholePercent(share)}% of the pre-break ${formatVolume(method, mean)} week " +
                                 "over ${input.runsPerWeek} runs). Pace bands stay as they are.",
                         citation = CITATION,
                         target = workout,
@@ -208,6 +208,4 @@ internal object LayoffRule {
             )
         return listOfNotNull(advisory, goalDraft(layoff, input))
     }
-
-    private fun percent(share: Double): Int = (share * PERCENT).roundToInt()
 }

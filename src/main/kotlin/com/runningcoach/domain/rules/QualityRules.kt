@@ -33,9 +33,6 @@ import kotlin.math.roundToInt
 
 /** `R/AGENTS.md` §6 rules 3 (per-session caps), 4 (no I work before the taper), 6 (quality days) and the threshold check. */
 internal object QualityRules {
-    // Float tolerance on cap comparisons, so a session built exactly at a cap is not over it.
-    private const val CAP_EPSILON = 1e-6
-
     // Weeks before race week in which rule 4 allows no I work.
     private const val NO_INTERVAL_WEEKS = 3
 
@@ -50,8 +47,6 @@ internal object QualityRules {
 
     // Anchors recorded as activities, the only ones that may change the athlete's threshold setting.
     private val WRITABLE_ANCHOR_SOURCES = setOf(AnchorSource.RACE, AnchorSource.HARD_EFFORT)
-
-    private const val PERCENT = 100
 
     private const val PHASE_CITATION =
         "Daniels' Running Formula ch. 13 (R, then I mid-block, then T and race pace last; no VO2max peak right before the taper)"
@@ -74,8 +69,8 @@ internal object QualityRules {
                 if (zonesOver.isEmpty() && !timeOver) return@mapNotNull null
                 val problems =
                     zonesOver.map { zone ->
-                        "zone $zone work is ${percent(zoneDistance(session, zone) / weekDistance)}% of the week's distance, " +
-                            "above the ${percent(method.sessionZoneCaps.getValue(zone))}% per-session cap"
+                        "zone $zone work is ${decimalPercent(zoneDistance(session, zone) / weekDistance)}% of the week's distance, " +
+                            "above the ${decimalPercent(method.sessionZoneCaps.getValue(zone))}% per-session cap"
                     } +
                         listOfNotNull(
                             if (timeOver) {
@@ -90,7 +85,7 @@ internal object QualityRules {
                 if (afterSteps == null) {
                     // No rep count fits the caps, so there is no edit to offer: say what to change instead.
                     val caps =
-                        zonesOver.map { "zone $it at most ${percent(method.sessionZoneCaps.getValue(it))}% of the week" } +
+                        zonesOver.map { "zone $it at most ${decimalPercent(method.sessionZoneCaps.getValue(it))}% of the week" } +
                             listOfNotNull(
                                 if (timeOver) {
                                     "at most ${minutes(
@@ -292,14 +287,14 @@ internal object QualityRules {
     ): List<Zone> =
         method.sessionZoneCaps
             .filter { (zone, cap) ->
-                zoneDistance(session, zone) > cap * weekDistance + CAP_EPSILON
+                zoneDistance(session, zone) > cap * weekDistance + VOLUME_EPSILON
             }.keys
             .toList()
 
     private fun overThresholdTime(
         method: TrainingMethod,
         session: ClassifiedWorkout,
-    ): Boolean = (session.zoneTimeSec[method.thresholdZone] ?: 0.0) > method.thresholdMaxSecPerSession + CAP_EPSILON
+    ): Boolean = (session.zoneTimeSec[method.thresholdZone] ?: 0.0) > method.thresholdMaxSecPerSession + VOLUME_EPSILON
 
     /**
      * [session]'s steps with the repeat blocks holding [zones] work cut to the rep counts (at least one each) that
@@ -367,7 +362,7 @@ internal object QualityRules {
         ) {
             if (k == blocks.size) {
                 val cut = if (current == steps) null else fit(current)
-                if (cut != null && cut.volume > bestVolume + CAP_EPSILON) {
+                if (cut != null && cut.volume > bestVolume + VOLUME_EPSILON) {
                     best = current
                     bestVolume = cut.volume
                 }
@@ -389,8 +384,6 @@ internal object QualityRules {
         val workout = session.workout.copy(doc = WorkoutDoc(steps))
         return WorkoutClassifier.classify(plan.folder, listOf(workout), plan.method, null, plan.paces).workouts.single()
     }
-
-    private fun percent(share: Double): String = formatDecimal(share * PERCENT)
 
     private fun minutes(seconds: Double): String = formatDecimal(seconds / SECONDS_PER_MINUTE)
 

@@ -21,6 +21,7 @@ import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.WorkoutTextEditor
 import com.runningcoach.domain.Zone
+import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.midSecPerMi
 import com.runningcoach.domain.statedAmount
 import com.runningcoach.domain.volume
@@ -57,6 +58,17 @@ internal data class RuleDraft(
 
 // Below this share of their size left, easy steps are cut away entirely.
 private const val EMPTY_FACTOR = 1e-9
+
+/** The rules' float tolerance on volume comparisons, so a run or week built exactly at a limit is not over it. */
+internal const val VOLUME_EPSILON = 1e-6
+
+private const val PERCENT = 100
+
+/** [share] as a whole percent, rounded half-up, as a reason names a return share ("50%"). */
+internal fun wholePercent(share: Double): Int = (share * PERCENT).roundToInt()
+
+/** [share] as a percent to one decimal place where it has one, as a reason names a long-run or zone share ("35", "9.6"). */
+internal fun decimalPercent(share: Double): String = formatDecimal(share * PERCENT)
 
 /**
  * One easy step of [volume] in [plan]'s method unit (metres for distance, seconds for time) at [pace], by default the

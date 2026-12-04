@@ -7,8 +7,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import com.runningcoach.app.REMOVED_WORKOUT
 import com.runningcoach.app.ReplaceInfo
-import com.runningcoach.domain.REMOVED_WORKOUT
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.ConfirmDialog
@@ -38,15 +38,9 @@ internal fun AwayCardBody(suggestion: Suggestion) {
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
                     Text(line.label, Modifier.weight(DATE_WEIGHT), style = DataStyles.table)
                     Text(line.now, Modifier.weight(TITLE_WEIGHT), style = DataStyles.table)
-                    val color =
-                        if (line.proposed ==
-                            REMOVED_WORKOUT
-                        ) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        }
-                    Text(line.proposed, Modifier.weight(TITLE_WEIGHT), style = DataStyles.table, color = color)
+                    val removed = line.proposed == null
+                    val color = if (removed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                    Text(line.proposed ?: REMOVED_WORKOUT, Modifier.weight(TITLE_WEIGHT), style = DataStyles.table, color = color)
                 }
             }
         }

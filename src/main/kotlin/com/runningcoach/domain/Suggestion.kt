@@ -79,28 +79,32 @@ data class ThresholdBasis(
     val settingSecPerMi: Double?,
 )
 
-/** One row of an Away card's plan diff (SPEC AC 62): the workout's date as [label], its title [now] and what it becomes. */
+/**
+ * One row of an Away card's plan diff (SPEC AC 62): the workout's date as [label], its title [now] and the title it
+ * becomes, [proposed]; null when it is removed.
+ */
 data class PlanDiffLine(
     val label: String,
     val now: String,
-    val proposed: String,
+    val proposed: String?,
 )
 
-/** A removed workout's [PlanDiffLine.proposed] (SPEC AC 62). */
-const val REMOVED_WORKOUT = "(removed)"
+/** What a revised plan does to its workout [workoutId] (SPEC AC 63–67). */
+sealed interface RevisionOp {
+    val workoutId: Long
 
-enum class RevisionOpKind { REMOVE, REPLACE }
+    /** Drops the workout. */
+    data class Remove(
+        override val workoutId: Long,
+    ) : RevisionOp
 
-/**
- * What a revised plan does to its workout [workoutId] (SPEC AC 63–67): drops it, or keeps its date with [name] and the
- * workout text [description] in its place.
- */
-data class RevisionOp(
-    val workoutId: Long,
-    val kind: RevisionOpKind,
-    val name: String? = null,
-    val description: String? = null,
-)
+    /** Keeps the workout's date with [name] and the workout text [description] in its place. */
+    data class Replace(
+        override val workoutId: Long,
+        val name: String,
+        val description: String,
+    ) : RevisionOp
+}
 
 /**
  * What accepting a suggestion does; a suggestion without one is advisory. Only a [WorkoutEdit] depends on the edit

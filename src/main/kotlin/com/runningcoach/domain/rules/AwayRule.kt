@@ -15,11 +15,10 @@ import com.runningcoach.domain.PlanAvailability
 import com.runningcoach.domain.PlanDiffLine
 import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanWorkout
-import com.runningcoach.domain.REMOVED_WORKOUT
 import com.runningcoach.domain.ReturnWindow
 import com.runningcoach.domain.RevisionOp
-import com.runningcoach.domain.RevisionOpKind
 import com.runningcoach.domain.RuleIds
+import com.runningcoach.domain.RulesEngine
 import com.runningcoach.domain.StepNode
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.TitleDeriver
@@ -36,7 +35,6 @@ import com.runningcoach.domain.weekIndexFrom
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 /**
  * The Away card (SPEC AC 61–68, 76–79, 83, 208–210, 214, 216): one for each away stretch, from the athlete's away periods
@@ -123,11 +121,7 @@ private class Away(
             action = SuggestionAction.ReviseForAway(stretch, sorted.map(::op), goal?.second),
             planDiff =
                 sorted.map {
-                    PlanDiffLine(
-                        formatDisplayDate(it.workout.date),
-                        it.workout.workout.name,
-                        it.replacement?.name ?: REMOVED_WORKOUT,
-                    )
+                    PlanDiffLine(formatDisplayDate(it.workout.date), it.workout.workout.name, it.replacement?.name)
                 },
             notes = listOfNotNull(goal?.first),
         )
@@ -285,20 +279,16 @@ private class Away(
                 shares.isEmpty() || vPre == null -> "; runs in the ${window.stretch.days} days after are easy only"
                 else ->
                     "; runs in the ${window.stretch.days} days after are easy only, each at most " +
-                        "${shares.joinToString(" then ") { "${(it * PERCENT).roundToInt()}%" }} of the ${formatVolume(method, vPre)} " +
+                        "${shares.joinToString(" then ") { "${wholePercent(it)}%" }} of the ${formatVolume(method, vPre)} " +
                         "pre-away week over ${input.runsPerWeek} runs"
             }
         return "Away ${stretch.first.format(DAY_MONTH)} – ${stretch.last.format(DAY_MONTH)} ($days): its workouts after today are " +
             "removed$moves$back."
     }
 
-    private fun op(change: Change): RevisionOp =
-        change.replacement?.let { RevisionOp(change.workout.workout.id, RevisionOpKind.REPLACE, it.name, it.description) }
-            ?: RevisionOp(change.workout.workout.id, RevisionOpKind.REMOVE)
-
-    private companion object {
-        // Float tolerance on volume comparisons, so a run already at its cap is not edited again.
-        const val VOLUME_EPSILON = 1e-6
-        const val PERCENT = 100
+    private fun op(change: Change): RevisionOp {
+        val id = change.workout.workout.id
+        // A replacement is written as read: its own text, else its steps encoded (RulesEngine.snapshot).
+        return change.replacement?.let { RevisionOp.Replace(id, it.name, RulesEngine.snapshot(it).text) } ?: RevisionOp.Remove(id)
     }
 }

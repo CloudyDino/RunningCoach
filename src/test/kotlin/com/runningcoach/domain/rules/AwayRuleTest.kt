@@ -19,8 +19,7 @@ import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanVerifier
 import com.runningcoach.domain.ProgressionBasis
-import com.runningcoach.domain.REMOVED_WORKOUT
-import com.runningcoach.domain.RevisionOpKind
+import com.runningcoach.domain.RevisionOp
 import com.runningcoach.domain.Rule
 import com.runningcoach.domain.RuleFixtures.SINGLES
 import com.runningcoach.domain.RuleFixtures.START
@@ -60,6 +59,9 @@ import kotlin.test.assertTrue
 // A 50:00 goal, in seconds.
 private const val GOAL_50_00 = 3000
 
+// What a card does to a workout it removes: no new title (PlanDiffLine.proposed).
+private val REMOVED: String? = null
+
 /** The Away card's write, which every Away card carries. */
 private val Suggestion.revise: SuggestionAction.ReviseForAway get() = action as SuggestionAction.ReviseForAway
 
@@ -96,9 +98,15 @@ class AwayRuleTest {
 
     private fun List<Suggestion>.away() = filter { it.ruleId == RuleIds.AWAY }
 
-    /** Each changed workout's id with what the card does to it: the REMOVE or the new name. */
-    private fun Suggestion.changes(): Map<Long, String> =
-        revise.ops.associate { it.workoutId to if (it.kind == RevisionOpKind.REMOVE) REMOVED_WORKOUT else checkNotNull(it.name) }
+    /** Each changed workout's id with what the card does to it: [REMOVED] or the new name. */
+    private fun Suggestion.changes(): Map<Long, String?> =
+        revise.ops.associate {
+            it.workoutId to
+                when (it) {
+                    is RevisionOp.Remove -> REMOVED
+                    is RevisionOp.Replace -> it.name
+                }
+        }
 
     @Test
     fun `an away stretch holding workouts after today gives one Away card naming its days, whose diff removes them (AC 61, 62, 63)`() {
@@ -107,14 +115,14 @@ class AwayRuleTest {
         assertEquals(DateStretch(date(14), date(16)), card.revise.stretch)
         assertEquals(
             listOf(
-                PlanDiffLine(formatDisplayDate(date(14)), "Run 114", REMOVED_WORKOUT),
-                PlanDiffLine(formatDisplayDate(date(16)), "Run 116", REMOVED_WORKOUT),
+                PlanDiffLine(formatDisplayDate(date(14)), "Run 114", REMOVED),
+                PlanDiffLine(formatDisplayDate(date(16)), "Run 116", REMOVED),
             ),
             card.planDiff,
         )
         // Its 3-day return window holds only Friday's easy run, already one easy step at its own volume: unchanged.
-        assertEquals(mapOf(114L to REMOVED_WORKOUT, 116L to REMOVED_WORKOUT), card.changes())
-        assertEquals(listOf(RevisionOpKind.REMOVE, RevisionOpKind.REMOVE), card.revise.ops.map { it.kind })
+        assertEquals(mapOf(114L to REMOVED, 116L to REMOVED), card.changes())
+        assertTrue(card.revise.ops.all { it is RevisionOp.Remove }, "${card.revise.ops}")
     }
 
     @Test
@@ -124,7 +132,7 @@ class AwayRuleTest {
 
         val fromTuesday = analyse(steady, spans).away().single()
         // Monday's run is past and Wednesday's removed; Sunday's long run in the window becomes easy running (AC 65).
-        assertEquals(mapOf(109L to REMOVED_WORKOUT, 113L to "Easy 10.0 mi"), fromTuesday.changes())
+        assertEquals(mapOf(109L to REMOVED, 113L to "Easy 10.0 mi"), fromTuesday.changes())
 
         // On Wednesday its run is today's, which the card leaves as written.
         val fromWednesday = analyse(steady, spans, on = date(9)).away().single()
@@ -138,12 +146,11 @@ class AwayRuleTest {
         val card = analyse(withSession, listOf(away(date(9), date(13)))).away().single()
 
         val session = withSession.workouts.single { it.workout.id == 999L }
-        val edit = card.revise.ops.single { it.workoutId == 999L }
-        assertEquals(RevisionOpKind.REPLACE, edit.kind)
+        val edit = card.revise.ops.single { it.workoutId == 999L } as RevisionOp.Replace
         assertEquals("Easy ${formatOneDecimal(session.volume / METERS_PER_MILE)} mi", edit.name)
-        assertEquals(1, checkNotNull(edit.description).lines().count { it.isNotBlank() }, "${edit.description}")
+        assertEquals(1, edit.description.lines().count { it.isNotBlank() }, edit.description)
         // The window's easy runs are already single easy steps at their own volume; the stretch's three are removed.
-        assertEquals(mapOf(109L to REMOVED_WORKOUT, 111L to REMOVED_WORKOUT, 113L to REMOVED_WORKOUT, 999L to edit.name), card.changes())
+        assertEquals(mapOf(109L to REMOVED, 111L to REMOVED, 113L to REMOVED, 999L to edit.name), card.changes())
     }
 
     @Test
@@ -153,7 +160,7 @@ class AwayRuleTest {
 
         // V_pre is week 1's 25 mi: 25 × 0.50 / 4 = 3.1 mi, 25 × 0.75 / 4 = 4.6 mi.
         assertEquals(
-            mapOf(114L to REMOVED_WORKOUT, 116L to REMOVED_WORKOUT, 118L to REMOVED_WORKOUT) +
+            mapOf(114L to REMOVED, 116L to REMOVED, 118L to REMOVED) +
                 mapOf(120L to "Easy 3.1 mi", 121L to "Easy 3.1 mi", 123L to "Easy 4.6 mi", 125L to "Easy 4.6 mi"),
             analyse(steady, spans).away().single().changes(),
         )
@@ -167,7 +174,7 @@ class AwayRuleTest {
                 .away()
                 .single()
                 .changes()
-                .filterValues { it != REMOVED_WORKOUT },
+                .filterValues { it != REMOVED },
         )
 
         // A week holding a limited day is not clean, so week 0's 20 mi sets the caps: 2.5 and 3.7 mi.
@@ -178,7 +185,7 @@ class AwayRuleTest {
                 .away()
                 .single()
                 .changes()
-                .filterValues { it != REMOVED_WORKOUT },
+                .filterValues { it != REMOVED },
         )
     }
 
@@ -196,7 +203,7 @@ class AwayRuleTest {
                 .away()
                 .single()
                 .changes()
-                .filterValues { it != REMOVED_WORKOUT },
+                .filterValues { it != REMOVED },
         )
         val athleteBasis = analyse(steady, spans, on = START) { it.copy(athleteBasis = basis(16.0)) }
         assertEquals(planBasis.away().single().changes(), athleteBasis.away().single().changes())
@@ -216,11 +223,11 @@ class AwayRuleTest {
         val spans = listOf(away(date(13)))
 
         // Friday touches Saturday's session: no move line, only the removal.
-        assertEquals(mapOf(113L to REMOVED_WORKOUT), analyse(weekWith(session(3, tRep())), spans).away().single().changes())
+        assertEquals(mapOf(113L to REMOVED), analyse(weekWith(session(3, tRep())), spans).away().single().changes())
 
         // With an easy Saturday, the nearest easy run takes the long run, its week's share within the exceptions.
         assertEquals(
-            mapOf(112L to "Run 113", 113L to REMOVED_WORKOUT),
+            mapOf(112L to "Run 113", 113L to REMOVED),
             analyse(weekWith(listOf(easyMi(5.0))), spans).away().single().changes(),
         )
     }
@@ -241,8 +248,8 @@ class AwayRuleTest {
             )
         val spans = listOf(away(date(8)))
 
-        assertEquals(mapOf(108L to REMOVED_WORKOUT), analyse(week(4.0), spans, on = date(7)).away().single().changes())
-        assertEquals(mapOf(108L to REMOVED_WORKOUT, 109L to "Run 108"), analyse(week(8.0), spans, on = date(7)).away().single().changes())
+        assertEquals(mapOf(108L to REMOVED), analyse(week(4.0), spans, on = date(7)).away().single().changes())
+        assertEquals(mapOf(108L to REMOVED, 109L to "Run 108"), analyse(week(8.0), spans, on = date(7)).away().single().changes())
     }
 
     @Test
@@ -263,8 +270,8 @@ class AwayRuleTest {
         val spans = listOf(away(date(34)))
 
         // Moved onto Saturday, week 4's long run is 10 of 13 mi: over the share in a third week.
-        assertEquals(mapOf(134L to REMOVED_WORKOUT), analyse(plan(10.0), spans, on = date(28)).away().single().changes())
-        assertEquals(mapOf(133L to "Run 134", 134L to REMOVED_WORKOUT), analyse(plan(2.0), spans, on = date(28)).away().single().changes())
+        assertEquals(mapOf(134L to REMOVED), analyse(plan(10.0), spans, on = date(28)).away().single().changes())
+        assertEquals(mapOf(133L to "Run 134", 134L to REMOVED), analyse(plan(2.0), spans, on = date(28)).away().single().changes())
     }
 
     @Test
@@ -283,8 +290,8 @@ class AwayRuleTest {
 
         val card = analyse(week, listOf(away(date(7))), on = date(6)).away().single()
 
-        assertEquals(mapOf(107L to REMOVED_WORKOUT, 109L to "Mon sub-T"), card.changes())
-        val moved = card.revise.ops.single { it.workoutId == 109L }
+        assertEquals(mapOf(107L to REMOVED, 109L to "Mon sub-T"), card.changes())
+        val moved = card.revise.ops.single { it.workoutId == 109L } as RevisionOp.Replace
         assertEquals(
             week.workouts
                 .single { it.workout.id == 107L }
@@ -314,8 +321,8 @@ class AwayRuleTest {
             return analyse(week, listOf(away(date(9)))) { it.copy(raceDate = race) }.away().single()
         }
 
-        assertEquals(mapOf(109L to REMOVED_WORKOUT), card(easyDay = 12).changes())
-        assertEquals(mapOf(109L to REMOVED_WORKOUT, 111L to "Wed sub-T"), card(easyDay = 11).changes())
+        assertEquals(mapOf(109L to REMOVED), card(easyDay = 12).changes())
+        assertEquals(mapOf(109L to REMOVED, 111L to "Wed sub-T"), card(easyDay = 11).changes())
     }
 
     @Test
