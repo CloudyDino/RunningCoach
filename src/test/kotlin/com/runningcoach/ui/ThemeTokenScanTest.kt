@@ -36,7 +36,48 @@ class ThemeTokenScanTest {
         assertEquals(emptyList(), lines.filter { LITERAL.containsMatchIn(it) })
     }
 
+    @Test
+    fun `the new screens use only theme roles, tokens, the type scale and shared components (AC 205)`() {
+        for (file in NEW_UI_FILES) {
+            val lines = RepoFiles.read("$ui/$file").lines()
+            assertEquals(emptyList(), lines.filter { LITERAL.containsMatchIn(it) }, file)
+            // Colours, sizes and raw Material controls come only through these imports; the shared components wrap the rest.
+            val composeImports = lines.filter { it.startsWith("import androidx.compose.") }.map { it.removePrefix("import ") }
+            assertEquals(emptyList(), composeImports.filterNot { ALLOWED_IMPORT.matches(it) }, file)
+        }
+    }
+
+    @Test
+    fun `the Realign action and the limited weekday marker in existing screens add no literal colour, dp or sp (AC 205)`() {
+        val lines =
+            EXISTING_UI_FILES.flatMap { file ->
+                RepoFiles
+                    .read("$ui/$file")
+                    .lines()
+                    .filter { ADDED_LINE.containsMatchIn(it) }
+                    .map { "$file: $it" }
+            }
+
+        assertTrue(lines.any { "RealignAction" in it } && lines.any { "limitedLabel" in it })
+        assertEquals(emptyList(), lines.filter { LITERAL.containsMatchIn(it) })
+    }
+
     private companion object {
+        /** The Away periods section, plan-type fields, Down weeks select, plan notes and the Away and Realign cards. */
+        val NEW_UI_FILES = listOf("AwayPeriodsSection.kt", "PlanTypeFields.kt", "PlanNoticeRows.kt", "AwayCards.kt", "RealignCard.kt")
+
+        /** The screens holding the Plan screen's Realign action and the limited weekday toggle. */
+        val EXISTING_UI_FILES = listOf("GeneratorScreen.kt", "GeneratorForm.kt", "SuggestionsScreen.kt")
+
+        /** The lines those additions are on. */
+        val ADDED_LINE = Regex("realign|limited", RegexOption.IGNORE_CASE)
+
+        /** Layout, state, alignment and modifiers, the type scale and colour roles through `MaterialTheme`, and plain text. */
+        val ALLOWED_IMPORT =
+            Regex(
+                """androidx\.compose\.(foundation\.layout\..+|runtime\..+|ui\.(Alignment|Modifier)|material3\.(MaterialTheme|Text))""",
+            )
+
         val SPAN_ROLE_LINE = Regex("""\b(light|hatched|spanLightAlpha|spanHatch)\b""")
 
         /** A colour constructor, or a dp or sp size written as a number. */

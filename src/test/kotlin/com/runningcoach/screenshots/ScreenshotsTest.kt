@@ -46,6 +46,7 @@ import com.runningcoach.data.WorkoutDocDto
 import com.runningcoach.data.WorkoutDto
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.HALF_MARATHON_M
+import com.runningcoach.domain.MARATHON_M
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.TEN_K_M
@@ -348,6 +349,88 @@ class ScreenshotsTest {
         assertTrue(shown)
     }
 
+    /**
+     * A Race plan prefilled from a marathon on the calendar seven weeks out, with the readiness note that the weeks are
+     * too few and when the race could be instead (SPEC AC 159, 160, 204).
+     */
+    @Test
+    fun `render a race plan with its readiness note`() {
+        val noted = { scene: ImageComposeScene -> scene.nodes().any { n -> n.labels().any { READINESS_TEXT in it } } }
+        var shown = false
+        render(
+            "dark-1440-generate-readiness",
+            1440,
+            960,
+            "DARK",
+            AppTab.GENERATE,
+            events = listOf(EventDto(9100, "RACE_A", "${READINESS_RACE}T00:00:00", "City Marathon", type = "Run", distance = MARATHON_M)),
+            until = noted,
+            inspect = { shown = noted(it) },
+        )
+        assertTrue(shown)
+    }
+
+    /** Settings → Away periods listing an Unavailable and a Limited period with their notes (SPEC AC 5, 6, 204). */
+    @Test
+    fun `render the away periods in Settings`() {
+        var shown = false
+        render(
+            "dark-1440-settings-away",
+            1440,
+            960,
+            "DARK",
+            AppTab.SETTINGS,
+            ownerSettings = AthleteSettings(awayPeriods = AWAY_PERIODS),
+            inspect = { shown = it.has("Away periods") && it.has("Limited · ≤ 45 min") && it.has("Unavailable") },
+        )
+        assertTrue(shown)
+    }
+
+    /**
+     * A December grid shading an away period from the preferences hatched, a LIMITED sick event with its cap and a NORMAL
+     * holiday in the lighter tint, beside the UNAVAILABLE injury (SPEC AC 20–22, 204).
+     */
+    @Test
+    fun `render the calendar with an away period and LIMITED and NORMAL spans`() {
+        val events =
+            listOf(
+                EventDto(
+                    9101,
+                    "SICK",
+                    "2026-12-02T00:00:00",
+                    "Head cold",
+                    endDateLocal = "2026-12-05T00:00:00",
+                    trainingAvailability = "LIMITED",
+                    maxTrainingTime = LIMITED_CAP_SEC,
+                ),
+                EventDto(
+                    9102,
+                    "HOLIDAY",
+                    "2026-12-18T00:00:00",
+                    "Work trip",
+                    endDateLocal = "2026-12-21T00:00:00",
+                    trainingAvailability = "NORMAL",
+                ),
+            )
+        for (theme in listOf("DARK", "LIGHT")) {
+            var shown = false
+            render(
+                "${theme.lowercase()}-1440-calendar-availability",
+                1440,
+                960,
+                theme,
+                AppTab.CALENDAR,
+                ownerSettings = AthleteSettings(awayPeriods = AWAY_PERIODS.take(1)),
+                events = events,
+                inspect = { scene ->
+                    shown =
+                        listOf("Away · Family visit", "Sick · Head cold · Limited ≤ 30 min", "Holiday · Work trip").all { scene.has(it) }
+                },
+            )
+            assertTrue(shown, theme)
+        }
+    }
+
     /** The log-out confirmation below the account row (SPEC AC 122); SettingsLayoutTest checks its placement on every run. */
     @Test
     fun `render the settings log-out confirmation below the account row`() {
@@ -473,6 +556,7 @@ class ScreenshotsTest {
         settle: Boolean = true,
         ownerSettings: AthleteSettings = AthleteSettings(),
         plans: Map<String, PlanRecord> = emptyMap(),
+        events: List<EventDto> = emptyList(),
         steps: List<(ImageComposeScene) -> Unit> = emptyList(),
         until: (ImageComposeScene) -> Boolean = { true },
         inspect: (ImageComposeScene) -> Unit = {},
@@ -494,7 +578,7 @@ class ScreenshotsTest {
             },
         )
         val secrets = InMemorySecretStore().apply { if (connected) entries[API_KEY_ACCOUNT] = TEST_API_KEY }
-        val server = syntheticServer()
+        val server = syntheticServer(events)
         return runBlocking {
             // Holder coroutines, preference I/O and rendering share this one thread, as they share the UI thread in the app.
             val services =
@@ -545,7 +629,8 @@ class ScreenshotsTest {
 
     private inline fun <reified T> json(value: T): String = IntervalsJson.encodeToString(value)
 
-    private fun syntheticServer(): FakeIntervalsServer {
+    /** The synthetic athletes' intervals.icu, their calendars holding [extraEvents] besides the plan and the injury. */
+    private fun syntheticServer(extraEvents: List<EventDto>): FakeIntervalsServer {
         val server = FakeIntervalsServer()
         NAMES.forEach { (id, name) -> server.onJson(HttpMethod.Get, "/athlete/$id", body = json(AthleteDto(id, name))) }
         val plan =
@@ -557,7 +642,7 @@ class ScreenshotsTest {
             )
         for (id in NAMES.keys) {
             server.onJson(HttpMethod.Get, "/athlete/$id/training-plan", body = json(plan))
-            server.onJson(HttpMethod.Get, "/athlete/$id/events", body = json(events()))
+            server.onJson(HttpMethod.Get, "/athlete/$id/events", body = json(events() + extraEvents))
             server.onJson(HttpMethod.Get, "/athlete/$id/activities", body = json(activities()))
             server.onJson(HttpMethod.Get, "/athlete/$id/wellness", body = wellnessJson())
         }
@@ -762,6 +847,20 @@ class ScreenshotsTest {
         val INJURY_START: LocalDate = LocalDate.of(2026, 12, 12)
         const val INJURY_DAYS = 4L
         val AWAY_FIRST: LocalDate = LocalDate.of(2026, 12, 21)
+
+        // An Unavailable week with a note, and a Limited conference in January.
+        val AWAY_PERIODS =
+            listOf(
+                AwayPeriodRecord("2026-12-23", "2026-12-29", note = "Family visit"),
+                AwayPeriodRecord("2027-01-11", "2027-01-15", "LIMITED", maxMinutes = 45, note = "Conference"),
+            )
+
+        // A LIMITED sick event's cap: 30 min a day.
+        const val LIMITED_CAP_SEC = 1800
+
+        // A marathon seven full weeks after the default start, too soon for its 12 weeks, and the note's sentence on it.
+        val READINESS_RACE: LocalDate = LocalDate.of(2027, 1, 31)
+        const val READINESS_TEXT = "needs a faster build than the books allow"
 
         // Away ten days from the Monday the half's peak week follows, so the return runs into its peak and taper.
         val TAPER_AWAY_FIRST: LocalDate = LocalDate.of(2027, 2, 15)

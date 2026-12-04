@@ -4,6 +4,42 @@ A Compose Desktop (Kotlin/JVM) app that connects to [intervals.icu](https://inte
 training dashboard and calendar, generates Daniels or Norwegian Singles plans, and suggests rule-based
 plan adjustments that you can accept or reject.
 
+## Features
+
+- **Dashboard and calendar**: this week's running, recent weeks and wellness, and a month calendar of the applied plan
+  with each workout's steps. Away periods are shaded hatched, Limited days name their cap, and sick, injured or
+  holiday events you can still train through are shaded lighter.
+- **Plan types**: the **Plan** screen builds four kinds of plan with the Daniels or Norwegian Singles method:
+  - **Race**: builds to a peak about three weeks out, then tapers to race day.
+  - **Base building**: 10 weeks by default (6–30), building to a target weekly volume with mostly easy running.
+  - **Maintenance**: 16 weeks in 4-week blocks, held at your current weekly volume.
+  - **Post-race recovery**: easy running sized by the race you ran. After an applied race plan's race it is
+    preselected, and as the recovery ends the form offers Maintenance or Base building.
+- **Down weeks**: an easier week, about 20% lighter with no hard session, every 3 full weeks for Daniels and every 4
+  for Singles by default. The plan form's **Down weeks** select sets every 3, 4 or 5 weeks, or Off. Plans of 8 weeks or
+  fewer have none, and none falls on the peak or taper.
+- **Away periods and training availability**: add trips or other time away in **Settings → Away periods**. The app
+  also reads, and never writes, intervals.icu training availability: SICK, INJURED and HOLIDAY events count as
+  Unavailable, Limited or Available, and your weekday availability sets the plan form's default run days. Plans skip
+  away days, keep Limited days easy and within their cap, and return gradually after a longer break. On a plan already
+  applied, **Suggestions** shows an Away card per stretch and Limited cards for workouts on Limited days.
+- **Realignment**: after a layoff, **Suggestions** offers a Realign card, and the **Plan** screen's **Realign** action
+  opens the same card for a Race, Base building or Maintenance plan. A race plan keeps its race (you can move its
+  date), returns from the time away first and is rebuilt to it; a Base or Maintenance plan is rebuilt from tomorrow or
+  moved later by whole weeks. Accepting writes a new plan folder from tomorrow and applies it after you confirm the
+  replace prompt. RunningCoach never deletes anything: the old plan's workouts from tomorrow on stay in intervals.icu
+  for you to clear.
+- **Race distance and readiness**: the race date, name and distance prefill from your next goal race on the
+  intervals.icu calendar. A distance you pick is remembered until a different calendar race appears, and with neither
+  the form suggests the longest distance your recent training supports. When your training or the weeks to the race
+  fall short of what the books suggest, a note says so and proposes a shorter race or a later date; it never blocks
+  the plan.
+- **Goal time**: a race plan's goal time prefills with the time your fitness anchor predicts, plus 1 VDOT for every 8
+  weeks of training (at most +2). Edit or clear it; an edited goal is kept for that athlete while the app runs.
+- **Suggestions**: rule-based adjustments to the applied plan, each accepted or rejected on its own.
+
+How the app reasons, and the book or app default behind each rule, is in [docs/DOMAIN.md](docs/DOMAIN.md).
+
 ## Requirements
 
 - JDK 21 (the Gradle toolchain is set to 21).
@@ -27,7 +63,15 @@ plan adjustments that you can accept or reject.
    can also remove the athletes and settings stored on this computer; it is unavailable while a plan write or a key
    replace runs.
 
-Units (miles or kilometres) and theme (match system, light or dark) are in **Settings → Display**.
+## Settings
+
+- **Account**: the stored key's location, **Replace key** and **Log out** (see Setup).
+- **Athletes**: add and remove the athletes you coach.
+- **Away periods**: the selected athlete's time away, each with its first and last day, its availability
+  (Unavailable, Limited with an optional cap of up to 600 minutes a day, or Available) and an optional note. Plans
+  built after a change take it into account, the calendar shades it, and an applied plan gets Away or Limited cards in
+  **Suggestions**.
+- **Display**: units (miles or kilometres) and theme (match system, light or dark).
 
 ## Build
 

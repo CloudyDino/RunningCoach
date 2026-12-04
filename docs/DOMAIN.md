@@ -23,17 +23,21 @@ disagreed with. See [WorkoutClassifier.kt](/src/main/kotlin/com/runningcoach/dom
 
 ### §6 rule 0: Return after a layoff
 
-After a stretch of run-free days, the same number of days that follow it are a return window. In its first half each
-run is capped at about half of the athlete's usual per-run volume before the break, and in the second half at about
-three quarters. Paces stay where they were: a short break costs little fitness, so the goal moves instead of the
-paces. Without a complete week before the break there is no baseline, and only advice is given (Daniels' Running
-Formula, ch. 9).
+After a stretch of run-free days, the same number of days that follow it are a return window. After 6 to 28 days,
+each run in its first half is capped at about half of the athlete's usual per-run volume before the break, and in the
+second half at about three quarters; after more than 28 days the window runs in thirds, at about a third, a half and
+three quarters (see Layoff return and Long-break return below). Paces stay where they were: a short break costs little
+fitness, so the goal moves instead of the paces. Without a complete week before the break there is no baseline, and
+only advice is given (Daniels' Running Formula, ch. 9).
 
-Decision: a past day is missed when it has no run or a SICK or INJURED span of the intervals.icu calendar covers it,
-whether or not runs were recorded on it. The layoff is the latest stretch of six or more consecutive missed days, so a
-span counts together with the run gap it lies in or touches, and separate stretches never add up. With no runs from 20
-to 30 Nov and SICK 24–27 Nov that is 11 days; with a run every day it is 4, too few to trigger the rule. HOLIDAY spans
-add no days.
+Decision: a past day is missed when it has no counted run, or when an UNAVAILABLE SICK or INJURED span of the
+intervals.icu calendar covers it, whether or not runs were recorded on it; a span without an availability field is
+UNAVAILABLE. The layoff is the latest stretch of six or more consecutive missed days, so a span counts together with
+the run gap it lies in or touches, and separate stretches never add up. With no runs from 20 to 30 Nov and SICK 24–27
+Nov that is 11 days; with a run every day it is 4, too few to trigger the rule. A NORMAL or LIMITED illness span, a
+HOLIDAY span and an away period add no days of their own, and neither does an away stretch the plan was built around.
+A plan realigned around a layoff, whose record stores it, already returns from it, so rule 0 then gives only its goal
+card.
 
 Decision: a plan's race goal is an optional time kept in the app's plan record only; the intervals.icu race event is
 never changed. With a goal set, the rule's goal card moves it 1% per full week missed, rounded half-up to the whole
@@ -68,6 +72,11 @@ athlete's past maximum, and a plan that is not applied sets none. The allowed vo
   starts a new level, and a lower week counts toward the hold. Without a current volume the first week sets the level.
   A partial lead-in counts as if it had every weekly run. Its suggestions are advisory when the plan is not fully
   labelled, as for every rule.
+
+Decision: a plan the app built records its intent: its down weeks and its away, limited and return-window days. Rules
+1, 2 and 5 leave out each down week, the week after it and every week holding one of those days, since the generator
+shaped them on purpose; a limited weekday of the run pattern exempts no week. A revised or realigned plan's record
+stores the levels rule 1 holds it to (see Revised folders).
 
 A week passes its allowed volume by at most the rounding tolerance below; it is never let past the ceiling. A week
 over its limit sheds the excess, down to the limit itself, from its easy runs, in proportion to their size. No easy
@@ -141,10 +150,12 @@ While an injury report is open, the week's quality sessions become easy running 
 while strides stay, and the next long run is shortened by a fixed amount. A recent raised injury score with no report
 prompts the athlete to file one (Copeland ch. 7).
 
-Decision: a SICK or INJURED span of the intervals.icu calendar that covers today counts as an open report from its
-first day, and its reasons say "from your intervals.icu calendar". Once the span has ended it counts as resolved.
-A span that an open in-app report starts within gives way to that report, so one injury never gives two sets of
-suggestions; a resolved in-app report does not stop a span that still covers today. HOLIDAY spans never count.
+Decision: an UNAVAILABLE SICK or INJURED span of the intervals.icu calendar (a span without an availability field is
+UNAVAILABLE) that covers today counts as an open report from its first day, and its reasons say "from your
+intervals.icu calendar". A NORMAL or LIMITED one gives no rule 8 suggestion and no override. Once the span has ended
+it counts as resolved. A span that an open in-app report starts within gives way to that report, so one injury never
+gives two sets of suggestions; a resolved in-app report does not stop a span that still covers today. HOLIDAY spans
+never count.
 
 Source: [InjuryRules.kt](/src/main/kotlin/com/runningcoach/domain/rules/InjuryRules.kt)
 Source: [RulesEngine.kt](/src/main/kotlin/com/runningcoach/domain/RulesEngine.kt)
@@ -243,13 +254,17 @@ How far a plan may build each week, and the history figures it builds from. Ever
 and chapter) or is marked as the app's own choice.
 
 - **Current volume**: the mean weekly volume, in the method's unit, of the last 4 completed Monday–Sunday weeks. A
-  zero week that overlaps a sick, injured or holiday event or an in-app injury report is left out; any other zero
-  week counts as zero; with no run in those weeks there is no current volume. app default (no book source)
+  week that overlaps a LIMITED or UNAVAILABLE span (an away period, or a sick, injured or holiday event of the
+  intervals.icu calendar) is left out whatever its volume, and so is a zero week that overlaps an in-app injury report.
+  A week under only NORMAL spans counts, a zero one included; with no run in those weeks, or every week left out, there
+  is no current volume. app default (no book source)
 - **Established volume**: the highest level the athlete held for at least 3 consecutive completed weeks in the last
   52, taken as the largest of the 3-week minimums. app default (no book source)
 - **Recent run pattern**: the plan builder's runs per week, available days and long-run day start from the last 8
-  completed Monday–Sunday weeks, counting at most one run a day. A week overlapping a sick, injured or holiday event,
-  or with no run, is left out; with fewer than 3 weeks left the fixed defaults (5 runs, every day, Sunday) stand. Runs
+  completed Monday–Sunday weeks, counting at most one run a day. A week overlapping a LIMITED or UNAVAILABLE span, or
+  with no run, is left out, and a week under only NORMAL spans is kept; with fewer than 3 weeks left the fixed defaults
+  (5 runs, every day, Sunday) stand. The athlete's weekday availability, when it limits any weekday, comes first (see
+  Training availability). Runs
   per week is the median of those weeks' run days, rounded half-up and held to 3–7. A weekday run on in at least 25%
   of the weeks is available; the long-run day, the weekday most often holding a week's longest run by distance (the
   latest of equal ones), is too. Too few available days for the runs a week adds the most-run other weekdays. They
@@ -258,9 +273,9 @@ and chapter) or is marked as the app's own choice.
   the first tier above current volume and never passing it (Daniels ch. 9).
 - **Regain hold**: each level below established volume is held 2 weeks before the next tier.
   app default (no book source)
-- **Injury-prone regime**: regain is disabled after an injury in the last 12 weeks: when an in-app injury report or an
-  injured event covers any of those days, the plan builds from current volume at the build step, and the safe-build
-  warning names the recent injury. app default (no book source)
+- **Injury-prone regime**: regain is disabled after an injury in the last 12 weeks: when an in-app injury report or a
+  LIMITED or UNAVAILABLE injured event covers any of those days (a NORMAL one does not), the plan builds from current
+  volume at the build step, and the safe-build warning names the recent injury. app default (no book source)
 - **Build step**: from established volume, or from current volume with nothing to regain, a rise adds at most one
   per-session step per weekly run, and never more than 10 steps (Daniels ch. 13).
 - **Build hold**: each build level is held 4 weeks from the week it was first reached, the longer end of the book's
@@ -294,7 +309,8 @@ and chapter) or is marked as the app's own choice.
   shows the week as "Lead-in: rest, plan starts Monday" and its date. app default (no book source)
 - **Low-volume long-run share**: a week of too few runs to keep the 35% share (two) splits its volume evenly, and
   its long run is not held to the share when another of its runs is as long (rule 2, and the generator's own check).
-  app default (no book source)
+  A run held to a limited day's or a return window's cap counts as a run fewer, so a week left with two uncapped runs
+  splits evenly too, and carries no strides or hill sprints on them. app default (no book source)
 - **Low-volume per-run baseline**: the per-run baseline is never under the method minimum, whatever the recent
   longest run; with no recent run, or a typed current volume, it is also at least current volume over runs per week.
   app default (no book source)
@@ -326,6 +342,154 @@ Test: [ProgressionTest.kt](/src/test/kotlin/com/runningcoach/domain/ProgressionT
 [AnalyticsTest.kt](/src/test/kotlin/com/runningcoach/domain/AnalyticsTest.kt),
 [PlanGeneratorPropertiesTest.kt](/src/test/kotlin/com/runningcoach/domain/PlanGeneratorPropertiesTest.kt),
 [PlanRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/PlanRulesTest.kt)
+
+## Plan types and adjustments
+
+How plans adapt to the athlete's goal, time away and availability, and what the plan builder fills in. Book
+abbreviations: DRF Daniels' Running Formula, FRR and AM Pfitzinger's Faster Road Racing and Advanced Marathoning, RF
+Hudson and Fitzgerald's Run Faster, HHM Humphrey's Hansons Half-Marathon Method, NSM Copeland's Norwegian Singles
+Method. Every item names its book source (author, book and chapter) or is marked as the app's own choice.
+
+- **Down-week frequency**: a down week follows every N full build weeks: N = 3 for Daniels, the 3-on, 1-off cycle of
+  Daniels DRF ch. 16 and the commonest pattern of Pfitzinger AM ch. 3, which Hudson RF ch. 7 keeps for loads near the
+  athlete's limit; N = 4 for Singles, the least frequent book option (Hudson RF ch. 7 for moderate loads), since
+  Copeland NSM ch. 4 schedules none and ramps slowly instead. The Down weeks select offers every 3, 4 or 5 weeks or Off,
+  defaulting to the method's N; a plan built in the domain without that setting has none.
+- **Down-week size**: a down week is 80% of the full week before it, and its long run at most 80% of that week's long
+  run (Pfitzinger FRR ch. 2, the most a recovery week should keep; the light end of Hudson RF ch. 7's 20–30% cut). No
+  down week is placed where 80% of the week before cannot hold a long run and an easy run at the method minimum; that
+  week stays as built. app default (no book source) for that skip.
+- **Down-week intensity**: a down week drops its hard session and is easy running, with strides in Daniels plans only,
+  as Pfitzinger FRR ch. 2 and AM ch. 3 drop the hard work and Daniels DRF ch. 16 runs the cycle's last week easy.
+  Hudson RF ch. 7 disagrees: his recovery weeks keep the same sessions in the same order, only shorter. A Daniels Base
+  plan's hill-sprint count pauses on a down week.
+- **Down-week placement**: down weeks fall on full weeks N + 1, 2(N + 1) and so on, through the second week before the
+  peak, never on the lead-in, the week just before the peak, the peak, a taper week or race week, and a plan of 8 weeks
+  or fewer has none. A Base plan's last week counts as its peak here; Maintenance and Post-race plans have none. A week
+  holding, or following, away, limited or return-window days takes none, and the weeks after a down week return to the
+  levels of the same plan without down weeks, so the progression levels never change. app default (no book source)
+- **Away periods**: each athlete's away periods are kept in the app (Settings → Away periods): first and last day,
+  availability (Unavailable by default, Limited with an optional cap of 1 to 600 minutes a day, or Available) and an
+  optional note. intervals.icu SICK, INJURED and HOLIDAY events count the same way, by their own availability, and a
+  day takes the most restrictive of every span covering it. An unavailable day holds no run; its week keeps its volume
+  in proportion to the run days left (n − k of n), its long run moves to the nearest open run day, the earlier on a tie,
+  and its sessions to other open days. Away days in a partial first week drop those runs. A race date inside an away
+  period never blocks the plan: a note says so. The calendar shades away periods hatched in the holiday colour. Daniels
+  DRF ch. 9 treats a planned break like any other; no book gives rules for travel, so the day-by-day handling is an app
+  default.
+- **Training availability**: intervals.icu's `training_availability` is read, never written. An event's NORMAL,
+  LIMITED or UNAVAILABLE applies to its days; a missing or unknown value is UNAVAILABLE, and LIMITED with a
+  `can_train_sports` list naming no running sport is UNAVAILABLE too; `max_training_time` is the day's cap in seconds,
+  the smallest winning where caps overlap. NORMAL has no planning effect: it only lightens the calendar shading and
+  keeps a sick or injured day's workouts undimmed. The athlete's per-weekday list (see the `day_of_week` trap) is the
+  plan builder's default run pattern when any weekday is LIMITED or UNAVAILABLE: unavailable weekdays are off, limited
+  ones are marked with their cap, runs per week are at most the available days, and the long run sits on the recent
+  long-run day when it is open, else the last open weekday. A missing list leaves every weekday NORMAL and the recent
+  run pattern stands. app default (no book source)
+- **Short-break return**: 1 or 2 days away only take their runs out of the week, and the plan resumes (Hansons HHM
+  ch. 5). After 3 to 5 days away, as many days again are easy running only, their volume unchanged (Hansons HHM ch. 5;
+  Daniels DRF ch. 9).
+- **Layoff return**: after 6 to 28 days away, as many days again form the return window: easy running only, each run
+  capped at half the week before the break over its runs per week in the window's first half, and three quarters in
+  the second (Daniels DRF ch. 9). The week before the break, V_pre, is the last planned week before it that no time away
+  or limited day touched, a down week standing for the week it replaced (app default for that choice). Rule 0, the
+  generator, the Away card and realignment share this one function. A set goal moves 1% per full week away (Daniels
+  DRF ch. 9).
+- **Long-break return**: after more than 28 days away the return window runs in thirds, at a third, a half and three
+  quarters of V_pre per run, with strides allowed in the last third only (Daniels DRF ch. 9). Rule 0 uses the same
+  thirds for layoffs that long. The book's longer schedule for breaks past eight weeks is not used.
+- **Later-race note**: when a return window reaches a race plan's peak week, a taper week or race week, the plan
+  builder and the Away card add a note suggesting a later race and the earliest date whose peak week starts after the
+  return. It never blocks (Hansons HHM ch. 5; Pfitzinger FRR ch. 7).
+- **Base building**: 10 full weeks by default, 6 to 30 (Pfitzinger FRR ch. 8), building along the progression rule to
+  a target weekly volume that defaults to the safe-ramp peak (app default). Daniels plans add strides from week 2
+  (Daniels DRF ch. 10). One quality session runs every other week from week ⌊N/2⌋ on (Pfitzinger FRR ch. 8 brings
+  threshold work into the second half). Singles plans have no strides or hill sprints (Copeland NSM ch. 4) and take
+  their one sub-threshold session on the same weeks, an app mapping. Every week is shown as Base.
+- **Base hill sprints**: Daniels Base plans only, from week 3 on a week with at least two easy runs besides the long
+  run: 2 × 8 s at the R band, one more each later week up to 6, each with a 90 s walk back down (Hudson RF ch. 4's
+  ramp; the cap of 6 is the project's rule 7). The week-3 start and the 90 s walk back are app defaults.
+- **Maintenance**: 16 full weeks as four 4-week blocks (Daniels DRF ch. 8), held flat at the smaller of the ceiling and
+  current volume, starting where the athlete is (Copeland NSM ch. 4), with no down weeks. Daniels plans hold one
+  quality day a week, threshold in weeks 1 and 3 of a block and repetitions in weeks 2 and 4, plus strides, an app
+  default on Daniels DRF ch. 2's point that keeping fitness takes less than gaining it; Singles plans keep their
+  build-week sub-threshold days (Copeland NSM ch. 4). The 16-week horizon is an app default; Realign rebuilds it.
+- **Post-race recovery**: easy running only, no long run, sized as shares of the weekly volume before the race. After a
+  mile, 5K or 10K, 7 days (Pfitzinger FRR ch. 9); after a 15K, 14 days (Pfitzinger FRR ch. 11); after a half, 35 days,
+  the first 5 without running and the last 16 back at full volume (Hansons HHM ch. 11); after a marathon, 35 days, the
+  first 2 without running (Pfitzinger AM ch. 9), with 3, 3, 4, 4 and 5 runs in its recovery weeks (an app
+  interpolation of the book's 3 to 5). Daniels plans add strides in the last week (Pfitzinger FRR ch. 9). The 50% then
+  75% shares map Daniels DRF ch. 9's return onto the recovery, an app default, and so is taking the pre-race volume
+  from current volume as of race day, else the plan record's basis.
+- **Post-race hand-off**: from the day after an applied race plan's race until the day before its last recovery day,
+  the plan builder preselects Post-race recovery and says why. From a week before to a week after the recovery's last day
+  it offers Maintenance first, or Base building toward the pre-race volume, starting the day after, as the athlete
+  returns to normal running before structured training (Hansons HHM ch. 11). The offer windows are app defaults.
+- **Realignment**: a race plan is generated again from tomorrow to the same race date, which the card lets the user
+  move, from today's basis and anchor, returning first from rule 0's layoff and from every recent away stretch of 3 days
+  or more. It keeps the usual shape, peaking about three weeks before race week (Daniels DRF ch. 13), and a short block
+  gives up interval weeks before threshold weeks, keeping at least three threshold weeks (Daniels DRF ch. 10). Fewer
+  than 6 weeks to the race gives no rebuild until the race moves. A Base or Maintenance plan is rebuilt from tomorrow,
+  or after a layoff has its workouts moved later by whole weeks; moved workouts follow the away and limited rules. A
+  race inside an away stretch stays. Post-race plans are not realigned. app default (no book source) for the 6-week
+  floor, the whole-week shift and the rebuild.
+- **New-race threshold**: time away of more than 28 days asks for a new race instead of moving the goal, on rule 0's,
+  the Away card's and the Realign card's text (Hansons HHM ch. 5, where Daniels DRF ch. 9's middle return band ends).
+  Pfitzinger FRR ch. 7 is stricter, about 21 days without cross-training. It is advice only and never blocks a plan or
+  an Accept.
+- **Race readiness**: a non-blocking note in the plan builder. A 10K to marathon needs Pfitzinger's lowest tier of
+  25 mi a week and a recent long run near the week-1 long run of his schedules, 9, 10 and 12 mi for the 10K, half and
+  marathon (Pfitzinger FRR ch. 9 and AM ch. 9); a marathon also needs 4 runs a week (Daniels DRF ch. 16). Singles plans
+  also need 4 h a week, and 7 h for a marathon with a run in each of the last 26 weeks (Copeland NSM ch. 4 and ch. 6). A
+  plan needs at least 12 weeks for a marathon (Pfitzinger AM ch. 9), 8 for a 10K to a half (Pfitzinger FRR ch. 9), and
+  6 for shorter races, plus 10 base weeks when a threshold is missed (Pfitzinger FRR ch. 8). The note names the
+  figures, a shorter distance that passes and fits the weeks, and the earliest race date on the same weekday.
+- **Readiness tolerance**: the long-run thresholds are the books' week-1 long runs less 1 mi, so 8, 9 and 11 mi; the
+  15K takes the half's thresholds; "consistent" history is a counted run in each of the last 26 weeks; and the longest
+  run is read from the last 8 completed weeks. app default (no book source)
+- **Race distance default**: the race distance prefills from the athlete's next goal race on the intervals.icu
+  calendar, a run or untyped RACE_A event, else RACE_B, never RACE_C, whose date gives a 6 to 30 week plan, using its
+  distance, else its target distance, snapped to a standard distance within 5%. A distance the user picked is
+  remembered with that calendar race, and wins until a different race appears. Without either, the readiness
+  suggestion applies: the longest of the marathon, half, 10K and 5K whose thresholds pass, else the 5K. app default
+  (no book source)
+- **Goal-time gain**: the goal time prefills with the time the selected anchor's VDOT predicts, plus 1 VDOT per 8 full
+  weeks to the race, race week included (Daniels DRF ch. 16), at most +2, rounded up to the whole second; full weeks
+  away slow it 1% each (Daniels DRF ch. 9). Without an anchor there is no prefill, and a typed goal is never replaced.
+  The +2 cap and the rounding are app defaults.
+- **Limited days**: a LIMITED day holds one easy run, never a long run or session, capped by its time cap converted at
+  the slow edge of the easy band and floored to 0.1 mi (Daniels) or a whole minute (Singles); a cap under the method
+  minimum holds no run, and a limited day adds no return window. A limited weekday of the run pattern caps that
+  weekday's run in every week but is not a dated limited day: it never moves a down week or exempts a week from the
+  rules. On an existing plan the Limited card turns a long run or session on a limited day into an easy run of at most
+  the cap and the largest other easy run of its week, and shortens an easy run over the cap to it. app default (no
+  book source)
+- **Race exemption**: the race workout is exempt from every away, limited-day and return-window rule: it stays on race
+  day as written, is never removed, moved, capped or converted, and counts as neither a long run nor a session. app
+  default (no book source)
+- **Revised folders**: accepting an Away card or a Realign card writes a new folder and applies it through the same
+  replace prompt as a new plan; the folder starts on the Monday on or before tomorrow and holds workouts from tomorrow
+  only, so nothing today or earlier changes. The replaced folder and its record are never touched or deleted, and its
+  workouts from tomorrow on stay in intervals.icu (manual check M2), which the card says. Each written plan gets a
+  fresh record whose stored levels let rule 1 judge it. app default (no book source)
+- **Recovery labels**: a recovery after 20 s strides or 8 s hill sprints is labelled `walk back`, and every other
+  walked recovery, such as between Singles sub-threshold reps, is labelled `walk`. app default (no book source)
+
+Source: [Availability.kt](/src/main/kotlin/com/runningcoach/domain/Availability.kt),
+[GradedReturn.kt](/src/main/kotlin/com/runningcoach/domain/GradedReturn.kt),
+[DownWeeks.kt](/src/main/kotlin/com/runningcoach/domain/DownWeeks.kt),
+[HeldDays.kt](/src/main/kotlin/com/runningcoach/domain/HeldDays.kt),
+[PostRace.kt](/src/main/kotlin/com/runningcoach/domain/PostRace.kt),
+[Realigner.kt](/src/main/kotlin/com/runningcoach/domain/Realigner.kt),
+[RaceReadiness.kt](/src/main/kotlin/com/runningcoach/domain/RaceReadiness.kt),
+[GoalPrediction.kt](/src/main/kotlin/com/runningcoach/domain/GoalPrediction.kt),
+[UpcomingRace.kt](/src/main/kotlin/com/runningcoach/domain/UpcomingRace.kt),
+[PlanRevision.kt](/src/main/kotlin/com/runningcoach/domain/PlanRevision.kt)
+Test: [GradedReturnTest.kt](/src/test/kotlin/com/runningcoach/domain/GradedReturnTest.kt),
+[PlanGeneratorPropertiesTest.kt](/src/test/kotlin/com/runningcoach/domain/PlanGeneratorPropertiesTest.kt),
+[NonRacePlanTest.kt](/src/test/kotlin/com/runningcoach/domain/NonRacePlanTest.kt),
+[RaceReadinessTest.kt](/src/test/kotlin/com/runningcoach/domain/RaceReadinessTest.kt),
+[RealignerTest.kt](/src/test/kotlin/com/runningcoach/domain/RealignerTest.kt)
 
 ## intervals.icu traps (§8)
 

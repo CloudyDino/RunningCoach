@@ -8,7 +8,7 @@ import kotlin.test.assertTrue
 class DomainDocTest {
     private val doc = RepoFiles.read("docs/DOMAIN.md")
     private val link = Regex("""\]\((/[^)\s]+)\)""")
-    private val citation = Regex("""\b(Daniels|Copeland|Pfitzinger|Fitzgerald)\b[^();]*\b(ch|p)\. \d+""")
+    private val citation = Regex("""\b(Daniels|Copeland|Pfitzinger|Fitzgerald|Hudson|Humphrey|Hansons)\b[^();]*\b(ch|p)\. \d+""")
 
     /** Each `### ` heading with the text up to the next heading of any level. */
     private val entries: List<Pair<String, String>> =
@@ -40,15 +40,54 @@ class DomainDocTest {
 
     @Test
     fun `AC 20 DOMAIN md gives every progression topic a book citation or the app default marker`() {
-        val start = doc.indexOf(PROGRESSION_HEADING)
-        assertTrue(start >= 0, "DOMAIN.md has no '$PROGRESSION_HEADING' section")
-        val section = doc.substring(start + PROGRESSION_HEADING.length).substringBefore("\n## ")
-        val items =
-            Regex("""^- \*\*(.+?)\*\*:(.*?)(?=^- \*\*|^\S|\z)""", setOf(RegexOption.MULTILINE, RegexOption.DOT_MATCHES_ALL))
-                .findAll(section)
-                .associate { it.groupValues[1] to it.groupValues[2].replace(Regex("""\s+"""), " ") }
+        assertTopics(PROGRESSION_HEADING, PROGRESSION_TOPICS)
+    }
 
-        assertEquals(PROGRESSION_TOPICS, items.keys, "$items")
+    @Test
+    fun `AC 198 DOMAIN md gives every plan type and adjustment topic a book citation or the app default marker`() {
+        assertTopics(PLAN_TYPES_HEADING, PLAN_TYPE_TOPICS)
+    }
+
+    @Test
+    fun `AC 199 the citation pattern takes Hudson and the Hansons authors before the chapter`() {
+        listOf("Hudson RF ch. 7", "Hansons HHM ch. 5", "Humphrey, Hansons Half-Marathon Method ch. 11").forEach {
+            assertTrue(citation.containsMatchIn(it), it)
+        }
+    }
+
+    @Test
+    fun `AC 201 and 202 the down-week intensity and volume-basis items say what the app follows`() {
+        val intensity = item(PLAN_TYPES_HEADING, "Down-week intensity")
+        listOf("Pfitzinger FRR ch. 2", "AM ch. 3", "Daniels DRF ch. 16", "Hudson RF ch. 7").forEach {
+            assertTrue(it in intensity, "Down-week intensity cites $it: $intensity")
+        }
+        listOf("Current volume", "Recent run pattern").forEach { topic ->
+            val body = item(PROGRESSION_HEADING, topic)
+            assertTrue("LIMITED or UNAVAILABLE" in body && "NORMAL" in body, "$topic states the availability rule: $body")
+        }
+    }
+
+    /** The `- **Topic**:` items of the section under [heading], each with its text on one line. */
+    private fun items(heading: String): Map<String, String> {
+        val start = doc.indexOf(heading)
+        assertTrue(start >= 0, "DOMAIN.md has no '$heading' section")
+        val section = doc.substring(start + heading.length).substringBefore("\n## ")
+        return Regex("""^- \*\*(.+?)\*\*:(.*?)(?=^- \*\*|^\S|\z)""", setOf(RegexOption.MULTILINE, RegexOption.DOT_MATCHES_ALL))
+            .findAll(section)
+            .associate { it.groupValues[1] to it.groupValues[2].replace(Regex("""\s+"""), " ") }
+    }
+
+    private fun item(
+        heading: String,
+        topic: String,
+    ): String = items(heading).getValue(topic)
+
+    private fun assertTopics(
+        heading: String,
+        topics: Set<String>,
+    ) {
+        val items = items(heading)
+        assertEquals(topics, items.keys, "$items")
         items.forEach { (topic, body) ->
             assertTrue(citation.containsMatchIn(body) || APP_DEFAULT in body, "$topic has no citation or '$APP_DEFAULT': $body")
         }
@@ -59,6 +98,7 @@ class DomainDocTest {
         const val PACE_ENTRIES = 5
         const val TRAP_ENTRIES = 11
         const val PROGRESSION_HEADING = "## Progression and volume"
+        const val PLAN_TYPES_HEADING = "## Plan types and adjustments"
         const val APP_DEFAULT = "app default (no book source)"
         val PROGRESSION_TOPICS =
             setOf(
@@ -81,6 +121,34 @@ class DomainDocTest {
                 "Taper windows",
                 "Race-pace band",
                 "Elapsed-time anchor",
+            )
+        val PLAN_TYPE_TOPICS =
+            setOf(
+                "Down-week frequency",
+                "Down-week size",
+                "Down-week intensity",
+                "Down-week placement",
+                "Away periods",
+                "Training availability",
+                "Short-break return",
+                "Layoff return",
+                "Long-break return",
+                "Later-race note",
+                "Base building",
+                "Base hill sprints",
+                "Maintenance",
+                "Post-race recovery",
+                "Post-race hand-off",
+                "Realignment",
+                "New-race threshold",
+                "Race readiness",
+                "Readiness tolerance",
+                "Race distance default",
+                "Goal-time gain",
+                "Limited days",
+                "Race exemption",
+                "Revised folders",
+                "Recovery labels",
             )
     }
 }
