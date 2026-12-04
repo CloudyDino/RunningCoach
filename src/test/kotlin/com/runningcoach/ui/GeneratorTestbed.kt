@@ -57,8 +57,8 @@ internal class GeneratorTestbed(
 
     /**
      * Serves [athleteId]'s reads: [weeks] completed weeks before today's of [weeklyRuns] runs a week of [runMiles], Monday
-     * on, the week's last run [longRunMiles] when given; a 25:00 5K race this Monday, the anchor; [events] (null: the read
-     * fails); its [profile] (null: the read fails); and [appliedPlanId] applied.
+     * on, the week's last run [longRunMiles] when given; with [race], a 25:00 5K race this Monday named [RACE_NAME], the
+     * anchor; [events] (null: the read fails); its [profile] (null: the read fails); and [appliedPlanId] applied.
      */
     fun athlete(
         athleteId: String,
@@ -69,6 +69,7 @@ internal class GeneratorTestbed(
         events: String? = "[]",
         profile: String? = null,
         appliedPlanId: Long? = null,
+        race: Boolean = true,
     ) {
         val monday = mondayOnOrBefore(today)
 
@@ -86,10 +87,12 @@ internal class GeneratorTestbed(
                     run("r$week-$i", monday.minusWeeks(week.toLong()).plusDays(i.toLong()), miles)
                 }
             }
-        val race =
-            monday to
-                """{"id":"race","start_date_local":"${monday}T09:00:00","type":"Run","distance":5000,"moving_time":1500,""" +
-                """"elapsed_time":1500,"race":true}"""
+        val races =
+            listOf(
+                monday to
+                    """{"id":"race","name":"$RACE_NAME","start_date_local":"${monday}T09:00:00","type":"Run","distance":5000,""" +
+                    """"moving_time":1500,"elapsed_time":1500,"race":true}""",
+            ).filter { race }
         server.onJson(
             HttpMethod.Get,
             "/athlete/$athleteId/training-plan",
@@ -97,7 +100,7 @@ internal class GeneratorTestbed(
         )
         server.on(HttpMethod.Get, "/athlete/$athleteId/activities") { request ->
             val range = LocalDate.parse(request.url.parameters["oldest"])..LocalDate.parse(request.url.parameters["newest"])
-            respondJson((runs + race).filter { it.first in range }.joinToString(",", "[", "]") { it.second })
+            respondJson((runs + races).filter { it.first in range }.joinToString(",", "[", "]") { it.second })
         }
         server.onJson(HttpMethod.Get, "/athlete/$athleteId/activities/.+", body = """[{"id":"race","icu_intervals":[]}]""")
         if (events == null) {
@@ -123,6 +126,7 @@ internal class GeneratorTestbed(
         const val OWNER = "i900061"
         const val COACHED = "i900062"
         const val EASY_SEC_PER_MILE = 540.0
+        const val RACE_NAME = "Parkrun"
         private const val RACE_WEEKS = 12
 
         /**

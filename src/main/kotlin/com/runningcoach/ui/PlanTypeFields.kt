@@ -134,7 +134,7 @@ internal fun LongRunRow(
                     state.goalTime,
                     holder::setGoalTime,
                     placeholder = RACE_TIME_PLACEHOLDER,
-                    help = "Optional; a layoff moves it, never the paces",
+                    help = state.goalHelp ?: "Optional; a layoff moves it, never the paces",
                     error = state.fieldErrors[GeneratorHolder.FIELD_GOAL_TIME],
                 )
             }

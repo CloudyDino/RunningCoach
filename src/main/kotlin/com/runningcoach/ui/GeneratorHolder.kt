@@ -23,10 +23,13 @@ import com.runningcoach.domain.Availabilities
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CalendarSpan
+import com.runningcoach.domain.DAYS_PER_WEEK
+import com.runningcoach.domain.DAY_MONTH
 import com.runningcoach.domain.DayAvailability
 import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.FIVE_K_M
 import com.runningcoach.domain.GeneratedPlan
+import com.runningcoach.domain.GoalPrediction
 import com.runningcoach.domain.GradedReturn
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.LOOKBACK_WEEKS
@@ -55,6 +58,7 @@ import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.formatOneDecimal
+import com.runningcoach.domain.label
 import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.parseGoalTime
@@ -128,6 +132,9 @@ internal fun goalTimeError(text: String): String? =
         else -> null
     }
 
+/** How the user left a Race plan's goal time (SPEC AC 172, 173): untouched, so prefilled; typed; or cleared. */
+enum class GoalDraft { UNTOUCHED, EDITED, CLEARED }
+
 /**
  * The generator form for the selected athlete. [raceDate] is null until chosen, and so is [startDate] until a load
  * fills in the default; [goalTime] is an optional `h:mm:ss` or `m:ss` race goal. A blank [ceiling] stands for
@@ -141,7 +148,8 @@ internal fun goalTimeError(text: String): String? =
  * weekday availability (SPEC AC 54) or recent runs (`Analytics.recentRunPattern`, AC 57). [limitedWeekdays] are the
  * LIMITED weekdays with their caps in seconds (null: none) (AC 60). [raceDistanceHelp], [raceDateHelp] and [nameHelp]
  * say when the calendar's upcoming race set the field (AC 152), and [readinessNote] is a Race plan's non-blocking
- * readiness note (AC 159–161).
+ * readiness note (AC 159–161). While [goalDraft] is untouched a Race plan's [goalTime] is the predicted time, with
+ * [goalHelp] saying what it was predicted from (AC 167–175, 217).
  *
  * [planType] picks the plan's fields (SPEC AC 104–109): a Base plan's [baseWeeks] (blank for the default), a Race or
  * Base plan's [downWeekEvery] (null: Off), and a Post-race plan's race run [postRaceDistanceM] and race day
@@ -194,6 +202,8 @@ data class GeneratorState(
     val raceDateHelp: String? = null,
     val nameHelp: String? = null,
     val readinessNote: ReadinessNote? = null,
+    val goalDraft: GoalDraft = GoalDraft.UNTOUCHED,
+    val goalHelp: String? = null,
 ) {
     /** Whether a load set the run pattern, from availability or recent runs, and no edit has changed it since. */
     val runPatternInferred: Boolean get() = runPatternHelp != null
@@ -350,6 +360,12 @@ class GeneratorHolder(
     /** Ceiling text typed for each athlete and unit, which wins over the stored value, even while blank or invalid. */
     private val ceilingDrafts = mutableMapOf<Pair<String, VolumeUnit>, CeilingDraft>()
 
+    /**
+     * Each athlete's typed or cleared goal with its text, kept for the session and never written to prefs, so switching
+     * back to an athlete restores it (SPEC AC 177).
+     */
+    private val goalDrafts = mutableMapOf<String, Pair<GoalDraft, String>>()
+
     /** Serializes ceiling saves; only the latest edit per athlete and volume unit is written, and only when valid or blank. */
     private val ceilingSaves = Mutex()
     private var ceilingEdits = 0L
@@ -365,7 +381,16 @@ class GeneratorHolder(
             shownWrite?.takeIf { it.athleteId != selected }?.let { unseenWrites[it.athleteId] = it }
             val outcome = shownWrite?.takeIf { it.athleteId == selected } ?: unseenWrites.remove(selected)
             shownWrite = outcome
-            mutableState.update { GeneratorState(writing = it.writing, result = outcome?.result, error = outcome?.error) }
+            val goal = goalDrafts[selected]
+            mutableState.update {
+                GeneratorState(
+                    writing = it.writing,
+                    result = outcome?.result,
+                    error = outcome?.error,
+                    goalDraft = goal?.first ?: GoalDraft.UNTOUCHED,
+                    goalTime = goal?.second.orEmpty(),
+                )
+            }
             settings = AthleteSettings()
             bases = emptyMap()
             spans = emptyList()
@@ -470,7 +495,7 @@ class GeneratorHolder(
                         planTypeHelp = passed?.let { race -> PlanNotes.racePassed(race.raceDate) } ?: it.planTypeHelp,
                         handOff = handOffFor(applied, day).takeUnless { planTypeEdited },
                     )
-                withNotes(loaded)
+                withGoal(withNotes(loaded))
             }
             inputsCurrent = true
             refreshDefaultCeiling()
@@ -560,7 +585,15 @@ class GeneratorHolder(
 
     fun setRunsPerWeek(runs: Int) = editRunPattern { it.copy(runsPerWeek = runs) }
 
-    fun setGoalTime(text: String) = edit { it.copy(goalTime = text) }
+    /**
+     * Sets the goal as typed: blank text clears it, so the plan has no goal; either way no later change re-prefills it
+     * for this athlete this session (SPEC AC 172, 173, 177).
+     */
+    fun setGoalTime(text: String) {
+        val draft = if (text.isBlank()) GoalDraft.CLEARED else GoalDraft.EDITED
+        goalDrafts[session.selectedAthleteId.value] = draft to text
+        edit { it.copy(goalTime = text, goalDraft = draft, goalHelp = null) }
+    }
 
     /** Makes [day] available or unavailable; a limited day becomes unavailable, and available again with no limit (SPEC AC 59). */
     fun toggleUnavailableDay(day: DayOfWeek) =
@@ -921,6 +954,36 @@ class GeneratorHolder(
         )
     }
 
+    /**
+     * [form] with an untouched Race goal prefilled (SPEC AC 167–175, 217): the time the anchor's VDOT plus the expected
+     * gain over the full weeks to the race predicts at the race distance ([GoalPrediction.predict]), slowed 1% per full
+     * week of each away stretch of 6 days or more before race day, with the help line naming each part; blank with no
+     * help without an anchor or a time the tables can give. A typed or cleared goal, and a plan without a race, keep theirs.
+     */
+    private fun withGoal(form: GeneratorState): GeneratorState {
+        if (form.goalDraft != GoalDraft.UNTOUCHED || form.planType != PlanType.RACE) return form
+        val anchor = form.selectedAnchor
+        val start = form.startDate
+        val day = form.today
+        if (anchor == null || start == null || day == null) return form.copy(goalTime = "", goalHelp = null)
+        val raceDate = form.raceDate?.takeIf { it > start }
+        val fullWeeks = raceDate?.let { PlanRequestValidator.fullWeeks(start, it) }
+        val vdot = AnchorSelector.anchorVdot(anchor)
+        val predicted = GoalPrediction.predict(vdot, form.raceDistanceM, fullWeeks) ?: return form.copy(goalTime = "", goalHelp = null)
+        val weeksAway =
+            raceDate
+                ?.let { availability(PlanGoalInput.Race(it, form.raceDistanceM), start, day).awayStretches() }
+                .orEmpty()
+                .filter { it.days >= GradedReturn.LAYOFF_MIN_DAYS && it.first < raceDate }
+                .sumOf { it.days / DAYS_PER_WEEK }
+        val name = anchor.activityId?.let { id -> form.recentRuns.firstOrNull { it.id == id }?.name } ?: anchor.source.label
+        val help =
+            "Predicted from VDOT ${formatOneDecimal(vdot)} ($name, ${anchor.date.format(DAY_MONTH)})" +
+                (if (predicted.gain > 0) " + expected gain over $fullWeeks weeks (+${predicted.gain} VDOT)" else "") +
+                (if (weeksAway > 0) " − ${countOf(weeksAway.toLong(), "week")} away (+$weeksAway%)" else "")
+        return form.copy(goalTime = formatDuration(GoalPrediction.withAway(predicted.timeSec, weeksAway).toLong()), goalHelp = help)
+    }
+
     /** The applied plan's race when the plan is a Race plan whose race passed 1 to L − 1 days before [day] (SPEC AC 129). */
     private fun passedRace(
         record: PlanRecord?,
@@ -1038,7 +1101,7 @@ class GeneratorHolder(
         inputVersion++
         shownWrite = null
         mutableState.update {
-            val next = withNotes(transform(it))
+            val next = withGoal(withNotes(transform(it)))
             next.copy(
                 preview = null,
                 validation = null,
