@@ -42,7 +42,19 @@ import kotlin.math.abs
  * the plan allows it, and moves a set goal. The race is never touched, and nothing dated today or earlier is.
  */
 internal object AwayRule {
-    fun drafts(input: AnalysisInput): List<RuleDraft> {
+    fun drafts(input: AnalysisInput): List<RuleDraft> = cards(input) { away, stretch -> away.card(stretch) }
+
+    /**
+     * Every workout the Away cards of [input] change, as accepting them all would (SPEC AC 229): a realigned plan's
+     * shifted workouts follow the away rules so.
+     */
+    fun changes(input: AnalysisInput): List<AwayChange> = cards(input) { away, stretch -> away.revision(stretch)?.changes }.flatten()
+
+    /** [card] of each away stretch the analysed plan was not built around that has not ended by today. */
+    private fun <T : Any> cards(
+        input: AnalysisInput,
+        card: (Away, DateStretch) -> T?,
+    ): List<T> {
         val plan = input.plan ?: return emptyList()
         val start = plan.folder.startDate ?: return emptyList()
         // A NORMAL span has no planning effect (SPEC AC 83).
@@ -63,18 +75,41 @@ internal object AwayRule {
         return availability
             .awayStretches()
             .filter { it.last > input.today && it !in recorded.awayStretches }
-            .mapNotNull(away::card)
+            .mapNotNull { card(away, it) }
     }
+}
+
+/**
+ * V_pre for [stretch] from [plan]'s planned weeks (SPEC AC 35, 66, 135): the volume of the last full plan week ending
+ * before it that is none of the [heldWeeks], a down week standing for the week it replaced as [intent] stores it; null
+ * with none.
+ */
+internal fun plannedVPre(
+    plan: AnalysedPlan,
+    intent: PlanIntent,
+    heldWeeks: Set<Int>,
+    stretch: DateStretch,
+): Double? {
+    val volumes = (plan.leadInWeeks until plan.weekCount).associateWith { intent.replacedVolumes[it] ?: plan.weekVolume(it) }
+    return GradedReturn.vPre(volumes, weekIndexFrom(checkNotNull(plan.folder.startDate), stretch.first), heldWeeks)
 }
 
 /**
  * A workout an Away card changes: removed when [replacement] is null, else rewritten in place as [replacement], whose text
  * Accept writes as [written]; null when it cannot be written, which leaves the card advisory.
  */
-private class Change(
+internal class AwayChange(
     val workout: ClassifiedWorkout,
     val replacement: PlanWorkout? = null,
     val written: String? = null,
+)
+
+/** The workouts an Away card changes, in date order, after its stretch with return [window] from [vPre], [moved] of them moved. */
+private class AwayRevision(
+    val changes: List<AwayChange>,
+    val window: ReturnWindow?,
+    val vPre: Double?,
+    val moved: Int,
 )
 
 /**
@@ -92,10 +127,11 @@ private class Away(
     private val windows = held.returnWindows(plan.requestedStartDate)
     private val heldWeeks = held.heldWeekIndexes(start, plan.requestedStartDate)
 
-    fun card(stretch: DateStretch): RuleDraft? {
+    /** What [stretch]'s card changes; null when it changes nothing. */
+    fun revision(stretch: DateStretch): AwayRevision? {
         val upcoming = plan.workouts.filter { it.date > input.today && it.kind != WorkoutKind.RACE }
         val removed = upcoming.filter { it.date in stretch.first..stretch.last }
-        val changes = removed.associate { it.workout.id to Change(it) }.toMutableMap()
+        val changes = removed.associate { it.workout.id to AwayChange(it) }.toMutableMap()
         val window = GradedReturn.window(stretch)
         val vPre = vPre(stretch)
         if (window != null) {
@@ -105,14 +141,21 @@ private class Away(
         }
         if (changes.isEmpty()) return null
         val moved = removed.filter { it.kind == WorkoutKind.LONG || it.kind == WorkoutKind.QUALITY }.count { move(it, changes) }
-        val sorted = changes.values.sortedWith(compareBy<Change> { it.workout.date }.thenBy { it.workout.workout.id })
+        val sorted = changes.values.sortedWith(compareBy<AwayChange> { it.workout.date }.thenBy { it.workout.workout.id })
+        return AwayRevision(sorted, window, vPre, moved)
+    }
+
+    fun card(stretch: DateStretch): RuleDraft? {
+        val revision = revision(stretch) ?: return null
+        val sorted = revision.changes
+        val window = revision.window
         val goal = goalMove(stretch)
         // A return running into the peak or taper suggests a later race, or realigning the plan to the race (AC 77).
         val laterRace =
             input.raceDate?.takeIf { input.planIntent.planType.hasRace }?.let { LaterRaceNote.forRace(it, listOfNotNull(window)) }
         return RuleDraft(
             ruleId = RuleIds.AWAY,
-            reason = reason(stretch, window, vPre, moved),
+            reason = reason(stretch, window, revision.vPre, revision.moved),
             citation = LayoffRule.CITATION,
             target = null,
             afterSteps = null,
@@ -149,7 +192,7 @@ private class Away(
         workout: ClassifiedWorkout,
         window: ReturnWindow,
         vPre: Double?,
-    ): Change? {
+    ): AwayChange? {
         val steps = workout.workout.doc?.steps ?: return null
         val pace = ownEasyPace(plan, workout) ?: return null
         // Without a V_pre or with one too small to give a whole unit there is nothing to cap to; the run keeps its volume.
@@ -170,9 +213,9 @@ private class Away(
     private fun rewritten(
         workout: ClassifiedWorkout,
         after: List<StepNode>,
-    ): Change {
+    ): AwayChange {
         val edit = RulesEngine.editedWorkout(workout, after, method)
-        return Change(workout, workout.workout.copy(name = edit.name, description = edit.text, doc = WorkoutDoc(after)), edit.written)
+        return AwayChange(workout, workout.workout.copy(name = edit.name, description = edit.text, doc = WorkoutDoc(after)), edit.written)
     }
 
     /**
@@ -180,12 +223,10 @@ private class Away(
      * away, limited or return-window day, a down week standing for the week it replaced as the plan's intent stores it;
      * else the plan's basis current volume, the athlete's for a plan without one.
      */
-    private fun vPre(stretch: DateStretch): Double? {
-        val volumes = (plan.leadInWeeks until plan.weekCount).associateWith { input.planIntent.replacedVolumes[it] ?: plan.weekVolume(it) }
-        return GradedReturn.vPre(volumes, weekIndexFrom(start, stretch.first), heldWeeks)
+    private fun vPre(stretch: DateStretch): Double? =
+        plannedVPre(plan, input.planIntent, heldWeeks, stretch)
             ?: input.planBasis?.currentVolume
             ?: input.athleteBasis.currentVolume
-    }
 
     /**
      * Moves the removed long run or session [moved] onto the easy run nearest it in its Mon–Sun week, the earlier on a
@@ -194,7 +235,7 @@ private class Away(
      */
     private fun move(
         moved: ClassifiedWorkout,
-        changes: MutableMap<Long, Change>,
+        changes: MutableMap<Long, AwayChange>,
     ): Boolean {
         val week = mondayOnOrBefore(moved.date)
         val target =
@@ -210,7 +251,7 @@ private class Away(
         // The moved workout is written as it reads: its own text, else its steps encoded (RulesEngine.snapshot).
         val text = RulesEngine.snapshot(moved.workout).text.takeIf { it.isNotBlank() }
         val replacement = target.workout.copy(name = moved.workout.name, description = moved.workout.description, doc = moved.workout.doc)
-        val change = Change(target, replacement, text)
+        val change = AwayChange(target, replacement, text)
         if (!fits(moved.kind, target.workout.id, changes + (target.workout.id to change))) return false
         changes[target.workout.id] = change
         return true
@@ -228,7 +269,7 @@ private class Away(
     private fun fits(
         kind: WorkoutKind,
         targetId: Long,
-        changes: Map<Long, Change>,
+        changes: Map<Long, AwayChange>,
     ): Boolean {
         val revised =
             WorkoutClassifier.classify(
@@ -294,7 +335,7 @@ private class Away(
             "removed$moves$back."
     }
 
-    private fun op(change: Change): RevisionOp {
+    private fun op(change: AwayChange): RevisionOp {
         val id = change.workout.workout.id
         // An advisory card's replacement is never written, so it carries the text the card previews.
         return change.replacement?.let { RevisionOp.Replace(id, it.name, change.written ?: it.description.orEmpty()) }

@@ -10,6 +10,19 @@ object PlanNotes {
             DAY_MONTH,
         )} – ${span.last.format(DAY_MONTH)}); the race stays on race day."
 
+    /**
+     * The race-day note for a Race plan racing on [raceDate]: [raceDayInside] the first UNAVAILABLE span of [spans]
+     * covering it, the plan builder's and the Realign card's (SPEC AC 211, 230); null when none does.
+     */
+    fun raceDayNote(
+        spans: List<CalendarSpan>,
+        raceDate: LocalDate,
+    ): String? =
+        EventSpans
+            .covering(spans, raceDate)
+            .firstOrNull { it.effectiveAvailability == Availability.UNAVAILABLE }
+            ?.let(::raceDayInside)
+
     /** Why Post-race recovery is preselected: the applied Race plan's race on [raceDate] has passed (SPEC AC 129). */
     fun racePassed(raceDate: LocalDate): String = "Your race on ${raceDate.format(DAY_MONTH)} has passed"
 

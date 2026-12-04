@@ -17,9 +17,11 @@ import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.LOOKBACK_WEEKS
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanIntent
+import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.RUN_TYPES
+import com.runningcoach.domain.RealignInput
 import com.runningcoach.domain.Revisable
 import com.runningcoach.domain.RulesEngine
 import com.runningcoach.domain.RunActivity
@@ -31,6 +33,7 @@ import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.mondayOnOrBefore
 import kotlinx.coroutines.withContext
+import java.time.DayOfWeek
 import java.time.LocalDate
 
 /** Days of calendar events read before today, so recently completed plan workouts are matched to their activities. */
@@ -122,6 +125,24 @@ internal fun currentAnchor(
 
 /** The method this record names, null for a name the app does not know. */
 val PlanRecord.methodId: MethodId? get() = MethodId.entries.firstOrNull { it.name == method }
+
+/**
+ * What this record says its plan was built from, for realigning it (SPEC AC 133); null for a plan that is not realigned:
+ * one not built here, a Post-race plan, or one recorded before its run days were.
+ */
+val PlanRecord.realignInput: RealignInput?
+    get() {
+        if (external || planType == PlanType.POST_RACE.name) return null
+        val days = runDays ?: return null
+        val longRun = longRunDay ?: return null
+        return RealignInput(
+            raceDistanceMeters.takeIf { goalRaceDate != null },
+            days.map(DayOfWeek::valueOf).toSet(),
+            DayOfWeek.valueOf(longRun),
+            peakCeiling,
+            downWeekEvery,
+        )
+    }
 
 /** The method a plan with this record is read under: the one it names, else Daniels, also with no record. */
 val PlanRecord?.trainingMethod: TrainingMethod get() = this?.methodId?.let(::methodFor) ?: DanielsMethod()
@@ -229,6 +250,8 @@ class AnalysisService(
                     thresholdSettingsId = DtoMapping.runSportSettings(athlete)?.id,
                     planIntent = planIntent,
                     revisable = revisable,
+                    // Only the applied plan built here for this athlete is realigned, as only it is revised.
+                    realignInput = generated?.realignInput?.takeIf { revisable == Revisable.YES },
                 ),
             )
         val accept =

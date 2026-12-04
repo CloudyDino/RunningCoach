@@ -168,6 +168,7 @@ class SuggestionsHolder(
                 val ctx = state.value.context?.accept
                 if (ctx == null || state.value.writing) completedJob() else revise(session.selectedAthleteId.value, s, ctx, null)
             }
+            is SuggestionAction.Realign -> completedJob()
         }
 
     /** Writes the revised plan the pending replace prompt was raised for; nothing when it belongs to another athlete. */

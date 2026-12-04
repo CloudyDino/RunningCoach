@@ -23,7 +23,9 @@ internal object LayoffRule {
     // The goal card's value when the goal stands, and past four weeks.
     private const val KEEP_GOAL = "keep the race goal"
     private const val NEW_RACE = "choose a new race"
-    private const val NEW_RACE_ADVICE = "Too much fitness is lost to race the current goal; $NEW_RACE."
+
+    // Also the Realign card's, for a layoff past four weeks (SPEC AC 137).
+    const val NEW_RACE_ADVICE = "Too much fitness is lost to race the current goal; $NEW_RACE."
 
     // Also the Away card's: the same graded return and goal move.
     const val CITATION =
@@ -36,15 +38,15 @@ internal object LayoffRule {
      * from today becomes one easy step capped per run by the graded return: the pre-break mean week × 50% then 75% after
      * up to 28 days, × 33%, 50% then 75% after more (AC 39, 40, AC 231), never with strides, plus one goal card when a
      * goal is set (AC 41, 84). Without a complete pre-break week only one advisory is given (AC 43), followed by the
-     * goal card when a goal is set.
+     * goal card when a goal is set. A plan realigned around this layoff, whose record stores it, already returns from it,
+     * so only the goal card is given (SPEC AC 235).
      */
     fun rule0(input: AnalysisInput): List<RuleDraft> {
-        val layoff = missedStretches(input).firstOrNull { it.days >= GradedReturn.LAYOFF_MIN_DAYS } ?: return emptyList()
+        val layoff = layoff(input) ?: return emptyList()
         val days = layoff.days
         // A layoff is long enough for a halves or thirds window, so every day of the window has a share.
         val window = checkNotNull(GradedReturn.window(layoff))
-        if (window.last < input.today) return emptyList()
-        val plan = input.plan ?: return listOfNotNull(goalDraft(layoff, input))
+        val plan = input.plan?.takeIf { layoff != input.planIntent.realignedLayoff } ?: return listOfNotNull(goalDraft(layoff, input))
         val method = plan.method
         val mean = preBreakMean(input, method, layoff.first) ?: return noBaseline(layoff, input)
 
@@ -83,10 +85,20 @@ internal object LayoffRule {
     }
 
     /**
+     * The layoff: the latest of the [missedStretches] with at least [GradedReturn.LAYOFF_MIN_DAYS] days, when its return
+     * window (its length again, from the day after its last) reaches today; else null.
+     */
+    fun layoff(input: AnalysisInput): DateStretch? =
+        missedStretches(input)
+            .firstOrNull { it.days >= GradedReturn.LAYOFF_MIN_DAYS }
+            ?.takeIf { checkNotNull(GradedReturn.window(it)).last >= input.today }
+
+    /**
      * Every stretch of consecutive missed days before today in the window, latest first. A day is missed when it has no
      * counted run or an UNAVAILABLE SICK or INJURED span covers it, run or not (AC 36, AC 18); holidays, away periods and
      * NORMAL or LIMITED illness spans cover none (AC 38), and neither does an away stretch the analysed plan was built
-     * around, which its record lists (SPEC AC 74). Separate stretches never add up: only one stretch can be a
+     * around, which its record lists (SPEC AC 74), but for the days of the layoff it was realigned around, which stay
+     * missed (AC 235). Separate stretches never add up: only one stretch can be a
      * layoff. A stretch reaching the window start has no run before
      * it on record, so it is only kept when a span covers that first day (the span began before the window).
      */
@@ -102,18 +114,25 @@ internal object LayoffRule {
                 .filter { it.stopsTraining }
                 .flatMap { it.days(input.activitiesFrom, yesterday) }
                 .toSet()
+        val intent = input.planIntent
+        val planned = { day: LocalDate ->
+            intent.awayStretches.any { day in it.first..it.last } && intent.realignedLayoff?.let { day in it.first..it.last } != true
+        }
         val missed =
             generateSequence(input.activitiesFrom) { it.plusDays(1) }
                 .takeWhile { it <= yesterday }
-                .filter { (it !in runDays || it in illDays) && input.planIntent.awayStretches.none { s -> it in s.first..s.last } }
+                .filter { (it !in runDays || it in illDays) && !planned(it) }
                 .toList()
         return stretchesOf(missed)
             .filter { it.first != input.activitiesFrom || input.activitiesFrom in illDays }
             .reversed()
     }
 
-    /** Mean volume of the up to four complete Monday–Sunday weeks right before [layoffStart] inside the window; null if none. */
-    private fun preBreakMean(
+    /**
+     * Mean volume of the up to four complete Monday–Sunday weeks right before [layoffStart] inside the window; null if
+     * none. A realigned plan returns from the layoff at it too (SPEC AC 135).
+     */
+    fun preBreakMean(
         input: AnalysisInput,
         method: TrainingMethod,
         layoffStart: LocalDate,

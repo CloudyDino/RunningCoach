@@ -5,6 +5,7 @@ import com.runningcoach.domain.rules.InjuryRules
 import com.runningcoach.domain.rules.LayoffRule
 import com.runningcoach.domain.rules.LimitedRule
 import com.runningcoach.domain.rules.QualityRules
+import com.runningcoach.domain.rules.RealignRule
 import com.runningcoach.domain.rules.RuleDraft
 import com.runningcoach.domain.rules.VolumeRules
 import com.runningcoach.domain.rules.runningVolume
@@ -50,37 +51,47 @@ object RulesEngine {
         today: LocalDate,
     ): List<RuleCheck> {
         val spec = plan.spec
-        val method = spec.method
+        val analysed =
+            WorkoutClassifier.classify(plan.previewFolder, plan.written(), spec.method, spec.raceDate, requestedStartDate = spec.startDate)
+        return planChecks(analysed, today, spec.runsPerWeek, spec.volumeCeiling, spec.raceDate, spec.basis, plan.intent)
+    }
+
+    /**
+     * [planChecks] of the [plan] already read, as a realigned plan's shifted workouts are (SPEC AC 145): held to the
+     * [ceiling], its race on [raceDate], the [basis] it was built from and its [intent], at [runsPerWeek].
+     */
+    fun planChecks(
+        plan: AnalysedPlan,
+        today: LocalDate,
+        runsPerWeek: Int,
+        ceiling: Double?,
+        raceDate: LocalDate?,
+        basis: ProgressionBasis,
+        intent: PlanIntent,
+    ): List<RuleCheck> {
         val input =
             AnalysisInput(
                 today = today,
-                plan =
-                    WorkoutClassifier.classify(
-                        plan.previewFolder,
-                        plan.written(),
-                        method,
-                        spec.raceDate,
-                        requestedStartDate = spec.startDate,
-                    ),
+                plan = plan,
                 methodKnown = true,
-                runsPerWeek = spec.runsPerWeek,
-                volumeCeiling = spec.volumeCeiling,
+                runsPerWeek = runsPerWeek,
+                volumeCeiling = ceiling,
                 activities = emptyList(),
                 activitiesFrom = today,
                 wellness = emptyList(),
                 injuryReports = emptyList(),
                 anchorVdot = null,
                 thresholdPaceSetting = null,
-                raceDate = spec.raceDate,
+                raceDate = raceDate,
                 completedWorkouts = emptyList(),
                 rejectedFingerprints = emptySet(),
-                athleteBasis = spec.basis,
-                planBasis = spec.basis,
-                planIntent = plan.intent,
+                athleteBasis = basis,
+                planBasis = basis,
+                planIntent = intent,
             )
         val byRule = analyse(input).groupBy { it.ruleId }
         return Rule.entries
-            .filter { it.checkName != null && it.appliesTo(method.id) }
+            .filter { it.checkName != null && it.appliesTo(plan.method.id) }
             .map { RuleCheck(it, byRule[it.id]?.firstOrNull()) }
     }
 
@@ -93,6 +104,7 @@ object RulesEngine {
             LayoffRule::rule0,
             AwayRule::drafts,
             LimitedRule::drafts,
+            RealignRule::drafts,
             VolumeRules::rule1,
             VolumeRules::rule2,
             QualityRules::rule3,
@@ -154,6 +166,8 @@ object RulesEngine {
                 is SuggestionAction.StoreGoal, is SuggestionAction.WriteThreshold -> true
                 is SuggestionAction.ReviseForAway ->
                     input.methodKnown && input.fullyLabelled && input.revisable == Revisable.YES && draft.encodable
+                // Only the applied plan built here gets the card, so its proposal alone decides (SPEC AC 145).
+                is SuggestionAction.Realign -> action.proposal.acceptable
             }
         return Suggestion(
             ruleId = draft.ruleId,

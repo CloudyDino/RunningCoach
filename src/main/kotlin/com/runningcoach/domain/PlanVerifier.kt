@@ -101,24 +101,47 @@ object PlanVerifier {
         today: LocalDate,
     ): VerificationReport {
         val spec = plan.spec
-        val workouts = plan.written()
-        return verify(
+        return preWrite(plan.previewFolder, plan.written(), spec.method, spec.startDate, spec.raceDate, today, plan.bands, plan.intent)
+    }
+
+    /**
+     * The [plan] already read, as a realigned plan's shifted workouts are, verified as [preWrite] verifies a generated
+     * one, with its race on [raceDate] and its [intent] (SPEC AC 145).
+     */
+    fun preWrite(
+        plan: AnalysedPlan,
+        raceDate: LocalDate?,
+        intent: PlanIntent,
+        today: LocalDate,
+    ): VerificationReport =
+        preWrite(plan.folder, plan.workouts.map { it.workout }, plan.method, plan.requestedStartDate, raceDate, today, plan.bands, intent)
+
+    private fun preWrite(
+        folder: FolderSnapshot,
+        workouts: List<PlanWorkout>,
+        method: TrainingMethod,
+        requestedStartDate: LocalDate?,
+        raceDate: LocalDate?,
+        today: LocalDate,
+        bands: MethodBands?,
+        intent: PlanIntent,
+    ): VerificationReport =
+        verify(
             VerificationInput(
-                folder = plan.previewFolder,
+                folder = folder,
                 workouts = workouts,
                 expectedWorkoutCount = workouts.size,
-                method = spec.method,
+                method = method,
                 appliedPlan = null,
-                requestedStartDate = spec.startDate,
-                raceDate = spec.raceDate,
+                requestedStartDate = requestedStartDate,
+                raceDate = raceDate,
                 futureEvents = null,
                 today = today,
                 scope = VerificationScope.AfterCreate,
-                bands = plan.bands,
-                intent = plan.intent,
+                bands = bands,
+                intent = intent,
             ),
         )
-    }
 
     fun verify(input: VerificationInput): VerificationReport {
         val workouts = input.workouts.filter { it.folderId == input.folder.id }

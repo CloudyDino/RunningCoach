@@ -30,7 +30,7 @@ internal fun cardButton(s: Suggestion): CardButton =
     when (s.action) {
         null -> CardButton.NONE
         SuggestionAction.WorkoutEdit, is SuggestionAction.StoreGoal, is SuggestionAction.WriteThreshold,
-        is SuggestionAction.ReviseForAway,
+        is SuggestionAction.ReviseForAway, is SuggestionAction.Realign,
         -> CardButton.ACCEPT
     }
 

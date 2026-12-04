@@ -6,7 +6,6 @@ import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.AnchorSelector
-import com.runningcoach.domain.Availabilities
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CalendarSpan
@@ -37,7 +36,6 @@ import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.label
 import com.runningcoach.domain.methodFor
-import com.runningcoach.domain.stretchesOf
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -308,14 +306,10 @@ internal object GeneratorDefaults {
         loaded: LoadedInputs,
     ): GeneratorState {
         if (form.planType != PlanType.RACE) return form.copy(raceDayNote = null, readinessNote = null)
-        val span =
-            form.raceDate?.let { date ->
-                EventSpans.covering(loaded.spans, date).firstOrNull { it.effectiveAvailability == Availability.UNAVAILABLE }
-            }
         val signals = loaded.readiness
         val start = form.startDate
         return form.copy(
-            raceDayNote = span?.let(PlanNotes::raceDayInside),
+            raceDayNote = form.raceDate?.let { PlanNotes.raceDayNote(loaded.spans, it) },
             readinessNote =
                 if (signals != null && start != null) {
                     RaceReadiness.note(form.raceDistanceM, signals, form.method, start, form.raceDate)
@@ -370,14 +364,7 @@ internal object GeneratorDefaults {
     ): PlanAvailability {
         val day = loaded.today ?: return PlanAvailability.NONE
         val last = goal.goal()?.let { planLastDay(it, start) } ?: return PlanAvailability.NONE
-        val planDays = Availabilities.resolveRange(loaded.spans, start, last)
-        val before = Availabilities.resolveRange(loaded.spans, eventsFrom(day), start.minusDays(1))
-        val away = (before + planDays).filterValues { it.availability == Availability.UNAVAILABLE }.keys
-        val earlier =
-            stretchesOf(away)
-                .filter { it.first < start && (it.last >= start || GradedReturn.window(it)?.let { w -> w.last >= start } == true) }
-                .map { it.copy(last = minOf(it.last, start.minusDays(1))) }
-        return PlanAvailability(planDays, earlier)
+        return PlanAvailability.around(loaded.spans, eventsFrom(day), start, last)
     }
 
     /**

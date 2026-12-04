@@ -122,11 +122,13 @@ internal class HeldDays(
     /**
      * The volume [window]'s caps are shares of, V_pre (SPEC AC 35): that of the last full week ending before its stretch
      * that holds no away, limited or return-window day, as the plan ends with it; a down week stands for the week it
-     * replaced, as it does for the per-run guard (the week with down weeks Off). The plan's current volume when there is
-     * none.
+     * replaced, as it does for the per-run guard (the week with down weeks Off). An earlier stretch's known V_pre
+     * ([PlanAvailability.earlierVPre]) comes first, and the plan's current volume when there is none.
      */
     private fun vPre(window: ReturnWindow): Double =
-        GradedReturn.vPre(volumes, weekIndexFrom(spec.folderStart, window.stretch.first), heldWeeks) ?: spec.currentVolume
+        spec.availability.earlierVPre[window.stretch.first]
+            ?: GradedReturn.vPre(volumes, weekIndexFrom(spec.folderStart, window.stretch.first), heldWeeks)
+            ?: spec.currentVolume
 
     companion object {
         /** What [volume] over [days] run days keeps with [away] of them away: n − k of n (SPEC AC 29). */

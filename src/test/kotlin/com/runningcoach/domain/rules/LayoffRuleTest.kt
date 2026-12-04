@@ -3,9 +3,11 @@ package com.runningcoach.domain.rules
 import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CalendarSpan
+import com.runningcoach.domain.DateStretch
 import com.runningcoach.domain.GoalBeforeLayoff
 import com.runningcoach.domain.GoalUpdate
 import com.runningcoach.domain.PaceBand
+import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.RuleFixtures.D_BANDS
 import com.runningcoach.domain.RuleFixtures.SINGLES
 import com.runningcoach.domain.RuleFixtures.afterLeaves
@@ -81,6 +83,7 @@ class LayoffRuleTest {
         spans: List<CalendarSpan> = emptyList(),
         goal: Int? = null,
         goalBefore: GoalBeforeLayoff? = null,
+        intent: PlanIntent = PlanIntent.NONE,
     ) = RulesEngine
         .analyse(
             input(plan, today).copy(
@@ -90,6 +93,7 @@ class LayoffRuleTest {
                 calendarSpans = spans,
                 goalTimeSec = goal,
                 goalBeforeLayoff = goalBefore,
+                planIntent = intent,
             ),
         ).filter { it.ruleId == RuleIds.rule(0) }
 
@@ -545,5 +549,20 @@ class LayoffRuleTest {
         val restAfter = analyse(runs, today, spans = sick)
         assertEquals((16L..24L).toList(), restAfter.targeted().map { it.targetWorkoutId })
         assertTrue(restAfter.targeted().all { "Back from 9 missed days" in it.reason })
+    }
+
+    @Test
+    fun `a plan realigned around the layoff, recorded as away, gets only the goal card it would get without (AC 235)`() {
+        val today = LocalDate.of(2027, 3, 17)
+        val layoff = DateStretch(layoffStart, gapEnd(10))
+        val without = analyse(activities(10, 3), today, goal = GOAL_52_00)
+        assertTrue(without.targeted().isNotEmpty())
+
+        val realigned = PlanIntent(awayStretches = listOf(layoff), realignedLayoff = layoff)
+        assertEquals(listOf(without.goal()), analyse(activities(10, 3), today, goal = GOAL_52_00, intent = realigned))
+
+        // Realigned around another layoff, this one's runs are still capped.
+        val other = DateStretch(layoffStart.minusDays(1), gapEnd(10))
+        assertEquals(without, analyse(activities(10, 3), today, goal = GOAL_52_00, intent = PlanIntent(realignedLayoff = other)))
     }
 }

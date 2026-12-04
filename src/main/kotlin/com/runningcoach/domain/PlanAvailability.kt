@@ -5,11 +5,13 @@ import java.time.LocalDate
 /**
  * The resolved availability a plan is built around (SPEC AC 24): [days] holds every plan date that is not NORMAL, and
  * [earlierStretches] the days before the start date of the away stretches whose return window reaches it, or that run
- * on into the plan.
+ * on into the plan. [earlierVPre] is the V_pre of an earlier stretch, by its first day, where its caller knows it from
+ * before the plan (a realigned plan's, AC 135); any other stretch's comes from the plan's own weeks (AC 35).
  */
 data class PlanAvailability(
     val days: Map<LocalDate, DayAvailability> = emptyMap(),
     val earlierStretches: List<DateStretch> = emptyList(),
+    val earlierVPre: Map<LocalDate, Double> = emptyMap(),
 ) {
     fun at(date: LocalDate): DayAvailability = days[date] ?: DayAvailability.NORMAL
 
@@ -37,5 +39,28 @@ data class PlanAvailability(
 
     companion object {
         val NONE = PlanAvailability()
+
+        /**
+         * The availability of a plan from [start] through [last], each date resolved from [spans] (SPEC AC 24), with the
+         * days before [start], back to [from], of the away stretches of 3 days or more whose return window reaches it, or
+         * that run on into the plan, each judged at its full length across the start date (AC 30). The [away] days before
+         * [start] count as away too, as a realigned plan's layoff and recorded stretches do (AC 135).
+         */
+        fun around(
+            spans: List<CalendarSpan>,
+            from: LocalDate,
+            start: LocalDate,
+            last: LocalDate,
+            away: Collection<LocalDate> = emptyList(),
+        ): PlanAvailability {
+            val planDays = Availabilities.resolveRange(spans, start, last)
+            val before = Availabilities.resolveRange(spans, from, start.minusDays(1))
+            val unavailable = (before + planDays).filterValues { it.availability == Availability.UNAVAILABLE }.keys
+            val earlier =
+                stretchesOf(unavailable + away.filter { it < start })
+                    .filter { it.first < start && (it.last >= start || GradedReturn.window(it)?.let { w -> w.last >= start } == true) }
+                    .map { it.copy(last = minOf(it.last, start.minusDays(1))) }
+            return PlanAvailability(planDays, earlier)
+        }
     }
 }

@@ -5,8 +5,8 @@ import java.time.LocalDate
 import java.util.HexFormat
 
 /**
- * Rule ids a suggestion carries: `R/AGENTS.md` §6 rules 0–8, the injury-confirm advisory, the threshold advisory and
- * the Away and Limited cards on time away and limited days (SPEC AC 61, 80).
+ * Rule ids a suggestion carries: `R/AGENTS.md` §6 rules 0–8, the injury-confirm advisory, the threshold advisory,
+ * the Away and Limited cards on time away and limited days (SPEC AC 61, 80) and the Realign card (AC 133).
  */
 object RuleIds {
     fun rule(n: Int): String = "§6 rule $n"
@@ -15,6 +15,7 @@ object RuleIds {
     const val THRESHOLD = "threshold"
     const val AWAY = "away"
     const val LIMITED = "limited"
+    const val REALIGN = "realign"
 }
 
 /** Wellness `injury` at or above this, on intervals.icu's 1–4 scale, counts as a niggle worth reporting. */
@@ -144,6 +145,11 @@ sealed interface SuggestionAction {
         val laterRace: LaterRaceNote? = null,
         val realignOffered: Boolean = false,
     ) : SuggestionAction
+
+    /** Writes [proposal]'s realigned plan in place of the analysed one (SPEC AC 133, 146), once it is acceptable. */
+    data class Realign(
+        val proposal: RealignProposal,
+    ) : SuggestionAction
 }
 
 /**
@@ -194,6 +200,8 @@ data class AnalysisInput(
     val planIntent: PlanIntent = PlanIntent.NONE,
     /** Whether a revision of [plan] can be written, and if not why (SPEC AC 61, 75). */
     val revisable: Revisable = Revisable.NOT_BUILT_HERE,
+    /** What [plan]'s record says it was built from, set only when it can be realigned (SPEC AC 133); else null. */
+    val realignInput: RealignInput? = null,
 )
 
 /**
