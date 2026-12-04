@@ -10,23 +10,26 @@ import com.runningcoach.app.ReplaceInfo
 import com.runningcoach.app.methodId
 import com.runningcoach.app.prefsIo
 import com.runningcoach.data.AppPreferences
+import com.runningcoach.data.AthleteDto
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.ManualRaceRecord
 import com.runningcoach.data.PlanRecord
+import com.runningcoach.data.RaceDistanceChoiceRecord
 import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.Availabilities
 import com.runningcoach.domain.Availability
+import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CalendarSpan
+import com.runningcoach.domain.DayAvailability
 import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.FIVE_K_M
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.GradedReturn
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.LOOKBACK_WEEKS
-import com.runningcoach.domain.MARATHON_M
 import com.runningcoach.domain.MAX_GOAL_TIME_SEC
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanAvailability
@@ -40,9 +43,14 @@ import com.runningcoach.domain.PlanValidation
 import com.runningcoach.domain.PostRace
 import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.RUN_TYPES
+import com.runningcoach.domain.RaceReadiness
+import com.runningcoach.domain.ReadinessNote
+import com.runningcoach.domain.ReadinessSignals
 import com.runningcoach.domain.RecoveryRace
 import com.runningcoach.domain.RunActivity
+import com.runningcoach.domain.RunPattern
 import com.runningcoach.domain.SafeBuildWarning
+import com.runningcoach.domain.UpcomingRace
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatDuration
@@ -52,6 +60,7 @@ import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.parseGoalTime
 import com.runningcoach.domain.parseRaceTime
 import com.runningcoach.domain.stretchesOf
+import com.runningcoach.domain.wholeMinutes
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -127,8 +136,12 @@ internal fun goalTimeError(text: String): String? =
  * or before a load). Neither default is ever written into its field. [warning] is the preview's
  * safe-build notice and [checks] its Checks card; [selectedWeek] is the week the preview peeks at.
  * [calendarNote] says when calendar events could not be read. [recentRuns] are the lookback's runs, newest first, as
- * of [today], the last load's date (null until a load completes). [runPatternInferred] is true while [runsPerWeek],
- * [unavailableDays] and [longRunDay] are as the athlete's recent runs set them (`Analytics.recentRunPattern`).
+ * of [today], the last load's date (null until a load completes). [runPatternHelp] names where [runsPerWeek],
+ * [unavailableDays], [limitedWeekdays] and [longRunDay] came from while a load set them: the athlete's intervals.icu
+ * weekday availability (SPEC AC 54) or recent runs (`Analytics.recentRunPattern`, AC 57). [limitedWeekdays] are the
+ * LIMITED weekdays with their caps in seconds (null: none) (AC 60). [raceDistanceHelp], [raceDateHelp] and [nameHelp]
+ * say when the calendar's upcoming race set the field (AC 152), and [readinessNote] is a Race plan's non-blocking
+ * readiness note (AC 159–161).
  *
  * [planType] picks the plan's fields (SPEC AC 104–109): a Base plan's [baseWeeks] (blank for the default), a Race or
  * Base plan's [downWeekEvery] (null: Off), and a Post-race plan's race run [postRaceDistanceM] and race day
@@ -142,13 +155,14 @@ data class GeneratorState(
     val method: MethodId = MethodId.DANIELS,
     val name: String = "",
     val raceDate: LocalDate? = null,
-    val raceDistanceM: Double = MARATHON_M,
+    val raceDistanceM: Double = FIVE_K_M,
     val startDate: LocalDate? = null,
     val runsPerWeek: Int = 5,
     val goalTime: String = "",
     val unavailableDays: Set<DayOfWeek> = emptySet(),
     val longRunDay: DayOfWeek = DayOfWeek.SUNDAY,
-    val runPatternInferred: Boolean = false,
+    val runPatternHelp: String? = null,
+    val limitedWeekdays: Map<DayOfWeek, Int?> = emptyMap(),
     val ceiling: VolumeInput = VolumeInput(),
     val currentVolume: VolumeInput = VolumeInput(),
     val computedCurrentVolume: Double? = null,
@@ -176,7 +190,14 @@ data class GeneratorState(
     val planTypeHelp: String? = null,
     val raceDayNote: String? = null,
     val handOff: HandOffNotice? = null,
+    val raceDistanceHelp: String? = null,
+    val raceDateHelp: String? = null,
+    val nameHelp: String? = null,
+    val readinessNote: ReadinessNote? = null,
 ) {
+    /** Whether a load set the run pattern, from availability or recent runs, and no edit has changed it since. */
+    val runPatternInferred: Boolean get() = runPatternHelp != null
+
     /** The ceiling text in the method's unit. */
     val ceilingInput: String get() = ceiling.text
 
@@ -258,12 +279,22 @@ class GeneratorHolder(
     private var reports: List<InjuryReport> = emptyList()
     private var appliedRecord: PlanRecord? = null
 
+    /** As of the last [load]: the upcoming calendar race (SPEC AC 150) and the readiness signals (AC 153). */
+    private var upcomingRace: CalendarEvent? = null
+    private var readiness: ReadinessSignals? = null
+
     /** Whether runs per week, the available days or the long-run day was set since the athlete was selected. */
     private var runPatternEdited = false
 
-    /** Whether the plan type, or the Down weeks select, was set since the athlete was selected (SPEC AC 85, 129). */
+    /**
+     * Whether the plan type, the Down weeks select, the race distance, the race date or the plan name was set since the
+     * athlete was selected (SPEC AC 85, 129, 149, 152, 189); a load prefills only the fields still untouched.
+     */
     private var planTypeEdited = false
     private var downWeeksEdited = false
+    private var raceDistanceEdited = false
+    private var raceDateEdited = false
+    private var nameEdited = false
 
     /** Bumped whenever the preview inputs or the athlete change, so a preview computed for older inputs is dropped. */
     private var inputVersion = 0L
@@ -341,9 +372,14 @@ class GeneratorHolder(
             historyRuns = emptyList()
             reports = emptyList()
             appliedRecord = null
+            upcomingRace = null
+            readiness = null
             runPatternEdited = false
             planTypeEdited = false
             downWeeksEdited = false
+            raceDistanceEdited = false
+            raceDateEdited = false
+            nameEdited = false
             inputVersion++
             pendingReplace = null
             load()
@@ -355,9 +391,10 @@ class GeneratorHolder(
      * [Analytics.ESTABLISHED_LOOKBACK_WEEKS] weeks of run history for the progression basis, calendar spans from
      * [eventsFrom] through the longest plan from the default start, stored settings and the applied plan's record, then sets the anchor candidates, default anchor, default start date, the ceiling (the draft, else the
      * stored value for the method's unit, else blank for the default) and the computed current volume a blank current
-     * volume field stands for (AC 65). Runs per week, the available days and the long-run day follow the athlete's
-     * recent runs ([Analytics.recentRunPattern]) until the user sets one of them; too little history keeps them as they
-     * are. Calendar events that cannot be read leave the spans out, with a note. While the plan type is untouched, a Race
+     * volume field stands for (AC 65). Runs per week, the available and limited days and the long-run day follow the
+     * athlete's intervals.icu weekday availability when it restricts a day, else their recent runs
+     * ([Analytics.recentRunPattern]), until the user sets one of them; too little history keeps them as they are
+     * ([withRunPattern]). The race distance, race date and plan name are prefilled while untouched ([prefilled]). Calendar events that cannot be read leave the spans out, with a note. While the plan type is untouched, a Race
      * plan whose race has just passed preselects Post-race recovery (SPEC AC 129) and an ending recovery offers its
      * hand-off (AC 130). The preview then rebuilds on its own
      * ([schedulePreview]). The preview and any replace prompt are dropped as the load starts, as they were built from
@@ -388,6 +425,7 @@ class GeneratorHolder(
                 } catch (e: IntervalsApiException) {
                     null
                 }
+            val weekdays = readAthlete()?.let { DtoMapping.weekdayAvailability(it, session.services.logger) }
             spans = events?.let(EventSpans::spans).orEmpty() + DtoMapping.awaySpans(stored.awayPeriods)
             reports = stored.injuryReports.map(DtoMapping::injuryReport)
             historyRuns = history.filter { it.type in RUN_TYPES }
@@ -395,21 +433,20 @@ class GeneratorHolder(
             settings = stored
             bases = VolumeUnit.entries.associateWith { Analytics.volumeBasis(historyRuns, day, it, reports, spans) }
             val pattern = Analytics.recentRunPattern(historyRuns, day, spans)
+            val upcoming = UpcomingRace.find(events.orEmpty(), day)
+            upcomingRace = upcoming
+            val signals = readinessSignals(day, pattern)
+            readiness = signals
             val runs = activities.filter { it.type in RUN_TYPES }.sortedByDescending { it.startDateLocal }
             val candidates = candidatesFor(runs, stored, day)
             inputVersion++
             // The anchors and ceiling may have changed, so an open replace prompt for the old preview is void.
             pendingReplace = null
             mutableState.update {
-                val inferred = pattern?.takeUnless { runPatternEdited }
                 // A pick, or an offer already taken, is never overridden by the offer.
                 val passed = if (planTypeEdited || it.planType != PlanType.RACE) null else passedRace(applied, day)
                 val loaded =
-                    it.copy(
-                        runsPerWeek = inferred?.runsPerWeek ?: it.runsPerWeek,
-                        unavailableDays = inferred?.let { p -> DayOfWeek.entries.toSet() - p.runDays } ?: it.unavailableDays,
-                        longRunDay = inferred?.longRunDay ?: it.longRunDay,
-                        runPatternInferred = inferred != null || it.runPatternInferred,
+                    prefilled(withRunPattern(it, weekdays, pattern), upcoming, stored.raceDistanceChoice, signals).copy(
                         computedCurrentVolume = computedCurrentVolume(it.method),
                         calendarNote = if (events == null) CALENDAR_UNREAD_NOTE else null,
                         preview = null,
@@ -496,11 +533,27 @@ class GeneratorHolder(
     }
 
     /** Sets the plan (folder) name, which the default ceiling does not depend on. */
-    fun setName(name: String) = edit(keepDefault = true) { it.copy(name = name) }
+    fun setName(name: String) {
+        nameEdited = true
+        edit(keepDefault = true) { it.copy(name = name, nameHelp = null) }
+    }
 
-    fun setRaceDate(date: LocalDate) = edit { it.copy(raceDate = date) }
+    fun setRaceDate(date: LocalDate) {
+        raceDateEdited = true
+        edit { it.copy(raceDate = date, raceDateHelp = null) }
+    }
 
-    fun setRaceDistance(distanceM: Double) = edit { it.copy(raceDistanceM = distanceM) }
+    /**
+     * Picks the race distance and stores it as the selected athlete's choice, with the upcoming calendar race's id at
+     * this moment (SPEC AC 162), so later loads keep it until another calendar race appears (AC 149).
+     */
+    fun setRaceDistance(distanceM: Double): Job {
+        raceDistanceEdited = true
+        edit { it.copy(raceDistanceM = distanceM, raceDistanceHelp = null) }
+        val athleteId = session.selectedAthleteId.value
+        val choice = RaceDistanceChoiceRecord(distanceM, upcomingRace?.id)
+        return scope.launch { updateSettings(athleteId) { it.copy(raceDistanceChoice = choice) } }
+    }
 
     /** Sets the athlete's first day, which may be any weekday (SPEC AC 98); the race date stays as chosen. */
     fun setStartDate(date: LocalDate) = edit { it.copy(startDate = date) }
@@ -509,10 +562,17 @@ class GeneratorHolder(
 
     fun setGoalTime(text: String) = edit { it.copy(goalTime = text) }
 
+    /** Makes [day] available or unavailable; a limited day becomes unavailable, and available again with no limit (SPEC AC 59). */
     fun toggleUnavailableDay(day: DayOfWeek) =
-        editRunPattern { it.copy(unavailableDays = if (day in it.unavailableDays) it.unavailableDays - day else it.unavailableDays + day) }
+        editRunPattern {
+            it.copy(
+                unavailableDays = if (day in it.unavailableDays) it.unavailableDays - day else it.unavailableDays + day,
+                limitedWeekdays = it.limitedWeekdays - day,
+            )
+        }
 
-    fun setLongRunDay(day: DayOfWeek) = editRunPattern { it.copy(longRunDay = day) }
+    /** Sets the long-run day; a limited weekday chosen for it loses its limit (SPEC AC 59). */
+    fun setLongRunDay(day: DayOfWeek) = editRunPattern { it.copy(longRunDay = day, limitedWeekdays = it.limitedWeekdays - day) }
 
     fun selectAnchor(anchor: AnchorCandidate) = edit { it.copy(selectedAnchor = anchor) }
 
@@ -794,6 +854,7 @@ class GeneratorHolder(
                 recentInjury = basis.recentInjury,
                 goalTimeSec = if (race) parseGoalTime(form.goalTime) else null,
                 downWeekEvery = form.downWeekEvery.takeIf { type.hasDownWeeks },
+                limitedWeekdays = form.limitedWeekdays,
                 availability = availability(goal, form.startDate ?: PlanRequestValidator.defaultStartDate(day), day),
             )
         return request to errors
@@ -831,17 +892,33 @@ class GeneratorHolder(
                 ?.basis
                 ?.currentVolume
 
-    /** [form] with its race-day note: the first UNAVAILABLE span covering a Race plan's race date (SPEC AC 26, 27, 211). */
+    /**
+     * [form] with a Race plan's notes, neither of which blocks the preview or Create: the race-day note, from the first
+     * UNAVAILABLE span covering the race date (SPEC AC 26, 27, 211), and the readiness note for its race distance, dates
+     * and the signals of the last load (AC 159–161).
+     */
     private fun withNotes(form: GeneratorState): GeneratorState {
-        val raceDate = form.raceDate.takeIf { form.planType == PlanType.RACE }
+        if (form.planType != PlanType.RACE) return form.copy(raceDayNote = null, readinessNote = null)
         val span =
-            raceDate?.let { date ->
+            form.raceDate?.let { date ->
                 EventSpans.covering(spans, date).firstOrNull {
                     it.effectiveAvailability ==
                         Availability.UNAVAILABLE
                 }
             }
-        return form.copy(raceDayNote = span?.let(PlanNotes::raceDayInside))
+        val signals = readiness
+        val start = form.startDate
+        return form.copy(
+            raceDayNote = span?.let(PlanNotes::raceDayInside),
+            readinessNote =
+                if (signals != null &&
+                    start != null
+                ) {
+                    RaceReadiness.note(form.raceDistanceM, signals, form.method, start, form.raceDate)
+                } else {
+                    null
+                },
+        )
     }
 
     /** The applied plan's race when the plan is a Race plan whose race passed 1 to L − 1 days before [day] (SPEC AC 129). */
@@ -978,8 +1055,109 @@ class GeneratorHolder(
     /** An edit to runs per week, the available days or the long-run day, which a later load then leaves as set. */
     private fun editRunPattern(transform: (GeneratorState) -> GeneratorState) {
         runPatternEdited = true
-        edit { transform(it).copy(runPatternInferred = false) }
+        edit { transform(it).copy(runPatternHelp = null) }
     }
+
+    /**
+     * [form]'s run pattern as a load sets it while the user has not (SPEC AC 54–57): from the athlete's [weekdays]
+     * when one is LIMITED or UNAVAILABLE ([fromAvailability]), else from the recent [pattern], else as it is.
+     */
+    private fun withRunPattern(
+        form: GeneratorState,
+        weekdays: Map<DayOfWeek, DayAvailability>?,
+        pattern: RunPattern?,
+    ): GeneratorState =
+        when {
+            runPatternEdited -> form
+            weekdays != null && weekdays.values.any { it.availability != Availability.NORMAL } -> fromAvailability(form, weekdays, pattern)
+            pattern != null ->
+                form.copy(
+                    runsPerWeek = pattern.runsPerWeek,
+                    unavailableDays = DayOfWeek.entries.toSet() - pattern.runDays,
+                    longRunDay = pattern.longRunDay,
+                    limitedWeekdays = emptyMap(),
+                    runPatternHelp = RUN_PATTERN_HELP,
+                )
+            else -> form
+        }
+
+    /**
+     * [form]'s run pattern from the athlete's [weekdays] (SPEC AC 54–56): every weekday not UNAVAILABLE available, the
+     * LIMITED ones limited with their caps; the recent [pattern]'s runs a week, else the form's, at most the available
+     * days; its long-run day when available and not limited, else the last such weekday, else the form's, whose error
+     * then shows.
+     */
+    private fun fromAvailability(
+        form: GeneratorState,
+        weekdays: Map<DayOfWeek, DayAvailability>,
+        pattern: RunPattern?,
+    ): GeneratorState {
+        val available = DayOfWeek.entries.filter { weekdays.getValue(it).availability != Availability.UNAVAILABLE }
+        val limited =
+            available
+                .filter {
+                    weekdays
+                        .getValue(
+                            it,
+                        ).availability == Availability.LIMITED
+                }.associateWith { weekdays.getValue(it).capSec }
+        val open = available - limited.keys
+        val runs = pattern?.runsPerWeek ?: form.runsPerWeek
+        return form.copy(
+            runsPerWeek = if (available.isEmpty()) runs else minOf(runs, available.size),
+            unavailableDays = DayOfWeek.entries.toSet() - available.toSet(),
+            limitedWeekdays = limited,
+            longRunDay = pattern?.longRunDay?.takeIf { it in open } ?: open.lastOrNull() ?: form.longRunDay,
+            runPatternHelp = AVAILABILITY_HELP,
+        )
+    }
+
+    /**
+     * [form] with the race fields a load fills while the user has not set them (SPEC AC 149–152): the [upcoming]
+     * calendar race's date, and its name while the name is blank; the race distance from the calendar race when it is
+     * not the one the remembered [choice] was made under, else the [choice], else the readiness suggestion from
+     * [signals] (AC 156). Each field the calendar set says so.
+     */
+    private fun prefilled(
+        form: GeneratorState,
+        upcoming: CalendarEvent?,
+        choice: RaceDistanceChoiceRecord?,
+        signals: ReadinessSignals,
+    ): GeneratorState {
+        var next = form
+        if (!raceDistanceEdited) {
+            val calendar = upcoming?.takeIf { choice == null || it.id != choice.eventId }?.let(UpcomingRace::distanceM)
+            next =
+                next.copy(
+                    raceDistanceM = calendar ?: choice?.distanceMeters ?: RaceReadiness.suggest(signals, form.method),
+                    raceDistanceHelp = CALENDAR_HELP.takeIf { calendar != null },
+                )
+        }
+        if (upcoming != null && !raceDateEdited) next = next.copy(raceDate = upcoming.date, raceDateHelp = CALENDAR_HELP)
+        if (upcoming != null && !nameEdited && form.name.isBlank()) next = next.copy(name = upcoming.name, nameHelp = CALENDAR_HELP)
+        return next
+    }
+
+    /** The readiness signals as of [day] (SPEC AC 153) from the runs of this load and its recent run [pattern]. */
+    private fun readinessSignals(
+        day: LocalDate,
+        pattern: RunPattern?,
+    ): ReadinessSignals =
+        ReadinessSignals(
+            weeklyDistanceM = bases[VolumeUnit.DISTANCE_M]?.currentVolume,
+            longestRunM = Analytics.longestRun(historyRuns, day, Analytics.READINESS_LONGEST_RUN_WEEKS, VolumeUnit.DISTANCE_M),
+            runsPerWeek = pattern?.runsPerWeek,
+            weeklyTimeSec = bases[VolumeUnit.TIME_SEC]?.currentVolume,
+            weeksWithRuns = Analytics.weeksWithRuns(historyRuns, day, RaceReadiness.HISTORY_WEEKS.toLong()),
+        )
+
+    /** The selected athlete's profile, or null when it cannot be read: their weekday availability is then missing (AC 57). */
+    private suspend fun readAthlete(): AthleteDto? =
+        try {
+            session.athlete()
+        } catch (e: IntervalsApiException) {
+            null
+        }
 
     private fun candidatesFor(
         runs: List<RunActivity>,
@@ -1057,6 +1235,12 @@ class GeneratorHolder(
         /** Shown under runs per week, the available days and the long-run day while recent runs set them. */
         const val RUN_PATTERN_HELP = "From your last ${Analytics.RUN_PATTERN_WEEKS} weeks"
 
+        /** Shown under the same fields while the athlete's intervals.icu weekday availability set them (SPEC AC 54). */
+        const val AVAILABILITY_HELP = "From your intervals.icu availability"
+
+        /** Shown under the race distance, race date and plan name the upcoming calendar race set (SPEC AC 152). */
+        const val CALENDAR_HELP = "From your intervals.icu calendar"
+
         /** Shown under the volume fields when the calendar could not be read. */
         const val CALENDAR_UNREAD_NOTE =
             "Your intervals.icu calendar could not be read, so sick, holiday and injury days are not taken into account."
@@ -1064,6 +1248,12 @@ class GeneratorHolder(
         private const val NAME_MISSING_MESSAGE = "Enter a plan name."
         private const val CHECK_INTERVALS_MESSAGE = "Check intervals.icu for anything it already created."
     }
+}
+
+/** How [day]'s toggle reads when it is a limited weekday, "Limited" or "Limited ≤ 45 min"; null when it is not (SPEC AC 60). */
+fun GeneratorState.limitedLabel(day: DayOfWeek): String? {
+    if (day !in limitedWeekdays) return null
+    return limitedWeekdays[day]?.let { "Limited ≤ ${wholeMinutes(it.toDouble())} min" } ?: "Limited"
 }
 
 /** The ceiling to show in a display unit of [perUnit] metres or seconds ([VolumeInput.display]). */

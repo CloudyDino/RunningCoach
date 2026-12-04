@@ -40,7 +40,9 @@ internal fun PlanTypeFields(
 ) {
     val errors = state.fieldErrors
     val units = LocalUnits.current
-    val name: @Composable () -> Unit = { Field("Plan name", state.name, holder::setName, error = errors[GeneratorHolder.FIELD_NAME]) }
+    val name: @Composable () -> Unit = {
+        Field("Plan name", state.name, holder::setName, help = state.nameHelp, error = errors[GeneratorHolder.FIELD_NAME])
+    }
     val start: @Composable () -> Unit = {
         DateField(
             "Start date",
@@ -54,7 +56,7 @@ internal fun PlanTypeFields(
     when (state.planType) {
         PlanType.RACE -> {
             FieldRow(name) {
-                Labelled("Race distance", error = errors[PlanRequestValidator.FIELD_RACE_DISTANCE]) {
+                Labelled("Race distance", error = errors[PlanRequestValidator.FIELD_RACE_DISTANCE], help = state.raceDistanceHelp) {
                     Dropdown(
                         AnchorSelector.STANDARD_DISTANCES_M,
                         state.raceDistanceM,
@@ -71,6 +73,7 @@ internal fun PlanTypeFields(
                     holder::setRaceDate,
                     holder::raceSelectable,
                     error = errors[PlanRequestValidator.FIELD_RACE_DATE],
+                    help = state.raceDateHelp,
                 )
             }
         }

@@ -6,8 +6,11 @@ import com.runningcoach.domain.DAY_MONTH
 import com.runningcoach.domain.DAY_MONTH_YEAR
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MISSING
+import com.runningcoach.domain.ReadinessSignal
 import com.runningcoach.domain.RunActivity
+import com.runningcoach.domain.SECONDS_PER_HOUR
 import com.runningcoach.domain.VolumeUnit
+import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.formatMinutes
 import com.runningcoach.domain.formatOneDecimal
@@ -64,6 +67,31 @@ fun Units.volume(
     when (unit) {
         VolumeUnit.DISTANCE_M -> distanceWithUnit(volume)
         VolumeUnit.TIME_SEC -> formatMinutes(volume)
+    }
+
+/**
+ * A readiness note's figure for the athlete's [value] of [signal] (SPEC AC 160): a distance to one decimal, `6.0 mi`;
+ * a weekly time in hours to one decimal; runs and weeks as counts.
+ */
+fun Units.readinessValue(
+    signal: ReadinessSignal,
+    value: Double,
+): String =
+    when (signal) {
+        ReadinessSignal.WEEKLY_DISTANCE, ReadinessSignal.LONGEST_RUN -> distanceWithUnit(value)
+        ReadinessSignal.WEEKLY_TIME -> "${formatOneDecimal(value / SECONDS_PER_HOUR)} h"
+        ReadinessSignal.RUNS_PER_WEEK, ReadinessSignal.HISTORY_WEEKS -> formatDecimal(value)
+    }
+
+/** A readiness note's figure for a threshold [value] of [signal] (SPEC AC 160): as [readinessValue], in whole units, `25 mi`. */
+fun Units.readinessThreshold(
+    signal: ReadinessSignal,
+    value: Double,
+): String =
+    when (signal) {
+        ReadinessSignal.WEEKLY_DISTANCE, ReadinessSignal.LONGEST_RUN -> "${of(value).roundToLong()} $distanceLabel"
+        ReadinessSignal.WEEKLY_TIME -> "${(value / SECONDS_PER_HOUR).roundToLong()} h"
+        ReadinessSignal.RUNS_PER_WEEK, ReadinessSignal.HISTORY_WEEKS -> formatDecimal(value)
     }
 
 /** The date patterns every screen shows dates in, all in [DATE_LOCALE]; date fields use [formatDisplayDate]. */

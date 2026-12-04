@@ -59,6 +59,7 @@ import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.OptionCard
 import com.runningcoach.ui.components.Panel
 import com.runningcoach.ui.components.TableColumn
+import com.runningcoach.ui.components.WithTooltip
 import com.runningcoach.ui.components.withCurrentDate
 import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.Spacing
@@ -102,7 +103,7 @@ internal fun FormCard(
         }
         PlanTypeFields(state, holder)
         PlanNoticeRows(state, holder)
-        val patternHelp = GeneratorHolder.RUN_PATTERN_HELP.takeIf { state.runPatternInferred }
+        val patternHelp = state.runPatternHelp
         Labelled("Runs per week and available days", error = errors[PlanRequestValidator.FIELD_RUNS_PER_WEEK], help = patternHelp) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.l),
@@ -111,7 +112,9 @@ internal fun FormCard(
             ) {
                 Stepper(state.runsPerWeek, 1, DayOfWeek.entries.size, holder::setRunsPerWeek)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                    DayOfWeek.entries.forEach { day -> DayToggle(day, day !in state.unavailableDays) { holder.toggleUnavailableDay(day) } }
+                    DayOfWeek.entries.forEach { day ->
+                        DayToggle(day, day !in state.unavailableDays, state.limitedLabel(day)) { holder.toggleUnavailableDay(day) }
+                    }
                 }
             }
         }
@@ -176,18 +179,40 @@ private fun StepperButton(
     }
 }
 
+/** A weekday's available toggle; a [limited] one, its label the tooltip, is marked by a quieter fill (SPEC AC 60). */
 @Composable
 private fun DayToggle(
     day: DayOfWeek,
     available: Boolean,
+    limited: String?,
+    onClick: () -> Unit,
+) {
+    if (limited != null) {
+        WithTooltip(limited) { DayToggleBox(day, available, limited = true, onClick) }
+    } else {
+        DayToggleBox(day, available, limited = false, onClick)
+    }
+}
+
+@Composable
+private fun DayToggleBox(
+    day: DayOfWeek,
+    available: Boolean,
+    limited: Boolean,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val fill =
+        when {
+            !available -> colors.background
+            limited -> colors.surfaceVariant
+            else -> colors.primaryContainer
+        }
     Box(
         Modifier
             .size(44.dp, 34.dp)
             .clip(MaterialTheme.shapes.small)
-            .background(if (available) colors.primaryContainer else colors.background)
+            .background(fill)
             .border(1.dp, if (available) colors.primary else colors.outline, MaterialTheme.shapes.small)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
