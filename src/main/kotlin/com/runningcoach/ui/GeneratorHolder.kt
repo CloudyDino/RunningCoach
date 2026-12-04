@@ -275,7 +275,7 @@ class GeneratorHolder(
         ReplaceWrite<Draft>(
             scope,
             session,
-            { draft, athleteId, planId -> writer.create(draft.plan, draft.mode, planId != null, planId, athleteId) },
+            { draft, athleteId, token -> writer.create(draft.plan, draft.mode, token != null, athleteId = athleteId, token = token) },
             { info -> mutableState.update { it.copy(replacePrompt = info) } },
             { athleteId, result ->
                 if (result !is CreateResult.Busy || athleteId == session.selectedAthleteId.value) {

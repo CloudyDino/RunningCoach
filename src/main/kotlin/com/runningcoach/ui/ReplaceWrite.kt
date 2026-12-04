@@ -3,6 +3,7 @@ package com.runningcoach.ui
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.CreateResult
 import com.runningcoach.app.ReplaceInfo
+import com.runningcoach.app.ReplaceToken
 import com.runningcoach.app.prefsIo
 import com.runningcoach.data.IntervalsApiException
 import kotlinx.coroutines.CoroutineScope
@@ -16,44 +17,45 @@ import java.io.IOException
 /**
  * A plan written through the replace prompt (SPEC AC 69, 89, 90, 146), as the plan builder, an Away card and the Realign
  * card write theirs: [launch] runs [write] for an athlete and a payload [P]. A write that needs the go-ahead to replace
- * the applied plan wrote nothing: its payload waits, for that athlete and that plan only, and [onPrompt] shows the
- * prompt; [confirm] writes it again in that plan's place, [decline] drops it. [onLaunch] runs as each write starts. Any
+ * the applied plan wrote nothing: its payload waits, for that athlete and that prompt only, and [onPrompt] shows the
+ * prompt; [confirm] writes it again with that prompt's [ReplaceToken], in the place of the plan it named and deleting
+ * only what it counted, [decline] drops it. [onLaunch] runs as each write starts. Any
  * other result goes to [onResult], and a thrown intervals.icu, I/O or serialization failure, after which what was written
  * is unknown, to [onStopped].
  */
 internal class ReplaceWrite<P>(
     private val scope: CoroutineScope,
     private val session: AthleteSession,
-    private val write: suspend (payload: P, athleteId: String, confirmedPlanId: Long?) -> CreateResult,
+    private val write: suspend (payload: P, athleteId: String, confirmed: ReplaceToken?) -> CreateResult,
     private val onPrompt: (ReplaceInfo?) -> Unit,
     private val onResult: suspend (athleteId: String, result: CreateResult) -> Unit,
     private val onStopped: (athleteId: String, failure: Exception) -> Unit,
     private val onLaunch: () -> Unit = {},
 ) {
-    /** A [payload] awaiting the go-ahead to replace the applied plan [planId] for [athleteId]. */
+    /** A [payload] awaiting the go-ahead for the replace prompt [token] raised for [athleteId]. */
     private class Pending<P>(
         val athleteId: String,
         val payload: P,
-        val planId: Long,
+        val token: ReplaceToken,
     )
 
     private var pending: Pending<P>? = null
 
     /**
-     * Writes [payload] for [athleteId], in place of the applied plan [confirmedPlanId] when set; without it, the plan it
+     * Writes [payload] for [athleteId], as the confirmed prompt [confirmed] allows when set; without it, the plan it
      * would replace raises the prompt instead, kept only while [promptStands], by default while the athlete is selected.
      */
     fun launch(
         athleteId: String,
         payload: P,
-        confirmedPlanId: Long? = null,
+        confirmed: ReplaceToken? = null,
         promptStands: () -> Boolean = { athleteId == session.selectedAthleteId.value },
     ): Job {
         onLaunch()
         return scope.launch {
             val result =
                 try {
-                    write(payload, athleteId, confirmedPlanId)
+                    write(payload, athleteId, confirmed)
                 } catch (e: IntervalsApiException) {
                     onStopped(athleteId, e)
                     return@launch
@@ -67,14 +69,14 @@ internal class ReplaceWrite<P>(
             if (result !is CreateResult.NeedsReplaceConfirmation) {
                 onResult(athleteId, result)
             } else if (promptStands()) {
-                pending = Pending(athleteId, payload, result.info.currentPlanId)
+                pending = Pending(athleteId, payload, result.token)
                 onPrompt(result.info)
             }
         }
     }
 
     /**
-     * Writes the payload the pending prompt was raised for, in place of the plan it named, while its athlete is selected
+     * Writes the payload the pending prompt was raised for, with that prompt's token, while its athlete is selected
      * and it still [stands]; else nothing.
      */
     fun confirm(stands: (P) -> Boolean = { true }): Job {
@@ -83,7 +85,7 @@ internal class ReplaceWrite<P>(
         if (confirmed == null || confirmed.athleteId != session.selectedAthleteId.value || !stands(confirmed.payload)) {
             return completedJob()
         }
-        return launch(confirmed.athleteId, confirmed.payload, confirmed.planId)
+        return launch(confirmed.athleteId, confirmed.payload, confirmed.token)
     }
 
     /** Dismisses the prompt without sending anything. */

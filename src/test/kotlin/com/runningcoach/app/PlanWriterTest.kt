@@ -18,6 +18,7 @@ import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
+import com.runningcoach.ui.ReplaceWrite
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
@@ -426,6 +427,42 @@ class PlanWriterTest {
                     .jsonObject["start_date_local"]!!
                     .jsonPrimitive.content,
             )
+        }
+
+    @Test
+    fun `RR-2 two overlapping prompts on separate screens each delete only the workouts their own prompt counted`() =
+        runTest {
+            val first = listOf(event(1, today.plusDays(1), APPLIED_ID), event(2, today.plusDays(2), APPLIED_ID))
+            val intervals = Intervals(appliedPlanId = APPLIED_ID, events = first.joinToString(",", "[", "]"))
+            val writer = writer()
+            val prompts = mutableListOf<ReplaceInfo>()
+            val results = mutableListOf<CreateResult>()
+            val create: suspend (GeneratedPlan, String, ReplaceToken?) -> CreateResult = { p, athleteId, token ->
+                writer.create(p, CreateMode.CREATE_AND_APPLY, token != null, athleteId = athleteId, token = token)
+            }
+            // The plan builder and the Realign card, say: each keeps its own pending confirmation.
+            val screens =
+                List(2) {
+                    ReplaceWrite(
+                        this,
+                        session,
+                        create,
+                        { info -> info?.let { prompts += it } },
+                        { _, result -> results += result },
+                        { _, failure -> throw failure },
+                    )
+                }
+            screens[0].launch(COACHED, plan).join()
+            // A workout of the applied plan appears, and the second screen's prompt, raised since, counts it too.
+            intervals.events = (first + event(3, today.plusDays(3), APPLIED_ID)).joinToString(",", "[", "]")
+            screens[1].launch(COACHED, plan).join()
+            assertEquals(listOf(2, 3), prompts.map { it.futureWorkoutEventCount })
+
+            screens[0].confirm().join()
+
+            assertIs<CreateResult.Success>(results.single())
+            assertEquals(listOf(1L, 2L), intervals.deleted)
+            assertEquals(FOLDER_ID, intervals.appliedPlanId)
         }
 
     @ParameterizedTest

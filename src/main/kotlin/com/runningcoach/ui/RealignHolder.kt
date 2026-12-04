@@ -80,7 +80,7 @@ class RealignHolder(
         ReplaceWrite<RealignWrite>(
             scope,
             session,
-            { w, athleteId, planId -> revisions.acceptRealign(w.proposal, w.ctx, athleteId, planId != null, planId) },
+            { w, athleteId, token -> revisions.acceptRealign(w.proposal, w.ctx, athleteId, token != null, token = token) },
             { info -> mutableState.update { it.copy(replacePrompt = info) } },
             ::written,
             ::stopped,
