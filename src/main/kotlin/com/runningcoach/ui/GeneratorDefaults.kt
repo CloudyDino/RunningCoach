@@ -53,7 +53,7 @@ enum class Prefill { RUN_PATTERN, PLAN_TYPE, DOWN_WEEKS, RACE_DISTANCE, RACE_DAT
 /**
  * What a load read for the selected athlete as of [today] (null: nothing read yet): their stored [settings]; the
  * progression basis in each volume unit ([bases], `Analytics.volumeBasis`); the calendar and away [spans] from
- * [eventsFrom] on; the counted [historyRuns] and in-app injury [reports]; the applied plan's
+ * [eventsFrom] through [eventsThrough]; the counted [historyRuns] and in-app injury [reports]; the applied plan's
  * [appliedRecord] (null: none, or none stored); the [upcomingRace] (SPEC AC 150); the [readiness] signals (AC 153); the
  * intervals.icu [weekdays] availability (null: unread) and the recent run [pattern].
  */
@@ -62,6 +62,7 @@ data class LoadedInputs(
     val settings: AthleteSettings = AthleteSettings(),
     val bases: Map<VolumeUnit, ProgressionBasis> = emptyMap(),
     val spans: List<CalendarSpan> = emptyList(),
+    val eventsThrough: LocalDate? = null,
     val historyRuns: List<RunActivity> = emptyList(),
     val reports: List<InjuryReport> = emptyList(),
     val appliedRecord: PlanRecord? = null,
@@ -75,13 +76,14 @@ data class LoadedInputs(
 
         /**
          * A load's inputs on [today] from what it read: [settings], the [history] runs, the calendar [events] (null: they
-         * could not be read), the [appliedRecord] and the [weekdays] availability.
+         * could not be read) read through [eventsThrough], the [appliedRecord] and the [weekdays] availability.
          */
         fun of(
             today: LocalDate,
             settings: AthleteSettings,
             history: List<RunActivity>,
             events: List<CalendarEvent>?,
+            eventsThrough: LocalDate,
             appliedRecord: PlanRecord?,
             weekdays: Map<DayOfWeek, DayAvailability>?,
         ): LoadedInputs {
@@ -103,6 +105,7 @@ data class LoadedInputs(
                 settings = settings,
                 bases = bases,
                 spans = spans,
+                eventsThrough = eventsThrough,
                 historyRuns = runs,
                 reports = reports,
                 appliedRecord = appliedRecord,
@@ -401,9 +404,17 @@ internal object GeneratorDefaults {
                 ?.basis
                 ?.currentVolume
 
-    /** The last day a load on [day] reads calendar events through: the longest plan from the default start (SPEC AC 24). */
-    fun eventsThrough(day: LocalDate): LocalDate =
-        PlanRequestValidator.defaultStartDate(day).plusWeeks(PlanRequestValidator.LONGEST_PLAN_WEEKS.toLong())
+    /**
+     * The last day a load on [day] reads calendar events through: the longest plan from the default start, or [lastDay],
+     * the form's plan's last day, when that is later (SPEC AC 24).
+     */
+    fun eventsThrough(
+        day: LocalDate,
+        lastDay: LocalDate?,
+    ): LocalDate {
+        val longest = PlanRequestValidator.defaultStartDate(day).plusWeeks(PlanRequestValidator.LONGEST_PLAN_WEEKS.toLong())
+        return lastDay?.let { maxOf(it, longest) } ?: longest
+    }
 
     /** The first day calendar events are read from for a load on [day]: as far back as a recent injury counts. */
     fun eventsFrom(day: LocalDate): LocalDate = day.minusWeeks(Analytics.RECENT_INJURY_WEEKS)

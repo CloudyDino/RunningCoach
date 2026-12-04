@@ -8,6 +8,7 @@ import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.RecoveryRace
 import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.parseGoalTime
+import java.time.LocalDate
 
 /** The plan request a plan-builder form describes, read before validation. */
 internal object GeneratorRequest {
@@ -117,4 +118,16 @@ internal object GeneratorRequest {
                 form.postRaceDate?.let { date -> RecoveryRace(date, form.postRaceDistanceM).let { PlanGoalInput.PostRace(it, vRace(it)) } }
             }
         }
+
+    /**
+     * The last day of the plan [form] describes when it starts as set, or on the default start after [day]; null while
+     * its goal is incomplete or longer than any plan ([GeneratorDefaults.planLastDay]).
+     */
+    fun lastDay(
+        form: GeneratorState,
+        day: LocalDate,
+    ): LocalDate? {
+        val goal = goal(form, mutableMapOf()) { null }?.goal() ?: return null
+        return GeneratorDefaults.planLastDay(goal, form.startDate ?: PlanRequestValidator.defaultStartDate(day))
+    }
 }

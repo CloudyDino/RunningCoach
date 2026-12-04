@@ -357,14 +357,16 @@ class GeneratorHolder(
             val history = listed + session.activitiesBefore(from, day)
             val detailIds = listed.filter { it.race || it.id in stored.hardEffortActivityIds }.map { it.id }.toSet()
             val activities = if (detailIds.isEmpty()) listed else session.activities(from, day, detailIds)
+            // Through the plan's last day as the form stands, when that is past the longest plan from the default start.
+            val through = GeneratorDefaults.eventsThrough(day, GeneratorRequest.lastDay(state.value, day))
             val events =
                 try {
-                    session.eventsOverlapping(GeneratorDefaults.eventsFrom(day), GeneratorDefaults.eventsThrough(day))
+                    session.eventsOverlapping(GeneratorDefaults.eventsFrom(day), through)
                 } catch (e: IntervalsApiException) {
                     null
                 }
             val weekdays = readAthlete()?.let { DtoMapping.weekdayAvailability(it, session.services.logger) }
-            val inputs = LoadedInputs.of(day, stored, history, events, applied, weekdays)
+            val inputs = LoadedInputs.of(day, stored, history, events, through, applied, weekdays)
             loaded = inputs
             val runs = activities.filter { it.type in RUN_TYPES }.sortedByDescending { it.startDateLocal }
             val candidates = candidatesFor(runs, stored, day)
@@ -393,6 +395,8 @@ class GeneratorHolder(
             inputsCurrent = true
             refreshDefaultCeiling()
             schedulePreview()
+            // The form moved past the calendar read while this load ran: read it again.
+            if (readsPastEvents(state.value)) scope.launch { load() }
         }
     }
 
@@ -777,7 +781,7 @@ class GeneratorHolder(
      * Applies an input change; any preview no longer matches the inputs, so it is dropped, and so is the default
      * ceiling unless [keepDefault] (a ceiling or plan-name edit, which the default does not depend on). A dropped
      * default is computed again for the new inputs, cancelling the computation for the old ones, and a new preview is
-     * scheduled.
+     * scheduled. A plan that now runs past the calendar the last load read reads it again (SPEC AC 24).
      */
     private fun edit(
         keepDefault: Boolean = false,
@@ -798,6 +802,8 @@ class GeneratorHolder(
         }
         if (!keepDefault) refreshDefaultCeiling()
         schedulePreview()
+        // A load in flight checks once it lands.
+        if (inputsCurrent && readsPastEvents(state.value)) load()
     }
 
     /** An edit to the prefilled [field], which loads and edits then leave as set, its help line gone (SPEC AC 189). */
@@ -808,6 +814,13 @@ class GeneratorHolder(
     ) {
         touched += field
         edit(keepDefault) { transform(it).withHelp(field, null) }
+    }
+
+    /** Whether [form]'s plan runs past the last day the last load read calendar events through (SPEC AC 24). */
+    private fun readsPastEvents(form: GeneratorState): Boolean {
+        val through = loaded.eventsThrough ?: return false
+        val day = loaded.today ?: return false
+        return GeneratorRequest.lastDay(form, day)?.let { it > through } == true
     }
 
     /** The selected athlete's profile, or null when it cannot be read: their weekday availability is then missing (AC 57). */

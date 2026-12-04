@@ -28,6 +28,7 @@ import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.time.LocalDate
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -108,6 +109,41 @@ class GeneratorPlanTypesTest {
             val predicted = assertNotNull(GoalPrediction.predict(vdot, TEN_K_M, PlanRequestValidator.fullWeeks(start, bed.raceDate)))
             assertEquals(formatDuration(GoalPrediction.withAway(predicted.timeSec, 2).toLong()), state.goalTime)
             assertTrue(assertNotNull(state.prefillHelp[Prefill.GOAL]).endsWith(" − 2 weeks away (+2%)"), state.prefillHelp[Prefill.GOAL])
+            session.close()
+        }
+
+    @Test
+    fun `AC 24 a start and race past the calendar read so far read it again through race day, holiday and race-day note included`() =
+        runTest {
+            // Today Wed 3 Mar 2027: a load reads events through the default start's 31st week, Mon 11 Oct. A plan from
+            // 5 Apr to a race on Sat 23 Oct runs past that, into a holiday over race day.
+            val start = LocalDate.of(2027, 4, 5)
+            val race = LocalDate.of(2027, 10, 23)
+            val trip = event(9, "HOLIDAY", race.minusDays(1), race.plusDays(1), name = "Autumn trip")
+            bed.athlete(OWNER, events = "[$trip]")
+            val (session, holder) = bed.holder(this)
+            holder.load().join()
+            val events = { bed.server.requests.filter { it.path == "/athlete/$OWNER/events" } }
+            assertEquals(listOf("2027-10-11"), events().map { it.query["newest"] })
+            assertNull(holder.state.value.raceDayNote)
+
+            holder.setStartDate(start)
+            bed.fillRace(holder)
+            holder.setRaceDate(race)
+            val state = holder.reloaded()
+
+            assertEquals("$race", events().last().query["newest"], "read again through race day")
+            assertEquals("Race day is inside Autumn trip (22 Oct – 24 Oct); the race stays on race day.", state.raceDayNote)
+            holder.previewNow().join()
+            val plan = assertNotNull(holder.state.value.preview, "${holder.state.value.fieldErrors}")
+            assertEquals(
+                dates(race.minusDays(1), race.plusDays(1), DayAvailability(Availability.UNAVAILABLE)).filterKeys { it <= race },
+                plan.spec.availability.days,
+            )
+            // A plan inside the read window starts no load.
+            holder.setRaceDate(race.minusWeeks(2))
+            testScheduler.runCurrent()
+            assertFalse(holder.state.value.loading)
             session.close()
         }
 
