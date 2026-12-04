@@ -20,6 +20,7 @@ import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.WeekLevels
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutKind
+import com.runningcoach.domain.Zone
 import com.runningcoach.domain.leadInWeeks
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.weekIndexFrom
@@ -238,7 +239,7 @@ class RevisionService(
                         DtoMapping.stretchRecord(action.stretch, Availability.UNAVAILABLE),
                 // Its capped days are judged by date, its accepted stretch's return window among them.
                 runCaps = null,
-                levels = levels(replaced, plan, runsPerWeek, start, tomorrow, last)?.let(DtoMapping::weekLevelsRecord),
+                levels = levels(replaced, plan, basis, runsPerWeek, start, tomorrow, last)?.let(DtoMapping::weekLevelsRecord),
                 revisedFrom = replaced.folderId,
             )
         }
@@ -292,18 +293,22 @@ class RevisionService(
          * The levels of the revised folder from [start] through [last], requested from [tomorrow] (SPEC AC 219): those
          * rule 1 holds the replaced [plan] to at [runsPerWeek] ([ProgressionRule.planLevels]), rebased by calendar week.
          * A lead-in is the rest of a week the replaced plan judged, so it is held as that plan held the week: whole to its
-         * level, or, the rest of the replaced plan's own lead-in, as that lead-in was held (AC 220, 221).
+         * level, or, the rest of the replaced plan's own lead-in, as that lead-in was held (AC 220, 221). A record with
+         * neither levels nor a basis gives its levels as [legacyLevels] does, from [todays] basis.
          */
         private fun levels(
             replaced: PlanRecord,
             plan: AnalysedPlan,
+            todays: ProgressionBasis?,
             runsPerWeek: Int,
             start: LocalDate,
             tomorrow: LocalDate,
             last: LocalDate,
         ): WeekLevels? {
             val basis = replaced.basis?.let(DtoMapping::progressionBasis)
-            val levels = ProgressionRule.planLevels(plan, DtoMapping.planIntent(replaced), basis, runsPerWeek) ?: return null
+            val levels =
+                ProgressionRule.planLevels(plan, DtoMapping.planIntent(replaced), basis, runsPerWeek)
+                    ?: return legacyLevels(plan, todays, runsPerWeek, start, tomorrow, last)
             val leadIn = leadInWeeks(start, tomorrow)
             val replacedStart = checkNotNull(plan.folder.startDate)
             val rebased =
@@ -319,6 +324,32 @@ class RevisionService(
             val runs = plan.week(week).count { it.kind != WorkoutKind.RACE }
             val held = levels.leadIn ?: ((levels.weeks.firstOrNull() ?: levels.beforeWeek1) * runs / runsPerWeek)
             return rebased.copy(leadIn = held, beforeLeadIn = levels.beforeLeadIn ?: levels.beforeWeek1)
+        }
+
+        /**
+         * The levels of the revised folder from [start] through [last], requested from [tomorrow], when the replaced
+         * [plan]'s record stores neither levels nor a basis (one written before them): its full weeks at the levels
+         * [basis], the athlete's today, gives them at [runsPerWeek], as rule 1 would recompute them from the record's
+         * basis, with its lead-in held whole to the replaced plan's own planned volume for that calendar week, so the rest
+         * of the week is not judged as a share of full week 1 (AC 220). None without a lead-in or a current volume, when
+         * rule 1 judges the folder as it would without them.
+         */
+        private fun legacyLevels(
+            plan: AnalysedPlan,
+            basis: ProgressionBasis?,
+            runsPerWeek: Int,
+            start: LocalDate,
+            tomorrow: LocalDate,
+            last: LocalDate,
+        ): WeekLevels? {
+            val leadIn = leadInWeeks(start, tomorrow)
+            val week = weekIndexFrom(checkNotNull(plan.folder.startDate), start)
+            val current = basis?.currentVolume
+            if (leadIn == 0 || week !in 0 until plan.weekCount || current == null) return null
+            val step = ProgressionRule.perSessionStep(plan.method.volumeUnit, plan.paces[Zone.E]?.fastSecPerMi)
+            val fullWeeks = (weekIndexFrom(start, last) + 1 - leadIn).coerceAtLeast(1)
+            val planned = plan.week(week).filter { it.kind != WorkoutKind.RACE }.sumOf { it.volume }
+            return WeekLevels(current, ProgressionRule.levels(current, basis.regainVolume, runsPerWeek, step, fullWeeks), leadIn = planned)
         }
     }
 }

@@ -46,6 +46,7 @@ import com.runningcoach.domain.StepNode
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.WorkoutClassifier
+import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.statedAmount
 import com.runningcoach.domain.weekIndexFrom
@@ -475,6 +476,33 @@ class RevisionServiceTest {
                     .getValue("$REVISED_ID")
                     .levels,
             )
+        }
+
+    @Test
+    fun `AC 220 a legacy record with neither levels nor basis accepted midweek holds its lead-in to the replaced week`() =
+        runTest {
+            shortTrip(WEDNESDAY_OF_WEEK_6)
+            Library()
+            storePrefs(replacedRecord.copy(levels = null, basis = null))
+            val (before, _, result) = accepted(revisions())
+            assertIs<CreateResult.Success>(result)
+            val leadIn = { s: Suggestion -> s.targetDate?.let { mondayOnOrBefore(it) == revisedStart } == true }
+            val rule1 = { c: AnalysisContext -> c.suggestions.filter { it.ruleId == RuleIds.rule(1) } }
+            assertTrue(rule1(before).any(leadIn), "the replaced plan, walked from today's basis, cuts this week")
+
+            val after = analyse()
+
+            assertEquals(REVISED_ID, after.folderId)
+            assertEquals(emptyList(), rule1(after).filter(leadIn).map { it.reason }, "the rest of this week, held to the whole week")
+            val record = store.load().plans.getValue("$REVISED_ID")
+            val week = weekIndexFrom(start, revisedStart)
+            val planned = plan.workouts.filter { it.weekIndex == week && it.kind != WorkoutKind.RACE }.sumOf { it.volume }
+            assertEquals(planned, record.levels?.leadIn)
+            // Every later week is judged as the record without levels judges it, from its basis.
+            store.update { it.copy(plans = it.plans + ("$REVISED_ID" to record.copy(levels = null))) }
+            val unheld = analyse()
+            assertTrue(rule1(unheld).any(leadIn), "without them the lead-in is held to a share of full week 1, and cut")
+            assertEquals(rule1(unheld).filterNot(leadIn).map { it.reason }, rule1(after).filterNot(leadIn).map { it.reason })
         }
 
     @Test
