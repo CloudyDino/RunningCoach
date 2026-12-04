@@ -70,7 +70,7 @@ sealed interface PlanValidation {
  * A validated request: [startDate] is the athlete's first day, [weeks] counts from [folderStart] through race week, or
  * through the last full week of a plan without a race, which has no [raceDate]; [anchorVdot] sets every band. The volume
  * inputs, the goal, the down-week interval, the availability, the limited weekdays and the plan type are
- * [PlanRequest]'s. A Post-race plan's [postRace] carries the V_race it was built from, which is its [currentVolume].
+ * [PlanRequest]'s. A Post-race plan recovers from [postRace], its V_race being its [currentVolume].
  */
 data class PlanSpec(
     val name: String,
@@ -94,7 +94,7 @@ data class PlanSpec(
     val availability: PlanAvailability = PlanAvailability.NONE,
     val limitedWeekdays: Map<DayOfWeek, Int?> = emptyMap(),
     val planType: PlanType = PlanType.RACE,
-    val postRace: PostRaceInput? = null,
+    val postRace: RecoveryRace? = null,
 ) {
     /** The Monday on or before [startDate]: intervals.icu dates every plan workout from it (SPEC AC 129). */
     val folderStart: LocalDate get() = mondayOnOrBefore(startDate)
@@ -115,7 +115,7 @@ data class PlanSpec(
     val endDate: LocalDate
         get() =
             raceDate
-                ?: postRace?.let { PostRace.lastRecoveryDay(it.raceDate, it.raceDistanceM) }
+                ?: postRace?.lastRecoveryDay
                 ?: folderStart.plusWeeks(weeks.toLong()).minusDays(1)
 
     /** The week index, in weeks from [folderStart], of full week [fullWeek] (week 1 is the first). */
@@ -330,7 +330,7 @@ object PlanRequestValidator {
         val downWeeks = req.planType.hasDownWeeks
         val leadIn = leadInWeeks(mondayOnOrBefore(start), start)
         val baseWeeks = req.baseWeeks ?: DEFAULT_BASE_WEEKS
-        val lastRecoveryDay = postRace?.let { PostRace.lastRecoveryDay(it.raceDate, it.raceDistanceM) }
+        val lastRecoveryDay = postRace?.race?.lastRecoveryDay
         val weeks =
             when (req.planType) {
                 PlanType.RACE -> req.raceDate?.let { planWeeks(start, it) }
@@ -442,7 +442,7 @@ object PlanRequestValidator {
                 availability = req.availability,
                 limitedWeekdays = req.limitedWeekdays,
                 planType = req.planType,
-                postRace = postRace?.copy(vRace = currentVolume),
+                postRace = postRace?.race,
             ),
         )
     }

@@ -4,6 +4,7 @@ import com.runningcoach.domain.AppliedPlanRef
 import com.runningcoach.domain.CheckNames
 import com.runningcoach.domain.CheckResult
 import com.runningcoach.domain.CheckStatus
+import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanVerifier
 import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.VerificationInput
@@ -51,6 +52,7 @@ class VerificationRunner(
                 today = today,
                 scope = scope,
                 external = record?.external ?: true,
+                intent = record?.takeUnless { it.external }?.let(DtoMapping::planIntent) ?: PlanIntent.NONE,
             ),
         )
     }

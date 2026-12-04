@@ -1,5 +1,6 @@
 package com.runningcoach.domain
 
+import com.runningcoach.domain.Rule
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.PostRaceChecks
 import org.junit.jupiter.api.Test
@@ -24,9 +25,12 @@ class PostRacePlanTest {
             (1..days).forEach { assertEquals(PostRaceChecks.share(distance, it), PostRace.share(distance, it), "$distance day $it") }
             assertNull(PostRace.share(distance, days + 1), "$distance past the end")
         }
+        // Rest days are the days with no share: 5 after a half, 2 after a marathon, none after any other distance.
         assertEquals(
             listOf(0, 0, 0, 0, 5, 2),
-            listOf(METERS_PER_MILE, FIVE_K_M, TEN_K_M, FIFTEEN_K_M, HALF_MARATHON_M, MARATHON_M).map(PostRace::restDays),
+            listOf(METERS_PER_MILE, FIVE_K_M, TEN_K_M, FIFTEEN_K_M, HALF_MARATHON_M, MARATHON_M).map { d ->
+                (1..PostRace.recoveryDays(d)).takeWhile { PostRace.share(d, it) == null }.size
+            },
         )
         assertEquals(PostRaceChecks.MARATHON_RUNS, (1..5).map { PostRace.maxRuns(MARATHON_M, it) })
         assertNull(PostRace.maxRuns(HALF_MARATHON_M, 1))
@@ -66,6 +70,104 @@ class PostRacePlanTest {
         assertEquals(1, plan.workouts.count { PlanFixtures.leaves(it).any { leaf -> leaf.hasLabel(StepLabels.STRIDES) } })
     }
 
+    @Test
+    fun `a half's full-share band and a 15K's both bands are exactly share x V_race over 5 runs, tied runs included (AC 124)`() {
+        // Race Sunday 7 Mar, 60 mi a week, 5 runs Mon, Tue, Wed, Fri, Sun: every recovery week is a calendar week.
+        val method = DanielsMethod()
+        val miles = { distance: Double ->
+            generate(PlanFixtures.postRaceRequest(method, distance)).workouts.associate {
+                ChronoUnit.DAYS.between(PlanFixtures.START.minusDays(1), it.date).toInt() to
+                    PlanFixtures.stepVolume(it, VolumeUnit.DISTANCE_M) / METERS_PER_MILE
+            }
+        }
+        val half = miles(HALF_MARATHON_M)
+        val fifteenK = miles(FIFTEEN_K_M)
+
+        // Days 20-35 at 1.00 x 60 / 5; the last run carries strides inside its whole units.
+        val full = half.filterKeys { it >= 20 }
+        assertEquals(listOf(21, 22, 23, 24, 26, 28, 29, 30, 31, 33, 35), full.keys.sorted())
+        full.forEach { (day, volume) -> assertEquals(12.0, volume, if (day == 35) 0.1 else 1e-9, "half day $day") }
+        // Days 1-7 at 0.50 x 60 / 5 and days 8-14 at 0.75 x 60 / 5, the last with strides.
+        assertEquals(listOf(1, 2, 3, 5, 7, 8, 9, 10, 12, 14), fifteenK.keys.sorted())
+        fifteenK.forEach { (day, volume) ->
+            assertEquals(if (day <= 7) 6.0 else 9.0, volume, if (day == 14) 0.1 else 1e-9, "15K day $day")
+        }
+    }
+
+    @Test
+    fun `three runs a week keep AC 124's runs exactly, the largest past the long-run share, with no rule 2 finding (AC 124, 126)`() {
+        // Race Sunday 7 Mar, 40 mi a week over Tue, Thu and Sun: 0.50, 0.75 and 1.00 x 40 / 3 are 6.6, 10.0 and 13.3 mi.
+        val method = DanielsMethod()
+        val plan = { distance: Double ->
+            val request = PlanFixtures.postRaceRequest(method, distance, runsPerWeek = 3)
+            generate(request.copy(postRace = request.postRace?.copy(vRace = 40 * METERS_PER_MILE)))
+        }
+        val milesOn = { p: GeneratedPlan, day: Long ->
+            PlanFixtures.stepVolume(p.workouts.single { it.date == PlanFixtures.START.plusDays(day - 1) }, VolumeUnit.DISTANCE_M) /
+                METERS_PER_MILE
+        }
+        val half = plan(HALF_MARATHON_M)
+        val fiveK = plan(FIVE_K_M)
+        val marathon = plan(MARATHON_M)
+
+        assertEquals(listOf(DayOfWeek.TUESDAY, DayOfWeek.THURSDAY, DayOfWeek.SUNDAY), schedule(half.spec).runDays)
+        val expected = mapOf(9L to 6.6, 11L to 6.6, 14L to 10.0, 16L to 10.0, 18L to 10.0, 21L to 13.3)
+        expected.forEach { (day, miles) -> assertEquals(miles, milesOn(half, day), 1e-9, "half day $day") }
+        assertEquals(10.0, milesOn(fiveK, 7), 0.1, "the strides run")
+        listOf(2L, 4L).forEach { assertEquals(6.6, milesOn(fiveK, it), 1e-9, "5K day $it") }
+        assertEquals(10.0, milesOn(marathon, 21), 1e-9)
+        for (p in listOf(half, fiveK, marathon)) {
+            PostRaceChecks.assertRecoveryPlan(p)
+            PlanFixtures.assertIntentHolds(p)
+        }
+        // The half's weeks 2 and 3 hold a run past 35% of their week: a Race plan's analysis would flag one of them.
+        assertTrue(PlanFixtures.analyse(half, half.intent.copy(planType = PlanType.RACE)).any { it.ruleId == Rule.R2.id })
+        assertTrue(PlanFixtures.analyse(half, half.intent).none { it.ruleId == Rule.R2.id })
+    }
+
+    @Test
+    fun `away days that hold no recovery run take nothing from the runs around them (AC 29, 49, 123)`() {
+        val method = DanielsMethod()
+        val vRace = 40 * METERS_PER_MILE
+        val assertUnchanged = { request: PlanRequest, away: ClosedRange<LocalDate>, expected: Map<LocalDate, Double> ->
+            val (plan, off) = PlanFixtures.plans(request.copy(availability = PlanFixtures.away(away)))
+            assertEquals(off.workouts.map { it.date to it.description }, plan.workouts.map { it.date to it.description }, "$away")
+            expected.forEach { (date, miles) ->
+                assertEquals(miles, plan.workouts.single { it.date == date }.volume / METERS_PER_MILE, 1e-9, "$date")
+            }
+        }
+        // A marathon on Sunday 7 Mar: Monday and Tuesday are its rest days, so week 1's Wed, Fri and Sun keep 6.6 mi.
+        val marathon = PlanFixtures.postRaceRequest(method, MARATHON_M)
+        val start = PlanFixtures.START
+        assertUnchanged(
+            marathon.copy(postRace = marathon.postRace?.copy(vRace = vRace)),
+            start..start.plusDays(1),
+            listOf(2L, 4L, 6L).associate { start.plusDays(it) to 6.6 },
+        )
+        // A 10K on Wednesday 3 Mar from Thursday: away Thursday 11 to Sunday 14, after recovery ends on Wednesday 10.
+        val tenK = PlanFixtures.postRaceRequest(method, TEN_K_M, start = PlanFixtures.TODAY.plusDays(1), raceDate = PlanFixtures.TODAY)
+        assertUnchanged(
+            tenK.copy(postRace = tenK.postRace?.copy(vRace = vRace)),
+            start.plusDays(3)..start.plusDays(6),
+            listOf(0L, 1L).associate { start.plusDays(it) to 6.0 },
+        )
+    }
+
+    @Test
+    fun `a run limit on an exact multiple of the unit keeps every unit, so a half share of 40 mi over 7 runs is 2 point 8 mi (AC 124)`() {
+        for (unit in VolumeUnit.entries) {
+            val whole = ProgressionRule.roundingUnit(unit)
+            (1..1000).forEach { k -> assertEquals(k, limitUnits(k * whole, whole), "$unit $k units") }
+        }
+        val request = PlanFixtures.postRaceRequest(DanielsMethod(), HALF_MARATHON_M, runsPerWeek = 7)
+        val plan = generate(request.copy(postRace = request.postRace?.copy(vRace = 40 * METERS_PER_MILE)))
+        val cap = GradedReturn.cap(0.5, 40 * METERS_PER_MILE, 7, VolumeUnit.DISTANCE_M)
+
+        assertEquals(2.8, cap / METERS_PER_MILE, 1e-9)
+        // Days 6-12, Saturday 13 to Friday 19 Mar, at 0.50.
+        (5L..11L).forEach { assertEquals(cap, plan.workouts.single { w -> w.date == PlanFixtures.START.plusDays(it) }.volume, 1e-6) }
+    }
+
     @ParameterizedTest(name = "{0}")
     @MethodSource("methods")
     fun `a marathon's recovery weeks hold 3, 3, 4, 4 and 5 runs, never more than the runs per week (AC 125)`(method: TrainingMethod) {
@@ -93,7 +195,7 @@ class PostRacePlanTest {
         )
         val typedSpec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(noVRace.copy(currentVolumeEdited = true))).spec
         assertEquals(typed, typedSpec.currentVolume)
-        assertEquals(typed, typedSpec.postRace?.vRace)
+        assertEquals(RecoveryRace(checkNotNull(request.postRace).raceDate, TEN_K_M), typedSpec.postRace)
         val vRaceSpec =
             assertIs<PlanValidation.Ok>(
                 PlanRequestValidator.validate(request.copy(currentVolume = typed, currentVolumeEdited = true)),

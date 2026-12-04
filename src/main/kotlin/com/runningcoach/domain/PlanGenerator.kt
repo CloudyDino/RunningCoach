@@ -697,7 +697,12 @@ internal class PlanContext(
             PlanType.RACE -> raceLayout(progressionWeeks(), checkNotNull(spec.raceDate) { "A validated race plan has its race date" })
             PlanType.BASE -> Layout(this, withHillSprints(progressionWeeks()), emptyList())
             PlanType.MAINTENANCE -> Layout(this, progressionWeeks(), emptyList())
-            PlanType.POST_RACE -> Layout(this, recoveryWeeks(checkNotNull(spec.postRace)), emptyList())
+            PlanType.POST_RACE ->
+                Layout(
+                    this,
+                    recoveryWeeks(checkNotNull(spec.postRace) { "A validated Post-race plan has its race" }),
+                    emptyList(),
+                )
         }
 
     /** A race plan's training [weeks], the taper applied to the last of them, then race week with the race on [raceDate]. */
@@ -745,17 +750,16 @@ internal class PlanContext(
     /**
      * A Post-race plan's weeks after [postRace] (SPEC AC 122–128). Recovery week r, days 7r − 6 to 7r after race day,
      * keeps its scheduled run days nearest its end, at most [PostRace.maxRuns]; each kept day from the start date on
-     * that is no rest day holds one easy run of its [PostRace.share] of V_race over the days its week keeps, floored to
-     * the unit ([GradedReturn.cap]), within the per-run guard of the full weeks before it (AC 56), and none under the
-     * method minimum. Away days drop their runs and held days hold theirs, as in every plan (AC 49), and a full week
-     * with k of its n run days away keeps at most n − k of n of its volume without them (AC 29). A full week of enough
-     * runs to be held to the long-run share has its longest run shortened to it ([withinShare]): recovery runs are no
-     * long runs, but the analysis reads such a week's longest run as one. Daniels' strides ride on the last run of the
-     * last 7 recovery days that can carry them and keep its week within the share (AC 126).
+     * that is no rest day holds one easy run of its [PostRace.share] of V_race, the plan's current volume, over the days
+     * its week keeps, floored to the unit ([GradedReturn.cap]), within the per-run guard of the full weeks before it
+     * (AC 56), and none under the method minimum. These runs are no long runs (AC 126), so no share shortens them. Away
+     * days drop their runs and held days hold theirs, as in every plan (AC 49, [held]), and a full week with k of the n
+     * days holding its recovery runs away keeps at most n − k of n of its volume without them ([HeldDays.kept], AC 29):
+     * a rest day, a day past the recovery or one its week does not keep holds no run, so its being away takes nothing.
+     * Daniels' strides ride on the last run of the last 7 recovery days that can carry them (AC 126).
      */
-    private fun recoveryWeeks(postRace: PostRaceInput): List<Week> {
+    private fun recoveryWeeks(postRace: RecoveryRace): List<Week> {
         val distance = postRace.raceDistanceM
-        val vRace = checkNotNull(postRace.vRace) { "A validated Post-race spec has its V_race" }
         val formula =
             (1..PostRace.recoveryDays(distance) / DAYS_PER_WEEK)
                 .flatMap { r ->
@@ -766,30 +770,31 @@ internal class PlanContext(
                     val kept = scheduled.takeLast(PostRace.maxRuns(distance, r) ?: scheduled.size)
                     kept.mapNotNull { (day, date) ->
                         val share = PostRace.share(distance, day)?.takeIf { date >= spec.startDate } ?: return@mapNotNull null
-                        date to heldDays.wholeUnits(GradedReturn.cap(share, vRace, kept.size, volumeUnit))
+                        date to heldDays.wholeUnits(GradedReturn.cap(share, spec.currentVolume, kept.size, volumeUnit))
                     }
                 }.toMap()
-        val runDays = schedule.runDays.size
         val earlier = mutableListOf<Double>()
         val weeks =
             (0 until spec.weeks).map { index ->
                 val limit = limitUnits(perRunLimit(earlier))
-                val full = index >= spec.leadInWeeks
-                val capped =
+                val guarded =
                     formula
                         .filterKeys { weekIndexFrom(spec.folderStart, it) == index }
-                        .map { (date, units) -> date to minOf(units, limit, heldDays.hold(date)?.capUnits ?: units) }
+                        .map { (date, units) -> date to minOf(units, limit) }
                         .filter { it.second >= shakeoutUnits }
-                val awayDays = schedule.runDays.count { heldDays.away(dateIn(index, it)) }
-                val kept = capped.filterNot { heldDays.away(it.first) }
+                // The week's own run days, without time away: a held day caps its run, one capped under the minimum holds none.
+                val held = held(index, guarded.map { it.first.dayOfWeek })
+                val unscaled =
+                    guarded
+                        .filterNot { (date, _) -> date.dayOfWeek in held.skip - held.away }
+                        .map { (date, units) -> date to minOf(units, held.caps[date.dayOfWeek] ?: units) }
+                val kept = unscaled.filterNot { (date, _) -> date.dayOfWeek in held.away }
+                val full = index >= spec.leadInWeeks
                 val runs =
-                    when {
-                        !full -> kept
-                        awayDays == 0 -> recoveryShare(kept)
-                        else -> {
-                            val bound = HeldDays.kept(recoveryShare(capped).sumOf { it.second }.toDouble(), runDays, awayDays)
-                            recoveryShare(scaledUnder(kept, bound))
-                        }
+                    if (!full || kept.size == unscaled.size) {
+                        kept
+                    } else {
+                        scaledUnder(kept, HeldDays.kept(unscaled.sumOf { it.second }.toDouble(), unscaled.size, unscaled.size - kept.size))
                     }
                 if (full) {
                     earlier += runs.map { it.second * unit }
@@ -800,18 +805,12 @@ internal class PlanContext(
         val strides = builder.strides(bands)
         val stridesOn =
             strides?.let { step ->
-                val lastWeek = PostRace.lastRecoveryDay(postRace.raceDate, distance).minusDays(DAYS_PER_WEEK - 1L)
-                val withStrides = { index: Int, on: LocalDate ->
-                    weeks[index].map { (date, units) -> recoveryRun(date, units, step.takeIf { date == on }) }
-                }
+                val lastWeek = postRace.lastRecoveryDay.minusDays(DAYS_PER_WEEK - 1L)
                 weeks
-                    .flatMapIndexed { index, runs -> runs.map { (date, units) -> Triple(index, date, units) } }
-                    .lastOrNull { (index, date, units) ->
-                        date >= lastWeek &&
-                            heldDays.hold(date)?.extra != false &&
-                            units - unitsOf(step) >= shakeoutUnits &&
-                            keepsRecoveryShare(index, withStrides(index, date))
-                    }?.second
+                    .flatten()
+                    .lastOrNull { (date, units) ->
+                        date >= lastWeek && heldDays.hold(date)?.extra != false && units - unitsOf(step) >= shakeoutUnits
+                    }?.first
             }
         return weeks.mapIndexed { index, runs ->
             Week(index, runs.map { (date, units) -> recoveryRun(date, units, strides.takeIf { date == stridesOn }) }, emptyList(), null)
@@ -825,40 +824,27 @@ internal class PlanContext(
         strides: StepNode?,
     ): Draft = strides?.let { easyWith(date, units, it) } ?: easyRun(date, units)
 
-    /** A full recovery week's [runs] (date, units), its longest shortened to the long-run share when the week is held to it. */
-    private fun recoveryShare(runs: List<Pair<LocalDate, Int>>): List<Pair<LocalDate, Int>> {
-        if (!spec.method.longRunShareBinds(runs.size)) return runs
-        val byDay = runs.associate { it.first.dayOfWeek to it.first }
-        return withinShare(runs.map { it.first.dayOfWeek to it.second }, 0.0).map { (day, units) -> byDay.getValue(day) to units }
-    }
-
-    /** Whether week [index]'s [drafts] keep the long-run share the analysis holds a full week of enough runs to. */
-    private fun keepsRecoveryShare(
-        index: Int,
-        drafts: List<Draft>,
-    ): Boolean {
-        val volumes = drafts.map { it.volume }
-        return index < spec.leadInWeeks ||
-            !spec.method.longRunShareBinds(volumes.size) ||
-            spec.method.longRunPassesShare(volumes.max(), volumes)
-    }
-
-    /** [runs] (date, units) each scaled by the same factor to total at most [bound], any then under the method minimum dropped. */
+    /**
+     * [runs] (date, units) each scaled by the same factor to total at most [bound], floored to the unit with an exact
+     * multiple kept whole, any then under the method minimum dropped.
+     */
     private fun scaledUnder(
         runs: List<Pair<LocalDate, Int>>,
         bound: Double,
     ): List<Pair<LocalDate, Int>> {
         val total = runs.sumOf { it.second }
         if (total <= bound) return runs
-        return runs.map { (date, units) -> date to floorUnits(units * bound / total, 1.0) }.filter { it.second >= shakeoutUnits }
+        return runs
+            .map { (date, units) ->
+                date to floor(units * bound / total + FLOOR_SLACK).toInt()
+            }.filter { it.second >= shakeoutUnits }
     }
 
     /**
      * Race week's [runs] (day, units, in weekday order) shortened, longest first, until the longest keeps the long-run
      * share of race week with the race's [raceVolume]: the taper week took AC 61's exception, so race week may not take
      * a second. A run that would drop under the method minimum is dropped instead, the one furthest from the race
-     * first, so race week keeps the days nearest the race as its budget trim does. A recovery week, of enough runs to be
-     * held to the share and no race, is shortened the same way ([recoveryShare]).
+     * first, so race week keeps the days nearest the race as its budget trim does.
      */
     private fun withinShare(
         runs: List<Pair<DayOfWeek, Int>>,
@@ -1270,7 +1256,7 @@ internal class PlanContext(
             ).withIndex()
                 // A week without a long run takes no share check: one its away days left without one (AC 39), one its
                 // limited weekdays leave too few run days for one (AC 40, 58), and every recovery week (AC 126), which
-                // [recoveryWeeks] holds to the share the analysis reads it by.
+                // the analysis does not hold to the share either ([PlanType.hasLongRuns]).
                 .filterNot { (i, workouts) ->
                     val recovery =
                         when (spec.planType) {
@@ -1374,11 +1360,11 @@ internal fun floorUnits(
     unit: Double,
 ): Int = floor(value / unit - FLOOR_SLACK).toInt()
 
-/** Whole [unit]s a run may take under [limit], kept from dropping one by float error. */
+/** Whole [unit]s a run may take under [limit], an exact multiple of [unit] kept whole despite float error (2.8 mi is 28 tenths). */
 internal fun limitUnits(
     limit: Double,
     unit: Double,
-): Int = floorUnits(limit + FLOOR_SLACK * unit, unit)
+): Int = floor(limit / unit + FLOOR_SLACK).toInt()
 
 /** [units] split over [count] runs as evenly as whole units allow, spare units to the earliest runs. */
 internal fun distribute(

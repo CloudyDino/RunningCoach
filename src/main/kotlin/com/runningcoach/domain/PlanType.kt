@@ -44,6 +44,17 @@ enum class PlanType {
                 MAINTENANCE -> false
             }
 
+    /**
+     * Whether the plan's weeks hold long runs, so rule 2 and the verifier's long-run check hold them to the long-run
+     * share; a Post-race plan's recovery runs are all easy runs (SPEC AC 126), whatever their sizes.
+     */
+    val hasLongRuns: Boolean
+        get() =
+            when (this) {
+                RACE, BASE, MAINTENANCE -> true
+                POST_RACE -> false
+            }
+
     /** Whether the plan takes down weeks; Maintenance and Post-race plans have none (SPEC AC 87, 118, 126). */
     val hasDownWeeks: Boolean
         get() =

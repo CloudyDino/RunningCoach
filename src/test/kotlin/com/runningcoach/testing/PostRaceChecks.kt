@@ -69,9 +69,10 @@ object PostRaceChecks {
 
     /**
      * AC 122–128 on [plan]: every run an easy step on a scheduled, kept, non-rest recovery day from the start date through
-     * the last recovery day; each at share × V_race ÷ the runs its recovery week keeps, floored to the unit, within the
-     * per-run guard, and shortened only as the longest run of a full week held to the long-run share; every such day
-     * whose run reaches the method minimum holding one; and Daniels' strides on exactly one run of the last 7 days.
+     * the last recovery day; each exactly share × V_race (the plan's current volume) ÷ the runs its recovery week keeps,
+     * floored to the unit, within the per-run guard, however it compares with its week's other runs, as none is a long
+     * run (AC 126); every such day whose run reaches the method minimum holding one; and Daniels' strides on exactly one
+     * run of the last 7 days.
      */
     fun assertRecoveryPlan(plan: GeneratedPlan) {
         val spec = plan.spec
@@ -80,7 +81,7 @@ object PostRaceChecks {
         val unit = method.volumeUnit
         val step = ProgressionRule.roundingUnit(unit)
         val distance = postRace.raceDistanceM
-        val vRace = checkNotNull(postRace.vRace)
+        val vRace = spec.currentVolume
         val days = RECOVERY_DAYS.getValue(distance)
         val lastDay = postRace.raceDate.plusDays(days.toLong())
         val dayOf = { w: PlannedWorkout -> ChronoUnit.DAYS.between(postRace.raceDate, w.date).toInt() }
@@ -133,21 +134,12 @@ object PostRaceChecks {
 
             val want = expected[workout.date] ?: throw AssertionError("AC 125 run on a day its week does not keep: $workout")
             val actual = PlanFixtures.stepVolume(workout, unit)
-            val week = plan.workouts.filter { it.weekIndex == workout.weekIndex }.map { PlanFixtures.stepVolume(it, unit) }
-            // A full week held to the long-run share may shorten its longest run to it.
-            val shortened = workout.weekIndex >= spec.leadInWeeks && method.longRunShareBinds(week.size) && actual >= week.max() - step
-            val strides = leaves.size > 1
             assertTrue(actual <= want + EPSILON, "AC 124 $workout $actual over $want")
-            if (!shortened) {
-                // Strides ride inside their run's whole units, so a run with them may land under a unit short.
-                if (strides) {
-                    assertTrue(
-                        actual > want - step,
-                        "AC 124 $workout $actual under $want",
-                    )
-                } else {
-                    assertEquals(want, actual, EPSILON, "AC 124 $workout")
-                }
+            // Strides ride inside their run's whole units, so a run with them may land under a unit short.
+            if (leaves.size > 1) {
+                assertTrue(actual > want - step, "AC 124 $workout $actual under $want")
+            } else {
+                assertEquals(want, actual, EPSILON, "AC 124 $workout")
             }
         }
         val planned = plan.workouts.map { it.date }.toSet()

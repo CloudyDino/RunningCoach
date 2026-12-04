@@ -1085,10 +1085,20 @@ class PlanGeneratorPropertiesTest {
                 "7 days ending 3 days before race day" to { _, race -> listOf(race.minusDays(9)..race.minusDays(3)) },
                 "the lead-in's long-run day" to { _, _ -> listOf(days(day(0, DayOfWeek.SUNDAY), 1)) },
                 "35 days" to { _, _ -> listOf(days(day(2, DayOfWeek.MONDAY), 35)) },
+                // A marathon's recovery runs to the Sunday of week 4: these stretches' return windows lie inside it.
+                "7 days in recovery week 2" to { _, _ -> listOf(days(day(1, DayOfWeek.MONDAY), 7)) },
+                "12 days ending in recovery week 3" to { _, _ -> listOf(days(day(1, DayOfWeek.WEDNESDAY), 12)) },
             )
 
         /** The away stretches plans without a race are checked around (SPEC AC 49), and their Base length. */
         private val NON_RACE_STRETCHES = listOf("3 days on the long-run day", "7-day build week", "35 days")
+
+        /**
+         * A Post-race plan's stretches: the non-race ones, and two whose return windows (halves after 7 and 12 days) cap
+         * recovery runs inside the plan (SPEC AC 33, 49).
+         */
+        private val RECOVERY_STRETCHES = listOf("7 days in recovery week 2", "12 days ending in recovery week 3")
+        private val POST_RACE_STRETCHES = NON_RACE_STRETCHES + RECOVERY_STRETCHES
         private const val NON_RACE_WEEKS = 12
 
         // A Maintenance plan's full weeks (SPEC AC 118).
@@ -1161,7 +1171,7 @@ class PlanGeneratorPropertiesTest {
                 PlanFixtures.methods().flatMap { method ->
                     listOf(3, 5).flatMap { runs ->
                         listOf(12, 18).flatMap { weeks ->
-                            AWAY_STRETCHES.keys.map {
+                            (AWAY_STRETCHES.keys - RECOVERY_STRETCHES.toSet()).map {
                                 // The 18-week plans take the method's down weeks, so a down week falls before, in and
                                 // after the stretches (AC 35, 96).
                                 AwayCase(
@@ -1180,7 +1190,7 @@ class PlanGeneratorPropertiesTest {
                 PlanFixtures.methods().flatMap { method ->
                     listOf(3, 5).flatMap { runs ->
                         listOf(PlanType.BASE, PlanType.MAINTENANCE, PlanType.POST_RACE).flatMap { type ->
-                            NON_RACE_STRETCHES.map {
+                            (if (type == PlanType.POST_RACE) POST_RACE_STRETCHES else NON_RACE_STRETCHES).map {
                                 AwayCase(
                                     method,
                                     runs,

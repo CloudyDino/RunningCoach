@@ -256,7 +256,7 @@ object DtoMapping {
             realignedLayoffLast = intent.realignedLayoff?.last?.toString(),
             postRaceDate = spec.postRace?.raceDate?.toString(),
             postRaceDistanceMeters = spec.postRace?.raceDistanceM,
-            postRaceVolume = spec.postRace?.vRace,
+            postRaceVolume = spec.currentVolume.takeIf { spec.postRace != null },
         )
     }
 

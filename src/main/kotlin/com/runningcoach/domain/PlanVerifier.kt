@@ -79,6 +79,8 @@ data class VerificationInput(
     val bands: MethodBands? = null,
     /** Whether the folder is an external plan not held to the app's rules: its rule-check failures are then reported as INFO. */
     val external: Boolean = false,
+    /** What the plan meant its weeks to be, as built or as its generated record stores it; [PlanIntent.NONE] when unknown. */
+    val intent: PlanIntent = PlanIntent.NONE,
 )
 
 /** Checks a read-back folder against what was written, ported from `R/scripts/plan_check.py`. */
@@ -113,6 +115,7 @@ object PlanVerifier {
                 today = today,
                 scope = VerificationScope.AfterCreate,
                 bands = plan.bands,
+                intent = plan.intent,
             ),
         )
     }
@@ -244,7 +247,8 @@ object PlanVerifier {
 
     /**
      * After a create, no week is flagged beyond the method's exceptions (AC 21); after an accept, the edit adds no
-     * violating week beyond the larger of the pre-edit violating-week count and the allowance (AC 26).
+     * violating week beyond the larger of the pre-edit violating-week count and the allowance (AC 26). A plan whose
+     * type has no long runs passes: its largest run is no long run (SPEC AC 126, [PlanType.hasLongRuns]).
      */
     private fun longRun(
         plan: AnalysedPlan,
@@ -252,6 +256,8 @@ object PlanVerifier {
     ): CheckResult {
         val method = input.method ?: return skipped(CheckNames.LONG_RUN, METHOD_UNKNOWN)
         if (input.folder.startDate == null) return skipped(CheckNames.LONG_RUN, NO_START)
+        val type = input.intent.planType
+        if (!type.hasLongRuns) return result(CheckNames.LONG_RUN, true, "no long run in a $type plan")
         val violations = WorkoutClassifier.longRunShareViolations(plan)
         val share = "long run above ${method.longRunMaxShare} of its week in weeks $violations"
         return when (val scope = input.scope) {
