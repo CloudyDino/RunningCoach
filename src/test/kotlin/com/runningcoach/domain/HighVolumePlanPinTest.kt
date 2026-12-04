@@ -91,21 +91,21 @@ class HighVolumePlanPinTest {
                 "DANIELS runs=5 weeks=18 42195.0 m ×1.0 off=[WEDNESDAY, SATURDAY] MONDAY" to
                     "24bf49ce4cdc6e62e2eb1df631faee3b488edb1c4ae27b3ebbf0cba667241276",
                 "SINGLES runs=5 weeks=12 10000.0 m ×1000000.0 off=[] SATURDAY" to
-                    "e6d1d43e1955624a382786b7269efeead8cc543dbd4b9aaf716056f3ab7bf10d",
+                    "dccc6265bd1868f132cfaf7e5a44368619ac5d540b0beb883e4f4fc7e61cac15",
                 "SINGLES runs=3 weeks=18 42195.0 m ×1.0 off=[] SATURDAY" to
-                    "9c6e81f17143dc81978cc92507f9a454f861102d133a58527a1aa3b8d178920d",
+                    "eb1eef696c108706a3874bc2fbccb0c1fa89dd4e19681adb6fe2aa68b7882382",
                 "SINGLES runs=7 weeks=7 10000.0 m ×3.0 off=[] SATURDAY" to
-                    "51d4b5ab30370efe4bbb16afa5c947b6b9c8f18e05a8a4fe10179b51cf53ed84",
+                    "42d61973ba0dcf5cb7cf4896afab4125380800639d0a006810c74f3fd6c9e579",
                 "SINGLES runs=5 weeks=18 42195.0 m ×1.0 off=[WEDNESDAY, SATURDAY] MONDAY" to
-                    "6b22f213ea7f1ead6a464c07a318802284394bd77d33e27acb91fb9a2739d3d3",
+                    "a5bb7a59ccbe4bdb93f5eda06aaaeba11754125307c9eedf7492f3ffa65de12e",
                 "DANIELS runs=5 weeks=12 10000.0 m ×1000000.0 off=[] SATURDAY down=3" to
                     "39ed9008d0c03c26d69531a6e0e8916f112fb6728bb7f1a8d0e382579a54356e",
                 "DANIELS runs=3 weeks=18 42195.0 m ×1.0 off=[] SATURDAY down=3" to
                     "1e8b7c69e3c901fc64e8a69059cb3ef8dd9447e29fb453b560e84752f2f0f1da",
                 "SINGLES runs=5 weeks=12 10000.0 m ×1000000.0 off=[] SATURDAY down=4" to
-                    "ac19b40bfb9f40f4e050c768cb9f38918c946f16f33c62ba18a0c86bd8bdb932",
+                    "8e81ba4ed1648a9ae293090ab0e59e432b4161f74e1d13d542562f48a2334f83",
                 "SINGLES runs=3 weeks=18 42195.0 m ×1.0 off=[] SATURDAY down=4" to
-                    "151149c525d46251471047801a79f08fe766d38c2839d985f8362191b352ed3e",
+                    "ee2dc1b1cd6751cc439c7cd3a80a5c1c51ef5554bfe2c686b764eb3a21a37f69",
             )
 
         @JvmStatic

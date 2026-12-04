@@ -107,6 +107,7 @@ object WorkoutClassifier {
             StepLabels.WARM_UP to Zone.E,
             StepLabels.COOL_DOWN to Zone.E,
             StepLabels.JOG to Zone.E,
+            StepLabels.WALK to Zone.E,
             StepLabels.WALK_BACK to Zone.E,
             StepLabels.T to Zone.T,
             StepLabels.I to Zone.I,

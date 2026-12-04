@@ -9,7 +9,7 @@ The rules engine only reads; every rule proposes edits that the athlete accepts 
 injury report silences every rule except rule 8.
 
 Decision: plans are read by their step labels, not their paces. A step's zone comes from its label (`easy`, `long`,
-`warm up`, `cool down`, `jog`, `walk back`, `T`, `I`, `R`, `sub-T`), from rest intensity, or from a `stride`/`hill`
+`warm up`, `cool down`, `jog`, `walk`, `walk back`, `T`, `I`, `R`, `sub-T`), from rest intensity, or from a `stride`/`hill`
 label; its pace is never matched to the nearest band of a guessed anchor. A plan is fully labelled when every paced
 step is a rest or carries one of these labels (or `race` or an injury-cut marker), as the app's generator and rules
 always write them. Only a fully labelled plan gets writable suggestions. Any other plan (built by a script, imported or

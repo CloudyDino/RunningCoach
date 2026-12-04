@@ -12,6 +12,7 @@ import com.runningcoach.domain.RepeatBlock
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.StepIntensity
+import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.Zone
@@ -428,6 +429,8 @@ class MonthGridTest {
             ),
             stepRows(singles, Units.MILES),
         )
+        val singlesWithWalk = singles.copy(steps = listOf(warmUp, RepeatBlock(6, listOf(subT, walk.copy(label = StepLabels.WALK)))))
+        assertEquals("6 × 6 min sub-T, 1 min walk", stepRows(singlesWithWalk, Units.MILES).last().label)
         assertEquals(listOf(StepRow(Zone.T, "3 × 1 mi T, 2 min jog", "7:05–7:15 /mi")), stepRows(daniels, Units.MILES))
     }
 

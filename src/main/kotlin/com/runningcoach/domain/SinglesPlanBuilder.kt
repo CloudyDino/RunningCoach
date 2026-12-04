@@ -5,7 +5,7 @@ import kotlin.math.min
 /**
  * Norwegian Singles time-based weeks, the template shape of `R/scripts/build_feb_singles_plan.py` (no Copeland
  * tables): weekly minutes rising along the progression rule to a peak 3 weeks before race week, then tapering;
- * sub-threshold sessions rotating 3-, 6- and 10-minute reps with walk-back recoveries; easy runs and the long run
+ * sub-threshold sessions rotating 3-, 6- and 10-minute reps with walk recoveries; easy runs and the long run
  * share the rest. Every step is timed except the race.
  */
 internal object SinglesPlanBuilder : MethodPlanBuilder {
@@ -82,7 +82,7 @@ internal object SinglesPlanBuilder : MethodPlanBuilder {
         if (reps == 0) return null
         val band = checkNotNull(option.band(bands)) { "Singles bands lack the ${option.repSec} s rep band" }
         val rep = LeafStep(StepLabels.SUB_T, option.repSec, null, null, band, StepIntensity.INTERVAL)
-        val walk = LeafStep(StepLabels.WALK_BACK, option.walkSec, null, null, bands.rest, StepIntensity.REST)
+        val walk = LeafStep(StepLabels.WALK, option.walkSec, null, null, bands.rest, StepIntensity.REST)
         return listOf(
             LeafStep(StepLabels.WARM_UP, WARM_UP_SEC, null, null, bands.e, StepIntensity.WARMUP),
             RepeatBlock(reps, listOf(rep, walk)),

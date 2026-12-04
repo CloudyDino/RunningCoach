@@ -131,6 +131,15 @@ class NonRacePlanTest {
         assertTrue(strides.none { fullWeekOf(it).let { week -> week == null || week < 2 } }, "AC 114 no strides before week 2")
         assertEquals(hillWeeks, hills.map(fullWeekOf), "AC 115 hill weeks")
         assertEquals(hillWeeks.indices.map { minOf(FIRST_HILL_REPS + it, MAX_HILL_REPS) }, hills.map(::reps), "AC 115 reps")
+        for (run in strides) {
+            val recovery =
+                run.steps
+                    .filterIsInstance<RepeatBlock>()
+                    .single()
+                    .steps
+                    .last()
+            assertEquals(StepLabels.WALK_BACK, recovery.label, "Daniels strides recovery: $run")
+        }
         for (run in hills) {
             assertEquals(WorkoutKind.EASY, run.kind, "$run")
             assertTrue(run !in strides, "AC 115 hills on the strides run: $run")
@@ -138,6 +147,7 @@ class NonRacePlanTest {
             val (sprint, walk) = block.steps.map { it as LeafStep }
             assertEquals(listOf(HILL_SPRINT_SEC, plan.bands.r), listOf(sprint.durationSec, sprint.pace), "AC 115 $sprint")
             assertEquals(listOf(WALK_BACK_SEC, StepIntensity.REST), listOf(walk.durationSec, walk.intensity), "AC 115 $walk")
+            assertEquals(StepLabels.WALK_BACK, walk.label, "Daniels hill-sprint recovery: $run")
         }
         PlanFixtures.assertIntentHolds(plan)
     }

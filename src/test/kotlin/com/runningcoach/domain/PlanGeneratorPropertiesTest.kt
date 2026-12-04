@@ -551,9 +551,12 @@ class PlanGeneratorPropertiesTest {
         leaves.forEach { leaf ->
             assertEquals(leaf.intensity == StepIntensity.REST, leaf.pace == bands.rest, "AC 141 rest band iff rest intensity: $leaf")
             if (leaf.intensity == StepIntensity.REST) {
-                assertTrue(leaf.hasLabel(StepLabels.JOG) || leaf.hasLabel(StepLabels.WALK_BACK), "AC 141 recovery label: $leaf")
+                assertTrue(
+                    leaf.hasLabel(StepLabels.JOG) || leaf.hasLabel(StepLabels.WALK) || leaf.hasLabel(StepLabels.WALK_BACK),
+                    "AC 141 recovery label: $leaf",
+                )
             }
-            if (leaf.hasLabel(StepLabels.JOG) || leaf.hasLabel(StepLabels.WALK_BACK)) {
+            if (leaf.hasLabel(StepLabels.JOG) || leaf.hasLabel(StepLabels.WALK) || leaf.hasLabel(StepLabels.WALK_BACK)) {
                 assertEquals(StepIntensity.REST, leaf.intensity, "AC 141 recovery intensity: $leaf")
                 assertEquals(bands.rest, leaf.pace, "AC 141 recovery band: $leaf")
             }

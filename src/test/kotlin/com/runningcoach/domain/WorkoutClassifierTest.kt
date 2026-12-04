@@ -67,6 +67,18 @@ class WorkoutClassifierTest {
     }
 
     @Test
+    fun `a read-back Singles walk-back recovery remains REST`() {
+        val rep = LeafStep(StepLabels.SUB_T, 180, null, null, bands.subT3, StepIntensity.INTERVAL)
+        val walkBack = LeafStep(StepLabels.WALK_BACK, 60, null, null, bands.rest, StepIntensity.REST)
+
+        val classified = classifyOne(workout("Singles sub-T", RepeatBlock(10, listOf(rep, walkBack))))
+
+        assertEquals(Zone.REST, WorkoutClassifier.leafZone(walkBack))
+        assertEquals(WorkoutKind.QUALITY, classified.kind)
+        assertTrue(classified.zoneTimeSec.getValue(Zone.REST) > 0.0)
+    }
+
+    @Test
     fun `long-run exceptions are taken earliest first and never in adjacent weeks (AC 21)`() {
         // Four consecutive weeks of 4+4+4 mi easy and a 7 mi long run: 37% each, above Daniels' share.
         val week = listOf(0 to easy(4.0), 1 to easy(4.0), 3 to easy(4.0), 6 to easy(7.0).copy(label = StepLabels.LONG))

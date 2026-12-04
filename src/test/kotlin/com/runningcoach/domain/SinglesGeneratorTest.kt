@@ -1,6 +1,7 @@
 package com.runningcoach.domain
 
 import com.runningcoach.testing.PlanFixtures
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
@@ -124,6 +125,30 @@ class SinglesGeneratorTest {
 
         val reps = plan.workouts.flatMap(PlanFixtures::leaves).filter { it.hasLabel(StepLabels.SUB_T) }
         reps.forEach { assertEquals(bandByRep.getValue(checkNotNull(it.durationSec)), it.pace, "AC 74 $it") }
+    }
+
+    @Test
+    fun `sub-T rep recoveries say walk`() {
+        val volume = PlanFixtures.athleteVolume(method)
+        val request =
+            PlanFixtures.request(
+                method,
+                currentVolume = volume,
+                recentLongestRun = PlanFixtures.athleteLongestRun(method),
+            )
+        val plan = PlanFixtures.planAt(request, volume)
+        val recoveries =
+            plan.workouts
+                .filter { workout -> PlanFixtures.leaves(workout).any { it.hasLabel(StepLabels.SUB_T) } }
+                .flatMap { workout ->
+                    workout.steps
+                        .filterIsInstance<RepeatBlock>()
+                        .flatMap { it.steps.filterIsInstance<LeafStep>() }
+                        .filter { it.intensity == StepIntensity.REST }
+                }
+
+        assertTrue(recoveries.isNotEmpty())
+        assertTrue(recoveries.all { it.hasLabel(StepLabels.WALK) }, "$recoveries")
     }
 
     @ParameterizedTest(name = "runs={0}")

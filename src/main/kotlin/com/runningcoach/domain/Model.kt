@@ -105,6 +105,7 @@ object StepLabels {
     const val COOL_DOWN = "cool down"
     const val STRIDES = "strides"
     const val JOG = "jog"
+    const val WALK = "walk"
     const val WALK_BACK = "walk back"
     const val T = "T"
     const val I = "I"
