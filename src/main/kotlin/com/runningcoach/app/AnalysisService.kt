@@ -230,7 +230,7 @@ class AnalysisService(
         val workouts = folder?.let { session.folderWorkouts(it.id) }.orEmpty()
         val fullyLabelled = WorkoutClassifier.isFullyLabelled(workouts)
         val storedRaceDate = record?.goalRaceDate?.let(LocalDate::parse)
-        val plan = folder?.let { classify(it, workouts, method, record) }
+        val plan = folder?.let { classify(it, workouts, record, method) }
         val raceDate = storedRaceDate ?: plan?.workouts?.filter { it.kind == WorkoutKind.RACE }?.minOfOrNull { it.date }
         // An empty folder has no runs to share a week's volume between; one keeps the per-run division defined.
         val runsPerWeek =
@@ -347,7 +347,7 @@ class AnalysisService(
         val method = record.trainingMethod
         if (method.volumeUnit != VolumeUnit.DISTANCE_M) return null
         val folder = folderId?.let { id -> session.ownerFolders().firstOrNull { it.id == id } }
-        val plan = folder?.let { classify(it, workouts, method, record) }
+        val plan = folder?.let { classify(it, workouts, record, method) }
         return effectiveCeiling(prefs.settings(athleteId), method.volumeUnit, plan, record)
     }
 
@@ -365,24 +365,6 @@ class AnalysisService(
             }
         return Analytics.effectiveCeiling(override, appliedPlan, record?.peakCeiling)
     }
-
-    /**
-     * [folder]'s [workouts] classified under [method] with [record]'s goal race date and stored start, which marks a partial
-     * lead-in week that rule 2 and the Accept's long-run check skip (SPEC AC 134).
-     */
-    private fun classify(
-        folder: FolderSnapshot,
-        workouts: List<PlanWorkout>,
-        method: TrainingMethod,
-        record: PlanRecord?,
-    ): AnalysedPlan =
-        WorkoutClassifier.classify(
-            folder,
-            workouts,
-            method,
-            record?.goalRaceDate?.let(LocalDate::parse),
-            requestedStartDate = record?.requestedStartDate?.let(LocalDate::parse),
-        )
 
     /** Stores [method] as folder [folderId]'s record, so later analyses and verifications use it; the folder stays external. */
     private suspend fun storeMethod(
@@ -402,5 +384,26 @@ class AnalysisService(
             session.services.prefs.update { it.copy(plans = it.plans + (folderId.toString() to record)) }
         }
         return record
+    }
+
+    companion object {
+        /**
+         * [folder]'s [workouts] classified under [method] (by default [record]'s) with [record]'s goal race date and stored
+         * start, which marks a partial lead-in week that rule 2 and the Accept's long-run check skip (SPEC AC 134); the
+         * Dashboard reads the applied plan the same way.
+         */
+        fun classify(
+            folder: FolderSnapshot,
+            workouts: List<PlanWorkout>,
+            record: PlanRecord?,
+            method: TrainingMethod = record.trainingMethod,
+        ): AnalysedPlan =
+            WorkoutClassifier.classify(
+                folder,
+                workouts,
+                method,
+                record?.goalRaceDate?.let(LocalDate::parse),
+                requestedStartDate = record?.requestedStartDate?.let(LocalDate::parse),
+            )
     }
 }

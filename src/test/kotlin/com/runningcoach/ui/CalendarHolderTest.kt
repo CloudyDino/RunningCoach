@@ -245,6 +245,36 @@ class CalendarHolderTest {
         }
 
     @Test
+    fun `a failed read of the recorded intervals still shows the month, its done workout without them`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":8}""")
+            ownerFolders()
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/events",
+                body = """[{"id":501,"category":"WORKOUT","start_date_local":"2027-03-01T00:00:00"}]""",
+            )
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/activities",
+                body = """[{"id":"a1","start_date_local":"2027-03-01T07:00:00","type":"Run","paired_event_id":501}]""",
+            )
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities/.+", HttpStatusCode.BadRequest, "{}")
+            val session = session()
+            val holder = CalendarHolder(session, backgroundScope)
+
+            holder.refresh().join()
+
+            assertTrue(server.requests.any { it.path == "/athlete/$OWNER/activities/a1" })
+            val state = holder.state.value
+            assertNull(state.error)
+            val done = state.entries().single { it.state == EntryState.COMPLETED }
+            assertEquals(emptyList(), done.activity?.intervals)
+            assertNull(done.paceMissSecPerMi)
+            session.close()
+        }
+
+    @Test
     fun `the month grid reads the events and runs over its weeks and steps between months`() =
         runTest {
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":8}""")

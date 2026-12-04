@@ -498,8 +498,11 @@ Test: [GradedReturnTest.kt](/src/test/kotlin/com/runningcoach/domain/GradedRetur
 
 The Dashboard's Readiness card reads HRV, resting heart rate and sleep (intervals.icu's `hrv`, `restingHR` and
 `sleepSecs` wellness fields). Each field's recent value is the mean of the last 7 days, today included; its normal
-range is the mean of the 28 days before them, less and plus one sample standard deviation. A field is judged only with
-at least 3 recent values and 14 baseline values. The verdict is "take it easier" when any judged field is outside its
+range is the mean of the 28 days before them, less and plus one sample standard deviation. That half-width is never
+less than the field's day-to-day noise: 3 ms for HRV, 2 bpm for resting heart rate and 20 min for sleep, so a steady
+or whole-number baseline (every day at 48 bpm) does not shrink the range to a point that one beat more falls outside.
+app default (no book source) for those floors. A field is judged only with at least 3 recent values and 14 baseline
+values. The verdict is "take it easier" when any judged field is outside its
 range on the worse side (HRV or sleep below it, resting heart rate above it), else "ready" when at least two fields are
 judged, else unknown. A value outside the range on the better side never counts against the athlete. Readiness is
 advice only: it never changes the plan or a suggestion. app default (no book source)

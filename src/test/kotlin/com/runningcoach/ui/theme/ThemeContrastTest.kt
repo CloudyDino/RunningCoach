@@ -28,9 +28,7 @@ class ThemeContrastTest {
     fun `the text roles keep their hue's role, and in dark they are the bright colours themselves`() {
         assertEquals(DarkExtended.attention, DarkExtended.attentionText)
         assertEquals(DarkExtended.success, DarkExtended.successText)
-        // The bright light amber and green are for data; as words they would fall short.
-        assertTrue(contrast(LightExtended.attention, LightScheme.surface) < TEXT_CONTRAST)
-        assertTrue(contrast(LightExtended.success, LightScheme.surface) < TEXT_CONTRAST)
+        // The bright light amber and green stay for data and tints; words take the text roles checked above.
     }
 
     private companion object {

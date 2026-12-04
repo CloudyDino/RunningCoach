@@ -590,7 +590,17 @@ class DashboardFiguresTest {
             "HRV is above your normal range, resting HR within it. No recent sleep data.",
             readinessDetail(Readiness(ReadinessVerdict.READY, better)),
         )
-        assertTrue(readinessDetail(Readiness(ReadinessVerdict.UNKNOWN, emptyList())).startsWith("Readiness needs 3 of the last 7 days"))
+        // Sleep has a week of values but too little history for a normal range: the line says so, not that it has no data.
+        val shortHistory = better.dropLast(1) + MetricReading(WellnessMetric.SLEEP, 25500.0, null)
+        assertEquals(
+            "HRV is above your normal range, resting HR within it. Not enough history for a normal range of sleep.",
+            readinessDetail(Readiness(ReadinessVerdict.READY, shortHistory)),
+        )
+        assertEquals("7h 05m", readinessRow(shortHistory.last()).value)
+        assertEquals(
+            "Readiness needs 3 of the last 7 days and 14 of the 28 before them, for two of HRV, resting HR and sleep.",
+            readinessDetail(Readiness(ReadinessVerdict.UNKNOWN, emptyList())),
+        )
     }
 
     @Test

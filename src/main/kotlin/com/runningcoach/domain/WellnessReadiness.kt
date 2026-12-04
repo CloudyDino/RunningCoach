@@ -3,17 +3,25 @@ package com.runningcoach.domain
 import java.time.LocalDate
 import kotlin.math.sqrt
 
-/** A wellness field readiness reads: its key in the intervals.icu wellness record and whether a lower value is better. */
+/**
+ * A wellness field readiness reads: its key in the intervals.icu wellness record, whether a lower value is better, and
+ * [minSpread], the least half-width of its normal range in the field's unit (ms, bpm, seconds), about the noise of a
+ * day's reading, so a steady baseline never narrows the range to a point. app default (no book source)
+ */
 enum class WellnessMetric(
     val key: String,
     val lowerIsBetter: Boolean,
+    val minSpread: Double,
 ) {
-    HRV("hrv", lowerIsBetter = false),
-    RESTING_HR("restingHR", lowerIsBetter = true),
-    SLEEP("sleepSecs", lowerIsBetter = false),
+    HRV("hrv", lowerIsBetter = false, minSpread = 3.0),
+    RESTING_HR("restingHR", lowerIsBetter = true, minSpread = 2.0),
+    SLEEP("sleepSecs", lowerIsBetter = false, minSpread = 20 * 60.0),
 }
 
-/** The athlete's normal range of a wellness field: its baseline [mean] less and plus one standard deviation. */
+/**
+ * The athlete's normal range of a wellness field: its baseline [mean] less and plus one standard deviation, or the
+ * field's [WellnessMetric.minSpread] when that is wider.
+ */
 data class NormalRange(
     val mean: Double,
     val low: Double,
@@ -60,7 +68,8 @@ data class Readiness(
 /**
  * Readiness to train from HRV, resting heart rate and sleep (DOMAIN.md, Wellness readiness). Each field's recent value
  * is the mean of the last [RECENT_DAYS] days, today included; its normal range is the mean of the [BASELINE_DAYS] days
- * before them, less and plus one sample standard deviation. app default (no book source)
+ * before them, less and plus one sample standard deviation, at least the field's [WellnessMetric.minSpread]. app default
+ * (no book source)
  */
 object WellnessReadiness {
     /** Days, today included, whose mean is a field's recent value. */
@@ -112,14 +121,18 @@ object WellnessReadiness {
         return MetricReading(
             metric,
             recent.takeIf { it.size >= MIN_RECENT_VALUES }?.average(),
-            baseline.takeIf { it.size >= MIN_BASELINE_VALUES }?.let(::normalRange),
+            baseline.takeIf { it.size >= MIN_BASELINE_VALUES }?.let { normalRange(it, metric.minSpread) },
         )
     }
 
-    /** The mean of [values] less and plus their sample standard deviation; [values] has at least two. */
-    private fun normalRange(values: List<Double>): NormalRange {
+    /** The mean of [values] less and plus their sample standard deviation, at least [minSpread]; [values] has at least two. */
+    private fun normalRange(
+        values: List<Double>,
+        minSpread: Double,
+    ): NormalRange {
         val mean = values.average()
         val sd = sqrt(values.sumOf { (it - mean) * (it - mean) } / (values.size - 1))
-        return NormalRange(mean, mean - sd, mean + sd)
+        val spread = maxOf(sd, minSpread)
+        return NormalRange(mean, mean - spread, mean + spread)
     }
 }

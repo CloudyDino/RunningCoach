@@ -88,32 +88,50 @@ private val SESSION_NAMES =
     mapOf(Zone.M to "marathon-pace", Zone.SUB_T to "sub-threshold", Zone.T to "threshold", Zone.I to "interval", Zone.R to "repetition")
 
 /**
- * The line under the verdict: which fields are outside the normal range and which way, the rest within it, and any
- * field without recent data; for no verdict, what readiness needs.
+ * The line under the verdict: which fields are outside the normal range and which way, the rest within it, then any
+ * field with no recent data and any with too little history for a normal range; for no verdict, what readiness needs.
  */
 fun readinessDetail(readiness: Readiness): String {
+    val metrics = WellnessMetric.entries
     if (readiness.verdict == ReadinessVerdict.UNKNOWN) {
         return "Readiness needs ${WellnessReadiness.MIN_RECENT_VALUES} of the last ${WellnessReadiness.RECENT_DAYS} days and " +
-            "${WellnessReadiness.MIN_BASELINE_VALUES} of the ${WellnessReadiness.BASELINE_DAYS} before them, for two of HRV, " +
-            "resting HR and sleep."
+            "${WellnessReadiness.MIN_BASELINE_VALUES} of the ${WellnessReadiness.BASELINE_DAYS} before them, for " +
+            "${numberWord(WellnessReadiness.MIN_JUDGED)} of ${joinAnd(metrics.map { metricName(it, false) })}."
     }
     val judged = readiness.readings.filter { it.position != null }
-    val missing = readiness.readings.filter { it.position == null }.map { it.metric }
+    val noRecent = readiness.readings.filter { it.recent == null }.map { it.metric }
+    val noRange = readiness.readings.filter { it.recent != null && it.range == null }.map { it.metric }
     val outside = judged.filter { it.position != RangePosition.WITHIN }
     val within = judged.filter { it.position == RangePosition.WITHIN }.map { it.metric }
     val main =
         when {
             readiness.verdict == ReadinessVerdict.EASIER ->
                 "${joinAnd(judged.filter { it.worse }.mapIndexed { i, r -> outsidePhrase(r, i == 0) })} your normal range."
-            outside.isEmpty() && within.size == WellnessMetric.entries.size -> "All three are within your normal range."
+            outside.isEmpty() && within.size == metrics.size ->
+                "All ${numberWord(metrics.size)} are within your normal range."
             outside.isEmpty() -> "${joinAnd(within.mapIndexed { i, m -> metricName(m, i == 0) })} are within your normal range."
             else ->
                 "${joinAnd(outside.mapIndexed { i, r -> outsidePhrase(r, i == 0) })} your normal range" +
                     within.takeIf { it.isNotEmpty() }?.let { w -> ", ${joinAnd(w.map { metricName(it, false) })} within it" }.orEmpty() +
                     "."
         }
-    return if (missing.isEmpty()) main else "$main No recent ${joinAnd(missing.map { metricName(it, false) })} data."
+    return listOfNotNull(
+        main,
+        noRecent.takeIf { it.isNotEmpty() }?.let { "No recent ${joinAnd(it.map { m -> metricName(m, false) })} data." },
+        noRange.takeIf { it.isNotEmpty() }?.let {
+            "Not enough history for a normal range of ${joinAnd(
+                it.map { m ->
+                    metricName(m, false)
+                },
+            )}."
+        },
+    ).joinToString(" ")
 }
+
+/** [n] as a word, as the readiness line counts its fields: "two", "three". */
+private fun numberWord(n: Int): String = NUMBER_WORDS.getOrNull(n) ?: "$n"
+
+private val NUMBER_WORDS = listOf("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
 
 /** "HRV is below", "resting HR is above": [r] against its range, its name capitalised when [first]. */
 private fun outsidePhrase(
@@ -141,7 +159,7 @@ private fun joinAnd(parts: List<String>): String =
 
 /** [r] as the card's row: its title, its value as the wellness tiles write it, and its range bar. */
 fun readinessRow(r: MetricReading): ReadinessRow {
-    val field = WELLNESS_FIELDS.first { it.key == r.metric.key }
+    val field = r.metric.field
     val title = if (r.metric == WellnessMetric.RESTING_HR) "Resting HR" else field.title
     val (start, end, marker) = rangeShares(r.range, r.recent)
     return ReadinessRow(title, r.recent?.let(field::format) ?: MISSING, start, end, marker, r.worse)

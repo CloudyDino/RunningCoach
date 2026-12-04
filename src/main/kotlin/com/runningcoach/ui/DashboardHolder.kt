@@ -190,7 +190,8 @@ class DashboardHolder(
         val start = trainingPlan.trainingPlanStartDate?.let(LocalDate::parse)
         val analysed =
             start?.let {
-                classify(
+                // As the analysis classifies them, so the season and the easy/harder split agree with Suggestions.
+                AnalysisService.classify(
                     FolderSnapshot(planId ?: 0L, trainingPlan.trainingPlan?.name.orEmpty(), it),
                     workouts,
                     record,
@@ -225,23 +226,6 @@ class DashboardHolder(
             weekSplits = weekSplits(activities) { a -> a.pairedEventId?.let(workoutByEvent::get) },
         )
     }
-
-    /**
-     * [workouts] classified as the analysis classifies them ([AnalysisService]): under [record]'s method, with its goal
-     * race date and requested start.
-     */
-    private fun classify(
-        folder: FolderSnapshot,
-        workouts: List<PlanWorkout>,
-        record: PlanRecord?,
-    ): AnalysedPlan =
-        WorkoutClassifier.classify(
-            folder,
-            workouts,
-            record.trainingMethod,
-            record?.goalRaceDate?.let(LocalDate::parse),
-            requestedStartDate = record?.requestedStartDate?.let(LocalDate::parse),
-        )
 
     /**
      * The season strip of [plan], named [name]: its race is [record]'s goal race, else the plan's race workout, with

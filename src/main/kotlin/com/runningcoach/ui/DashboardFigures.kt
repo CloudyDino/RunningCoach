@@ -12,6 +12,7 @@ import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.RepeatBlock
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.TrainingMethod
+import com.runningcoach.domain.WellnessMetric
 import com.runningcoach.domain.WellnessSeries
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutDoc
@@ -44,34 +45,34 @@ const val SPARK_DAYS = 14
 const val RECENT_RUNS = 10
 
 /**
- * A wellness field the dashboard shows: its key in the series, title, whether lower is better, how a value reads
- * ([value] then any [unit], which a tile sets smaller) and how a change reads.
+ * A wellness field the dashboard shows: the readiness [metric] it is, whose key in the series and good direction it
+ * takes, its title, how a value reads ([value] then any [unit], which a tile sets smaller) and how a change reads.
  */
 data class WellnessField(
-    val key: String,
+    val metric: WellnessMetric,
     val title: String,
-    val lowerIsBetter: Boolean,
     val value: (Double) -> String,
     val unit: String? = null,
     val formatChange: (Double) -> String = { listOfNotNull(value(it), unit).joinToString(" ") },
 ) {
+    val key: String get() = metric.key
+    val lowerIsBetter: Boolean get() = metric.lowerIsBetter
+
     /** [v] with its unit, for example `62 ms`. */
     fun format(v: Double): String = listOfNotNull(value(v), unit).joinToString(" ")
 }
 
-/** The wellness fields the dashboard shows, in order. */
-val WELLNESS_FIELDS =
-    listOf(
-        WellnessField("hrv", "HRV", lowerIsBetter = false, value = { "${it.roundToLong()}" }, unit = "ms"),
-        WellnessField("restingHR", "Resting heart rate", lowerIsBetter = true, value = { "${it.roundToLong()}" }, unit = "bpm"),
-        WellnessField(
-            "sleepSecs",
-            "Sleep",
-            lowerIsBetter = false,
-            value = ::formatSleep,
-            formatChange = { "${wholeMinutes(it)}m" },
-        ),
-    )
+/** How the dashboard shows [this] readiness field. */
+val WellnessMetric.field: WellnessField
+    get() =
+        when (this) {
+            WellnessMetric.HRV -> WellnessField(this, "HRV", value = { "${it.roundToLong()}" }, unit = "ms")
+            WellnessMetric.RESTING_HR -> WellnessField(this, "Resting heart rate", value = { "${it.roundToLong()}" }, unit = "bpm")
+            WellnessMetric.SLEEP -> WellnessField(this, "Sleep", value = ::formatSleep, formatChange = { "${wholeMinutes(it)}m" })
+        }
+
+/** The wellness fields the dashboard shows, in readiness order. */
+val WELLNESS_FIELDS: List<WellnessField> = WellnessMetric.entries.map { it.field }
 
 /** [sec] of sleep as `7h 05m`. */
 fun formatSleep(sec: Double): String {

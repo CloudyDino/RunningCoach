@@ -77,14 +77,30 @@ class WellnessReadinessTest {
         }
     }
 
+    /** [count] values of [value] on the days ending [last], one a day. */
+    private fun days(
+        count: Int,
+        last: LocalDate,
+        value: Double = 60.0,
+    ) = (0 until count).map { last.minusDays(it.toLong()) to value }
+
     @Test
     fun `a field needs 3 of the last 7 days and 14 of the 28 before them, and the verdict two judged fields`() {
-        val sparse = WellnessSeries("hrv", series("hrv", 60.0, 5.0, 60.0).points.filterIndexed { i, _ -> i < 28 && i % 2 == 0 })
-        val r = WellnessReadiness.reading(WellnessMetric.HRV, sparse.points, today)
-        // 14 baseline values make a range; no recent value makes no reading.
-        assertNotNull(r.range)
-        assertNull(r.recent)
-        assertNull(r.position)
+        val recentFrom = today.minusDays(6)
+        val baseline = steady(60.0, 5.0, 28, recentFrom.minusDays(1))
+        // 2 recent values give no recent value, 3 give their mean.
+        assertNull(WellnessReadiness.reading(WellnessMetric.HRV, baseline + days(2, today), today).recent)
+        assertEquals(60.0, WellnessReadiness.reading(WellnessMetric.HRV, baseline + days(3, today), today).recent)
+        // 13 baseline values give no range, 14 give one.
+        val recent = days(7, today)
+        assertNull(WellnessReadiness.reading(WellnessMetric.HRV, baseline.takeLast(13) + recent, today).range)
+        assertNotNull(WellnessReadiness.reading(WellnessMetric.HRV, baseline.takeLast(14) + recent, today).range)
+        // The baseline is exactly the 28 days before the recent ones: a value the day before them changes nothing.
+        val before = recentFrom.minusDays(WellnessReadiness.BASELINE_DAYS + 1) to 500.0
+        assertEquals(
+            WellnessReadiness.reading(WellnessMetric.HRV, baseline + recent, today).range,
+            WellnessReadiness.reading(WellnessMetric.HRV, listOf(before) + baseline + recent, today).range,
+        )
 
         val one = WellnessReadiness.assess(listOf(series("hrv", 60.0, 5.0, 60.0)), today)
         assertEquals(ReadinessVerdict.UNKNOWN, one.verdict)
@@ -95,10 +111,34 @@ class WellnessReadinessTest {
     }
 
     @Test
+    fun `a steady or whole-number baseline keeps the field's least spread, so one beat more stays within it`() {
+        val recentFrom = today.minusDays(6)
+        // Every baseline day at 48 bpm: no spread at all, so the range is 48 ± 2.
+        val constant = days(28, recentFrom.minusDays(1), 48.0)
+        val oneBeatMore = days(6, today, 48.0) + (recentFrom to 49.0)
+        val steady = WellnessReadiness.reading(WellnessMetric.RESTING_HR, constant + oneBeatMore, today)
+        assertEquals(NormalRange(48.0, 46.0, 50.0), steady.range)
+        assertEquals(RangePosition.WITHIN, steady.position)
+        assertFalse(steady.worse)
+        // 20 days at 48 and 8 at 49 spread by about half a beat: still 2 bpm either side of the mean.
+        val wholeBeats = days(20, recentFrom.minusDays(1), 48.0) + days(8, recentFrom.minusDays(21), 49.0)
+        val range = assertNotNull(WellnessReadiness.reading(WellnessMetric.RESTING_HR, wholeBeats + oneBeatMore, today).range)
+        assertEquals(4.0, range.high - range.low, 1e-9)
+        // HRV keeps 3 ms and sleep 20 minutes either side.
+        val hrv = WellnessReadiness.reading(WellnessMetric.HRV, days(28, recentFrom.minusDays(1), 60.0) + days(7, today), today)
+        assertEquals(NormalRange(60.0, 57.0, 63.0), hrv.range)
+        val sleep = days(28, recentFrom.minusDays(1), 27000.0)
+        assertEquals(NormalRange(27000.0, 25800.0, 28200.0), WellnessReadiness.reading(WellnessMetric.SLEEP, sleep, today).range)
+        // Past the floor, the range still says take it easier.
+        val higher = days(7, today, 51.0)
+        assertTrue(WellnessReadiness.reading(WellnessMetric.RESTING_HR, constant + higher, today).worse)
+    }
+
+    @Test
     fun `values after today are ignored`() {
         val future = series("hrv", 60.0, 5.0, 60.0).let { s -> s.copy(points = s.points + (today.plusDays(1) to 10.0)) }
         val r = WellnessReadiness.reading(WellnessMetric.HRV, future.points, today)
         assertEquals(60.0, r.recent)
-        assertTrue(r.position == RangePosition.WITHIN)
+        assertEquals(RangePosition.WITHIN, r.position)
     }
 }
