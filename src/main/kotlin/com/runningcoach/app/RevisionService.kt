@@ -7,20 +7,19 @@ import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.Availabilities
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CalendarMapper
-import com.runningcoach.domain.DateStretch
 import com.runningcoach.domain.FolderCalendar
-import com.runningcoach.domain.FolderStartPolicy
+import com.runningcoach.domain.FolderWorkout
 import com.runningcoach.domain.GradedReturn
 import com.runningcoach.domain.PlanRevision
 import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.ProgressionRule
-import com.runningcoach.domain.RevisedWorkout
 import com.runningcoach.domain.RevisionNames
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.WeekLevels
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.leadInWeeks
+import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.weekIndexFrom
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -66,7 +65,8 @@ class RevisionService(
             }
         val today = session.today(session.trainingPlan(athleteId))
         val tomorrow = today.plusDays(1)
-        val start = PlanRevision.folderStart(today, FOLDER_START)
+        // Manual check M1: applying from a Monday before today keeps every past planned event (SPEC AC 69, D1).
+        val start = mondayOnOrBefore(tomorrow)
         val revised = PlanRevision.workouts(dated, action.ops, today, start)
         val plan =
             WorkoutClassifier.classify(
@@ -77,7 +77,7 @@ class RevisionService(
                 requestedStartDate = replaced.requestedStartDate?.let(LocalDate::parse),
             )
         val revision =
-            RevisionToWrite(
+            FolderToWrite(
                 name = RevisionNames.name(folder.name, REVISED, today, folders.map { it.name }.toSet()),
                 folderStart = start,
                 startDate = tomorrow,
@@ -86,13 +86,10 @@ class RevisionService(
                 raceDate = ctx.raceDate,
                 record = { folderId -> revisedRecord(replaced, plan, folderId, start, tomorrow, revised, action, ctx.athleteBasis) },
             )
-        return writer.createRevision(revision, replaceConfirmed, confirmedPlanId, athleteId)
+        return writer.write(revision, CreateMode.CREATE_AND_APPLY, replaceConfirmed, confirmedPlanId, athleteId)
     }
 
     companion object {
-        /** Where revised folders start: Manual check M1 found applying from a past Monday keeps every past event. */
-        val FOLDER_START: FolderStartPolicy = FolderStartPolicy.MONDAY_ON_OR_BEFORE_TOMORROW
-
         /** The verb in a revised folder's name (SPEC AC 70). */
         const val REVISED = "revised"
 
@@ -117,7 +114,7 @@ class RevisionService(
             folderId: Long,
             start: LocalDate,
             tomorrow: LocalDate,
-            workouts: List<RevisedWorkout>,
+            workouts: List<FolderWorkout>,
             action: SuggestionAction.ReviseForAway,
             basis: ProgressionBasis?,
         ): PlanRecord {
@@ -137,7 +134,7 @@ class RevisionService(
                 replacedVolumes = rebased(replaced.replacedVolumes),
                 stretches =
                     replaced.stretches.filter { touches(it, start, last) } +
-                        StretchRecord(action.stretch.first.toString(), action.stretch.last.toString(), Availability.UNAVAILABLE.name),
+                        DtoMapping.stretchRecord(action.stretch, Availability.UNAVAILABLE),
                 // Its capped days are judged by date, its accepted stretch's return window among them.
                 runCaps = null,
                 levels = levels(replaced, plan, start, tomorrow, last)?.let { WeekLevelsRecord(it.beforeWeek1, it.weeks) },
@@ -151,7 +148,7 @@ class RevisionService(
             first: LocalDate,
             last: LocalDate,
         ): Boolean {
-            val days = DateStretch(LocalDate.parse(stretch.first), LocalDate.parse(stretch.last))
+            val days = DtoMapping.stretch(stretch)
             val window = GradedReturn.window(days).takeIf { Availabilities.parse(stretch.availability) == Availability.UNAVAILABLE }
             val reach = window?.last ?: days.last
             return days.first <= last && reach >= first

@@ -4,19 +4,16 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
-/** One workout of a revised plan: its [day] offset from the revised folder's start, its unchanged [date], name and text. */
-data class RevisedWorkout(
+/**
+ * One workout of a plan folder to write, generated or revised: its [day] offset from the folder's Monday start, its
+ * [date] (which that offset must give), its name and its text.
+ */
+data class FolderWorkout(
     val day: Int,
     val date: LocalDate,
     val name: String,
     val description: String,
 )
-
-/**
- * Where a revised folder starts (SPEC AC 69, D1): the Monday on or before tomorrow, which keeps its weeks Mon–Sun, or
- * tomorrow, should applying from a day before today remove past planned events (Manual check M1 found it does not).
- */
-enum class FolderStartPolicy { MONDAY_ON_OR_BEFORE_TOMORROW, TOMORROW }
 
 /** A revised or realigned folder's name (SPEC AC 70). */
 object RevisionNames {
@@ -37,20 +34,8 @@ object RevisionNames {
     }
 }
 
-/** A plan revised from the applied one: its folder start, workouts and progression levels (SPEC AC 69, 72, 219, 225). */
+/** A plan revised from the applied one: its workouts and progression levels (SPEC AC 69, 72, 219, 225). */
 object PlanRevision {
-    /** The revised folder's start on [today] under [policy]. */
-    fun folderStart(
-        today: LocalDate,
-        policy: FolderStartPolicy,
-    ): LocalDate {
-        val tomorrow = today.plusDays(1)
-        return when (policy) {
-            FolderStartPolicy.MONDAY_ON_OR_BEFORE_TOMORROW -> mondayOnOrBefore(tomorrow)
-            FolderStartPolicy.TOMORROW -> tomorrow
-        }
-    }
-
     /**
      * The workouts of [dated], each with its date, that fall after [today] (SPEC AC 225), with [ops] applied: a removed
      * one dropped, a replaced one renamed and rewritten; each keeps its date, its day counted from [folderStart].
@@ -60,7 +45,7 @@ object PlanRevision {
         ops: List<RevisionOp>,
         today: LocalDate,
         folderStart: LocalDate,
-    ): List<RevisedWorkout> {
+    ): List<FolderWorkout> {
         val byId = ops.associateBy { it.workoutId }
         return dated
             .filter { (_, date) -> date > today }
@@ -68,9 +53,9 @@ object PlanRevision {
             .mapNotNull { (workout, date) ->
                 val day = ChronoUnit.DAYS.between(folderStart, date).toInt()
                 when (val op = byId[workout.id]) {
-                    null -> RevisedWorkout(day, date, workout.name, workout.description.orEmpty())
+                    null -> FolderWorkout(day, date, workout.name, workout.description.orEmpty())
                     is RevisionOp.Remove -> null
-                    is RevisionOp.Replace -> RevisedWorkout(day, date, op.name, op.description)
+                    is RevisionOp.Replace -> FolderWorkout(day, date, op.name, op.description)
                 }
             }
     }

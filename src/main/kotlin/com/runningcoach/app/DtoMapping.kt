@@ -273,14 +273,13 @@ object DtoMapping {
      */
     fun planIntent(record: PlanRecord): PlanIntent {
         val (away, limited) = record.stretches.partition { Availabilities.parse(it.availability) == Availability.UNAVAILABLE }
-        val stretch = { r: StretchRecord -> DateStretch(LocalDate.parse(r.first), LocalDate.parse(r.last)) }
         val dates = { r: StretchRecord -> stretch(r).let { it.first.datesUntil(it.last.plusDays(1)).toList() } }
         return PlanIntent(
             planType = PlanType.valueOf(record.planType),
             downWeekIndexes = record.downWeekIndexes.toSet(),
             replacedLongestRuns = record.replacedLongestRuns,
             replacedVolumes = record.replacedVolumes,
-            awayStretches = away.map(stretch),
+            awayStretches = away.map(::stretch),
             limitedStretches = stretchesOf(limited.flatMap(dates)),
             cappedStretches = stretchesOf(limited.filter { it.capSec != null }.flatMap(dates)),
             limitedWeekdays = record.limitedWeekdays.mapKeys { DayOfWeek.valueOf(it.key) },
@@ -290,11 +289,15 @@ object DtoMapping {
         )
     }
 
-    private fun stretchRecord(
+    /** [dates] as a record stores a stretch with its [availability] and, for a limited one, its cap in seconds. */
+    internal fun stretchRecord(
         dates: DateStretch,
         availability: Availability,
-        capSec: Int?,
+        capSec: Int? = null,
     ): StretchRecord = StretchRecord(dates.first.toString(), dates.last.toString(), availability.name, capSec)
+
+    /** The days a stored stretch [r] covers. */
+    internal fun stretch(r: StretchRecord): DateStretch = DateStretch(LocalDate.parse(r.first), LocalDate.parse(r.last))
 
     /**
      * The athlete's away [periods] as AWAY spans, in stored order, each with the id `-(stored index + 1)`, which no

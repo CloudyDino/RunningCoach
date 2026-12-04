@@ -6,8 +6,8 @@ import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.TrainingPlanDto
 import com.runningcoach.data.WorkoutCreateDto
 import com.runningcoach.domain.CalendarEvent
+import com.runningcoach.domain.FolderWorkout
 import com.runningcoach.domain.GeneratedPlan
-import com.runningcoach.domain.RevisedWorkout
 import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.VerificationScope
@@ -57,19 +57,41 @@ sealed interface CreateResult {
 /**
  * A plan folder to write: its [name], Monday [folderStart] and requested [startDate], its [workouts], the [method] and
  * [raceDate] it is verified against, and the [record] stored for it once created, given its folder id. A generated plan
- * is written as one, and so is a plan revised from the applied one (SPEC AC 69).
+ * ([of]), a plan revised from the applied one (SPEC AC 69) and a realigned plan are each written as one.
  */
-data class RevisionToWrite(
+data class FolderToWrite(
     val name: String,
     val folderStart: LocalDate,
     val startDate: LocalDate,
-    val workouts: List<RevisedWorkout>,
+    val workouts: List<FolderWorkout>,
     val method: TrainingMethod,
     val raceDate: LocalDate?,
     val record: (folderId: Long) -> PlanRecord,
-)
+) {
+    companion object {
+        /** [plan] as a folder to write, named, dated and verified as its spec says, storing [record] once created. */
+        fun of(
+            plan: GeneratedPlan,
+            record: (folderId: Long) -> PlanRecord,
+        ): FolderToWrite {
+            val spec = plan.spec
+            return FolderToWrite(
+                name = spec.name,
+                folderStart = spec.folderStart,
+                startDate = spec.startDate,
+                workouts = plan.workouts.map { FolderWorkout(it.day, it.date, it.name, it.description) },
+                method = spec.method,
+                raceDate = spec.raceDate,
+                record = record,
+            )
+        }
+    }
+}
 
-/** Writes a generated plan to intervals.icu: a folder and its workouts under the owner, optionally applied to the selected athlete. */
+/**
+ * Writes plan folders to intervals.icu: a folder and its workouts under the owner, optionally applied to an athlete, with
+ * the folder's record stored and the folder verified once read back.
+ */
 class PlanWriter(
     private val session: AthleteSession,
     private val verifier: VerificationRunner,
@@ -78,16 +100,9 @@ class PlanWriter(
     private val promptedPlanIds = ConcurrentHashMap<String, Long>()
 
     /**
-     * Writes [plan] for [athleteId] (by default the athlete selected now) under that athlete's write lock: the folder
-     * at the plan's Monday folder start, then its workouts in ascending day order, then in [CreateMode.CREATE_AND_APPLY]
-     * the apply PUT from that Monday; then persists the folder's record ([DtoMapping.planRecord]) with the plan's own
-     * start date, the ceiling it was built under (SPEC AC 147) and its intent (AC 185), and verifies the folder read back. Nothing is sent when the workouts'
-     * days do not match their dates from that Monday, and nothing is written when the folder name is taken, when the
-     * plan has a date before today, or when applying would replace a plan that was not confirmed: [replaceConfirmed]
-     * covers only the applied plan [confirmedPlanId], by default the one the last
-     * [CreateResult.NeedsReplaceConfirmation] for [athleteId] named, and any other applied plan is prompted for again.
-     * The first failed write stops the sequence. Nothing is ever removed from intervals.icu. The plan's optional race
-     * goal is kept in its record only (SPEC AC 83).
+     * Writes the generated [plan] for [athleteId] (by default the athlete selected now) as [write] does, its record
+     * [DtoMapping.planRecord]'s: the plan's own start date, the ceiling it was built under (SPEC AC 147) and its intent
+     * (AC 185). The plan's optional race goal is kept in its record only (SPEC AC 83).
      */
     suspend fun create(
         plan: GeneratedPlan,
@@ -95,39 +110,34 @@ class PlanWriter(
         replaceConfirmed: Boolean,
         confirmedPlanId: Long? = null,
         athleteId: String = session.selectedAthleteId.value,
-    ): CreateResult {
-        val spec = plan.spec
-        val folder =
-            RevisionToWrite(
-                name = spec.name,
-                folderStart = spec.folderStart,
-                startDate = spec.startDate,
-                workouts = plan.workouts.map { RevisedWorkout(it.day, it.date, it.name, it.description) },
-                method = spec.method,
-                raceDate = spec.raceDate,
-                record = { folderId -> DtoMapping.planRecord(plan, folderId, session.ownerId, athleteId) },
-            )
-        return write(folder, mode, replaceConfirmed, confirmedPlanId, athleteId)
-    }
+    ): CreateResult =
+        write(
+            FolderToWrite.of(plan) {
+                DtoMapping.planRecord(plan, it, session.ownerId, athleteId)
+            },
+            mode,
+            replaceConfirmed,
+            confirmedPlanId,
+            athleteId,
+        )
 
     /**
-     * Writes [revision], a plan revised from [athleteId]'s applied one, as [create] writes a plan in
-     * [CreateMode.CREATE_AND_APPLY], with the same name check, replace prompt, date preflight, record and verification
-     * (SPEC AC 69). It only creates: no workout or folder that exists is written to (AC 71).
+     * Writes [folder] for [athleteId] (by default the athlete selected now) under that athlete's write lock: the folder
+     * at its Monday folder start, then its workouts in ascending day order, then in [CreateMode.CREATE_AND_APPLY] the
+     * apply PUT from that Monday; then persists its record and verifies the folder read back. Nothing is sent when the
+     * workouts' days do not match their dates from that Monday, and nothing is written when the folder name is taken,
+     * when the folder has a date before today, or when applying would replace a plan that was not confirmed:
+     * [replaceConfirmed] covers only the applied plan [confirmedPlanId], by default the one the last
+     * [CreateResult.NeedsReplaceConfirmation] for [athleteId] named, and any other applied plan is prompted for again.
+     * The first failed write stops the sequence. It only creates: nothing is ever removed from intervals.icu, and no
+     * workout or folder that exists is written to (SPEC AC 71).
      */
-    suspend fun createRevision(
-        revision: RevisionToWrite,
+    suspend fun write(
+        folder: FolderToWrite,
+        mode: CreateMode,
         replaceConfirmed: Boolean,
         confirmedPlanId: Long? = null,
         athleteId: String = session.selectedAthleteId.value,
-    ): CreateResult = write(revision, CreateMode.CREATE_AND_APPLY, replaceConfirmed, confirmedPlanId, athleteId)
-
-    private suspend fun write(
-        folder: RevisionToWrite,
-        mode: CreateMode,
-        replaceConfirmed: Boolean,
-        confirmedPlanId: Long?,
-        athleteId: String,
     ): CreateResult {
         val confirmed = if (replaceConfirmed) confirmedPlanId ?: promptedPlanIds[athleteId] else null
         return session.writes.runOrBusy(athleteId, CreateResult.Busy) { createExclusive(folder, mode, confirmed, athleteId) }
@@ -135,7 +145,7 @@ class PlanWriter(
 
     /** Runs [createUnderNameLock] holding the owner's folder-name lock until its folder POST ends (or it returns). */
     private suspend fun createExclusive(
-        folder: RevisionToWrite,
+        folder: FolderToWrite,
         mode: CreateMode,
         confirmedPlanId: Long?,
         athleteId: String,
@@ -156,7 +166,7 @@ class PlanWriter(
     }
 
     private suspend fun createUnderNameLock(
-        folder: RevisionToWrite,
+        folder: FolderToWrite,
         mode: CreateMode,
         confirmedPlanId: Long?,
         athleteId: String,

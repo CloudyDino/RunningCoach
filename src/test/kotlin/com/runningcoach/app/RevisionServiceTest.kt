@@ -19,14 +19,13 @@ import com.runningcoach.data.WorkoutCreateDto
 import com.runningcoach.data.WorkoutDocDto
 import com.runningcoach.data.WorkoutDto
 import com.runningcoach.domain.DanielsMethod
-import com.runningcoach.domain.FolderStartPolicy
+import com.runningcoach.domain.FolderWorkout
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.PlanRevision
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RepeatBlock
-import com.runningcoach.domain.RevisedWorkout
 import com.runningcoach.domain.RevisionNames
 import com.runningcoach.domain.RevisionOp
 import com.runningcoach.domain.RuleIds
@@ -34,6 +33,7 @@ import com.runningcoach.domain.StepAmount
 import com.runningcoach.domain.StepNode
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
+import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.statedAmount
 import com.runningcoach.domain.weekIndexFrom
 import com.runningcoach.testing.FakeIntervalsServer
@@ -475,12 +475,10 @@ class RevisionServiceTest {
 
     @Test
     fun `folders start on the Monday on or before tomorrow, Manual check M1's result, and keep each workout's date`() {
-        assertEquals(FolderStartPolicy.MONDAY_ON_OR_BEFORE_TOMORROW, RevisionService.FOLDER_START)
         val wednesday = LocalDate.of(2027, 3, 31)
         val sunday = LocalDate.of(2027, 4, 4)
-        assertEquals(LocalDate.of(2027, 3, 29), PlanRevision.folderStart(wednesday, FolderStartPolicy.MONDAY_ON_OR_BEFORE_TOMORROW))
-        assertEquals(LocalDate.of(2027, 4, 5), PlanRevision.folderStart(sunday, FolderStartPolicy.MONDAY_ON_OR_BEFORE_TOMORROW))
-        assertEquals(LocalDate.of(2027, 4, 1), PlanRevision.folderStart(wednesday, FolderStartPolicy.TOMORROW))
+        assertEquals(LocalDate.of(2027, 3, 29), mondayOnOrBefore(wednesday.plusDays(1)))
+        assertEquals(LocalDate.of(2027, 4, 5), mondayOnOrBefore(sunday.plusDays(1)))
 
         val workout = { id: Long, date: LocalDate -> PlanWorkout(id, OLD_ID, 0, "Run $id", "text $id", null) to date }
         val dated =
@@ -493,8 +491,8 @@ class RevisionServiceTest {
         val ops = listOf(RevisionOp.Remove(2), RevisionOp.Replace(3, "Easy 3.0 mi", "- easy 3mi"))
         assertEquals(
             listOf(
-                RevisedWorkout(1, wednesday.plusDays(2), "Easy 3.0 mi", "- easy 3mi"),
-                RevisedWorkout(2, wednesday.plusDays(3), "Run 4", "text 4"),
+                FolderWorkout(1, wednesday.plusDays(2), "Easy 3.0 mi", "- easy 3mi"),
+                FolderWorkout(2, wednesday.plusDays(3), "Run 4", "text 4"),
             ),
             PlanRevision.workouts(dated, ops, wednesday, wednesday.plusDays(1)),
         )
