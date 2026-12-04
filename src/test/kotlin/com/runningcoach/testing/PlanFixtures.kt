@@ -3,12 +3,15 @@ package com.runningcoach.testing
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.AnchorSource
+import com.runningcoach.domain.Availability
 import com.runningcoach.domain.DanielsMethod
+import com.runningcoach.domain.DayAvailability
 import com.runningcoach.domain.FIVE_K_M
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodBands
+import com.runningcoach.domain.PlanAvailability
 import com.runningcoach.domain.PlanGenerator
 import com.runningcoach.domain.PlanRequest
 import com.runningcoach.domain.PlanRequestValidator
@@ -95,6 +98,7 @@ object PlanFixtures {
         currentVolume: Double? = GENEROUS_CEILING,
         recentLongestRun: Double? = null,
         downWeekEvery: Int? = null,
+        availability: PlanAvailability = PlanAvailability.NONE,
     ): PlanRequest {
         val start = PlanRequestValidator.defaultStartDate(TODAY)
         return PlanRequest(
@@ -112,8 +116,21 @@ object PlanFixtures {
             currentVolume = currentVolume,
             recentLongestRun = recentLongestRun,
             downWeekEvery = downWeekEvery,
+            availability = availability,
         )
     }
+
+    /** Every date of [ranges] at [availability], with [capSec] for a LIMITED day. */
+    fun away(
+        vararg ranges: ClosedRange<LocalDate>,
+        availability: Availability = Availability.UNAVAILABLE,
+        capSec: Int? = null,
+    ): PlanAvailability =
+        PlanAvailability(
+            ranges
+                .flatMap { range -> generateSequence(range.start) { it.plusDays(1) }.takeWhile { it <= range.endInclusive }.toList() }
+                .associateWith { DayAvailability(availability, capSec) },
+        )
 
     /**
      * The validated spec of a [weeks]-week [method] plan for an athlete at [current] with a [longest] recent run,

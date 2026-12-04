@@ -81,11 +81,19 @@ internal object DanielsPlanBuilder : MethodPlanBuilder {
         raceVolume: Double,
     ): Double = min(RACE_WEEK_SHARE * peakVolume, lastWeekVolume - raceVolume - plan.unit)
 
-    /** SPEC AC 53: the week 3 weeks before race week is at least every other week, and each later week strictly less. */
-    override fun shapeHolds(weekVolumes: List<Double>): Boolean {
+    /**
+     * SPEC AC 53: the week 3 weeks before race week is at least every other week, and each later week strictly less.
+     * An [exempt] week is neither compared nor compared against (AC 182); every other week keeps under the unscaled
+     * peak as it is built.
+     */
+    override fun shapeHolds(
+        weekVolumes: List<Double>,
+        exempt: Set<Int>,
+    ): Boolean {
         val peak = weekVolumes.size - 1 - WEEKS_AFTER_PEAK
-        return weekVolumes.all { it <= weekVolumes[peak] } &&
-            (peak + 1 until weekVolumes.size).all { weekVolumes[it] < weekVolumes[it - 1] }
+        val kept = weekVolumes.indices.filter { it !in exempt }
+        return (peak in exempt || kept.all { weekVolumes[it] <= weekVolumes[peak] }) &&
+            (peak + 1 until weekVolumes.size).filter { it in kept && it - 1 in kept }.all { weekVolumes[it] < weekVolumes[it - 1] }
     }
 
     /** Base, R, I and T weeks: T takes what quarters leave (at least [MIN_T_WEEKS]), then I, R and base shrink to fit. */

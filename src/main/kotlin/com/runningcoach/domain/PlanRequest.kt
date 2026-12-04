@@ -14,6 +14,7 @@ import kotlin.math.ceil
  * [currentVolumeEdited] marks a current volume the user typed rather than the computed one; [recentInjury]
  * (`Analytics.recentInjury`) rules out regaining [establishedVolume] (AC 150). [goalTimeSec] is the optional race goal,
  * which only the plan's record keeps (SPEC AC 83). [downWeekEvery] is the down-week interval N, null for Off (AC 87).
+ * [availability] is each plan date's resolved availability (SPEC AC 24).
  */
 data class PlanRequest(
     val name: String,
@@ -34,6 +35,7 @@ data class PlanRequest(
     val recentInjury: Boolean = false,
     val goalTimeSec: Int? = null,
     val downWeekEvery: Int? = null,
+    val availability: PlanAvailability = PlanAvailability.NONE,
 )
 
 /** A rejected input; [field] is one of the `FIELD_` names on [PlanRequestValidator]. */
@@ -59,7 +61,8 @@ sealed interface PlanValidation {
 
 /**
  * A validated request: [startDate] is the athlete's first day, [weeks] counts from [folderStart] through race week,
- * [anchorVdot] sets every band. The volume inputs, the goal and the down-week interval are [PlanRequest]'s.
+ * [anchorVdot] sets every band. The volume inputs, the goal, the down-week interval and the availability are
+ * [PlanRequest]'s.
  */
 data class PlanSpec(
     val name: String,
@@ -80,6 +83,7 @@ data class PlanSpec(
     val recentInjury: Boolean = false,
     val goalTimeSec: Int? = null,
     val downWeekEvery: Int? = null,
+    val availability: PlanAvailability = PlanAvailability.NONE,
 ) {
     /** The Monday on or before [startDate]: intervals.icu dates every plan workout from it (SPEC AC 129). */
     val folderStart: LocalDate get() = mondayOnOrBefore(startDate)
@@ -340,6 +344,7 @@ object PlanRequestValidator {
                 recentInjury = req.recentInjury,
                 goalTimeSec = req.goalTimeSec,
                 downWeekEvery = req.downWeekEvery,
+                availability = req.availability,
             ),
         )
     }
