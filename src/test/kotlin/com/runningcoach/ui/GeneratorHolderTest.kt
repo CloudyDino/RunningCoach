@@ -1384,6 +1384,51 @@ class GeneratorHolderTest {
     }
 
     @Test
+    fun `an away-period save voids the preview and replace prompt while the reload runs and after it fails (RR-1)`() =
+        runTest {
+            ownerActivities(appliedPlanId = APPLIED_ID)
+            ownerWrites()
+            val (session, holder) = holder()
+            holder.previewValidPlan()
+            holder.createAndApply().join()
+            assertNotNull(holder.state.value.replacePrompt)
+            assertNotNull(holder.state.value.preview)
+            // The reload's first activity read answers; its second is held, then fails.
+            val gate = CompletableDeferred<Unit>()
+            server.on(HttpMethod.Get, "/athlete/$OWNER/activities") {
+                gate.await()
+                respondJson("{}", HttpStatusCode.BadRequest)
+            }
+            val away = AwayPeriodsHolder(session, backgroundScope) { holder.load() }
+            testScheduler.runCurrent()
+            away.load().join()
+            away.startAdd()
+            away.setFirst(today.plusDays(7))
+            away.setLast(today.plusDays(9))
+            away.save().join()
+
+            val loading = holder.state.first { it.loading }
+            assertNull(loading.preview)
+            assertNull(loading.replacePrompt)
+            assertFalse(loading.canWrite)
+            holder.createOnly().join()
+            holder.confirmReplace().join()
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+
+            gate.complete(Unit)
+            val failed = holder.state.first { !it.loading }
+            assertNotNull(failed.error)
+            holder.previewNow().join()
+            holder.createOnly().join()
+            holder.confirmReplace().join()
+
+            assertNull(holder.state.value.preview)
+            assertFalse(holder.state.value.canWrite)
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+            session.close()
+        }
+
+    @Test
     fun `AC 59 AC 68 a blank ceiling's default follows the inputs, so a later preview builds with the new default`() =
         runTest {
             steadyAthlete(OWNER, weeklyRuns = 4, runMiles = 5.0)

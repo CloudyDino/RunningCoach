@@ -153,10 +153,11 @@ data class GeneratorState(
     val currentVolumeValue: Double? get() = if (currentVolume.text.isBlank()) computedCurrentVolume else currentVolume.number
 
     /**
-     * Whether "Create only" and "Create and apply" are enabled: a preview to write, a plan name to write it under and no
-     * write running. The name only labels the plan, so a blank one blocks these and not the preview.
+     * Whether "Create only" and "Create and apply" are enabled: a preview to write, a plan name to write it under, no
+     * write running and no load reading the inputs again. The name only labels the plan, so a blank one blocks these
+     * and not the preview.
      */
-    val canWrite: Boolean get() = preview != null && name.isNotBlank() && !writing
+    val canWrite: Boolean get() = preview != null && name.isNotBlank() && !writing && !loading
 
     /**
      * The hard-efforts list collapsed (SPEC AC 113): the runs of the last [GeneratorHolder.HARD_EFFORT_RECENT_WEEKS]
@@ -211,6 +212,12 @@ class GeneratorHolder(
 
     /** Bumped whenever the preview inputs or the athlete change, so a preview computed for older inputs is dropped. */
     private var inputVersion = 0L
+
+    /**
+     * Whether the inputs read by the last [load] are current: false from the moment a load starts until one succeeds,
+     * so no preview is built from inputs a reload is replacing, or failed to replace.
+     */
+    private var inputsCurrent = true
 
     /**
      * The one computation of [GeneratorState.defaultCeiling] for the inputs as they stand; a newer one cancels it, and
@@ -290,10 +297,16 @@ class GeneratorHolder(
      * volume field stands for (AC 65). Runs per week, the available days and the long-run day follow the athlete's
      * recent runs ([Analytics.recentRunPattern]) until the user sets one of them; too little history keeps them as they
      * are. Calendar events that cannot be read leave the spans out, with a note. The preview then rebuilds on its own
-     * ([schedulePreview]).
+     * ([schedulePreview]). The preview and any replace prompt are dropped as the load starts, as they were built from
+     * the inputs it replaces (an away period just saved, say), and none is built again until a load succeeds.
      */
-    fun load(): Job =
-        loads.launch {
+    fun load(): Job {
+        inputVersion++
+        inputsCurrent = false
+        pendingReplace = null
+        autoPreview?.cancel()
+        mutableState.update { it.copy(preview = null, validation = null, warning = null, checks = emptyList(), replacePrompt = null) }
+        return loads.launch {
             val athleteId = session.selectedAthleteId.value
             val day = session.today()
             val stored = readSettings(athleteId)
@@ -344,9 +357,11 @@ class GeneratorHolder(
                     ceiling = VolumeInput(ceilingFor(athleteId, it.method, stored)),
                 )
             }
+            inputsCurrent = true
             refreshDefaultCeiling()
             schedulePreview()
         }
+    }
 
     /**
      * Switches the method. The ceiling becomes the new unit's draft or stored value, else blank for that method's
@@ -534,13 +549,15 @@ class GeneratorHolder(
      * and the validator's errors land in [GeneratorState.fieldErrors] by `FIELD_` name, so with no Preview button the
      * form still says what keeps the preview from building. A blank plan name is reported there too, but builds the
      * preview: the name does not shape the plan, it only blocks writing it ([GeneratorState.canWrite]). Waits for the
-     * first load, which schedules a preview of its own. Sends no request (AC 81).
+     * first load, which schedules a preview of its own, and builds none while a load is replacing the inputs or after
+     * one failed to. Sends no request (AC 81).
      */
     private suspend fun buildPreview() {
         val form = state.value
         val athleteId = session.selectedAthleteId.value
         val version = inputVersion
         val day = form.today ?: return
+        if (!inputsCurrent) return
         val (request, read) = readForm(form, day)
         val nameErrors = nameErrors(form.name)
         if (request == null || read.isNotEmpty()) {
