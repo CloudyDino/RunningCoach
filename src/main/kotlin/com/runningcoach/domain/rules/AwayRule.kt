@@ -9,12 +9,14 @@ import com.runningcoach.domain.DateStretch
 import com.runningcoach.domain.GoalMove
 import com.runningcoach.domain.GoalUpdate
 import com.runningcoach.domain.GradedReturn
+import com.runningcoach.domain.LaterRaceNote
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.PlanAvailability
 import com.runningcoach.domain.PlanDiffLine
 import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.ReturnWindow
+import com.runningcoach.domain.Revisable
 import com.runningcoach.domain.RevisionOp
 import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.RulesEngine
@@ -105,6 +107,9 @@ private class Away(
         val moved = removed.filter { it.kind == WorkoutKind.LONG || it.kind == WorkoutKind.QUALITY }.count { move(it, changes) }
         val sorted = changes.values.sortedWith(compareBy<Change> { it.workout.date }.thenBy { it.workout.workout.id })
         val goal = goalMove(stretch)
+        // A return running into the peak or taper suggests a later race, or realigning the plan to the race (AC 77).
+        val laterRace =
+            input.raceDate?.takeIf { input.planIntent.planType.hasRace }?.let { LaterRaceNote.forRace(it, listOfNotNull(window)) }
         return RuleDraft(
             ruleId = RuleIds.AWAY,
             reason = reason(stretch, window, vPre, moved),
@@ -118,7 +123,14 @@ private class Away(
             comparedValues =
                 listOf(stretch.first.toString(), stretch.last.toString()) +
                     sorted.map { it.workout.workout }.flatMap { listOf(it.id.toString(), it.name, it.description.orEmpty()) },
-            action = SuggestionAction.ReviseForAway(stretch, sorted.map(::op), goal?.second),
+            action =
+                SuggestionAction.ReviseForAway(
+                    stretch,
+                    sorted.map(::op),
+                    goal?.second,
+                    laterRace,
+                    realignOffered = laterRace != null && input.revisable == Revisable.YES,
+                ),
             planDiff =
                 sorted.map {
                     PlanDiffLine(formatDisplayDate(it.workout.date), it.workout.workout.name, it.replacement?.name)

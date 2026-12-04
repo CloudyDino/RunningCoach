@@ -12,6 +12,7 @@ import com.runningcoach.domain.GoalBeforeLayoff
 import com.runningcoach.domain.GoalUpdate
 import com.runningcoach.domain.GradedReturn
 import com.runningcoach.domain.InjuryReport
+import com.runningcoach.domain.LaterRaceNote
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.PlanDiffLine
@@ -443,6 +444,34 @@ class AwayRuleTest {
         val moved = card(22, GoalBeforeLayoff(date(10), 2950, date(20)))
         assertEquals(listOf("Goal 50:00 → 50:09"), moved.notes)
         assertEquals(GoalUpdate(3009, GoalBeforeLayoff(date(9), 2950, date(22))), moved.revise.goal)
+    }
+
+    @Test
+    fun `a Race plan's card whose window runs into the peak or taper carries the later-race note, and Realign when revisable (AC 77)`() {
+        // Race Sunday 03-28: its week starts 03-22, its peak week three weeks before, 03-01.
+        val race = date(27)
+        // Wednesday 03-10 to Friday 03-12; its 3-day window runs to Monday 03-15.
+        val spans = listOf(away(date(9), date(11)))
+
+        fun card(
+            raceDate: LocalDate = race,
+            on: List<CalendarSpan> = spans,
+            configure: (AnalysisInput) -> AnalysisInput = { it },
+        ) = analyse(steady, on) { configure(it.copy(raceDate = raceDate)) }.away().single().revise
+
+        // The peak week must start after the window's last day: Monday 03-22 plus a week, then the race's three weeks on.
+        val note = LaterRaceNote(LocalDate.of(2027, 4, 18))
+        assertEquals(note, card().laterRace)
+        assertFalse(card().realignOffered, "an external plan is not realigned")
+        val revisable = card { it.copy(revisable = Revisable.YES) }
+        assertEquals(note to true, revisable.laterRace to revisable.realignOffered)
+
+        // A window that ends before the peak week, a stretch with no window, and a plan with no race carry neither.
+        val later = card(raceDate = race.plusWeeks(6)) { it.copy(revisable = Revisable.YES) }
+        assertEquals(null to false, later.laterRace to later.realignOffered)
+        assertNull(card(on = listOf(away(date(9)))) { it.copy(revisable = Revisable.YES) }.laterRace)
+        val base = card { it.copy(revisable = Revisable.YES, planIntent = PlanIntent(planType = PlanType.BASE)) }
+        assertEquals(null to false, base.laterRace to base.realignOffered)
     }
 
     @Test

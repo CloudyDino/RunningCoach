@@ -133,12 +133,16 @@ sealed interface SuggestionAction {
 
     /**
      * Revises the analysed plan around the away [stretch] it was not built around: its workouts after today with [ops]
-     * applied, and [goal], when set, as the moved goal (SPEC AC 61–68, 214).
+     * applied, and [goal], when set, as the moved goal (SPEC AC 61–68, 214). On a Race plan whose stretch's return window
+     * runs into its peak or taper, the card carries the [laterRace] note, and [realignOffered] when the plan can be
+     * realigned instead (an applied plan built here, AC 77, 133).
      */
     data class ReviseForAway(
         val stretch: DateStretch,
         val ops: List<RevisionOp>,
         val goal: GoalUpdate?,
+        val laterRace: LaterRaceNote? = null,
+        val realignOffered: Boolean = false,
     ) : SuggestionAction
 }
 

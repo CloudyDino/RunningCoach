@@ -766,7 +766,8 @@ class RevisionServiceTest {
             val card = old.away()
 
             assertFalse(card.writable, "the old folder is no longer applied")
-            assertEquals(before.away().revise, card.revise)
+            // The same card, but not the applied plan's, so it offers no Realign either (AC 77, 133).
+            assertEquals(before.away().revise.copy(realignOffered = false), card.revise)
             assertEquals(
                 CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, PlanWriter.NOT_APPLIED),
                 revisions.acceptAway(card.copy(writable = true), checkNotNull(old.accept), OWNER, true, REVISED_ID),

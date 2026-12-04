@@ -23,7 +23,23 @@ data class LaterRaceNote(
         ): LaterRaceNote? {
             // A plan without a race never shows the note (SPEC AC 49).
             val raceDate = spec.raceDate ?: return null
-            val peakMonday = spec.folderStart.plusWeeks(spec.peakWeekIndex.toLong())
+            return of(raceDate, spec.folderStart.plusWeeks(spec.peakWeekIndex.toLong()), windows)
+        }
+
+        /**
+         * The note for a Race plan racing on [raceDate], whose peak week is the one before its taper weeks (SPEC AC 53),
+         * when any of [windows] overlaps that week, a taper week or race week (AC 46): an Away card's (AC 77).
+         */
+        fun forRace(
+            raceDate: LocalDate,
+            windows: List<ReturnWindow>,
+        ): LaterRaceNote? = of(raceDate, mondayOnOrBefore(raceDate).minusWeeks(TAPER_SHARES.size + 1L), windows)
+
+        private fun of(
+            raceDate: LocalDate,
+            peakMonday: LocalDate,
+            windows: List<ReturnWindow>,
+        ): LaterRaceNote? {
             val raceMonday = mondayOnOrBefore(raceDate)
             val lastDay =
                 windows
