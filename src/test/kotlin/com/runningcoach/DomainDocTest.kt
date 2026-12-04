@@ -21,7 +21,7 @@ class DomainDocTest {
             }.toList()
 
     @Test
-    fun `AC 108 DOMAIN md has one entry per rule 0 to 8, five pace formulas and ten traps, each linked to code and test`() {
+    fun `AC 108 DOMAIN md has one entry per rule 0 to 8, five pace formulas and eleven traps, each linked to code and test`() {
         val titles = entries.map { it.first }
         assertEquals((0..8).map { "§6 rule $it" }, titles.filter { it.startsWith("§6 rule") }.map { it.substringBefore(":") })
         assertEquals(PACE_ENTRIES, titles.count { it.startsWith("Pace:") }, "$titles")
@@ -57,7 +57,7 @@ class DomainDocTest {
     private companion object {
         const val RULE_ENTRIES = 9
         const val PACE_ENTRIES = 5
-        const val TRAP_ENTRIES = 10
+        const val TRAP_ENTRIES = 11
         const val PROGRESSION_HEADING = "## Progression and volume"
         const val APP_DEFAULT = "app default (no book source)"
         val PROGRESSION_TOPICS =

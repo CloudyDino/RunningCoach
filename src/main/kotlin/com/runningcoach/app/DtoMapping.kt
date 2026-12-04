@@ -17,9 +17,9 @@ import com.runningcoach.data.WorkoutDocDto
 import com.runningcoach.data.WorkoutDto
 import com.runningcoach.domain.ActivityInterval
 import com.runningcoach.domain.Availabilities
-import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CalendarSpan
+import com.runningcoach.domain.DayAvailability
 import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.FolderSnapshot
@@ -38,7 +38,6 @@ import com.runningcoach.domain.SECONDS_PER_MINUTE
 import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.StepNode
-import com.runningcoach.domain.WeekdayAvailability
 import com.runningcoach.domain.WellnessRecord
 import com.runningcoach.domain.WorkoutDoc
 import java.time.DayOfWeek
@@ -64,6 +63,9 @@ object DtoMapping {
 
     /** `day_of_week` values, ISO Monday through Sunday. */
     private val ISO_DAYS_OF_WEEK = DayOfWeek.MONDAY.value..DayOfWeek.SUNDAY.value
+
+    /** The one `day_of_week` outside ISO that a 0 = Sunday numbering would send. */
+    private const val SUNDAY_FROM_ZERO = 0
 
     /** [dto] with the recorded intervals of [detail]; an interval without `elapsed_time` is dropped. */
     fun activity(
@@ -112,25 +114,38 @@ object DtoMapping {
     }
 
     /**
-     * The athlete's standing availability on each of the 7 weekdays (AC 10); a weekday the list leaves out is NORMAL.
-     * `day_of_week` is read as ISO 1 = Monday … 7 = Sunday: the OpenAPI schema does not state its encoding, so this is
-     * unverified, and a value outside 1–7 is ignored.
+     * The athlete's standing availability on each of the 7 weekdays, resolved as a span's is (AC 10, 12, 13); a weekday
+     * the list leaves out, or a null list, is NORMAL. [log], the session's diagnostic log, gets one line for any entries
+     * ignored for a missing or unknown [weekday].
      */
-    fun weekdayAvailability(athlete: AthleteDto): Map<DayOfWeek, WeekdayAvailability> {
+    fun weekdayAvailability(
+        athlete: AthleteDto,
+        log: (String) -> Unit,
+    ): Map<DayOfWeek, DayAvailability> {
+        val entries = athlete.trainingAvailability.orEmpty()
         val listed =
-            athlete.trainingAvailability
+            entries
                 .mapNotNull { entry ->
-                    entry.dayOfWeek?.takeIf { it in ISO_DAYS_OF_WEEK }?.let { day ->
-                        DayOfWeek.of(day) to
-                            WeekdayAvailability(
-                                Availabilities.parse(entry.trainingAvailability),
-                                entry.maxTrainingTime,
-                                entry.canTrainSports,
-                            )
+                    weekday(entry.dayOfWeek)?.let { day ->
+                        val availability = Availabilities.effective(Availabilities.parse(entry.trainingAvailability), entry.canTrainSports)
+                        day to Availabilities.day(availability, entry.maxTrainingTime)
                     }
                 }.toMap()
-        return DayOfWeek.entries.associateWith { listed[it] ?: WeekdayAvailability(Availability.NORMAL) }
+        val ignored = entries.filter { weekday(it.dayOfWeek) == null }.map { it.dayOfWeek }
+        if (ignored.isNotEmpty()) log("training_availability: ignored day_of_week $ignored, not 0 to 7")
+        return DayOfWeek.entries.associateWith { listed[it] ?: DayAvailability.NORMAL }
     }
+
+    /**
+     * `day_of_week` as a weekday: ISO 1 = Monday … 7 = Sunday, and 0 = Sunday too, as the numbering is unverified
+     * (docs/DOMAIN.md, "Trap: `day_of_week`'s numbering is unstated"); null for any other value.
+     */
+    private fun weekday(dayOfWeek: Int?): DayOfWeek? =
+        when (dayOfWeek) {
+            SUNDAY_FROM_ZERO -> DayOfWeek.SUNDAY
+            in ISO_DAYS_OF_WEEK -> DayOfWeek.of(checkNotNull(dayOfWeek))
+            else -> null
+        }
 
     /** A plan folder; its start date is null when intervals.icu stores none. */
     fun folder(dto: FolderDto): FolderSnapshot = FolderSnapshot(dto.id, dto.name, dto.startDateLocal?.let(::date))

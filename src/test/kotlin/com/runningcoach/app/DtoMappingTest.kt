@@ -10,6 +10,8 @@ import com.runningcoach.data.SportSettingsDto
 import com.runningcoach.data.StepDto
 import com.runningcoach.data.WorkoutDocDto
 import com.runningcoach.domain.Availability
+import com.runningcoach.domain.CalendarSpan
+import com.runningcoach.domain.DayAvailability
 import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.GoalBeforeLayoff
@@ -21,7 +23,6 @@ import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.StepNode
 import com.runningcoach.domain.Vdot
-import com.runningcoach.domain.WeekdayAvailability
 import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.WorkoutEncoder
 import com.runningcoach.domain.leaves
@@ -220,35 +221,81 @@ class DtoMappingTest {
 
     private fun athlete(availability: String) = IntervalsJson.decodeFromString<AthleteDto>("""{"id":"i900041"$availability}""")
 
+    /** [athlete]'s weekday availability with nothing to log; a log line fails the test. */
+    private fun weekdays(athlete: AthleteDto) = DtoMapping.weekdayAvailability(athlete) { error("unexpected log: $it") }
+
     @Test
     fun `the athlete's weekday availability maps listed days and leaves the rest NORMAL (AC 10)`() {
-        // ISO day numbers: 2 is Tuesday, 4 is Thursday; the OpenAPI schema does not state the encoding.
+        // ISO day numbers: 2 is Tuesday, 4 is Thursday, 5 is Friday.
         val athlete =
             athlete(
-                ""","training_availability":[{"day_of_week":2,"training_availability":"UNAVAILABLE"},
-                    {"day_of_week":4,"training_availability":"LIMITED","max_training_time":2700}]""",
+                ""","training_availability":[{"day_of_week":2,"training_availability":"UNAVAILABLE","max_training_time":600},
+                    {"day_of_week":4,"training_availability":"LIMITED","max_training_time":2700},
+                    {"day_of_week":5,"training_availability":"LIMITED","max_training_time":1800,"can_train_sports":["Ride"]}]""",
             )
 
-        val weekdays = DtoMapping.weekdayAvailability(athlete)
+        val weekdays = weekdays(athlete)
 
         assertEquals(DayOfWeek.entries.toSet(), weekdays.keys)
-        assertEquals(WeekdayAvailability(Availability.UNAVAILABLE), weekdays[DayOfWeek.TUESDAY])
-        assertEquals(WeekdayAvailability(Availability.LIMITED, capSec = 45 * 60), weekdays[DayOfWeek.THURSDAY])
-        val others = DayOfWeek.entries - setOf(DayOfWeek.TUESDAY, DayOfWeek.THURSDAY)
-        assertTrue(others.all { weekdays[it] == WeekdayAvailability(Availability.NORMAL) }, "$weekdays")
+        // A cap belongs only to a LIMITED day.
+        assertEquals(DayAvailability(Availability.UNAVAILABLE), weekdays[DayOfWeek.TUESDAY])
+        assertEquals(DayAvailability(Availability.LIMITED, capSec = 45 * 60), weekdays[DayOfWeek.THURSDAY])
+        // A LIMITED weekday with no running sport is unavailable, as on a span (AC 12).
+        assertEquals(DayAvailability(Availability.UNAVAILABLE), weekdays[DayOfWeek.FRIDAY])
+        val others = DayOfWeek.entries - setOf(DayOfWeek.TUESDAY, DayOfWeek.THURSDAY, DayOfWeek.FRIDAY)
+        assertTrue(others.all { weekdays[it] == DayAvailability.NORMAL }, "$weekdays")
     }
 
     @Test
-    fun `a missing or empty weekday availability list, or a day number outside 1 to 7, leaves every weekday NORMAL (AC 10)`() {
-        val allNormal = DayOfWeek.entries.associateWith { WeekdayAvailability(Availability.NORMAL) }
+    fun `a missing, null or empty weekday availability list leaves every weekday NORMAL (AC 10)`() {
+        val allNormal = DayOfWeek.entries.associateWith { DayAvailability.NORMAL }
 
-        assertEquals(allNormal, DtoMapping.weekdayAvailability(athlete("")))
-        assertEquals(allNormal, DtoMapping.weekdayAvailability(athlete(""","training_availability":[]""")))
+        assertEquals(allNormal, weekdays(athlete("")))
+        assertEquals(allNormal, weekdays(athlete(""","training_availability":null""")))
+        assertEquals(allNormal, weekdays(athlete(""","training_availability":[]""")))
+    }
+
+    @Test
+    fun `explicit nulls in the athlete's and an event's availability fields decode as missing`() {
+        val athlete =
+            athlete(
+                ""","name":null,"training_availability":[{"day_of_week":3,"training_availability":null,"max_training_time":null,
+                    "can_train_sports":null}]""",
+            )
+        val event =
+            events(
+                """[{"id":1,"category":"SICK","start_date_local":"2027-03-01T00:00:00","training_availability":null,
+                    "max_training_time":null,"can_train_sports":null,"type":null,"distance":null,"distance_target":null}]""",
+            ).single()
+
+        // A listed day without an availability is UNAVAILABLE, as an event without one is (AC 9).
+        assertEquals(DayAvailability(Availability.UNAVAILABLE), weekdays(athlete)[DayOfWeek.WEDNESDAY])
         assertEquals(
-            allNormal,
-            DtoMapping.weekdayAvailability(
-                athlete(""","training_availability":[{"day_of_week":0,"training_availability":"UNAVAILABLE"}]"""),
-            ),
+            CalendarSpan(1, SpanKind.SICK, LocalDate.of(2027, 3, 1), LocalDate.of(2027, 3, 1), "", null),
+            EventSpans.spans(listOf(event)).single(),
+        )
+    }
+
+    @Test
+    fun `day_of_week 0 is Sunday as well as 7, and any other day is ignored with one log line`() {
+        val logged = mutableListOf<String>()
+        val athlete =
+            athlete(
+                ""","training_availability":[{"day_of_week":0,"training_availability":"UNAVAILABLE"},
+                    {"day_of_week":8,"training_availability":"UNAVAILABLE"},{"day_of_week":-1,"training_availability":"LIMITED"},
+                    {"training_availability":"UNAVAILABLE"}]""",
+            )
+
+        val weekdays = DtoMapping.weekdayAvailability(athlete, logged::add)
+
+        assertEquals(DayAvailability(Availability.UNAVAILABLE), weekdays[DayOfWeek.SUNDAY])
+        assertTrue((DayOfWeek.entries - DayOfWeek.SUNDAY).all { weekdays[it] == DayAvailability.NORMAL }, "$weekdays")
+        assertEquals(1, logged.size, "$logged")
+        assertTrue(listOf("8", "-1", "null").all { it in logged.single() }, logged.single())
+        assertEquals(
+            DayAvailability(Availability.LIMITED, 1800),
+            weekdays(athlete(""","training_availability":[{"day_of_week":7,"training_availability":"LIMITED","max_training_time":1800}]"""))
+                .getValue(DayOfWeek.SUNDAY),
         )
     }
 

@@ -329,11 +329,17 @@ Test: [ProgressionTest.kt](/src/test/kotlin/com/runningcoach/domain/ProgressionT
 
 ## intervals.icu traps (§8)
 
+### Trap: `day_of_week`'s numbering is unstated
+
 Unverified: the athlete's `training_availability` list numbers its weekdays in `day_of_week`, which the OpenAPI
-schema (`AthleteTrainingAvailability`) types as an integer without saying which day is which. The app reads it as
-ISO 1 = Monday through 7 = Sunday and ignores any other number. See
-[DtoMapping.kt](/src/main/kotlin/com/runningcoach/app/DtoMapping.kt) and
-[DtoMappingTest.kt](/src/test/kotlin/com/runningcoach/app/DtoMappingTest.kt).
+schema (`AthleteTrainingAvailability`) types as an integer without saying which day is which. The two usual
+numberings, ISO 1 = Monday through 7 = Sunday and 0 = Sunday through 6 = Saturday, agree on 1 to 6 and differ only on
+Sunday. The app reads 1 to 7 as ISO and 0 as Sunday too, so Sunday is right under either. Any other value, or none,
+is ignored and logged once per profile read. The list itself may be missing or null; either leaves every weekday
+NORMAL.
+
+Source: [DtoMapping.kt](/src/main/kotlin/com/runningcoach/app/DtoMapping.kt)
+Test: [DtoMappingTest.kt](/src/test/kotlin/com/runningcoach/app/DtoMappingTest.kt)
 
 ### Trap: `day` is an offset from the folder start
 

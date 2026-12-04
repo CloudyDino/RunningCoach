@@ -21,14 +21,14 @@ data class AthleteDto(
     val id: String,
     val name: String? = null,
     val sportSettings: List<SportSettingsDto> = emptyList(),
-    /** The athlete's standing availability per weekday; a weekday not listed is NORMAL. Read only, never sent. */
-    @SerialName("training_availability") val trainingAvailability: List<AthleteTrainingAvailabilityDto> = emptyList(),
+    /**
+     * The athlete's standing availability per weekday; a weekday not listed is NORMAL. Nullable, as the API may send
+     * null, which must not fail the whole profile. Read only, never sent.
+     */
+    @SerialName("training_availability") val trainingAvailability: List<AthleteTrainingAvailabilityDto>? = null,
 )
 
-/**
- * One weekday of the OpenAPI `AthleteTrainingAvailability` schema (https://intervals.icu/api/v1/docs). The schema types
- * `day_of_week` as an int32 without saying which day is which; it is read as ISO 1 = Monday … 7 = Sunday, unverified.
- */
+/** One weekday of the OpenAPI `AthleteTrainingAvailability` schema. */
 @Serializable
 data class AthleteTrainingAvailabilityDto(
     @SerialName("day_of_week") val dayOfWeek: Int? = null,
