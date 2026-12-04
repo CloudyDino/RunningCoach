@@ -137,7 +137,7 @@ class AnalysisService(
         val folders = session.ownerFolders()
         val folder = folders.firstOrNull { it.id == (folderId ?: planDto.trainingPlanId) }
         val prefs = withContext(session.services.ioDispatcher) { session.services.prefs.load() }
-        val settings = prefs.athletes[athleteId] ?: AthleteSettings()
+        val settings = prefs.settings(athleteId)
         val record = folder?.let { f -> prefs.plans[f.id.toString()] ?: methodOverride?.let { storeMethod(f.id, athleteId, it) } }
         val methodId = record?.methodId
         val method = record.trainingMethod
@@ -258,7 +258,7 @@ class AnalysisService(
         if (method.volumeUnit != VolumeUnit.DISTANCE_M) return null
         val folder = folderId?.let { id -> session.ownerFolders().firstOrNull { it.id == id } }
         val plan = folder?.let { classify(it, workouts, method, record) }
-        return effectiveCeiling(prefs.athletes[athleteId] ?: AthleteSettings(), method.volumeUnit, plan, record)
+        return effectiveCeiling(prefs.settings(athleteId), method.volumeUnit, plan, record)
     }
 
     /** The effective ceiling in [unit] (SPEC AC 147): [settings]' override for that unit, else per [appliedPlan] and its [record]. */

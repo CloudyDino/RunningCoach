@@ -118,7 +118,25 @@ class PreferencesTest {
                 .getValue("i900002")
                 .awayPeriods,
         )
-        assertEquals("UNAVAILABLE", periods.last().availability)
+        // A stored period without an availability key, or any optional key, loads as Unavailable with no cap or note.
+        file.writeText("""{"athletes": {"i900002": {"awayPeriods": [{"first": "2027-04-01", "last": "2027-04-02"}]}}}""")
+        assertEquals(
+            listOf(AwayPeriodRecord("2027-04-01", "2027-04-02", "UNAVAILABLE", maxMinutes = null, note = null)),
+            PreferencesStore(file).load().settings("i900002").awayPeriods,
+        )
+    }
+
+    @Test
+    fun `updateAthlete saves one athlete's settings from the defaults and returns them, leaving the others alone`() {
+        val store = PreferencesStore(file)
+        store.save(AppPreferences(athletes = mapOf("i900002" to AthleteSettings(volumeCeilingMeters = 80_000.0))))
+
+        val saved = store.updateAthlete("i900003") { it.copy(hardEffortActivityIds = setOf("a1")) }
+
+        assertEquals(AthleteSettings(hardEffortActivityIds = setOf("a1")), saved)
+        assertEquals(saved, PreferencesStore(file).load().settings("i900003"))
+        assertEquals(80_000.0, PreferencesStore(file).load().settings("i900002").volumeCeilingMeters)
+        assertEquals(AthleteSettings(), PreferencesStore(file).load().settings("i900004"))
     }
 
     @Test

@@ -792,7 +792,7 @@ class GeneratorHolder(
 
     /** The stored settings for [athleteId]; an unreadable preferences file fails the load. */
     private suspend fun readSettings(athleteId: String): AthleteSettings =
-        session.services.prefsIo("read") { it.load().athletes[athleteId] ?: AthleteSettings() }
+        session.services.prefsIo("read") { it.load().settings(athleteId) }
 
     /** Stores [transform] of [athleteId]'s settings; false after reporting why the preferences file could not be written. */
     private suspend fun updateSettings(
@@ -801,12 +801,7 @@ class GeneratorHolder(
     ): Boolean {
         val saved =
             try {
-                session.services.prefsIo("use") { store ->
-                    store
-                        .update { it.withAthlete(athleteId, transform) }
-                        .athletes
-                        .getValue(athleteId)
-                }
+                session.services.prefsIo("use") { it.updateAthlete(athleteId, transform) }
             } catch (e: PreferencesException) {
                 mutableState.update { it.copy(error = e.message) }
                 return false

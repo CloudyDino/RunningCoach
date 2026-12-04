@@ -300,7 +300,7 @@ class DtoMappingTest {
     }
 
     @Test
-    fun `away periods become AWAY spans sorted by first then last day, with negative ids and minutes as a cap`() {
+    fun `away periods become AWAY spans in stored order, with ids from their stored index and minutes as a cap`() {
         val periods =
             listOf(
                 AwayPeriodRecord("2027-04-05", "2027-04-09", "LIMITED", maxMinutes = 30, note = "Course"),
@@ -312,9 +312,11 @@ class DtoMappingTest {
 
         assertEquals(listOf(-1L, -2L, -3L), spans.map { it.eventId })
         assertTrue(spans.all { it.kind == SpanKind.AWAY && it.name == "" })
-        assertEquals(listOf(Availability.NORMAL, Availability.UNAVAILABLE, Availability.LIMITED), spans.map { it.availability })
-        assertEquals(listOf(LocalDate.of(2027, 3, 11), LocalDate.of(2027, 3, 12), LocalDate.of(2027, 4, 9)), spans.map { it.last })
-        assertEquals(listOf(null, null, 1800), spans.map { it.capSec })
-        assertEquals("Course", spans.last().note)
+        assertEquals(listOf(Availability.LIMITED, Availability.UNAVAILABLE, Availability.NORMAL), spans.map { it.availability })
+        assertEquals(listOf(LocalDate.of(2027, 4, 9), LocalDate.of(2027, 3, 12), LocalDate.of(2027, 3, 11)), spans.map { it.last })
+        assertEquals(listOf(1800, null, null), spans.map { it.capSec })
+        assertEquals("Course", spans.first().note)
+        // A period added before the others in time keeps every existing span's id.
+        assertEquals(spans, DtoMapping.awaySpans(periods + AwayPeriodRecord("2027-01-01", "2027-01-02")).dropLast(1))
     }
 }

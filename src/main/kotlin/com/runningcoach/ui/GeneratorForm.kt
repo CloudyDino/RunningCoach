@@ -59,7 +59,6 @@ import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.OptionCard
 import com.runningcoach.ui.components.Panel
 import com.runningcoach.ui.components.Segmented
-import com.runningcoach.ui.components.Split
 import com.runningcoach.ui.components.TableColumn
 import com.runningcoach.ui.components.withCurrentDate
 import com.runningcoach.ui.theme.DataStyles
@@ -202,22 +201,6 @@ internal fun FormCard(
         HardEfforts(state, holder)
     }
 }
-
-/** Two fields side by side, or stacked below the Compact width so nothing overflows. */
-@Composable
-private fun FieldRow(
-    first: @Composable () -> Unit,
-    second: @Composable () -> Unit,
-) = Split(
-    LocalWindowWidth.current < Breakpoints.Compact,
-    1f,
-    1f,
-    first,
-    second,
-    gap = Spacing.l,
-    stackedGap = Spacing.xl,
-    equalHeight = false,
-)
 
 @Composable
 private fun Stepper(

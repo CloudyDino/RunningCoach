@@ -35,11 +35,14 @@ data class AppPreferences(
     val athleteNames: Map<String, String> = emptyMap(),
     val display: DisplayPrefs = DisplayPrefs(),
 ) {
-    /** These preferences with [transform] applied to [athleteId]'s settings, the defaults when none are stored. */
+    /** [athleteId]'s stored settings, the defaults when none are stored. */
+    fun settings(athleteId: String): AthleteSettings = athletes[athleteId] ?: AthleteSettings()
+
+    /** These preferences with [transform] applied to [athleteId]'s [settings]. */
     fun withAthlete(
         athleteId: String,
         transform: (AthleteSettings) -> AthleteSettings,
-    ): AppPreferences = copy(athletes = athletes + (athleteId to transform(athletes[athleteId] ?: AthleteSettings())))
+    ): AppPreferences = copy(athletes = athletes + (athleteId to transform(settings(athleteId))))
 }
 
 /** How the app shows itself; [units] is `MILES` or `KILOMETRES`, [theme] is `SYSTEM`, `LIGHT` or `DARK`. */
@@ -192,6 +195,12 @@ class PreferencesStore(
     /** Saves and returns [transform] applied to the stored preferences, atomically with respect to this store's other writes. */
     @Synchronized
     fun update(transform: (AppPreferences) -> AppPreferences): AppPreferences = transform(load()).also(::save)
+
+    /** Saves [transform] of [athleteId]'s stored settings, as [update] does, and returns the settings saved. */
+    fun updateAthlete(
+        athleteId: String,
+        transform: (AthleteSettings) -> AthleteSettings,
+    ): AthleteSettings = update { it.withAthlete(athleteId, transform) }.settings(athleteId)
 }
 
 /** The per-user OS application-data directory for this app. */

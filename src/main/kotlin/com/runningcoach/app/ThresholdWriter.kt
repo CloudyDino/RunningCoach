@@ -1,6 +1,5 @@
 package com.runningcoach.app
 
-import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.domain.CheckResult
 import com.runningcoach.domain.CheckStatus
@@ -89,7 +88,7 @@ class ThresholdWriter(
         if (!unchanged) return false
         val today = session.today(session.trainingPlan(athleteId))
         val prefs = withContext(session.services.ioDispatcher) { session.services.prefs.load() }
-        val athleteSettings = prefs.athletes[athleteId] ?: AthleteSettings()
+        val athleteSettings = prefs.settings(athleteId)
         val window = session.windowActivities(athleteId, today, athleteSettings.hardEffortActivityIds)
         return currentAnchor(window.runs, athleteSettings, today) == write.anchor
     }

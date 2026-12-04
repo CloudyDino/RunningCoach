@@ -120,7 +120,12 @@ class AwayPeriodsHolderTest {
 
             holder.startEdit(
                 holder.state.value.rows
-                    .single { it.record == course },
+                    .single { it.index == 0 },
+            )
+            // The form opens on the stored period as it was entered.
+            assertEquals(
+                AwayPeriodDraft(0, LocalDate.of(2027, 4, 5), LocalDate.of(2027, 4, 9), Availability.LIMITED, "30"),
+                holder.state.value.draft,
             )
             holder.fill(mar(20), mar(22), Availability.NORMAL, note = "Moved")
             holder.save().join()
@@ -159,7 +164,7 @@ class AwayPeriodsHolderTest {
 
             holder.startEdit(
                 holder.state.value.rows
-                    .single { it.record == trip },
+                    .single { it.index == 0 },
             )
             holder.delete().join()
             assertEquals(listOf(course), stored(OWNER))
@@ -194,6 +199,30 @@ class AwayPeriodsHolderTest {
         }
 
     @Test
+    fun `saving without both dates is a dates error and writes nothing, and cancel closes the form and clears it (AC 4)`() =
+        runTest {
+            val (session, holder) = holder()
+
+            holder.startAdd()
+            holder.save().join()
+            assertEquals(AwayPeriodsHolder.DATES_MISSING_MESSAGE, holder.state.value.fieldErrors[AwayPeriodsHolder.FIELD_DATES])
+            holder.setFirst(mar(10))
+            holder.save().join()
+            assertEquals(AwayPeriodsHolder.DATES_MISSING_MESSAGE, holder.state.value.fieldErrors[AwayPeriodsHolder.FIELD_DATES])
+            assertTrue(Files.notExists(file))
+
+            holder.cancel()
+
+            assertNull(holder.state.value.draft)
+            assertTrue(
+                holder.state.value.fieldErrors
+                    .isEmpty(),
+            )
+            assertTrue(Files.notExists(file))
+            session.close()
+        }
+
+    @Test
     fun `a new period starts Unavailable, Limited minutes must be blank or 1 to 600, and a blank note is none (AC 5)`() =
         runTest {
             val (session, holder) = holder()
@@ -203,6 +232,14 @@ class AwayPeriodsHolderTest {
                 Availability.UNAVAILABLE,
                 holder.state.value.draft
                     ?.availability,
+            )
+            // The max minutes field applies only while the period is Limited.
+            assertEquals(
+                mapOf(Availability.UNAVAILABLE to false, Availability.LIMITED to true, Availability.NORMAL to false),
+                Availability.entries.associateWith { a ->
+                    holder.setAvailability(a)
+                    assertNotNull(holder.state.value.draft).maxMinutesEnabled
+                },
             )
             for (bad in listOf("0", "601", "abc", "4.5")) {
                 holder.fill(mar(10), mar(12), Availability.LIMITED, bad)
@@ -246,7 +283,7 @@ class AwayPeriodsHolderTest {
                     Triple("5 Apr 2027 – 9 Apr 2027", "Limited · ≤ 30 min", null),
                     Triple("5 Apr 2027 – 9 Apr 2027", "Limited", null),
                 ),
-                rows.map { Triple(it.dates, it.label, it.note) },
+                rows.map { Triple(it.dates, it.label, it.span.note) },
             )
             assertEquals(listOf(2, 1, 0, 3), rows.map { it.index })
 
@@ -255,9 +292,9 @@ class AwayPeriodsHolderTest {
             testScheduler.runCurrent()
             testScheduler.advanceUntilIdle()
             assertEquals(
-                listOf(trip),
+                listOf("10 Mar 2027 – 12 Mar 2027" to "Trip"),
                 holder.state.value.rows
-                    .map { it.record },
+                    .map { it.dates to it.span.note },
             )
             assertNull(holder.state.value.draft)
             session.close()

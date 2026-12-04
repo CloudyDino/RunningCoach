@@ -1,11 +1,13 @@
 package com.runningcoach.ui
 
 import com.runningcoach.app.AthleteSession
+import com.runningcoach.app.DtoMapping
 import com.runningcoach.app.PreferencesException
 import com.runningcoach.app.prefsIo
 import com.runningcoach.data.AwayPeriodRecord
-import com.runningcoach.domain.Availabilities
 import com.runningcoach.domain.Availability
+import com.runningcoach.domain.CalendarSpan
+import com.runningcoach.domain.SECONDS_PER_MINUTE
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,15 +18,15 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 /**
- * A stored away period as Settings lists it: its [dates], availability [label] and [note]. [index] is its place in the
- * stored list, so an edit or delete touches that period alone, even beside an identical one.
+ * A stored away period as Settings lists it: its [span], as every consumer reads the period, with its [dates] and
+ * availability [label]. [index] is its place in the stored list, so an edit or delete touches that period alone, even
+ * beside an identical one.
  */
 data class AwayPeriodRow(
     val index: Int,
-    val record: AwayPeriodRecord,
+    val span: CalendarSpan,
     val dates: String,
     val label: String,
-    val note: String?,
 )
 
 /** The away period being added, or edited when [index] is set; [maxMinutes] and [note] are the typed text. */
@@ -35,7 +37,10 @@ data class AwayPeriodDraft(
     val availability: Availability = Availability.UNAVAILABLE,
     val maxMinutes: String = "",
     val note: String = "",
-)
+) {
+    /** Whether the max minutes field applies: only a Limited period has a cap (AC 5). */
+    val maxMinutesEnabled: Boolean get() = availability == Availability.LIMITED
+}
 
 /** The selected athlete's away periods, sorted by first then last day, and the open form, if any. */
 data class AwayPeriodsState(
@@ -70,14 +75,7 @@ class AwayPeriodsHolder(
     fun load(): Job =
         loads.launch {
             val athleteId = session.selectedAthleteId.value
-            val periods =
-                session.services.prefsIo("read") {
-                    it
-                        .load()
-                        .athletes[athleteId]
-                        ?.awayPeriods
-                        .orEmpty()
-                }
+            val periods = session.services.prefsIo("read") { it.load().settings(athleteId).awayPeriods }
             mutableState.update { it.copy(rows = rows(periods)) }
         }
 
@@ -86,15 +84,15 @@ class AwayPeriodsHolder(
 
     /** Opens the form on [row]'s period. */
     fun startEdit(row: AwayPeriodRow) {
-        val r = row.record
+        val span = row.span
         val draft =
             AwayPeriodDraft(
                 index = row.index,
-                first = LocalDate.parse(r.first),
-                last = LocalDate.parse(r.last),
-                availability = Availabilities.parse(r.availability),
-                maxMinutes = r.maxMinutes?.toString().orEmpty(),
-                note = r.note.orEmpty(),
+                first = span.first,
+                last = span.last,
+                availability = span.availability,
+                maxMinutes = span.capSec?.let { (it / SECONDS_PER_MINUTE).toString() }.orEmpty(),
+                note = span.note.orEmpty(),
             )
         mutableState.update { it.copy(draft = draft, fieldErrors = emptyMap()) }
     }
@@ -120,8 +118,7 @@ class AwayPeriodsHolder(
         val draft = state.value.draft ?: return completedJob()
         val first = draft.first
         val last = draft.last
-        val limited = draft.availability == Availability.LIMITED
-        val minutes = draft.maxMinutes.trim().takeIf { limited && it.isNotEmpty() }
+        val minutes = draft.maxMinutes.trim().takeIf { draft.maxMinutesEnabled && it.isNotEmpty() }
         val errors =
             buildMap {
                 when {
@@ -165,11 +162,7 @@ class AwayPeriodsHolder(
                 val saved =
                     try {
                         session.services.prefsIo("use") { store ->
-                            store
-                                .update { p -> p.withAthlete(athleteId) { it.copy(awayPeriods = transform(it.awayPeriods)) } }
-                                .athletes
-                                .getValue(athleteId)
-                                .awayPeriods
+                            store.updateAthlete(athleteId) { it.copy(awayPeriods = transform(it.awayPeriods)) }.awayPeriods
                         }
                     } catch (e: PreferencesException) {
                         if (athleteId == session.selectedAthleteId.value) mutableState.update { it.copy(error = e.message) }
@@ -195,31 +188,24 @@ class AwayPeriodsHolder(
         /** The max minutes per day a Limited period may be given (AC 5). */
         val MAX_MINUTES = 1..600
 
-        /** How the list and the form name [availability]. */
-        fun availabilityName(availability: Availability): String =
-            when (availability) {
-                Availability.UNAVAILABLE -> "Unavailable"
-                Availability.LIMITED -> "Limited"
-                Availability.NORMAL -> "Available"
-            }
-
         /** [periods] as rows, by first then last day, each keeping its stored index (AC 6). */
         private fun rows(periods: List<AwayPeriodRecord>): List<AwayPeriodRow> =
-            periods
-                .mapIndexed { i, record ->
-                    val first = LocalDate.parse(record.first)
-                    val last = LocalDate.parse(record.last)
-                    val dates =
-                        if (first == last) {
-                            first.format(Dates.dayMonthYear)
-                        } else {
-                            "${first.format(Dates.dayMonthYear)} – ${last.format(Dates.dayMonthYear)}"
-                        }
-                    val availability = Availabilities.parse(record.availability)
-                    val cap = record.maxMinutes?.takeIf { availability == Availability.LIMITED }
-                    val label = availabilityName(availability) + (cap?.let { " · ≤ $it min" } ?: "")
-                    Triple(first, last, AwayPeriodRow(i, record, dates, label, record.note))
-                }.sortedWith(compareBy({ it.first }, { it.second }))
-                .map { it.third }
+            DtoMapping
+                .awaySpans(periods)
+                .mapIndexed { i, span -> AwayPeriodRow(i, span, dates(span), label(span)) }
+                .sortedWith(compareBy({ it.span.first }, { it.span.last }))
+
+        private fun dates(span: CalendarSpan): String =
+            if (span.first == span.last) {
+                span.first.format(Dates.dayMonthYear)
+            } else {
+                "${span.first.format(Dates.dayMonthYear)} – ${span.last.format(Dates.dayMonthYear)}"
+            }
+
+        /** The availability, with a Limited period's cap in minutes. */
+        private fun label(span: CalendarSpan): String {
+            val cap = span.capSec?.takeIf { span.availability == Availability.LIMITED }
+            return span.availability.displayName + (cap?.let { " · ≤ ${it / SECONDS_PER_MINUTE} min" } ?: "")
+        }
     }
 }

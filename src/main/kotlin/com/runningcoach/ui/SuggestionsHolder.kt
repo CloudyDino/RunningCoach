@@ -100,7 +100,8 @@ class SuggestionsHolder(
     fun reject(s: Suggestion): Job {
         val athleteId = session.selectedAthleteId.value
         return scope.launch {
-            val stored = updatePrefs(athleteUpdate(athleteId) { it.copy(rejectedFingerprints = it.rejectedFingerprints + s.fingerprint) })
+            val stored =
+                updatePrefs { p -> p.withAthlete(athleteId) { it.copy(rejectedFingerprints = it.rejectedFingerprints + s.fingerprint) } }
             if (!stored || athleteId != session.selectedAthleteId.value) return@launch
             mutableState.update { st ->
                 st.copy(context = st.context?.let { c -> c.copy(suggestions = c.suggestions.filter { it.fingerprint != s.fingerprint }) })
@@ -250,8 +251,10 @@ class SuggestionsHolder(
         context: AnalysisContext,
     ) = writable.update { it + (athleteId to context.suggestions.count { s -> s.writable }) }
 
-    private fun updateThenAnalyse(transform: (AthleteSettings) -> AthleteSettings): Job =
-        updatePrefsThenAnalyse(athleteUpdate(session.selectedAthleteId.value, transform))
+    private fun updateThenAnalyse(transform: (AthleteSettings) -> AthleteSettings): Job {
+        val athleteId = session.selectedAthleteId.value
+        return updatePrefsThenAnalyse { it.withAthlete(athleteId, transform) }
+    }
 
     /** Stores [transform] of the preferences, then analyses again unless another athlete was selected meanwhile. */
     private fun updatePrefsThenAnalyse(transform: (AppPreferences) -> AppPreferences): Job {
@@ -270,12 +273,6 @@ class SuggestionsHolder(
             mutableState.update { it.copy(error = e.message) }
             false
         }
-
-    /** The preferences with [transform] applied to [athleteId]'s settings. */
-    private fun athleteUpdate(
-        athleteId: String,
-        transform: (AthleteSettings) -> AthleteSettings,
-    ): (AppPreferences) -> AppPreferences = { it.withAthlete(athleteId, transform) }
 
     /** Runs [block], turning a preferences-file failure into a [LoadException] the load reports. */
     private suspend fun <T> prefsOrLoadException(block: suspend () -> T): T =

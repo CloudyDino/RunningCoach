@@ -1,6 +1,7 @@
 package com.runningcoach.ui
 
 import androidx.compose.ui.graphics.Color
+import com.runningcoach.domain.Availability
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.Zone
@@ -52,6 +53,15 @@ val SpanKind.displayName: String
             SpanKind.INJURED -> "Injured"
             SpanKind.HOLIDAY -> "Holiday"
             SpanKind.AWAY -> "Away"
+        }
+
+/** The training availability's name as every screen shows it. */
+val Availability.displayName: String
+    get() =
+        when (this) {
+            Availability.UNAVAILABLE -> "Unavailable"
+            Availability.LIMITED -> "Limited"
+            Availability.NORMAL -> "Available"
         }
 
 /** The colour of a [kind] span on the calendar. */

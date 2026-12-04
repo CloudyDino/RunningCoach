@@ -1,6 +1,5 @@
 package com.runningcoach.app
 
-import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.TrainingPlanDto
 import com.runningcoach.data.WorkoutUpdateDto
@@ -99,7 +98,7 @@ class AcceptService(
         if (!unchanged) return AcceptResult.Stale
         // So are the athlete's settings (ceiling, races, injury reports) and the folder's record (method, race date).
         val prefs = withContext(session.services.ioDispatcher) { session.services.prefs.load() }
-        val settings = (prefs.athletes[athleteId] ?: AthleteSettings()).forAccept()
+        val settings = prefs.settings(athleteId).forAccept()
         if (settings != ctx.analysedSettings || prefs.plans[ctx.folderId.toString()] != ctx.analysedRecord) return AcceptResult.Stale
         // The applied plan is re-applied from the start it is applied at, so the edit never moves its calendar; without
         // a Monday applied start there is no start to re-apply it from that is not a guess (docs/DOMAIN.md).

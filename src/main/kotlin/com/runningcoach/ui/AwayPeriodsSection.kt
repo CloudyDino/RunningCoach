@@ -10,7 +10,6 @@ import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.CellKind
 import com.runningcoach.ui.components.DataTable
-import com.runningcoach.ui.components.DateRangeField
 import com.runningcoach.ui.components.Dropdown
 import com.runningcoach.ui.components.ErrorText
 import com.runningcoach.ui.components.Field
@@ -33,7 +32,7 @@ fun AwayPeriodsSection(holder: AwayPeriodsHolder) {
                 TableColumn("Availability", CellKind.LABEL, weight = 1f),
                 TableColumn("Note", CellKind.CAPTION, weight = 1f),
             ),
-            state.rows.map { listOf(it.dates, it.label, it.note.orEmpty()) },
+            state.rows.map { listOf(it.dates, it.label, it.span.note.orEmpty()) },
             onRowClick = { holder.startEdit(state.rows[it]) },
         )
         Muted("Select a period to edit or delete it.")
@@ -52,9 +51,9 @@ fun AwayPeriodsSection(holder: AwayPeriodsHolder) {
                 state.fieldErrors[AwayPeriodsHolder.FIELD_DATES],
             )
             Labelled("Availability") {
-                Dropdown(AVAILABILITY_CHOICES, draft.availability, AwayPeriodsHolder::availabilityName, holder::setAvailability)
+                Dropdown(AVAILABILITY_CHOICES, draft.availability, Availability::displayName, holder::setAvailability)
             }
-            if (draft.availability == Availability.LIMITED) {
+            if (draft.maxMinutesEnabled) {
                 Field(
                     "Max minutes per day",
                     draft.maxMinutes,

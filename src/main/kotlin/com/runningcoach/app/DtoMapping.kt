@@ -204,25 +204,22 @@ object DtoMapping {
         InjuryReport(LocalDate.parse(r.startDate), r.note, r.resolvedOn?.let(LocalDate::parse))
 
     /**
-     * The athlete's away [periods] as AWAY spans, sorted by first then last day, each with a negative id no
-     * intervals.icu event has; a Limited period's max minutes become its cap.
+     * The athlete's away [periods] as AWAY spans, in stored order, each with the id `-(stored index + 1)`, which no
+     * intervals.icu event has and which stays put while later periods are added; a period's max minutes become its cap.
      */
     fun awaySpans(periods: List<AwayPeriodRecord>): List<CalendarSpan> =
-        periods
-            .map { Triple(LocalDate.parse(it.first), LocalDate.parse(it.last), it) }
-            .sortedWith(compareBy({ it.first }, { it.second }))
-            .mapIndexed { i, (first, last, period) ->
-                CalendarSpan(
-                    eventId = -(i + 1L),
-                    kind = SpanKind.AWAY,
-                    first = first,
-                    last = last,
-                    name = "",
-                    note = period.note,
-                    availability = Availabilities.parse(period.availability),
-                    capSec = period.maxMinutes?.let { it * SECONDS_PER_MINUTE },
-                )
-            }
+        periods.mapIndexed { i, period ->
+            CalendarSpan(
+                eventId = -(i + 1L),
+                kind = SpanKind.AWAY,
+                first = LocalDate.parse(period.first),
+                last = LocalDate.parse(period.last),
+                name = "",
+                note = period.note,
+                availability = Availabilities.parse(period.availability),
+                capSec = period.maxMinutes?.let { it * SECONDS_PER_MINUTE },
+            )
+        }
 
     private fun node(step: StepDto): StepNode =
         if (step.reps != null) RepeatBlock(step.reps, step.steps.orEmpty().map(::leaf)) else leaf(step)
