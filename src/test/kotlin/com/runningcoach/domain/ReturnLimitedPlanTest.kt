@@ -458,6 +458,15 @@ class ReturnLimitedPlanTest {
         assertEquals(CheckStatus.FAIL, longRun(plan.copy(intent = uncapped)).status, "the verifier without the capped Thursday")
         assertEquals(CheckStatus.PASS, longRun(plan).status)
         assertTrue(PlanFixtures.analyse(plan, plan.intent).none { it.ruleId == Rule.R1.id || it.ruleId == Rule.R2.id })
+        // A record written before run caps were stored judges its capped days by date: its limited Thursday.
+        val legacy = plan.intent.copy(runCaps = null)
+        assertTrue(PlanFixtures.analyse(plan, legacy).none { it.ruleId == Rule.R1.id || it.ruleId == Rule.R2.id }, "the legacy record")
+        assertEquals(CheckStatus.PASS, longRun(plan.copy(intent = legacy)).status, "the verifier on the legacy record")
+        val legacyUncapped = legacy.copy(limitedWeekdays = emptyMap())
+        assertTrue(
+            PlanFixtures.analyse(plan, legacyUncapped).any { it.ruleId == Rule.R2.id },
+            "rule 2 on the legacy record without the limit",
+        )
     }
 
     @ParameterizedTest(name = "{0}")
@@ -479,6 +488,23 @@ class ReturnLimitedPlanTest {
         assertEquals(CheckStatus.PASS, longRun(plan).status, "the generated plan")
         assertTrue(PlanFixtures.analyse(edited, plan.intent).any { it.ruleId == Rule.R2.id }, "rule 2 on the edited plan")
         assertEquals(CheckStatus.FAIL, longRun(edited).status, "the verifier on the edited plan")
+        // The boundary: each Thursday at its recorded cap plus the rounding tolerance is still capped; a unit more is not.
+        val caps = checkNotNull(plan.intent.runCaps)
+        val thursdays =
+            plan.workouts.filter {
+                it.date.dayOfWeek == THURSDAY &&
+                    it.weekIndex in plan.spec.leadInWeeks until plan.spec.weeks - 1
+            }
+        val at = { extra: Double ->
+            thursdays.fold(plan) { p, thursday -> PlanFixtures.withRun(p, thursday.date, caps.getValue(thursday.date) + extra) }
+        }
+        val tolerance = ProgressionRule.roundingTolerance(unit)
+        val atTolerance = at(tolerance)
+        assertTrue(PlanFixtures.analyse(atTolerance, plan.intent).none { it.ruleId == Rule.R2.id }, "rule 2 at the cap plus the tolerance")
+        assertEquals(CheckStatus.PASS, longRun(atTolerance).status, "the verifier at the cap plus the tolerance")
+        val past = at(tolerance + ProgressionRule.roundingUnit(unit))
+        assertTrue(PlanFixtures.analyse(past, plan.intent).any { it.ruleId == Rule.R2.id }, "rule 2 a unit past the tolerance")
+        assertEquals(CheckStatus.FAIL, longRun(past).status, "the verifier a unit past the tolerance")
     }
 
     @Test

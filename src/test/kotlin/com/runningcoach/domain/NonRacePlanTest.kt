@@ -152,7 +152,8 @@ class NonRacePlanTest {
         val hills = { p: GeneratedPlan -> p.workouts.filter { w -> PlanFixtures.leaves(w).any { it.hasLabel(StepLabels.HILL_SPRINTS) } } }
 
         assertTrue(hills(plain).any { plain.spec.fullWeekOf(it.weekIndex) == FIRST_HILL_WEEK }, "the uncapped plan's week 3 carries hills")
-        assertEquals(emptyList(), hills(plan).filter { it.date.dayOfWeek != TUESDAY })
+        // Every week's capped Tuesday splits it evenly, so no week carries hill sprints on any day, the capped one included.
+        assertEquals(emptyList(), hills(plan))
         PlanFixtures.assertIntentHolds(plan)
     }
 
