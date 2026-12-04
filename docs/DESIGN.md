@@ -61,11 +61,16 @@ default plan name. Every date field takes the picker or a typed date (`Mon 14 De
 
 - **Errors wait until a field is left.** A fresh form shows no red: a field's error shows once the user has left it
   (focus lost; pickers, steppers and toggles as soon as they are set) or once they press Create, which shows them all.
-  The holder keeps every error (`fieldErrors`) and the form shows `shownErrors`, from its `visited` fields and
-  `submitted`; a date field's own typing error waits for blur the same way.
+  A prefilled field the user has not set since shows its error at once (a run pattern read from an availability with no
+  weekday left). The holder keeps every error (`fieldErrors`) and the form shows `shownErrors`, as `FormErrors` says
+  from the fields left and `submitted`; a date field's own typing error waits for blur the same way. While a field has
+  an error Create still takes a press (`createPressable`), which writes nothing and shows every error, so it is never a
+  silent dead end.
 - **Prefilled values say where they came from** in the help line under the field. A blank plan name fills in from the
   race ("Half marathon · Mar 2027", "Fills in from the race; edit if you like") or, for other plan types, from the type
-  and start ("Base building · Dec 2026"); a calendar race's name wins, and an edit is kept.
+  and start ("Base building · Dec 2026"); a coached athlete's leads with their first name ("Sam · Half marathon · Mar
+  2027"), and a name a folder in the owner's library already has takes the first free number ("… (2)"). A calendar
+  race's name wins, and an edit is kept.
 - **Disabled buttons say why**: a muted reason beside them ("Add a race date to create the plan.") or a tooltip (Realign).
 
 ## Plan builder
@@ -75,7 +80,7 @@ Until the plan can be built the Preview teaches: "The preview builds as soon as 
 written to intervals.icu until you create it.", then a checklist of what the plan has (`✓ Method: Daniels`,
 `✓ Fitness anchor: Half marathon 1:38:20, 18 Oct`) and what it still needs (`· Race date — still needed`), from
 `previewChecklist` (PreviewChecklist.kt). Create only and the primary Create and apply sit in the card with a muted line
-before them, why they are disabled (`createBlockedReason`) or, when enabled, that Create and apply also puts the plan on
+before them, why they cannot write yet (`createBlockedReason`) or, when they can, that Create and apply also puts the plan on
 the athlete's calendar: at the card's foot while it is empty, and right under its header once a built preview makes the
 card tall, so they stay in reach without scrolling. Creating over an applied plan still goes through the review sheet.
 

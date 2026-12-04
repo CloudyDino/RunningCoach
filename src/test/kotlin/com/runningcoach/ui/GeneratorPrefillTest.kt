@@ -101,6 +101,11 @@ class GeneratorPrefillTest {
             assertEquals(DayOfWeek.entries.toSet(), state.unavailableDays)
             assertEquals(SUNDAY, state.longRunDay, "kept as it was")
             assertNotNull(state.fieldErrors[PlanRequestValidator.FIELD_RUNS_PER_WEEK])
+            // Prefilled and untouched, the run pattern shows its errors at once, with no field left and no Create pressed.
+            val runPattern = setOf(PlanRequestValidator.FIELD_RUNS_PER_WEEK, PlanRequestValidator.FIELD_LONG_RUN_DAY)
+            assertTrue(runPattern.none { it in state.formErrors.left } && !state.formErrors.submitted)
+            assertEquals(state.fieldErrors.filterKeys { it in runPattern }, state.shownErrors.filterKeys { it in runPattern })
+            assertNotNull(state.shownErrors[PlanRequestValidator.FIELD_RUNS_PER_WEEK])
             session.close()
         }
 

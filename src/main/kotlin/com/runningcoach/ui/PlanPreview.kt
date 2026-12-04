@@ -108,9 +108,10 @@ internal fun PreviewCard(
 }
 
 /**
- * Create only and the primary Create and apply, with a muted line before them: [reason] while they are disabled, else
- * what Create and apply adds to [athleteName]'s calendar. The create and apply logic and its replace review are the
- * holder's, unchanged.
+ * Create only and the primary Create and apply, with a muted line before them: [reason] while they cannot write, else
+ * what Create and apply adds to [athleteName]'s calendar. While a field has an error they still take a press, which
+ * writes nothing and shows every error ([GeneratorState.createPressable]); the create and apply logic and its replace
+ * review are the holder's.
  */
 @Composable
 private fun CreateActions(
@@ -126,12 +127,12 @@ private fun CreateActions(
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         Muted(reason ?: "\"Create and apply\" also puts it on ${athleteName ?: "the athlete"}'s calendar.", Modifier.weight(1f))
-        AppButton("Create only", { holder.createOnly() }, enabled = state.canWrite)
+        AppButton("Create only", { holder.createOnly() }, enabled = state.createPressable)
         AppButton(
             "Create and apply",
             { holder.createAndApply() },
             kind = ButtonKind.PRIMARY,
-            enabled = state.canWrite,
+            enabled = state.createPressable,
             busy = state.writing,
         )
     }

@@ -49,11 +49,29 @@ import kotlin.math.abs
 enum class Prefill { RUN_PATTERN, PLAN_TYPE, DOWN_WEEKS, RACE_DISTANCE, RACE_DATE, NAME, GOAL }
 
 /**
+ * The form fields (`FIELD_` keys) [this] prefill sets, whose errors show at once while it stands, untouched: a run pattern
+ * read from the athlete's availability with no weekday left shows its runs and long-run day errors (SPEC AC 56).
+ */
+val Prefill.fields: Set<String>
+    get() =
+        when (this) {
+            Prefill.RUN_PATTERN -> setOf(PlanRequestValidator.FIELD_RUNS_PER_WEEK, PlanRequestValidator.FIELD_LONG_RUN_DAY)
+            Prefill.PLAN_TYPE -> setOf(PlanRequestValidator.FIELD_RACE_DAY, PlanRequestValidator.FIELD_START_DATE)
+            Prefill.DOWN_WEEKS -> setOf(PlanRequestValidator.FIELD_DOWN_WEEKS)
+            Prefill.RACE_DISTANCE -> setOf(PlanRequestValidator.FIELD_RACE_DISTANCE)
+            Prefill.RACE_DATE -> setOf(PlanRequestValidator.FIELD_RACE_DATE)
+            Prefill.NAME -> setOf(GeneratorHolder.FIELD_NAME)
+            Prefill.GOAL -> setOf(GeneratorHolder.FIELD_GOAL_TIME)
+        }
+
+/**
  * What a load read for the selected athlete as of [today] (null: nothing read yet): their stored [settings]; the
  * progression basis in each volume unit ([bases], `Analytics.volumeBasis`); the calendar and away [spans] from
  * [eventsFrom] through [eventsThrough]; the counted [historyRuns] and in-app injury [reports]; the applied plan's
  * [appliedRecord] (null: none, or none stored); the [upcomingRace] (SPEC AC 150); the [readiness] signals (AC 153); the
- * intervals.icu [weekdays] availability (null: unread) and the recent run [pattern].
+ * intervals.icu [weekdays] availability (null: unread) and the recent run [pattern]; the selected athlete's
+ * [athleteFirstName] in coach mode (null for the owner, or unread) and the names of the owner's folders, [takenNames],
+ * which a default plan name avoids.
  */
 data class LoadedInputs(
     val today: LocalDate? = null,
@@ -68,6 +86,8 @@ data class LoadedInputs(
     val readiness: ReadinessSignals? = null,
     val weekdays: Map<DayOfWeek, DayAvailability>? = null,
     val pattern: RunPattern? = null,
+    val athleteFirstName: String? = null,
+    val takenNames: Set<String> = emptySet(),
 ) {
     companion object {
         val EMPTY = LoadedInputs()
@@ -153,19 +173,21 @@ internal object GeneratorDefaults {
                 downWeekEvery = if (Prefill.DOWN_WEEKS in touched) form.downWeekEvery else method.defaultDownWeekEvery,
                 computedCurrentVolume = loaded.bases[method.volumeUnit]?.currentVolume,
             )
-        return withDefaultName(withGoal(withNotes(next, loaded), loaded, touched), touched)
+        return withDefaultName(withGoal(withNotes(next, loaded), loaded, touched), touched, loaded)
     }
 
     /**
-     * [form] with an untouched plan name that is blank, or still the one this fills in, set to [defaultName] with its
-     * help line (DESIGN "Forms"); a name the calendar or the user set is kept, and so is a blank one the user cleared.
+     * [form] with an untouched plan name that is blank, or still the one this fills in, set to [defaultName] for the
+     * [loaded] athlete with its help line (DESIGN "Forms"); a name the calendar or the user set is kept, and so is a blank
+     * one the user cleared.
      */
     internal fun withDefaultName(
         form: GeneratorState,
         touched: Set<Prefill>,
+        loaded: LoadedInputs = LoadedInputs.EMPTY,
     ): GeneratorState {
         if (Prefill.NAME in touched || (form.name.isNotBlank() && !form.autoNamed)) return form
-        val name = defaultName(form)
+        val name = defaultName(form, loaded)
         return when {
             name != null -> form.copy(name = name).withHelp(Prefill.NAME, nameHelp(form.planType))
             form.autoNamed -> form.copy(name = "").withHelp(Prefill.NAME, null)
@@ -175,13 +197,28 @@ internal object GeneratorDefaults {
 
     /**
      * The plan name the form fills in: a Race plan's distance and race month, `Half marathon · Mar 2027`; another plan's
-     * type and start month, `Base building · Dec 2026`; null while that date is unset.
+     * type and start month, `Base building · Dec 2026`; null while that date is unset. A coached athlete's leads with their
+     * first name, `Sam · Half marathon · Mar 2027`, as every athlete's plans share the owner's library, and a name one of
+     * its folders already has ([LoadedInputs.takenNames]) gets the first free number, `… (2)`, so Create never meets a
+     * folder of that name.
      */
-    fun defaultName(form: GeneratorState): String? =
-        when (form.planType) {
-            PlanType.RACE -> form.raceDate?.let { "${raceDistanceName(form.raceDistanceM)} · ${it.format(Dates.shortMonthYear)}" }
-            else -> form.startDate?.let { "${form.planType.displayName} · ${it.format(Dates.shortMonthYear)}" }
-        }
+    fun defaultName(
+        form: GeneratorState,
+        loaded: LoadedInputs = LoadedInputs.EMPTY,
+    ): String? {
+        val base =
+            when (form.planType) {
+                PlanType.RACE -> form.raceDate?.let { "${raceDistanceName(form.raceDistanceM)} · ${it.format(Dates.shortMonthYear)}" }
+                else -> form.startDate?.let { "${form.planType.displayName} · ${it.format(Dates.shortMonthYear)}" }
+            } ?: return null
+        return freeName(loaded.athleteFirstName?.let { "$it · $base" } ?: base, loaded.takenNames)
+    }
+
+    /** [name], or with the first number from 2 that makes it none of [taken]: `Half marathon · Mar 2027 (2)`. */
+    fun freeName(
+        name: String,
+        taken: Set<String>,
+    ): String = if (name !in taken) name else generateSequence(2) { it + 1 }.map { "$name ($it)" }.first { it !in taken }
 
     /** The default name's help line for [type]. */
     fun nameHelp(type: PlanType): String = if (type == PlanType.RACE) NAME_FROM_RACE_HELP else NAME_FROM_START_HELP

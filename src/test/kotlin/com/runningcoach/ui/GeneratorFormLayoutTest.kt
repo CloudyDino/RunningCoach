@@ -5,6 +5,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -19,6 +20,8 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import java.nio.file.Path
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** The plan form's fields per plan type, rendered offscreen with no image written (SPEC AC 105–108). */
 class GeneratorFormLayoutTest {
@@ -81,6 +84,51 @@ class GeneratorFormLayoutTest {
             GeneratorState(planType = PlanType.BASE, defaultCeiling = 30_000.0).ceilingHelp(volume),
         )
     }
+
+    @Test
+    fun `a press on Create and apply while a field has an error shows every error and writes nothing (DESIGN Forms)`() =
+        runTest {
+            val bed = GeneratorTestbed(dir)
+            bed.athlete(GeneratorTestbed.OWNER)
+            val (session, holder) = bed.holder(this)
+            holder.load().join()
+            holder.previewNow().join()
+            val fresh = holder.state.value
+            assertTrue(fresh.fieldErrors.isNotEmpty())
+            assertEquals(emptyMap(), fresh.shownErrors)
+            val scene =
+                ImageComposeScene(FORM_WIDTH, FORM_HEIGHT, Density(1f)) {
+                    RunningCoachTheme(ThemeMode.DARK) {
+                        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                            PreviewCard(fresh, holder, "Alex Rivera")
+                        }
+                    }
+                }
+            try {
+                scene.render()
+                val button =
+                    scene.semanticsOwners
+                        .flatMap { descendants(it.unmergedRootSemanticsNode) }
+                        .first { node ->
+                            node.config
+                                .getOrNull(SemanticsProperties.Text)
+                                .orEmpty()
+                                .any { it.text == "Create and apply" }
+                        }
+                val at = button.boundsInRoot.center
+                scene.sendPointerEvent(PointerEventType.Press, at)
+                scene.sendPointerEvent(PointerEventType.Release, at)
+            } finally {
+                scene.close()
+            }
+            testScheduler.runCurrent()
+
+            val pressed = holder.state.value
+            assertEquals(pressed.fieldErrors, pressed.shownErrors)
+            assertNull(pressed.replacePrompt)
+            assertTrue(bed.server.writes().isEmpty())
+            session.close()
+        }
 
     private companion object {
         const val FORM_WIDTH = 1200

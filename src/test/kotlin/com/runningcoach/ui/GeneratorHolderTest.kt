@@ -64,6 +64,29 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+/** The run pattern's fields, which every edit to it leaves together. */
+private val RUN_PATTERN_FIELDS = setOf(PlanRequestValidator.FIELD_RUNS_PER_WEEK, PlanRequestValidator.FIELD_LONG_RUN_DAY)
+
+/** Each picker, stepper and toggle of the plan form, set as of today, with the fields it leaves. */
+enum class PickerSetter(
+    val fields: Set<String>,
+    val set: (GeneratorHolder, LocalDate) -> Unit,
+) {
+    RACE_DATE(setOf(PlanRequestValidator.FIELD_RACE_DATE), {
+        h,
+        day,
+        ->
+        h.setRaceDate(PlanRequestValidator.defaultStartDate(day).plusWeeks(12))
+    }),
+    START_DATE(setOf(PlanRequestValidator.FIELD_START_DATE), { h, day -> h.setStartDate(PlanRequestValidator.defaultStartDate(day)) }),
+    RACE_DISTANCE(setOf(PlanRequestValidator.FIELD_RACE_DISTANCE), { h, _ -> h.setRaceDistance(TEN_K_M) }),
+    DOWN_WEEKS(setOf(PlanRequestValidator.FIELD_DOWN_WEEKS), { h, _ -> h.setDownWeeks(null) }),
+    POST_RACE_DATE(setOf(PlanRequestValidator.FIELD_RACE_DAY), { h, day -> h.setPostRaceDate(day.minusDays(2)) }),
+    RUNS_PER_WEEK(RUN_PATTERN_FIELDS, { h, _ -> h.setRunsPerWeek(4) }),
+    LONG_RUN_DAY(RUN_PATTERN_FIELDS, { h, _ -> h.setLongRunDay(DayOfWeek.SATURDAY) }),
+    UNAVAILABLE_DAY(RUN_PATTERN_FIELDS, { h, _ -> h.toggleUnavailableDay(DayOfWeek.MONDAY) }),
+}
+
 class GeneratorHolderTest {
     @TempDir
     lateinit var dir: Path
@@ -612,6 +635,8 @@ class GeneratorHolderTest {
             ownerActivities(appliedPlanId = APPLIED_ID)
             coachedActivities()
             lateinit var current: AthleteSession
+            // The load reads the library's names; the write's folder check switches athletes.
+            bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/folders", body = "[]")
             bed.server.on(HttpMethod.Get, "/athlete/$OWNER/folders") {
                 current.select(COACHED)
                 respondJson("[]")
@@ -723,9 +748,10 @@ class GeneratorHolderTest {
             session.close()
         }
 
-    /** Holds the write's pre-write folder check until the returned gate completes. */
+    /** Holds the write's pre-write folder check until the returned gate completes; the load's read before it passes. */
     private fun gateFolderCheck(): CompletableDeferred<Unit> {
         val gate = CompletableDeferred<Unit>()
+        bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/folders", body = "[]")
         bed.server.on(HttpMethod.Get, "/athlete/$OWNER/folders") {
             gate.await()
             respondJson("[]")
@@ -1798,7 +1824,7 @@ class GeneratorHolderTest {
         }
 
     @Test
-    fun `a fresh form shows no errors until a field is left, and Create shows them all`() =
+    fun `a fresh form shows no errors until a field is left, and Create, which takes a press while one has an error, shows them all`() =
         runTest {
             ownerActivities()
             val (session, holder) = holder()
@@ -1808,16 +1834,48 @@ class GeneratorHolderTest {
             val fresh = holder.state.value
             assertEquals(setOf(PlanRequestValidator.FIELD_RACE_DATE, GeneratorHolder.FIELD_NAME), fresh.fieldErrors.keys)
             assertEquals(emptyMap(), fresh.shownErrors)
+            // Nothing can be written yet, but the buttons take a press, so Create is never a silent dead end.
+            assertFalse(fresh.canWrite)
+            assertTrue(fresh.createPressable)
 
             holder.leave(GeneratorHolder.FIELD_NAME)
             assertEquals(mapOf(GeneratorHolder.FIELD_NAME to "Enter a plan name."), holder.state.value.shownErrors)
 
-            holder.createOnly().join()
+            holder.createAndApply().join()
             val submitted = holder.state.value
-            assertTrue(submitted.submitted)
+            assertTrue(submitted.formErrors.submitted)
             assertEquals(submitted.fieldErrors, submitted.shownErrors)
             assertEquals(PlanRequestValidator.RACE_DATE_MISSING, submitted.shownErrors[PlanRequestValidator.FIELD_RACE_DATE])
+            assertNull(submitted.replacePrompt)
             assertTrue(bed.server.writes().isEmpty())
+            session.close()
+        }
+
+    @ParameterizedTest
+    @EnumSource(PickerSetter::class)
+    fun `each picker, stepper and toggle counts its field as left as soon as it is set`(setter: PickerSetter) =
+        runTest {
+            ownerActivities()
+            val (session, holder) = holder()
+            holder.load().join()
+            assertEquals(emptySet(), holder.state.value.formErrors.left)
+
+            setter.set(holder, today)
+
+            assertEquals(setter.fields, holder.state.value.formErrors.left)
+            session.close()
+        }
+
+    @Test
+    fun `a run pattern toggled to more runs than days shows its runs error as soon as it is set`() =
+        runTest {
+            ownerActivities()
+            val (session, holder) = holder()
+            holder.load().join()
+            holder.setRaceDate(PlanRequestValidator.defaultStartDate(today).plusWeeks(12))
+            DayOfWeek.entries.filter { it !in holder.state.value.unavailableDays }.forEach(holder::toggleUnavailableDay)
+            awaitAutoPreview()
+            assertNotNull(holder.state.value.shownErrors[PlanRequestValidator.FIELD_RUNS_PER_WEEK])
             session.close()
         }
 
@@ -1846,6 +1904,77 @@ class GeneratorHolderTest {
             holder.setPlanType(PlanType.RACE)
             assertEquals("My base", holder.state.value.name)
             assertNull(holder.state.value.prefillHelp[Prefill.NAME])
+
+            // A name the user cleared stays blank, whatever they set next.
+            holder.setName("")
+            holder.setRaceDate(race.plusWeeks(1))
+            assertEquals("", holder.state.value.name)
+            session.close()
+        }
+
+    @Test
+    fun `an auto name is withdrawn when its date is, and an upcoming calendar race's name replaces it`() =
+        runTest {
+            ownerActivities()
+            // The first load reads no calendar race; the next one reads this one.
+            val race = PlanRequestValidator.defaultStartDate(today).plusWeeks(10).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
+            bed.server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/events",
+                body = """[${GeneratorTestbed.event(
+                    1,
+                    "RACE_A",
+                    race,
+                    name = "City 10K",
+                    extra = ""","type":"Run","distance":10000.0""",
+                )}]""",
+            )
+            val (session, holder) = holder()
+            holder.load().join()
+            holder.setPlanType(PlanType.BASE)
+            assertTrue(
+                holder.state.value.name
+                    .startsWith("Base building · "),
+            )
+
+            // Back to a Race plan with no race date: there is no month to name it by.
+            holder.setPlanType(PlanType.RACE)
+            assertEquals("", holder.state.value.name)
+            assertNull(holder.state.value.prefillHelp[Prefill.NAME])
+
+            holder.setPlanType(PlanType.BASE)
+            holder.load().join()
+            assertEquals("City 10K", holder.state.value.name)
+            assertEquals(GeneratorHolder.CALENDAR_HELP, holder.state.value.prefillHelp[Prefill.NAME])
+            session.close()
+        }
+
+    @Test
+    fun `a coached athlete's default plan name leads with their first name and takes the first number free in the library`() =
+        runTest {
+            ownerActivities()
+            coachedActivities()
+            bed.server.onJson(HttpMethod.Get, "/athlete/$COACHED", body = """{"id":"$COACHED","name":"Sam Taylor"}""")
+            val race = PlanRequestValidator.defaultStartDate(today).plusWeeks(12).with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY))
+            val month = race.format(Dates.shortMonthYear)
+            bed.server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/folders",
+                body = """[{"id":1,"name":"Half marathon · $month"},{"id":2,"name":"Sam · Half marathon · $month"}]""",
+            )
+            val (session, holder) = holder()
+            holder.load().join()
+            holder.setRaceDistance(HALF_MARATHON_M)
+            holder.setRaceDate(race)
+            assertEquals("Half marathon · $month (2)", holder.state.value.name, "the owner's own plan, numbered")
+
+            session.select(COACHED)
+            testScheduler.runCurrent()
+            holder.load().join()
+            holder.setRaceDistance(HALF_MARATHON_M)
+            holder.setRaceDate(race)
+            assertEquals("Sam · Half marathon · $month (2)", holder.state.value.name)
+            assertEquals(GeneratorDefaults.NAME_FROM_RACE_HELP, holder.state.value.prefillHelp[Prefill.NAME])
             session.close()
         }
 

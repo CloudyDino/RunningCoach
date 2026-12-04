@@ -17,29 +17,21 @@ import com.runningcoach.data.RaceDistanceChoiceRecord
 import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSelector
-import com.runningcoach.domain.Availability
-import com.runningcoach.domain.FIVE_K_M
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.LOOKBACK_WEEKS
-import com.runningcoach.domain.MAX_GOAL_TIME_SEC
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanGenerator
-import com.runningcoach.domain.PlanNotes
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanValidation
 import com.runningcoach.domain.RUN_TYPES
-import com.runningcoach.domain.ReadinessNote
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.SafeBuildWarning
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.formatDecimal
-import com.runningcoach.domain.formatDuration
-import com.runningcoach.domain.formatOneDecimal
 import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.mondayOnOrBefore
-import com.runningcoach.domain.parseGoalTime
-import com.runningcoach.domain.parseRaceTime
+import com.runningcoach.ui.components.firstName
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -54,173 +46,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
 import java.time.LocalDate
-import java.time.temporal.ChronoUnit
-
-/** A volume as the user typed it, in a display unit of [perUnit] metres or seconds. */
-data class TypedVolume(
-    val text: String,
-    val perUnit: Double,
-)
-
-/**
- * A volume field as the user left it: [text] in the method's unit (metres for Daniels, seconds for Singles), blank for
- * the app's value, and [typed] the same value as the user typed it in a display unit.
- */
-data class VolumeInput(
-    val text: String = "",
-    val typed: TypedVolume? = null,
-) {
-    /** [text] as a positive finite number, or null. */
-    val number: Double? get() = positiveOrNull(text)
-
-    /** The value in a display unit of [perUnit] metres or seconds: as typed in that unit, else converted ([entryText]). */
-    fun display(perUnit: Double): String =
-        typed?.takeIf { it.perUnit == perUnit }?.text
-            ?: text.trim().toDoubleOrNull()?.let { entryText(it, perUnit) }
-            ?: text
-
-    companion object {
-        /** [text] typed in a display unit of [perUnit] metres or seconds; text that is no number is kept as is. */
-        fun typed(
-            text: String,
-            perUnit: Double,
-        ): VolumeInput = VolumeInput(text.trim().toDoubleOrNull()?.let { formatDecimal(it * perUnit) } ?: text, TypedVolume(text, perUnit))
-    }
-}
-
-/** [value] (metres or seconds) as a volume field takes it in a display unit of [perUnit]: a number, one decimal at most. */
-fun entryText(
-    value: Double,
-    perUnit: Double,
-): String = formatOneDecimal(value / perUnit).removeSuffix(".0")
-
-/** Why [text] is no goal time (`parseGoalTime`), or null when it is one or is blank, which means no goal (SPEC AC 83). */
-internal fun goalTimeError(text: String): String? =
-    when {
-        text.isBlank() -> null
-        parseRaceTime(text) == null -> "Enter the goal time as h:mm:ss or m:ss."
-        parseGoalTime(text) == null -> "Enter a goal time of at most ${formatDuration(MAX_GOAL_TIME_SEC.toLong())}."
-        else -> null
-    }
-
-/**
- * The generator form for the selected athlete. [raceDate] is null until chosen, and so is [startDate] until a load
- * fills in the default; [goalTime] is an optional `h:mm:ss` or `m:ss` race goal. A blank [ceiling] stands for
- * [defaultCeiling], the default for the inputs as they stand once computed (null while they change); a blank
- * [currentVolume] stands for [computedCurrentVolume], the method's current volume from history (null without one,
- * or before a load). Neither default is ever written into its field. [warning] is the preview's
- * safe-build notice and [checks] its Checks card; [selectedWeek] is the week the preview peeks at.
- * [calendarNote] says when calendar events could not be read. [recentRuns] are the lookback's runs, newest first, as
- * of [today], the last load's date (null until a load completes). [limitedWeekdays] are the LIMITED weekdays with their
- * caps in seconds (null: none) (AC 60), and [readinessNote] is a Race plan's non-blocking readiness note (AC 159–161).
- * [prefillHelp] says where each field a load or edit prefilled came from ([GeneratorDefaults]), until the user sets it:
- * the run pattern from intervals.icu weekday availability or recent runs (SPEC AC 54, 57), the calendar's race fields
- * (AC 152), why Post-race recovery was preselected (AC 129), and what the goal was predicted from (AC 167–175, 217).
- *
- * [planType] picks the plan's fields (SPEC AC 104–109): a Base plan's [baseWeeks] (blank for the default), a Race or
- * Base plan's [downWeekEvery] (null: Off), and a Post-race plan's race run [postRaceDistanceM] and race day
- * [postRaceDate]; switching keeps every other type's fields. [raceDayNote] says that an away span covers race day
- * (AC 26, 27, 211), and [handOff] offers the plan after a recovery that is ending (AC 130).
- *
- * [fieldErrors] holds every field's error as the form stands; the form shows only [shownErrors]: those of the fields the
- * user has left ([visited]), and all of them once they have pressed Create ([submitted]) (DESIGN "Forms").
- *
- * [replaced] is the applied plan the shown [result] was written in the place of, as the confirmed replace prompt named
- * it (null: it replaced none), for the receipt.
- */
-data class GeneratorState(
-    val loading: Boolean = false,
-    val error: String? = null,
-    val method: MethodId = MethodId.DANIELS,
-    val name: String = "",
-    val raceDate: LocalDate? = null,
-    val raceDistanceM: Double = FIVE_K_M,
-    val startDate: LocalDate? = null,
-    val runsPerWeek: Int = 5,
-    val goalTime: String = "",
-    val unavailableDays: Set<DayOfWeek> = emptySet(),
-    val longRunDay: DayOfWeek = DayOfWeek.SUNDAY,
-    val limitedWeekdays: Map<DayOfWeek, Int?> = emptyMap(),
-    val ceiling: VolumeInput = VolumeInput(),
-    val currentVolume: VolumeInput = VolumeInput(),
-    val computedCurrentVolume: Double? = null,
-    val defaultCeiling: Double? = null,
-    val hardEffortIds: Set<String> = emptySet(),
-    val candidates: List<AnchorCandidate> = emptyList(),
-    val recentRuns: List<RunActivity> = emptyList(),
-    val today: LocalDate? = null,
-    val selectedAnchor: AnchorCandidate? = null,
-    val validation: PlanValidation? = null,
-    val fieldErrors: Map<String, String> = emptyMap(),
-    val preview: GeneratedPlan? = null,
-    val warning: SafeBuildWarning? = null,
-    val checks: List<CheckRow> = emptyList(),
-    val selectedWeek: Int = 0,
-    val calendarNote: String? = null,
-    val replacePrompt: ReplaceInfo? = null,
-    val result: CreateResult? = null,
-    val replaced: ReplaceInfo? = null,
-    val writing: Boolean = false,
-    val planType: PlanType = PlanType.RACE,
-    val baseWeeks: String = "",
-    val downWeekEvery: Int? = methodFor(MethodId.DANIELS).defaultDownWeekEvery,
-    val postRaceDistanceM: Double = FIVE_K_M,
-    val postRaceDate: LocalDate? = null,
-    val raceDayNote: String? = null,
-    val handOff: HandOffNotice? = null,
-    val readinessNote: ReadinessNote? = null,
-    val prefillHelp: Map<Prefill, String> = emptyMap(),
-    val visited: Set<String> = emptySet(),
-    val submitted: Boolean = false,
-) {
-    /** The errors the form shows: none before the user has left a field or pressed Create (DESIGN "Forms"). */
-    val shownErrors: Map<String, String> get() = if (submitted) fieldErrors else fieldErrors.filterKeys { it in visited }
-
-    /** The ceiling text in the method's unit. */
-    val ceilingInput: String get() = ceiling.text
-
-    /** The current volume the plan builds from: the typed one, or the computed one while the field is blank. */
-    val currentVolumeValue: Double? get() = if (currentVolume.text.isBlank()) computedCurrentVolume else currentVolume.number
-
-    /**
-     * Whether "Create only" and "Create and apply" are enabled: a preview to write, a plan name to write it under, no
-     * write running and no load reading the inputs again. The name only labels the plan, so a blank one blocks these
-     * and not the preview.
-     */
-    val canWrite: Boolean get() = preview != null && name.isNotBlank() && !writing && !loading
-
-    /**
-     * The hard-efforts list collapsed (SPEC AC 113): the runs of the last [GeneratorHolder.HARD_EFFORT_RECENT_WEEKS]
-     * weeks plus older ones that look hard ([AnchorSelector.looksHard] against the selected anchor); every run before
-     * the first load. Worked out once for this state.
-     */
-    val hardEffortRows: HardEffortRows by lazy {
-        val day = today ?: return@lazy HardEffortRows(recentRuns, 0)
-        val from = day.minusWeeks(GeneratorHolder.HARD_EFFORT_RECENT_WEEKS)
-        val shown =
-            recentRuns.filter { run ->
-                run.startDateLocal.toLocalDate() >= from || AnchorSelector.looksHard(run, hardEffortIds, selectedAnchor)
-            }
-        HardEffortRows(shown, recentRuns.size - shown.size)
-    }
-}
-
-/**
- * The plan after a Post-race plan's recovery, whose [lastRecoveryDay] is near (SPEC AC 130): it starts on [startDate],
- * with that plan's [method], and Base building builds to its [vRace], in that method's unit (null: none recorded).
- */
-data class HandOffNotice(
-    val lastRecoveryDay: LocalDate,
-    val startDate: LocalDate,
-    val vRace: Double?,
-    val method: MethodId,
-)
-
-/** The hard-efforts list's rows when collapsed, [shown], and how many runs that leaves out, [hidden]. */
-data class HardEffortRows(
-    val shown: List<RunActivity>,
-    val hidden: Int,
-)
 
 /**
  * Builds a plan for the selected athlete from the form, anchors and volume ceiling. Loading and previewing only read
@@ -275,6 +100,17 @@ class GeneratorHolder(
     /** The preview scheduled by the last input change ([schedulePreview]); a newer change or [previewNow] cancels it. */
     private var autoPreview: Job? = null
 
+    /** The name of the folder the last write sent, which a created folder or a refused one now holds. */
+    private var writingName: String? = null
+
+    /** The folder name [result] took in the owner's library, so later default names avoid it; null when none did. */
+    private fun written(result: CreateResult): String? =
+        when (result) {
+            is CreateResult.Success -> writingName
+            is CreateResult.FolderExists -> result.name
+            else -> null
+        }
+
     /** A [plan] to write in [mode], built from the inputs at [inputVersion]. */
     private class Draft(
         val plan: GeneratedPlan,
@@ -290,6 +126,7 @@ class GeneratorHolder(
             { draft, athleteId, token -> writer.create(draft.plan, draft.mode, token != null, athleteId = athleteId, token = token) },
             { info -> mutableState.update { it.copy(replacePrompt = info) } },
             { athleteId, result, replaced ->
+                written(result)?.let { name -> loaded = loaded.copy(takenNames = loaded.takenNames + name) }
                 if (result !is CreateResult.Busy || athleteId == session.selectedAthleteId.value) {
                     deliver(WriteOutcome(athleteId, result, null, replaced))
                 }
@@ -405,8 +242,14 @@ class GeneratorHolder(
                 } catch (e: IntervalsApiException) {
                     null
                 }
-            val weekdays = readAthlete()?.let { DtoMapping.weekdayAvailability(it, session.services.logger) }
-            val inputs = LoadedInputs.of(day, stored, history, events, through, applied, weekdays)
+            val profile = readAthlete()
+            val weekdays = profile?.let { DtoMapping.weekdayAvailability(it, session.services.logger) }
+            // A coached athlete's default plan name carries their first name, and every default avoids the names taken.
+            val coached = profile?.name?.let(::firstName)?.takeIf { it.isNotBlank() && athleteId != session.ownerId }
+            val inputs =
+                LoadedInputs
+                    .of(day, stored, history, events, through, applied, weekdays)
+                    .copy(athleteFirstName = coached, takenNames = readFolderNames())
             loaded = inputs
             val runs = activities.filter { it.type in RUN_TYPES }.sortedByDescending { it.startDateLocal }
             val candidates = candidatesFor(runs, stored, day)
@@ -477,7 +320,7 @@ class GeneratorHolder(
      * Marks [field] (a `FIELD_` key) as left by the user, so its error shows from now on (DESIGN "Forms"). Text fields
      * call this as they lose focus; pickers, steppers and toggles are left as soon as they are set.
      */
-    fun leave(field: String) = mutableState.update { if (field in it.visited) it else it.copy(visited = it.visited + field) }
+    fun leave(field: String) = mutableState.update { it.copy(formErrors = it.formErrors.leave(field)) }
 
     /** Sets a Base plan's full weeks as typed; blank stands for [PlanRequestValidator.DEFAULT_BASE_WEEKS]. */
     fun setBaseWeeks(text: String) = edit { it.copy(baseWeeks = text) }
@@ -793,9 +636,12 @@ class GeneratorHolder(
      */
     fun createAndApply(): Job = submit(CreateMode.CREATE_AND_APPLY)
 
-    /** Pressing Create: the form shows every error ([GeneratorState.submitted]), then the preview is written in [mode]. */
+    /**
+     * Pressing Create: the form shows every error ([FormErrors.submit]), then the preview is written in [mode]; with no
+     * preview, as while a field has an error, nothing is written.
+     */
     private fun submit(mode: CreateMode): Job {
-        mutableState.update { it.copy(submitted = true) }
+        mutableState.update { it.copy(formErrors = it.formErrors.submit()) }
         return write(mode)
     }
 
@@ -825,6 +671,7 @@ class GeneratorHolder(
         }
         val athleteId = session.selectedAthleteId.value
         val version = inputVersion
+        writingName = currentPlan.spec.name
         // A prompt wrote nothing; it is only valid for the exact inputs and athlete still on screen.
         return planWrite.launch(athleteId, Draft(currentPlan, mode, version)) {
             version == inputVersion && athleteId == session.selectedAthleteId.value
@@ -886,6 +733,17 @@ class GeneratorHolder(
         val day = loaded.today ?: return false
         return GeneratorRequest.lastDay(form, day)?.let { it > through } == true
     }
+
+    /**
+     * The names of the owner's folders, where every athlete's plans are written, so a default plan name avoids them; none
+     * when they cannot be read, as the write checks the name again.
+     */
+    private suspend fun readFolderNames(): Set<String> =
+        try {
+            session.ownerFolders().map { it.name }.toSet()
+        } catch (e: IntervalsApiException) {
+            emptySet()
+        }
 
     /** The selected athlete's profile, or null when it cannot be read: their weekday availability is then missing (AC 57). */
     private suspend fun readAthlete(): AthleteDto? =
@@ -976,62 +834,3 @@ class GeneratorHolder(
         private const val CHECK_INTERVALS_MESSAGE = "Check intervals.icu for anything it already created."
     }
 }
-
-/** How [day]'s toggle reads when it is a limited weekday, "Limited" or "Limited ≤ 45 min"; null when it is not (SPEC AC 60). */
-fun GeneratorState.limitedLabel(day: DayOfWeek): String? {
-    if (day !in limitedWeekdays) return null
-    return Availability.LIMITED.label(limitedWeekdays[day])
-}
-
-/** The ceiling to show in a display unit of [perUnit] metres or seconds ([VolumeInput.display]). */
-fun GeneratorState.ceilingText(perUnit: Double): String = ceiling.display(perUnit)
-
-/**
- * The blank ceiling field's hint, the default it stands for as the field takes it in a display unit of [perUnit] metres
- * or seconds, its unit left to the field's suffix and its meaning to the help below (`20`); null while the default is unknown.
- */
-fun GeneratorState.ceilingHint(perUnit: Double): String? = defaultCeiling?.let { entryText(it, perUnit) }
-
-/** The current volume to show in a display unit of [perUnit] metres or seconds ([VolumeInput.display]); blank for the computed one. */
-fun GeneratorState.currentVolumeText(perUnit: Double): String = currentVolume.display(perUnit)
-
-/**
- * The blank current-volume field's hint, the computed volume it stands for as [ceilingHint] shows a volume; null without
- * one, or once a volume is typed.
- */
-fun GeneratorState.currentVolumeHint(perUnit: Double): String? =
-    computedCurrentVolume?.takeIf { currentVolume.text.isBlank() }?.let { entryText(it, perUnit) }
-
-/**
- * The ceiling field's help, each volume shown by [volume]: a Maintenance plan's length and how to go on (SPEC AC 107);
- * else the default and the current volume it builds from (AC 64), or what a blank field builds from while the default
- * is unknown.
- */
-fun GeneratorState.ceilingHelp(volume: (Double) -> String): String {
-    if (planType == PlanType.MAINTENANCE) return MAINTENANCE_HELP
-    val from = currentVolumeValue?.let { "your current ~${volume(it)}/week" } ?: "your current weekly volume"
-    val lead = defaultCeiling?.let { "Default ${volume(it)}" } ?: "Blank"
-    return "$lead: builds from $from at the books' safe rate"
-}
-
-/**
- * The start date's help: the full weeks to race day, `11 weeks`, plus the days of a partial first week before them,
- * `11 weeks + 3 days`, when the start is not a Monday (SPEC AC 128); null until both dates are set, race after start. A
- * race in the start's own week has no full week to count, so the help gives the plan lengths the validator takes.
- */
-fun GeneratorState.weeksHelp(): String? {
-    val start = startDate ?: return null
-    val race = raceDate?.takeIf { it > start } ?: return null
-    val weeks = PlanRequestValidator.planWeeks(start, race)
-    if (weeks == 1) {
-        val range = PlanRequestValidator.PLAN_WEEKS
-        return "The race is in the start's week; plans run ${range.first} to ${range.last} weeks."
-    }
-    if (start.dayOfWeek == DayOfWeek.MONDAY) return PlanNotes.countOf(weeks.toLong(), "week")
-    // The partial week runs from the start to the next Monday, where full week 1 begins.
-    val leadInDays = ChronoUnit.DAYS.between(start, mondayOnOrBefore(start).plusWeeks(1))
-    return "${PlanNotes.countOf(weeks - 1L, "week")} + ${PlanNotes.countOf(leadInDays, "day")}"
-}
-
-/** [text] as a positive finite number, or null. */
-private fun positiveOrNull(text: String): Double? = text.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }

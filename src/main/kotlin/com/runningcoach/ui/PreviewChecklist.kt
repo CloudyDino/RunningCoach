@@ -59,7 +59,7 @@ fun previewChecklist(
 }
 
 /**
- * Why Create is disabled, as the line beside the buttons says it (DESIGN "Plan builder"); null while it is enabled or a
+ * Why Create cannot write yet, as the line beside the buttons says it (DESIGN "Plan builder"); null while it can or a
  * write is running. Before a preview: the first item [checklist] still needs, else the first field error, else why the
  * plan is blocked, else that the preview is building; with one, a missing plan name.
  */
