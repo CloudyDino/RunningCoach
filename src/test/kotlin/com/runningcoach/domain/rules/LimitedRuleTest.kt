@@ -1,7 +1,9 @@
 package com.runningcoach.domain.rules
 
+import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CalendarSpan
+import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.ProposedChange
 import com.runningcoach.domain.RuleFixtures.D_BANDS
@@ -63,10 +65,11 @@ class LimitedRuleTest {
     private fun cards(
         vararg spans: CalendarSpan,
         on: LocalDate = today,
+        plan: AnalysedPlan = week,
     ): List<Suggestion> =
         RulesEngine
             .analyse(
-                input(week, on).copy(calendarSpans = spans.toList(), raceDate = raceDate),
+                input(plan, on).copy(calendarSpans = spans.toList(), raceDate = raceDate),
             ).filter { it.ruleId == RuleIds.LIMITED }
 
     private fun Suggestion.easyVolume(): Double {
@@ -92,6 +95,29 @@ class LimitedRuleTest {
         assertEquals(mi(6.0), cards(limited(13)).single().easyVolume(), 1e-6)
         // A cap above both leaves the largest other easy run.
         assertEquals(mi(6.0), cards(limited(13, 2 * HOUR)).single().easyVolume(), 1e-6)
+    }
+
+    @Test
+    fun `a session smaller than the cap and the week's other easy runs keeps its own volume as one easy step (AC 80)`() {
+        // Tuesday's session, under Thursday's 6 mi: with no cap, and under a 2-hour cap.
+        val own = week.workouts.single { it.workout.id == 108L }.volume
+        assertTrue(own < mi(6.0) && own < cap(2 * HOUR), "$own")
+
+        assertEquals(own, cards(limited(8)).single().easyVolume(), 1e-6)
+        assertEquals(own, cards(limited(8, 2 * HOUR)).single().easyVolume(), 1e-6)
+    }
+
+    @Test
+    fun `an easy run exactly at a limited day's cap gets no card, one just over it does (AC 81)`() {
+        val atCap = { extra: Double ->
+            plan(
+                week.workouts.map { it.workout } + workout(111, 11, listOf(easyMi(cap(HALF_HOUR) / METERS_PER_MILE + extra))),
+                raceDate = raceDate,
+            )
+        }
+
+        assertTrue(cards(limited(11, HALF_HOUR), plan = atCap(0.0)).isEmpty())
+        assertEquals(111L, cards(limited(11, HALF_HOUR), plan = atCap(0.1)).single().targetWorkoutId)
     }
 
     @Test

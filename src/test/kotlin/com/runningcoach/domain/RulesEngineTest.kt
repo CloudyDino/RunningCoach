@@ -16,6 +16,7 @@ import com.runningcoach.domain.RuleFixtures.workout
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
+import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlin.math.roundToInt
 import kotlin.test.assertEquals
@@ -192,6 +193,16 @@ class RulesEngineTest {
             ),
             RulesEngine.analyse(mixedInput().copy(calendarSpans = spans)).map { it.ruleId }.distinct(),
         )
+        // After an 11-day layoff ending yesterday, rule 0's cards come before them.
+        val runDays = setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY, DayOfWeek.SUNDAY)
+        val runs =
+            generateSequence(START.minusWeeks(LOOKBACK_WEEKS.toLong())) { it.plusDays(1) }
+                .takeWhile { it < START.minusDays(11) }
+                .filter { it.dayOfWeek in runDays }
+                .map { RunActivity("a$it", it.atTime(7, 0), "Run", mi(5.0), 3000, 3000, false, null) }
+                .toList()
+        val withLayoff = RulesEngine.analyse(mixedInput().copy(calendarSpans = spans, activities = runs)).map { it.ruleId }.distinct()
+        assertEquals(listOf(RuleIds.INJURY_CONFIRM, RuleIds.rule(0), RuleIds.AWAY, RuleIds.LIMITED), withLayoff.take(4), "$withLayoff")
     }
 
     @Test
@@ -290,8 +301,14 @@ class RulesEngineTest {
                 val covering = span(kind, START.minusDays(2), START.plusDays(3), availability)
                 val result = RulesEngine.analyse(mixedInput().copy(calendarSpans = listOf(covering)))
 
-                // A LIMITED span's days are limited days, whose Limited cards are its only change (SPEC AC 80, 81).
-                assertEquals(plain, result.filter { it.ruleId != RuleIds.LIMITED }, "$kind $availability")
+                // A NORMAL span changes nothing; a LIMITED span's days are limited days, whose Limited cards are its only
+                // change (SPEC AC 80, 81, 83).
+                if (availability == Availability.LIMITED) {
+                    assertTrue(result.any { it.ruleId == RuleIds.LIMITED }, "$kind ${result.keys()}")
+                    assertEquals(plain, result.filter { it.ruleId != RuleIds.LIMITED }, "$kind $availability")
+                } else {
+                    assertEquals(plain, result, "$kind $availability")
+                }
             }
             val rideOnly = span(kind, START.minusDays(2), START.plusDays(3), Availability.LIMITED, listOf("Ride"))
             val result = RulesEngine.analyse(mixedInput().copy(calendarSpans = listOf(rideOnly)))

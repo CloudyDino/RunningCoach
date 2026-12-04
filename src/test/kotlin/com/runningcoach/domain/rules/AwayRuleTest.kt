@@ -19,10 +19,10 @@ import com.runningcoach.domain.PlanDiffLine
 import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanVerifier
+import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.Revisable
 import com.runningcoach.domain.RevisionOp
-import com.runningcoach.domain.Rule
 import com.runningcoach.domain.RuleFixtures.SINGLES
 import com.runningcoach.domain.RuleFixtures.START
 import com.runningcoach.domain.RuleFixtures.easyMi
@@ -43,7 +43,6 @@ import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.StepNode
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
-import com.runningcoach.domain.WORKOUT_ADVISORY_NOTICE
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutEncoder
 import com.runningcoach.domain.WorkoutKind
@@ -293,6 +292,98 @@ class AwayRuleTest {
     }
 
     @Test
+    fun `a removed session moves to the nearest free easy run of its week, the earlier on a tie, never onto a held day (AC 67)`() {
+        // Week 1 analysed on its Monday: easy runs Tuesday and Thursday around Wednesday's T session, then Friday and a
+        // Sunday long run far from both.
+        val week =
+            plan(
+                listOf(
+                    workout(107, 7, listOf(easyMi(8.0))),
+                    workout(108, 8, listOf(easyMi(6.0))),
+                    workout(109, 9, session(3, tRep()), "Wed T"),
+                    workout(110, 10, listOf(easyMi(6.0))),
+                    workout(111, 11, listOf(easyMi(8.0))),
+                    workout(113, 13, listOf(longMi(10.0))),
+                ),
+            )
+        val wednesday = away(date(9))
+        val target = { spans: List<CalendarSpan> ->
+            analyse(
+                week,
+                spans,
+                on = date(7),
+            ).away().single { it.revise.stretch.first == date(9) }.changes().filterValues { it == "Wed T" }.keys
+        }
+
+        assertEquals(setOf(108L), target(listOf(wednesday)), "a tie: the earlier")
+        assertEquals(setOf(110L), target(listOf(wednesday, away(date(8), availability = Availability.LIMITED))), "Tuesday limited")
+        // Away Friday to Sunday before: its 3-day window, Monday to Wednesday, holds Tuesday.
+        assertEquals(setOf(110L), target(listOf(wednesday, away(date(4), date(6)))), "Tuesday in a return window")
+    }
+
+    @Test
+    fun `a removed session moves within its own week only, never onto the next week's easy run (AC 67)`() {
+        // Away Tuesday to Thursday of week 1, removing both easy runs around the session; week 2 is all easy runs.
+        val weeks =
+            plan(
+                listOf(
+                    workout(107, 7, listOf(easyMi(8.0))),
+                    workout(108, 8, listOf(easyMi(6.0))),
+                    workout(109, 9, session(3, tRep()), "Wed T"),
+                    workout(110, 10, listOf(easyMi(6.0))),
+                    workout(113, 13, listOf(longMi(10.0))),
+                ) + (14..17).map { workout(100L + it, it, listOf(easyMi(8.0))) } + workout(120, 20, listOf(longMi(10.0))),
+            )
+
+        val card = analyse(weeks, listOf(away(date(8), date(10))), on = date(7)).away().single()
+
+        // Sunday's long run, in the window, becomes easy running; the session is only removed.
+        assertEquals(mapOf(108L to REMOVED, 109L to REMOVED, 110L to REMOVED, 113L to "Easy 10.0 mi"), card.changes())
+    }
+
+    @Test
+    fun `Daniels - a long run moves 6 days before the race but not 5, and a session 4 days before it but not 3 (AC 68)`() {
+        // Race Sunday 03-21, analysed the Sunday before.
+        val race = date(20)
+        val raceRun = workout(120, 20, listOf(easyMi(6.2, StepLabels.RACE)))
+
+        fun card(
+            removed: PlanWorkout,
+            others: List<PlanWorkout>,
+            easyDay: Int,
+        ): Map<Long, String?> {
+            val week = plan(others + removed + workout(100L + easyDay, easyDay, listOf(easyMi(5.0))) + raceRun, raceDate = race)
+            return analyse(week, listOf(away(date(removed.day)))) { it.copy(raceDate = race) }.away().single().changes()
+        }
+
+        val long = workout(117, 17, listOf(longMi(10.0)), "Thu long")
+        assertEquals(mapOf(114L to "Thu long", 117L to REMOVED), card(long, emptyList(), easyDay = 14), "6 days before")
+        assertEquals(mapOf(117L to REMOVED), card(long, emptyList(), easyDay = 15), "5 days before")
+
+        val session = workout(115, 15, session(1, tRep()), "Tue T")
+        val mondayLong = listOf(workout(114, 14, listOf(longMi(12.0))))
+        assertEquals(mapOf(115L to REMOVED, 116L to "Tue T"), card(session, mondayLong, easyDay = 16), "4 days before")
+        assertEquals(mapOf(115L to REMOVED), card(session, mondayLong, easyDay = 17), "3 days before")
+    }
+
+    @Test
+    fun `a race inside the stretch is never removed or moved, and the card removes the stretch's other workouts (AC 63, 208)`() {
+        // Week 2 also holds an easy Thursday and a race on Saturday 03-20, inside a Thursday-to-Sunday stretch.
+        val race = date(19)
+        val withRace =
+            plan(
+                steady.workouts.map { it.workout } + workout(117, 17, listOf(easyMi(5.0))) +
+                    workout(119, 19, listOf(easyMi(6.2, StepLabels.RACE))),
+                raceDate = race,
+            )
+
+        val card = analyse(withRace, listOf(away(date(17), date(20)))) { it.copy(raceDate = race) }.away().single()
+
+        assertEquals(mapOf(117L to REMOVED, 118L to REMOVED, 120L to REMOVED), card.changes())
+        assertTrue(card.planDiff.none { it.label == formatDisplayDate(race) }, "${card.planDiff}")
+    }
+
+    @Test
     fun `Singles - a Monday session moves to Wednesday although Friday, Saturday and Sunday already touch (AC 67, 68)`() {
         val week =
             plan(
@@ -389,12 +480,31 @@ class AwayRuleTest {
     }
 
     @Test
-    fun `an Away card is advisory, the advisory notice on it, and none shows while a rule 8 override is active (AC 75, 76)`() {
+    fun `an Away card is writable only on a plan RunningCoach revises, with its method known and its steps labelled (AC 75)`() {
+        val spans = listOf(away(date(14), date(16)))
+        for (revisable in Revisable.entries) {
+            for (methodKnown in listOf(true, false)) {
+                for (fullyLabelled in listOf(true, false)) {
+                    val card =
+                        analyse(steady, spans) { it.copy(revisable = revisable, methodKnown = methodKnown, fullyLabelled = fullyLabelled) }
+                            .away()
+                            .single()
+                    val expected = revisable == Revisable.YES && methodKnown && fullyLabelled
+                    assertEquals(expected, card.writable, "$revisable $methodKnown $fullyLabelled")
+                    // Why it is advisory when the plan is not one RunningCoach revises; the rule's notice otherwise.
+                    assertEquals(revisable.reason, card.advisoryReason, "$revisable")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `an Away card is advisory by default, and none shows while a rule 8 override is active (AC 75, 76)`() {
         val spans = listOf(away(date(14), date(16)))
         val card = analyse(steady, spans).away().single()
 
-        assertTrue(!card.writable)
-        assertEquals(WORKOUT_ADVISORY_NOTICE, Rule.AWAY.advisoryNotice)
+        assertFalse(card.writable)
+        assertEquals(Revisable.NOT_BUILT_HERE.reason, card.advisoryReason)
         val injured = analyse(steady, spans) { it.copy(injuryReports = listOf(InjuryReport(today, "sore calf", null))) }
         assertTrue(injured.isNotEmpty() && injured.none { it.ruleId == RuleIds.AWAY }, "$injured")
     }

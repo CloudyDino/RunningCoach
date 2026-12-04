@@ -7,9 +7,12 @@ import com.runningcoach.domain.DateStretch
 import com.runningcoach.domain.GoalBeforeLayoff
 import com.runningcoach.domain.GoalUpdate
 import com.runningcoach.domain.PaceBand
+import com.runningcoach.domain.Revisable
+import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.ThresholdBasis
+import com.runningcoach.domain.WORKOUT_ADVISORY_NOTICE
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import kotlin.test.assertEquals
@@ -78,6 +81,17 @@ class SuggestionCardTextTest {
                 "place from tomorrow. The current plan's workouts from tomorrow on stay in intervals.icu; clear them there, as " +
                 "RunningCoach never deletes anything.",
             revisionReplaceText(ReplaceInfo(7, "Spring 10K", 12)),
+        )
+    }
+
+    @Test
+    fun `an advisory Away card's notice says why it cannot be accepted, else the rule's notice (SPEC AC 61, 75)`() {
+        val away = card(revise).copy(ruleId = RuleIds.AWAY)
+
+        assertEquals(WORKOUT_ADVISORY_NOTICE, advisoryNotice(away))
+        assertEquals(
+            "Advisory only: this plan is not the athlete's applied plan, so RunningCoach does not revise it; analyse the applied plan.",
+            advisoryNotice(away.copy(advisoryReason = Revisable.NOT_APPLIED.reason)),
         )
     }
 
