@@ -54,7 +54,6 @@ import com.runningcoach.testing.TEST_API_KEY
 import com.runningcoach.ui.App
 import com.runningcoach.ui.AppTab
 import com.runningcoach.ui.ConnectionFooter
-import com.runningcoach.ui.GeneratorHolder
 import com.runningcoach.ui.PlanPreview
 import com.runningcoach.ui.components.AppMenu
 import com.runningcoach.ui.components.Inset
@@ -194,21 +193,23 @@ class ScreenshotsTest {
 
     /**
      * The plan form once its auto preview has run (SPEC AC 114): with no Preview button, the blank race date and plan
-     * name say so under their fields. The other captures settle before that preview's delay is up.
+     * name say so under their fields. The other captures settle before that preview's delay is up; this one settles
+     * until the preview has said so.
      */
     @Test
     fun `render the plan form after its auto preview`() {
-        var told = false
+        val told = { scene: ImageComposeScene -> scene.has(PlanRequestValidator.RACE_DATE_MISSING) && scene.has("Enter a plan name.") }
+        var shown = false
         render(
             "dark-1440-generate-auto-preview",
             1440,
             960,
             "DARK",
             AppTab.GENERATE,
-            steps = listOf { Thread.sleep(GeneratorHolder.AUTO_PREVIEW_DELAY_MS + FRAME_MS * 4) },
-            inspect = { told = it.has(PlanRequestValidator.RACE_DATE_MISSING) && it.has("Enter a plan name.") },
+            until = told,
+            inspect = { shown = told(it) },
         )
-        assertTrue(told)
+        assertTrue(shown)
     }
 
     /**
@@ -229,11 +230,9 @@ class ScreenshotsTest {
                 AthleteSettings(
                     manualRaceResults = listOf(ManualRaceRecord("${today.minusWeeks(3)}", TEN_K_M, MANUAL_TEN_K_SEC)),
                 ),
-            steps =
-                listOf(
-                    { it.click(it.bounds("Base building").center) },
-                    { Thread.sleep(GeneratorHolder.AUTO_PREVIEW_DELAY_MS + FRAME_MS * 4) },
-                ),
+            steps = listOf { it.click(it.bounds("Base building").center) },
+            // The auto preview builds after its delay, on the scene's thread: settle until it is on screen.
+            until = { !it.has(PREVIEW_PLACEHOLDER) },
             inspect = { shown = it.has("Target weekly volume") && it.has("Weeks") && !it.has(PREVIEW_PLACEHOLDER) },
         )
         assertTrue(shown)
@@ -364,6 +363,7 @@ class ScreenshotsTest {
         settle: Boolean = true,
         ownerSettings: AthleteSettings = AthleteSettings(),
         steps: List<(ImageComposeScene) -> Unit> = emptyList(),
+        until: (ImageComposeScene) -> Boolean = { true },
         inspect: (ImageComposeScene) -> Unit = {},
     ): Image {
         val dir = Files.createTempDirectory(temp, name)
@@ -400,11 +400,12 @@ class ScreenshotsTest {
                 var image: Image = scene.render()
                 var frame = 0L
 
-                suspend fun settle() {
+                // Settled once nothing is in flight or left to draw for SETTLED_FRAMES frames and, after the last step, [until] holds.
+                suspend fun settle(done: () -> Boolean = { true }) {
                     var quiet = 0
                     var seen = server.requests.size
-                    val until = frame + MAX_FRAMES
-                    while (settle && quiet < SETTLED_FRAMES && frame < until) {
+                    val last = frame + MAX_FRAMES
+                    while (settle && (quiet < SETTLED_FRAMES || !done()) && frame < last) {
                         delay(FRAME_MS)
                         frame++
                         image = scene.render(frame * FRAME_MS * 1_000_000)
@@ -412,13 +413,13 @@ class ScreenshotsTest {
                         quiet = if (idle) quiet + 1 else 0
                         seen = server.requests.size
                     }
-                    check(!settle || quiet >= SETTLED_FRAMES) { "$name did not settle in $MAX_FRAMES frames" }
+                    check(!settle || (quiet >= SETTLED_FRAMES && done())) { "$name did not settle in $MAX_FRAMES frames" }
                 }
-                settle()
-                // After each step, such as a click, the screen settles again.
-                for (step in steps) {
+                settle(if (steps.isEmpty()) ({ until(scene) }) else ({ true }))
+                // After each step, such as a click, the screen settles again; after the last, until [until] holds.
+                steps.forEachIndexed { i, step ->
                     step(scene)
-                    settle()
+                    settle(if (i == steps.lastIndex) ({ until(scene) }) else ({ true }))
                 }
                 inspect(scene)
                 val png = image.encodeToData(EncodedImageFormat.PNG) ?: error("encode failed")
