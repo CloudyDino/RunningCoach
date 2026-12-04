@@ -113,6 +113,7 @@ class PlanRecordMappingTest {
                 downWeekEvery = method.defaultDownWeekEvery,
                 downWeekIndexes = downWeeks,
                 replacedLongestRuns = downWeeks.associateWith { i -> off.workouts.filter { it.weekIndex == i }.maxOf { it.volume } },
+                replacedVolumes = downWeeks.associateWith { i -> off.weeks[i].volume },
                 stretches =
                     listOf(
                         StretchRecord(awayFirst.toString(), awayFirst.plusDays(2).toString(), "UNAVAILABLE"),

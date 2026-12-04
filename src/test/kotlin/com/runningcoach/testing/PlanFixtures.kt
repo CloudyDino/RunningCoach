@@ -5,6 +5,7 @@ import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.Availability
+import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.DayAvailability
 import com.runningcoach.domain.DistanceUnit
@@ -405,12 +406,13 @@ object PlanFixtures {
 
     /**
      * Every suggestion on [plan] as the plan builder's checks read it (`RulesEngine.planChecks`), but judged with
-     * [intent] and the race on [raceDate].
+     * [intent], the race on [raceDate] and the athlete's [spans].
      */
     fun analyse(
         plan: GeneratedPlan,
         intent: PlanIntent,
         raceDate: LocalDate? = plan.spec.raceDate,
+        spans: List<CalendarSpan> = emptyList(),
     ): List<Suggestion> {
         val spec = plan.spec
         return RulesEngine.analyse(
@@ -439,6 +441,7 @@ object PlanFixtures {
                 athleteBasis = spec.basis,
                 planBasis = spec.basis,
                 planIntent = intent,
+                calendarSpans = spans,
             ),
         )
     }

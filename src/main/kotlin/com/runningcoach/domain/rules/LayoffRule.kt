@@ -11,8 +11,6 @@ import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.VolumeUnit
-import com.runningcoach.domain.WorkoutClassifier
-import com.runningcoach.domain.Zone
 import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.formatVolume
 import com.runningcoach.domain.mondayOnOrBefore
@@ -32,7 +30,8 @@ internal object LayoffRule {
     private const val NEW_RACE = "choose a new race"
     private const val NEW_RACE_ADVICE = "Too much fitness is lost to race the current goal; $NEW_RACE."
 
-    private const val CITATION =
+    // Also the Away card's: the same graded return and goal move.
+    const val CITATION =
         "Daniels' Running Formula ch. 9 (after time off, return at half then three quarters of prior volume; " +
             "a week off costs little fitness, so move the goal rather than the paces)"
 
@@ -65,9 +64,7 @@ internal object LayoffRule {
                 .mapNotNull { workout ->
                     val share = shareOn(workout.date)
                     val cap = capFor(share)
-                    // The workout keeps its own easy pace ("pace bands stay as they are"); the plan's only without one.
-                    val ownEasy = WorkoutClassifier.labelledPaces(listOf(workout.workout))[Zone.E] ?: plan.paces[Zone.E]
-                    val after = listOf(easyLeaf(plan, minOf(workout.volume, cap), ownEasy))
+                    val after = listOf(easyLeaf(plan, minOf(workout.volume, cap), ownEasyPace(plan, workout)))
                     if (after == workout.workout.doc?.steps) return@mapNotNull null
                     RuleDraft(
                         ruleId = RuleIds.rule(0),
@@ -90,7 +87,8 @@ internal object LayoffRule {
     /**
      * Every stretch of consecutive missed days before today in the window, latest first. A day is missed when it has no
      * counted run or an UNAVAILABLE SICK or INJURED span covers it, run or not (AC 36, AC 18); holidays, away periods and
-     * NORMAL or LIMITED illness spans cover none (AC 38). Separate stretches never add up: only one stretch can be a
+     * NORMAL or LIMITED illness spans cover none (AC 38), and neither does an away stretch the analysed plan was built
+     * around, which its record lists (SPEC AC 74). Separate stretches never add up: only one stretch can be a
      * layoff. A stretch reaching the window start has no run before
      * it on record, so it is only kept when a span covers that first day (the span began before the window).
      */
@@ -109,7 +107,7 @@ internal object LayoffRule {
         val missed =
             generateSequence(input.activitiesFrom) { it.plusDays(1) }
                 .takeWhile { it <= yesterday }
-                .filter { it !in runDays || it in illDays }
+                .filter { (it !in runDays || it in illDays) && input.planIntent.awayStretches.none { s -> it in s.first..s.last } }
                 .toList()
         return stretchesOf(missed)
             .filter { it.first != input.activitiesFrom || input.activitiesFrom in illDays }

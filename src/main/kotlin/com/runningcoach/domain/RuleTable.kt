@@ -46,6 +46,8 @@ enum class Rule(
     INJURY_CONFIRM(RuleIds.INJURY_CONFIRM, "Injury", null),
     R8(RuleIds.rule(8), "Injury", ProposedChange.SHORTEN),
     R0(RuleIds.rule(0), "Layoff", ProposedChange.EASE),
+    AWAY(RuleIds.AWAY, "Away", null, label = "Away period"),
+    LIMITED(RuleIds.LIMITED, "Limited", ProposedChange.EASE, label = "Limited day"),
     R1(RuleIds.rule(1), "Volume", ProposedChange.TRIM, "Weekly volume within the ceiling and the safe build rate"),
     R2(RuleIds.rule(2), "Long run", ProposedChange.SHORTEN, "Long run within its share of each week"),
     R3(RuleIds.rule(3), "Quality", ProposedChange.EASE_SESSION, "Quality sessions within their zone caps"),

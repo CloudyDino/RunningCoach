@@ -119,6 +119,7 @@ object PlanGenerator {
                 planType = spec.goal.type,
                 downWeekIndexes = downWeeks,
                 replacedLongestRuns = layout.plan.builtLongestRuns.filterKeys { it in downWeeks },
+                replacedVolumes = layout.plan.builtVolumes.filterKeys { it in downWeeks },
                 limitedWeekdays = spec.limitedWeekdays,
                 runCaps = layout.plan.runCaps(),
                 levels = WeekLevels(spec.currentVolume, levels),
@@ -366,9 +367,10 @@ internal class PlanContext(
 
     /**
      * Each full week's volume as the last pass of [progressionWeeks] builds it, a down week's the week it replaced, and
-     * the last training week's once tapered: what V_pre reads (AC 35).
+     * the last training week's once tapered: what V_pre reads (AC 35), which a plan's intent keeps for its down weeks so
+     * an Away card reads V_pre alike (AC 66).
      */
-    private val builtVolumes = mutableMapOf<Int, Double>()
+    val builtVolumes = mutableMapOf<Int, Double>()
 
     /**
      * Each full week's longest run as [progressionWeeks] builds it, before down weeks replace any: what guards the runs

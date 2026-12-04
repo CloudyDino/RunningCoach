@@ -267,6 +267,8 @@ private fun SuggestionCard(
         if (threshold != null) {
             // The title already shows the setting and the anchor's T pace, in the display unit.
             ThresholdBasisView(threshold)
+        } else if (suggestion.planDiff.isNotEmpty()) {
+            AwayCardBody(suggestion)
         } else if (suggestion.before != null && suggestion.after != null) {
             DiffView(suggestion)
         } else if (suggestion.currentValue != null || suggestion.proposedValue != null) {

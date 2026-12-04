@@ -1,7 +1,9 @@
 package com.runningcoach.domain
 
+import com.runningcoach.domain.rules.AwayRule
 import com.runningcoach.domain.rules.InjuryRules
 import com.runningcoach.domain.rules.LayoffRule
+import com.runningcoach.domain.rules.LimitedRule
 import com.runningcoach.domain.rules.QualityRules
 import com.runningcoach.domain.rules.RuleDraft
 import com.runningcoach.domain.rules.VolumeRules
@@ -77,6 +79,8 @@ object RulesEngine {
         return listOf(
             InjuryRules::confirm,
             LayoffRule::rule0,
+            AwayRule::drafts,
+            LimitedRule::drafts,
             VolumeRules::rule1,
             VolumeRules::rule2,
             QualityRules::rule3,
@@ -153,6 +157,7 @@ object RulesEngine {
                 null -> false
                 SuggestionAction.WorkoutEdit -> edited != null && input.methodKnown && input.fullyLabelled
                 is SuggestionAction.StoreGoal, is SuggestionAction.WriteThreshold -> true
+                is SuggestionAction.ReviseForAway -> false
             }
         return Suggestion(
             ruleId = draft.ruleId,
@@ -173,6 +178,8 @@ object RulesEngine {
             afterVolume = after?.let { runningVolume(checkNotNull(input.plan), checkNotNull(target), checkNotNull(afterSteps)) },
             volumeUnit = method?.volumeUnit?.takeIf { after != null },
             change = (draft.change ?: Rule.of(draft.ruleId)?.change).takeIf { after != null },
+            planDiff = draft.planDiff,
+            notes = draft.notes,
         )
     }
 

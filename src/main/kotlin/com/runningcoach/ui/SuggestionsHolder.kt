@@ -141,6 +141,8 @@ class SuggestionsHolder(
                 completedJob()
             }
             SuggestionAction.WorkoutEdit, null -> acceptEdit(s)
+            // Advisory until the revised-plan write: the card is never writable.
+            is SuggestionAction.ReviseForAway -> completedJob()
         }
 
     private fun acceptEdit(s: Suggestion): Job {

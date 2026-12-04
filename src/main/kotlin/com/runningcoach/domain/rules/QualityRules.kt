@@ -268,6 +268,13 @@ internal object QualityRules {
         )
     }
 
+    /** Whether [session] keeps the method's per-session caps for its week of [plan], as rule 3 judges them (AC 50–54). */
+    fun withinCaps(
+        plan: AnalysedPlan,
+        session: ClassifiedWorkout,
+    ): Boolean =
+        zonesOverCap(plan.method, session, weekDistance(plan, session.weekIndex)).isEmpty() && !overThresholdTime(plan.method, session)
+
     private fun weekDistance(
         plan: AnalysedPlan,
         week: Int,

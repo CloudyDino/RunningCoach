@@ -155,7 +155,7 @@ class RulesEngineTest {
     }
 
     @Test
-    fun `suggestions run confirm, rule 8, rules 0 to 7, threshold, within a rule by date, then id, undated last (AC 29)`() {
+    fun `suggestions run confirm, rule 8, rule 0, Away, Limited, rules 1 to 7, threshold, by date then id, undated last (AC 29)`() {
         assertEquals(
             listOf(
                 RuleIds.INJURY_CONFIRM to null,
@@ -173,6 +173,25 @@ class RulesEngineTest {
         val rule1 = RulesEngine.analyse(input(sameDay).copy(volumeCeiling = mi(4.0)))
 
         assertEquals(listOf(6L, 7L, null), rule1.filter { it.ruleId == RuleIds.rule(1) }.map { it.targetWorkoutId })
+
+        // An Away card and a Limited card follow rule 0's place (SPEC AC 61, 80).
+        val spans =
+            listOf(
+                span(SpanKind.AWAY, START.plusDays(3), START.plusDays(3)),
+                span(SpanKind.AWAY, START.plusDays(6), START.plusDays(6), Availability.LIMITED),
+            )
+        assertEquals(
+            listOf(
+                RuleIds.INJURY_CONFIRM,
+                RuleIds.AWAY,
+                RuleIds.LIMITED,
+                RuleIds.rule(1),
+                RuleIds.rule(3),
+                RuleIds.rule(6),
+                RuleIds.THRESHOLD,
+            ),
+            RulesEngine.analyse(mixedInput().copy(calendarSpans = spans)).map { it.ruleId }.distinct(),
+        )
     }
 
     @Test
@@ -269,8 +288,10 @@ class RulesEngineTest {
         for (kind in listOf(SpanKind.INJURED, SpanKind.SICK)) {
             for (availability in listOf(Availability.NORMAL, Availability.LIMITED)) {
                 val covering = span(kind, START.minusDays(2), START.plusDays(3), availability)
+                val result = RulesEngine.analyse(mixedInput().copy(calendarSpans = listOf(covering)))
 
-                assertEquals(plain, RulesEngine.analyse(mixedInput().copy(calendarSpans = listOf(covering))), "$kind $availability")
+                // A LIMITED span's days are limited days, whose Limited cards are its only change (SPEC AC 80, 81).
+                assertEquals(plain, result.filter { it.ruleId != RuleIds.LIMITED }, "$kind $availability")
             }
             val rideOnly = span(kind, START.minusDays(2), START.plusDays(3), Availability.LIMITED, listOf("Ride"))
             val result = RulesEngine.analyse(mixedInput().copy(calendarSpans = listOf(rideOnly)))
@@ -281,10 +302,15 @@ class RulesEngineTest {
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(SpanKind::class, names = ["HOLIDAY", "AWAY"])
-    fun `an UNAVAILABLE HOLIDAY span or away period covering today gives no rule 8 and changes nothing (§0b AC 38)`(kind: SpanKind) {
+    fun `an UNAVAILABLE HOLIDAY span or away period covering today gives no rule 8 and only its Away card (§0b AC 38, SPEC AC 61)`(
+        kind: SpanKind,
+    ) {
         val away = listOf(span(kind, START.minusDays(2), START.plusDays(3)))
+        val result = RulesEngine.analyse(mixedInput().copy(calendarSpans = away))
 
-        assertEquals(RulesEngine.analyse(mixedInput()), RulesEngine.analyse(mixedInput().copy(calendarSpans = away)))
+        // Its days are away days, whose Away card is its only change (SPEC AC 61).
+        assertEquals(RulesEngine.analyse(mixedInput()), result.filter { it.ruleId != RuleIds.AWAY })
+        assertEquals(1, result.count { it.ruleId == RuleIds.AWAY })
     }
 
     @Test

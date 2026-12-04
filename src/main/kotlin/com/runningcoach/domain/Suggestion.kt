@@ -4,12 +4,17 @@ import java.security.MessageDigest
 import java.time.LocalDate
 import java.util.HexFormat
 
-/** Rule ids a suggestion carries: `R/AGENTS.md` §6 rules 0–8, the injury-confirm advisory and the threshold advisory. */
+/**
+ * Rule ids a suggestion carries: `R/AGENTS.md` §6 rules 0–8, the injury-confirm advisory, the threshold advisory and
+ * the Away and Limited cards on time away and limited days (SPEC AC 61, 80).
+ */
 object RuleIds {
     fun rule(n: Int): String = "§6 rule $n"
 
     const val INJURY_CONFIRM = "§6 rule 8 confirm"
     const val THRESHOLD = "threshold"
+    const val AWAY = "away"
+    const val LIMITED = "limited"
 }
 
 /** Wellness `injury` at or above this, on intervals.icu's 1–4 scale, counts as a niggle worth reporting. */
@@ -74,6 +79,29 @@ data class ThresholdBasis(
     val settingSecPerMi: Double?,
 )
 
+/** One row of an Away card's plan diff (SPEC AC 62): the workout's date as [label], its title [now] and what it becomes. */
+data class PlanDiffLine(
+    val label: String,
+    val now: String,
+    val proposed: String,
+)
+
+/** A removed workout's [PlanDiffLine.proposed] (SPEC AC 62). */
+const val REMOVED_WORKOUT = "(removed)"
+
+enum class RevisionOpKind { REMOVE, REPLACE }
+
+/**
+ * What a revised plan does to its workout [workoutId] (SPEC AC 63–67): drops it, or keeps its date with [name] and the
+ * workout text [description] in its place.
+ */
+data class RevisionOp(
+    val workoutId: Long,
+    val kind: RevisionOpKind,
+    val name: String? = null,
+    val description: String? = null,
+)
+
 /**
  * What accepting a suggestion does; a suggestion without one is advisory. Only a [WorkoutEdit] depends on the edit
  * encoding and the plan's labels to be writable (`RulesEngine`).
@@ -97,6 +125,16 @@ sealed interface SuggestionAction {
         val tPaceSecPerMi: Double,
         val anchor: AnchorCandidate,
         val settingSecPerMi: Double?,
+    ) : SuggestionAction
+
+    /**
+     * Revises the analysed plan around the away [stretch] it was not built around: its workouts after today with [ops]
+     * applied, and [goal], when set, as the moved goal (SPEC AC 61–68, 214).
+     */
+    data class ReviseForAway(
+        val stretch: DateStretch,
+        val ops: List<RevisionOp>,
+        val goal: GoalUpdate?,
     ) : SuggestionAction
 }
 
@@ -262,7 +300,8 @@ private fun nonEmpty(range: IntRange): List<IntRange> = if (range.isEmpty()) emp
  * a [groupId] come from one rule action spanning several workouts. [threshold] is what a threshold card rests on, shown
  * on the card. [targetKind] is the target's classified kind, null without a target. With a proposed workout,
  * [afterVolume] is its running outside repeat blocks, the figure its derived title leads with, in [volumeUnit], the
- * analysed plan method's; [change] is the edit it makes. All three are null without one.
+ * analysed plan method's; [change] is the edit it makes. All three are null without one. [planDiff] lists each workout
+ * a plan revision changes and [notes] what else the card says, such as its goal line (SPEC AC 62, 214).
  */
 data class Suggestion(
     val ruleId: String,
@@ -283,6 +322,8 @@ data class Suggestion(
     val afterVolume: Double? = null,
     val volumeUnit: VolumeUnit? = null,
     val change: ProposedChange? = null,
+    val planDiff: List<PlanDiffLine> = emptyList(),
+    val notes: List<String> = emptyList(),
 ) {
     /** Line diff of title plus workout text as shown ([WorkoutSnapshot.shown]), before against after; empty without both (AC 64). */
     fun diff(): List<DiffLine> {

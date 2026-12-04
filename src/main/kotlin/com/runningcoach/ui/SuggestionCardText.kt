@@ -2,6 +2,7 @@ package com.runningcoach.ui
 
 import com.runningcoach.app.shortReason
 import com.runningcoach.domain.DATE_LOCALE
+import com.runningcoach.domain.DAY_MONTH
 import com.runningcoach.domain.ProposedChange
 import com.runningcoach.domain.Rule
 import com.runningcoach.domain.Suggestion
@@ -24,20 +25,25 @@ internal enum class CardButton { ACCEPT, NONE }
 internal fun cardButton(s: Suggestion): CardButton =
     when (s.action) {
         null -> CardButton.NONE
-        SuggestionAction.WorkoutEdit, is SuggestionAction.StoreGoal, is SuggestionAction.WriteThreshold -> CardButton.ACCEPT
+        SuggestionAction.WorkoutEdit, is SuggestionAction.StoreGoal, is SuggestionAction.WriteThreshold,
+        is SuggestionAction.ReviseForAway,
+        -> CardButton.ACCEPT
     }
 
 /**
  * [s]'s plain-language title, on its card and in the dashboard preview, with volumes in the user's display [units]
  * (SPEC AC 117): the verb of the change it proposes, the target's weekday and kind, and the key change, as in "Trim
- * Tuesday's easy run to 3.4 mi". A threshold card states the pace change; a suggestion with no proposed workout states
- * its value change, else the reason's first sentence.
+ * Tuesday's easy run to 3.4 mi". A threshold card states the pace change, an Away card its stretch ("Away 10 Mar – 16
+ * Mar", SPEC AC 62); a suggestion with no proposed workout states its value change, else the reason's first sentence.
  */
 internal fun cardTitle(
     s: Suggestion,
     units: Units,
 ): String {
     s.threshold?.let { return "Run threshold pace ${pace(it.settingSecPerMi, units)} → ${units.pace(it.tPaceSecPerMi)}" }
+    (s.action as? SuggestionAction.ReviseForAway)?.stretch?.let { (first, last) ->
+        return "Away ${first.format(DAY_MONTH)} – ${last.format(DAY_MONTH)}"
+    }
     val after = s.after
     if (s.before == null || after == null) {
         return if (s.currentValue != null && s.proposedValue != null) "${s.currentValue} → ${s.proposedValue}" else shortReason(s)

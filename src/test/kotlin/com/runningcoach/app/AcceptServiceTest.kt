@@ -8,13 +8,18 @@ import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.data.StepDto
 import com.runningcoach.data.WorkoutDocDto
+import com.runningcoach.domain.AnalysisInput
+import com.runningcoach.domain.Availability
+import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.CheckNames
 import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanWorkout
+import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.RulesEngine
+import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.TitleDeriver
 import com.runningcoach.domain.WorkoutClassifier
@@ -200,6 +205,48 @@ class AcceptServiceTest {
         method: String,
         path: String,
     ) = server.requests.indexOfFirst { it.method == method && it.path == path }
+
+    @Test
+    fun `AC 82 (2a-features) accepting a Limited card sends one workout PUT and the re-apply, no POST, no DELETE and no folder`() =
+        runTest {
+            // The served run, 30 min easy, on a day a 20 min LIMITED away period covers: shortened to its cap.
+            val text = "- Easy 30m 9:00/mi-10:00/mi Pace intensity=active"
+            Intervals().description = text
+            val workouts = analysed(description = text)
+            val plan = WorkoutClassifier.classify(FolderSnapshot(FOLDER_ID, "Spring block", FOLDER_START), workouts, method, null)
+            val limited =
+                CalendarSpan(-1, SpanKind.AWAY, workoutDate, workoutDate, "", null, Availability.LIMITED, capSec = LIMITED_CAP_SEC)
+            val card =
+                RulesEngine
+                    .analyse(
+                        AnalysisInput(
+                            today = today,
+                            plan = plan,
+                            methodKnown = true,
+                            runsPerWeek = 1,
+                            volumeCeiling = null,
+                            activities = emptyList(),
+                            activitiesFrom = today,
+                            wellness = emptyList(),
+                            injuryReports = emptyList(),
+                            anchorVdot = null,
+                            thresholdPaceSetting = null,
+                            raceDate = null,
+                            completedWorkouts = emptyList(),
+                            rejectedFingerprints = emptySet(),
+                            calendarSpans = listOf(limited),
+                        ),
+                    ).single { it.ruleId == RuleIds.LIMITED }
+            assertTrue(card.writable, "$card")
+
+            val result = service().accept(card, context.copy(analysedWorkouts = workouts))
+
+            assertTrue(result is AcceptResult.Success || result is AcceptResult.VerificationFailed, "$result")
+            assertEquals(
+                listOf("PUT /athlete/$OWNER/workouts/$WORKOUT_ID", "PUT /athlete/$COACHED/training-plan"),
+                server.writes().map { "${it.method} ${it.path}" },
+            )
+        }
 
     @Test
     fun `AC 97 accept puts the workout under the owner then re-applies the coached plan with the pre-edit GET values`() =
@@ -720,6 +767,7 @@ class AcceptServiceTest {
         const val EASY_SEC = 1800.0
         const val EASY_FAST = 540.0
         const val EASY_SLOW = 600.0
+        const val LIMITED_CAP_SEC = 1200
         const val MAX_ATTEMPTS = 5
         const val LATER_MONDAY = "2027-03-08"
         val FOLDER_START = PlanFixtures.TODAY.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))

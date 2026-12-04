@@ -122,7 +122,7 @@ object PlanOrigin {
  * kept here only (never on an intervals.icu event); [goalBeforeLayoff] is set while it stands moved by a layoff card.
  *
  * A generated plan's intent (SPEC AC 185, `PlanIntent`): its [planType] (a `PlanType` name), its down-week interval and
- * down weeks (week indexes from the folder Monday), each down week's replaced longest run, its away stretches and limited
+ * down weeks (week indexes from the folder Monday), each down week's replaced longest run and volume, its away stretches and limited
  * spans, its limited weekdays (`MONDAY`…`SUNDAY` to a cap in seconds, or null for none), each capped day's run cap in
  * its method's unit ([runCaps], `YYYY-MM-DD` keys; null in a record from before they were stored, whose capped days are
  * then judged by date alone), run days and long-run day, and
@@ -153,6 +153,7 @@ data class PlanRecord(
     val downWeekEvery: Int? = null,
     val downWeekIndexes: List<Int> = emptyList(),
     val replacedLongestRuns: Map<Int, Double> = emptyMap(),
+    val replacedVolumes: Map<Int, Double> = emptyMap(),
     val stretches: List<StretchRecord> = emptyList(),
     val limitedWeekdays: Map<String, Int?> = emptyMap(),
     val runCaps: Map<String, Double>? = null,

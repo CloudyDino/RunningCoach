@@ -255,6 +255,7 @@ object DtoMapping {
             downWeekEvery = spec.downWeekEvery,
             downWeekIndexes = intent.downWeekIndexes.sorted(),
             replacedLongestRuns = intent.replacedLongestRuns,
+            replacedVolumes = intent.replacedVolumes,
             stretches =
                 spec.availability.awayStretches().map { stretchRecord(it, Availability.UNAVAILABLE, null) } +
                     spec.availability.limitedSpans().map { (dates, capSec) -> stretchRecord(dates, Availability.LIMITED, capSec) },
@@ -282,6 +283,7 @@ object DtoMapping {
             planType = PlanType.valueOf(record.planType),
             downWeekIndexes = record.downWeekIndexes.toSet(),
             replacedLongestRuns = record.replacedLongestRuns,
+            replacedVolumes = record.replacedVolumes,
             awayStretches = away.map(stretch),
             limitedStretches = stretchesOf(limited.flatMap(dates)),
             cappedStretches = stretchesOf(limited.filter { it.capSec != null }.flatMap(dates)),

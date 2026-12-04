@@ -6,6 +6,7 @@ import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.PaceBand
+import com.runningcoach.domain.PlanDiffLine
 import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.ProposedChange
 import com.runningcoach.domain.Rule
@@ -34,7 +35,8 @@ import kotlin.math.roundToInt
  * edit; an advisory has neither and states [currentValue]/[proposedValue]. Drafts of one rule sharing a [groupKey]
  * come from one action; [comparedValues] are the inputs the rule compared, part of the fingerprint. An untargeted draft
  * states its [action], if any (a targeted one is a `WorkoutEdit`); [threshold] is the threshold card's basis. [change]
- * names the edit made when it is not the rule's usual one ([Rule.change]).
+ * names the edit made when it is not the rule's usual one ([Rule.change]). [planDiff] and [notes] are a plan revision's
+ * rows and lines.
  */
 internal data class RuleDraft(
     val ruleId: String,
@@ -49,6 +51,8 @@ internal data class RuleDraft(
     val action: SuggestionAction? = null,
     val threshold: ThresholdBasis? = null,
     val change: ProposedChange? = null,
+    val planDiff: List<PlanDiffLine> = emptyList(),
+    val notes: List<String> = emptyList(),
 )
 
 // Below this share of their size left, easy steps are cut away entirely.
@@ -67,6 +71,12 @@ internal fun easyLeaf(
         VolumeUnit.DISTANCE_M -> LeafStep(StepLabels.EASY, null, volume, DistanceUnit.MI, pace, StepIntensity.ACTIVE)
         VolumeUnit.TIME_SEC -> LeafStep(StepLabels.EASY, volume.roundToInt(), null, null, pace, StepIntensity.ACTIVE)
     }
+
+/** The easy pace a run edited to easy running keeps: [workout]'s own E-labelled pace, else [plan]'s ("pace bands stay"). */
+internal fun ownEasyPace(
+    plan: AnalysedPlan,
+    workout: ClassifiedWorkout,
+): PaceBand? = WorkoutClassifier.labelledPaces(listOf(workout.workout))[Zone.E] ?: plan.paces[Zone.E]
 
 /**
  * One easy step lasting as long as [workout] is planned to, at the plan's easy pace; a timed step without a pace,

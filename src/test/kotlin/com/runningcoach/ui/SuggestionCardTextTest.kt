@@ -2,6 +2,7 @@ package com.runningcoach.ui
 
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSource
+import com.runningcoach.domain.DateStretch
 import com.runningcoach.domain.GoalBeforeLayoff
 import com.runningcoach.domain.GoalUpdate
 import com.runningcoach.domain.PaceBand
@@ -39,6 +40,12 @@ class SuggestionCardTextTest {
 
     // A setting of 9:22/mi against a T pace of 9:49/mi (589 s/mi), in km 5:49 and 6:06.
     private val basis = ThresholdBasis("Parkrun", day, 5000.0, 1200, 49.8, 589.0, PaceBand(585.0, 595.0), 562.0)
+    private val revise =
+        SuggestionAction.ReviseForAway(
+            DateStretch(LocalDate.of(2027, 3, 10), LocalDate.of(2027, 3, 16)),
+            emptyList(),
+            null,
+        )
     private val write = SuggestionAction.WriteThreshold(7, 589.0, AnchorCandidate(AnchorSource.RACE, day, 5000.0, 1200.0, "r1"), 562.0)
 
     @Test
@@ -49,6 +56,12 @@ class SuggestionCardTextTest {
         assertEquals(CardButton.ACCEPT, cardButton(card(SuggestionAction.WorkoutEdit)))
         assertEquals(CardButton.ACCEPT, cardButton(card(SuggestionAction.StoreGoal(GoalUpdate(3151, GoalBeforeLayoff(day, 3120))))))
         assertEquals(CardButton.ACCEPT, cardButton(card(SuggestionAction.WriteThreshold(7, 589.0, anchor, 562.0))))
+        assertEquals(CardButton.ACCEPT, cardButton(card(revise)))
+    }
+
+    @Test
+    fun `an Away card is titled by its stretch's first and last days (SPEC AC 62)`() {
+        assertEquals("Away 10 Mar – 16 Mar", cardTitle(card(revise), Units.MILES))
     }
 
     @Test
