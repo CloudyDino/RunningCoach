@@ -15,6 +15,7 @@ import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.formatDuration
+import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.wholeMinutes
 import java.time.LocalDate
 import kotlin.math.abs
@@ -90,9 +91,14 @@ internal fun realignWeeks(
     phase: (LocalDate) -> PlanPhaseName? = { null },
     awayStretches: List<DateStretch> = emptyList(),
 ): List<RealignWeek> {
-    val first = mondayOf(from)
-    val last = (current + proposed).maxOfOrNull { mondayOf(it.date) } ?: first
-    val inWeek = { workouts: List<DatedWorkout>, monday: LocalDate -> workouts.filter { mondayOf(it.date) == monday }.sortedBy { it.date } }
+    val first = mondayOnOrBefore(from)
+    val last = (current + proposed).maxOfOrNull { mondayOnOrBefore(it.date) } ?: first
+    val inWeek = {
+        workouts: List<DatedWorkout>,
+        monday: LocalDate,
+        ->
+        workouts.filter { mondayOnOrBefore(it.date) == monday }.sortedBy { it.date }
+    }
     return generateSequence(first) { it.plusWeeks(1) }
         .takeWhile { it <= last }
         .map { monday ->
@@ -199,7 +205,7 @@ internal fun realignChart(
             .orEmpty()
     val phases =
         generated
-            ?.let { plan -> plan.weeks.associate { mondayOf(plan.spec.folderStart.plusWeeks(it.index.toLong())) to it.phase } }
+            ?.let { plan -> plan.weeks.associate { mondayOnOrBefore(plan.spec.folderStart.plusWeeks(it.index.toLong())) to it.phase } }
             .orEmpty()
     val away =
         input.calendarSpans

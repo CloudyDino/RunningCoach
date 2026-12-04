@@ -31,7 +31,8 @@ import java.time.LocalDate
  * The Realign card (SPEC AC 133, 139–147, 226, 227): [enabled] while the selected athlete's applied plan can be
  * realigned; [open] while the card shows, its [proposal] once computed, while [loading] it; [writing] while a write for
  * the athlete is in flight; [replacePrompt] the applied plan Accept would replace, awaiting the go-ahead, and [replaced]
- * the one the user confirmed replacing; [result] the last write and [error] the last failure. [chart] is what the card
+ * the one the user confirmed replacing for [result] (null when it replaced none); [result] the last write and [error] the
+ * last failure. [chart] is what the card
  * draws of the proposal ([realignChart]).
  */
 data class RealignState(
@@ -194,18 +195,14 @@ class RealignHolder(
         val proposal = state.value.proposal ?: return completedJob()
         val ctx = context?.accept ?: return completedJob()
         if (!proposal.acceptable || state.value.writing) return completedJob()
-        mutableState.update { it.copy(replaced = null) }
         return replace.launch(session.selectedAthleteId.value, RealignWrite(proposal, ctx))
     }
 
     /**
-     * Writes the proposal the pending replace prompt was raised for, keeping that prompt as [RealignState.replaced] for
-     * the receipt; nothing when it belongs to another athlete.
+     * Writes the proposal the pending replace prompt was raised for, whose receipt names that prompt
+     * ([RealignState.replaced]); nothing when it belongs to another athlete.
      */
-    fun confirmReplace(): Job {
-        mutableState.update { it.copy(replaced = it.replacePrompt) }
-        return replace.confirm()
-    }
+    fun confirmReplace(): Job = replace.confirm()
 
     /** Dismisses the replace prompt without sending anything. */
     fun declineReplace() = replace.decline()
@@ -271,21 +268,23 @@ class RealignHolder(
     }
 
     /**
-     * Shows [result], the write for [athleteId]: whatever was written, or found changed, the shown proposal no longer
-     * stands, and the suggestions are analysed again. One proposed before today, refused before its first write or
-     * before its apply, is proposed again from today's analysis, with the race date and option it had (SPEC AC 225).
+     * Shows [result], the write for [athleteId] in the place of the plan the confirmed prompt [replaced] named: whatever
+     * was written, or found changed, the shown proposal no longer stands, and the suggestions are analysed again. One
+     * proposed before today, refused before its first write or before its apply, is proposed again from today's
+     * analysis, with the race date and option it had (SPEC AC 225).
      */
     private suspend fun written(
         athleteId: String,
         result: CreateResult,
+        replaced: ReplaceInfo?,
     ) {
         if (athleteId != session.selectedAthleteId.value) return
         if (result is CreateResult.Busy) {
-            mutableState.update { it.copy(result = result) }
+            mutableState.update { it.copy(result = result, replaced = replaced) }
             return
         }
         val shown = state.value.proposal
-        mutableState.update { it.copy(result = result, proposal = null) }
+        mutableState.update { it.copy(result = result, replaced = replaced, proposal = null) }
         if ((result as? CreateResult.Failure)?.message?.startsWith(RevisionService.NEW_DAY) == true) {
             reanalysed { Realigner.propose(it, shown?.raceDate, shown?.option) }.join()
         }

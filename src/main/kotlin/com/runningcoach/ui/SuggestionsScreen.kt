@@ -110,6 +110,14 @@ fun SuggestionsScreen(
     val realigning by realign.state.collectAsState()
     // An analysis whose inputs changed on another tab runs again as soon as it is shown.
     LaunchedEffect(state.stale) { holder.analyseIfStale() }
+    // Leaving the page drops any prompt left on it, so nothing out of sight stays ready to write.
+    DisposableEffect(holder, realign) {
+        onDispose {
+            holder.declineReplace()
+            holder.cancelThreshold()
+            realign.declineReplace()
+        }
+    }
     val context = state.context
     var reporting by remember { mutableStateOf(false) }
     val planName = context?.folders?.firstOrNull { it.id == (state.selectedFolderId ?: context.folderId) }?.name
@@ -202,11 +210,11 @@ private fun WriteRule(athleteName: String?) {
     }
 }
 
-/** The list's keys, as hints: J and K move, A accepts, R rejects. */
+/** The list's keys, as hints: J and K move, A opens the card to review, R rejects. */
 @Composable
 private fun KeyHints() {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        listOf(listOf("J", "K") to "move", listOf("A") to "accept", listOf("R") to "reject").forEachIndexed { i, (keys, what) ->
+        listOf(listOf("J", "K") to "move", listOf("A") to "review", listOf("R") to "reject").forEachIndexed { i, (keys, what) ->
             if (i > 0) Muted("·")
             keys.forEach { Kbd(it) }
             Muted(what)
@@ -232,7 +240,8 @@ private fun MethodQuestion(
 /**
  * The filter row and the groups it shows of [suggestions] ([triage]): [realign] the Realign card's slot, first; each
  * kind of actionable suggestion; and the advisory ones collapsed under "For information", its one line saying why
- * ([informationReason], from whether the plan is [fullyLabelled]). [onRealign] opens the Realign card from an Away card.
+ * ([informationReason], from whether the plan is [fullyLabelled]). [onRealign] opens the Realign card from an Away card,
+ * showing To review, where it sits. The filter, open rows and keys are [TriageListState]'s.
  */
 @Composable
 private fun TriageList(
@@ -252,41 +261,24 @@ private fun TriageList(
             .firstOrNull { it.kind == REALIGN_KIND }
             ?.suggestions
             ?.size ?: 0
-    var filter by remember { mutableStateOf<TriageFilter>(TriageFilter.ToReview) }
-    var opened by remember { mutableStateOf(emptySet<String>()) }
-    var openBatches by remember { mutableStateOf(emptySet<String>()) }
-    var focused by remember { mutableStateOf<String?>(null) }
+    val list = remember { TriageListState() }
+    val filter = list.filter
+    // Once a filter's last card is rejected, the list goes back to To review and says so.
+    val available =
+        groups.map { TriageFilter.Kind(it.kind) }.toSet() +
+            listOfNotNull(
+                TriageFilter.Kind(REALIGN_KIND).takeIf { realigns > 0 },
+                TriageFilter.Information.takeIf { information.isNotEmpty() },
+            )
+    LaunchedEffect(available) { list.follow(available) }
     val rows =
-        RowActions(writing, holder, onRealign, opened, focused) { s ->
-            opened =
-                if (s.fingerprint in opened) opened - s.fingerprint else opened + s.fingerprint
-        }
+        RowActions(writing, holder, {
+            list.showRealign()
+            onRealign()
+        }, list.opened, list.focused, list::toggle)
     val shown = visibleGroups(sorted.copy(groups = groups), filter)
-    val informationShown = information.isNotEmpty() && filter == TriageFilter.Information
-    // The rows J and K move through, in the order they show: each group's (an open batch's trims included), then the
-    // listed advisory ones.
-    val order =
-        shown.flatMap { group ->
-            val batch = trimBatch(group)
-            val trims = batch?.suggestions?.takeIf { group.kind in openBatches }.orEmpty()
-            trims + group.suggestions.filterNot { batch != null && it in batch.suggestions }
-        } + information.takeIf { informationShown }.orEmpty()
-    val onKey by rememberUpdatedState { shortcut: Shortcut ->
-        val ids = order.map { it.fingerprint }
-        when (shortcut) {
-            Shortcut.NextRow -> focused = stepRow(ids, focused, 1)
-            Shortcut.PreviousRow -> focused = stepRow(ids, focused, -1)
-            // A opens the card to review; only its own Accept writes, after showing what it changes.
-            Shortcut.ReviewRow -> focused?.takeIf { it in ids }?.let { opened = opened + it }
-            Shortcut.RejectRow ->
-                order.firstOrNull { it.fingerprint == focused }?.let { target ->
-                    focused = rowAfterRemoving(ids, target.fingerprint)
-                    holder.reject(target)
-                }
-            else -> Unit
-        }
-        true
-    }
+    val order = triageRowOrder(shown, list.openBatches, information, information.isNotEmpty() && filter == TriageFilter.Information)
+    val onKey by rememberUpdatedState { shortcut: Shortcut -> list.onKey(shortcut, order) { holder.reject(it) } }
     val shortcuts = LocalShortcuts.current
     DisposableEffect(shortcuts) {
         shortcuts?.screen = { onKey(it) }
@@ -301,19 +293,20 @@ private fun TriageList(
         return
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
-        FilterPill("To review", sorted.toReview, filter == TriageFilter.ToReview) { filter = TriageFilter.ToReview }
+        FilterPill("To review", sorted.toReview, filter == TriageFilter.ToReview) { list.select(TriageFilter.ToReview) }
         if (realigns > 0) {
             val kind = TriageFilter.Kind(REALIGN_KIND)
-            FilterPill(REALIGN_KIND, realigns, filter == kind) { filter = kind }
+            FilterPill(REALIGN_KIND, realigns, filter == kind) { list.select(kind) }
         }
         groups.forEach { group ->
             val kind = TriageFilter.Kind(group.kind)
-            FilterPill(group.kind, group.suggestions.size, filter == kind) { filter = kind }
+            FilterPill(group.kind, group.suggestions.size, filter == kind) { list.select(kind) }
         }
         if (information.isNotEmpty()) {
-            FilterPill("For information", information.size, filter == TriageFilter.Information) { filter = TriageFilter.Information }
+            FilterPill("For information", information.size, filter == TriageFilter.Information) { list.select(TriageFilter.Information) }
         }
     }
+    list.note?.let { Muted(it, small = false) }
     realign(filter == TriageFilter.ToReview || filter == TriageFilter.Kind(REALIGN_KIND))
     if (filter == TriageFilter.ToReview && sorted.toReview == 0) {
         Muted("Nothing to accept for this plan; what the analysis found is under For information.", small = false)
@@ -321,11 +314,7 @@ private fun TriageList(
     shown.forEach { group ->
         GroupCard(group.title, group.suggestions.size) {
             val batch = trimBatch(group)
-            batch?.let {
-                TrimBatchRow(it, rows, group.kind in openBatches) {
-                    openBatches = if (group.kind in openBatches) openBatches - group.kind else openBatches + group.kind
-                }
-            }
+            batch?.let { TrimBatchRow(it, rows, group.kind in list.openBatches) { list.toggleBatch(group.kind) } }
             val rest = group.suggestions.filterNot { batch != null && it in batch.suggestions }
             rest.forEachIndexed { i, s ->
                 if (i > 0 || batch != null) Hairline()
@@ -335,7 +324,7 @@ private fun TriageList(
     }
     if (information.isNotEmpty() && filter !is TriageFilter.Kind) {
         InformationGroup(information, fullyLabelled, filter == TriageFilter.Information, rows) {
-            filter = if (filter == TriageFilter.Information) TriageFilter.ToReview else TriageFilter.Information
+            list.select(if (filter == TriageFilter.Information) TriageFilter.ToReview else TriageFilter.Information)
         }
     }
 }

@@ -52,8 +52,8 @@ private class Revision(
  * flight (AC 101); [confirming] is the threshold write awaiting the user's confirmation. [analysedAt] is when the shown
  * analysis finished, on the app clock. [stale] marks an analysis whose inputs changed on another tab since it began.
  * [revision] is the last revised plan's write and [replacePrompt] the applied plan an Away card's revision would replace,
- * awaiting the user's go-ahead (SPEC AC 69), [replaced] the one the user confirmed replacing, and [reviewing] the Away
- * card the prompt was raised for.
+ * awaiting the user's go-ahead (SPEC AC 69), [replaced] the one the user confirmed replacing for [revision] (null when
+ * it replaced none), and [reviewing] the Away card the prompt was raised for.
  */
 data class SuggestionsState(
     val loading: Boolean = false,
@@ -136,8 +136,13 @@ class SuggestionsHolder(
     /** Records [id] as the selected folder's method when none is recorded, then analyses it again (AC 63). */
     fun chooseMethod(id: MethodId): Job = analyseWith(methodOverride = id)
 
-    /** Stores [s]'s fingerprint for the selected athlete, so later analyses omit it (AC 96), and drops it from the list. */
+    /**
+     * Stores [s]'s fingerprint for the selected athlete, so later analyses omit it (AC 96), and drops it from the list. A
+     * replace prompt or threshold confirmation raised for [s] is dropped at once, so nothing rejected stays ready to write.
+     */
     fun reject(s: Suggestion): Job {
+        if (state.value.reviewing?.fingerprint == s.fingerprint) revisionWrite.decline()
+        if (state.value.confirming?.write == s.action) cancelThreshold()
         val athleteId = session.selectedAthleteId.value
         return scope.launch {
             val stored =
@@ -187,13 +192,10 @@ class SuggestionsHolder(
         }
 
     /**
-     * Writes the revised plan the pending replace prompt was raised for, keeping that prompt as
-     * [SuggestionsState.replaced] for the receipt; nothing when it belongs to another athlete.
+     * Writes the revised plan the pending replace prompt was raised for, whose receipt names that prompt
+     * ([SuggestionsState.replaced]); nothing when it belongs to another athlete.
      */
-    fun confirmReplace(): Job {
-        mutableState.update { it.copy(replaced = it.replacePrompt) }
-        return revisionWrite.confirm()
-    }
+    fun confirmReplace(): Job = revisionWrite.confirm()
 
     /** Dismisses the replace prompt without sending anything (SPEC AC 69). */
     fun declineReplace() = revisionWrite.decline()
@@ -207,19 +209,23 @@ class SuggestionsHolder(
         s: Suggestion,
         ctx: AcceptContext,
     ): Job {
-        mutableState.update { it.copy(replaced = null, reviewing = s) }
+        mutableState.update { it.copy(reviewing = s) }
         return revisionWrite.launch(athleteId, Revision(s, ctx))
     }
 
-    /** Shows [result], the revised plan's write for [athleteId], then analyses again unless it was Busy. */
+    /**
+     * Shows [result], the revised plan's write for [athleteId] in the place of the plan the confirmed prompt [replaced]
+     * named, then analyses again unless it was Busy.
+     */
     private suspend fun showRevision(
         athleteId: String,
         result: CreateResult,
+        replaced: ReplaceInfo?,
     ) {
         if (athleteId != session.selectedAthleteId.value) return
         // A written revision is the applied plan now, and the one to analyse.
         val written = (result as? CreateResult.Success)?.folderId
-        mutableState.update { it.copy(revision = result, selectedFolderId = written ?: it.selectedFolderId) }
+        mutableState.update { it.copy(revision = result, replaced = replaced, selectedFolderId = written ?: it.selectedFolderId) }
         if (result !is CreateResult.Busy) analyse().join()
     }
 

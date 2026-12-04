@@ -20,23 +20,25 @@ import java.io.IOException
  * the applied plan wrote nothing: its payload waits, for that athlete and that prompt only, and [onPrompt] shows the
  * prompt; [confirm] writes it again with that prompt's [ReplaceToken], in the place of the plan it named and deleting
  * only what it counted, [decline] drops it. [onLaunch] runs as each write starts. Any
- * other result goes to [onResult], and a thrown intervals.icu, I/O or serialization failure, after which what was written
- * is unknown, to [onStopped].
+ * other result goes to [onResult], with the prompt the user confirmed for that write (null for a write that replaced
+ * nothing, or wrote without a prompt), which the receipt names; a thrown intervals.icu, I/O or serialization failure,
+ * after which what was written is unknown, to [onStopped].
  */
 internal class ReplaceWrite<P>(
     private val scope: CoroutineScope,
     private val session: AthleteSession,
     private val write: suspend (payload: P, athleteId: String, confirmed: ReplaceToken?) -> CreateResult,
     private val onPrompt: (ReplaceInfo?) -> Unit,
-    private val onResult: suspend (athleteId: String, result: CreateResult) -> Unit,
+    private val onResult: suspend (athleteId: String, result: CreateResult, replaced: ReplaceInfo?) -> Unit,
     private val onStopped: (athleteId: String, failure: Exception) -> Unit,
     private val onLaunch: () -> Unit = {},
 ) {
-    /** A [payload] awaiting the go-ahead for the replace prompt [token] raised for [athleteId]. */
+    /** A [payload] awaiting the go-ahead for the replace prompt [info] and its [token], raised for [athleteId]. */
     private class Pending<P>(
         val athleteId: String,
         val payload: P,
         val token: ReplaceToken,
+        val info: ReplaceInfo,
     )
 
     private var pending: Pending<P>? = null
@@ -50,6 +52,29 @@ internal class ReplaceWrite<P>(
         payload: P,
         confirmed: ReplaceToken? = null,
         promptStands: () -> Boolean = { athleteId == session.selectedAthleteId.value },
+    ): Job = run(athleteId, payload, confirmed, null, promptStands)
+
+    /**
+     * Writes the payload the pending prompt was raised for, with that prompt's token, while its athlete is selected
+     * and it still [stands]; else nothing.
+     */
+    fun confirm(stands: (P) -> Boolean = { true }): Job {
+        val confirmed = pending
+        clear()
+        if (confirmed == null || confirmed.athleteId != session.selectedAthleteId.value || !stands(confirmed.payload)) {
+            return completedJob()
+        }
+        val athleteId = confirmed.athleteId
+        return run(athleteId, confirmed.payload, confirmed.token, confirmed.info) { athleteId == session.selectedAthleteId.value }
+    }
+
+    /** [launch], [replacing] the plan of the prompt the user confirmed, if any, which goes to [onResult] with the result. */
+    private fun run(
+        athleteId: String,
+        payload: P,
+        confirmed: ReplaceToken?,
+        replacing: ReplaceInfo?,
+        promptStands: () -> Boolean,
     ): Job {
         onLaunch()
         return scope.launch {
@@ -67,25 +92,12 @@ internal class ReplaceWrite<P>(
                     return@launch
                 }
             if (result !is CreateResult.NeedsReplaceConfirmation) {
-                onResult(athleteId, result)
+                onResult(athleteId, result, replacing)
             } else if (promptStands()) {
-                pending = Pending(athleteId, payload, result.token)
+                pending = Pending(athleteId, payload, result.token, result.info)
                 onPrompt(result.info)
             }
         }
-    }
-
-    /**
-     * Writes the payload the pending prompt was raised for, with that prompt's token, while its athlete is selected
-     * and it still [stands]; else nothing.
-     */
-    fun confirm(stands: (P) -> Boolean = { true }): Job {
-        val confirmed = pending
-        clear()
-        if (confirmed == null || confirmed.athleteId != session.selectedAthleteId.value || !stands(confirmed.payload)) {
-            return completedJob()
-        }
-        return launch(confirmed.athleteId, confirmed.payload, confirmed.token)
     }
 
     /** Dismisses the prompt without sending anything. */

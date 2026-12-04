@@ -70,8 +70,10 @@ import com.runningcoach.ui.components.AppMenu
 import com.runningcoach.ui.components.Avatar
 import com.runningcoach.ui.components.ExpandChevron
 import com.runningcoach.ui.components.Hairline
+import com.runningcoach.ui.components.LocalOpenDialogs
 import com.runningcoach.ui.components.LocalTextFocus
 import com.runningcoach.ui.components.Muted
+import com.runningcoach.ui.components.OpenDialogs
 import com.runningcoach.ui.components.SelectButton
 import com.runningcoach.ui.components.TextFocus
 import com.runningcoach.ui.components.WithTooltip
@@ -240,6 +242,7 @@ private fun Shell(
             .nameOf(session.selectedAthleteId.collectAsState().value)
     val shortcuts = remember { ShortcutState() }
     val textFocus = remember { TextFocus() }
+    val dialogs = remember { OpenDialogs() }
     val run: (Shortcut) -> Boolean = { shortcut ->
         when (shortcut) {
             is Shortcut.Go -> onTab(shortcut.tab)
@@ -264,7 +267,7 @@ private fun Shell(
         true
     }
     val handle by rememberUpdatedState { press: KeyPress ->
-        shortcutFor(press, tab, textFocus.focused, shortcuts.helpOpen)?.let(run) ?: false
+        shortcutFor(press, tab, textFocus.focused, shortcuts.helpOpen, dialogs.open)?.let(run) ?: false
     }
     DisposableEffect(router) {
         router?.handler = { handle(it) }
@@ -276,7 +279,7 @@ private fun Shell(
         } else {
             Modifier
         }
-    CompositionLocalProvider(LocalShortcuts provides shortcuts, LocalTextFocus provides textFocus) {
+    CompositionLocalProvider(LocalShortcuts provides shortcuts, LocalTextFocus provides textFocus, LocalOpenDialogs provides dialogs) {
         Row(Modifier.fillMaxSize().then(keys)) {
             Sidebar(session, connect, summaries, tab, onTab, rail, suggestionCount)
             VerticalDivider(color = MaterialTheme.colorScheme.outline)
@@ -284,7 +287,7 @@ private fun Shell(
                 when (tab) {
                     AppTab.DASHBOARD -> DashboardScreen(dashboard, suggestions, connect, onTab)
                     AppTab.CALENDAR -> CalendarScreen(calendar, athleteName)
-                    AppTab.GENERATE -> GeneratorScreen(generator, connect, realign)
+                    AppTab.GENERATE -> GeneratorScreen(generator, connect, realign) { onTab(AppTab.CALENDAR) }
                     AppTab.SUGGESTIONS -> SuggestionsScreen(suggestions, realign, athleteName) { onTab(AppTab.CALENDAR) }
                     AppTab.SETTINGS -> SettingsScreen(connect, display, awayPeriods)
                 }

@@ -557,6 +557,7 @@ class PlanWriterTest {
             val writer = writer()
             val prompts = mutableListOf<ReplaceInfo>()
             val results = mutableListOf<CreateResult>()
+            val replaced = mutableListOf<ReplaceInfo?>()
             val create: suspend (GeneratedPlan, String, ReplaceToken?) -> CreateResult = { p, athleteId, token ->
                 writer.create(p, CreateMode.CREATE_AND_APPLY, token != null, athleteId = athleteId, token = token)
             }
@@ -568,7 +569,10 @@ class PlanWriterTest {
                         session,
                         create,
                         { info -> info?.let { prompts += it } },
-                        { _, result -> results += result },
+                        { _, result, confirmed ->
+                            results += result
+                            replaced += confirmed
+                        },
                         { _, failure -> throw failure },
                     )
                 }
@@ -581,6 +585,8 @@ class PlanWriterTest {
             screens[0].confirm().join()
 
             assertIs<CreateResult.Success>(results.single())
+            // The result names the prompt the user confirmed on that screen, not the other screen's.
+            assertEquals(listOf<ReplaceInfo?>(prompts[0]), replaced)
             assertEquals(listOf(1L, 2L), intervals.deleted)
             assertEquals(FOLDER_ID, intervals.appliedPlanId)
         }

@@ -1000,14 +1000,16 @@ class RevisionServiceTest {
             // The prompt's write lock is released before the user accepts again.
             testScheduler.runCurrent()
 
-            holder
-                .accept(
-                    holder.state.value.context!!
-                        .away(),
-                ).join()
+            val reviewed =
+                holder.state.value.context!!
+                    .away()
+            holder.accept(reviewed).join()
+            val prompt = assertNotNull(holder.state.value.replacePrompt)
+            assertEquals(reviewed, holder.state.value.reviewing, "the sheet reviews the card it was raised for")
             holder.confirmReplace().join()
 
             assertIs<CreateResult.Success>(holder.state.value.revision)
+            assertEquals(prompt, holder.state.value.replaced, "the receipt names the plan the confirmed prompt replaced")
             assertNull(holder.state.value.replacePrompt)
             assertEquals(
                 REVISED_ID,
@@ -1051,6 +1053,29 @@ class RevisionServiceTest {
                     .none { it.ruleId == RuleIds.AWAY },
             )
             assertTrue(server.writes().isEmpty())
+        }
+
+    @Test
+    fun `rejecting the Away card under review drops its replace prompt at once, so its confirmation writes nothing`() =
+        runTest {
+            Library()
+            storePrefs()
+            val holder = holder()
+            holder.analyse().join()
+            val card =
+                holder.state.value.context!!
+                    .away()
+            holder.accept(card).join()
+            assertNotNull(holder.state.value.replacePrompt)
+            testScheduler.runCurrent()
+
+            val rejected = holder.reject(card)
+            assertNull(holder.state.value.replacePrompt)
+            holder.confirmReplace().join()
+            rejected.join()
+
+            assertNull(holder.state.value.revision)
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
         }
 
     @Test
@@ -1485,18 +1510,20 @@ class RevisionServiceTest {
                 val proposal = assertNotNull(holder.state.value.proposal)
                 assertEquals(race, proposal.raceDate)
                 assertEquals(race, proposal.plan?.spec?.raceDate)
+                // The chart is the proposal's: its weeks hold exactly the realigned plan's workouts, and its race the new date.
+                val chart = assertNotNull(holder.state.value.chart)
+                assertEquals(race, chart.raceDate)
+                assertEquals(proposal.plan?.workouts?.size, chart.weeks.sumOf { it.proposed.size })
                 known(proposal)
                 holder.accept().join()
-                assertEquals(
-                    OLD_ID,
-                    holder.state.value.replacePrompt
-                        ?.currentPlanId,
-                )
+                val prompt = assertNotNull(holder.state.value.replacePrompt)
+                assertEquals(OLD_ID, prompt.currentPlanId)
                 assertTrue(server.writes().isEmpty())
                 testScheduler.runCurrent()
                 holder.confirmReplace().join()
 
                 assertIs<CreateResult.Success>(holder.state.value.result)
+                assertEquals(prompt, holder.state.value.replaced)
                 assertEquals(
                     "$race",
                     store
@@ -1645,6 +1672,7 @@ class RevisionServiceTest {
                 testScheduler.advanceUntilIdle()
 
                 assertEquals(CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, RevisionService.NEW_DAY), holder.state.value.result)
+                assertNull(holder.state.value.replaced, "refused before any prompt, it replaced nothing")
                 assertTrue(server.writes().isEmpty(), "${server.writes()}")
                 val todays = known(assertNotNull(holder.state.value.proposal, "proposed again"))
                 assertEquals(firstDay(), todays.plan?.spec?.startDate)
@@ -1652,10 +1680,11 @@ class RevisionServiceTest {
 
                 holder.accept().join()
                 testScheduler.runCurrent()
-                assertNotNull(holder.state.value.replacePrompt)
+                val prompt = assertNotNull(holder.state.value.replacePrompt)
                 holder.confirmReplace().join()
                 testScheduler.runCurrent()
                 assertIs<CreateResult.Success>(holder.state.value.result)
+                assertEquals(prompt, holder.state.value.replaced)
                 val written = server.writes().filter { it.path.endsWith("/workouts") }
                 assertEquals(todays.plan?.workouts?.size, written.size)
                 assertTrue(checkNotNull(todays.plan).workouts.all { it.date >= firstDay() })

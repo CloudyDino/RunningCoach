@@ -124,6 +124,9 @@ internal fun goalTimeError(text: String): String? =
  *
  * [fieldErrors] holds every field's error as the form stands; the form shows only [shownErrors]: those of the fields the
  * user has left ([visited]), and all of them once they have pressed Create ([submitted]) (DESIGN "Forms").
+ *
+ * [replaced] is the applied plan the shown [result] was written in the place of, as the confirmed replace prompt named
+ * it (null: it replaced none), for the receipt.
  */
 data class GeneratorState(
     val loading: Boolean = false,
@@ -156,6 +159,7 @@ data class GeneratorState(
     val calendarNote: String? = null,
     val replacePrompt: ReplaceInfo? = null,
     val result: CreateResult? = null,
+    val replaced: ReplaceInfo? = null,
     val writing: Boolean = false,
     val planType: PlanType = PlanType.RACE,
     val baseWeeks: String = "",
@@ -285,9 +289,9 @@ class GeneratorHolder(
             session,
             { draft, athleteId, token -> writer.create(draft.plan, draft.mode, token != null, athleteId = athleteId, token = token) },
             { info -> mutableState.update { it.copy(replacePrompt = info) } },
-            { athleteId, result ->
+            { athleteId, result, replaced ->
                 if (result !is CreateResult.Busy || athleteId == session.selectedAthleteId.value) {
-                    deliver(WriteOutcome(athleteId, result, null))
+                    deliver(WriteOutcome(athleteId, result, null, replaced))
                 }
             },
             { athleteId, failure ->
@@ -299,11 +303,15 @@ class GeneratorHolder(
             },
         )
 
-    /** A finished write's result or error text, always shown under [athleteId] and never under another athlete. */
+    /**
+     * A finished write's result or error text, always shown under [athleteId] and never under another athlete, with the
+     * plan the confirmed replace prompt named, which it [replaced] (null: none).
+     */
     private class WriteOutcome(
         val athleteId: String,
         val result: CreateResult?,
         val error: String?,
+        val replaced: ReplaceInfo? = null,
     )
 
     /** The outcome on screen now, until an edit, preview or new write dismisses it. */
@@ -341,7 +349,13 @@ class GeneratorHolder(
             shownWrite = outcome
             val goal = goalDrafts[selected]
             mutableState.update {
-                GeneratorState(writing = it.writing, result = outcome?.result, error = outcome?.error, goalTime = goal.orEmpty())
+                GeneratorState(
+                    writing = it.writing,
+                    result = outcome?.result,
+                    replaced = outcome?.replaced,
+                    error = outcome?.error,
+                    goalTime = goal.orEmpty(),
+                )
             }
             // A pick still waiting for its load is stored as made: under no calendar race.
             pendingChoice?.takeIf { it.first != selected }?.let { (athleteId, distanceM) -> storeChoice(athleteId, distanceM, null) }
@@ -824,7 +838,7 @@ class GeneratorHolder(
             return
         }
         shownWrite = outcome
-        mutableState.update { it.copy(result = outcome.result, error = outcome.error) }
+        mutableState.update { it.copy(result = outcome.result, replaced = outcome.replaced, error = outcome.error) }
     }
 
     /**

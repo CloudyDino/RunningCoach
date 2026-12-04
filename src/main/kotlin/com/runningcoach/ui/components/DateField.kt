@@ -188,7 +188,10 @@ fun DateField(
     }
 }
 
-/** The Material date picker in a dialog on the surface colour, starting at [value] and offering only [selectable] dates. */
+/**
+ * The Material date picker in a dialog on the surface colour, starting at [value] and offering only [selectable] dates;
+ * the app's shortcuts are off while it shows.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DatePickerPopup(
@@ -211,6 +214,7 @@ private fun DatePickerPopup(
         }
     val colors = DatePickerDefaults.colors(containerColor = MaterialTheme.colorScheme.surface)
     val picked = state.selectedDateMillis
+    DialogShown()
     DatePickerDialog(
         onDismissRequest = onDismiss,
         confirmButton = {

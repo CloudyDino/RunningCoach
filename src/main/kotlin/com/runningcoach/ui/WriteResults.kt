@@ -31,22 +31,22 @@ internal fun appliedHeadline(athleteName: String?): String = "Applied to ${calen
 
 /**
  * The receipt's muted line for a plan write [result]: how many workouts it wrote and, once it was applied in the place of
- * the plan the confirmed prompt [replaced] named with none left behind, how many of that plan's workouts it removed; then
- * the checks when all pass.
+ * the plan the confirmed prompt [replaced] named with none left behind, from which day that plan's old workouts were
+ * removed; then the checks when all pass. It gives no count of removed workouts: the write reports none, and the prompt's
+ * count may be more than it deleted (a workout run or moved since was skipped).
  */
 internal fun createdDetail(
     result: CreateResult.Success,
     replaced: ReplaceInfo?,
 ): String {
     val written = result.workoutIds.size
-    val removed =
+    val removedFrom =
         replaced
-            ?.takeIf { result.applied && result.deleteFailure == null && it.deleteFrom != null }
-            ?.futureWorkoutEventCount
-            ?.takeIf { it > 0 }
+            ?.takeIf { result.applied && result.deleteFailure == null && it.futureWorkoutEventCount > 0 }
+            ?.deleteFrom
     return listOfNotNull(
         "$written ${if (written == 1) "workout" else "workouts"} written",
-        removed?.let { "$it old ${if (it == 1) "workout" else "workouts"} removed" },
+        removedFrom?.let { "Old workouts from ${it.format(Dates.weekdayDayMonth)} on removed" },
         checksPassed(result.report),
     ).joinToString(" · ")
 }

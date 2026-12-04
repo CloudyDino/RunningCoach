@@ -39,11 +39,12 @@ leaves them as they are.
 
 Spacing and icon sizes are tokens in [Spacing.kt](/src/main/kotlin/com/runningcoach/ui/theme/Spacing.kt), never
 literals: `Spacing` for every padding and gap, `IconSize.inline` for an icon set in a line of text or a button
-(check marks, chevrons, arrows, button icons), `IconSize.small` for one the height of a tag's or chip's small text, and
-`Elevation.overlay` for the shadow of a panel laid over the page.
-`Strokes` holds line widths (the hairline border of pills, group cards and receipts), `Hatch.stub` the height of a hatched
-chart bar with no volume, `TriageSize` the fixed sizes of the suggestions list and its review sheet (the keyboard
-hint's corner, the sheet's width and shadow, the week and day label columns), and `StripSize` the Dashboard's strips
+(check marks, chevrons, arrows, button icons), `IconSize.small` for one the height of a tag's or chip's small text,
+`IconSize.notice` for a notice's icon, `AvatarSize` for an athlete's avatar and its attention dot, and
+`Elevation.overlay` for the shadow of a panel laid over the page (the calendar's drawer, the shortcut list, the review
+sheet). `Strokes.hairline` is every hairline: the border of panels, insets, notices, receipts, pills and group cards, and
+the divider. `Hatch.stub` is the height of a hatched chart bar with no volume, `TriageSize` the fixed sizes of the
+suggestions list and its review sheet (the keyboard hint's corner, the sheet's width, the week and day label columns), and `StripSize` the Dashboard's strips
 (the workout profile, the season ribbon and its marker, a readiness range bar and its columns, the verdict badge). The
 season strip's countdown is set in `Typography.countdown`. `FormSize` holds the plan form's input height and stepper
 buttons, `ChecklistSize` the empty preview's checklist marks, and `ShortcutSize` the keyboard shortcut list.
@@ -95,7 +96,11 @@ the composables only dispatch. ⌘ on macOS, Ctrl elsewhere.
 | R | Suggestions: reject the focused row |
 
 Single keys never fire while a text field has focus (`TextFocus`, which every `Input` reports to) or with a modifier
-held. Each page header shows a "⌘ / shortcuts" hint from the Medium width, which opens the list too.
+held. While a dialog or sheet is open (`OpenDialogs`, which `ConfirmDialog`, the date picker and the review sheet report
+to through `DialogShown`) no key is a shortcut: Esc goes to the dialog, which it closes, and nothing behind it moves,
+rejects or refreshes. The list's key logic (`TriageListState`, SuggestionTriage.kt) is plain state, tested without a
+window. Rejecting the card a review sheet or threshold confirmation was raised for drops that prompt, and leaving the
+page drops any prompt, so nothing rejected or out of sight stays ready to write. Each page header shows a "⌘ / shortcuts" hint from the Medium width, which opens the list too.
 
 ## Accessibility
 
@@ -117,6 +122,8 @@ a title or meta line. Several volume trims are one row ("Trim 9 easy runs across
 lists them: each is accepted on its own, since accepting one changes its week and the others are worked out again.
 Advisory suggestions sit in a collapsed "For information" group whose one line says why RunningCoach won't write them
 (`informationReason`); a card repeats it only when its own reason differs. Reject and Dismiss are ghost buttons.
+Once the last card of the filtered kind is gone the list goes back to To review with a one-line note saying so, and an
+Away card's Realign action shows To review, where the Realign card sits.
 
 ## Review before writing
 
@@ -125,8 +132,10 @@ Every write that replaces the applied plan (a new, revised or realigned plan) fi
 adds, the warning triangle with the deletion sentence (`replacePlanText`, never reworded), `i` the goal it moves, and,
 when the days are known, the replaced days as struck-through chips → new chips (`WorkoutChange`), the first four, then
 Show all. Its primary button names the athlete ("Apply to Alex's calendar"); Cancel is ghost. A successful write shows a
-`Receipt` in the success tone ("Applied to Alex Rivera's calendar.", what was written and removed, View in Calendar);
-a failure, a verification failure and old workouts left behind stay listed in full, as they are what to check.
+`Receipt`, a `Notice` frame in the success tone ("Applied to Alex Rivera's calendar.", what was written, "Old workouts
+from Thu 10 Dec on removed" without a count, since the write reports none, and View in Calendar), the same for a new,
+revised or realigned plan; a failure, a verification failure and old workouts left behind stay listed in full, as they
+are what to check.
 
 ## Compared bars
 

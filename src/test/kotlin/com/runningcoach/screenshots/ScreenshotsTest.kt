@@ -20,6 +20,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -84,6 +85,7 @@ import com.runningcoach.ui.components.AppMenu
 import com.runningcoach.ui.components.Inset
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Panel
+import com.runningcoach.ui.components.firstName
 import com.runningcoach.ui.theme.DarkScheme
 import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.RunningCoachTheme
@@ -347,8 +349,74 @@ class ScreenshotsTest {
     }
 
     /**
-     * The Dashboard with the applied half's record, so the season strip counts down to its race and dims its down weeks,
-     * wide and compressed, in both themes.
+     * The Away card's review sheet over the list (DESIGN "Keyboard shortcuts"): with it open, R and ⌘1 do nothing, so the
+     * row J focused stays listed, unrejected, the sheet stays up and nothing is written to intervals.icu or the preferences.
+     */
+    @Test
+    fun `render the Away card's review sheet, behind which no key does anything`() {
+        val record =
+            PlanRecord(
+                FOLDER,
+                OWNER,
+                OWNER,
+                "DANIELS",
+                raceDate = "${PLAN_START.plusWeeks(WEEKS.toLong()).minusDays(1)}",
+                raceDistanceMeters = HALF_MARATHON_M,
+                requestedStartDate = "$PLAN_START",
+                runsPerWeek = 5,
+                goalTimeSec = HALF_GOAL_SEC,
+            )
+        val router = ShortcutRouter()
+        val apply = "Apply to ${firstName(NAMES.getValue(OWNER))}'s calendar"
+        var sheet = false
+        var focused = false
+        var rejected = true
+        var written = true
+        render(
+            "dark-1440-suggestions-review-sheet",
+            1440,
+            AWAY_CARD_HEIGHT,
+            "DARK",
+            AppTab.SUGGESTIONS,
+            ownerSettings = AthleteSettings(awayPeriods = listOf(AwayPeriodRecord("$AWAY_FIRST", "${AWAY_FIRST.plusDays(6)}"))),
+            plans = mapOf("$FOLDER" to record),
+            shortcuts = router,
+            steps =
+                listOf(
+                    { router.press(KeyPress(Key.J)) },
+                    { it.click(it.bounds("Review").center) },
+                    { it.click(it.bounds("Review").center) },
+                    { it.click(it.bounds("Review and apply…").center) },
+                    {
+                        router.press(KeyPress(Key.R))
+                        router.press(KeyPress(Key.One, command = true))
+                    },
+                ),
+            until = { it.has(apply) },
+            inspect = { scene ->
+                sheet = scene.has(apply)
+                focused = scene.focusedRow() != null
+            },
+            after = { server, prefs ->
+                rejected =
+                    prefs
+                        .load()
+                        .athletes[OWNER]
+                        ?.rejectedFingerprints
+                        .orEmpty()
+                        .isNotEmpty()
+                written = server.writes().isNotEmpty()
+            },
+        )
+        assertTrue(sheet, "the sheet is still up, on Suggestions")
+        assertTrue(focused, "the focused row is still listed")
+        assertFalse(rejected)
+        assertFalse(written)
+    }
+
+    /**
+     * The Dashboard with the applied half's record, so the season strip counts down to its race, wide and compressed, in
+     * both themes; the check is the race date the strip names, its dimmed down weeks being DashboardFiguresTest's.
      */
     @Test
     fun `render the dashboard's season strip`() {
@@ -466,9 +534,10 @@ class ScreenshotsTest {
                 assertTrue(grouped, "$theme $width")
             }
         }
-        // J twice focuses the second row, and A opens its card to review; nothing is written.
+        // J twice focuses the second row, and A opens that row's card, and only it, to review; nothing is written.
         val router = ShortcutRouter()
         var reviewing = false
+        var written = true
         render(
             "dark-1440-suggestions-keys",
             1440,
@@ -484,9 +553,16 @@ class ScreenshotsTest {
                     { router.press(KeyPress(Key.J)) },
                     { router.press(KeyPress(Key.A)) },
                 ),
-            inspect = { reviewing = it.has("Copy for AI") },
+            inspect = { scene ->
+                val focused = scene.focusedRow()
+                reviewing = scene.nodes().count { "Copy for AI" in it.labels() } == 1 &&
+                    focused != null &&
+                    descendants(focused).any { "Copy for AI" in it.labels() }
+            },
+            after = { server, _ -> written = server.writes().isNotEmpty() },
         )
         assertTrue(reviewing)
+        assertFalse(written)
         for ((name, width, theme) in listOf(Triple("light-1440", 1440, "LIGHT"), Triple("dark-720", 720, "DARK"))) {
             var charted = false
             render(
@@ -537,6 +613,27 @@ class ScreenshotsTest {
                 listOf(WrittenObject(WrittenObject.WORKOUT, "1001"), WrittenObject(WrittenObject.TRAINING_PLAN, OWNER)),
                 report,
             )
+        // The sheet lists the first four replaced days, then every one on Show all, before anything is written.
+        var firstFour = false
+        var allFive = false
+        renderComponent(
+            "dark-1000-review-sheet-all-days",
+            1000,
+            900,
+            ThemeMode.DARK,
+            steps = listOf { it.click(it.bounds("Show all").center) },
+            before = { scene ->
+                firstFour =
+                    scene.has("Showing 4 of 5 replaced days") &&
+                    days.take(4).all { scene.has(it.label) } &&
+                    !scene.has("Sat 19 Dec")
+            },
+            inspect = { scene -> allFive = scene.has("Showing 5 of 5 replaced days") && days.all { scene.has(it.label) } },
+        ) {
+            ReplaceReviewSheet(info, REALIGN_REPLACES, review, {}, {})
+        }
+        assertTrue(firstFour)
+        assertTrue(allFive)
         for (theme in ThemeMode.entries.filter { it != ThemeMode.SYSTEM }) {
             for ((width, height) in listOf(1000 to 760, 420 to 1000)) {
                 renderComponent("${theme.name.lowercase()}-$width-review-sheet", width, height, theme) {
@@ -664,6 +761,12 @@ class ScreenshotsTest {
 
     private fun ImageComposeScene.has(label: String): Boolean = nodes().any { label in it.labels() }
 
+    /** The Suggestions row J and K focused: the one selected node that is no filter pill or tab. */
+    private fun ImageComposeScene.focusedRow(): SemanticsNode? =
+        nodes().singleOrNull {
+            it.config.getOrNull(SemanticsProperties.Selected) == true && it.config.getOrNull(SemanticsProperties.Role) != Role.Tab
+        }
+
     /** The bounds of the first node labelled [label], by its text or content description. */
     private fun ImageComposeScene.bounds(label: String): Rect = nodes().first { label in it.labels() }.boundsInRoot
 
@@ -689,13 +792,19 @@ class ScreenshotsTest {
         return (RAIL_RIGHT_PX until image.width).any { x -> (0 until image.height).any { y -> bitmap.getColor(x, y) != ground } }
     }
 
-    /** Renders [content] on [theme]'s ground once it has settled, after the pointer rests on [hover] when given. */
+    /**
+     * Renders [content] on [theme]'s ground once it has settled, after the pointer rests on [hover] when given; [before]
+     * sees it settled, then each of [steps] runs and it settles again, and [inspect] sees the last frame.
+     */
     private fun renderComponent(
         name: String,
         width: Int,
         height: Int,
         theme: ThemeMode,
         hover: Offset? = null,
+        steps: List<(ImageComposeScene) -> Unit> = emptyList(),
+        before: (ImageComposeScene) -> Unit = {},
+        inspect: (ImageComposeScene) -> Unit = {},
         content: @Composable () -> Unit,
     ): Image =
         runBlocking {
@@ -712,11 +821,22 @@ class ScreenshotsTest {
                 hover?.let { scene.sendPointerEvent(PointerEventType.Move, it) }
                 var frame = 0L
                 var image = scene.render()
-                while (frame < COMPONENT_FRAMES) {
-                    delay(FRAME_MS)
-                    frame++
-                    image = scene.render(frame * FRAME_MS * 1_000_000)
+
+                suspend fun settle() {
+                    val last = frame + COMPONENT_FRAMES
+                    while (frame < last) {
+                        delay(FRAME_MS)
+                        frame++
+                        image = scene.render(frame * FRAME_MS * 1_000_000)
+                    }
                 }
+                settle()
+                before(scene)
+                steps.forEach { step ->
+                    step(scene)
+                    settle()
+                }
+                inspect(scene)
                 val png = image.encodeToData(EncodedImageFormat.PNG) ?: error("encode failed")
                 Files.write(out.resolve("$name.png"), png.bytes)
                 image
@@ -765,6 +885,7 @@ class ScreenshotsTest {
         shortcuts: ShortcutRouter? = null,
         steps: List<(ImageComposeScene) -> Unit> = emptyList(),
         until: (ImageComposeScene) -> Boolean = { true },
+        after: (FakeIntervalsServer, PreferencesStore) -> Unit = { _, _ -> },
         inspect: (ImageComposeScene) -> Unit = {},
     ): Image {
         val dir = Files.createTempDirectory(temp, name)
@@ -824,6 +945,7 @@ class ScreenshotsTest {
                     settle(if (i == steps.lastIndex) ({ until(scene) }) else ({ true }))
                 }
                 inspect(scene)
+                after(server, prefs)
                 val png = image.encodeToData(EncodedImageFormat.PNG) ?: error("encode failed")
                 Files.write(out.resolve("$name.png"), png.bytes)
                 image

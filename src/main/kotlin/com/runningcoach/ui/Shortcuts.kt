@@ -79,15 +79,17 @@ private val TAB_KEYS = listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five)
  * The shortcut [press] stands for on [tab] (DESIGN "Keyboard shortcuts"): ⌘1–⌘5 open the pages in sidebar order, ⌘R
  * refreshes, ⌘/ toggles the list; Esc closes the open list ([helpOpen]) or the calendar's drawer; ←, → and T step the
  * Calendar; J, K, A and R work the Suggestions list. Single keys never fire while a text field has focus ([textFocused]),
- * nor with a modifier held; null for any other key.
+ * nor with a modifier held; null for any other key. While a dialog or sheet is open ([dialogOpen]) no key is a shortcut,
+ * so nothing behind it changes and Esc reaches the dialog, which it closes.
  */
 fun shortcutFor(
     press: KeyPress,
     tab: AppTab,
     textFocused: Boolean,
     helpOpen: Boolean = false,
+    dialogOpen: Boolean = false,
 ): Shortcut? {
-    if (press.other) return null
+    if (press.other || dialogOpen) return null
     if (press.command) {
         val index = TAB_KEYS.indexOf(press.key)
         return when {
@@ -163,7 +165,7 @@ fun shortcutLines(mac: Boolean = isMac): List<ShortcutLine> {
         ShortcutLine(listOf("←", "→", "T"), "Calendar: previous, next month, today"),
         ShortcutLine(listOf("J", "K"), "Suggestions: next, previous"),
         ShortcutLine(listOf("A", "R"), "Suggestions: review to accept, reject"),
-        ShortcutLine(listOf("Esc"), "Close a panel"),
+        ShortcutLine(listOf("Esc"), "Close a panel or dialog"),
         ShortcutLine(listOf(command, "/"), "Show or hide this list"),
     )
 }

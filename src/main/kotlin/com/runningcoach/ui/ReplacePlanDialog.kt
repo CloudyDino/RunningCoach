@@ -28,14 +28,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.runningcoach.app.ReplaceInfo
+import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.formatDuration
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
 import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.Cap
+import com.runningcoach.ui.components.DialogShown
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.WorkoutChange
+import com.runningcoach.ui.components.firstName
 import com.runningcoach.ui.theme.DataStyles
+import com.runningcoach.ui.theme.Elevation
 import com.runningcoach.ui.theme.IconSize
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.Strokes
@@ -78,6 +82,16 @@ internal data class ReplaceReview(
     val days: List<DayChange> = emptyList(),
 )
 
+/** The review sheet of the new [plan] the plan builder applies to [athleteName]'s calendar: the workouts it adds. */
+internal fun newPlanReview(
+    plan: GeneratedPlan?,
+    athleteName: String?,
+): ReplaceReview {
+    val dates = plan?.workouts?.map { it.date }.orEmpty()
+    val adds = if (dates.isEmpty()) null else AddedWorkouts(dates.size, dates.min(), dates.max())
+    return ReplaceReview(athleteName = athleteName, adds = adds)
+}
+
 /** The review sheet's caption, as in "Realign · review before applying". */
 internal fun reviewCaption(review: ReplaceReview): String = "${review.kind} · review before applying"
 
@@ -102,7 +116,8 @@ internal const val REVIEW_DAYS = 4
 /**
  * Asks before a plan replaces the applied one [info] names, saying the [consequence] (AC 89, SPEC AC 69): a generated
  * plan's, a revised one's or a realigned one's, in a review sheet ([ReplaceReviewSheet]) showing what [review] knows of
- * it. Nothing is written until [onConfirm]; [onDecline] sends nothing.
+ * it. Nothing is written until [onConfirm]; [onDecline] sends nothing. While it shows, the app's shortcuts are off
+ * ([DialogShown]).
  */
 @Composable
 internal fun ReplacePlanDialog(
@@ -112,6 +127,7 @@ internal fun ReplacePlanDialog(
     onDecline: () -> Unit,
     review: ReplaceReview = ReplaceReview(),
 ) {
+    DialogShown()
     Dialog(onDecline, DialogProperties(usePlatformDefaultWidth = false)) {
         ReplaceReviewSheet(info, consequence, review, onConfirm, onDecline, Modifier.padding(Spacing.pane))
     }
@@ -137,7 +153,7 @@ internal fun ReplaceReviewSheet(
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(Strokes.hairline, MaterialTheme.colorScheme.primary),
-        shadowElevation = TriageSize.sheetElevation,
+        shadowElevation = Elevation.overlay,
     ) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(Spacing.section),

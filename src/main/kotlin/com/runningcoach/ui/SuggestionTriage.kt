@@ -1,5 +1,8 @@
 package com.runningcoach.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.runningcoach.domain.DAY_MONTH
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.ProposedChange
@@ -8,10 +11,8 @@ import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutKind
+import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.volume
-import java.time.DayOfWeek
-import java.time.LocalDate
-import java.time.temporal.TemporalAdjusters
 
 /** The kind a Realign card is grouped under, and an Away card's. */
 internal const val REALIGN_KIND = "Realign"
@@ -136,7 +137,7 @@ internal fun trimBatch(group: SuggestionGroup): TrimBatch? {
     val trims = group.suggestions.filter { it.change == ProposedChange.TRIM && it.action == SuggestionAction.WorkoutEdit }
     if (trims.size < 2) return null
     val cuts = trims.map { s -> s.afterVolume?.let { after -> volumeBefore(s)?.let { it - after } } }
-    val weeks = trims.mapNotNull { it.targetDate?.let(::mondayOf) }.distinct().size
+    val weeks = trims.mapNotNull { it.targetDate?.let(::mondayOnOrBefore) }.distinct().size
     return TrimBatch(
         suggestions = trims,
         weeks = weeks,
@@ -215,9 +216,6 @@ internal fun rowTitle(
     return parts.joinToString(", ").replaceFirstChar { it.uppercase() }
 }
 
-/** The first name in [name], for a button that names the athlete ("Apply to Alex's calendar"). */
-internal fun firstName(name: String): String = name.trim().substringBefore(' ').ifBlank { name }
-
 /** [name]'s calendar, or the athlete's when no name is known: "Alex Rivera's calendar". */
 internal fun calendarOf(name: String?): String = "${name?.takeIf { it.isNotBlank() } ?: "the athlete"}'s calendar"
 
@@ -229,5 +227,99 @@ internal fun writeRuleText(name: String?): String =
 internal fun methodQuestion(planName: String?): String =
     "Which method built ${planName ?: "this plan"}? RunningCoach needs it to apply its changes."
 
-/** The first Monday on or before [date]. */
-internal fun mondayOf(date: LocalDate): LocalDate = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+/**
+ * The rows J and K move through, in the order the list shows them: each [shown] group's, a batch of trims' own rows first
+ * while it is open ([openBatches], by kind), then the [information] rows while that group is listed ([informationShown]).
+ */
+internal fun triageRowOrder(
+    shown: List<SuggestionGroup>,
+    openBatches: Set<String>,
+    information: List<Suggestion>,
+    informationShown: Boolean,
+): List<Suggestion> =
+    shown.flatMap { group ->
+        val batch = trimBatch(group)
+        val trims = batch?.suggestions?.takeIf { group.kind in openBatches }.orEmpty()
+        trims + group.suggestions.filterNot { batch != null && it in batch.suggestions }
+    } + information.takeIf { informationShown }.orEmpty()
+
+/** The line the list shows once [filter] has no card left, and it went back to To review. */
+internal fun emptiedNote(filter: TriageFilter): String {
+    val name =
+        when (filter) {
+            is TriageFilter.Kind -> filter.kind
+            TriageFilter.Information -> "For information"
+            TriageFilter.ToReview -> "To review"
+        }
+    return "Nothing left under $name; showing everything to review."
+}
+
+/**
+ * The triage list's own state (DESIGN "Suggestions"), kept out of the composable so it is tested as is: the [filter], the
+ * rows [opened] to their cards, the trim batches open by kind ([openBatches]), the row J and K [focused], and the [note]
+ * saying the filter went back to To review. Only [onKey]'s Reject reaches the holder; A only opens a card.
+ */
+internal class TriageListState {
+    var filter: TriageFilter by mutableStateOf(TriageFilter.ToReview)
+        private set
+    var opened: Set<String> by mutableStateOf(emptySet())
+        private set
+    var openBatches: Set<String> by mutableStateOf(emptySet())
+        private set
+    var focused: String? by mutableStateOf(null)
+        private set
+    var note: String? by mutableStateOf(null)
+        private set
+
+    /** Shows [next], as its pill does. */
+    fun select(next: TriageFilter) {
+        filter = next
+        note = null
+    }
+
+    /** Opens [s]'s card, or closes it. */
+    fun toggle(s: Suggestion) {
+        opened = if (s.fingerprint in opened) opened - s.fingerprint else opened + s.fingerprint
+    }
+
+    /** Opens the trim batch of [kind], or closes it. */
+    fun toggleBatch(kind: String) {
+        openBatches = if (kind in openBatches) openBatches - kind else openBatches + kind
+    }
+
+    /** An Away card's Realign action: the list shows To review, where the Realign card sits, unless it shows Realign. */
+    fun showRealign() {
+        if (filter != TriageFilter.Kind(REALIGN_KIND)) select(TriageFilter.ToReview)
+    }
+
+    /** Goes back to To review, with [note], once the [filter] is none of the [available] ones: its last card is gone. */
+    fun follow(available: Set<TriageFilter>) {
+        val gone = filter.takeIf { it != TriageFilter.ToReview && it !in available } ?: return
+        filter = TriageFilter.ToReview
+        note = emptiedNote(gone)
+    }
+
+    /**
+     * J, K, A and R on the rows in [order]: J and K move the focus, A opens the focused row's card and never writes, and
+     * R [reject]s the focused row, the focus moving to the row after it. False for any other shortcut.
+     */
+    fun onKey(
+        shortcut: Shortcut,
+        order: List<Suggestion>,
+        reject: (Suggestion) -> Unit,
+    ): Boolean {
+        val ids = order.map { it.fingerprint }
+        when (shortcut) {
+            Shortcut.NextRow -> focused = stepRow(ids, focused, 1)
+            Shortcut.PreviousRow -> focused = stepRow(ids, focused, -1)
+            Shortcut.ReviewRow -> focused?.takeIf { it in ids }?.let { opened = opened + it }
+            Shortcut.RejectRow ->
+                order.firstOrNull { it.fingerprint == focused }?.let { target ->
+                    focused = rowAfterRemoving(ids, target.fingerprint)
+                    reject(target)
+                }
+            else -> return false
+        }
+        return true
+    }
+}

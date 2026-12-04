@@ -119,8 +119,8 @@ class ThemeTokenScanTest {
             )
 
         /**
-         * Every UI file the availability run (feat 1.1 onwards) changed, scanned whole; the theme's own files, which
-         * hold the values, are not among them.
+         * Every UI file the availability run (feat 1.1 onwards) changed, and the shared containers the redesign's
+         * components live in, scanned whole; the theme's own files, which hold the values, are not among them.
          */
         val SCANNED_UI_FILES =
             NEW_UI_FILES +
@@ -156,6 +156,7 @@ class ThemeTokenScanTest {
                     "WriteResults.kt",
                     "Shortcuts.kt",
                     "ShortcutViews.kt",
+                    "components/Containers.kt",
                     "components/Data.kt",
                     "components/Strips.kt",
                 )

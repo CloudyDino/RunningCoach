@@ -25,6 +25,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,8 +36,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.runningcoach.ui.theme.AvatarSize
 import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.IconSize
 import com.runningcoach.ui.theme.Spacing
@@ -58,7 +60,7 @@ fun Panel(
         modifier = modifier,
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        border = BorderStroke(Strokes.hairline, MaterialTheme.colorScheme.outline),
     ) {
         Column(Modifier.padding(padding), verticalArrangement = Arrangement.spacedBy(spacing), content = content)
     }
@@ -77,7 +79,7 @@ fun Inset(
             .fillMaxWidth()
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .border(1.dp, ext.hairline, shape)
+            .border(Strokes.hairline, ext.hairline, shape)
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
             .padding(horizontal = Spacing.xl, vertical = Spacing.inset),
         verticalAlignment = Alignment.CenterVertically,
@@ -150,12 +152,12 @@ fun ErrorText(
     modifier: Modifier = Modifier,
 ) = Text(text, modifier = modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
 
-/** A 1 dp divider in [color], by default the soft `outlineVariant` that separates content inside a card. */
+/** A hairline divider in [color], by default the soft `outlineVariant` that separates content inside a card. */
 @Composable
 fun Hairline(
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.outlineVariant,
-) = HorizontalDivider(modifier, thickness = 1.dp, color = color)
+) = HorizontalDivider(modifier, thickness = Strokes.hairline, color = color)
 
 enum class Tone { NEUTRAL, ATTENTION, SUCCESS, DANGER, PRIMARY }
 
@@ -205,8 +207,39 @@ fun Tag(
 }
 
 /**
+ * How many dialogs are open, so the app-wide shortcuts stay quiet behind one (DESIGN "Keyboard shortcuts"); each dialog
+ * reports to the shell's through [DialogShown].
+ */
+class OpenDialogs {
+    private var count = 0
+
+    val open: Boolean get() = count > 0
+
+    internal fun enter() {
+        count++
+    }
+
+    internal fun leave() {
+        count = (count - 1).coerceAtLeast(0)
+    }
+}
+
+/** The shell's [OpenDialogs]. */
+val LocalOpenDialogs = staticCompositionLocalOf { OpenDialogs() }
+
+/** Counts the dialog composed with this as open in [LocalOpenDialogs] for as long as it shows. */
+@Composable
+fun DialogShown() {
+    val dialogs = LocalOpenDialogs.current
+    DisposableEffect(dialogs) {
+        dialogs.enter()
+        onDispose { dialogs.leave() }
+    }
+}
+
+/**
  * A modal confirmation on the surface colour with the large shape: [title], [text], a [confirmKind] [confirmLabel] button
- * and Cancel; dismissing it, by Cancel or outside it, calls [onDismiss].
+ * and Cancel; dismissing it, by Cancel or outside it, calls [onDismiss]. While it shows, the app's shortcuts are off.
  */
 @Composable
 fun ConfirmDialog(
@@ -217,6 +250,7 @@ fun ConfirmDialog(
     onDismiss: () -> Unit,
     confirmKind: ButtonKind = ButtonKind.PRIMARY,
 ) {
+    DialogShown()
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = MaterialTheme.shapes.large,
@@ -249,37 +283,52 @@ fun Notice(
     transparent: Boolean = false,
     action: (@Composable () -> Unit)? = null,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val accent = tone.color()
-    val bright = tone.fill()
-    val fill =
-        when {
-            transparent -> Color.Transparent
-            tone == Tone.NEUTRAL -> colors.surfaceContainerLow
-            else -> bright.copy(alpha = 0.1f)
-        }
     Row(
-        modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
-            .background(fill)
-            .border(1.dp, if (tone == Tone.NEUTRAL) colors.outline else bright.copy(alpha = 0.45f), MaterialTheme.shapes.medium)
-            .padding(horizontal = Spacing.xl, vertical = Spacing.l),
+        modifier.noticeFrame(tone, transparent),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.ml),
     ) {
-        Icon(icon, null, Modifier.size(18.dp), tint = if (tone == Tone.NEUTRAL) colors.onSurfaceVariant else accent)
+        Icon(icon, null, Modifier.size(IconSize.notice), tint = tone.color())
         Text(text, Modifier.weight(1f), style = MaterialTheme.typography.notice)
         action?.invoke()
     }
 }
+
+/**
+ * A notice's frame in [tone]: the full width, the medium shape, a tint of the tone's bright colour (the low surface when
+ * neutral, none when [transparent]) and a hairline in it, and the notice's padding. [Receipt] shares it.
+ */
+@Composable
+private fun Modifier.noticeFrame(
+    tone: Tone,
+    transparent: Boolean = false,
+): Modifier {
+    val colors = MaterialTheme.colorScheme
+    val bright = tone.fill()
+    val shape = MaterialTheme.shapes.medium
+    val fill =
+        when {
+            transparent -> null
+            tone == Tone.NEUTRAL -> colors.surfaceContainerLow
+            else -> bright.copy(alpha = NOTICE_TINT_ALPHA)
+        }
+    return fillMaxWidth()
+        .clip(shape)
+        .then(if (fill != null) Modifier.background(fill) else Modifier)
+        .border(Strokes.hairline, if (tone == Tone.NEUTRAL) colors.outline else bright.copy(alpha = NOTICE_BORDER_ALPHA), shape)
+        .padding(horizontal = Spacing.xl, vertical = Spacing.l)
+}
+
+/** A notice's tint and border, from its tone's bright colour. */
+private const val NOTICE_TINT_ALPHA = 0.1f
+private const val NOTICE_BORDER_ALPHA = 0.45f
 
 /** A round avatar with the athlete's initials; [flag] adds an amber attention dot. */
 @Composable
 fun Avatar(
     name: String,
     color: Color,
-    size: Dp = 30.dp,
+    size: Dp = AvatarSize.regular,
     flag: Boolean = false,
 ) {
     Box(Modifier.size(size)) {
@@ -294,7 +343,7 @@ fun Avatar(
             Box(
                 Modifier
                     .align(Alignment.TopEnd)
-                    .size(10.dp)
+                    .size(AvatarSize.flag)
                     .clip(CircleShape)
                     .background(ext.sidebar)
                     .padding(Spacing.xxs)
@@ -429,8 +478,8 @@ fun GroupCard(
 }
 
 /**
- * What a write did, in the success tone: a check, the [headline], a muted [detail] and [actions], such as "View in
- * Calendar".
+ * What a write did, in a [Notice]'s success frame: a check, the [headline], a muted [detail] and [actions], such as
+ * "View in Calendar".
  */
 @Composable
 fun Receipt(
@@ -439,14 +488,8 @@ fun Receipt(
     modifier: Modifier = Modifier,
     actions: (@Composable RowScope.() -> Unit)? = null,
 ) {
-    val success = ext.success
     FlowRow(
-        modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
-            .background(success.copy(alpha = RECEIPT_TINT_ALPHA))
-            .border(Strokes.hairline, success.copy(alpha = RECEIPT_BORDER_ALPHA), MaterialTheme.shapes.medium)
-            .padding(horizontal = Spacing.xxl, vertical = Spacing.l),
+        modifier.noticeFrame(Tone.SUCCESS),
         horizontalArrangement = Arrangement.spacedBy(Spacing.l),
         verticalArrangement = Arrangement.spacedBy(Spacing.m),
         itemVerticalAlignment = Alignment.CenterVertically,
@@ -454,7 +497,7 @@ fun Receipt(
         Icon(
             AppIcons.Check,
             "Done",
-            Modifier.clip(CircleShape).background(ext.successText).padding(Spacing.xs),
+            Modifier.clip(CircleShape).background(Tone.SUCCESS.color()).padding(Spacing.xs),
             tint = MaterialTheme.colorScheme.surface,
         )
         Column(Modifier.weight(1f)) {
@@ -464,7 +507,3 @@ fun Receipt(
         if (actions != null) Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m), content = actions)
     }
 }
-
-/** A receipt's tint and border, from the success colour. */
-private const val RECEIPT_TINT_ALPHA = 0.1f
-private const val RECEIPT_BORDER_ALPHA = 0.5f

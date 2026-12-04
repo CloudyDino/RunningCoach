@@ -1,36 +1,33 @@
 package com.runningcoach.ui
 
-import com.runningcoach.app.CreateResult
-import com.runningcoach.app.ReplaceInfo
-import com.runningcoach.app.WrittenObject
-import com.runningcoach.domain.CheckResult
-import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.DateStretch
 import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.PlanDiffLine
-import com.runningcoach.domain.PlanPhaseName
+import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.ProposedChange
+import com.runningcoach.domain.RealignProposal
 import com.runningcoach.domain.Rule
 import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
-import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WORKOUT_ADVISORY_NOTICE
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.WorkoutSnapshot
-import com.runningcoach.domain.Zone
+import com.runningcoach.testing.syntheticSuggestion
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
- * The Suggestions triage list, the Realign card's chart and verdict, the review sheet and the receipt, as derived from
- * the analysis, the proposal and the write results, never in a composable (DESIGN "Suggestions").
+ * The Suggestions triage list and the Dashboard's summary of it, as derived from the analysis, and the list's own state
+ * ([TriageListState]): its filter, open rows and keys, never in a composable (DESIGN "Suggestions").
  */
 class SuggestionTriageTest {
     // Thursday 10 Dec 2026 and the Monday of its week.
@@ -44,19 +41,12 @@ class SuggestionTriageTest {
         action: SuggestionAction? = SuggestionAction.WorkoutEdit,
         date: LocalDate? = thursday,
         advisoryReason: String? = null,
-    ) = Suggestion(
-        ruleId = ruleId,
-        reason = "Synthetic reason. More.",
-        citation = "Synthetic citation",
+    ) = syntheticSuggestion(
+        ruleId,
+        fingerprint,
         targetWorkoutId = 1,
         targetDate = date,
-        groupId = null,
         writable = writable,
-        before = null,
-        after = null,
-        currentValue = null,
-        proposedValue = null,
-        fingerprint = fingerprint,
         action = action,
         advisoryReason = advisoryReason,
     )
@@ -124,6 +114,15 @@ class SuggestionTriageTest {
         val sorted = triage(listOf(quality, advisory, trimmed, awayCard))
 
         assertEquals(listOf(AWAY_KIND, VOLUME_KIND, "Quality"), sorted.groups.map { it.kind })
+        // Realign leads; kinds outside the fixed order follow in the order they first appear.
+        val realignCard = suggestion(RuleIds.REALIGN, "r", action = SuggestionAction.Realign(realignProposal))
+        val long = suggestion(RuleIds.rule(2), "lr")
+        assertEquals(
+            listOf(REALIGN_KIND, AWAY_KIND, VOLUME_KIND, "Quality", kindOf(long)),
+            triage(listOf(quality, long, trimmed, realignCard, awayCard, quality.copy(fingerprint = "q2"))).groups.map { it.kind },
+        )
+        assertEquals(listOf("Quality", kindOf(long)), triage(listOf(quality, long)).groups.map { it.kind })
+        assertEquals(listOf(kindOf(long), "Quality"), triage(listOf(long, quality)).groups.map { it.kind })
         assertEquals("Away periods", sorted.groups.first().title)
         assertEquals(listOf(advisory), sorted.information)
         assertEquals(3, sorted.toReview)
@@ -167,6 +166,14 @@ class SuggestionTriageTest {
         assertEquals(Rule.R1.checkName, TRIM_BATCH_RULE)
         assertNull(trimBatch(group.copy(suggestions = group.suggestions.take(1))))
         assertNull(trimBatch(group.copy(kind = "Quality")))
+        // A trim whose run before is unknown leaves the cut out; a batch with a harder run counts "runs".
+        val unread = group.suggestions.take(2).map { it.copy(before = it.before?.copy(steps = null)) }
+        assertEquals("Trim 2 easy runs across 1 week", trimBatchTitle(trimBatch(group.copy(suggestions = unread))!!, Units.MILES))
+        val harder = group.suggestions.mapIndexed { i, s -> if (i == 0) s.copy(targetKind = WorkoutKind.LONG) else s }
+        assertEquals("Trim 3 runs across 2 weeks (−3.8 mi)", trimBatchTitle(trimBatch(group.copy(suggestions = harder))!!, Units.MILES))
+        // Trims in different units have no one unit to add their cut up in.
+        val mixed = group.suggestions.mapIndexed { i, s -> if (i == 0) s.copy(volumeUnit = VolumeUnit.TIME_SEC) else s }
+        assertEquals("Trim 3 easy runs across 2 weeks", trimBatchTitle(trimBatch(group.copy(suggestions = mixed))!!, Units.MILES))
     }
 
     @Test
@@ -184,126 +191,96 @@ class SuggestionTriageTest {
         assertEquals("Remove 2 workouts, ease the 1 after", rowTitle(card, Units.MILES))
         assertEquals("12–15 Dec", rowTag(card))
         assertEquals("Thu 10 Dec", rowTag(suggestion(RuleIds.rule(3), "q")))
+        // Only easing, and a stretch across two months.
+        val eased = card.copy(planDiff = card.planDiff.takeLast(1) + PlanDiffLine("Thu 17 Dec", "Long run 12 mi", "Long run 9 mi"))
+        assertEquals("Ease 2 workouts", rowTitle(eased, Units.MILES))
+        val newYear = card.copy(action = away.copy(stretch = DateStretch(LocalDate.of(2026, 12, 31), LocalDate.of(2027, 1, 4))))
+        assertEquals("31 Dec – 4 Jan", rowTag(newYear))
     }
 
-    private fun workout(
-        date: LocalDate,
-        title: String,
-        miles: Double,
-        zone: Zone = Zone.E,
-    ) = DatedWorkout(date, ChipWorkout(title, zone), miles * METERS_PER_MILE)
+    private val realignProposal =
+        RealignProposal(null, null, PlanIntent.NONE, emptyList(), emptyList(), emptyList(), null, null, emptyList(), null, null)
 
-    // Three weeks now: 10, 20 and 30 mi; realigned: 8 mi, nothing while away, then 30 mi with a different session.
-    private val current =
-        listOf(
-            workout(thursday, "Easy 10 mi", 10.0),
-            workout(monday.plusWeeks(1).plusDays(2), "2 × 15 min T", 20.0, Zone.T),
-            workout(monday.plusWeeks(2).plusDays(3), "5 × 1000 m I", 30.0, Zone.I),
-        )
-    private val proposed =
-        listOf(
-            workout(thursday, "Easy 8 mi", 8.0),
-            workout(monday.plusWeeks(2).plusDays(3), "4 × 1000 m T", 30.0, Zone.T),
-        )
-
-    private fun weeks() =
-        realignWeeks(
-            current,
-            proposed,
-            thursday,
-            { if (it == monday.plusWeeks(2)) PlanPhaseName.PEAK else null },
-            listOf(DateStretch(monday.plusWeeks(1).plusDays(1), monday.plusWeeks(1).plusDays(2))),
-        )
+    // Two Away cards, a batch of three trims and a lone volume edit, and two advisory ones.
+    private val awayA = suggestion(RuleIds.AWAY, "a1", action = away)
+    private val awayB = suggestion(RuleIds.AWAY, "a2", action = away)
+    private val trims = listOf(trim("t1", thursday, 4.0, 2.2), trim("t2", thursday.plusDays(2), 4.0, 3.0), trim("t3", thursday, 5.0, 4.0))
+    private val lone = suggestion(RuleIds.rule(1), "v")
+    private val advisory = listOf(suggestion(RuleIds.rule(2), "i1", writable = false), suggestion(RuleIds.rule(2), "i2", writable = false))
+    private val sorted = triage(listOf(awayA, awayB) + trims + lone + advisory)
 
     @Test
-    fun `the chart's weeks run from the first day's Monday, each in its phase, away when the stretch empties it`() {
-        val weeks = weeks()
+    fun `J and K move through the rows in the order they show, an open batch's trims first and the advisory ones only when listed`() {
+        val shown = sorted.groups
+        assertEquals(listOf(awayA, awayB, lone), triageRowOrder(shown, emptySet(), advisory, informationShown = false))
+        assertEquals(listOf(awayA, awayB) + trims + lone, triageRowOrder(shown, setOf(VOLUME_KIND), advisory, informationShown = false))
+        assertEquals(advisory, triageRowOrder(emptyList(), emptySet(), advisory, informationShown = true))
 
-        assertEquals(listOf(monday, monday.plusWeeks(1), monday.plusWeeks(2)), weeks.map { it.monday })
-        assertEquals(listOf(PlanPhaseName.BASE, PlanPhaseName.BASE, PlanPhaseName.PEAK), weeks.map { it.phase })
-        // Two days away mark a week only when the realigned week is empty.
-        assertEquals(listOf(false, true, false), weeks.map { it.away })
-        assertEquals(listOf(10.0, 20.0, 30.0), weeks.map { it.nowVolume / METERS_PER_MILE })
-        assertEquals(listOf(8.0, 0.0, 30.0), weeks.map { it.proposedVolume / METERS_PER_MILE })
-        val fourDays = realignWeeks(current, proposed, thursday, awayStretches = listOf(DateStretch(monday, monday.plusDays(3))))
-        assertEquals(true, fourDays.first().away)
+        val list = TriageListState()
+        val order = triageRowOrder(shown, emptySet(), advisory, informationShown = false)
+        val reject = { _: Suggestion -> error("J and K never reject") }
+        assertTrue(list.onKey(Shortcut.NextRow, order, reject))
+        list.onKey(Shortcut.NextRow, order, reject)
+        assertEquals("a2", list.focused)
+        list.onKey(Shortcut.PreviousRow, order, reject)
+        list.onKey(Shortcut.PreviousRow, order, reject)
+        assertEquals("a1", list.focused, "held at the first row")
+        assertFalse(list.onKey(Shortcut.Refresh, order, reject))
     }
 
     @Test
-    fun `the biggest changes are the weeks moving most, in date order, with the workouts they drop and add`() {
-        val changes = biggestChanges(weeks(), count = 2)
+    fun `A only opens the focused row's card, never another row's and never a write, and R rejects it and moves on`() {
+        val list = TriageListState()
+        val order = triageRowOrder(sorted.groups, emptySet(), advisory, informationShown = false)
+        val rejected = mutableListOf<Suggestion>()
+        // A with no row focused opens nothing.
+        list.onKey(Shortcut.ReviewRow, order) { rejected += it }
+        assertEquals(emptySet(), list.opened)
 
-        assertEquals(listOf(monday, monday.plusWeeks(1)), changes.map { it.week.monday })
-        assertEquals(listOf("Easy 10 mi") to listOf("Easy 8 mi"), changes[0].removed.map { it.title } to changes[0].added.map { it.title })
-        assertEquals(
-            listOf("2 × 15 min T") to emptyList<String>(),
-            changes[1].removed.map { it.title } to changes[1].added.map { it.title },
-        )
-        // A week whose volume holds is no change, whatever its workouts.
-        assertEquals(2, biggestChanges(weeks()).size)
-        assertEquals(
-            listOf(ChipWorkout("b")) to listOf(ChipWorkout("c")),
-            chipChanges(listOf(ChipWorkout("a"), ChipWorkout("b")), listOf(ChipWorkout("a"), ChipWorkout("c"))),
-        )
+        list.onKey(Shortcut.NextRow, order) { rejected += it }
+        list.onKey(Shortcut.NextRow, order) { rejected += it }
+        list.onKey(Shortcut.ReviewRow, order) { rejected += it }
+        assertEquals(setOf("a2"), list.opened)
+        assertEquals(emptyList(), rejected)
+
+        list.onKey(Shortcut.RejectRow, order) { rejected += it }
+        assertEquals(listOf(awayB), rejected)
+        assertEquals("v", list.focused, "the row after the rejected one")
+        list.toggle(lone)
+        list.toggle(lone)
+        assertEquals(setOf("a2"), list.opened)
     }
 
     @Test
-    fun `the review lists each replaced day and what the realigned plan adds`() {
-        val days = replacedDays(weeks())
+    fun `a filter whose last card is gone goes back to To review with a note, and an Away card's Realign shows To review`() {
+        val list = TriageListState()
+        list.select(TriageFilter.Kind(AWAY_KIND))
+        list.follow(setOf(TriageFilter.Kind(AWAY_KIND), TriageFilter.Kind(VOLUME_KIND)))
+        assertEquals(TriageFilter.Kind(AWAY_KIND), list.filter)
+        assertNull(list.note)
 
-        assertEquals(listOf("Thu 10 Dec", "Wed 16 Dec", "Thu 24 Dec"), days.map { it.label })
-        assertEquals(emptyList(), days[1].proposed)
-        assertEquals(AddedWorkouts(2, thursday, monday.plusWeeks(2).plusDays(3)), addedWorkouts(weeks()))
-        assertNull(addedWorkouts(emptyList()))
-    }
+        // The last Away card is rejected.
+        list.follow(setOf(TriageFilter.Kind(VOLUME_KIND)))
+        assertEquals(TriageFilter.ToReview, list.filter)
+        assertEquals("Nothing left under Away; showing everything to review.", list.note)
+        list.select(TriageFilter.Kind(VOLUME_KIND))
+        assertNull(list.note, "picking a filter clears the note")
 
-    @Test
-    fun `the verdict names the peak, the race kept or moved and the goal`() {
-        val chart =
-            RealignChart(
-                title = "Realign Spring Half from tomorrow",
-                weeks = weeks(),
-                unit = VolumeUnit.DISTANCE_M,
-                ceiling = null,
-                firstDay = thursday,
-                raceDate = LocalDate.of(2027, 3, 21),
-                raceBefore = LocalDate.of(2027, 3, 21),
-                goalBefore = 6300,
-                goalAfter = 6363,
-            )
+        // The automatic Realign card is rejected under its own filter, then the advisory ones are all dismissed.
+        list.select(TriageFilter.Kind(REALIGN_KIND))
+        list.follow(emptySet())
+        assertEquals("Nothing left under Realign; showing everything to review.", list.note)
+        list.select(TriageFilter.Information)
+        list.follow(emptySet())
+        assertEquals(TriageFilter.ToReview, list.filter)
+        assertEquals("Nothing left under For information; showing everything to review.", list.note)
 
-        assertEquals(
-            listOf("Peak" to "30.0 → 30.0 mi", "Race" to "Sun 21 Mar, unchanged", "Goal" to "1:45:00 → 1:46:03"),
-            realignVerdict(chart, Units.MILES),
-        )
-        assertEquals(
-            "Race" to "Sun 28 Mar, moved from Sun 21 Mar",
-            realignVerdict(chart.copy(raceDate = LocalDate.of(2027, 3, 28)), Units.MILES)[1],
-        )
-        val review = realignReview(chart, "Alex Rivera")
-        assertEquals("Apply the realigned plan to Alex Rivera's calendar?", reviewTitle(review))
-        assertEquals("Realign · review before applying", reviewCaption(review))
-        assertEquals("Apply to Alex's calendar", applyLabel(review))
-        assertEquals(6300 to 6363, review.goal)
-        assertEquals("Apply to the athlete's calendar", applyLabel(review.copy(athleteName = null)))
-        assertEquals("Adds 2 workouts from Thu 10 Dec to Thu 24 Dec.", addsText(review.adds!!))
-    }
-
-    @Test
-    fun `the receipt counts what was written, and removed only once applied with none left behind`() {
-        val report = VerificationReport(listOf(CheckResult("Volume", CheckStatus.PASS, ""), CheckResult("Paces", CheckStatus.PASS, "")))
-        val info = ReplaceInfo(7, "Spring Half", 68, thursday)
-        val applied = CreateResult.Success(8, listOf(1L, 2L, 3L), applied = true, report = report)
-
-        assertEquals("3 workouts written · 68 old workouts removed · 2 of 2 checks pass", createdDetail(applied, info))
-        assertEquals("3 workouts written · 2 of 2 checks pass", createdDetail(applied.copy(deleteFailure = "1 of 68 left"), info))
-        assertEquals("3 workouts written · 2 of 2 checks pass", createdDetail(applied, info.copy(deleteFrom = null)))
-        assertEquals("3 workouts written · 2 of 2 checks pass", createdDetail(applied.copy(applied = false), info))
-        val failing = VerificationReport(listOf(CheckResult("Volume", CheckStatus.FAIL, "over")))
-        assertEquals(
-            "1 workout written · plan applied again",
-            acceptedDetail(listOf(WrittenObject(WrittenObject.WORKOUT, "1"), WrittenObject(WrittenObject.TRAINING_PLAN, "i1")), failing),
-        )
-        assertEquals("Applied to Alex Rivera's calendar.", appliedHeadline("Alex Rivera"))
+        // An Away card opens the Realign card under To review, where it sits; under Realign it stays there.
+        list.select(TriageFilter.Kind(AWAY_KIND))
+        list.showRealign()
+        assertEquals(TriageFilter.ToReview, list.filter)
+        list.select(TriageFilter.Kind(REALIGN_KIND))
+        list.showRealign()
+        assertEquals(TriageFilter.Kind(REALIGN_KIND), list.filter)
     }
 }

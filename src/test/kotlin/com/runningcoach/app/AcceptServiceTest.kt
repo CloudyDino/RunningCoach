@@ -20,7 +20,6 @@ import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.RulesEngine
 import com.runningcoach.domain.SpanKind
-import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.TitleDeriver
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutSnapshot
@@ -28,6 +27,7 @@ import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.respondJson
+import com.runningcoach.testing.syntheticSuggestion
 import com.runningcoach.testing.testClient
 import com.runningcoach.ui.GeneratorHolder
 import com.runningcoach.ui.SuggestionsHolder
@@ -153,19 +153,15 @@ class AcceptServiceTest {
         AppServices({ server.engine }, InMemorySecretStore(), PreferencesStore(dir.resolve("preferences.json")), clock, {}, {}, io)
 
     private fun suggestion(name: String = derivedTitle) =
-        Suggestion(
+        syntheticSuggestion(
             ruleId = "§6 rule 1",
             reason = "Week over the ceiling.",
             citation = "Daniels' Running Formula ch. 4",
             targetWorkoutId = WORKOUT_ID,
             targetDate = workoutDate,
-            groupId = null,
-            writable = true,
             // As the analysis read the served workout, so the accept's staleness check passes.
             before = RulesEngine.snapshot(analysed().single()),
             after = WorkoutSnapshot(name, null, "- Easy 30m 9:00/mi-10:00/mi Pace"),
-            currentValue = null,
-            proposedValue = null,
             fingerprint = "accept-test",
         )
 

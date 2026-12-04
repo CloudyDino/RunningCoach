@@ -38,31 +38,33 @@ object Hatch {
     val stub = 10.dp
 }
 
-/** Line widths: the hairline border of a pill, a group card, a keyboard hint and a receipt. */
+/** Line widths: the hairline border of every card, inset, notice, pill, keyboard hint and divider. */
 object Strokes {
     val hairline = 1.dp
 }
 
 /**
- * Sizes the suggestions triage list and its review sheet use: the keyboard hint's corner, the review sheet's width and
- * shadow, a changed-week row's label and figure columns, and the date column of the replaced days.
+ * Sizes the suggestions triage list and its review sheet use: the keyboard hint's corner, the review sheet's width, a
+ * changed-week row's label and figure columns, and the date column of the replaced days.
  */
 object TriageSize {
     val kbdCorner = 5.dp
     val sheetWidth = 640.dp
-    val sheetElevation = 16.dp
     val weekLabel = 110.dp
     val weekFigure = 120.dp
     val dayLabel = 96.dp
 }
 
-/** Shadows: a panel laid over the page, such as the calendar's overlaid drawer. */
+/** Shadows: a panel laid over the page, such as the calendar's overlaid drawer, the shortcut list and the review sheet. */
 object Elevation {
     val overlay = 16.dp
 }
 
 /** The app's icon sizes. */
 object IconSize {
+    /** A notice's leading icon. */
+    val notice = 18.dp
+
     /** An icon set in a line of text or a button: check marks, chevrons, arrows, button icons. */
     val inline = 16.dp
 
@@ -89,6 +91,12 @@ object StripSize {
     val rangeLabel = 84.dp
     val rangeValue = 72.dp
     val badge = 34.dp
+}
+
+/** An athlete's avatar: its usual size, and the attention dot on its corner. */
+object AvatarSize {
+    val regular = 30.dp
+    val flag = 10.dp
 }
 
 /** The plan form's controls: the height of an input, and the width of a runs-per-week stepper's − and + buttons. */

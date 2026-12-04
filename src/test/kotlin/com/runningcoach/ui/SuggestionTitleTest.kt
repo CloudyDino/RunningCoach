@@ -15,6 +15,7 @@ import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.WorkoutSnapshot
 import com.runningcoach.domain.formatDecimal
+import com.runningcoach.testing.syntheticSuggestion
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import kotlin.test.assertEquals
@@ -32,19 +33,12 @@ class SuggestionTitleTest {
         after: WorkoutSnapshot? = null,
         current: String? = null,
         proposed: String? = null,
-    ) = Suggestion(
-        "R4",
-        "Too much threshold this week. Cut a rep.",
-        "Synthetic citation",
-        12,
-        LocalDate.of(2027, 3, 4),
-        null,
-        true,
-        before,
-        after,
-        current,
-        proposed,
-        "fp",
+    ) = syntheticSuggestion(
+        reason = "Too much threshold this week. Cut a rep.",
+        before = before,
+        after = after,
+        currentValue = current,
+        proposedValue = proposed,
     )
 
     /** An edit making [change] to the [kind] workout [daysIn] days into the week, to [miles]. */
