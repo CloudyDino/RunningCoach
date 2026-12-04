@@ -20,6 +20,7 @@ import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanValidation
 import com.runningcoach.domain.PlanVerifier
 import com.runningcoach.domain.PlannedWorkout
+import com.runningcoach.domain.PostRaceInput
 import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.RulesEngine
 import com.runningcoach.domain.SECONDS_PER_MINUTE
@@ -91,7 +92,7 @@ object PlanFixtures {
 
     /**
      * A request whose race falls on [raceDay] of week [weeks] from the default start; a [planType] other than RACE has no
-     * race date and runs [baseWeeks] (Base) or the Maintenance weeks instead.
+     * race date and runs [baseWeeks] (Base), the Maintenance weeks or the recovery from [postRace] instead.
      */
     fun request(
         method: TrainingMethod,
@@ -110,6 +111,7 @@ object PlanFixtures {
         limitedWeekdays: Map<DayOfWeek, Int?> = emptyMap(),
         planType: PlanType = PlanType.RACE,
         baseWeeks: Int? = null,
+        postRace: PostRaceInput? = null,
     ): PlanRequest {
         val start = PlanRequestValidator.defaultStartDate(TODAY)
         return PlanRequest(
@@ -131,8 +133,29 @@ object PlanFixtures {
             limitedWeekdays = limitedWeekdays,
             planType = planType,
             baseWeeks = baseWeeks,
+            postRace = postRace,
         )
     }
+
+    /**
+     * The marathon-capable athlete's Post-race request after a [raceDistanceM] race on [raceDate], the day before [start]
+     * by default, with that athlete's volume as V_race and no ceiling, as the plan builder sends it (SPEC AC 108).
+     */
+    fun postRaceRequest(
+        method: TrainingMethod,
+        raceDistanceM: Double,
+        start: LocalDate = PlanRequestValidator.defaultStartDate(TODAY),
+        runsPerWeek: Int = 5,
+        raceDate: LocalDate = start.minusDays(1),
+    ): PlanRequest =
+        request(
+            method,
+            runsPerWeek = runsPerWeek,
+            ceiling = null,
+            recentLongestRun = athleteLongestRun(method),
+            planType = PlanType.POST_RACE,
+            postRace = PostRaceInput(raceDate, raceDistanceM, athleteVolume(method)),
+        ).copy(startDate = start)
 
     /** Every date of [ranges] at [availability], with [capSec] for a LIMITED day. */
     fun away(

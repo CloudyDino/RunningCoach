@@ -17,6 +17,7 @@ import kotlin.math.ceil
  * [availability] is each plan date's resolved availability (SPEC AC 24); [limitedWeekdays] are the run pattern's LIMITED
  * weekdays, each with its cap in seconds or null for none (AC 58). A [planType] other than RACE needs no [raceDate] or
  * race distance; a Base plan runs [baseWeeks] full weeks, [PlanRequestValidator.DEFAULT_BASE_WEEKS] when null (SPEC AC 110).
+ * A Post-race plan recovers from [postRace] (AC 122–128).
  */
 data class PlanRequest(
     val name: String,
@@ -41,6 +42,7 @@ data class PlanRequest(
     val limitedWeekdays: Map<DayOfWeek, Int?> = emptyMap(),
     val planType: PlanType = PlanType.RACE,
     val baseWeeks: Int? = null,
+    val postRace: PostRaceInput? = null,
 )
 
 /** A rejected input; [field] is one of the `FIELD_` names on [PlanRequestValidator]. */
@@ -68,7 +70,7 @@ sealed interface PlanValidation {
  * A validated request: [startDate] is the athlete's first day, [weeks] counts from [folderStart] through race week, or
  * through the last full week of a plan without a race, which has no [raceDate]; [anchorVdot] sets every band. The volume
  * inputs, the goal, the down-week interval, the availability, the limited weekdays and the plan type are
- * [PlanRequest]'s.
+ * [PlanRequest]'s. A Post-race plan's [postRace] carries the V_race it was built from, which is its [currentVolume].
  */
 data class PlanSpec(
     val name: String,
@@ -92,6 +94,7 @@ data class PlanSpec(
     val availability: PlanAvailability = PlanAvailability.NONE,
     val limitedWeekdays: Map<DayOfWeek, Int?> = emptyMap(),
     val planType: PlanType = PlanType.RACE,
+    val postRace: PostRaceInput? = null,
 ) {
     /** The Monday on or before [startDate]: intervals.icu dates every plan workout from it (SPEC AC 129). */
     val folderStart: LocalDate get() = mondayOnOrBefore(startDate)
@@ -104,18 +107,26 @@ data class PlanSpec(
 
     /**
      * Build weeks B: F − 3 for a race plan, ending at the peak week before the taper weeks and race week (SPEC AC 53,
-     * 144); every full week of a Base plan, building to its target (AC 111); none in a Maintenance plan (AC 118).
+     * 144); every full week of a Base plan, building to its target (AC 111); none in a Maintenance plan (AC 118) or a
+     * Post-race plan (AC 126).
      */
     val buildWeeks: Int
         get() =
             when (planType) {
                 PlanType.RACE -> (fullWeeks - 1 - TAPER_SHARES.size).coerceAtLeast(0)
                 PlanType.BASE -> fullWeeks
-                PlanType.MAINTENANCE -> 0
+                PlanType.MAINTENANCE, PlanType.POST_RACE -> 0
             }
 
-    /** The plan's last day: race day, or the Sunday of the last full week of a plan without a race. */
-    val endDate: LocalDate get() = raceDate ?: folderStart.plusWeeks(weeks.toLong()).minusDays(1)
+    /**
+     * The plan's last day: race day, a Post-race plan's last recovery day (AC 128), or the Sunday of the last full week of
+     * any other plan without a race.
+     */
+    val endDate: LocalDate
+        get() =
+            raceDate
+                ?: postRace?.let { PostRace.lastRecoveryDay(it.raceDate, it.raceDistanceM) }
+                ?: folderStart.plusWeeks(weeks.toLong()).minusDays(1)
 
     /** The week index, in weeks from [folderStart], of full week [fullWeek] (week 1 is the first). */
     fun weekIndex(fullWeek: Int): Int = leadInWeeks + fullWeek - 1
@@ -170,6 +181,10 @@ object PlanRequestValidator {
     const val FIELD_ANCHOR = "anchor"
     const val FIELD_DOWN_WEEKS = "downWeeks"
     const val FIELD_WEEKS = "weeks"
+    const val FIELD_RACE_DAY = "raceDay"
+
+    /** A Post-race plan's start-date error once its recovery has ended (SPEC AC 110). */
+    const val RECOVERY_OVER_MESSAGE = "Recovery from this race is over"
 
     const val NO_ANCHOR_MESSAGE =
         "Mark an activity as a hard effort or enter a recent race result, so the plan has a fitness anchor."
@@ -221,7 +236,11 @@ object PlanRequestValidator {
                 is PlanValidation.Ok -> checked.spec
                 else -> return checked
             }
-        val ceiling = req.volumeCeiling?.takeIf { it > 0.0 } ?: return PlanValidation.Blocked(NO_CEILING_MESSAGE)
+        // A Post-race plan has no ceiling field: its volume is set by V_race (SPEC AC 108, 124).
+        val ceiling =
+            unbounded.currentVolume.takeIf { req.planType == PlanType.POST_RACE }
+                ?: req.volumeCeiling?.takeIf { it > 0.0 }
+                ?: return PlanValidation.Blocked(NO_CEILING_MESSAGE)
         val spec = unbounded.copy(volumeCeiling = ceiling)
         // No time away or limited day makes a plan Invalid or Blocked (SPEC AC 48), so the fit is judged without them.
         val unheld = spec.copy(availability = PlanAvailability.NONE, limitedWeekdays = emptyMap())
@@ -289,17 +308,26 @@ object PlanRequestValidator {
      */
     private fun check(req: PlanRequest): PlanValidation {
         val anchor = req.anchor ?: return PlanValidation.Blocked(NO_ANCHOR_MESSAGE)
-        val currentVolume = req.currentVolume ?: return PlanValidation.Blocked(NO_CURRENT_VOLUME_MESSAGE)
+        val postRace = req.postRace.takeIf { req.planType == PlanType.POST_RACE }
+        // A Post-race plan's V_race is the current volume as of race day, else one the user typed (SPEC AC 127).
+        val currentVolume =
+            postRace?.vRace
+                ?: req.currentVolume?.takeIf { req.planType != PlanType.POST_RACE || req.currentVolumeEdited }
+                ?: return PlanValidation.Blocked(NO_CURRENT_VOLUME_MESSAGE)
         val start = req.startDate ?: defaultStartDate(req.today)
         val availableDays = DayOfWeek.entries.size - req.unavailableDays.size
         val race = req.planType == PlanType.RACE
+        // Maintenance and Post-race plans have no down weeks, so they ignore the setting (SPEC AC 118, 126).
+        val downWeeks = req.planType == PlanType.RACE || req.planType == PlanType.BASE
         val leadIn = if (start == mondayOnOrBefore(start)) 0 else 1
         val baseWeeks = req.baseWeeks ?: DEFAULT_BASE_WEEKS
+        val lastRecoveryDay = postRace?.let { PostRace.lastRecoveryDay(it.raceDate, it.raceDistanceM) }
         val weeks =
             when (req.planType) {
                 PlanType.RACE -> req.raceDate?.let { planWeeks(start, it) }
                 PlanType.BASE -> leadIn + baseWeeks
                 PlanType.MAINTENANCE -> leadIn + MAINTENANCE_WEEKS
+                PlanType.POST_RACE -> lastRecoveryDay?.let { planWeeks(start, it) }
             }
         val anchorVdot = AnchorSelector.anchorVdot(anchor)
         val errors =
@@ -336,6 +364,13 @@ object PlanRequestValidator {
                 if (req.planType == PlanType.BASE && baseWeeks !in BASE_WEEKS) {
                     add(ValidationError(FIELD_WEEKS, "Choose ${BASE_WEEKS.first} to ${BASE_WEEKS.last} weeks."))
                 }
+                if (req.planType == PlanType.POST_RACE) {
+                    when {
+                        postRace == null -> add(ValidationError(FIELD_RACE_DAY, "Choose a race day."))
+                        postRace.raceDate > start -> add(ValidationError(FIELD_RACE_DAY, "The race day is after the start date."))
+                        start > checkNotNull(lastRecoveryDay) -> add(ValidationError(FIELD_START_DATE, RECOVERY_OVER_MESSAGE))
+                    }
+                }
                 // A plan without a race needs no race distance (SPEC AC 110).
                 if (race && (!req.raceDistanceM.isFinite() || req.raceDistanceM !in RACE_DISTANCE_M)) {
                     add(
@@ -359,8 +394,7 @@ object PlanRequestValidator {
                 if ((req.volumeCeiling ?: 0.0) > PlanGenerator.LARGEST_CEILING) {
                     add(ValidationError(FIELD_VOLUME_CEILING, "The weekly volume ceiling is too large to build a plan for."))
                 }
-                // A Maintenance plan has no down weeks, so it ignores the setting (SPEC AC 118).
-                if (req.planType != PlanType.MAINTENANCE && req.downWeekEvery != null && req.downWeekEvery !in DOWN_WEEK_INTERVALS) {
+                if (downWeeks && req.downWeekEvery != null && req.downWeekEvery !in DOWN_WEEK_INTERVALS) {
                     add(ValidationError(FIELD_DOWN_WEEKS, DOWN_WEEKS_MESSAGE))
                 }
                 if (req.longRunDay in req.unavailableDays) {
@@ -387,15 +421,16 @@ object PlanRequestValidator {
                 volumeCeiling = PlanGenerator.LARGEST_CEILING,
                 anchorVdot = anchorVdot,
                 currentVolume = currentVolume,
-                currentVolumeEdited = req.currentVolumeEdited,
+                currentVolumeEdited = req.currentVolumeEdited && postRace?.vRace == null,
                 establishedVolume = req.establishedVolume,
                 recentLongestRun = req.recentLongestRun,
                 recentInjury = req.recentInjury,
                 goalTimeSec = req.goalTimeSec,
-                downWeekEvery = req.downWeekEvery.takeIf { req.planType != PlanType.MAINTENANCE },
+                downWeekEvery = req.downWeekEvery.takeIf { downWeeks },
                 availability = req.availability,
                 limitedWeekdays = req.limitedWeekdays,
                 planType = req.planType,
+                postRace = postRace?.copy(vRace = currentVolume),
             ),
         )
     }

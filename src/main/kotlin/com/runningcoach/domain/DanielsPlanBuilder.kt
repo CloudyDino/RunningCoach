@@ -73,6 +73,8 @@ internal object DanielsPlanBuilder : MethodPlanBuilder {
                 PlanType.BASE -> SESSIONS[Phase.T]?.takeIf { plan.baseQualityWeek(fullWeek) }
                 // T in weeks 1 and 3 of each 4-week block, R in weeks 2 and 4 (SPEC AC 120).
                 PlanType.MAINTENANCE -> SESSIONS[if (fullWeek % 2 == 1) Phase.T else Phase.R]
+                // A recovery plan holds no session (SPEC AC 126).
+                PlanType.POST_RACE -> null
             }
         if (session == null) return emptyList()
         val steps = quality(session, plan, target) ?: return null
@@ -173,7 +175,7 @@ internal object DanielsPlanBuilder : MethodPlanBuilder {
             ),
         )
 
-    private fun strides(bands: MethodBands) =
+    override fun strides(bands: MethodBands) =
         RepeatBlock(
             STRIDE_REPS,
             listOf(

@@ -111,7 +111,8 @@ object PlanGenerator {
                     volume = workouts.volumeIn(index),
                 )
             }
-        val longestWeek1Run = layout.plan.guardedLongestRun(layout.training[spec.weekIndex(1)])
+        // A Post-race plan that starts in its last recovery week's partial lead-in has no full week 1.
+        val longestWeek1Run = layout.training.getOrNull(spec.weekIndex(1))?.let(layout.plan::guardedLongestRun)
         val intent = layout.plan.intent.copy(planType = spec.planType, downWeekIndexes = downWeeks)
         val laterRaceNote = LaterRaceNote.of(spec, intent.returnWindows(spec.startDate))
         return GeneratedPlan(spec, layout.plan.bands, workouts, weeks, longestWeek1Run, intent, laterRaceNote)
@@ -295,6 +296,9 @@ internal interface MethodPlanBuilder {
         reps: Int,
         bands: MethodBands,
     ): StepNode? = null
+
+    /** The strides one easy run of a Post-race plan's last recovery week carries (SPEC AC 126); null for a method without them. */
+    fun strides(bands: MethodBands): StepNode? = null
 
     /** The most race week's easy runs may total, given the plan's peak, the last training week's and the race's volume. */
     fun raceWeekBudget(
@@ -706,9 +710,11 @@ internal class PlanContext(
 
     /**
      * The method's training weeks, the taper applied to the last of them, then race week; a plan without a race has
-     * neither, and a Base plan's easy runs carry its hill sprints ([withHillSprints]).
+     * neither, a Base plan's easy runs carry its hill sprints ([withHillSprints]) and a Post-race plan is its
+     * [recoveryWeeks].
      */
     fun layout(): Layout {
+        if (spec.planType == PlanType.POST_RACE) return Layout(this, recoveryWeeks(checkNotNull(spec.postRace)), emptyList())
         val weeks = progressionWeeks()
         val raceDate =
             spec.raceDate ?: return Layout(this, if (spec.planType == PlanType.BASE) withHillSprints(weeks) else weeks, emptyList())
@@ -749,10 +755,125 @@ internal class PlanContext(
     }
 
     /**
+     * A Post-race plan's weeks after [postRace] (SPEC AC 122–128). Recovery week r, days 7r − 6 to 7r after race day,
+     * keeps its scheduled run days nearest its end, at most [PostRace.maxRuns]; each kept day from the start date on
+     * that is no rest day holds one easy run of its [PostRace.share] of V_race over the days its week keeps, floored to
+     * the unit ([GradedReturn.cap]), within the per-run guard of the full weeks before it (AC 56), and none under the
+     * method minimum. Away days drop their runs and held days hold theirs, as in every plan (AC 49), and a full week
+     * with k of its n run days away keeps at most n − k of n of its volume without them (AC 29). A full week of enough
+     * runs to be held to the long-run share has its longest run shortened to it ([withinShare]): recovery runs are no
+     * long runs, but the analysis reads such a week's longest run as one. Daniels' strides ride on the last run of the
+     * last 7 recovery days that can carry them and keep its week within the share (AC 126).
+     */
+    private fun recoveryWeeks(postRace: PostRaceInput): List<Week> {
+        val distance = postRace.raceDistanceM
+        val vRace = checkNotNull(postRace.vRace) { "A validated Post-race spec has its V_race" }
+        val formula =
+            (1..PostRace.recoveryDays(distance) / DAYS_PER_WEEK)
+                .flatMap { r ->
+                    val scheduled =
+                        (DAYS_PER_WEEK * (r - 1) + 1..DAYS_PER_WEEK * r)
+                            .map { it to postRace.raceDate.plusDays(it.toLong()) }
+                            .filter { (_, date) -> date.dayOfWeek in schedule.runDays }
+                    val kept = scheduled.takeLast(PostRace.maxRuns(distance, r) ?: scheduled.size)
+                    kept.mapNotNull { (day, date) ->
+                        val share = PostRace.share(distance, day)?.takeIf { date >= spec.startDate } ?: return@mapNotNull null
+                        date to limitUnits(GradedReturn.cap(share, vRace, kept.size, volumeUnit))
+                    }
+                }.toMap()
+        val runDays = schedule.runDays.size
+        val earlier = mutableListOf<Double>()
+        val weeks =
+            (0 until spec.weeks).map { index ->
+                val limit = limitUnits(perRunLimit(earlier))
+                val full = index >= spec.leadInWeeks
+                val capped =
+                    formula
+                        .filterKeys { weekIndexFrom(spec.folderStart, it) == index }
+                        .map { (date, units) -> date to minOf(units, limit, hold(date)?.capUnits ?: units) }
+                        .filter { it.second >= shakeoutUnits }
+                val awayDays = schedule.runDays.count { away(dateIn(index, it)) }
+                val kept = capped.filterNot { away(it.first) }
+                val runs =
+                    when {
+                        !full -> kept
+                        awayDays == 0 -> recoveryShare(kept)
+                        else -> {
+                            val bound = recoveryShare(capped).sumOf { it.second }.toDouble() * (runDays - awayDays) / runDays
+                            recoveryShare(scaledUnder(kept, bound))
+                        }
+                    }
+                if (full) {
+                    earlier += runs.map { it.second * unit }
+                    builtVolumes[index] = runs.sumOf { it.second } * unit
+                }
+                runs
+            }
+        val strides = builder.strides(bands)
+        val stridesOn =
+            strides?.let { step ->
+                val lastWeek = PostRace.lastRecoveryDay(postRace.raceDate, distance).minusDays(DAYS_PER_WEEK - 1L)
+                val withStrides = { index: Int, on: LocalDate ->
+                    weeks[index].map { (date, units) -> recoveryRun(date, units, step.takeIf { date == on }) }
+                }
+                weeks
+                    .flatMapIndexed { index, runs -> runs.map { (date, units) -> Triple(index, date, units) } }
+                    .lastOrNull { (index, date, units) ->
+                        date >= lastWeek &&
+                            hold(date)?.extra != false &&
+                            units - unitsOf(step) >= shakeoutUnits &&
+                            keepsRecoveryShare(index, withStrides(index, date))
+                    }?.second
+            }
+        return weeks.mapIndexed { index, runs ->
+            Week(index, runs.map { (date, units) -> recoveryRun(date, units, strides.takeIf { date == stridesOn }) }, emptyList(), null)
+        }
+    }
+
+    /** A recovery run of [units] on [date], [strides] riding inside it when set. */
+    private fun recoveryRun(
+        date: LocalDate,
+        units: Int,
+        strides: StepNode?,
+    ): Draft {
+        val easy = builder.easy(units - (strides?.let(::unitsOf) ?: 0), bands)
+        return draft(date, WorkoutKind.EASY, listOfNotNull(easy, strides), builder.easyNote)
+    }
+
+    /** A full recovery week's [runs] (date, units), its longest shortened to the long-run share when the week is held to it. */
+    private fun recoveryShare(runs: List<Pair<LocalDate, Int>>): List<Pair<LocalDate, Int>> {
+        if (!spec.method.longRunShareBinds(runs.size)) return runs
+        val byDay = runs.associate { it.first.dayOfWeek to it.first }
+        return withinShare(runs.map { it.first.dayOfWeek to it.second }, 0.0).map { (day, units) -> byDay.getValue(day) to units }
+    }
+
+    /** Whether week [index]'s [drafts] keep the long-run share the analysis holds a full week of enough runs to. */
+    private fun keepsRecoveryShare(
+        index: Int,
+        drafts: List<Draft>,
+    ): Boolean {
+        val volumes = drafts.map { it.volume }
+        return index < spec.leadInWeeks ||
+            !spec.method.longRunShareBinds(volumes.size) ||
+            spec.method.longRunPassesShare(volumes.max(), volumes)
+    }
+
+    /** [runs] (date, units) each scaled by the same factor to total at most [bound], any then under the method minimum dropped. */
+    private fun scaledUnder(
+        runs: List<Pair<LocalDate, Int>>,
+        bound: Double,
+    ): List<Pair<LocalDate, Int>> {
+        val total = runs.sumOf { it.second }
+        if (total <= bound) return runs
+        return runs.map { (date, units) -> date to floorUnits(units * bound / total, 1.0) }.filter { it.second >= shakeoutUnits }
+    }
+
+    /**
      * Race week's [runs] (day, units, in weekday order) shortened, longest first, until the longest keeps the long-run
      * share of race week with the race's [raceVolume]: the taper week took AC 61's exception, so race week may not take
      * a second. A run that would drop under the method minimum is dropped instead, the one furthest from the race
-     * first, so race week keeps the days nearest the race as its budget trim does.
+     * first, so race week keeps the days nearest the race as its budget trim does. A recovery week, of enough runs to be
+     * held to the share and no race, is shortened the same way ([recoveryShare]).
      */
     private fun withinShare(
         runs: List<Pair<DayOfWeek, Int>>,
@@ -1150,9 +1271,11 @@ internal class PlanContext(
                         raceWeek,
                     )
             ).withIndex()
-                // A week its away days left without a long run takes no share check (AC 39).
-                .filterNot { (i, workouts) -> i in away && workouts.none { it.kind == WorkoutKind.LONG } }
-                .filter { longRunShareExceeded(it.value) }
+                // A week without a long run takes no share check: one its away days left without one (AC 39), and every
+                // recovery week (AC 126), which [recoveryWeeks] holds to the share the analysis reads it by.
+                .filterNot { (i, workouts) ->
+                    (i in away || spec.planType == PlanType.POST_RACE) && workouts.none { it.kind == WorkoutKind.LONG }
+                }.filter { longRunShareExceeded(it.value) }
                 .map { it.index }
         return keepsMinimum(training.flatMap { it.workouts } + raceWeek) &&
             volumes.all { it <= spec.volumeCeiling + VOLUME_EPSILON } &&

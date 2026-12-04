@@ -1,0 +1,77 @@
+package com.runningcoach.domain
+
+import java.time.LocalDate
+
+/**
+ * The race a Post-race plan recovers from: its [raceDate], its [raceDistanceM] and [vRace], the current volume as of
+ * race day in the method's unit (SPEC AC 127), null when the caller has none and a typed current volume stands in.
+ */
+data class PostRaceInput(
+    val raceDate: LocalDate,
+    val raceDistanceM: Double,
+    val vRace: Double?,
+)
+
+/**
+ * Recovery after a race, counted in recovery days from day 1, the day after race day (SPEC AC 122–125): 7 days after a
+ * mile, 5K or 10K (Pfitzinger, Faster Road Racing ch. 9–10), 14 after a 15K (ch. 11), 35 after a half marathon, the
+ * first 5 without running (Hansons Half-Marathon Method ch. 11), and 35 after a marathon, the first 2 without running
+ * (Advanced Marathoning ch. 9–12). App defaults (no book source): the 50% then 75% shares of V_race, mapping Daniels'
+ * planned-break return (Daniels' Running Formula ch. 9) onto the recovery; the marathon's 3, 3, 4, 4 and 5 runs a week
+ * interpolating Advanced Marathoning's 3 to 5; and no long run.
+ */
+object PostRace {
+    private const val HALF_SHARE = 0.50
+    private const val THREE_QUARTER_SHARE = 0.75
+    private const val FULL_SHARE = 1.00
+
+    /** How a race distance recovers: [restDays] without running, then each band's share through its last day. */
+    private class Recovery(
+        val restDays: Int,
+        val shares: List<Pair<Int, Double>>,
+        val runsByWeek: List<Int>? = null,
+    ) {
+        val days: Int get() = shares.last().first
+    }
+
+    private val SHORT = Recovery(0, listOf(4 to HALF_SHARE, 7 to THREE_QUARTER_SHARE))
+    private val FIFTEEN_K = Recovery(0, listOf(7 to HALF_SHARE, 14 to THREE_QUARTER_SHARE))
+    private val HALF_MARATHON = Recovery(5, listOf(12 to HALF_SHARE, 19 to THREE_QUARTER_SHARE, 35 to FULL_SHARE))
+    private val MARATHON = Recovery(2, listOf(18 to HALF_SHARE, 35 to THREE_QUARTER_SHARE), runsByWeek = listOf(3, 3, 4, 4, 5))
+
+    private fun recovery(distanceM: Double): Recovery =
+        when {
+            distanceM <= TEN_K_M -> SHORT
+            distanceM <= FIFTEEN_K_M -> FIFTEEN_K
+            distanceM < MARATHON_M -> HALF_MARATHON
+            else -> MARATHON
+        }
+
+    /** The recovery's length in days (SPEC AC 122). */
+    fun recoveryDays(distanceM: Double): Int = recovery(distanceM).days
+
+    /** The recovery days, from day 1, that hold no workout (SPEC AC 123). */
+    fun restDays(distanceM: Double): Int = recovery(distanceM).restDays
+
+    /** Recovery day [day]'s share of V_race (SPEC AC 124); null on a rest day or past the recovery's end. */
+    fun share(
+        distanceM: Double,
+        day: Int,
+    ): Double? {
+        val recovery = recovery(distanceM)
+        if (day <= recovery.restDays) return null
+        return recovery.shares.firstOrNull { day <= it.first }?.second
+    }
+
+    /** The most runs recovery week [recoveryWeek] (days 7r − 6 to 7r) may hold (SPEC AC 125); null for no limit. */
+    fun maxRuns(
+        distanceM: Double,
+        recoveryWeek: Int,
+    ): Int? = recovery(distanceM).runsByWeek?.getOrNull(recoveryWeek - 1)
+
+    /** The last recovery day after a race on [raceDate] (SPEC AC 122). */
+    fun lastRecoveryDay(
+        raceDate: LocalDate,
+        distanceM: Double,
+    ): LocalDate = raceDate.plusDays(recoveryDays(distanceM).toLong())
+}

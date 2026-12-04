@@ -5,6 +5,7 @@ import com.runningcoach.domain.AnalysisInput
 import com.runningcoach.domain.ClassifiedWorkout
 import com.runningcoach.domain.DAYS_PER_WEEK
 import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.Rule
@@ -45,11 +46,12 @@ internal object VolumeRules {
      * it (AC 76), races left out, with [ProgressionRule.roundingTolerance] of slack on the latter. Over that limit, the easy runs from today share the cut in proportion to their size, none below the
      * method's shortest easy run; long runs, sessions and races are untouched. One draft per changed run, plus one
      * advisory naming what the floor leaves over (AC 46, 77). Then one advisory per run from today longer than the
-     * per-run limit, which is never cut automatically (AC 79). A week the plan's intent exempts is held to no rise
-     * (SPEC AC 180).
+     * per-run limit, which is never cut automatically (AC 79). A week the plan's intent exempts is held to no rise, and
+     * a Post-race plan, whose volume its recovery sets, to nothing (SPEC AC 180).
      */
     fun rule1(input: AnalysisInput): List<RuleDraft> {
         val plan = input.plan ?: return emptyList()
+        if (input.planIntent?.planType == PlanType.POST_RACE) return emptyList()
         val start = plan.folder.startDate ?: return emptyList()
         val step = ProgressionRule.perSessionStep(plan.method.volumeUnit, plan.paces[Zone.E]?.fastSecPerMi)
         val planBasis = input.planBasis

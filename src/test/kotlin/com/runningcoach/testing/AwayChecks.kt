@@ -8,6 +8,7 @@ import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.GradedReturn
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanIntent
+import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanVerifier
 import com.runningcoach.domain.PlannedWorkout
 import com.runningcoach.domain.ProgressionRule
@@ -25,6 +26,7 @@ import java.time.LocalDate
 import java.time.temporal.TemporalAdjusters
 import kotlin.math.abs
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -40,7 +42,8 @@ object AwayChecks {
 
     /**
      * The AC above on [plan] against [noAway], the same spec without away days or limited days, plus no plan-check
-     * finding (AC 178), no pre-write FAIL and a passing race-date check (AC 179, 195).
+     * finding (AC 178), no pre-write FAIL and a passing race-date check (AC 179, 195). A plan without a race keeps the
+     * same away rules and shows no later-race note (AC 49); the race and the race plan's shape (AC 182) are left out.
      */
     fun assertAwayPlan(
         plan: GeneratedPlan,
@@ -67,21 +70,24 @@ object AwayChecks {
         val volume = { workouts: List<PlannedWorkout> -> workouts.sumOf { PlanFixtures.stepVolume(it, unit) } }
 
         plan.workouts.filter { it.kind != WorkoutKind.RACE }.forEach { assertTrue(it.date !in awayDates, "AC 25 $it") }
-        val race = plan.workouts.single { it.kind == WorkoutKind.RACE }
-        val noAwayRace = noAway.workouts.single { it.kind == WorkoutKind.RACE }
-        assertEquals(
-            listOf(noAwayRace.date, noAwayRace.name, noAwayRace.description),
-            listOf(race.date, race.name, race.description),
-            "AC 208",
-        )
-        assertEquals(
-            CheckStatus.PASS,
-            PlanVerifier
-                .preWrite(plan, PlanFixtures.TODAY)
-                .checks
-                .single { it.name == CheckNames.RACE_DATE }
-                .status,
-        )
+        val raced = spec.raceDate != null
+        if (raced) {
+            val race = plan.workouts.single { it.kind == WorkoutKind.RACE }
+            val noAwayRace = noAway.workouts.single { it.kind == WorkoutKind.RACE }
+            assertEquals(
+                listOf(noAwayRace.date, noAwayRace.name, noAwayRace.description),
+                listOf(race.date, race.name, race.description),
+                "AC 208",
+            )
+            assertEquals(
+                CheckStatus.PASS,
+                PlanVerifier
+                    .preWrite(plan, PlanFixtures.TODAY)
+                    .checks
+                    .single { it.name == CheckNames.RACE_DATE }
+                    .status,
+            )
+        }
         assertEquals(
             noAway.weeks.map {
                 listOf(it.index, it.fullWeek, it.phase)
@@ -91,7 +97,7 @@ object AwayChecks {
         )
 
         for (week in spec.leadInWeeks..raceWeek) {
-            val days = if (week == raceWeek) schedule.raceWeekEasyDays else schedule.runDays
+            val days = if (raced && week == raceWeek) schedule.raceWeekEasyDays else schedule.runDays
             val away = days.filter { dateIn(plan, week, it) in awayDates }
             if (away.isNotEmpty()) {
                 val bound = volume(others(noAway, week)) * (days.size - away.size) / days.size
@@ -99,7 +105,7 @@ object AwayChecks {
                 others(plan, week).forEach { assertTrue(it.date.dayOfWeek in days - away.toSet(), "AC 29 week $week $it") }
                 if (away.size == days.size) assertEquals(emptyList(), others(plan, week), "AC 40 week $week")
             }
-            if (week < raceWeek && others(plan, week).size == 1) {
+            if ((!raced || week < raceWeek) && others(plan, week).size == 1) {
                 assertEquals(WorkoutKind.EASY, others(plan, week).single().kind, "AC 40 week $week")
             }
             if (!held(week)) continue
@@ -116,11 +122,13 @@ object AwayChecks {
 
         // AC 182: the weeks not held stay under the unscaled peak, and the taper ones fall strictly.
         val peak = spec.peakWeekIndex
-        val volumes = (0..raceWeek).map { PlanFixtures.weekStepVolume(plan, it, unit) }
-        val unscaledPeak = PlanFixtures.weekStepVolume(noAway, peak, unit)
-        (0 until raceWeek).filterNot(held).forEach { assertTrue(volumes[it] <= unscaledPeak + EPSILON, "AC 182 week $it") }
-        (peak + 1 until raceWeek).filter { !held(it) && !held(it - 1) }.forEach {
-            assertTrue(volumes[it] < volumes[it - 1], "AC 182 taper week $it")
+        if (spec.planType == PlanType.RACE) {
+            val volumes = (0..raceWeek).map { PlanFixtures.weekStepVolume(plan, it, unit) }
+            val unscaledPeak = PlanFixtures.weekStepVolume(noAway, peak, unit)
+            (0 until raceWeek).filterNot(held).forEach { assertTrue(volumes[it] <= unscaledPeak + EPSILON, "AC 182 week $it") }
+            (peak + 1 until raceWeek).filter { !held(it) && !held(it - 1) }.forEach {
+                assertTrue(volumes[it] < volumes[it - 1], "AC 182 taper week $it")
+            }
         }
 
         // AC 41, 42, 50: no long run or session on a blocked day; a moved long run takes the nearest open run day.
@@ -137,10 +145,14 @@ object AwayChecks {
         }
 
         // AC 46: the later-race note shows exactly when a return window reaches the peak week, a taper week or race week.
-        val peakMonday = spec.folderStart.plusWeeks(peak.toLong())
-        val raceWeekSunday = spec.folderStart.plusWeeks(raceWeek.toLong()).plusDays(DayOfWeek.entries.size - 1L)
-        val intoPeak = windows.any { it.last >= peakMonday && it.first <= raceWeekSunday }
-        assertEquals(intoPeak, plan.laterRaceNote != null, "AC 46 later-race note ${plan.laterRaceNote}")
+        if (raced) {
+            val peakMonday = spec.folderStart.plusWeeks(peak.toLong())
+            val raceWeekSunday = spec.folderStart.plusWeeks(raceWeek.toLong()).plusDays(DayOfWeek.entries.size - 1L)
+            val intoPeak = windows.any { it.last >= peakMonday && it.first <= raceWeekSunday }
+            assertEquals(intoPeak, plan.laterRaceNote != null, "AC 46 later-race note ${plan.laterRaceNote}")
+        } else {
+            assertNull(plan.laterRaceNote, "AC 49 later-race note")
+        }
 
         assertReturnRuns(plan, windows, held, limited)
         assertLimitedRuns(plan, limited)

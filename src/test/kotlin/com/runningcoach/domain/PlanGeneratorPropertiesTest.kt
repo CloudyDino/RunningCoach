@@ -3,6 +3,7 @@ package com.runningcoach.domain
 import com.runningcoach.testing.AwayChecks
 import com.runningcoach.testing.DownWeekChecks
 import com.runningcoach.testing.PlanFixtures
+import com.runningcoach.testing.PostRaceChecks
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
@@ -19,6 +20,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -65,15 +67,31 @@ class PlanGeneratorPropertiesTest {
         override fun toString() = "${method.id} down=$every runs=$runsPerWeek weeks=$weeks $raceDistanceM m ceiling ×$ceiling"
     }
 
-    /** [stretch] names one of [AWAY_STRETCHES]; [ceiling] is a factor of the athlete's current weekly volume. */
+    /**
+     * [stretch] names one of [AWAY_STRETCHES]; [ceiling] is a factor of the athlete's current weekly volume. A Base plan
+     * runs [weeks] full weeks; a Post-race plan recovers from a marathon the day before the default start.
+     */
     data class AwayCase(
         val method: TrainingMethod,
         val runsPerWeek: Int,
         val weeks: Int,
         val stretch: String,
         val ceiling: Double,
+        val planType: PlanType = PlanType.RACE,
     ) {
-        override fun toString() = "${method.id} runs=$runsPerWeek weeks=$weeks $stretch ceiling ×$ceiling"
+        override fun toString() = "${method.id} $planType runs=$runsPerWeek weeks=$weeks $stretch ceiling ×$ceiling"
+    }
+
+    /** A Base plan runs [baseWeeks] full weeks; a Post-race plan recovers from a [raceDistanceM] race. */
+    data class PlanTypeCase(
+        val method: TrainingMethod,
+        val runsPerWeek: Int,
+        val planType: PlanType,
+        val baseWeeks: Int? = null,
+        val raceDistanceM: Double? = null,
+    ) {
+        override fun toString() =
+            "${method.id} $planType runs=$runsPerWeek ${baseWeeks?.let { "$it weeks" } ?: raceDistanceM?.let { "$it m" }.orEmpty()}"
     }
 
     /** [limits] names one of [LIMITS]; plans use the method's default down weeks. */
@@ -121,6 +139,8 @@ class PlanGeneratorPropertiesTest {
                 assertPlanShape(case, plan, current, off)
                 assertPlanShape(case, off, current)
                 DownWeekChecks.assertDownWeeks(plan, off)
+                PlanFixtures.assertIntentHolds(plan)
+                PlanFixtures.assertIntentHolds(off)
                 if (spec.startDate != base.startDate) {
                     assertEquals(taperAndRaceWeeks(nextMonday), taperAndRaceWeeks(plan), "AC 135 taper and race weeks")
                 }
@@ -164,15 +184,22 @@ class PlanGeneratorPropertiesTest {
     fun `away stretches keep every away and return rule on every start weekday, with no check finding or FAIL (AC 195)`(case: AwayCase) {
         val current = PlanFixtures.athleteVolume(case.method)
         val plain =
-            PlanFixtures.request(
-                case.method,
-                weeks = case.weeks,
-                runsPerWeek = case.runsPerWeek,
-                currentVolume = current,
-                recentLongestRun = PlanFixtures.athleteLongestRun(case.method),
-                ceiling = minOf(case.ceiling * current, PlanFixtures.GENEROUS_CEILING),
-            )
-        val stretches = AWAY_STRETCHES.getValue(case.stretch)(case.weeks, checkNotNull(plain.raceDate))
+            if (case.planType == PlanType.POST_RACE) {
+                PlanFixtures.postRaceRequest(case.method, MARATHON_M, runsPerWeek = case.runsPerWeek)
+            } else {
+                PlanFixtures.request(
+                    case.method,
+                    weeks = case.weeks,
+                    runsPerWeek = case.runsPerWeek,
+                    currentVolume = current,
+                    recentLongestRun = PlanFixtures.athleteLongestRun(case.method),
+                    ceiling = minOf(case.ceiling * current, PlanFixtures.GENEROUS_CEILING),
+                    planType = case.planType,
+                    baseWeeks = case.weeks.takeIf { case.planType == PlanType.BASE },
+                )
+            }
+        val end = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(plain)).spec.endDate
+        val stretches = AWAY_STRETCHES.getValue(case.stretch)(case.weeks, end)
         val request = plain.copy(availability = PlanFixtures.away(*stretches.toTypedArray()))
         val base = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request), "AC 48").spec
 
@@ -221,6 +248,168 @@ class PlanGeneratorPropertiesTest {
                 }
             } catch (e: AssertionError) {
                 throw AssertionError("start ${spec.startDate.dayOfWeek}: ${e.message}", e)
+            }
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("planTypeGrid")
+    fun `every plan type keeps its shape, the method minimum, the per-run guard and the long-run share on every start weekday (AC 196)`(
+        case: PlanTypeCase,
+    ) {
+        val method = case.method
+        for (day in DayOfWeek.entries) {
+            val start = PlanRequestValidator.defaultStartDate(PlanFixtures.TODAY).with(TemporalAdjusters.nextOrSame(day))
+            try {
+                val request =
+                    if (case.planType == PlanType.POST_RACE) {
+                        PlanFixtures.postRaceRequest(method, checkNotNull(case.raceDistanceM), start, case.runsPerWeek)
+                    } else {
+                        // A blank ceiling: the Base target and the Maintenance volume take their defaults (AC 113, 119).
+                        val blank =
+                            PlanFixtures
+                                .request(
+                                    method,
+                                    runsPerWeek = case.runsPerWeek,
+                                    ceiling = null,
+                                    currentVolume = PlanFixtures.athleteVolume(method),
+                                    recentLongestRun = PlanFixtures.athleteLongestRun(method),
+                                    downWeekEvery = method.defaultDownWeekEvery,
+                                    planType = case.planType,
+                                    baseWeeks = case.baseWeeks,
+                                ).copy(startDate = start)
+                        blank.copy(volumeCeiling = PlanRequestValidator.defaultCeiling(blank))
+                    }
+                val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec
+                val plan = PlanGenerator.generate(spec)
+                val off = PlanGenerator.generate(spec.copy(downWeekEvery = null))
+                assertPlanTypeShape(case, plan, off)
+                when (case.planType) {
+                    PlanType.BASE -> assertBase(plan)
+                    PlanType.MAINTENANCE -> assertMaintenance(plan)
+                    PlanType.POST_RACE -> PostRaceChecks.assertRecoveryPlan(plan)
+                    PlanType.RACE -> error("The plan-type axis holds no race plan")
+                }
+                PlanFixtures.assertIntentHolds(plan)
+            } catch (e: AssertionError) {
+                throw AssertionError("start $day: ${e.message}", e)
+            }
+        }
+    }
+
+    /**
+     * What every plan without a race keeps (AC 111, 118, 126, 196): no race, every workout from the start date through
+     * the plan's last day, every full week BASE, no later-race note, every easy and long run at the method minimum and
+     * within the per-run guard ([off] holds each down week's replaced week), and no long run past the share in more
+     * than the method's non-consecutive exceptions.
+     */
+    private fun assertPlanTypeShape(
+        case: PlanTypeCase,
+        plan: GeneratedPlan,
+        off: GeneratedPlan,
+    ) {
+        val spec = plan.spec
+        val method = spec.method
+        val unit = method.volumeUnit
+        assertEquals(case.planType, plan.intent.planType)
+        assertNull(plan.laterRaceNote, "AC 49")
+        assertTrue(plan.workouts.none { it.kind == WorkoutKind.RACE }, "no race")
+        plan.workouts.forEach { assertTrue(it.date in spec.startDate..spec.endDate, "AC 128 outside the plan: $it") }
+        assertEquals(plan.workouts.sortedBy { it.day }, plan.workouts, "workouts in day order")
+        assertEquals(List(spec.leadInWeeks) { null } + List(spec.fullWeeks) { PlanPhaseName.BASE }, plan.weeks.map { it.phase }, "phases")
+        plan.workouts.filter { it.kind == WorkoutKind.EASY || it.kind == WorkoutKind.LONG }.forEach {
+            assertTrue((it.steps.first() as LeafStep).volume(unit) >= method.easyRunMinimum - 1e-6, "method minimum: $it")
+        }
+        val guards = PlanFixtures.perRunGuards(plan, off)
+        plan.workouts.forEach {
+            assertTrue(PlanFixtures.stepVolume(it, unit) <= guards[it.weekIndex] + 1e-6, "per-run guard ${guards[it.weekIndex]}: $it")
+        }
+        val shareExceeded =
+            (spec.leadInWeeks until spec.weeks).filter { week ->
+                val workouts = plan.workouts.filter { it.weekIndex == week }
+                val long = workouts.singleOrNull { it.kind == WorkoutKind.LONG } ?: return@filter false
+                !method.longRunPassesShare(PlanFixtures.stepVolume(long, unit), workouts.map { PlanFixtures.stepVolume(it, unit) })
+            }
+        assertTrue(shareExceeded.size <= method.longRunExceptionAllowance, "long-run share exceeded in $shareExceeded")
+        assertTrue(shareExceeded.zipWithNext().none { (a, b) -> b == a + 1 }, "consecutive long-run share exceptions $shareExceeded")
+    }
+
+    /**
+     * AC 111–117: N full weeks, each at most the smaller of the target and its level and building to the last clean week;
+     * one session only in the quality weeks; Daniels strides from week 2 and hill sprints from week 3, their reps 2 up to
+     * 6; Singles neither.
+     */
+    private fun assertBase(plan: GeneratedPlan) {
+        val spec = plan.spec
+        val unit = spec.method.volumeUnit
+        val rounding = ProgressionRule.roundingTolerance(unit)
+        val step = ProgressionRule.perSessionStep(unit, plan.bands.e.fastSecPerMi)
+        val levels = ProgressionRule.levels(spec.currentVolume, spec.establishedVolume, spec.runsPerWeek, step, spec.fullWeeks)
+        val volume = { fullWeek: Int -> PlanFixtures.weekStepVolume(plan, spec.weekIndex(fullWeek), unit) }
+        val down = plan.weeks.filter { it.downWeek }.mapNotNull { it.fullWeek }
+        val clean = (1..spec.fullWeeks).filterNot { it in down }
+        val hasLabel = { w: PlannedWorkout, label: String -> PlanFixtures.leaves(w).any { it.hasLabel(label) } }
+        val fullWeekOf = { w: PlannedWorkout -> spec.fullWeekOf(w.weekIndex) }
+
+        (1..spec.fullWeeks).forEach {
+            assertTrue(volume(it) <= minOf(spec.volumeCeiling, levels[it - 1]) + 1e-6, "AC 112 week $it ${volume(it)}")
+        }
+        clean.zipWithNext().filter { (a, b) -> b == a + 1 }.forEach { (a, b) ->
+            assertTrue(volume(b) >= volume(a) - rounding - 1e-6, "AC 112 week $b under week $a")
+        }
+        clean.forEach { assertTrue(volume(clean.last()) >= volume(it) - rounding - 1e-6, "AC 112 week $it above the last") }
+        val firstQuality = spec.fullWeeks / 2
+        plan.workouts.filter { it.kind == WorkoutKind.QUALITY }.groupBy(fullWeekOf).forEach { (week, sessions) ->
+            val q = checkNotNull(week)
+            assertTrue(q >= firstQuality && (q - firstQuality) % 2 == 0 && q !in down && sessions.size == 1, "AC 116 week $q $sessions")
+        }
+        val strides = plan.workouts.filter { hasLabel(it, StepLabels.STRIDES) }
+        val hills = plan.workouts.filter { hasLabel(it, StepLabels.HILL_SPRINTS) }
+        when (spec.method.id) {
+            MethodId.DANIELS -> {
+                // A down week may carry strides too (AC 93).
+                strides.forEach { assertTrue((fullWeekOf(it) ?: 0) >= 2, "AC 114 $it") }
+                hills.forEach { assertTrue((fullWeekOf(it) ?: 0) >= 3 && fullWeekOf(it) !in down && it !in strides, "AC 115 $it") }
+                val reps =
+                    hills.map {
+                        it.steps
+                            .filterIsInstance<RepeatBlock>()
+                            .single()
+                            .reps
+                    }
+                assertEquals(reps.indices.map { minOf(2 + it, 6) }, reps, "AC 115 reps")
+            }
+            MethodId.SINGLES -> assertTrue(strides.isEmpty() && hills.isEmpty(), "AC 117")
+        }
+    }
+
+    /**
+     * AC 118–121: 16 full weeks, no down week, each at its target min(ceiling, current volume, runs × per-run guard)
+     * within the rounding; Daniels one session a week, T in odd and R in even weeks; Singles as many as its build weeks.
+     */
+    private fun assertMaintenance(plan: GeneratedPlan) {
+        val spec = plan.spec
+        val method = spec.method
+        val unit = method.volumeUnit
+        val guards = PlanFixtures.perRunGuards(plan)
+        assertEquals(MAINTENANCE_WEEKS, spec.fullWeeks, "AC 118")
+        assertTrue(plan.weeks.none { it.downWeek }, "AC 118 down weeks")
+        for (fullWeek in 1..spec.fullWeeks) {
+            val index = spec.weekIndex(fullWeek)
+            val expected = minOf(spec.volumeCeiling, spec.currentVolume, spec.runsPerWeek * guards[index])
+            val volume = PlanFixtures.weekStepVolume(plan, index, unit)
+            assertTrue(
+                volume in expected - ProgressionRule.roundingTolerance(unit) - 1e-6..expected + 1e-6,
+                "AC 119 week $fullWeek $volume",
+            )
+            val sessions = plan.workouts.filter { it.weekIndex == index && it.kind == WorkoutKind.QUALITY }
+            when (method.id) {
+                MethodId.DANIELS -> {
+                    val zone = if (fullWeek % 2 == 1) Zone.T else Zone.R
+                    assertTrue(sessions.size <= 1, "AC 120 week $fullWeek $sessions")
+                    sessions.forEach { assertTrue(PlanFixtures.zoneVolume(it, zone, plan.bands, unit) > 0.0, "AC 120 week $fullWeek $it") }
+                }
+                MethodId.SINGLES -> assertTrue(sessions.size <= method.maxQualitySessionsPerWeek(spec.runsPerWeek), "AC 121 $sessions")
             }
         }
     }
@@ -897,6 +1086,13 @@ class PlanGeneratorPropertiesTest {
                 "35 days" to { _, _ -> listOf(days(day(2, DayOfWeek.MONDAY), 35)) },
             )
 
+        /** The away stretches plans without a race are checked around (SPEC AC 49), and their Base length. */
+        private val NON_RACE_STRETCHES = listOf("3 days on the long-run day", "7-day build week", "35 days")
+        private const val NON_RACE_WEEKS = 12
+
+        // A Maintenance plan's full weeks (SPEC AC 118).
+        private const val MAINTENANCE_WEEKS = 16
+
         // A cap the Thursday limited weekday and the peak week's limited days take (SPEC AC 197).
         private const val THIRTY_MINUTES_SEC = 1800
         private const val FORTY_FIVE_MINUTES_SEC = 2700
@@ -955,26 +1151,55 @@ class PlanGeneratorPropertiesTest {
             }
         }
 
-        /** The away axis (SPEC AC 195); the ceiling alternates between the athlete's volume and none. */
+        /**
+         * The away axis (SPEC AC 195), and a 12-week Base, a Maintenance and a marathon's Post-race plan around a 3-day,
+         * a 7-day and a 35-day stretch (AC 49); the ceiling alternates between the athlete's volume and none.
+         */
         @JvmStatic
         fun awayGrid(): List<AwayCase> {
             var index = 0
-            return methods().flatMap { method ->
-                listOf(3, 5).flatMap { runs ->
-                    listOf(12, 18).flatMap { weeks ->
-                        AWAY_STRETCHES.keys.map {
-                            AwayCase(
-                                method,
-                                runs,
-                                weeks,
-                                it,
-                                AWAY_CEILING_FACTORS[index++ % AWAY_CEILING_FACTORS.size],
-                            )
+            val race =
+                methods().flatMap { method ->
+                    listOf(3, 5).flatMap { runs ->
+                        listOf(12, 18).flatMap { weeks ->
+                            AWAY_STRETCHES.keys.map {
+                                AwayCase(
+                                    method,
+                                    runs,
+                                    weeks,
+                                    it,
+                                    AWAY_CEILING_FACTORS[index++ % AWAY_CEILING_FACTORS.size],
+                                )
+                            }
                         }
                     }
                 }
-            }
+            val nonRace =
+                methods().flatMap { method ->
+                    listOf(3, 5).flatMap { runs ->
+                        listOf(PlanType.BASE, PlanType.MAINTENANCE, PlanType.POST_RACE).flatMap { type ->
+                            NON_RACE_STRETCHES.map {
+                                AwayCase(method, runs, NON_RACE_WEEKS, it, AWAY_CEILING_FACTORS[index++ % AWAY_CEILING_FACTORS.size], type)
+                            }
+                        }
+                    }
+                }
+            return race + nonRace
         }
+
+        /**
+         * The plan-type axis (SPEC AC 196): Base of 6, 10 and 30 weeks, Maintenance, and Post-race after each standard
+         * distance, for both methods at 3, 5 and 7 runs.
+         */
+        @JvmStatic
+        fun planTypeGrid(): List<PlanTypeCase> =
+            methods().flatMap { method ->
+                listOf(3, 5, 7).flatMap { runs ->
+                    listOf(6, 10, 30).map { PlanTypeCase(method, runs, PlanType.BASE, baseWeeks = it) } +
+                        PlanTypeCase(method, runs, PlanType.MAINTENANCE) +
+                        PostRaceChecks.RECOVERY_DAYS.keys.map { PlanTypeCase(method, runs, PlanType.POST_RACE, raceDistanceM = it) }
+                }
+            }
 
         /** The limited axis (SPEC AC 197). */
         @JvmStatic
