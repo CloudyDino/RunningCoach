@@ -1,6 +1,7 @@
 package com.runningcoach.app
 
 import com.runningcoach.data.AwayPeriodRecord
+import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.CheckNames
@@ -67,7 +68,12 @@ class MoveServiceTest {
         var day: Int,
         var name: String,
         var description: String?,
-    )
+    ) {
+        /** The steps intervals.icu holds, as `workout_doc` JSON: parsed from [description] unless a PUT left them behind. */
+        var doc: String? = null
+
+        fun docJson(): String? = doc ?: docOf(description)
+    }
 
     private class Event(
         val id: Long,
@@ -94,6 +100,12 @@ class MoveServiceTest {
         var link = Link.KEPT
         var runToday = false
         var failReadBack = false
+
+        // Whether workouts are listed with their parsed steps (`workout_doc`), so the rules see their volume.
+        var steps = false
+
+        // The athlete's past runs, as `GET /activities` lists them, for an external plan's progression basis.
+        var history = emptyList<String>()
 
         // Queued outcomes of the PUTs to a path; once used up, a PUT is OK.
         val puts = mutableMapOf<String, ArrayDeque<Put>>()
@@ -134,9 +146,11 @@ class MoveServiceTest {
                 if (failReadBack && server.writes().isNotEmpty()) return@on respondJson("{}", HttpStatusCode.BadRequest)
                 respondJson(
                     workouts.joinToString(",", "[", "]") {
+                        val parsed = if (steps) it.docJson() else null
+                        val doc = if (parsed == null) "" else ""","workout_doc":$parsed"""
                         """{"id":${it.id},"folder_id":$FOLDER_ID,"day":${it.day},"name":"${it.name}","description":${JsonPrimitive(
                             it.description,
-                        )}}"""
+                        )}$doc}"""
                     },
                 )
             }
@@ -153,7 +167,8 @@ class MoveServiceTest {
             }
             server.on(HttpMethod.Get, "/athlete/$COACHED/activities") {
                 val today = LocalDate.ofInstant(now, ZoneOffset.UTC)
-                respondJson(if (runToday) """[{"id":"r1","start_date_local":"${today}T06:30:00","type":"Run"}]""" else "[]")
+                val todays = if (runToday) listOf("""{"id":"r1","start_date_local":"${today}T06:30:00","type":"Run"}""") else emptyList()
+                respondJson((history + todays).joinToString(",", "[", "]"))
             }
             server.on(HttpMethod.Put, "/athlete/$OWNER/workouts/\\d+") { request ->
                 val path = request.url.encodedPath.substringAfter("/api/v1")
@@ -197,6 +212,19 @@ class MoveServiceTest {
 
         fun event(workoutId: Long) = events.single { it.id == workoutId + EVENT_OFFSET }
     }
+
+    /** Runs of [miles] each on the Tuesday, Wednesday and Sunday of each of the [weeks] weeks before [start]. */
+    private fun history(
+        weeks: Int,
+        vararg miles: Double,
+    ): List<String> =
+        (1..weeks).flatMap { w ->
+            listOf(1L, 2L, 6L).zip(miles.toList()).map { (day, mi) ->
+                val date = start.minusWeeks(w.toLong()).plusDays(day)
+                """{"id":"h$w$day","start_date_local":"${date}T07:00:00","type":"Run","distance":${mi * METERS_PER_MILE},""" +
+                    """"moving_time":${(mi * 540).toInt()}}"""
+            }
+        }
 
     private fun lastBody(): JsonObject = Json.parseToJsonElement(server.requests.last().body).jsonObject
 
@@ -573,6 +601,43 @@ class MoveServiceTest {
             assertTrue("event 9002 on Wed 9 Dec 2026" in failure.message, failure.message)
         }
 
+    private val ceilingRule = "Weekly volume within the ceiling and the safe build rate"
+
+    private fun MovePreview.ceilingWeeks() = check.violations.filter { it.label == ceilingRule }.map { it.weekMonday }
+
+    @Test
+    fun `AC 56 and 60 a generated plan is held to its stored ceiling, unapplied or under a higher athlete override`() =
+        runTest {
+            // AC 60's fixture: the week of Mon 7 Dec plans 28 mi under a 30 mi stored ceiling; Tue 15 Dec's 4 mi moves in.
+            val intervals = Intervals().apply { steps = true }
+            listOf("- 8mi easy", "- 7mi easy", "- 13mi long").forEachIndexed { i, d -> intervals.workouts[i].description = d }
+            intervals.appliedId = null
+            val service = service(record().copy(peakCeiling = mi(30.0)))
+
+            assertEquals(listOf(dec(7)), service.ready(3004, dec(10)).ceilingWeeks())
+            intervals.appliedId = FOLDER_ID
+            store.updateAthlete(COACHED) { it.copy(volumeCeilingMeters = mi(40.0)) }
+            assertEquals(listOf(dec(7)), service.ready(3004, dec(10)).ceilingWeeks())
+            // Under a 33 mi ceiling the 32 mi week fits: the ceiling, not the build rate, lists it.
+            assertEquals(emptyList(), service(record().copy(peakCeiling = mi(33.0))).ready(3004, dec(10)).ceilingWeeks())
+            assertEquals(emptyList(), writes())
+        }
+
+    @Test
+    fun `AC 64 an external plan's rule table walks from the athlete's history, as the analysis builds their basis`() =
+        runTest {
+            // The athlete has run 17 mi a week; Tue 15 Dec's 4 mi lifts the 17 mi week of Mon 7 Dec to 21 mi.
+            val intervals = Intervals().apply { steps = true }
+            intervals.appliedId = null
+            intervals.history = history(8, 4.0, 5.0, 8.0)
+            val service = service(record().copy(origin = PlanOrigin.EXTERNAL, requestedStartDate = null))
+
+            assertEquals(listOf(dec(7)), service.ready(3004, dec(10)).ceilingWeeks())
+            // With no history the first week sets the level unchecked, so it would not be listed.
+            intervals.history = emptyList()
+            assertEquals(emptyList(), service.ready(3004, dec(10)).ceilingWeeks())
+        }
+
     @Test
     fun `AC 101 a moved event read back without its plan link is matched by id in the plan record, and the move succeeds`() =
         runTest {
@@ -665,6 +730,16 @@ class MoveServiceTest {
         }
 
     private companion object {
+        const val METERS_PER_MILE = 1609.344
+
+        fun mi(miles: Double) = miles * METERS_PER_MILE
+
+        /** A workout's steps as intervals.icu parses them from the fixtures' `- 5mi easy` descriptions. */
+        fun docOf(description: String?): String? {
+            val (miles, label) = Regex("""- (\d+)mi (\w+)""").find(description.orEmpty())?.destructured ?: return null
+            return """{"steps":[{"text":"$label","distance":${miles.toDouble() * METERS_PER_MILE}}]}"""
+        }
+
         const val OWNER = "i900001"
         const val COACHED = "i900002"
         const val FOLDER_ID = 300L

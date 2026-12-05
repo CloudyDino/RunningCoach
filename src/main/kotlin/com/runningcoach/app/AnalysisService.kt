@@ -9,6 +9,7 @@ import com.runningcoach.domain.AnalysisInput
 import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSelector
+import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CompletedWorkout
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.EventSpans
@@ -215,6 +216,56 @@ internal fun runsPerWeek(
     plan: AnalysedPlan?,
 ): Int = (record?.runsPerWeek ?: plan?.let { p -> (0 until p.weekCount).maxOfOrNull { p.week(it).size } } ?: 1).coerceAtLeast(1)
 
+/**
+ * The ceiling rule 1 holds [plan] to, in [unit]. As the analysis reads it (SPEC AC 147): [settings]' override, else for
+ * the [applied] plan the peak its [record] stores, else that plan's highest week; a plan that is not applied sets none.
+ * A plan's own checks ([asBuilt]: the plan builder's, and a move's rule table, move SPEC AC 56) hold a generated plan to
+ * the ceiling it was built under, its record's stored peak, applied or not and whatever the override; an external plan,
+ * or a generated one whose record predates stored peaks, is held to the analysis's (move SPEC AC 64).
+ */
+internal fun planCeiling(
+    settings: AthleteSettings,
+    unit: VolumeUnit,
+    plan: AnalysedPlan?,
+    applied: Boolean,
+    record: PlanRecord?,
+    asBuilt: Boolean = false,
+): Double? =
+    record?.takeIf { asBuilt && !it.external }?.peakCeiling
+        ?: Analytics.effectiveCeiling(settings.ceiling(unit), plan?.takeIf { applied }, record?.peakCeiling)
+
+/**
+ * The athlete's progression basis in [unit] as of [today], as the analysis builds it (AC 40, 43, 56, 150): from the runs
+ * among [activities], which reach back the [Analytics.ESTABLISHED_LOOKBACK_WEEKS] weeks before it ([basisActivities]),
+ * [settings]' in-app injury reports and away periods, and the SICK, INJURED and HOLIDAY spans of [events].
+ */
+internal fun historyBasis(
+    activities: List<RunActivity>,
+    today: LocalDate,
+    unit: VolumeUnit,
+    settings: AthleteSettings,
+    events: List<CalendarEvent>,
+): ProgressionBasis =
+    Analytics.volumeBasis(
+        activities.filter { it.type in RUN_TYPES },
+        today,
+        unit,
+        settings.injuryReports.map(DtoMapping::injuryReport),
+        EventSpans.spans(events) + DtoMapping.awaySpans(settings.awayPeriods),
+    )
+
+/**
+ * [athleteId]'s activities [historyBasis] reads as of [today]: those the analysis reads, its [LOOKBACK_WEEKS] window and
+ * the [Analytics.ESTABLISHED_LOOKBACK_WEEKS] weeks before [today]'s week that `activitiesBefore` adds, in one read.
+ */
+internal suspend fun AthleteSession.basisActivities(
+    athleteId: String,
+    today: LocalDate,
+): List<RunActivity> {
+    val weeks = maxOf(LOOKBACK_WEEKS.toLong(), Analytics.ESTABLISHED_LOOKBACK_WEEKS)
+    return activities(mondayOnOrBefore(today).minusWeeks(weeks), today, athleteId = athleteId)
+}
+
 /** Assembles the rules engine's input for the selected athlete from intervals.icu, with GET requests only (AC 95). */
 class AnalysisService(
     private val session: AthleteSession,
@@ -264,7 +315,7 @@ class AnalysisService(
         val runsPerWeek = runsPerWeek(record, plan)
         val unit = method.volumeUnit
         val applied = folder != null && folder.id == planDto.trainingPlanId
-        val ceiling = effectiveCeiling(settings, unit, plan?.takeIf { applied }, record)
+        val ceiling = planCeiling(settings, unit, plan, applied, record)
         val workoutIdByEvent = events.mapNotNull { e -> e.planWorkoutId?.let { e.id to it } }.toMap()
         val completed =
             activities.mapNotNull { a ->
@@ -274,8 +325,7 @@ class AnalysisService(
         val injuryReports = settings.injuryReports.map(DtoMapping::injuryReport)
         // Spans of the whole read, so those before the analysis window still cover the weeks current volume counts.
         // Established volume looks back further than the lookback.
-        val history = (listed + session.activitiesBefore(from, today)).filter { it.type in RUN_TYPES }
-        val athleteBasis = Analytics.volumeBasis(history, today, unit, injuryReports, EventSpans.spans(read) + awaySpans)
+        val athleteBasis = historyBasis(listed + session.activitiesBefore(from, today), today, unit, settings, read)
         // A generated plan is judged by the basis it was built from and the intent it was built with, not by history read since.
         val generated = record?.takeUnless { it.external }
         val planBasis = generated?.basis?.let(DtoMapping::progressionBasis)
@@ -375,16 +425,8 @@ class AnalysisService(
         if (method.volumeUnit != VolumeUnit.DISTANCE_M) return null
         val folder = folderId?.let { id -> session.ownerFolders().firstOrNull { it.id == id } }
         val plan = folder?.let { classify(it, workouts, record, method) }
-        return effectiveCeiling(prefs.settings(athleteId), method.volumeUnit, plan, record)
+        return planCeiling(prefs.settings(athleteId), method.volumeUnit, plan, applied = true, record)
     }
-
-    /** The effective ceiling in [unit] (SPEC AC 147): [settings]' override for that unit, else per [appliedPlan] and its [record]. */
-    private fun effectiveCeiling(
-        settings: AthleteSettings,
-        unit: VolumeUnit,
-        appliedPlan: AnalysedPlan?,
-        record: PlanRecord?,
-    ): Double? = Analytics.effectiveCeiling(settings.ceiling(unit), appliedPlan, record?.peakCeiling)
 
     /** Stores [method] as folder [folderId]'s record, so later analyses and verifications use it; the folder stays external. */
     private suspend fun storeMethod(

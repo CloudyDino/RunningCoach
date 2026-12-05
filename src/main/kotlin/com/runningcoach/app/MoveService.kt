@@ -7,7 +7,6 @@ import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.WorkoutUpdateDto
 import com.runningcoach.domain.AnalysedPlan
-import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CheckNames
 import com.runningcoach.domain.CheckResult
@@ -594,6 +593,7 @@ class MoveService(
         val record = checkNotNull(read.record) { "A move is checked only with a plan record" }
         val today = checkNotNull(read.today) { "A move is checked only with the athlete's today" }
         val plan = read.plan
+        val unit = plan.method.volumeUnit
         val sourceDate = plan.workouts.firstOrNull { it.workout.id == sourceWorkoutId }?.date ?: destination
         val dates = setOf(sourceDate, destination)
         val first = minOf(today, sourceDate, destination)
@@ -626,14 +626,16 @@ class MoveService(
                 intent = record.takeUnless { it.external }?.let(DtoMapping::planIntent) ?: PlanIntent.NONE,
                 external = record.external,
                 runsPerWeek = runsPerWeek(record, plan),
-                effectiveCeiling =
-                    Analytics.effectiveCeiling(
-                        read.settings.ceiling(plan.method.volumeUnit),
-                        plan.takeIf { read.applied },
-                        record.peakCeiling,
-                    ),
-                // The basis the plan was built from; without one, both plans are walked from their own first week alike.
-                basis = record.basis?.let(DtoMapping::progressionBasis) ?: ProgressionBasis(),
+                // A generated plan is held to the ceiling it was built under, an external one as the analysis reads it.
+                effectiveCeiling = planCeiling(read.settings, unit, plan, read.applied, record, asBuilt = true),
+                // A generated plan's basis is the one it was built from (without one, both plans are walked from their own
+                // first week alike); an external plan's is the athlete's history, as the analysis builds it.
+                basis =
+                    if (record.external) {
+                        historyBasis(session.basisActivities(athleteId, today), today, unit, read.settings, events)
+                    } else {
+                        record.basis?.let(DtoMapping::progressionBasis) ?: ProgressionBasis()
+                    },
             )
         val fingerprint = sha256Hex(listOf(input, record, read.applied, slotEvents).joinToString("\n"))
         val preview = MovePreview(read.folder.id, athleteId, sourceWorkoutId, destination, MoveCheck.check(input), fingerprint)
