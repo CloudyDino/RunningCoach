@@ -55,6 +55,7 @@ import com.runningcoach.domain.ZonePoint
 import com.runningcoach.domain.formatPace
 import com.runningcoach.domain.hasLabel
 import com.runningcoach.domain.midSecPerMi
+import com.runningcoach.domain.wireText
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.withBasis
 import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
@@ -389,15 +390,22 @@ class PlanRulesTest {
         assertTrue("Run 3" in advisory.reason && "9.0 mi" in advisory.reason && "7.0 mi" in advisory.reason, advisory.reason)
     }
 
-    /** [spec]'s generated plan as rule 1 reads it back from its folder, analysed on its first day. */
-    private fun analysedGenerated(spec: PlanSpec): AnalysisInput {
+    /**
+     * [spec]'s generated plan as rule 1 reads it back from its folder, analysed on its first day; with [wirePaces], each
+     * step paced at the whole-second band its workout text states, as intervals.icu reads it back.
+     */
+    private fun analysedGenerated(
+        spec: PlanSpec,
+        wirePaces: Boolean = false,
+    ): AnalysisInput {
         val generated = PlanGenerator.generate(spec)
         val workouts =
             generated.workouts.mapIndexed {
                 i,
                 w,
                 ->
-                PlanWorkout(i + 1L, RuleFixtures.FOLDER_ID, w.day, w.name, w.description, WorkoutDoc(w.steps))
+                val steps = if (wirePaces) w.steps.map(::atWirePace) else w.steps
+                PlanWorkout(i + 1L, RuleFixtures.FOLDER_ID, w.day, w.name, w.description, WorkoutDoc(steps))
             }
         val folder = FolderSnapshot(RuleFixtures.FOLDER_ID, spec.name, spec.folderStart)
         val plan = WorkoutClassifier.classify(folder, workouts, spec.method, spec.raceDate, requestedStartDate = spec.startDate)
@@ -533,6 +541,56 @@ class PlanRulesTest {
         val volumeRules = setOf(RuleIds.rule(1), RuleIds.rule(2), RuleIds.rule(5))
 
         assertEquals(emptyList(), RulesEngine.analyse(analysis).filter { it.ruleId in volumeRules }.map { it.reason }, case)
+    }
+
+    /** [node] with every pace at the whole seconds its workout text writes (`9:21/mi-10:24/mi`). */
+    private fun atWirePace(node: StepNode): StepNode =
+        when (node) {
+            is RepeatBlock -> node.copy(steps = node.steps.map { atWirePace(it) as LeafStep })
+            is LeafStep ->
+                node.copy(
+                    pace =
+                        node.pace?.let { band ->
+                            val (fast, slow) = band.wireText().split("-").map { parsePace(it.removeSuffix("/mi")) }
+                            PaceBand(fast, slow)
+                        },
+                )
+        }
+
+    private fun parsePace(text: String): Double = text.split(":").let { (m, s) -> m.toDouble() * 60 + s.toDouble() }
+
+    @Test
+    fun `QA-3 a generated plan peaking at its ceiling, read back at its written paces, gets no rule 1 cut`() {
+        // A 27.6 mi a week runner's 13-week Daniels 10K at the default ceiling: the peak weeks sit exactly on the ceiling,
+        // and their strides and recoveries, timed steps, measure a hair longer at the text's whole-second paces.
+        val base =
+            PlanFixtures.request(
+                DANIELS,
+                weeks = 13,
+                runsPerWeek = 5,
+                ceiling = null,
+                currentVolume = mi(27.55),
+                recentLongestRun = mi(8.0),
+                downWeekEvery = 3,
+            )
+        val spec = PlanFixtures.spec(base.copy(volumeCeiling = PlanRequestValidator.defaultCeiling(base)))
+        val ceiling = checkNotNull(spec.volumeCeiling)
+        val analysis = analysedGenerated(spec, wirePaces = true).copy(planBasis = spec.basis, raceDate = spec.raceDate)
+        val plan = checkNotNull(analysis.plan)
+        assertTrue((0 until plan.weekCount).any { plan.weekVolume(it) > ceiling }, "the read-back peak passes the ceiling by a hair")
+
+        assertEquals(emptyList(), analyse(analysis, RuleIds.rule(1)).map { it.reason })
+    }
+
+    @Test
+    fun `QA-3 rule 1's cut names the week by its weekday and date, and how far over the ceiling it is`() {
+        // 12 mi of easy running and a 10 mi long run against a 20 mi ceiling: 2.0 mi over.
+        val plan = plan(listOf(workout(1, 1, listOf(easyMi(6.0))), workout(2, 3, listOf(easyMi(6.0))), workout(3, 6, listOf(longMi(10.0)))))
+
+        val cut = analyse(input(plan).copy(volumeCeiling = mi(20.0)), RuleIds.rule(1)).first()
+
+        assertTrue(cut.reason.startsWith("Week of Mon 1 Mar plans 22.0 mi, 2.0 mi over the 20.0 mi ceiling"), cut.reason)
+        assertFalse(START.toString() in cut.reason, cut.reason)
     }
 
     @Test

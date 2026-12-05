@@ -97,8 +97,12 @@ Decision: a plan the app built records its intent: its down weeks and its away, 
 shaped them on purpose; a limited weekday of the run pattern exempts no week. A revised or realigned plan's record
 stores the levels rule 1 holds it to (see Revised folders).
 
-A week passes its allowed volume by at most the rounding tolerance below; it is never let past the ceiling. A week
-over its limit sheds the excess, down to the limit itself, from its easy runs, in proportion to their size. No easy
+A week passes its allowed volume, and the ceiling, by at most the rounding tolerance below. Decision (QA report,
+2026-12-05): the ceiling used to allow nothing, and a plan the app built with its peak weeks exactly on the ceiling was
+then cut on its first analysis, as its timed steps (strides, recoveries) read back at the whole-second paces the
+workout text states measure a few metres longer than the generator's estimate. The cut's reason names the week by
+weekday and date and how far over the limit it is ("Week of Mon 8 Feb plans 48.2 mi, 10.7 mi over the 37.5 mi
+ceiling"). A week over its limit sheds the excess, down to the limit itself, from its easy runs, in proportion to their size. No easy
 run drops below the method's shortest run; long runs, sessions and races are left alone. When the floors stop the cut
 short, an advisory names what is left over (Daniels ch. 4; Copeland ch. 4; Daniels ch. 13). A run longer than the
 per-run step allows, from the same basis, gets an advisory only; without a current volume only earlier plan weeks
@@ -343,8 +347,8 @@ and chapter) or is marked as the app's own choice.
   for Singles. app default (no book source)
 - **Rounding tolerance**: the generator sizes runs in tenths of a mile (Daniels) or whole minutes (Singles) and
   floors them, so a week may land up to 2 of those units, 0.2 mi or 2 min, from the volume its level gives it. Rule 1
-  lets a week pass its allowed volume by that much, and the safe-build warning treats a ceiling within it of the
-  safe-ramp peak as that peak. It is a fifth of a 1 mi step and under any time plan's one-step rise, so a real step
+  lets a week pass its allowed volume and the ceiling by that much, and the safe-build warning treats a ceiling within
+  it of the safe-ramp peak as that peak. It is a fifth of a 1 mi step and under any time plan's one-step rise, so a real step
   is never inside it. app default (no book source)
 - **Partial first week**: a plan that starts after a Monday is still dated from the Monday on or before its start, as
   intervals.icu requires, and opens with a lead-in week: easy runs on the scheduled run days from the start date on, a

@@ -18,6 +18,7 @@ import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.countOf
 import com.runningcoach.domain.formatDecimal
+import com.runningcoach.domain.formatShortDate
 import com.runningcoach.domain.formatVolume
 import com.runningcoach.domain.peakShapeBreaks
 import com.runningcoach.domain.shapeVolume
@@ -47,7 +48,7 @@ internal object VolumeRules {
     /**
      * Rule 1: each week ending today or later is held to the effective ceiling (AC 78, 80), less any race longer than
      * the basis's current week ([ProgressionRule.raceLeftOutOfVolume]), and to the volume the progression rule allows
-     * it (AC 76), races left out, with [ProgressionRule.roundingTolerance] of slack on the latter. Over that limit, the easy runs from today share the cut in proportion to their size, none below the
+     * it (AC 76), races left out, with [ProgressionRule.roundingTolerance] of slack on both (QA-3). Over that limit, the easy runs from today share the cut in proportion to their size, none below the
      * method's shortest easy run; long runs, sessions and races are untouched. One draft per changed run, plus one
      * advisory naming what the floor leaves over (AC 46, 77). Then one advisory per run from today longer than the
      * per-run limit, which is never cut automatically (AC 79). A week the plan's intent exempts is held to no rise, and
@@ -201,8 +202,11 @@ internal object VolumeRules {
                         PROGRESSION_CITATION,
                     )
             }
-        val overCeiling = ceilingBound != null && volume > ceilingBound.first + VOLUME_EPSILON
-        val overRise = riseBound != null && volume > riseBound.first + ProgressionRule.roundingTolerance(method.volumeUnit) + VOLUME_EPSILON
+        // Both limits allow the rounding tolerance: a week built exactly at the ceiling reads back a hair above it once its
+        // timed steps (strides, recoveries) are measured at the whole-second paces the workout text states (QA-3).
+        val tolerance = ProgressionRule.roundingTolerance(method.volumeUnit) + VOLUME_EPSILON
+        val overCeiling = ceilingBound != null && volume > ceilingBound.first + tolerance
+        val overRise = riseBound != null && volume > riseBound.first + tolerance
         if (!overCeiling && !overRise) return emptyList()
         // The lower limit binds, the ceiling on a tie.
         val (limit, bound) = listOfNotNull(ceilingBound, riseBound).minBy { it.first }
@@ -231,8 +235,9 @@ internal object VolumeRules {
                 RuleDraft(
                     ruleId = RuleIds.rule(1),
                     reason =
-                        "Week of $weekStart plans ${formatVolume(method, volume)}, over ${bound.text}: the easy runs share " +
-                            "the cut, this one to ${formatVolume(method, runningVolume(plan, run, steps))}.",
+                        "Week of ${formatShortDate(weekStart)} plans ${formatVolume(method, volume)}, " +
+                            "${formatVolume(method, volume - limit)} over ${bound.text}: the easy runs share the cut, this one " +
+                            "to ${formatVolume(method, runningVolume(plan, run, steps))}.",
                     citation = bound.citation,
                     target = run,
                     afterSteps = steps,
@@ -494,7 +499,8 @@ internal object VolumeRules {
         RuleDraft(
             ruleId = RuleIds.rule(1),
             reason =
-                "Week of $weekStart stays ${formatVolume(method, left)} over ${bound.text} even with the easy runs cut as far " +
+                "Week of ${formatShortDate(weekStart)} stays ${formatVolume(method, left)} over ${bound.text} even with the easy " +
+                    "runs cut as far " +
                     "as they go (none below ${formatVolume(method, method.easyRunMinimum)}): drop a run or shorten a session.",
             citation = bound.citation,
             target = null,

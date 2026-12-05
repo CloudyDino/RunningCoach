@@ -117,6 +117,9 @@ val DAY_MONTH_YEAR: DateTimeFormatter = DateTimeFormatter.ofPattern(DAY_MONTH_YE
 
 private val DISPLAY_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE $DAY_MONTH_YEAR_PATTERN", DATE_LOCALE)
 
+/** `Mon 8 Feb` */
+val WEEKDAY_DAY_MONTH: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM", DATE_LOCALE)
+
 /** [DAY_MONTH_YEAR] read in any letter case. */
 private val DAY_MONTH_YEAR_INPUT: DateTimeFormatter =
     DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern(DAY_MONTH_YEAR_PATTERN).toFormatter(DATE_LOCALE)
@@ -125,6 +128,12 @@ private val WHITESPACE = Regex("""\s+""")
 
 /** Words in the shown form: weekday, day, month and year. */
 private const val DISPLAY_DATE_WORDS = 4
+
+/**
+ * [date] as a suggestion's text or a plan name states it, where the year is plain: `Mon 8 Feb` (DESIGN "Dates"); never
+ * the ISO form.
+ */
+fun formatShortDate(date: LocalDate): String = date.format(WEEKDAY_DAY_MONTH)
 
 /** [date] as date fields show it: `Tue 1 Dec 2026`. */
 fun formatDisplayDate(date: LocalDate): String = date.format(DISPLAY_DATE)
