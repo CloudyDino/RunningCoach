@@ -154,6 +154,31 @@ data class MoveExpectedEvent(
     val description: String?,
 )
 
+/**
+ * One problem a failed check lists, by what identifies it rather than by its display text, which can hold any workout or
+ * event name: the [check], the [date] and [name] it is about when it has them, and its [reason] (move C RR-2).
+ */
+private data class ProblemKey(
+    val check: String,
+    val date: LocalDate?,
+    val name: String?,
+    val reason: String,
+)
+
+/** A check's [result] with the [problems] its FAIL lists, which a move's report compares with the plan before it. */
+private data class Checked(
+    val result: CheckResult,
+    val problems: Set<ProblemKey>,
+) {
+    companion object {
+        /** [result], whose detail is one problem when it FAILs (no list joined from names). */
+        fun of(result: CheckResult): Checked {
+            val failed = result.status == CheckStatus.FAIL
+            return Checked(result, if (failed) setOf(ProblemKey(result.name, null, null, result.detail)) else emptySet())
+        }
+    }
+}
+
 /** Checks a read-back folder against what was written, ported from `R/scripts/plan_check.py`. */
 object PlanVerifier {
     private const val METHOD_UNKNOWN = "method unknown"
@@ -236,7 +261,8 @@ object PlanVerifier {
             ),
         )
 
-    fun verify(input: VerificationInput): VerificationReport = VerificationReport(folderChecks(input) + deviationChecks(input))
+    fun verify(input: VerificationInput): VerificationReport =
+        VerificationReport(folderChecks(input).map { it.result } + deviationChecks(input))
 
     /**
      * [input]'s move read back (move SPEC AC 98–108): the folder's checks, the moved slots' and events' checks, then one
@@ -258,22 +284,26 @@ object PlanVerifier {
                     moveWorkout(base, input.expectedSlots),
                     moveEvent(events, input.expectedEvents),
                     eventLink(events, input.expectedEvents),
-                    duplicateEvent(base, events),
-                )
+                ).map(Checked::of) + duplicateEvent(base, events)
             } else {
-                listOf(moveWorkout(base, input.expectedSlots)) +
-                    listOf(CheckNames.MOVE_EVENT, CheckNames.EVENT_LINK, CheckNames.DUPLICATE_EVENT).map { skipped(it, NOT_APPLIED) }
+                (
+                    listOf(moveWorkout(base, input.expectedSlots)) +
+                        listOf(CheckNames.MOVE_EVENT, CheckNames.EVENT_LINK, CheckNames.DUPLICATE_EVENT).map { skipped(it, NOT_APPLIED) }
+                ).map(Checked::of)
             }
         val baseline =
             input.beforeWorkouts
                 ?.let { workouts ->
                     val before = base.copy(workouts = workouts, futureEvents = input.beforeEvents)
                     val events = listOfNotNull(duplicateEvent(before, input.beforeEvents.orEmpty()).takeIf { input.applied })
-                    (folderChecks(before) + events).filter { it.status == CheckStatus.FAIL }.associate { it.name to problems(it) }
+                    (folderChecks(before) + events)
+                        .filter { it.result.status == CheckStatus.FAIL }
+                        .associate { it.result.name to it.problems }
                 }.orEmpty()
-        val preExisting = { check: CheckResult ->
+        val preExisting = { checked: Checked ->
+            val check = checked.result
             val before = baseline[check.name]
-            if (check.status == CheckStatus.FAIL && check.name in BASELINED && before != null && before.containsAll(problems(check))) {
+            if (check.status == CheckStatus.FAIL && check.name in BASELINED && before != null && before.containsAll(checked.problems)) {
                 check.copy(status = CheckStatus.INFO, detail = PRE_EXISTING + check.detail)
             } else {
                 check
@@ -281,9 +311,6 @@ object PlanVerifier {
         }
         return VerificationReport((folderChecks(base) + moveChecks).map(preExisting) + deviationChecks(base))
     }
-
-    /** The problems a failed [check] lists, one per item of its detail. */
-    private fun problems(check: CheckResult): Set<String> = check.detail.split("; ").toSet()
 
     /** Each moved slot reads back by id on its day, holding its session, and a swapped one with its steps (AC 98). */
     private fun moveWorkout(
@@ -367,7 +394,7 @@ object PlanVerifier {
     private fun duplicateEvent(
         input: VerificationInput,
         events: List<CalendarEvent>,
-    ): CheckResult {
+    ): Checked {
         val duplicates =
             events
                 .filter { it.category == CalendarEvent.WORKOUT }
@@ -375,7 +402,10 @@ object PlanVerifier {
                 .distinct()
                 .groupBy({ it.first }, { it.second })
                 .filterValues { it.size > 1 }
-                .map { (workoutId, ids) -> "workout $workoutId has events ${ids.joinToString()}" }
+                .map { (workoutId, ids) ->
+                    val text = "workout $workoutId has events ${ids.joinToString()}"
+                    ProblemKey(CheckNames.DUPLICATE_EVENT, null, null, text) to text
+                }
         return listResult(CheckNames.DUPLICATE_EVENT, duplicates, "one event for each plan workout read back")
     }
 
@@ -408,7 +438,7 @@ object PlanVerifier {
     }
 
     /** The checks of the folder itself (AC 13), an external plan's rule checks as INFO. */
-    private fun folderChecks(input: VerificationInput): List<CheckResult> {
+    private fun folderChecks(input: VerificationInput): List<Checked> {
         val workouts = input.workouts.filter { it.folderId == input.folder.id }
         val scope = input.scope
         val targets = if (scope is VerificationScope.AfterAccept) workouts.filter { it.id == scope.writtenWorkoutId } else workouts
@@ -454,14 +484,23 @@ object PlanVerifier {
                 )
             }
         val checks =
-            listOf(workoutCount(workouts, input.expectedWorkoutCount), startAlignment(input), idOrder(workouts, input.movedWorkoutIds)) +
-                steps +
-                listOf(longRun(plan, input), raceDate(plan, input), calendar(plan, input))
+            (
+                listOf(
+                    workoutCount(workouts, input.expectedWorkoutCount),
+                    startAlignment(input),
+                    idOrder(workouts, input.movedWorkoutIds),
+                ) +
+                    steps +
+                    longRun(plan, input)
+            ).map(Checked::of) + raceDate(plan, input) + calendar(plan, input)
         return if (input.external) checks.map(::asInfoWhenRule) else checks
     }
 
-    private fun asInfoWhenRule(check: CheckResult): CheckResult =
-        if (check.status == CheckStatus.FAIL && check.name in RULE_CHECKS) check.copy(status = CheckStatus.INFO) else check
+    private fun asInfoWhenRule(checked: Checked): Checked {
+        val check = checked.result
+        val rule = check.status == CheckStatus.FAIL && check.name in RULE_CHECKS
+        return if (rule) Checked.of(check.copy(status = CheckStatus.INFO)) else checked
+    }
 
     private fun workoutCount(
         workouts: List<PlanWorkout>,
@@ -646,19 +685,22 @@ object PlanVerifier {
     private fun raceDate(
         plan: AnalysedPlan,
         input: VerificationInput,
-    ): CheckResult {
-        val raceDate = input.raceDate ?: return skipped(CheckNames.RACE_DATE, "no goal race date stored")
-        if (input.folder.startDate == null) return skipped(CheckNames.RACE_DATE, NO_START)
+    ): Checked {
+        val raceDate = input.raceDate ?: return Checked.of(skipped(CheckNames.RACE_DATE, "no goal race date stored"))
+        if (input.folder.startDate == null) return Checked.of(skipped(CheckNames.RACE_DATE, NO_START))
         val races =
             plan.workouts.filter {
                 WorkoutClassifier.isLabelledRace(it.workout) ||
                     (it.kind == WorkoutKind.RACE && it.zoneDistanceM.keys.any { zone -> zone in RACE_EFFORT_ZONES })
             }
-        if (races.isEmpty()) return fail(CheckNames.RACE_DATE, "no race workout in the folder")
+        if (races.isEmpty()) return Checked.of(fail(CheckNames.RACE_DATE, "no race workout in the folder"))
         val misdated =
             races
                 .filter { it.date != raceDate }
-                .map { "workout ${it.workout.id} '${it.workout.name}' on ${it.date}, goal race $raceDate" }
+                .map {
+                    val key = ProblemKey(CheckNames.RACE_DATE, it.date, it.workout.name, "workout ${it.workout.id}, goal race $raceDate")
+                    key to "workout ${it.workout.id} '${it.workout.name}' on ${it.date}, goal race $raceDate"
+                }
         return listResult(CheckNames.RACE_DATE, misdated, "race on $raceDate")
     }
 
@@ -671,10 +713,10 @@ object PlanVerifier {
     private fun calendar(
         plan: AnalysedPlan,
         input: VerificationInput,
-    ): CheckResult {
-        if (input.appliedPlan?.trainingPlanId != input.folder.id) return skipped(CheckNames.CALENDAR, NOT_APPLIED)
-        if (input.folder.startDate == null) return skipped(CheckNames.CALENDAR, NO_START)
-        val events = input.futureEvents ?: return skipped(CheckNames.CALENDAR, "calendar events not read")
+    ): Checked {
+        if (input.appliedPlan?.trainingPlanId != input.folder.id) return Checked.of(skipped(CheckNames.CALENDAR, NOT_APPLIED))
+        if (input.folder.startDate == null) return Checked.of(skipped(CheckNames.CALENDAR, NO_START))
+        val events = input.futureEvents ?: return Checked.of(skipped(CheckNames.CALENDAR, "calendar events not read"))
         val move = input.scope as? VerificationScope.AfterMove
         val read = move?.eventDates
         val moved = move?.movedDates.orEmpty()
@@ -699,13 +741,14 @@ object PlanVerifier {
             (expected.keys + actual.keys).sortedBy { it.first }.mapNotNull { key ->
                 val want = expected[key] ?: 0
                 val have = actual[key] ?: 0
-                val what = "'${key.second}' on ${key.first}"
-                when {
-                    have < want -> "missing $what"
-                    have > want && want == 0 -> "stale $what"
-                    have > want -> "duplicate $what"
-                    else -> null
-                }
+                val reason =
+                    when {
+                        have < want -> "missing"
+                        have > want && want == 0 -> "stale"
+                        have > want -> "duplicate"
+                        else -> null
+                    }
+                reason?.let { ProblemKey(CheckNames.CALENDAR, key.first, key.second, it) to "$it '${key.second}' on ${key.first}" }
             }
         return listResult(CheckNames.CALENDAR, problems, "${expected.values.sum()} future workouts on the calendar")
     }
@@ -726,6 +769,14 @@ object PlanVerifier {
         problems: List<String>,
         passDetail: String,
     ) = if (problems.isEmpty()) result(name, true, passDetail) else fail(name, problems.joinToString("; "))
+
+    /** [listResult] of [problems]' texts, each carried with its key so it is compared by what it is, not by its text. */
+    @JvmName("keyedListResult")
+    private fun listResult(
+        name: String,
+        problems: List<Pair<ProblemKey, String>>,
+        passDetail: String,
+    ) = Checked(listResult(name, problems.map { it.second }, passDetail), problems.map { it.first }.toSet())
 
     private fun skipped(
         name: String,

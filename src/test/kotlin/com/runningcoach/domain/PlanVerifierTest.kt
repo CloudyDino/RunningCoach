@@ -655,6 +655,30 @@ class PlanVerifierTest {
         assertEquals(CheckStatus.FAIL, moveInput(moved + stale).statuses()[CheckNames.CALENDAR])
     }
 
+    @Test
+    fun `move C RR-2 a problem the move caused stays FAIL though its text matches part of a pre-existing problem's name`() {
+        val raceDate = dayOf(raceDay)
+        // A name holding the detail's own separator: its text, split on "; ", ends as the new problem's text does.
+        val old = plan.first().copy(id = 100, day = raceDay, name = "Old; missing 'Target' on $raceDate")
+        val target = plan.first().copy(id = 101, day = raceDay, name = "Target' on $raceDate")
+        val after = movedTo(2, 2) + old + target
+        // Before the move only the old item's event was missing; after it, the target's is missing too.
+        val input =
+            moveInput(eventsFor(movedTo(2, 2)), workouts = after).let {
+                it.copy(
+                    base = it.base.copy(scope = VerificationScope.AfterMove(0, dayOf(1)..raceDate)),
+                    beforeWorkouts = plan + old + target,
+                    beforeEvents = eventsFor(plan + target),
+                )
+            }
+
+        val calendar = PlanVerifier.verifyMove(input).checks.single { it.name == CheckNames.CALENDAR }
+        assertEquals(CheckStatus.FAIL, calendar.status, calendar.detail)
+        // The old item alone, missing before and after, is still held as pre-existing.
+        val kept = input.copy(base = input.base.copy(futureEvents = eventsFor(movedTo(2, 2) + target)))
+        assertEquals(CheckStatus.INFO, kept.statuses()[CheckNames.CALENDAR])
+    }
+
     private companion object {
         const val VDOT = 50.0
         const val FOLDER_ID = 42L
