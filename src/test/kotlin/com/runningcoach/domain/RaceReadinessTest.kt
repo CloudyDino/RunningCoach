@@ -54,6 +54,18 @@ class RaceReadinessTest {
     }
 
     @Test
+    fun `Singles' completion fallback reads no hours, so under 4 h a week it can still suggest the marathon (AC 158, RR-2)`() {
+        // 45 mi with a 10 mi long run on 3.5 h a week meets no Singles tier, but already joins the marathon's finishing
+        // plan within its 12 weeks; Daniels meets the half's tier first.
+        val signals = signals(45.0, 10.0, 5, hours = 3.5)
+
+        assertEquals(emptyList(), RaceReadiness.failures(HALF_MARATHON_M, signals, MethodId.DANIELS))
+        assertTrue(RaceReadiness.failures(TEN_K_M, signals, MethodId.SINGLES).any { it.signal == ReadinessSignal.WEEKLY_TIME })
+        assertEquals(MARATHON_M, RaceReadiness.suggest(signals, MethodId.SINGLES))
+        assertEquals(HALF_MARATHON_M, RaceReadiness.suggest(signals, MethodId.DANIELS))
+    }
+
+    @Test
     fun `no recent running suggests a 5K (AC 157)`() {
         assertEquals(FIVE_K_M, RaceReadiness.suggest(ReadinessSignals(null, null, null, null, 0)))
     }

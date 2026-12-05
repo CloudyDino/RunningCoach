@@ -545,9 +545,12 @@ Method. Every item names its book source (author, book and chapter) or is marked
   suggestion applies: the longest of the marathon, half and 10K whose race readiness tier (Pfitzinger's lowest, with
   the marathon's 4 runs a week and, for Singles, Copeland's hours and history) the athlete already meets; else the
   longest of the marathon, half, 10K and 5K whose finishing plan the athlete already joins and whose weeks needed are
-  at most 12, the length of Pfitzinger FRR ch. 9–12's schedules; else, as with no recent running, the 5K. So 40 mi a
-  week with a 13 mi long run and 44 mi with a 20 mi one suggest the marathon, and 26 mi with an 8 mi one the 10K. app
-  default (no book source)
+  at most 12, the length of Pfitzinger FRR ch. 9–12's schedules; else, as with no recent running, the 5K. So, for
+  Daniels, 40 mi a week with a 13 mi long run and 44 mi with a 20 mi one suggest the marathon, and 26 mi with an 8 mi
+  one the 10K. The finishing plans read no hours, so a Singles athlete under Copeland's 4 h a week, who meets no tier,
+  is still suggested the marathon when they already join its finishing plan: 45 mi with a 10 mi long run on 3.5 h a week
+  suggests the marathon to Singles and the half to Daniels. A method switch suggests again while the distance is
+  untouched. app default (no book source)
 - **Goal-time gain**: the goal time prefills with the time the selected anchor's VDOT predicts, plus 1 VDOT per 8 full
   weeks to the race, race week included (Daniels DRF ch. 16), at most +2, rounded up to the whole second; full weeks
   away slow it 1% each (Daniels DRF ch. 9). Without an anchor there is no prefill, and a typed goal is never replaced.

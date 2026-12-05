@@ -16,6 +16,7 @@ import com.runningcoach.domain.FIVE_K_M
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.HALF_MARATHON_M
 import com.runningcoach.domain.LOOKBACK_WEEKS
+import com.runningcoach.domain.MARATHON_M
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.NewTerritory
@@ -643,6 +644,29 @@ class GeneratorHolderTest {
 
             assertNull(holder.state.value.preview)
             assertNull(holder.state.value.validation)
+            session.close()
+        }
+
+    @Test
+    fun `a method switch suggests the untouched race distance again for the new method, and a picked distance stays (RR-1)`() =
+        runTest {
+            // 52 mi a week over 4 runs of 13 mi, 7.8 h, but only weeks of history: Daniels' marathon tier is met, while
+            // Copeland's also needs 26 weeks of history, so Singles' longest tier met is the half's.
+            steadyAthlete(OWNER, weeklyRuns = 4, runMiles = 13.0)
+            val (session, holder) = holder()
+            holder.load().join()
+            val distance = { holder.state.value.raceDistanceM }
+
+            holder.setMethod(MethodId.DANIELS)
+            assertEquals(MARATHON_M, distance())
+            holder.setMethod(MethodId.SINGLES)
+            assertEquals(HALF_MARATHON_M, distance())
+            holder.setMethod(MethodId.DANIELS)
+            assertEquals(MARATHON_M, distance())
+
+            holder.setRaceDistance(TEN_K_M).join()
+            holder.setMethod(MethodId.SINGLES)
+            assertEquals(TEN_K_M, distance(), "a picked distance stays")
             session.close()
         }
 

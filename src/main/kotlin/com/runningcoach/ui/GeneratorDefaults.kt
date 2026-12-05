@@ -294,17 +294,9 @@ internal object GeneratorDefaults {
         loaded: LoadedInputs,
         touched: Set<Prefill>,
     ): GeneratorState {
-        val signals = loaded.readiness ?: return form
+        if (loaded.readiness == null) return form
         val upcoming = loaded.upcomingRace
-        val choice = loaded.settings.raceDistanceChoice
-        var next = form
-        if (Prefill.RACE_DISTANCE !in touched) {
-            val calendar = upcoming?.takeIf { choice == null || it.id != choice.eventId }?.let(UpcomingRace::distanceM)
-            next =
-                next
-                    .copy(raceDistanceM = calendar ?: choice?.distanceMeters ?: RaceReadiness.suggest(signals, form.method))
-                    .withHelp(Prefill.RACE_DISTANCE, GeneratorHolder.CALENDAR_HELP.takeIf { calendar != null })
-        }
+        var next = withRaceDistance(form, loaded, touched)
         if (upcoming != null && Prefill.RACE_DATE !in touched) {
             next = next.copy(raceDate = upcoming.date).withHelp(Prefill.RACE_DATE, GeneratorHolder.CALENDAR_HELP)
         }
@@ -312,6 +304,25 @@ internal object GeneratorDefaults {
             next = next.copy(name = upcoming.name).withHelp(Prefill.NAME, GeneratorHolder.CALENDAR_HELP)
         }
         return next
+    }
+
+    /**
+     * [form] with an untouched race distance set (SPEC AC 152, 156): from the upcoming calendar race when it is not the one
+     * the remembered choice was made under, else the choice, else the readiness suggestion for the form's method, so a
+     * method switch suggests again. The calendar's says so.
+     */
+    internal fun withRaceDistance(
+        form: GeneratorState,
+        loaded: LoadedInputs,
+        touched: Set<Prefill>,
+    ): GeneratorState {
+        val signals = loaded.readiness ?: return form
+        if (Prefill.RACE_DISTANCE in touched) return form
+        val choice = loaded.settings.raceDistanceChoice
+        val calendar = loaded.upcomingRace?.takeIf { choice == null || it.id != choice.eventId }?.let(UpcomingRace::distanceM)
+        return form
+            .copy(raceDistanceM = calendar ?: choice?.distanceMeters ?: RaceReadiness.suggest(signals, form.method))
+            .withHelp(Prefill.RACE_DISTANCE, GeneratorHolder.CALENDAR_HELP.takeIf { calendar != null })
     }
 
     /**
