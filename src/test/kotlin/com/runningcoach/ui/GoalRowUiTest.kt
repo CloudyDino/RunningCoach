@@ -79,7 +79,25 @@ class GoalRowUiTest {
             }
         }
 
+    @OptIn(ExperimentalTestApi::class)
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(PlanType::class)
+    fun `a plan with a saved goal shows it and offers to edit it only when it has a race (TEST-3)`(type: PlanType) =
+        withHolder { holder ->
+            runComposeUiTest {
+                val record = PlanRecord(FOLDER_ID, OWNER, OWNER, "DANIELS", planType = type.name, goalTimeSec = GOAL_SEC)
+                setContent { RunningCoachTheme(ThemeMode.DARK) { GoalRow(record, holder) } }
+
+                for (text in listOf("Race goal", "1:45:00", "Edit goal")) {
+                    val node = onNodeWithText(text)
+                    if (type.hasRace) node.assertExists() else node.assertDoesNotExist()
+                }
+                onNodeWithText(NO_GOAL).assertDoesNotExist()
+            }
+        }
+
     private companion object {
+        const val GOAL_SEC = 6300
         const val OWNER = "i100001"
         const val FOLDER_ID = 7L
         const val NO_GOAL = "No race goal is set for this plan."

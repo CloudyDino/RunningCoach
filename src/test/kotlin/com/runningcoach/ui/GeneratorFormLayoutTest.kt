@@ -10,7 +10,11 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
+import com.runningcoach.data.AppPreferences
+import com.runningcoach.data.PlanRecord
+import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanType
+import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.ThemeMode
 import kotlinx.coroutines.test.runTest
@@ -91,10 +95,49 @@ class GeneratorFormLayoutTest {
 
             val shown = texts(state, holder)
 
-            val hints =
-                listOf("From your", "edit if you like", "Blank for", "safe rate", "Optional", "full weeks", "rebuild it", "Predicted")
-            assertEquals(emptyList(), shown.filter { text -> hints.any { it in text } })
+            assertEquals(emptyList(), shown.filter { text -> OLD_HINTS.any { it in text } })
             assertEquals(type == PlanType.RACE, assertNotNull(state.weeksHelp()) in shown)
+            session.close()
+        }
+
+    @Test
+    fun `TEST-4 a passed race's Post-race offer, and the Race form a load prefilled, render with no help line`() =
+        runTest {
+            val bed = GeneratorTestbed(dir)
+            val raceDate = bed.today.minusDays(PASSED_DAYS)
+            val record =
+                PlanRecord(
+                    APPLIED_ID,
+                    GeneratorTestbed.OWNER,
+                    GeneratorTestbed.OWNER,
+                    MethodId.DANIELS.name,
+                    raceDate = "$raceDate",
+                    raceDistanceMeters = TEN_K_M,
+                    requestedStartDate = "${raceDate.minusWeeks(RACE_WEEKS)}",
+                    planType = PlanType.RACE.name,
+                )
+            bed.store.save(AppPreferences(plans = mapOf("$APPLIED_ID" to record)))
+            // An availability, a calendar race to name the plan after it, and the anchor that predicts the goal.
+            bed.athlete(
+                GeneratorTestbed.OWNER,
+                appliedPlanId = APPLIED_ID,
+                profile =
+                    """{"id":"${GeneratorTestbed.OWNER}",""" +
+                        """"training_availability":[{"day_of_week":4,"training_availability":"LIMITED"}]}""",
+            )
+            val (session, holder) = bed.holder(this)
+            holder.load().join()
+            val offered = holder.state.value
+            assertEquals(PlanType.POST_RACE, offered.planType, "the passed race's offer, which had its own help line")
+            assertTrue(Prefill.PLAN_TYPE in offered.prefilled)
+
+            assertEquals(emptyList(), texts(offered, holder).filter { text -> OLD_HINTS.any { it in text } })
+
+            holder.setPlanType(PlanType.RACE)
+            waitForPreview()
+            val race = holder.state.value
+            assertTrue(race.prefilled.isNotEmpty(), "${race.prefilled}")
+            assertEquals(emptyList(), texts(race, holder).filter { text -> OLD_HINTS.any { it in text } })
             session.close()
         }
 
@@ -146,6 +189,28 @@ class GeneratorFormLayoutTest {
     private companion object {
         const val FORM_WIDTH = 1200
         const val FORM_HEIGHT = 2400
+        const val APPLIED_ID = 31L
+        const val PASSED_DAYS = 6L
+        const val RACE_WEEKS = 12L
+
+        /**
+         * A piece of every help line the builder dropped (U2): where a prefilled value came from (the race, the start,
+         * recent runs, availability, the calendar, the passed race, the goal's prediction), the current-volume and ceiling
+         * lines, the Base weeks range, the goal's "Optional" and the Maintenance help.
+         */
+        val OLD_HINTS =
+            listOf(
+                "From your",
+                "edit if you like",
+                "Blank for",
+                "safe rate",
+                "Optional",
+                "full weeks",
+                "rebuild it",
+                "Predicted",
+                "has passed",
+                "Fills in from",
+            )
 
         /** The labels each plan type's form shows, out of every type-specific label (SPEC AC 105–108). */
         val SHOWN =
