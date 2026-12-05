@@ -649,6 +649,38 @@ class MonthGridTest {
     }
 
     @Test
+    fun `move AC 11 and 12 an unapplied plan's workouts are Not applied chips, every plan's workout events are left out`() {
+        val note = CalendarEvent(30, "NOTE", today, "Physio", null, null)
+        val manual = CalendarEvent(31, CalendarEvent.WORKOUT, today, "Own run", null, null)
+        val otherPlan = event(32, today.plusDays(1), 99)
+        val unapplied =
+            UnappliedPlan(8, listOf(easy.copy(folderId = 8) to today.plusDays(2), tempo.copy(folderId = 8) to today.plusDays(3)))
+
+        val entries =
+            MonthGrid
+                .build(
+                    YearMonth.of(2026, 12),
+                    listOf(note, manual, otherPlan),
+                    listOf(run("r1", today, 32)),
+                    emptyMap(),
+                    today,
+                    unapplied = unapplied,
+                ).flatMap { w -> w.days.flatMap { it.entries } }
+
+        val chips = entries.filter { it.notApplied }
+        assertEquals(listOf(1L to today.plusDays(2), 2L to today.plusDays(3)), chips.map { it.workout?.id to it.date })
+        assertTrue(chips.all { it.state == EntryState.PLANNED && it.event == null && it.plannedDistanceM != null })
+        assertEquals("5.0 mi · Not applied", chips.first().chipMeta(Units.MILES))
+        assertTrue(entries.none { it.event?.id == 32L })
+        assertEquals(listOf(30L, 31L), entries.mapNotNull { it.event?.id }.sorted())
+        // The run paired with the left-out event shows as a run.
+        assertEquals(EntryState.UNPLANNED, entries.single { it.activity?.id == "r1" }.state)
+        // A rebuilt chip is the same chip, by its workout.
+        assertTrue(chips.first().sameAs(chips.first().copy(title = "Renamed")))
+        assertFalse(chips.first().sameAs(chips.last()))
+    }
+
+    @Test
     fun `SICK, INJURED and HOLIDAY have distinct theme roles that DESIGN md documents (§0b AC 31)`() {
         val design = RepoFiles.read("docs/DESIGN.md")
         listOf("spanSick", "spanInjured", "spanHoliday", "hairline").forEach { assertTrue("`$it`" in design, "DESIGN.md names $it") }

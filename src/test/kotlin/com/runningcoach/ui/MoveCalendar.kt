@@ -1,0 +1,215 @@
+package com.runningcoach.ui
+
+import com.runningcoach.app.AppServices
+import com.runningcoach.app.AthleteSession
+import com.runningcoach.data.PlanRecord
+import com.runningcoach.data.PreferencesStore
+import com.runningcoach.domain.MethodId
+import com.runningcoach.testing.FakeIntervalsServer
+import com.runningcoach.testing.InMemorySecretStore
+import com.runningcoach.testing.respondJson
+import com.runningcoach.testing.testClient
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import java.nio.file.Path
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+
+/**
+ * A stateful synthetic intervals.icu for the calendar's move tests (move SPEC AC 1–29, 65–74, 114–117): the owner's
+ * applied plan [PLAN] from Mon 1 Mar 2027 and another folder [OTHER], the athlete's calendar with the plan's workouts and
+ * a note and an old plan's workout, a run done on Tue 2 Mar, and today Wed 3 Mar 2027, which holds a workout. A workout
+ * or event PUT changes what is read after it.
+ */
+internal class MoveCalendar(
+    dir: Path,
+) {
+    val server = FakeIntervalsServer()
+    val clock: Clock = Clock.fixed(Instant.parse("2027-03-03T12:00:00Z"), ZoneOffset.UTC)
+    val store = PreferencesStore(dir.resolve("preferences.json"))
+
+    var applied: Long? = PLAN
+    var timezone: String? = "UTC"
+
+    // Whether the athlete has run today, so today's workout stays.
+    var runToday = false
+
+    // When set, a workout PUT waits for it before it is answered, and completes [putReached] as it does.
+    var putGate: CompletableDeferred<Unit>? = null
+    val putReached = CompletableDeferred<Unit>()
+
+    // Whether an event PUT is refused with a 400, or answered without moving the event.
+    var rejectEventPut = false
+    var eventPutIgnored = false
+
+    class Workout(
+        val id: Long,
+        val folderId: Long,
+        var day: Int,
+        var name: String,
+        var description: String,
+    )
+
+    class Event(
+        val id: Long,
+        val category: String,
+        var start: String,
+        var name: String,
+        var description: String?,
+        val folderId: Long?,
+        val workoutId: Long?,
+    )
+
+    val workouts =
+        mutableListOf(
+            Workout(80, PLAN, 1, "Easy 3 mi", "- 3mi easy"),
+            Workout(85, PLAN, 2, "Easy 2 mi", "- 2mi easy"),
+            Workout(81, PLAN, 3, "Easy 4 mi", "- 4mi easy"),
+            Workout(82, PLAN, 4, "Easy 5 mi", "- 5mi easy"),
+            Workout(83, PLAN, 6, "Long Run 8 mi", "- 8mi long"),
+            Workout(84, PLAN, 8, "Easy 4 mi", "- 4mi easy"),
+            Workout(91, OTHER, 2, "Other plan easy", "- 6mi easy"),
+            Workout(92, OTHER, 9, "Other plan long", "- 9mi long"),
+        )
+
+    val events =
+        workouts
+            .filter { it.folderId == PLAN }
+            .map { Event(it.id + EVENT_OFFSET, "WORKOUT", "${date(it.day)}T00:00:00", it.name, it.description, PLAN, it.id) }
+            .toMutableList()
+            .apply {
+                add(Event(NOTE_ID, "NOTE", "2027-03-04T00:00:00", "Physio", null, null, null))
+                add(Event(OTHER_EVENT_ID, "WORKOUT", "2027-03-10T00:00:00", "Old plan run", "- 3mi easy", OLD_FOLDER, 70))
+            }
+
+    fun date(day: Int): LocalDate = START.plusDays(day.toLong())
+
+    fun event(workoutId: Long) = events.single { it.workoutId == workoutId }
+
+    /** The record of [PLAN], a Daniels plan requested from its Monday, as stored. */
+    fun record(): PlanRecord = PlanRecord(PLAN, OWNER, OWNER, MethodId.DANIELS.name, requestedStartDate = START.toString())
+
+    fun storeRecord(record: PlanRecord? = record()) =
+        store.update { it.copy(plans = listOfNotNull(record).associateBy { r -> r.folderId.toString() }) }
+
+    fun session(vararg coached: String): AthleteSession =
+        AthleteSession(
+            testClient(server),
+            OWNER,
+            listOf(OWNER, *coached),
+            AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}),
+        )
+
+    init {
+        storeRecord()
+        for (athlete in listOf(OWNER, COACHED)) {
+            server.on(HttpMethod.Get, "/athlete/$athlete/training-plan") {
+                val plan = if (athlete == OWNER) applied else null
+                respondJson("""{"training_plan_id":$plan,"timezone":${JsonPrimitive(timezone)}}""")
+            }
+            server.on(HttpMethod.Get, "/athlete/$athlete/activities") {
+                val runs =
+                    listOfNotNull(
+                        """{"id":"r1","start_date_local":"2027-03-02T07:00:00","type":"Run","distance":4800,"paired_event_id":${EVENT_OFFSET + 80}}""",
+                        """{"id":"r2","start_date_local":"2027-03-03T07:00:00","type":"Run","distance":4800}""".takeIf { runToday },
+                    ).takeIf { athlete == OWNER }.orEmpty()
+                respondJson(runs.joinToString(",", "[", "]"))
+            }
+            server.on(HttpMethod.Get, "/athlete/$athlete/events") { request ->
+                val oldest = request.url.parameters["oldest"]
+                val listed =
+                    if (athlete ==
+                        OWNER
+                    ) {
+                        events.filter { oldest == null || it.start.substringBefore('T') >= oldest }
+                    } else {
+                        emptyList()
+                    }
+                respondJson(listed.joinToString(",", "[", "]", transform = ::eventJson))
+            }
+        }
+        server.on(HttpMethod.Get, "/athlete/$OWNER/folders") {
+            respondJson(
+                """[{"id":$PLAN,"name":"Spring plan","start_date_local":"${START}T00:00:00"},""" +
+                    """{"id":$OTHER,"name":"Other plan","start_date_local":"${START}T00:00:00"}]""",
+            )
+        }
+        server.on(HttpMethod.Get, "/athlete/$OWNER/workouts") { request ->
+            val folder = request.url.parameters["folderId"]?.toLong()
+            respondJson(workouts.filter { folder == null || it.folderId == folder }.joinToString(",", "[", "]", transform = ::workoutJson))
+        }
+        server.on(HttpMethod.Put, "/athlete/$OWNER/workouts/\\d+") { request ->
+            val body = lastBody()
+            putGate?.let {
+                putReached.complete(Unit)
+                it.await()
+            }
+            val workout =
+                workouts.single {
+                    it.id ==
+                        request.url.encodedPath
+                            .substringAfterLast('/')
+                            .toLong()
+                }
+            body["day"]?.let { workout.day = it.toInt() }
+            body["name"]?.let { workout.name = it }
+            body["description"]?.let { workout.description = it }
+            respondJson(workoutJson(workout))
+        }
+        server.on(HttpMethod.Put, "/athlete/$OWNER/events/\\d+") { request ->
+            val event =
+                events.single {
+                    it.id ==
+                        request.url.encodedPath
+                            .substringAfterLast('/')
+                            .toLong()
+                }
+            val body = lastBody()
+            if (rejectEventPut) return@on respondJson("{}", HttpStatusCode.BadRequest)
+            if (!eventPutIgnored) body["start_date_local"]?.let { event.start = it }
+            body["name"]?.let { event.name = it }
+            body["description"]?.let { event.description = it }
+            respondJson(eventJson(event))
+        }
+    }
+
+    private fun lastBody(): Map<String, String> =
+        Json
+            .parseToJsonElement(server.requests.last().body)
+            .jsonObject
+            .mapNotNull { (key, value) -> (value as? JsonPrimitive)?.takeUnless { it is JsonNull }?.contentOrNull?.let { key to it } }
+            .toMap()
+
+    private fun workoutJson(w: Workout): String {
+        val (miles, label) = Regex("""- (\d+)mi (\w+)""").find(w.description)!!.destructured
+        val doc = """{"steps":[{"text":"$label","distance":${miles.toDouble() * METERS_PER_MILE}}]}"""
+        return """{"id":${w.id},"folder_id":${w.folderId},"day":${w.day},"name":"${w.name}",""" +
+            """"description":${JsonPrimitive(w.description)},"workout_doc":$doc}"""
+    }
+
+    private fun eventJson(e: Event): String =
+        """{"id":${e.id},"category":"${e.category}","start_date_local":"${e.start}","name":"${e.name}",""" +
+            """"description":${JsonPrimitive(e.description)},"plan_folder_id":${e.folderId},"plan_workout_id":${e.workoutId}}"""
+
+    companion object {
+        const val OWNER = "i900001"
+        const val COACHED = "i900002"
+        const val PLAN = 8L
+        const val OTHER = 9L
+        const val OLD_FOLDER = 7L
+        const val EVENT_OFFSET = 500L
+        const val NOTE_ID = 600L
+        const val OTHER_EVENT_ID = 700L
+        const val METERS_PER_MILE = 1609.344
+        val START: LocalDate = LocalDate.of(2027, 3, 1)
+        val TODAY: LocalDate = LocalDate.of(2027, 3, 3)
+    }
+}

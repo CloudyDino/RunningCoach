@@ -1,13 +1,21 @@
 package com.runningcoach.ui
 
+import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.DtoMapping
+import com.runningcoach.app.MoveEntryStatus
+import com.runningcoach.app.MovePreview
+import com.runningcoach.app.MovePreviewResult
+import com.runningcoach.app.MoveSaveResult
+import com.runningcoach.app.MoveService
 import com.runningcoach.app.PreferencesException
 import com.runningcoach.app.methodId
 import com.runningcoach.app.prefsIo
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AwayPeriodRecord
 import com.runningcoach.data.IntervalsApiException
+import com.runningcoach.data.PlanRecord
+import com.runningcoach.domain.AcceptedDeviation
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CalendarMapper
 import com.runningcoach.domain.CalendarSpan
@@ -15,9 +23,12 @@ import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.FolderCalendar
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.MoveCheck
+import com.runningcoach.domain.PlanDeviations
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.SpanKind
+import com.runningcoach.domain.VerificationReport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,7 +47,9 @@ import java.time.YearMonth
  * workouts supplying zones and volumes. [selection] is the chip or span whose detail is open (AC 30); [dismissed] is set
  * when the user closed the detail, until they choose a chip or span or change the month or plan. [methods] is the
  * training method each folder's stored record names, which the plan picker shows (CA-6). [awayUnreadable] is set while
- * the preferences could not be read, so the grid shows without the athlete's away periods.
+ * the preferences could not be read, so the grid shows without the athlete's away periods. [move] is the move of the
+ * drawer's workout, and [deviations] the deviations the selected plan's record stores as accepted, by workout (move
+ * SPEC AC 114).
  */
 data class CalendarState(
     val loading: Boolean = false,
@@ -52,6 +65,8 @@ data class CalendarState(
     val selection: CalendarSelection? = null,
     val dismissed: Boolean = false,
     val awayUnreadable: Boolean = false,
+    val move: MoveState? = null,
+    val deviations: Map<Long, List<AcceptedDeviation>> = emptyMap(),
 ) {
     /** The chip whose detail is open, if the selection is a chip. */
     val selected: DayEntry? get() = (selection as? CalendarSelection.Entry)?.entry
@@ -80,13 +95,54 @@ sealed interface CalendarSelection {
 }
 
 /**
+ * The move of the selected plan's workout [workoutId], dated [date], in folder [folderId] (move SPEC AC 1–29, 65–74,
+ * 115–117): whether "Move to…" is offered ([status], null while it is checked); the open date picker ([picking]) offering
+ * [first] through [last]; the [preview] of the date chosen, while it is read ([checking]); the accepted deviation and
+ * its [reason]; a [saving] write; and what the last preview or save said: the [notice] of a stale preview, an [error],
+ * [verified], or the [report] whose checks failed.
+ */
+data class MoveState(
+    val folderId: Long,
+    val workoutId: Long,
+    val date: LocalDate,
+    val first: LocalDate,
+    val last: LocalDate,
+    val status: MoveEntryStatus? = null,
+    val picking: Boolean = false,
+    val checking: Boolean = false,
+    val preview: MovePreview? = null,
+    val accepted: Boolean = false,
+    val reason: String = "",
+    val saving: Boolean = false,
+    val notice: String? = null,
+    val error: String? = null,
+    val verified: Boolean = false,
+    val report: VerificationReport? = null,
+) {
+    /** Whether the picker offers [date] (AC 13). */
+    fun selectable(date: LocalDate): Boolean = date in first..last
+
+    /**
+     * Whether Save is enabled (AC 25, 28, 65, 72): a preview with no hard block, and no violation or an accepted one
+     * with a reason, while no save runs.
+     */
+    val canSave: Boolean
+        get() {
+            val check = preview?.check ?: return false
+            return !saving && check.hardBlocks.isEmpty() && (check.violations.isEmpty() || (accepted && reason.isNotBlank()))
+        }
+}
+
+/**
  * Loads the calendar for the selected athlete, and again, back on the applied plan, whenever another athlete is
  * selected, or after any write for the session finishes. Folder and plan reloads, folder choice and month navigation run
- * independently, so none cancels another; every one that builds the grid first makes sure today is known.
+ * independently, so none cancels another; every one that builds the grid first makes sure today is known. The move of a
+ * workout is checked and written by [moves] (move SPEC C21).
  */
 class CalendarHolder(
     private val session: AthleteSession,
     private val scope: CoroutineScope,
+    private val moves: MoveService = MoveService(session),
 ) {
     private val mutableState = MutableStateFlow(CalendarState())
     val state: StateFlow<CalendarState> = mutableState.asStateFlow()
@@ -102,12 +158,17 @@ class CalendarHolder(
     private var monthActivities: List<RunActivity> = emptyList()
     private var awaySpans: List<CalendarSpan> = emptyList()
     private var folderWorkouts: Map<Long, PlanWorkout> = emptyMap()
+    private var records: Map<Long, PlanRecord> = emptyMap()
+    private var statusJob: Job? = null
+    private var previewJob: Job? = null
 
     init {
         refresh()
         session.onAthleteChange(scope) {
             // The owner's folders and their methods stay; nothing of the previous athlete is shown under the new selection.
             listOf(refreshes, folderLoads, monthLoads, awayLoads).forEach(LoadRunner::cancel)
+            // An open picker or preview closes with nothing sent (move SPEC AC 73).
+            listOfNotNull(statusJob, previewJob).forEach(Job::cancel)
             statuses.clear()
             mutableState.update { CalendarState(folders = it.folders, methods = it.methods, month = it.month) }
             monthEvents = emptyList()
@@ -136,6 +197,7 @@ class CalendarHolder(
             val athleteId = session.selectedAthleteId.value
             val prefs = readPrefs()
             val records = prefs?.plans?.values.orEmpty()
+            this@CalendarHolder.records = records.associateBy { it.folderId }
             applyAway(prefs?.settings(athleteId)?.awayPeriods)
             val appliedPlanId = plan.trainingPlanId
             val selected = state.value.selectedFolderId?.takeIf { id -> folders.any { it.id == id } } ?: appliedPlanId
@@ -206,8 +268,11 @@ class CalendarHolder(
         return folderLoads.launch { loadCalendar(id) }
     }
 
-    /** Opens [selection]'s detail. */
-    fun select(selection: CalendarSelection) = mutableState.update { it.copy(selection = selection, dismissed = false) }
+    /** Opens [selection]'s detail, with the move of a movable workout (move SPEC AC 1–10). */
+    fun select(selection: CalendarSelection) {
+        mutableState.update { it.copy(selection = selection, dismissed = false) }
+        startMove((selection as? CalendarSelection.Entry)?.entry)
+    }
 
     /** Opens [entry]'s detail. */
     fun select(entry: DayEntry) = select(CalendarSelection.Entry(entry))
@@ -216,7 +281,199 @@ class CalendarHolder(
      * Closes the detail, the docked default included, until a chip or span is chosen or the month or plan changes; Esc
      * on the overlaid detail calls it too (SPEC AC 112).
      */
-    fun clearSelection() = mutableState.update { it.copy(selection = null, dismissed = true) }
+    fun clearSelection() {
+        mutableState.update { it.copy(selection = null, dismissed = true) }
+        startMove(null)
+    }
+
+    /**
+     * Esc on the calendar (move SPEC AC 70–72): it closes an open preview as Cancel does, else the open picker, else
+     * the detail; while a move is saving it does nothing.
+     */
+    fun escape() {
+        val move = state.value.move
+        when {
+            move?.saving == true -> Unit
+            move?.preview != null || move?.checking == true -> cancelMove()
+            move?.picking == true -> updateMove(move.workoutId) { it.copy(picking = false) }
+            else -> clearSelection()
+        }
+    }
+
+    /**
+     * Whether [entry] is a workout of the selected plan that may be moved: planned, today or later, its event the plan's
+     * or the plan not applied (move SPEC AC 1–5). A disabled one still shows "Move to…" with why ([MoveState.status]).
+     */
+    fun movable(entry: DayEntry): Boolean {
+        val st = state.value
+        val today = st.today ?: return false
+        val folderId = st.selectedFolderId ?: return false
+        return entry.workout != null &&
+            entry.state == EntryState.PLANNED &&
+            entry.date >= today &&
+            (entry.notApplied || entry.event?.planFolderId == folderId)
+    }
+
+    /** Whether [entry]'s chip can be dragged: a movable workout other than the race (move SPEC AC 19). */
+    fun draggable(entry: DayEntry): Boolean = movable(entry) && !entry.race
+
+    /**
+     * The move of [entry], the drawer's workout now, when it is movable; the move being saved stays as it is, and so does
+     * that of the workout already shown.
+     */
+    private fun startMove(entry: DayEntry?) {
+        val current = state.value.move
+        if (current?.saving == true) return
+        val workoutId = entry?.takeIf(::movable)?.workout?.id
+        if (workoutId != null && current?.workoutId == workoutId) return
+        listOfNotNull(statusJob, previewJob).forEach(Job::cancel)
+        val st = state.value
+        val folderId = st.selectedFolderId
+        val range = moveRange()
+        if (entry == null || workoutId == null || folderId == null || range == null) {
+            mutableState.update { it.copy(move = null) }
+            return
+        }
+        mutableState.update { it.copy(move = MoveState(folderId, workoutId, entry.date, range.start, range.endInclusive)) }
+        statusJob = scope.launch { moves.entryStatus(folderId, workoutId).let { s -> updateMove(workoutId) { it.copy(status = s) } } }
+    }
+
+    /**
+     * The dates the selected plan's workouts may move to (move SPEC AC 13): from today, and from its start, through its
+     * end, as the move check reads its range; null without a dated folder holding a workout.
+     */
+    private fun moveRange(): ClosedRange<LocalDate>? {
+        val st = state.value
+        val today = st.today ?: return null
+        val folder = st.folders.firstOrNull { it.id == st.selectedFolderId } ?: return null
+        val dated = (st.calendar as? FolderCalendar.Aligned)?.dated?.takeIf { it.isNotEmpty() } ?: return null
+        val record = records[folder.id]
+        val plan = AnalysisService.classify(folder, dated.map { it.first }, record)
+        val range = MoveCheck.planRange(plan, record?.goalRaceDate?.let(LocalDate::parse))
+        return maxOf(today, range.start)..range.endInclusive
+    }
+
+    /** [transform]s the move of workout [workoutId], if it is still the one shown. */
+    private fun updateMove(
+        workoutId: Long,
+        transform: (MoveState) -> MoveState,
+    ) = mutableState.update { s -> s.copy(move = s.move?.takeIf { it.workoutId == workoutId }?.let(transform) ?: s.move) }
+
+    /** Opens the date picker of "Move to…" when it is enabled (move SPEC AC 13). */
+    fun openMovePicker() {
+        val move = state.value.move ?: return
+        if (move.status != MoveEntryStatus.Enabled || move.saving) return
+        updateMove(move.workoutId) { it.copy(picking = true, error = null, verified = false, report = null) }
+    }
+
+    /**
+     * Checks the move of the drawer's workout to [date] (move SPEC AC 15–17, 21, 68): its own date closes the picker
+     * with no preview; any other is previewed, whether the picker offers it or not, with acceptance and reason cleared.
+     */
+    fun chooseMoveDate(date: LocalDate): Job? {
+        val move = state.value.move ?: return null
+        if (move.saving) return null
+        if (date == move.date) {
+            updateMove(move.workoutId) { it.copy(picking = false) }
+            return null
+        }
+        previewJob?.cancel()
+        updateMove(move.workoutId) {
+            it.copy(
+                picking = false,
+                checking = true,
+                preview = null,
+                accepted = false,
+                reason = "",
+                notice = null,
+                error = null,
+                verified = false,
+                report = null,
+            )
+        }
+        return scope
+            .launch {
+                val result = moves.preview(move.folderId, move.workoutId, date)
+                updateMove(move.workoutId) {
+                    when (result) {
+                        is MovePreviewResult.Ready -> it.copy(checking = false, preview = result.preview)
+                        is MovePreviewResult.Disabled -> it.copy(checking = false, error = result.reason)
+                        is MovePreviewResult.Failure -> it.copy(checking = false, error = result.message)
+                    }
+                }
+            }.also { previewJob = it }
+    }
+
+    /**
+     * A drag of [entry]'s chip let go over [date] (move SPEC AC 18–21): the same preview as choosing that day through
+     * "Move to…", with its hard block if the picker would not offer it; nothing for a chip that cannot be dragged, its
+     * own day, or a drop outside the grid.
+     */
+    fun drop(
+        entry: DayEntry,
+        date: LocalDate?,
+    ): Job? {
+        if (date == null || date == entry.date || !draggable(entry)) return null
+        select(entry)
+        return chooseMoveDate(date)
+    }
+
+    /** Clears the preview and the picker, sending nothing (move SPEC AC 69); not while a save runs (AC 72). */
+    fun cancelMove() {
+        val move = state.value.move ?: return
+        if (move.saving) return
+        previewJob?.cancel()
+        updateMove(move.workoutId) {
+            it.copy(picking = false, checking = false, preview = null, accepted = false, reason = "", notice = null, error = null)
+        }
+    }
+
+    /** Checks or unchecks "Accept deviation", keeping the reason (move SPEC AC 67). */
+    fun setDeviationAccepted(accepted: Boolean) {
+        val move = state.value.move?.takeUnless { it.saving } ?: return
+        updateMove(move.workoutId) { it.copy(accepted = accepted) }
+    }
+
+    /** The deviation's reason as typed, at most [PlanDeviations.MAX_REASON_LENGTH] characters of it (move SPEC AC 66). */
+    fun setDeviationReason(reason: String) {
+        val move = state.value.move?.takeUnless { it.saving } ?: return
+        updateMove(move.workoutId) { it.copy(reason = reason.take(PlanDeviations.MAX_REASON_LENGTH)) }
+    }
+
+    /**
+     * Saves the previewed move when Save is enabled (move SPEC AC 25, 65, 72, 89, 115, 117): the exact preview goes to
+     * [moves], whose write then refreshes the grid. A stale preview is replaced by the fresh one, acceptance and reason
+     * cleared; a result for an athlete no longer selected is dropped.
+     */
+    fun saveMove(): Job? {
+        val move = state.value.move ?: return null
+        val preview = move.preview
+        if (preview == null || !move.canSave) return null
+        updateMove(move.workoutId) { it.copy(saving = true, notice = null, error = null) }
+        val athleteId = session.selectedAthleteId.value
+        return scope.launch {
+            val result = moves.save(preview, move.accepted, move.reason, athleteId)
+            if (session.selectedAthleteId.value != athleteId) return@launch
+            updateMove(move.workoutId) { it.saved(result) }
+        }
+    }
+
+    /** This move once its save returned [result]. */
+    private fun MoveState.saved(result: MoveSaveResult): MoveState {
+        val done = copy(saving = false, preview = null, accepted = false, reason = "")
+        return when (result) {
+            // A move's session is on its new date now; a swap's slot keeps its own.
+            is MoveSaveResult.Success -> {
+                val moved = preview?.check?.changes?.singleOrNull()
+                done.copy(verified = true, date = moved?.to ?: date)
+            }
+            is MoveSaveResult.VerificationFailed -> done.copy(report = result.report)
+            is MoveSaveResult.Failure -> done.copy(error = result.message)
+            is MoveSaveResult.Stale -> done.copy(preview = result.refreshedPreview, notice = STALE_MOVE)
+            is MoveSaveResult.NotWritable -> copy(saving = false, error = result.reason)
+            MoveSaveResult.Busy -> copy(saving = false, error = WRITE_BUSY)
+        }
+    }
 
     /** Today in the athlete's timezone, read once and kept, so every load can build the grid. */
     private suspend fun today(): LocalDate =
@@ -262,7 +519,15 @@ class CalendarHolder(
         val workouts = folder?.let { session.folderWorkouts(it.id) }.orEmpty()
         if (state.value.selectedFolderId != folderId) return
         folderWorkouts = workouts.associateBy { it.id }
-        mutableState.update { it.copy(calendar = folder?.let { f -> CalendarMapper.folderCalendar(f, workouts) }) }
+        val deviations =
+            folderId
+                ?.let(records::get)
+                ?.let(DtoMapping::acceptedDeviations)
+                .orEmpty()
+                .groupBy { it.workoutId }
+        mutableState.update {
+            it.copy(calendar = folder?.let { f -> CalendarMapper.folderCalendar(f, workouts) }, deviations = deviations)
+        }
         rebuildGrid()
     }
 
@@ -274,7 +539,12 @@ class CalendarHolder(
         val st = state.value
         val month = st.month ?: return
         val today = st.today ?: return
-        val weeks = MonthGrid.build(month, monthEvents, monthActivities, folderWorkouts, today, awaySpans)
+        val folderId = st.selectedFolderId
+        val unapplied =
+            (st.calendar as? FolderCalendar.Aligned)
+                ?.takeIf { folderId != null && folderId != st.appliedPlanId }
+                ?.let { UnappliedPlan(checkNotNull(folderId), it.dated) }
+        val weeks = MonthGrid.build(month, monthEvents, monthActivities, folderWorkouts, today, awaySpans, unapplied)
         mutableState.update { s ->
             val days = weeks.flatMap { it.days }
             val selection =
@@ -313,5 +583,8 @@ class CalendarHolder(
 
         /** The intervals.icu page of [entry]'s run, by the activity's id, null for an entry with no run (SPEC AC 110). */
         fun activityUrl(entry: DayEntry): String? = entry.activity?.let { activityUrl(it.id) }
+
+        /** What the drawer says when Save found the plan changed since the preview, which it shows checked again (move SPEC AC 89). */
+        const val STALE_MOVE = "This plan changed; review the move again"
     }
 }

@@ -12,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
@@ -28,10 +29,13 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.runningcoach.app.AcceptResult
 import com.runningcoach.app.AppServices
+import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.CreateResult
+import com.runningcoach.app.MoveEntryStatus
 import com.runningcoach.app.ReplaceInfo
 import com.runningcoach.app.WrittenObject
 import com.runningcoach.data.API_KEY_ACCOUNT
+import com.runningcoach.data.AcceptedDeviationRecord
 import com.runningcoach.data.ActivityDetailDto
 import com.runningcoach.data.ActivityDto
 import com.runningcoach.data.AppPreferences
@@ -66,15 +70,20 @@ import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.TEST_API_KEY
+import com.runningcoach.testing.testClient
 import com.runningcoach.ui.AcceptResultView
 import com.runningcoach.ui.AddedWorkouts
 import com.runningcoach.ui.App
 import com.runningcoach.ui.AppTab
+import com.runningcoach.ui.CalendarHolder
+import com.runningcoach.ui.CalendarScreen
 import com.runningcoach.ui.ChipWorkout
 import com.runningcoach.ui.ConnectionFooter
 import com.runningcoach.ui.CreateResultView
 import com.runningcoach.ui.DayChange
+import com.runningcoach.ui.DayEntry
 import com.runningcoach.ui.KeyPress
+import com.runningcoach.ui.LocalWindowWidth
 import com.runningcoach.ui.OLD_WORKOUTS_DELETED
 import com.runningcoach.ui.PlanPreview
 import com.runningcoach.ui.REALIGN_REPLACES
@@ -94,7 +103,11 @@ import com.runningcoach.ui.theme.ThemeMode
 import com.runningcoach.ui.theme.ext
 import io.ktor.http.HttpMethod
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonArray
@@ -734,6 +747,109 @@ class ScreenshotsTest {
         }
     }
 
+    /**
+     * The drawer's move of a workout (move SPEC AC 22–29, 65, 114): a move with no rule conflict; Sunday's long run swapped
+     * with Thursday's easy run, beside Wednesday's session and onto the injury, with its two violations; the same with
+     * "Accept deviation" checked and a reason; and a moved workout's accepted deviation line.
+     */
+    @Test
+    fun `render the calendar's move preview, its violations, the accepted deviation and its line`() {
+        val thursday = workouts.single { dateOf(it) == today.plusDays(1) }
+        val sunday = workouts.single { dateOf(it) == today.plusDays(4) }
+        val record = PlanRecord(FOLDER, OWNER, OWNER, "DANIELS", requestedStartDate = PLAN_START.toString())
+        val shots =
+            listOf<Pair<String, suspend (CalendarHolder) -> Unit>>(
+                "dark-1440-calendar-move-preview" to { holder ->
+                    holder.select(holder.entryOf(thursday.id))
+                    holder.chooseMoveDate(today.plusDays(2))?.join()
+                },
+                "dark-1440-calendar-move-violation" to { holder ->
+                    holder.select(holder.entryOf(sunday.id))
+                    holder.chooseMoveDate(dateOf(thursday))?.join()
+                },
+                "dark-1440-calendar-move-deviation" to { holder ->
+                    holder.select(holder.entryOf(sunday.id))
+                    holder.chooseMoveDate(dateOf(thursday))?.join()
+                    holder.setDeviationAccepted(true)
+                    holder.setDeviationReason("Long run before the family visit; Thursday is my only free morning")
+                },
+            )
+        for ((name, steps) in shots) {
+            renderCalendar(name, mapOf("$FOLDER" to record)) { holder ->
+                steps(holder)
+                assertTrue(
+                    holder.state.value.move
+                        ?.preview != null,
+                    name,
+                )
+            }
+        }
+        val accepted = AcceptedDeviationRecord(thursday.id, "${dateOf(thursday)}", "Back-to-back hard days", null, "Club run moved")
+        renderCalendar("dark-1440-calendar-move-deviation-line", mapOf("$FOLDER" to record.copy(acceptedDeviations = listOf(accepted)))) {
+            it.select(it.entryOf(thursday.id))
+            assertEquals(
+                MoveEntryStatus.Enabled,
+                it.state
+                    .first { s -> s.move?.status != null }
+                    .move
+                    ?.status,
+            )
+        }
+    }
+
+    private fun CalendarHolder.entryOf(workoutId: Long): DayEntry =
+        state.value.weeks
+            .flatMap { w -> w.days.flatMap { it.entries } }
+            .single { it.workout?.id == workoutId }
+
+    /**
+     * Renders the owner's calendar alone, 1440 wide with the drawer docked, its [plans] stored, once [steps] have run on
+     * its loaded holder and every request they sent has been answered.
+     */
+    private fun renderCalendar(
+        name: String,
+        plans: Map<String, PlanRecord>,
+        steps: suspend (CalendarHolder) -> Unit,
+    ) {
+        val prefs = PreferencesStore(Files.createTempDirectory(temp, name).resolve("preferences.json"))
+        prefs.save(AppPreferences(ownerAthleteId = OWNER, athleteNames = NAMES, plans = plans))
+        val server = syntheticServer(emptyList())
+        runBlocking {
+            val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
+            val services = AppServices({ server.engine }, InMemorySecretStore(), prefs, clock, {}, {}, dispatcher)
+            val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
+            val scope = CoroutineScope(coroutineContext + SupervisorJob())
+            val holder = CalendarHolder(session, scope)
+            val scene =
+                ImageComposeScene(CALENDAR_WIDTH, CALENDAR_HEIGHT, Density(1f), coroutineContext) {
+                    RunningCoachTheme(ThemeMode.DARK) {
+                        CompositionLocalProvider(LocalWindowWidth provides CALENDAR_WIDTH.dp) {
+                            Surface(
+                                Modifier.fillMaxSize(),
+                                color = MaterialTheme.colorScheme.background,
+                            ) { CalendarScreen(holder, NAMES[OWNER]) }
+                        }
+                    }
+                }
+            try {
+                holder.state.first { s -> !s.loading && s.weeks.any { w -> w.days.any { it.entries.isNotEmpty() } } }
+                steps(holder)
+                var image = scene.render()
+                for (frame in 1..COMPONENT_FRAMES) {
+                    delay(FRAME_MS)
+                    image = scene.render(frame * FRAME_MS * 1_000_000)
+                }
+                check(server.inFlight == 0) { "$name still waits for intervals.icu" }
+                val png = image.encodeToData(EncodedImageFormat.PNG) ?: error("encode failed")
+                Files.write(out.resolve("$name.png"), png.bytes)
+            } finally {
+                scene.close()
+                scope.cancel()
+                session.close()
+            }
+        }
+    }
+
     /** The log-out confirmation below the account row (SPEC AC 122); SettingsLayoutTest checks its placement on every run. */
     @Test
     fun `render the settings log-out confirmation below the account row`() {
@@ -1244,6 +1360,10 @@ class ScreenshotsTest {
         // The plan preview's text until it has a plan to show.
         const val PREVIEW_PLACEHOLDER =
             "The preview builds as you fill in the form; nothing is written to intervals.icu until you create the plan."
+
+        /** The move captures' window: the drawer docked, tall enough for a swap's preview. */
+        const val CALENDAR_WIDTH = 1440
+        const val CALENDAR_HEIGHT = 1200
 
         /** More than the header's spacing between Today and Refresh: the stretch that pins the picker right. */
         const val CALENDAR_HEADER_GAP = 100f

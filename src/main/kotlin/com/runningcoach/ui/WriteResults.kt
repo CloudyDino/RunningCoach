@@ -27,6 +27,9 @@ import com.runningcoach.ui.components.Tone
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.ext
 
+/** What a write's result says when another write for the athlete was in flight, so nothing was sent. */
+internal const val WRITE_BUSY = "Another write for this athlete is still running."
+
 /** The receipt's headline once a plan or an edit is on [athleteName]'s calendar: "Applied to Alex Rivera's calendar." */
 internal fun appliedHeadline(athleteName: String?): String = "Applied to ${calendarOf(athleteName)}."
 
@@ -98,7 +101,7 @@ fun CreateResultView(
         }
         is CreateResult.FolderExists -> Notice(folderExistsMessage(result.name), tone = Tone.DANGER)
         is CreateResult.Failure -> Notice(result.message, tone = Tone.DANGER)
-        CreateResult.Busy -> Notice("Another write for this athlete is still running.", tone = Tone.ATTENTION)
+        CreateResult.Busy -> Notice(WRITE_BUSY, tone = Tone.ATTENTION)
         // The holder turns this into the replace dialog and never stores it as a result.
         is CreateResult.NeedsReplaceConfirmation -> Unit
     }
@@ -156,7 +159,7 @@ fun AcceptResultView(
                 }
             }
         is AcceptResult.NotWritable -> Notice("Not written: ${result.reason}.", tone = Tone.ATTENTION)
-        AcceptResult.Busy -> Notice("Another write for this athlete is still running.", tone = Tone.ATTENTION)
+        AcceptResult.Busy -> Notice(WRITE_BUSY, tone = Tone.ATTENTION)
         AcceptResult.Stale ->
             Notice(
                 "Not written: this suggestion is out of date (the plan, its settings, the fitness anchor or the threshold " +

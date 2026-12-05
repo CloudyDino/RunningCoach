@@ -27,7 +27,7 @@ sealed interface Shortcut {
     /** ⌘/: show or hide the list of shortcuts. */
     data object ToggleHelp : Shortcut
 
-    /** Esc: close the shortcut list, else the calendar's drawer. */
+    /** Esc: close the shortcut list, else the calendar's move preview or picker, else its drawer. */
     data object Close : Shortcut
 
     /** ← and → on the Calendar. */

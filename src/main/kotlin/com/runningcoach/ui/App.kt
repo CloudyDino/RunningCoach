@@ -259,7 +259,7 @@ private fun Shell(
                     }
                 }
             Shortcut.ToggleHelp -> shortcuts.helpOpen = !shortcuts.helpOpen
-            Shortcut.Close -> if (shortcuts.helpOpen) shortcuts.helpOpen = false else calendar.clearSelection()
+            Shortcut.Close -> if (shortcuts.helpOpen) shortcuts.helpOpen = false else calendar.escape()
             Shortcut.PreviousMonth -> calendar.stepMonth(-1)
             Shortcut.NextMonth -> calendar.stepMonth(1)
             Shortcut.Today -> calendar.showToday()

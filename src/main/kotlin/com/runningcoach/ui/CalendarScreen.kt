@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,8 +31,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,17 +42,23 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.runningcoach.domain.AcceptedDeviation
 import com.runningcoach.domain.FolderCalendar
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.MISSING
@@ -89,6 +98,7 @@ import com.runningcoach.ui.theme.detailTitle
 import com.runningcoach.ui.theme.ext
 import com.runningcoach.ui.theme.weekFigure
 import java.time.DayOfWeek
+import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.roundToLong
@@ -101,6 +111,9 @@ private val DrawerTop = 72.dp
 
 /** Shown over the grid while the preferences cannot be read, so away periods are missing from it (it still shows). */
 internal const val AWAY_UNREADABLE_NOTE = "Away periods couldn't be loaded, so the calendar doesn't shade them."
+
+/** How strongly a day cell under a dragged chip is tinted, so the day it would move to shows (move SPEC AC 18). */
+private const val DROP_TARGET_ALPHA = 0.16f
 
 /** How strongly a planned workout on a sick or injured day that restricts training shows (AC 28; SPEC AC 20). */
 private const val DE_EMPHASISED_ALPHA = 0.4f
@@ -127,7 +140,12 @@ fun CalendarScreen(
     val detail: (@Composable () -> Unit)? =
         when (selection) {
             is CalendarSelection.Entry -> {
-                { WorkoutDetail(selection.entry, holder::clearSelection) }
+                {
+                    val workoutId = selection.entry.workout?.id
+                    WorkoutDetail(selection.entry, holder::clearSelection, state.deviations[workoutId].orEmpty()) {
+                        state.move?.takeIf { it.workoutId == workoutId }?.let { MoveSection(it, holder) }
+                    }
+                }
             }
             is CalendarSelection.Span -> {
                 { SpanDetail(selection.entry, holder::clearSelection) }
@@ -169,7 +187,16 @@ fun CalendarScreen(
             if (state.awayUnreadable) Notice(AWAY_UNREADABLE_NOTE, tone = Tone.ATTENTION)
             (state.calendar as? FolderCalendar.Misaligned)?.let { Notice(it.error, tone = Tone.ATTENTION) }
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.section)) {
-                MonthGridView(state.weeks, selection, strips = !docked, Modifier.weight(1f), holder::select)
+                MonthGridView(
+                    state.weeks,
+                    selection,
+                    strips = !docked,
+                    Modifier.weight(1f),
+                    holder::select,
+                    holder::draggable,
+                ) { entry, day ->
+                    holder.drop(entry, day)
+                }
                 if (docked) {
                     Box(Modifier.width(DrawerWidth)) {
                         if (detail == null) {
@@ -190,7 +217,9 @@ fun CalendarScreen(
             val pad = pagePadding()
             OverlayDrawer(
                 selection,
-                holder::clearSelection,
+                // A control that had the focus goes as the picker or the preview opens or closes, so the drawer takes it back.
+                state.move?.let { it.picking to (it.preview != null) },
+                holder::escape,
                 Modifier
                     .align(Alignment.TopEnd)
                     .padding(start = pad, top = DrawerTop, end = pad, bottom = pad)
@@ -225,13 +254,15 @@ private fun BoxScope.Scrim(onDismiss: () -> Unit) {
 }
 
 /**
- * The drawer over the grid, scrolling when taller than the window: it takes focus as [selection] opens, so Esc reaches
- * it and calls [onDismiss] (SPEC AC 112).
+ * The drawer over the grid, scrolling when taller than the window: it takes focus as [selection] opens and whenever
+ * [focusKey] changes, so Esc reaches it and calls [onEscape], which closes an open move preview or picker first (SPEC
+ * AC 112, move SPEC AC 70, 71).
  */
 @Composable
 private fun OverlayDrawer(
     selection: CalendarSelection,
-    onDismiss: () -> Unit,
+    focusKey: Any?,
+    onEscape: () -> Unit,
     modifier: Modifier,
     content: @Composable () -> Unit,
 ) {
@@ -241,14 +272,14 @@ private fun OverlayDrawer(
             .focusRequester(focus)
             .focusable()
             .onPreviewKeyEvent { event ->
-                dismissesDrawer(event.key, event.type).also { if (it) onDismiss() }
+                dismissesDrawer(event.key, event.type).also { if (it) onEscape() }
             },
     ) {
         Surface(shape = MaterialTheme.shapes.large, shadowElevation = Elevation.overlay, color = MaterialTheme.colorScheme.surface) {
             Box(Modifier.verticalScroll(rememberScrollState())) { content() }
         }
     }
-    LaunchedEffect(selection) { focus.requestFocus() }
+    LaunchedEffect(selection, focusKey) { focus.requestFocus() }
 }
 
 @Composable
@@ -266,6 +297,16 @@ private fun Legend(
     }
 }
 
+/** A chip being dragged to move its workout: [entry], under the pointer at [point] in the window. */
+private data class ChipDrag(
+    val entry: DayEntry,
+    val point: Offset,
+)
+
+/**
+ * The month grid; a chip [draggable] says may move can be dragged onto a day, whose cell is marked while it is over it,
+ * and let go there it calls [onDrop] with that day, or null outside the grid (move SPEC AC 18–21).
+ */
 @Composable
 private fun MonthGridView(
     weeks: List<CalendarWeek>,
@@ -273,10 +314,26 @@ private fun MonthGridView(
     strips: Boolean,
     modifier: Modifier,
     onSelect: (CalendarSelection) -> Unit,
+    draggable: (DayEntry) -> Boolean,
+    onDrop: (DayEntry, LocalDate?) -> Unit,
 ) {
     // With [strips] the week column becomes a strip above each week; below Compact chips show their title only.
     val compact = LocalWindowWidth.current < Breakpoints.Compact
     val colors = MaterialTheme.colorScheme
+    val cells = remember(weeks) { mutableStateMapOf<LocalDate, Rect>() }
+    var drag by remember { mutableStateOf<ChipDrag?>(null) }
+    val target = drag?.let { dropTarget(cells, it.point) }
+    val chipDrag =
+        ChipDragging(
+            draggable,
+            onStart = { entry, point -> drag = ChipDrag(entry, point) },
+            onMove = { by -> drag = drag?.let { it.copy(point = it.point + by) } },
+            onEnd = {
+                drag?.let { onDrop(it.entry, dropTarget(cells, it.point)) }
+                drag = null
+            },
+            onCancel = { drag = null },
+        )
     Column(
         modifier
             .clip(MaterialTheme.shapes.large)
@@ -300,12 +357,52 @@ private fun MonthGridView(
             }
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
                 week.days.forEach { day ->
-                    DayCell(day, selection, compact, Modifier.weight(1f).fillMaxHeight(), onSelect)
+                    DayCell(
+                        day,
+                        selection,
+                        compact,
+                        Modifier.weight(1f).fillMaxHeight().onGloballyPositioned { cells[day.date] = it.boundsInRoot() },
+                        onSelect,
+                        dropTarget = day.date == target,
+                        chipDrag = chipDrag,
+                    )
                 }
                 if (!strips) WeekSummary(week, Modifier.width(WeekColumnWidth).fillMaxHeight())
             }
             Hairline()
         }
+    }
+}
+
+/** What a chip's drag reports to the grid: whether it may be [draggable], its start, moves, end and cancel. */
+private class ChipDragging(
+    val draggable: (DayEntry) -> Boolean,
+    val onStart: (DayEntry, Offset) -> Unit,
+    val onMove: (Offset) -> Unit,
+    val onEnd: () -> Unit,
+    val onCancel: () -> Unit,
+)
+
+/** [entry]'s chip dragged as [chipDrag] reports it, in window coordinates; a chip that may not move starts no drag (move SPEC AC 19). */
+@Composable
+private fun Modifier.dragToMove(
+    entry: DayEntry,
+    chipDrag: ChipDragging,
+): Modifier {
+    if (!chipDrag.draggable(entry)) return this
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    // The gesture outlives recompositions, so it reports to the grid's latest cells.
+    val current by rememberUpdatedState(chipDrag)
+    return onGloballyPositioned { origin = it.boundsInRoot().topLeft }.pointerInput(entry) {
+        detectDragGestures(
+            onDragStart = { at -> current.onStart(entry, origin + at) },
+            onDragEnd = { current.onEnd() },
+            onDragCancel = { current.onCancel() },
+            onDrag = { change, by ->
+                change.consume()
+                current.onMove(by)
+            },
+        )
     }
 }
 
@@ -316,10 +413,13 @@ private fun DayCell(
     compact: Boolean,
     modifier: Modifier,
     onSelect: (CalendarSelection) -> Unit,
+    dropTarget: Boolean,
+    chipDrag: ChipDragging,
 ) {
     val colors = MaterialTheme.colorScheme
     val background =
         when {
+            dropTarget -> colors.primary.copy(alpha = DROP_TARGET_ALPHA)
             day.isToday -> colors.primary.copy(alpha = 0.07f)
             !day.inMonth -> ext.sidebar.copy(alpha = 0.7f)
             else -> colors.surface
@@ -372,7 +472,7 @@ private fun DayCell(
             WithTooltip(listOfNotNull(entry.kindLabel, entry.title, entry.offTargetLabel(LocalUnits.current)).joinToString(" · ")) {
                 EntryChip(
                     entry,
-                    Modifier.fillMaxWidth().alpha(if (entry.deEmphasised) DE_EMPHASISED_ALPHA else 1f),
+                    Modifier.fillMaxWidth().alpha(if (entry.deEmphasised) DE_EMPHASISED_ALPHA else 1f).dragToMove(entry, chipDrag),
                     compact = compact,
                     selected = entry == selectedEntry,
                     onClick = { onSelect(CalendarSelection.Entry(entry)) },
@@ -449,12 +549,15 @@ internal fun showsTextAtFirst(doc: WorkoutDoc?): Boolean = doc == null
 
 /**
  * A workout's date, zone and state, its profile and steps, its text behind a toggle (shown from the start when it has
- * no structured doc), planned against done, and for a run its intervals.icu page (SPEC AC 109, 110).
+ * no structured doc), planned against done, for a run its intervals.icu page (SPEC AC 109, 110), each of its accepted
+ * [deviations] (move SPEC AC 114), then its [move].
  */
 @Composable
 private fun WorkoutDetail(
     entry: DayEntry,
     onClose: () -> Unit,
+    deviations: List<AcceptedDeviation>,
+    move: @Composable () -> Unit,
 ) {
     val units = LocalUnits.current
     val uriHandler = LocalUriHandler.current
@@ -472,7 +575,7 @@ private fun WorkoutDetail(
             when (entry.state) {
                 EntryState.COMPLETED -> Tag("Done", Tone.SUCCESS)
                 EntryState.MISSED -> Tag("Missed", Tone.DANGER)
-                EntryState.PLANNED -> Tag("Planned")
+                EntryState.PLANNED -> Tag(if (entry.notApplied) NOT_APPLIED else "Planned")
                 EntryState.UNPLANNED -> Tag("Not in the plan")
                 EntryState.NOTE -> Tag("Calendar note")
             }
@@ -504,6 +607,8 @@ private fun WorkoutDetail(
         CalendarHolder.activityUrl(entry)?.let { url ->
             AppButton("Open in intervals.icu", { uriHandler.openUri(url) }, kind = ButtonKind.GHOST)
         }
+        deviations.forEach { Muted(deviationLine(it)) }
+        move()
     }
 }
 

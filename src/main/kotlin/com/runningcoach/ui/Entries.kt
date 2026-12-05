@@ -23,19 +23,26 @@ val DayEntry.look: ChipLook
 
 /**
  * The figure on [this] chip in [units]: the run's distance once done, else the planned distance or time; a missed
- * workout says `missed` instead under its title, but keeps its figure on a [singleLine] chip. Null when there is none.
+ * workout says `missed` instead under its title, but keeps its figure on a [singleLine] chip; a workout of a plan that is
+ * not applied says so after it (move SPEC AC 11). Null when there is none.
  */
 fun DayEntry.chipMeta(
     units: Units,
     singleLine: Boolean = false,
-): String? =
-    when {
-        state == EntryState.MISSED && !singleLine -> "missed"
-        look == ChipLook.DONE && activity?.distanceM != null -> units.distanceWithUnit(activity.distanceM)
-        plannedDistanceM != null -> units.distanceWithUnit(plannedDistanceM)
-        plannedTimeSec != null -> formatMinutes(plannedTimeSec)
-        else -> null
-    }
+): String? {
+    val figure =
+        when {
+            state == EntryState.MISSED && !singleLine -> "missed"
+            look == ChipLook.DONE && activity?.distanceM != null -> units.distanceWithUnit(activity.distanceM)
+            plannedDistanceM != null -> units.distanceWithUnit(plannedDistanceM)
+            plannedTimeSec != null -> formatMinutes(plannedTimeSec)
+            else -> null
+        }
+    return if (notApplied) listOfNotNull(figure, NOT_APPLIED).joinToString(" · ") else figure
+}
+
+/** How a chip and the drawer mark a workout of a plan that is not applied (move SPEC AC 11). */
+const val NOT_APPLIED = "Not applied"
 
 /** What kind of entry [this] is in words: Race, its zone, Run, Note or Workout. */
 val DayEntry.kindLabel: String

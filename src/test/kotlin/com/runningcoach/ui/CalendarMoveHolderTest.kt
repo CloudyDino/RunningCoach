@@ -1,0 +1,392 @@
+package com.runningcoach.ui
+
+import com.runningcoach.app.AthleteSession
+import com.runningcoach.app.MoveEntryStatus
+import com.runningcoach.app.MoveService
+import com.runningcoach.data.AcceptedDeviationRecord
+import com.runningcoach.data.AwayPeriodRecord
+import com.runningcoach.domain.AcceptedDeviation
+import com.runningcoach.domain.CheckNames
+import com.runningcoach.domain.MoveCheck
+import com.runningcoach.domain.PlanDeviations
+import com.runningcoach.ui.MoveCalendar.Companion.COACHED
+import com.runningcoach.ui.MoveCalendar.Companion.NOTE_ID
+import com.runningcoach.ui.MoveCalendar.Companion.OTHER
+import com.runningcoach.ui.MoveCalendar.Companion.OTHER_EVENT_ID
+import com.runningcoach.ui.MoveCalendar.Companion.OWNER
+import com.runningcoach.ui.MoveCalendar.Companion.TODAY
+import com.runningcoach.ui.components.DateCommit
+import com.runningcoach.ui.components.UNAVAILABLE_DATE_MESSAGE
+import com.runningcoach.ui.components.commitDateInput
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
+import java.time.LocalDate
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * The calendar holder's move of a workout (move SPEC AC 1–29, 65–74, 114–117) on [MoveCalendar]: the drawer's entry,
+ * picker, drag and drop, preview, accepted deviation, Cancel and Esc, and Save, every write through [MoveService].
+ */
+class CalendarMoveHolderTest {
+    @TempDir
+    lateinit var dir: Path
+
+    private val calendar by lazy { MoveCalendar(dir) }
+
+    private fun mar(day: Int) = LocalDate.of(2027, 3, day)
+
+    private lateinit var session: AthleteSession
+
+    private suspend fun TestScope.loaded(vararg coached: String): CalendarHolder {
+        session = calendar.session(*coached)
+        val holder = CalendarHolder(session, backgroundScope)
+        holder.refresh().join()
+        return holder
+    }
+
+    private fun CalendarHolder.entries() = state.value.weeks.flatMap { w -> w.days.flatMap { it.entries } }
+
+    private fun CalendarHolder.entryOf(workoutId: Long) = entries().single { it.workout?.id == workoutId }
+
+    /** Opens [workoutId]'s drawer and waits until "Move to…" is checked. */
+    private suspend fun CalendarHolder.opened(workoutId: Long): MoveState {
+        select(entryOf(workoutId))
+        return state.first { it.move?.workoutId == workoutId && it.move?.status != null }.move!!
+    }
+
+    private val move: CalendarHolder.() -> MoveState get() = { assertNotNull(state.value.move) }
+
+    private fun awayOn(
+        date: LocalDate,
+        note: String = "Trip",
+    ) = calendar.store.updateAthlete(OWNER) { it.copy(awayPeriods = listOf(AwayPeriodRecord("$date", "$date", note = note))) }
+
+    @Test
+    fun `AC 1, 2, 3 and 5 only a planned workout of the plan, today or later, offers Move to`() =
+        runTest {
+            val holder = loaded()
+
+            assertEquals(MoveEntryStatus.Enabled, holder.opened(81).status)
+            // A done workout, a note, another plan's workout, and a workout dated before today.
+            val done = holder.entryOf(80)
+            assertEquals(EntryState.COMPLETED, done.state)
+            for (entry in listOf(
+                done,
+                holder.entries().single { it.event?.id == NOTE_ID },
+                holder.entries().single {
+                    it.event?.id ==
+                        OTHER_EVENT_ID
+                },
+            )) {
+                holder.select(entry)
+                assertNull(holder.state.value.move, entry.title)
+            }
+            assertFalse(holder.movable(holder.entryOf(81).copy(date = mar(2))))
+            assertTrue(calendar.server.writes().isEmpty())
+        }
+
+    @Test
+    fun `AC 8, 9 and 10 Move to is disabled without a record, for today's workout after today's run, and without a time zone`() =
+        runTest {
+            calendar.runToday = true
+            assertEquals(MoveEntryStatus.Disabled(MoveCheck.RAN_TODAY), loaded().opened(85).status)
+            calendar.runToday = false
+            calendar.storeRecord(null)
+            assertEquals(MoveEntryStatus.Disabled(MoveService.NO_RECORD), loaded().opened(81).status)
+            calendar.storeRecord()
+            calendar.timezone = null
+            assertEquals(MoveEntryStatus.Disabled(MoveCheck.NO_TIME_ZONE), loaded().opened(81).status)
+        }
+
+    @Test
+    fun `AC 11 and 12 an unapplied plan shows its workouts as Not applied chips and no plan's workout events, and they move`() =
+        runTest {
+            calendar.store.update { it.copy(plans = it.plans + ("$OTHER" to calendar.record().copy(folderId = OTHER))) }
+            val holder = loaded()
+
+            holder.selectFolder(OTHER).join()
+
+            val entries = holder.entries()
+            val notApplied = entries.filter { it.notApplied }
+            assertEquals(listOf(91L to mar(3), 92L to mar(10)), notApplied.map { it.workout?.id to it.date })
+            assertTrue(notApplied.all { it.state == EntryState.PLANNED && it.event == null })
+            // Neither the applied plan's nor an old plan's workout events; the note, and the done run, as a run.
+            assertTrue(entries.none { it.event?.category == "WORKOUT" }, "$entries")
+            assertTrue(entries.any { it.event?.id == NOTE_ID })
+            assertEquals(EntryState.UNPLANNED, entries.single { it.activity?.id == "r1" }.state)
+            assertEquals(MoveEntryStatus.Enabled, holder.opened(92).status)
+        }
+
+    @Test
+    fun `AC 13 to 17 the picker offers today to the plan's end, its own date closes it, and a date previews a move or a swap`() =
+        runTest {
+            val holder = loaded()
+            holder.opened(81)
+
+            holder.openMovePicker()
+
+            val picking = holder.move()
+            assertTrue(picking.picking)
+            assertEquals(listOf(false, true, true, false), listOf(mar(2), TODAY, mar(9), mar(10)).map(picking::selectable))
+            // A typed date the picker does not offer is a field error, never a preview.
+            assertEquals(DateCommit.Error(UNAVAILABLE_DATE_MESSAGE), commitDateInput("2027-03-10", null, picking::selectable))
+            val requests = calendar.server.requests.size
+            assertNull(holder.chooseMoveDate(mar(4)))
+            assertFalse(holder.move().picking)
+            assertNull(holder.move().preview)
+            assertEquals(requests, calendar.server.requests.size)
+
+            holder.chooseMoveDate(mar(6))!!.join()
+            assertEquals(
+                listOf(81L to mar(6)),
+                holder
+                    .move()
+                    .preview!!
+                    .check.changes
+                    .map { it.workoutId to it.to },
+            )
+            holder.chooseMoveDate(mar(5))!!.join()
+            assertEquals(
+                listOf(81L, 82L),
+                holder
+                    .move()
+                    .preview!!
+                    .check.changes
+                    .map { it.workoutId },
+            )
+            assertTrue(calendar.server.writes().isEmpty())
+        }
+
+    @Test
+    fun `AC 18 to 21 a drop previews as the picker does, its own day or outside the grid nothing, and an unoffered day its block`() =
+        runTest {
+            val holder = loaded()
+            holder.opened(81)
+            holder.chooseMoveDate(mar(6))!!.join()
+            val picked = holder.move().preview
+            holder.cancelMove()
+
+            holder.drop(holder.entryOf(81), mar(6))!!.join()
+
+            assertEquals(picked, holder.move().preview)
+            holder.cancelMove()
+            assertNull(holder.drop(holder.entryOf(81), mar(4)))
+            assertNull(holder.drop(holder.entryOf(81), null))
+            assertNull(holder.move().preview)
+            // A done workout, or the race, cannot be dragged.
+            assertFalse(holder.draggable(holder.entryOf(80)))
+            assertFalse(holder.draggable(holder.entryOf(81).copy(race = true)))
+            assertNull(holder.drop(holder.entryOf(80), mar(6)))
+
+            holder.drop(holder.entryOf(81), mar(2))!!.join()
+            assertEquals(
+                listOf(MoveCheck.PAST),
+                holder
+                    .move()
+                    .preview!!
+                    .check.hardBlocks,
+            )
+            assertFalse(holder.move().canSave)
+        }
+
+    @Test
+    fun `AC 25 to 29 and 65 to 68 Save needs no hard block, and an accepted deviation with a reason for a violation`() =
+        runTest {
+            awayOn(mar(6))
+            val holder = loaded()
+            holder.opened(81)
+            holder.chooseMoveDate(mar(8))!!.join()
+            assertEquals(
+                emptyList(),
+                holder
+                    .move()
+                    .preview!!
+                    .check.violations,
+            )
+            assertTrue(holder.move().canSave)
+
+            holder.chooseMoveDate(mar(6))!!.join()
+            assertEquals(
+                listOf("Unavailable day"),
+                holder
+                    .move()
+                    .preview!!
+                    .check.violations
+                    .map { it.label },
+            )
+            assertFalse(holder.move().canSave)
+            holder.setDeviationAccepted(true)
+            holder.setDeviationReason("   ")
+            assertFalse(holder.move().canSave)
+            holder.setDeviationReason("x".repeat(250))
+            assertEquals(PlanDeviations.MAX_REASON_LENGTH, holder.move().reason.length)
+            assertTrue(holder.move().canSave)
+            holder.setDeviationAccepted(false)
+            assertFalse(holder.move().canSave)
+            assertEquals(PlanDeviations.MAX_REASON_LENGTH, holder.move().reason.length)
+
+            holder.setDeviationAccepted(true)
+            holder.chooseMoveDate(mar(8))!!.join()
+            assertFalse(holder.move().accepted)
+            assertEquals("", holder.move().reason)
+        }
+
+    @Test
+    fun `AC 69 to 71 Cancel and the first Esc clear the preview, Esc closes the picker, and the next Esc the drawer`() =
+        runTest {
+            val holder = loaded()
+            holder.opened(81)
+            holder.chooseMoveDate(mar(6))!!.join()
+            val requests = calendar.server.requests.size
+
+            holder.cancelMove()
+            assertEquals(requests, calendar.server.requests.size)
+            assertNull(holder.move().preview)
+            assertNotNull(holder.state.value.selection)
+            holder.chooseMoveDate(mar(6))!!.join()
+            holder.escape()
+            assertNull(holder.move().preview)
+            assertNotNull(holder.state.value.selection)
+            holder.openMovePicker()
+            holder.escape()
+            assertFalse(holder.move().picking)
+            assertNull(holder.move().preview)
+            assertNotNull(holder.state.value.selection)
+            holder.escape()
+
+            assertNull(holder.state.value.selection)
+            assertTrue(calendar.server.writes().isEmpty())
+        }
+
+    @Test
+    fun `AC 72 while a save runs Save is disabled, and Cancel, Esc and the deviation change neither the preview nor the save`() =
+        runTest {
+            val holder = loaded()
+            holder.opened(81)
+            holder.chooseMoveDate(mar(6))!!.join()
+            val gate = CompletableDeferred<Unit>()
+            calendar.putGate = gate
+
+            val save = holder.saveMove()!!
+            calendar.putReached.await()
+            val saving = holder.move()
+            assertTrue(saving.saving)
+            assertFalse(saving.canSave)
+            holder.cancelMove()
+            holder.escape()
+            holder.setDeviationAccepted(true)
+            holder.clearSelection()
+            assertEquals(saving, holder.move())
+            assertNull(holder.saveMove())
+
+            gate.complete(Unit)
+            save.join()
+            assertTrue(holder.move().verified)
+            assertNull(holder.move().preview)
+        }
+
+    @Test
+    fun `AC 73 another athlete selected closes the picker and the preview, sending nothing`() =
+        runTest {
+            val holder = loaded(COACHED)
+            holder.opened(81)
+            holder.chooseMoveDate(mar(6))!!.join()
+
+            assertNotNull(holder.move().preview)
+
+            session.select(COACHED)
+
+            assertNull(holder.state.first { it.move == null }.move)
+            assertTrue(calendar.server.writes().isEmpty())
+        }
+
+    @Test
+    fun `AC 89 and 156 a preview stale at Save is replaced by the fresh one, its acceptance cleared, with the notice`() =
+        runTest {
+            awayOn(mar(6))
+            val holder = loaded()
+            holder.opened(81)
+            holder.chooseMoveDate(mar(6))!!.join()
+            holder.setDeviationAccepted(true)
+            holder.setDeviationReason("Trip moved")
+            awayOn(mar(6), note = "Conference")
+
+            holder.saveMove()!!.join()
+
+            val stale = holder.move()
+            assertEquals(CalendarHolder.STALE_MOVE, stale.notice)
+            assertTrue(
+                "Conference" in
+                    stale.preview!!
+                        .check.violations
+                        .single()
+                        .reason,
+            )
+            assertFalse(stale.accepted)
+            assertEquals("", stale.reason)
+            assertTrue(calendar.server.writes().isEmpty())
+        }
+
+    @Test
+    fun `AC 114 to 116 a saved move is verified, its chip shows on its new date, and its drawer lists the accepted deviation`() =
+        runTest {
+            awayOn(mar(6))
+            val holder = loaded()
+            holder.opened(81)
+            holder.chooseMoveDate(mar(6))!!.join()
+            holder.setDeviationAccepted(true)
+            holder.setDeviationReason("Work trip")
+
+            holder.saveMove()!!.join()
+
+            assertTrue(holder.move().verified)
+            val moved =
+                holder.state.first { s ->
+                    !s.loading &&
+                        s.weeks.any { w -> w.days.any { d -> d.date == mar(6) && d.entries.any { it.workout?.id == 81L } } }
+                }
+            assertEquals(listOf(AcceptedDeviation(81, mar(6), "Unavailable day", null, "Work trip")), moved.deviations[81L])
+            assertEquals("Deviation accepted: Unavailable day — Work trip", deviationLine(moved.deviations.getValue(81L).single()))
+            assertEquals(mar(6), holder.move().date)
+            assertEquals(
+                listOf(AcceptedDeviationRecord(81, "2027-03-06", "Unavailable day", null, "Work trip")),
+                calendar.store
+                    .load()
+                    .plans
+                    .getValue("8")
+                    .acceptedDeviations,
+            )
+        }
+
+    @Test
+    fun `AC 117 a failed write shows its message, and a failed read-back lists its failing checks`() =
+        runTest {
+            calendar.rejectEventPut = true
+            val holder = loaded()
+            holder.opened(81)
+            holder.chooseMoveDate(mar(6))!!.join()
+
+            holder.saveMove()!!.join()
+
+            val error = assertNotNull(holder.move().error)
+            assertTrue("Restored workout 81" in error, error)
+            assertNull(holder.move().preview)
+
+            calendar.rejectEventPut = false
+            calendar.eventPutIgnored = true
+            holder.chooseMoveDate(mar(6))!!.join()
+            holder.saveMove()!!.join()
+            val failed = assertNotNull(holder.move().report)
+            assertTrue(failed.failing.any { it.name == CheckNames.MOVE_EVENT }, "$failed")
+            assertFalse(holder.move().verified)
+        }
+}

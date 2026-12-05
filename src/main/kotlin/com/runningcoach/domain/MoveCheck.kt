@@ -137,6 +137,15 @@ object MoveCheck {
         )
     }
 
+    /**
+     * The days [plan], which holds a workout, may hold one on (AC 13, 32–34): from its requested start, else its first
+     * workout, through [raceDay], a Race plan's race, else its last workout.
+     */
+    fun planRange(
+        plan: AnalysedPlan,
+        raceDay: LocalDate?,
+    ): ClosedRange<LocalDate> = (plan.requestedStartDate ?: plan.workouts.minOf { it.date })..(raceDay ?: plan.workouts.maxOf { it.date })
+
     /** The planned volume of the Monday–Sunday week starting [monday]. */
     private fun AnalysedPlan.volumeInWeekOf(monday: LocalDate): Double =
         workouts.filter { mondayOnOrBefore(it.date) == monday }.sumOf { it.volume }
@@ -156,8 +165,9 @@ object MoveCheck {
     ): List<String> {
         val destination = input.destination
         val today = input.today
-        val first = plan.requestedStartDate ?: plan.workouts.minOf { it.date }
-        val last = raceDay ?: plan.workouts.maxOf { it.date }
+        val range = planRange(plan, raceDay)
+        val first = range.start
+        val last = range.endInclusive
         return buildList {
             if (source.date < today || destination < today) add(PAST)
             if (destination < first) add("Before the plan's start (${formatDisplayDate(first)})")

@@ -44,7 +44,8 @@ enum class EntryState(
  * One chip on the month grid. [zone] is the workout's main training zone, null when the workout is unknown;
  * [plannedDistanceM] / [plannedTimeSec] are the workout's volume as the domain estimates it, each present only when
  * the workout states that kind of volume; [activity] is the run that completed it. A planned workout on a day a LIMITED
- * or UNAVAILABLE SICK or INJURED span covers is [deEmphasised] (AC 28, 29; SPEC AC 20).
+ * or UNAVAILABLE SICK or INJURED span covers is [deEmphasised] (AC 28, 29; SPEC AC 20). A workout of the selected plan
+ * that is not applied has no event and is [notApplied] (move SPEC AC 11).
  */
 data class DayEntry(
     val date: LocalDate,
@@ -58,11 +59,22 @@ data class DayEntry(
     val workout: PlanWorkout?,
     val activity: RunActivity?,
     val deEmphasised: Boolean = false,
+    val notApplied: Boolean = false,
 ) {
     /** Whether [other] is the same workout or run, possibly rebuilt from newer reads. */
     fun sameAs(other: DayEntry): Boolean =
-        if (event != null) other.event?.id == event.id else activity != null && other.event == null && other.activity?.id == activity.id
+        when {
+            event != null -> other.event?.id == event.id
+            notApplied -> other.notApplied && other.workout?.id == workout?.id
+            else -> activity != null && other.event == null && other.activity?.id == activity.id
+        }
 }
+
+/** The selected plan [folderId] when it is not the athlete's applied plan, with its workouts and their dates (move SPEC AC 11). */
+data class UnappliedPlan(
+    val folderId: Long,
+    val dated: List<Pair<PlanWorkout, LocalDate>>,
+)
 
 /**
  * A SICK, INJURED, HOLIDAY or away span on [date], one of the days it covers. Its [label] is its category, then its
@@ -156,7 +168,9 @@ object MonthGrid {
      * The week rows of [month]. [events] and [activities] may reach past the grid (see [readSpan]): they pair with each
      * other across its edges, but only chips and runs dated on the grid are shown and counted. A span, the athlete's
      * [awaySpans] among them, shows on every grid day it covers, however long before the grid it started (AC 21, 24, 26);
-     * a planned workout is dimmed only under an illness span that restricts training (AC 20).
+     * a planned workout is dimmed only under an illness span that restricts training (AC 20). With an [unapplied] plan
+     * selected, its workouts show as Not applied chips on their dates in place of every plan's workout events; a run
+     * paired with one of those shows as a run (move SPEC AC 11, 12).
      */
     fun build(
         month: YearMonth,
@@ -165,9 +179,15 @@ object MonthGrid {
         workouts: Map<Long, PlanWorkout>,
         today: LocalDate,
         awaySpans: List<CalendarSpan> = emptyList(),
+        unapplied: UnappliedPlan? = null,
     ): List<CalendarWeek> {
         val (first, last) = span(month)
-        val byDate = entries(events, activities, workouts, today).groupBy { it.date }
+        val shown = if (unapplied == null) events else events.filterNot { it.category == CalendarEvent.WORKOUT && it.planFolderId != null }
+        val notApplied =
+            unapplied?.dated.orEmpty().map { (workout, date) ->
+                workoutEntry(date, workout.name, EntryState.PLANNED, workout).copy(notApplied = true)
+            }
+        val byDate = (entries(shown, activities, workouts, today) + notApplied).groupBy { it.date }
         val spans = EventSpans.spans(events) + awaySpans
         val runDistance =
             activities
@@ -215,8 +235,7 @@ object MonthGrid {
             CalendarMapper.eventStatuses(events.filter { it.id !in spanIds }, activities, today).map { status ->
                 val event = status.event
                 val workout = event.planWorkoutId?.let(workouts::get)
-                val leaves = workout?.doc?.leaves().orEmpty()
-                DayEntry(
+                workoutEntry(
                     date = event.date,
                     title = event.name.ifBlank { workout?.name ?: if (event.category == CalendarEvent.WORKOUT) "Workout" else "Note" },
                     state =
@@ -226,12 +245,8 @@ object MonthGrid {
                             status.state == EventState.MISSED -> EntryState.MISSED
                             else -> EntryState.PLANNED
                         },
-                    zone = workout?.let { WorkoutClassifier.mainZone(it.doc?.steps.orEmpty()) },
-                    race = workout?.let(WorkoutClassifier::isLabelledRace) ?: event.category.startsWith("RACE"),
-                    plannedDistanceM = workout?.let { volume(it, leaves, VolumeUnit.DISTANCE_M) { leaf -> leaf.distanceM } },
-                    plannedTimeSec = workout?.let { volume(it, leaves, VolumeUnit.TIME_SEC) { leaf -> leaf.durationSec } },
-                    event = event,
                     workout = workout,
+                    event = event,
                     activity = status.activityId?.let { id -> activities.firstOrNull { it.id == id } },
                 )
             }
@@ -253,6 +268,30 @@ object MonthGrid {
                     )
                 }
         return (planned + unplanned).sortedBy { it.date }
+    }
+
+    /** A chip of [workout] on [date] in [state]: its zone, race mark and volumes from the workout, [event] and [activity] as given. */
+    private fun workoutEntry(
+        date: LocalDate,
+        title: String,
+        state: EntryState,
+        workout: PlanWorkout?,
+        event: CalendarEvent? = null,
+        activity: RunActivity? = null,
+    ): DayEntry {
+        val leaves = workout?.doc?.leaves().orEmpty()
+        return DayEntry(
+            date = date,
+            title = title,
+            state = state,
+            zone = workout?.let { WorkoutClassifier.mainZone(it.doc?.steps.orEmpty()) },
+            race = workout?.let(WorkoutClassifier::isLabelledRace) ?: event?.category?.startsWith("RACE") ?: false,
+            plannedDistanceM = workout?.let { volume(it, leaves, VolumeUnit.DISTANCE_M) { leaf -> leaf.distanceM } },
+            plannedTimeSec = workout?.let { volume(it, leaves, VolumeUnit.TIME_SEC) { leaf -> leaf.durationSec } },
+            event = event,
+            workout = workout,
+            activity = activity,
+        )
     }
 
     /** [workout]'s domain volume in [unit], or null when none of its steps states that kind of volume. */
