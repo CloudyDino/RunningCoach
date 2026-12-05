@@ -353,7 +353,10 @@ and chapter) or is marked as the app's own choice.
   a given target.
 - **Per-run step**: no run is longer than the larger of the athlete's longest run of the last 4 completed weeks and
   the longest run in earlier plan weeks, plus one per-session step: 1 mi for Daniels, the Singles time step below
-  for Singles. app default (no book source)
+  for Singles. The plan builds its long runs up from the per-run baseline, so full week 1's longest run may sit below
+  that recent run. Decision (user, QA report 2026-12-05): that conservative start stays, and a Race or Base plan whose
+  week-1 longest run is more than the rounding tolerance below the recent longest run says so in the preview: "Long
+  runs start below your recent 3.0 mi and build up." app default (no book source)
 - **Rounding tolerance**: the generator sizes runs in tenths of a mile (Daniels) or whole minutes (Singles) and
   floors them, so a week may land up to 2 of those units, 0.2 mi or 2 min, from the volume its level gives it. Rule 1
   lets a week pass its allowed volume and the ceiling by that much, and the safe-build warning treats a ceiling within

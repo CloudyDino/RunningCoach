@@ -16,8 +16,8 @@ import com.runningcoach.ui.theme.Spacing
  * The plan builder's non-blocking notes under the plan type's fields: the hand-off after a recovery with its two
  * actions (SPEC AC 130), the race-day note (AC 211), the readiness note's lines, or before a race date its
  * base advice, in the display unit (AC 160, 161) and the
- * preview's later-race note (AC 46) and its new-territory notice ([NewTerritory.warning]). None blocks the preview or
- * Create.
+ * preview's later-race note (AC 46), its new-territory notice ([NewTerritory.warning]) and the note that its long runs
+ * start below the runner's recent longest run ([PlanNotes.longRunStart], QA-27). None blocks the preview or Create.
  */
 @Composable
 internal fun PlanNoticeRows(
@@ -42,5 +42,6 @@ internal fun PlanNoticeRows(
     state.preview?.laterRaceNote?.let { Notice(it.message(), tone = Tone.ATTENTION) }
     state.preview?.let { plan ->
         NewTerritory.warning(plan)?.let { Notice(it.message { v -> units.volume(plan.spec.method.volumeUnit, v) }, tone = Tone.ATTENTION) }
+        PlanNotes.longRunStart(plan) { v -> units.volume(plan.spec.method.volumeUnit, v) }?.let { Notice(it) }
     }
 }

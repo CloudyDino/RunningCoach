@@ -23,6 +23,24 @@ object PlanNotes {
             .firstOrNull { it.effectiveAvailability == Availability.UNAVAILABLE }
             ?.let(::raceDayInside)
 
+    /**
+     * The note when [plan], a Race or Base plan, starts its long runs below the runner's recent longest run (QA-27): the
+     * generator starts conservatively, from the per-run baseline, and builds up, so full week 1's longest run may be well
+     * under the longest of the last 4 weeks. Null when it is not, by more than the rounding tolerance, or the basis has no
+     * recent longest run. The figure reads by [format].
+     */
+    fun longRunStart(
+        plan: GeneratedPlan,
+        format: (Double) -> String,
+    ): String? {
+        if (plan.intent.planType != PlanType.RACE && plan.intent.planType != PlanType.BASE) return null
+        val recent = plan.spec.basis.recentLongestRun ?: return null
+        val week1 = plan.weeks.firstOrNull { it.fullWeek == 1 }?.index ?: return null
+        val longest = plan.workouts.filter { it.weekIndex == week1 && it.kind != WorkoutKind.RACE }.maxOfOrNull { it.volume } ?: return null
+        if (longest >= recent - ProgressionRule.roundingTolerance(plan.spec.method.volumeUnit)) return null
+        return "Long runs start below your recent ${format(recent)} and build up."
+    }
+
     /** The hand-off notice after a recovery whose last day is [lastRecoveryDay] (SPEC AC 130). */
     fun handOff(lastRecoveryDay: LocalDate): String =
         "Your recovery runs to ${lastRecoveryDay.format(DAY_MONTH)}. Continue with a new plan from then."
