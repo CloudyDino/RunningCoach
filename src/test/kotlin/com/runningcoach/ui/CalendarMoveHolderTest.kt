@@ -356,6 +356,38 @@ class CalendarMoveHolderTest {
         }
 
     @Test
+    fun `SEC-1 an athlete switched away and back while a save's first PUT is held still stops the save and restores it`() =
+        runTest {
+            val holder = loaded(COACHED)
+            holder.opened(81)
+            holder.chooseMoveDate(mar(6))!!.join()
+            val gate = CompletableDeferred<Unit>()
+            calendar.putGate = gate
+            val save = holder.saveMove()!!
+            calendar.putReached.await()
+
+            session.select(COACHED)
+            holder.state.first { it.move == null }
+            session.select(OWNER)
+            gate.complete(Unit)
+            save.join()
+
+            // The owner is selected again, but the switch in between stops the save: the held PUT is restored, no event written.
+            val writes = calendar.server.writes()
+            assertEquals(listOf("/athlete/$OWNER/workouts/81", "/athlete/$OWNER/workouts/81"), writes.map { it.path })
+            assertTrue(""""day":3""" in writes.last().body, writes.last().body)
+            assertEquals(3, calendar.workouts.single { it.id == 81L }.day)
+            assertEquals("2027-03-04T00:00:00", calendar.event(81).start)
+            assertEquals(
+                calendar.record(),
+                calendar.store
+                    .load()
+                    .plans
+                    .getValue("8"),
+            )
+        }
+
+    @Test
     fun `AC 73 another plan chosen closes the picker and the preview, and leaves nothing to save`() =
         runTest {
             calendar.store.update { it.copy(plans = it.plans + ("$OTHER" to calendar.record().copy(folderId = OTHER))) }

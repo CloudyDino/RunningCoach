@@ -163,8 +163,8 @@ class MoveService(
     /**
      * Writes [preview]'s move for [athleteId] under their write lock, once every input it was checked from reads the same
      * again (AC 88–92, 156): the workout PUT(s) under the owner, then, for the applied plan, the event PUT(s) under the
-     * athlete, restoring what was written if one fails (AC 93–96) or once [athleteId] is no longer the selected athlete,
-     * then a GET-only read-back. Never with a hard block, nor with a violation unless [accepted] with a non-blank [reason]
+     * athlete, restoring what was written if one fails (AC 93–96) or once another athlete has been selected since the save
+     * began, then a GET-only read-back. Never with a hard block, nor with a violation unless [accepted] with a non-blank [reason]
      * (AC 28, 65).
      */
     suspend fun save(
@@ -174,6 +174,7 @@ class MoveService(
         athleteId: String = session.selectedAthleteId.value,
     ): MoveSaveResult {
         if (preview.athleteId != athleteId) return MoveSaveResult.NotWritable(OTHER_ATHLETE)
+        val selection = session.selectionEpoch
         preview.check.hardBlocks
             .firstOrNull()
             ?.let { return MoveSaveResult.NotWritable(it) }
@@ -182,7 +183,7 @@ class MoveService(
         }
         return session.writes.runOrBusy(athleteId, MoveSaveResult.Busy) {
             try {
-                saveExclusive(preview, accepted, reason, athleteId)
+                saveExclusive(preview, accepted, reason, athleteId, selection)
             } catch (e: IntervalsApiException) {
                 MoveSaveResult.Failure("${e.method} ${e.path}", "${e.message} Nothing was written.")
             } catch (e: PreferencesException) {
@@ -194,13 +195,15 @@ class MoveService(
     /**
      * [save] under the lock: what is written comes from the move checked again now, never from [preview]'s check, which is
      * only compared with it. A preview that is not exactly the fresh one, an input changed or its check altered, is Stale;
-     * the fresh check's hard blocks and violations are gated again.
+     * the fresh check's hard blocks and violations are gated again. [selection] is the session's selection epoch when the
+     * save began.
      */
     private suspend fun saveExclusive(
         preview: MovePreview,
         accepted: Boolean,
         reason: String,
         athleteId: String,
+        selection: Long,
     ): MoveSaveResult {
         val read = read(preview.folderId, athleteId) ?: return MoveSaveResult.NotWritable(NOT_FOUND)
         read.refusal?.let { return MoveSaveResult.NotWritable(it) }
@@ -243,9 +246,9 @@ class MoveService(
 
         val written = mutableListOf<Write>()
         for (write in writes) {
-            // Once another athlete is selected, no write of this move goes out for the previous one: what it wrote is
-            // restored and the rest is never sent.
-            if (session.selectedAthleteId.value != athleteId) {
+            // Once another athlete is selected, even if [athleteId] is selected again since, no write of this move goes
+            // out: what it wrote is restored and the rest is never sent.
+            if (session.selectedAthleteId.value != athleteId || session.selectionEpoch != selection) {
                 return restored(write.call, "${write.call} was not sent: $SWITCHED", written, writes)
             }
             try {

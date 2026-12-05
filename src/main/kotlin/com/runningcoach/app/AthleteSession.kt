@@ -21,6 +21,7 @@ import java.time.Clock
 import java.time.DateTimeException
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.concurrent.atomic.AtomicLong
 
 /** Weeks of activity history the dashboard shows, ending today. */
 const val DASHBOARD_WEEKS = 12
@@ -71,12 +72,26 @@ class AthleteSession(
     private val selected = MutableStateFlow(ownerId)
     val selectedAthleteId: StateFlow<String> = selected.asStateFlow()
 
+    private val selections = AtomicLong()
+
+    /**
+     * Counts the changes of the selected athlete, so a write that captured it sees a switch away and back (A→B→A) that
+     * [selectedAthleteId] alone would not.
+     */
+    val selectionEpoch: Long get() = selections.get()
+
+    private fun selectId(athleteId: String) {
+        if (selected.value == athleteId) return
+        selections.incrementAndGet()
+        selected.value = athleteId
+    }
+
     /** Replaces the coached athletes; selects the owner when the selected athlete is no longer listed. */
     fun setCoached(coachedIds: List<String>) {
         val next = Companion.athleteIds(ownerId, coachedIds)
         requireValidIds(next)
         ids.value = next
-        if (selected.value !in next) selected.value = ownerId
+        if (selected.value !in next) selectId(ownerId)
     }
 
     private fun requireValidIds(list: List<String>) =
@@ -93,7 +108,7 @@ class AthleteSession(
     /** Switches every athlete-scoped read to [athleteId], one of [athleteIds]. */
     fun select(athleteId: String) {
         require(athleteId in athleteIds) { "Unknown athlete id: $athleteId" }
-        selected.value = athleteId
+        selectId(athleteId)
     }
 
     /** The plan applied to [athleteId], by default the selected athlete. */
