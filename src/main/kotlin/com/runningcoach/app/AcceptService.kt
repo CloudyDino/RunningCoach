@@ -115,10 +115,40 @@ class AcceptService(
         val written = mutableListOf(workout)
         // Once the workout is written, every later failure is reported with it rather than thrown past it.
         return try {
+            dropDeviations(ctx, workoutId)
             afterWorkoutPut(ctx, workoutId, athleteId, pre, appliedStart, written)
         } catch (e: IntervalsApiException) {
             val call = "${e.method} ${e.path}"
             AcceptResult.Failure(call, written.toList(), "$call failed after the workout was written (${e.message}).")
+        } catch (e: PreferencesException) {
+            AcceptResult.Failure(PREFERENCES_CALL, written.toList(), "${e.message} The workout was written; its accepted deviations stand.")
+        }
+    }
+
+    /**
+     * Removes from [ctx]'s plan record the deviations accepted for workout [workoutId], whose session the edit just
+     * written changed (move SPEC AC 152); the file is not touched when it holds none.
+     */
+    private suspend fun dropDeviations(
+        ctx: AcceptContext,
+        workoutId: Long,
+    ) {
+        if (ctx.analysedRecord
+                ?.acceptedDeviations
+                .orEmpty()
+                .none { it.workoutId == workoutId }
+        ) {
+            return
+        }
+        val key = ctx.folderId.toString()
+        session.services.prefsIo("write") { store ->
+            store.update { p ->
+                val record = p.plans[key] ?: return@update p
+                p.copy(
+                    plans =
+                        p.plans + (key to record.copy(acceptedDeviations = record.acceptedDeviations.filter { it.workoutId != workoutId })),
+                )
+            }
         }
     }
 

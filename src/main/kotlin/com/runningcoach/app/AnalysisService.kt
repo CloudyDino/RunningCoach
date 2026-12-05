@@ -364,6 +364,7 @@ class AnalysisService(
                 revisable = revisable,
                 // Only the applied plan built here for this athlete is realigned, as only it is revised.
                 realignInput = realignInput(generated, applied, athleteId, session.ownerId),
+                acceptedDeviations = record?.let(DtoMapping::acceptedDeviations).orEmpty(),
             )
         val suggestions = RulesEngine.analyse(input)
         val accept =

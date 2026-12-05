@@ -478,6 +478,83 @@ class PreferencesTest {
     }
 
     @Test
+    fun `move AC 112 a record from before moves loads with no moved workouts, deviations or events, and saves every field again`() {
+        Files.createDirectories(file.parent)
+        val legacy =
+            """
+            {"plans": {
+              "700": {"folderId": 700, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS",
+                      "raceDate": "2027-03-28", "raceDistanceMeters": 21097.5, "requestedStartDate": "2026-12-09",
+                      "runsPerWeek": 5, "origin": "GENERATED", "taperWeeks": 3, "downWeekIndexes": [3]},
+              "701": {"folderId": 701, "ownerId": "i900001", "athleteId": "i900003", "method": "SINGLES", "origin": "EXTERNAL"}
+            }}
+            """.trimIndent()
+        file.writeText(legacy)
+
+        val plans = PreferencesStore(file).load().plans
+
+        for (record in plans.values) {
+            assertTrue(record.movedWorkouts.isEmpty() && record.acceptedDeviations.isEmpty() && record.movedEvents.isEmpty(), "$record")
+        }
+        assertEquals(3, plans.getValue("700").taperWeeks)
+        PreferencesStore(file).save(PreferencesStore(file).load())
+        assertEquals(plans, PreferencesStore(file).load().plans)
+        val saved = Json.parseToJsonElement(file.readText()) as JsonObject
+        val before = Json.parseToJsonElement(legacy) as JsonObject
+        for (id in listOf("700", "701")) {
+            val fields = (saved["plans"] as JsonObject)[id] as JsonObject
+            val old = (before["plans"] as JsonObject)[id] as JsonObject
+            assertEquals(old, JsonObject(fields.filterKeys { it in old }), "every field it had, as it was")
+        }
+    }
+
+    @Test
+    fun `move AC 109 and 110 a record's moved workouts and accepted deviations load back as saved`() {
+        val record =
+            PlanRecord(
+                folderId = 720,
+                ownerId = "i900001",
+                athleteId = "i900002",
+                method = "DANIELS",
+                movedWorkouts = mapOf(3001L to "2026-12-09", 3002L to "2026-12-08"),
+                acceptedDeviations =
+                    listOf(
+                        AcceptedDeviationRecord(3001, "2026-12-09", "Back-to-back hard days", reason = "Track night moved"),
+                        AcceptedDeviationRecord(3002, "2026-12-08", "Long run within its share of each week", "2026-12-07", "Short week"),
+                    ),
+            )
+        PreferencesStore(file).save(AppPreferences(plans = mapOf("720" to record)))
+
+        assertEquals(record, PreferencesStore(file).load().plans.getValue("720"))
+    }
+
+    @Test
+    fun `a malformed moved workout or accepted deviation is left out, and the rest of the file loads`() {
+        Files.createDirectories(file.parent)
+        file.writeText(
+            """
+            {"plans": {"720": {"folderId": 720, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS",
+              "origin": "GENERATED", "movedWorkouts": {"3001": "2026-12-09", "x": "2026-12-10", "3003": 4},
+              "acceptedDeviations": [
+                {"workoutId": 3001, "date": "2026-12-09", "label": "Limited day", "reason": "Kept short"},
+                {"workoutId": "3002", "date": "2026-12-09", "label": "Limited day", "reason": "Id as text"},
+                {"workoutId": 3003, "date": "2026-12-09", "label": "Limited day"},
+                {"workoutId": 3004, "date": "2026-12-09", "label": "Limited day", "reason": "Bad week", "weekMonday": 7},
+                "not a deviation"
+              ]}},
+             "athleteNames": {"i900002": "Bea"}}
+            """.trimIndent(),
+        )
+
+        val prefs = PreferencesStore(file).load()
+        val record = prefs.plans.getValue("720")
+
+        assertEquals(mapOf(3001L to "2026-12-09"), record.movedWorkouts)
+        assertEquals(listOf(AcceptedDeviationRecord(3001, "2026-12-09", "Limited day", reason = "Kept short")), record.acceptedDeviations)
+        assertEquals("Bea", prefs.athleteNames["i900002"])
+    }
+
+    @Test
     fun `a stored origin is always written and read back as stored, whatever the record's other fields`() {
         val generated = PlanRecord(folderId = 710, ownerId = "i900001", athleteId = "i900002", method = "DANIELS")
         val external =

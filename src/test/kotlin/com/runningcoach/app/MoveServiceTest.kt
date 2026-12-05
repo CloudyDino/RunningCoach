@@ -1,5 +1,6 @@
 package com.runningcoach.app
 
+import com.runningcoach.data.AcceptedDeviationRecord
 import com.runningcoach.data.AwayPeriodRecord
 import com.runningcoach.data.MovedEventRecord
 import com.runningcoach.data.PlanOrigin
@@ -962,6 +963,71 @@ class MoveServiceTest {
             .getValue(FOLDER_ID.toString())
             .movedEvents
 
+    private fun storedRecord() = store.load().plans.getValue(FOLDER_ID.toString())
+
+    @Test
+    fun `AC 109 and 113 a saved move stores its slot's latest date in its record, and nothing else changes`() =
+        runTest {
+            Intervals()
+            val service = service()
+            val other = record().copy(folderId = OTHER_FOLDER_ID, method = MethodId.SINGLES.name)
+            store.update { it.copy(plans = it.plans + (OTHER_FOLDER_ID.toString() to other)) }
+            store.updateAthlete(COACHED) { it.copy(volumeCeilingMeters = mi(40.0)) }
+            val before = store.load()
+
+            assertIs<MoveSaveResult.Success>(service.save(service.ready(3002, dec(10)), false, ""))
+            assertEquals(mapOf(3002L to "2026-12-10"), storedRecord().movedWorkouts)
+            assertIs<MoveSaveResult.Success>(service.save(service.ready(3002, dec(11)), false, ""))
+
+            val after = store.load()
+            assertEquals(mapOf(3002L to "2026-12-11"), storedRecord().movedWorkouts)
+            assertEquals(emptyList(), storedRecord().acceptedDeviations)
+            assertEquals(before.copy(plans = before.plans - FOLDER_ID.toString()), after.copy(plans = after.plans - FOLDER_ID.toString()))
+            assertEquals(record().copy(movedWorkouts = storedRecord().movedWorkouts), storedRecord())
+        }
+
+    @Test
+    fun `AC 110 an accepted violation is stored for the moved slot on its new date, with its label and trimmed reason`() =
+        runTest {
+            Intervals()
+            val service = service()
+            store.updateAthlete(COACHED) { it.copy(awayPeriods = listOf(AwayPeriodRecord("2026-12-10", "2026-12-10", note = "Trip"))) }
+            val preview = service.ready(3002, dec(10))
+            assertEquals(listOf("Unavailable day"), preview.check.violations.map { it.label })
+
+            assertIs<MoveSaveResult.Success>(service.save(preview, accepted = true, reason = "  Work trip, ran early  "))
+
+            assertEquals(
+                listOf(AcceptedDeviationRecord(3002, "2026-12-10", "Unavailable day", null, "Work trip, ran early")),
+                storedRecord().acceptedDeviations,
+            )
+        }
+
+    @Test
+    fun `AC 109 and 111 a swap records both slots, and each accepted deviation follows its session to the slot receiving it`() =
+        runTest {
+            Intervals()
+            val service = service()
+            // Slot 3001's session held a deviation at its old date, which lapses as the session moves.
+            store.update { p ->
+                val held = AcceptedDeviationRecord(3001, "2026-12-08", "Limited day", null, "Earlier move")
+                p.copy(plans = mapOf(FOLDER_ID.toString() to record().copy(acceptedDeviations = listOf(held))))
+            }
+            store.updateAthlete(COACHED) { it.copy(awayPeriods = listOf(AwayPeriodRecord("2026-12-09", "2026-12-09"))) }
+            // Tue 8 Dec's Easy 4 mi swaps into Wed 9 Dec's slot, an away day.
+            val preview = service.ready(3001, dec(9))
+            assertEquals(2, preview.check.changes.size)
+
+            assertIs<MoveSaveResult.Success>(service.save(preview, accepted = true, reason = "Away for the day"))
+
+            val record = storedRecord()
+            assertEquals(mapOf(3001L to "2026-12-08", 3002L to "2026-12-09"), record.movedWorkouts)
+            assertEquals(
+                listOf(AcceptedDeviationRecord(3002, "2026-12-09", "Unavailable day", null, "Away for the day")),
+                record.acceptedDeviations,
+            )
+        }
+
     @Test
     fun `AC 101 a dropped plan link is mapped even when another read-back check fails`() =
         runTest {
@@ -1144,5 +1210,6 @@ class MoveServiceTest {
         const val FOLDER_ID = 300L
         const val EVENT_OFFSET = 6000L
         const val OTHER_WORKOUT_ID = 4999L
+        const val OTHER_FOLDER_ID = 301L
     }
 }

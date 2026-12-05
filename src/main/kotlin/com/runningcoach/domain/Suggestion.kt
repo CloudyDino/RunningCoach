@@ -203,6 +203,8 @@ data class AnalysisInput(
     val revisable: Revisable = Revisable.NOT_BUILT_HERE,
     /** What [plan]'s record says it was built from, set only when it can be realigned (SPEC AC 133); else null. */
     val realignInput: RealignInput? = null,
+    /** The deviations [plan]'s record stores as accepted for its moved workouts (move SPEC AC 110). */
+    val acceptedDeviations: List<AcceptedDeviation> = emptyList(),
 ) {
     /**
      * The first day an Away or Realign card's plan changes: today, or tomorrow once [activities] hold today's run

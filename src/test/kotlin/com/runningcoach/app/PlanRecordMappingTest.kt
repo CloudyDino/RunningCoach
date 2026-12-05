@@ -1,11 +1,13 @@
 package com.runningcoach.app
 
+import com.runningcoach.data.AcceptedDeviationRecord
 import com.runningcoach.data.DateRangeRecord
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.data.ProgressionBasisRecord
 import com.runningcoach.data.StretchRecord
 import com.runningcoach.data.WeekLevelsRecord
+import com.runningcoach.domain.AcceptedDeviation
 import com.runningcoach.domain.AnalysisInput
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.DanielsMethod
@@ -342,5 +344,40 @@ class PlanRecordMappingTest {
         const val ATHLETE = "i900002"
         const val LIMITED_CAP_SEC = 2700
         const val EXTRA_SEC = 1800.0
+    }
+
+    @Test
+    fun `move AC 110 stored deviations map to the domain's, and one whose dates do not parse is left out`() {
+        val record =
+            PlanRecord(
+                folderId = 720,
+                ownerId = "i900001",
+                athleteId = "i900002",
+                method = "DANIELS",
+                acceptedDeviations =
+                    listOf(
+                        AcceptedDeviationRecord(3001, "2026-12-09", "Limited day", reason = "Kept short"),
+                        AcceptedDeviationRecord(3002, "2026-12-10", "Long run within its share of each week", "2026-12-07", "Short week"),
+                        AcceptedDeviationRecord(3003, "9 Dec", "Limited day", reason = "Bad date"),
+                        AcceptedDeviationRecord(3004, "2026-12-10", "Limited day", "Monday", "Bad week"),
+                    ),
+            )
+
+        val deviations = DtoMapping.acceptedDeviations(record)
+
+        assertEquals(
+            listOf(
+                AcceptedDeviation(3001, LocalDate.of(2026, 12, 9), "Limited day", null, "Kept short"),
+                AcceptedDeviation(
+                    3002,
+                    LocalDate.of(2026, 12, 10),
+                    "Long run within its share of each week",
+                    LocalDate.of(2026, 12, 7),
+                    "Short week",
+                ),
+            ),
+            deviations,
+        )
+        assertEquals(record.acceptedDeviations.take(2), deviations.map(DtoMapping::acceptedDeviationRecord))
     }
 }

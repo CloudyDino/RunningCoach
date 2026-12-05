@@ -15,6 +15,13 @@ data class FolderWorkout(
     val description: String,
 )
 
+/** This generated plan's workouts as its folder holds them, in its order. */
+fun GeneratedPlan.folderWorkouts(): List<FolderWorkout> = workouts.map { FolderWorkout(it.day, it.date, it.name, it.description) }
+
+/** This plan's workouts as a folder holds them, in its order; one without text holds an empty one. */
+fun AnalysedPlan.folderWorkouts(): List<FolderWorkout> =
+    workouts.map { FolderWorkout(it.workout.day, it.date, it.workout.name, it.workout.description.orEmpty()) }
+
 /** A revised or realigned folder's name (SPEC AC 70). */
 object RevisionNames {
     private val DATE: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE

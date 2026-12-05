@@ -7,6 +7,7 @@ import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.MovedEventRecord
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.WorkoutUpdateDto
+import com.runningcoach.domain.AcceptedDeviation
 import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CheckNames
@@ -18,6 +19,8 @@ import com.runningcoach.domain.MoveChange
 import com.runningcoach.domain.MoveCheck
 import com.runningcoach.domain.MoveCheckInput
 import com.runningcoach.domain.MoveCheckResult
+import com.runningcoach.domain.MoveViolation
+import com.runningcoach.domain.PlanDeviations
 import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.ProgressionBasis
@@ -252,7 +255,48 @@ class MoveService(
             }
             written += write
         }
+        recordMove(read.folder.id, changes, check.violations, reason)?.let { return MoveSaveResult.Failure(PREFERENCES_CALL, it) }
         return readBack(read, athleteId, moves, events.mapValues { eventOf(it.key) }, swap)
+    }
+
+    /**
+     * Stores in folder [folderId]'s record, once the writes landed, each of [changes]' receiving slots with its resulting
+     * date (AC 109), and each of [violations], accepted with [reason], as a deviation of each moved session it concerns,
+     * on its new date (AC 110, 111). Those replace the deviations the moved sessions held, which lapsed with their dates
+     * (AC 126); every other field and record is kept (AC 113). A message saying it failed, else null.
+     */
+    private suspend fun recordMove(
+        folderId: Long,
+        changes: List<MoveChange>,
+        violations: List<MoveViolation>,
+        reason: String,
+    ): String? {
+        val key = folderId.toString()
+        val dates = changes.associate { it.receivingWorkoutId to it.to }
+        val stored = PlanDeviations.storedReason(reason)
+        val deviations =
+            violations.flatMap { v ->
+                v.workoutIds.map { id ->
+                    DtoMapping.acceptedDeviationRecord(AcceptedDeviation(id, dates.getValue(id), v.label, v.weekMonday, stored))
+                }
+            }
+        return try {
+            session.services.prefsIo("write") { store ->
+                store.update { p ->
+                    val record = p.plans[key] ?: return@update p
+                    val moved =
+                        record.copy(
+                            movedWorkouts = record.movedWorkouts + dates.mapValues { it.value.toString() },
+                            acceptedDeviations = record.acceptedDeviations.filter { it.workoutId !in dates } + deviations,
+                        )
+                    p.copy(plans = p.plans + (key to moved))
+                }
+            }
+            null
+        } catch (e: PreferencesException) {
+            "The move was written, but its plan record could not be stored (${e.message}), so it holds neither the moved " +
+                "workouts nor an accepted deviation."
+        }
     }
 
     /** [block]'s value, or null when its GET failed. */
@@ -703,9 +747,6 @@ class MoveService(
         private const val DATE_LENGTH = 10
 
         private val RACE_CATEGORIES = setOf(CalendarEvent.RACE_A, CalendarEvent.RACE_B, CalendarEvent.RACE_C)
-
-        /** [MoveSaveResult.Failure.failedCall] when the preferences file failed. */
-        const val PREFERENCES_CALL = "preferences"
 
         const val NO_RECORD = "Choose this plan's method to move its workouts."
         const val NOT_FOUND = "This workout is no longer in the plan; refresh the calendar."

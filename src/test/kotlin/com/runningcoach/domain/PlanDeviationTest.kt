@@ -1,0 +1,85 @@
+package com.runningcoach.domain
+
+import com.runningcoach.domain.RuleFixtures.DANIELS
+import com.runningcoach.domain.RuleFixtures.FOLDER_ID
+import com.runningcoach.domain.RuleFixtures.easyMi
+import com.runningcoach.domain.RuleFixtures.longMi
+import com.runningcoach.domain.RuleFixtures.workout
+import org.junit.jupiter.api.Test
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+import kotlin.test.assertEquals
+
+/** Accepted deviations through a revision (move SPEC AC 126, 147–152) on a synthetic week from Mon 7 Dec 2026. */
+class PlanDeviationTest {
+    private val start = LocalDate.of(2026, 12, 7)
+
+    private fun dec(day: Int) = LocalDate.of(2026, 12, day)
+
+    private val plan =
+        WorkoutClassifier.classify(
+            FolderSnapshot(FOLDER_ID, "Winter", start),
+            listOf(
+                workout(1, 1, listOf(easyMi(4.0)), "Easy 4 mi"),
+                workout(2, 3, listOf(easyMi(5.0)), "Easy 5 mi"),
+                workout(3, 6, listOf(longMi(9.0)), "Long Run 9 mi"),
+            ),
+            DANIELS,
+            null,
+        )
+
+    private fun deviation(
+        workoutId: Long,
+        date: LocalDate,
+        label: String = "Limited day",
+    ) = AcceptedDeviation(workoutId, date, label, null, "Kept short")
+
+    /** [plan]'s workout [id] as a revised folder from [folderStart] holds it, with [name] if given. */
+    private fun revised(
+        id: Long,
+        folderStart: LocalDate,
+        name: String? = null,
+    ): FolderWorkout {
+        val w = plan.workouts.single { it.workout.id == id }
+        val day = ChronoUnit.DAYS.between(folderStart, w.date).toInt()
+        return FolderWorkout(day, w.date, name ?: w.workout.name, w.workout.description.orEmpty())
+    }
+
+    @Test
+    fun `AC 147 to 149 an unchanged session carries its deviation to the revised workout holding it, whatever its id or place`() {
+        val deviations = listOf(deviation(2, dec(10)), deviation(2, dec(10), "Back-to-back hard days"))
+        // A revised folder from Wed 9 Dec holding the Thursday run second, after a new workout.
+        val revisedFolder = listOf(FolderWorkout(0, dec(9), "Easy 3 mi", "- 3mi easy"), revised(2, dec(9)), revised(3, dec(9)))
+
+        val carry = PlanDeviations.carry(deviations, plan, revisedFolder)
+
+        assertEquals(deviations.map { IndexedValue(1, it) }, carry.carried)
+        assertEquals(emptyList(), carry.dropped)
+    }
+
+    @Test
+    fun `AC 150 to 152 a renamed, rewritten, moved or left-out session drops its deviation`() {
+        val deviations = listOf(deviation(1, dec(8)), deviation(2, dec(10)), deviation(3, dec(13)))
+        val rewritten = revised(3, start).copy(description = "- 6mi easy")
+
+        val carry = PlanDeviations.carry(deviations, plan, listOf(revised(2, start, "Easy 5 mi (revised)"), rewritten))
+
+        assertEquals(emptyList(), carry.carried)
+        assertEquals(deviations, carry.dropped)
+        assertEquals("Dropped accepted deviation: Limited day — Kept short", PlanDeviations.droppedNote(deviations.first()))
+    }
+
+    @Test
+    fun `AC 126 a deviation whose workout left its stored date has lapsed, so it is neither carried nor dropped`() {
+        val lapsed = deviation(2, dec(11))
+
+        assertEquals(emptyList(), PlanDeviations.live(listOf(lapsed, deviation(9, dec(10))), plan))
+        assertEquals(DeviationCarry(emptyList(), emptyList()), PlanDeviations.carry(listOf(lapsed), plan, listOf(revised(2, start))))
+    }
+
+    @Test
+    fun `AC 66 a stored reason is trimmed and holds at most 200 characters`() {
+        assertEquals("Work trip", PlanDeviations.storedReason("  Work trip \n"))
+        assertEquals(PlanDeviations.MAX_REASON_LENGTH, PlanDeviations.storedReason("x".repeat(250)).length)
+    }
+}

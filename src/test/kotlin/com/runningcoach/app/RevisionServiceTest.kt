@@ -1,5 +1,6 @@
 package com.runningcoach.app
 
+import com.runningcoach.data.AcceptedDeviationRecord
 import com.runningcoach.data.ActivityDto
 import com.runningcoach.data.AthleteDto
 import com.runningcoach.data.AwayPeriodRecord
@@ -8,6 +9,7 @@ import com.runningcoach.data.FolderDto
 import com.runningcoach.data.GoalBeforeLayoffRecord
 import com.runningcoach.data.IntervalsJson
 import com.runningcoach.data.ManualRaceRecord
+import com.runningcoach.data.MovedEventRecord
 import com.runningcoach.data.PaceTargetDto
 import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
@@ -849,6 +851,51 @@ class RevisionServiceTest {
             }
         }
 
+    /** A deviation accepted for the replaced folder's workout [id] on its date. */
+    private fun deviationOf(
+        id: Long,
+        label: String,
+    ) = AcceptedDeviationRecord(id, "${oldDate(id)}", label, null, "Reason for $id")
+
+    @Test
+    fun `move AC 147 and 150 an Away revision carries an unchanged session's deviation to its new id, drops and lists a changed one's`() =
+        runTest {
+            val library = Library()
+            storePrefs()
+            revisions()
+            val ops =
+                analyse()
+                    .away()
+                    .revise.ops
+                    .map { it.workoutId }
+                    .toSet()
+            val changed = oldWorkouts.first { it.id in ops }
+            val unchanged = oldWorkouts.first { it.id !in ops && oldDate(it.id) >= firstDay() }
+            val kept = deviationOf(unchanged.id, "Back-to-back hard days")
+            val dropped = deviationOf(changed.id, "Limited day")
+            // The replaced folder's moves name its own ids, which the revised folder never holds.
+            storePrefs(
+                replacedRecord.copy(
+                    acceptedDeviations = listOf(kept, dropped),
+                    movedWorkouts = mapOf(unchanged.id to "${oldDate(unchanged.id)}"),
+                    movedEvents = mapOf(EVENT_BASE + unchanged.id to MovedEventRecord(unchanged.id, OWNER)),
+                ),
+            )
+
+            val (context, _, result) = accepted(revisions())
+
+            assertIs<CreateResult.Success>(result)
+            assertTrue("Dropped accepted deviation: Limited day — Reason for ${changed.id}" in awayCardNotes(context.away()))
+            assertTrue(awayCardNotes(context.away()).none { "Back-to-back" in it })
+            val newId =
+                library.workouts
+                    .single { it.folderId == REVISED_ID && revisedStart.plusDays(checkNotNull(it.day).toLong()) == oldDate(unchanged.id) }
+                    .id
+            val record = store.load().plans.getValue("$REVISED_ID")
+            assertEquals(listOf(kept.copy(workoutId = newId)), record.acceptedDeviations)
+            assertTrue(record.movedWorkouts.isEmpty() && record.movedEvents.isEmpty(), "$record")
+        }
+
     @Test
     fun `AC 70 a taken revised name gets the first free number, and an advisory card or a write in flight writes nothing`() =
         runTest {
@@ -1319,6 +1366,45 @@ class RevisionServiceTest {
             assertEquals(oldWorkouts, library.workouts.filter { it.folderId == OLD_ID })
             assertEquals(NAME, library.folders.single { it.id == OLD_ID }.name)
             assertEquals(replacedRecord, store.load().plans.getValue("$OLD_ID"))
+        }
+
+    @Test
+    fun `move AC 148 and 151 Realign carries an unchanged session's deviation to its new id, drops and lists a changed one's`() =
+        runTest {
+            val library = Library()
+            layoff()
+            storePrefs()
+            storeAnchor()
+            revisions()
+            val proposed = checkNotNull(analyse().realignCard().proposal.plan).workouts
+            val same = { w: WorkoutDto ->
+                proposed.any { it.date == oldDate(w.id) && it.name == w.name && it.description == w.description }
+            }
+            val ahead = oldWorkouts.filter { oldDate(it.id) >= firstDay() }
+            val unchanged = ahead.first(same)
+            val changed = ahead.first { !same(it) }
+            val kept = deviationOf(unchanged.id, "Back-to-back hard days")
+            val dropped = deviationOf(changed.id, "Limited day")
+            storePrefs(replacedRecord.copy(acceptedDeviations = listOf(kept, dropped)))
+            val context = analyse()
+
+            assertIs<CreateResult.Success>(realigned(revisions(), context).second)
+
+            val notes = context.realignCard().proposal.notes
+            assertTrue("Dropped accepted deviation: Limited day — Reason for ${changed.id}" in notes, "$notes")
+            assertTrue(notes.none { "Back-to-back" in it }, "$notes")
+            val newId =
+                library.workouts
+                    .single { it.folderId == REVISED_ID && revisedStart.plusDays(checkNotNull(it.day).toLong()) == oldDate(unchanged.id) }
+                    .id
+            assertEquals(
+                listOf(kept.copy(workoutId = newId)),
+                store
+                    .load()
+                    .plans
+                    .getValue("$REVISED_ID")
+                    .acceptedDeviations,
+            )
         }
 
     @Test

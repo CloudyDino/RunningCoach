@@ -38,6 +38,9 @@ class PreferencesException(
     cause: Throwable,
 ) : Exception(message, cause)
 
+/** The failed call a write result names when the preferences file failed after a remote write. */
+const val PREFERENCES_CALL = "preferences"
+
 /**
  * Runs [block] on [AppServices.prefs] on the I/O dispatcher. Every caller handles the file failing the same way: an
  * I/O or format error becomes a [PreferencesException] reading "Could not [verb] the preferences file: <cause>".

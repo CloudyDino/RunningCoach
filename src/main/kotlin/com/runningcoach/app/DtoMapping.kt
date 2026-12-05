@@ -1,5 +1,6 @@
 package com.runningcoach.app
 
+import com.runningcoach.data.AcceptedDeviationRecord
 import com.runningcoach.data.ActivityDetailDto
 import com.runningcoach.data.ActivityDto
 import com.runningcoach.data.AthleteDto
@@ -20,6 +21,7 @@ import com.runningcoach.data.WeekLevelsRecord
 import com.runningcoach.data.WellnessDto
 import com.runningcoach.data.WorkoutDocDto
 import com.runningcoach.data.WorkoutDto
+import com.runningcoach.domain.AcceptedDeviation
 import com.runningcoach.domain.ActivityInterval
 import com.runningcoach.domain.Availabilities
 import com.runningcoach.domain.Availability
@@ -328,6 +330,27 @@ object DtoMapping {
             realignedLayoff = record.realignedLayoff?.let { DateStretch(LocalDate.parse(it.first), LocalDate.parse(it.last)) },
         )
     }
+
+    /**
+     * The accepted deviations [record] stores (move SPEC AC 110), as the domain reads them; an entry whose dates do not
+     * parse is left out rather than failing the record.
+     */
+    fun acceptedDeviations(record: PlanRecord): List<AcceptedDeviation> =
+        record.acceptedDeviations.mapNotNull { r ->
+            val date = runCatching { LocalDate.parse(r.date) }.getOrNull() ?: return@mapNotNull null
+            val monday = r.weekMonday?.let { runCatching { LocalDate.parse(it) }.getOrNull() ?: return@mapNotNull null }
+            AcceptedDeviation(r.workoutId, date, r.label, monday, r.reason)
+        }
+
+    /** [deviation] as a record stores it. */
+    fun acceptedDeviationRecord(deviation: AcceptedDeviation): AcceptedDeviationRecord =
+        AcceptedDeviationRecord(
+            deviation.workoutId,
+            deviation.date.toString(),
+            deviation.label,
+            deviation.weekMonday?.toString(),
+            deviation.reason,
+        )
 
     /** [dates] as a record stores a realigned plan's layoff. */
     fun dateRangeRecord(dates: DateStretch): DateRangeRecord = DateRangeRecord(dates.first.toString(), dates.last.toString())

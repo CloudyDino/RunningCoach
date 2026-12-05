@@ -7,11 +7,13 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.UseSerializers
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonTransformingSerializer
+import kotlinx.serialization.json.longOrNull
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
@@ -166,7 +168,9 @@ object PlanOrigin {
  * from before it reads as: a Race plan with down weeks Off and nothing else (AC 187); [StoredPlanRecordSerializer] reads
  * the shapes earlier builds wrote. [movedEvents] maps each calendar event a move wrote whose plan link read back dropped,
  * or could not be read back, to the plan workout it holds and the athlete whose calendar holds it (event id to
- * [MovedEventRecord]; move SPEC AC 101, 105); [movedEventsOf] is the only way to read it for an athlete.
+ * [MovedEventRecord]; move SPEC AC 101, 105); [movedEventsOf] is the only way to read it for an athlete. [movedWorkouts]
+ * maps each plan slot a move or swap wrote to its resulting date (`YYYY-MM-DD`, AC 109), and [acceptedDeviations] holds
+ * the violations accepted for them (AC 110).
  */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
@@ -201,6 +205,8 @@ data class PlanRecord(
     val realignedLayoff: DateRangeRecord? = null,
     val postRaceVolume: Double? = null,
     val movedEvents: Map<Long, MovedEventRecord> = emptyMap(),
+    val movedWorkouts: Map<Long, String> = emptyMap(),
+    val acceptedDeviations: List<AcceptedDeviationRecord> = emptyList(),
 ) {
     /**
      * [athleteId]'s [movedEvents] among [eventIds], the ids of that athlete's own event read: event id to workout id. A
@@ -231,6 +237,19 @@ data class PlanRecord(
 data class MovedEventRecord(
     val workoutId: Long,
     val athleteId: String,
+)
+
+/**
+ * An accepted deviation of [PlanRecord.acceptedDeviations] (`AcceptedDeviation`): plan slot [workoutId] on [date], the
+ * violation's [label], its rule-table week's Monday [weekMonday] (dates `YYYY-MM-DD`), and the user's [reason].
+ */
+@Serializable
+data class AcceptedDeviationRecord(
+    val workoutId: Long,
+    val date: String,
+    val label: String,
+    val weekMonday: String? = null,
+    val reason: String,
 )
 
 /** The days [first] through [last] (`YYYY-MM-DD`), as `DateStretch` holds them. */
@@ -297,7 +316,9 @@ data class ProgressionBasisRecord(
  *   `realignedLayoff`, and a Post-race plan's `postRaceDate` and `postRaceDistanceMeters` to `raceDate` and
  *   `raceDistanceMeters`. A field already in its place wins, and a pair missing a half is dropped, as it was read then;
  * - a `movedEvents` entry a development build stored as a bare workout id, with no athlete, is dropped: an event id
- *   that names no calendar is never matched or removed.
+ *   that names no calendar is never matched or removed;
+ * - a `movedWorkouts` entry that is not a workout id to a date text, or an `acceptedDeviations` entry missing a field
+ *   it needs, is dropped, so one bad entry never keeps the rest of the file from loading.
  */
 internal object StoredPlanRecordSerializer : JsonTransformingSerializer<PlanRecord>(PlanRecord.serializer()) {
     override fun transformDeserialize(element: JsonElement): JsonElement {
@@ -313,6 +334,12 @@ internal object StoredPlanRecordSerializer : JsonTransformingSerializer<PlanReco
         moved(fields, "postRaceDate", "raceDate")
         moved(fields, "postRaceDistanceMeters", "raceDistanceMeters")
         (fields["movedEvents"] as? JsonObject)?.let { moved -> fields["movedEvents"] = JsonObject(moved.filterValues { it is JsonObject }) }
+        (fields["movedWorkouts"] as? JsonObject)?.let { moved ->
+            fields["movedWorkouts"] = JsonObject(moved.filter { (id, date) -> id.toLongOrNull() != null && date.isText() })
+        }
+        (fields["acceptedDeviations"] as? JsonArray)?.let { accepted ->
+            fields["acceptedDeviations"] = JsonArray(accepted.filter(::isDeviation))
+        }
         return JsonObject(fields)
     }
 
@@ -337,6 +364,15 @@ internal object StoredPlanRecordSerializer : JsonTransformingSerializer<PlanReco
     }
 
     private fun JsonElement?.isAbsent(): Boolean = this == null || this is JsonNull
+
+    private fun JsonElement?.isText(): Boolean = this is JsonPrimitive && isString
+
+    /** Whether [entry] holds every field an [AcceptedDeviationRecord] needs, each of its type. */
+    private fun isDeviation(entry: JsonElement): Boolean =
+        entry is JsonObject &&
+            (entry["workoutId"] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull != null &&
+            listOf("date", "label", "reason").all { entry[it].isText() } &&
+            entry["weekMonday"].let { it.isAbsent() || it.isText() }
 }
 
 /** Reads and writes [AppPreferences] as one JSON file; use a single store per file so its updates are serialised. */

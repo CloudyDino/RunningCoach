@@ -233,9 +233,40 @@ object RulesEngine {
             volumeUnit = method?.volumeUnit?.takeIf { after != null },
             change = (draft.change ?: Rule.of(draft.ruleId)?.change).takeIf { after != null },
             planDiff = draft.planDiff,
-            notes = draft.notes,
+            notes = draft.notes + droppedDeviations(action, target, input).takeIf { writable }.orEmpty().map(PlanDeviations::droppedNote),
             advisoryReason = input.revisable.reason.takeIf { action is SuggestionAction.ReviseForAway },
         )
+    }
+
+    /**
+     * The live accepted deviations of the sessions accepting [action] changes, which their record then drops (move SPEC
+     * AC 150, 152): a workout edit's [target]'s, or those of the workouts an Away card's revision changes from its first
+     * day on, its revised workouts laid out as Accept lays them out.
+     */
+    private fun droppedDeviations(
+        action: SuggestionAction?,
+        target: ClassifiedWorkout?,
+        input: AnalysisInput,
+    ): List<AcceptedDeviation> {
+        val plan = input.plan ?: return emptyList()
+        return when (action) {
+            SuggestionAction.WorkoutEdit -> {
+                val id = target?.workout?.id
+                PlanDeviations.live(input.acceptedDeviations, plan).filter { it.workoutId == id }
+            }
+            is SuggestionAction.ReviseForAway -> {
+                val first = input.firstChangeableDay
+                val revised =
+                    PlanRevision.workouts(
+                        plan.workouts.map { it.workout to it.date },
+                        action.ops,
+                        first.minusDays(1),
+                        mondayOnOrBefore(first),
+                    )
+                PlanDeviations.carry(input.acceptedDeviations, plan, revised).dropped.filter { it.date >= first }
+            }
+            else -> emptyList()
+        }
     }
 
     /**

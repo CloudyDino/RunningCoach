@@ -495,6 +495,18 @@ class MoveCheckTest {
         assertEquals(listOf("Unavailable day", "Back-to-back hard days"), result.labels())
         assertTrue("Easy 4 mi" in result.violations[0].reason, result.violations[0].reason)
         assertEquals(emptyList(), result.hardBlocks)
+        // Each concerns the session in its receiving slot, whose record stores it once accepted (AC 110, 111).
+        assertEquals(listOf(setOf(id(dec(15))), setOf(id(dec(19)))), result.violations.map { it.workoutIds })
+    }
+
+    @Test
+    fun `AC 110 a rule-table violation concerns the moved sessions in its week, or every moved session when none lands there`() {
+        val plan = weeks(listOf(3.0, 10.0), listOf(8.0, 6.0, 6.0, 10.0), listOf(3.0, 10.0), listOf(8.0, 6.0, 6.0, 10.0), listOf(8.0, 10.0))
+
+        // Fri 1 Jan's 6 mi run leaves the week of Mon 28 Dec for Thu 7 Jan's: no moved session lands in the source week.
+        val share = check(baseInput(plan, jan(1), jan(7))).violations.single { it.label == longRunShare }
+
+        assertEquals(setOf(id(jan(1))), share.workoutIds)
     }
 
     @Test

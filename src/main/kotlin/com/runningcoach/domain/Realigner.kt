@@ -137,7 +137,7 @@ object Realigner {
             listOfNotNull(
                 LayoffRule.NEW_RACE_ADVICE.takeIf { race != null && layoff != null && layoff.days > GoalMove.NEW_RACE_AFTER_DAYS },
                 race?.let { PlanNotes.raceDayNote(input.calendarSpans, it) },
-            ) + built.notes + listOfNotNull(goal?.first)
+            ) + built.notes + listOfNotNull(goal?.first) + droppedNotes(input, plan, built.realigned)
         return RealignProposal(
             realigned = built.realigned,
             intent = built.intent,
@@ -156,6 +156,28 @@ object Realigner {
             limitedSpans = built.limitedSpans,
             encodable = built.encodable,
         )
+    }
+
+    /**
+     * A line for each live accepted deviation of [plan] from [input]'s first changeable day on whose session [realigned]
+     * changes, which its record then drops (move SPEC AC 151).
+     */
+    private fun droppedNotes(
+        input: AnalysisInput,
+        plan: AnalysedPlan,
+        realigned: RealignedPlan?,
+    ): List<String> {
+        val revised =
+            when (realigned) {
+                is RealignedPlan.Rebuilt -> realigned.plan.folderWorkouts()
+                is RealignedPlan.Shifted -> realigned.plan.folderWorkouts()
+                null -> return emptyList()
+            }
+        return PlanDeviations
+            .carry(input.acceptedDeviations, plan, revised)
+            .dropped
+            .filter { it.date >= input.firstChangeableDay }
+            .map(PlanDeviations::droppedNote)
     }
 
     /** The fingerprint of the automatic card for [layoff] (SPEC AC 147): rejecting the card on request stores it too. */

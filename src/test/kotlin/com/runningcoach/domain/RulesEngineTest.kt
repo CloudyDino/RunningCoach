@@ -734,6 +734,25 @@ class RulesEngineTest {
         assertFalse(bare.writable)
     }
 
+    @Test
+    fun `move AC 152 a Rule 4 card that rewrites a workout lists each live deviation of it the edit drops, and no other`() {
+        val sessions = listOf(workout(1, 2, session(3, iRep())), workout(2, 9, session(3, iRep())), workout(4, 4, session(2, tRep())))
+        val w = START.plusDays(9)
+        val spacing = AcceptedDeviation(2, w, "Back-to-back hard days", null, "Club night moved")
+        val elsewhere = AcceptedDeviation(4, START.plusDays(4), "Limited day", null, "Short lunch run")
+        val lapsed = AcceptedDeviation(2, w.plusDays(1), "Limited day", null, "Moved since")
+        val base = input(plan(sessions)).copy(raceDate = START.plusDays(28))
+
+        fun rule4(deviations: List<AcceptedDeviation>) =
+            RulesEngine.analyse(base.copy(acceptedDeviations = deviations)).single { it.ruleId == RuleIds.rule(4) }
+
+        val card = rule4(listOf(spacing, elsewhere, lapsed))
+        assertEquals(2L, card.targetWorkoutId)
+        assertTrue(card.writable)
+        assertEquals(listOf("Dropped accepted deviation: Back-to-back hard days — Club night moved"), card.notes)
+        assertEquals(emptyList(), rule4(listOf(elsewhere, lapsed)).notes)
+    }
+
     private companion object {
         const val INCOMPLETE_STEP = "(step without amount or pace)"
         const val CALENDAR_SOURCE = " (from your intervals.icu calendar)"

@@ -5,6 +5,7 @@ import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.TrainingPlanDto
 import com.runningcoach.data.WorkoutCreateDto
+import com.runningcoach.domain.AcceptedDeviation
 import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.FolderWorkout
@@ -12,6 +13,7 @@ import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.VerificationScope
+import com.runningcoach.domain.folderWorkouts
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.util.Collections
@@ -89,8 +91,10 @@ sealed interface CreateResult {
 
 /**
  * A plan folder to write: its [name], Monday [folderStart] and requested [startDate], its [workouts], the [method] and
- * [raceDate] it is verified against, and the [record] stored for it once created, given its folder id. A generated plan
- * ([of]), a plan revised from the applied one (SPEC AC 69) and a realigned plan are each written as one. A folder that
+ * [raceDate] it is verified against, and the [record] stored for it once created, given its folder id, holding the
+ * accepted [deviations] a revision carries, each stored for the created workout at its index in [workouts] (move SPEC
+ * AC 147, 148). A generated plan ([of]), a plan revised from the applied one (SPEC AC 69) and a realigned plan are each
+ * written as one. A folder that
  * [revises] a plan is written only while that plan is applied, in its place once the user confirmed replacing it.
  * [preflight] runs first under the athlete's write lock: a message it returns refuses the write with it.
  */
@@ -104,6 +108,7 @@ data class FolderToWrite(
     val record: (folderId: Long) -> PlanRecord,
     val revises: Long? = null,
     val preflight: (suspend () -> String?)? = null,
+    val deviations: List<IndexedValue<AcceptedDeviation>> = emptyList(),
 ) {
     companion object {
         /** [plan] as a folder to write, named, dated and verified as its spec says, storing [record] once created. */
@@ -116,7 +121,7 @@ data class FolderToWrite(
                 name = spec.name,
                 folderStart = spec.folderStart,
                 startDate = spec.startDate,
-                workouts = plan.workouts.map { FolderWorkout(it.day, it.date, it.name, it.description) },
+                workouts = plan.folderWorkouts(),
                 method = spec.method,
                 raceDate = spec.raceDate,
                 record = record,
@@ -136,7 +141,7 @@ data class FolderToWrite(
                 name = plan.folder.name,
                 folderStart = checkNotNull(plan.folder.startDate) { "A plan to write starts on a Monday" },
                 startDate = checkNotNull(plan.requestedStartDate) { "A plan to write has its requested start" },
-                workouts = plan.workouts.map { FolderWorkout(it.workout.day, it.date, it.workout.name, it.workout.description.orEmpty()) },
+                workouts = plan.folderWorkouts(),
                 method = plan.method,
                 raceDate = raceDate,
                 record = record,
@@ -312,7 +317,14 @@ class PlanWriter(
                 return failure(call, createdFolderId, workoutIds, "failed (${e.message})")
             }
 
-        val record = folder.record(folderId)
+        // The workouts were created in day order, so each created id stands for the workout at that place in it.
+        val createdIds =
+            folder.workouts.indices
+                .sortedBy { folder.workouts[it].day }
+                .zip(workoutIds)
+                .toMap()
+        val deviations = folder.deviations.map { (i, d) -> DtoMapping.acceptedDeviationRecord(d.copy(workoutId = createdIds.getValue(i))) }
+        val record = folder.record(folderId).copy(acceptedDeviations = deviations)
         withContext(session.services.ioDispatcher) {
             session.services.prefs.update { it.copy(plans = it.plans + (folderId.toString() to record)) }
         }

@@ -42,13 +42,15 @@ data class MoveChange(
 )
 
 /**
- * A rule the move breaks, which an accepted deviation may override: its [label], a one-line [reason], and for a
- * rule-table violation the Monday of its week.
+ * A rule the move breaks, which an accepted deviation may override: its [label], a one-line [reason], for a rule-table
+ * violation the Monday of its week, and the receiving slots ([MoveChange.receivingWorkoutId]) of the moved sessions it
+ * concerns, whose records store it once accepted (AC 110, 111).
  */
 data class MoveViolation(
     val label: String,
     val reason: String,
     val weekMonday: LocalDate? = null,
+    val workoutIds: Set<Long> = emptySet(),
 )
 
 /**
@@ -118,7 +120,7 @@ object MoveCheck {
         val violations =
             sessions.flatMap { availability(input, moved, it) + downWeek(input, start, it) + taper(moved.method, it, raceDay) } +
                 spacing(moved, sessions) +
-                ruleTable(input, current, moved)
+                ruleTable(input, current, moved, sessions)
         // Calendar Monday weeks, as the rule-table violations are keyed, whatever weekday the folder starts on.
         val mondays =
             changes
@@ -231,7 +233,9 @@ object MoveCheck {
         if (day.availability == Availability.UNAVAILABLE) {
             val span = EventSpans.covering(input.calendarSpans, date).first { it.effectiveAvailability == Availability.UNAVAILABLE }
             val name = if (span.kind == SpanKind.AWAY) span.note ?: AWAY_NAME else span.name
-            return listOf(MoveViolation(UNAVAILABLE_DAY, "$title on ${formatDisplayDate(date)}, in $name"))
+            return listOf(
+                MoveViolation(UNAVAILABLE_DAY, "$title on ${formatDisplayDate(date)}, in $name", workoutIds = setOf(session.workout.id)),
+            )
         }
         val weekdays = if (input.external) emptyMap() else input.intent.limitedWeekdays
         val weekdayLimited = date.dayOfWeek in weekdays
@@ -253,7 +257,7 @@ object MoveCheck {
                 }
                 WorkoutKind.RACE -> null
             }
-        return listOfNotNull(reason?.let { MoveViolation(LIMITED_DAY, it) })
+        return listOfNotNull(reason?.let { MoveViolation(LIMITED_DAY, it, workoutIds = setOf(session.workout.id)) })
     }
 
     /** A limited day's [capSec] in [plan]'s unit, as [ProgressionRule.capVolume] sizes it; null for distance without an easy pace. */
@@ -275,7 +279,13 @@ object MoveCheck {
     ): List<MoveViolation> {
         if (input.external || session.kind != WorkoutKind.QUALITY || session.weekIndex !in input.intent.downWeekIndexes) return emptyList()
         val monday = start.plusWeeks(session.weekIndex.toLong())
-        return listOf(MoveViolation(DOWN_WEEK, "${session.workout.name} in the down week of ${formatDisplayDate(monday)}"))
+        return listOf(
+            MoveViolation(
+                DOWN_WEEK,
+                "${session.workout.name} in the down week of ${formatDisplayDate(monday)}",
+                workoutIds = setOf(session.workout.id),
+            ),
+        )
     }
 
     /** A long run or session moved inside the method's taper window before the race (AC 53–55), as AwayRule's `fits` judges it. */
@@ -293,6 +303,7 @@ object MoveCheck {
                 RACE_TAPER,
                 "${session.workout.name} on ${formatDisplayDate(session.date)}, ${countOf(days, "day")} before the race " +
                     "(none within ${countOf(window, "day")})",
+                workoutIds = setOf(session.workout.id),
             ),
         )
     }
@@ -317,17 +328,20 @@ object MoveCheck {
                 MoveViolation(
                     BACK_TO_BACK,
                     "${a.workout.name} on ${formatDisplayDate(a.date)} and ${b.workout.name} on ${formatDisplayDate(b.date)}",
+                    workoutIds = ids intersect sessions.map { it.workout.id }.toSet(),
                 )
             }
 
     /**
      * Each plan-check rule finding of the [moved] plan in a week where the [current] plan has none of that rule (AC 56,
-     * 57), labelled with the rule's check name; both plans judged as the plan builder's checks judge one.
+     * 57), labelled with the rule's check name; both plans judged as the plan builder's checks judge one. It concerns the
+     * moved [sessions] that land in its week, or all of them when none does or it has no week.
      */
     private fun ruleTable(
         input: MoveCheckInput,
         current: AnalysedPlan,
         moved: AnalysedPlan,
+        sessions: List<ClassifiedWorkout>,
     ): List<MoveViolation> {
         val planBasis = input.basis.takeUnless { input.external }
 
@@ -348,10 +362,12 @@ object MoveCheck {
             .sortedWith(compareBy<PlanFinding> { it.rule.ordinal }.thenBy(nullsFirst()) { it.weekMonday })
             .map { finding ->
                 val monday = finding.weekMonday
+                val inWeek = sessions.filter { mondayOnOrBefore(it.date) == monday }.ifEmpty { sessions }
                 MoveViolation(
                     checkNotNull(finding.rule.checkName(input.intent)),
                     monday?.let { "In the week of ${formatDisplayDate(it)}" } ?: "Across the plan's weeks",
                     monday,
+                    inWeek.map { it.workout.id }.toSet(),
                 )
             }
     }

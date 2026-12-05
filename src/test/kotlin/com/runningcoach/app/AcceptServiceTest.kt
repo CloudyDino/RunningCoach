@@ -1,5 +1,6 @@
 package com.runningcoach.app
 
+import com.runningcoach.data.AcceptedDeviationRecord
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.IntervalsJson
 import com.runningcoach.data.PaceTargetDto
@@ -392,6 +393,29 @@ class AcceptServiceTest {
 
             assertEquals(listOf("PUT" to "/athlete/$OWNER/workouts/$WORKOUT_ID"), server.writes().map { it.method to it.path })
             assertEquals(listOf(WrittenObject(WrittenObject.WORKOUT, WORKOUT_ID.toString())), result.written)
+        }
+
+    @Test
+    fun `move AC 152 an accepted edit drops the deviations accepted for the workout it rewrites, and keeps the others`() =
+        runTest {
+            Intervals(appliedPlanId = OTHER_FOLDER_ID)
+            val edited = AcceptedDeviationRecord(WORKOUT_ID, workoutDate.toString(), "Back-to-back hard days", null, "Club night")
+            val other = AcceptedDeviationRecord(OTHER_WORKOUT_ID, workoutDate.toString(), "Limited day", null, "Short day")
+            val record =
+                PlanRecord(FOLDER_ID, OWNER, COACHED, MethodId.DANIELS.name, acceptedDeviations = listOf(edited, other))
+            val store = PreferencesStore(dir.resolve("preferences.json"))
+            store.update { it.copy(plans = mapOf(FOLDER_ID.toString() to record)) }
+
+            assertIs<AcceptResult.Success>(service().accept(suggestion(), context.copy(analysedRecord = record)))
+
+            assertEquals(
+                listOf(other),
+                store
+                    .load()
+                    .plans
+                    .getValue(FOLDER_ID.toString())
+                    .acceptedDeviations,
+            )
         }
 
     @Test

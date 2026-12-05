@@ -12,6 +12,7 @@ import com.runningcoach.domain.FolderCalendar
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.FolderWorkout
 import com.runningcoach.domain.GradedReturn
+import com.runningcoach.domain.PlanDeviations
 import com.runningcoach.domain.PlanRevision
 import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.RealignProposal
@@ -63,15 +64,7 @@ class RevisionService(
             // Manual check M1: applying from a Monday before today keeps every past planned event (SPEC AC 69, D1).
             val start = mondayOnOrBefore(first)
             val revised = PlanRevision.workouts(dated, action.ops, first.minusDays(1), start)
-            val plan =
-                WorkoutClassifier.classify(
-                    folder.copy(startDate = ctx.preEditStartDate),
-                    workouts,
-                    ctx.method,
-                    ctx.raceDate,
-                    requestedStartDate = replaced.requestedStartDate?.let(LocalDate::parse),
-                    external = replaced.external,
-                )
+            val plan = analysed(ctx, folder, replaced)
             FolderToWrite(
                 name = folder.name,
                 folderStart = start,
@@ -94,9 +87,25 @@ class RevisionService(
                         ownerId,
                     )
                 },
+                deviations = PlanDeviations.carry(DtoMapping.acceptedDeviations(replaced), plan, revised).carried,
             )
         }
     }
+
+    /** The folder [ctx] analysed, [folder] as listed now with [replaced] its record, read as the analysis read it. */
+    private fun analysed(
+        ctx: AcceptContext,
+        folder: FolderSnapshot,
+        replaced: PlanRecord,
+    ): AnalysedPlan =
+        WorkoutClassifier.classify(
+            folder.copy(startDate = ctx.preEditStartDate),
+            ctx.analysedWorkouts,
+            ctx.method,
+            ctx.raceDate,
+            requestedStartDate = replaced.requestedStartDate?.let(LocalDate::parse),
+            external = replaced.external,
+        )
 
     /**
      * Writes [proposal], a Realign card's plan for the folder [ctx] analysed, for [athleteId]: exactly its workouts, in a
@@ -117,18 +126,21 @@ class RevisionService(
                 ?: return failure(if (proposal.encodable) FAILS_CHECKS else ADVISORY)
         val replaced = checkNotNull(ctx.analysedRecord) { "a realigned plan's record is the one it replaces" }
         val ownerId = session.ownerId
-        return replace(ctx, athleteId, REALIGNED, token) { _, _ ->
-            when (realigned) {
-                is RealignedPlan.Rebuilt ->
-                    FolderToWrite.of(realigned.plan) {
-                        DtoMapping
-                            .planRecord(realigned.plan, it, ownerId, athleteId, revisedFrom = replaced.folderId)
-                            .copy(goalTimeSec = replaced.goalTimeSec, goalBeforeLayoff = replaced.goalBeforeLayoff)
-                            .withGoal(proposal.goal)
-                    }
-                is RealignedPlan.Shifted ->
-                    FolderToWrite.of(realigned.plan, raceDate = null) { shiftedRecord(replaced, proposal, it, athleteId, ownerId) }
-            }
+        return replace(ctx, athleteId, REALIGNED, token) { folder, _ ->
+            val written =
+                when (realigned) {
+                    is RealignedPlan.Rebuilt ->
+                        FolderToWrite.of(realigned.plan) {
+                            DtoMapping
+                                .planRecord(realigned.plan, it, ownerId, athleteId, revisedFrom = replaced.folderId)
+                                .copy(goalTimeSec = replaced.goalTimeSec, goalBeforeLayoff = replaced.goalBeforeLayoff)
+                                .withGoal(proposal.goal)
+                        }
+                    is RealignedPlan.Shifted ->
+                        FolderToWrite.of(realigned.plan, raceDate = null) { shiftedRecord(replaced, proposal, it, athleteId, ownerId) }
+                }
+            val carry = PlanDeviations.carry(DtoMapping.acceptedDeviations(replaced), analysed(ctx, folder, replaced), written.workouts)
+            written.copy(deviations = carry.carried)
         }
     }
 
@@ -213,7 +225,8 @@ class RevisionService(
          * ([PlanRevision.withChangedLongestRuns]); the levels of the same calendar weeks at [runsPerWeek] (AC 219); the
          * replaced away and limited stretches touching the folder or, for an away one, its return window, with the
          * accepted stretch; the card's moved goal when it has one (AC 215); and the replaced folder as its origin. It
-         * names [athleteId] and [ownerId], those it is written for, never copied from [replaced].
+         * names [athleteId] and [ownerId], those it is written for, never copied from [replaced], and none of its moves or
+         * deviations, whose workout ids are the replaced folder's ([PlanWriter] stores those carried under the new ids).
          */
         internal fun revisedRecord(
             replaced: PlanRecord,
@@ -249,6 +262,10 @@ class RevisionService(
                     runCaps = null,
                     levels = weeks.levels?.let(DtoMapping::weekLevelsRecord),
                     revisedFrom = replaced.folderId,
+                    // The replaced folder's moves name its own workouts and events, none of which the new folder holds.
+                    movedEvents = emptyMap(),
+                    movedWorkouts = emptyMap(),
+                    acceptedDeviations = emptyList(),
                 ).withGoal(action.goal)
         }
 
@@ -257,7 +274,8 @@ class RevisionService(
          * (SPEC AC 142, 224): the plan description copied; the proposal's intent, its down weeks, levels, the away and
          * limited stretches it was shifted around, each limited one with its cap, and its realigned layoff; the basis it
          * was judged by, the athlete's as of today; requested from its start; and the replaced folder as its origin. It
-         * names [athleteId] and [ownerId], and the replaced goal unless the card moved it (AC 148).
+         * names [athleteId] and [ownerId], and the replaced goal unless the card moved it (AC 148), and none of its moves or
+         * deviations, as [revisedRecord] does.
          */
         internal fun shiftedRecord(
             replaced: PlanRecord,
@@ -274,6 +292,9 @@ class RevisionService(
                     requestedStartDate = checkNotNull(proposal.shifted?.requestedStartDate).toString(),
                     basis = DtoMapping.progressionBasisRecord(proposal.basis),
                     revisedFrom = replaced.folderId,
+                    movedEvents = emptyMap(),
+                    movedWorkouts = emptyMap(),
+                    acceptedDeviations = emptyList(),
                 ).withIntent(proposal.intent, proposal.limitedSpans)
                 .withGoal(proposal.goal)
 

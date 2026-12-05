@@ -478,7 +478,7 @@ private fun SuggestionRow(
 }
 
 /**
- * An opened suggestion: its reason, its change ([ThresholdBasisView], [AwayCardBody], [DiffView] or its value change), its
+ * An opened suggestion: its reason, its change ([ThresholdBasisView], [AwayCardBody], [DiffView] with its notes, or its value change), its
  * citation in small muted text, why it is advisory when [showWhy], and the button its action asks for ([cardButton]),
  * Reject, and Copy for AI.
  */
@@ -499,6 +499,8 @@ private fun SuggestionDetail(
         AwayCardBody(suggestion, awayRealignAction(suggestion, rows.onRealign))
     } else if (suggestion.before != null && suggestion.after != null) {
         DiffView(suggestion)
+        // Such as the deviations accepted for the workout, which the edit drops (move SPEC AC 152).
+        suggestion.notes.forEach { Muted(it) }
     } else if (suggestion.currentValue != null || suggestion.proposedValue != null) {
         Text(valueChange(suggestion), style = DataStyles.table)
     }
