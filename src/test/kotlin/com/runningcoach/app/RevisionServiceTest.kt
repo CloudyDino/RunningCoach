@@ -2204,7 +2204,10 @@ class RevisionServiceTest {
 
                 assertFalse(holder.state.value.open)
                 assertTrue(card.fingerprint in store.load().settings(OWNER).rejectedFingerprints)
-                assertTrue(analyse().suggestions.none { it.ruleId == RuleIds.REALIGN })
+                // The card shown was the too-hard one, which the layoff's own card follows once it is rejected (too-hard COR-4).
+                val next = analyse().suggestions.filter { it.ruleId == RuleIds.REALIGN }
+                assertTrue(next.none { it.fingerprint == card.fingerprint }, "${next.map { it.reason }}")
+                assertEquals(listOf(Realigner.fingerprint(checkNotNull(card.proposal.layoff))), next.map { it.fingerprint })
 
                 holder.open().join()
                 testScheduler.advanceUntilIdle()

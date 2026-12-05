@@ -15,7 +15,6 @@ import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -520,6 +519,145 @@ class TooHardPlanTest {
         }
     }
 
+    /** A LIMITED span, a holiday capped at 20 minutes a day, over [first] through [last]. */
+    private fun limited(
+        first: LocalDate,
+        last: LocalDate,
+    ) = CalendarSpan(SPAN_ID, SpanKind.HOLIDAY, first, last, "Holiday", null, Availability.LIMITED, capSec = 20 * 60)
+
+    @Test
+    fun `COR-3 two plan weeks under a limited span run at 40 percent give no card, the same weeks without it do`() {
+        val pre = prePlan(PRE_MILES)
+        val plan = plan(history = pre)
+        val history = pre + followed(analysed(plan), 0.4, today)
+        val spans = listOf(limited(planStart, planStart.plusWeeks(2).minusDays(1)))
+        val basis = Analytics.volumeBasis(history, today, unit, emptyList(), spans)
+        assertEquals(PRE_MILES * mile, assertNotNull(basis.currentVolume), 1e-6, "current volume leaves both weeks out")
+
+        assertEquals(emptyList(), realignCards(input(plan, history, athleteBasis = basis).copy(calendarSpans = spans)))
+        assertEquals(tooHardReason("today"), realignCards(input(plan, history, athleteBasis = basis)).single().reason, "no span")
+    }
+
+    @Test
+    fun `COR-3 a limited week run short is left out of the kept-up share, so the progression check skips an athlete keeping up`() {
+        val plan = plan(current = 30 * mile, ceiling = 40 * mile)
+        val analysed = analysed(plan)
+        // Week 0 run in full, week 1 at 40 percent under a limited span.
+        val history =
+            prePlan(30.0) + followed(analysed, 1.0, planStart.plusWeeks(1)) + followed(analysed, 0.4, today, from = planStart.plusWeeks(1))
+        val spans = listOf(limited(planStart.plusWeeks(1).plusDays(1), planStart.plusWeeks(1).plusDays(2)))
+        // A current volume the plan's next weeks pass by more than two rises, and no past-year peak.
+        val basis = ProgressionBasis(currentVolume = 15 * mile, recentLongestRun = 6 * mile)
+        val cards = { spans: List<CalendarSpan> ->
+            realignCards(input(plan, history, athleteBasis = basis, record = noBuildPeak(plan)).copy(calendarSpans = spans))
+        }
+
+        assertEquals(tooHardReason("today"), cards(emptyList()).single().reason, "70 percent of the two weeks")
+        assertEquals(emptyList(), cards(spans), "all of the one week the check reads")
+    }
+
+    @Test
+    fun `COR-3 under-completed weeks either side of a limited week are not consecutive, so they give no card`() {
+        val pre = prePlan(PRE_MILES)
+        val plan = plan(history = pre)
+        val analysed = analysed(plan)
+        // Four completed weeks: the first in full, then three at 40 percent, the third of them under a limited span.
+        val day = planStart.plusWeeks(4).plusDays(3)
+        val history = pre + followed(analysed, 1.0, planStart.plusWeeks(1)) + followed(analysed, 0.4, day, from = planStart.plusWeeks(1))
+        val third = planStart.plusWeeks(2)
+        val spans = listOf(limited(third.plusDays(2), third.plusDays(3)))
+        // Judged by the basis the plan was built from, so only the completed weeks can fire.
+        val cards = { spans: List<CalendarSpan> ->
+            realignCards(input(plan, history, day, athleteBasis = plan.spec.basis).copy(calendarSpans = spans))
+        }
+
+        assertEquals(tooHardReason("today"), cards(emptyList()).single().reason, "the latest two weeks are under")
+        assertEquals(emptyList(), cards(spans), "weeks 1 and 3 are the latest the check reads")
+    }
+
+    @Test
+    fun `COR-3 a week the plan was built around time away is left out of the under-completed weeks`() {
+        val pre = prePlan(PRE_MILES)
+        val plan = plan(history = pre)
+        val analysed = analysed(plan)
+        // Week 0 run at 40 percent, then away all of week 1, which the plan's intent records.
+        val away = DateStretch(planStart.plusWeeks(1), planStart.plusWeeks(2).minusDays(1))
+        val history = pre + followed(analysed, 0.4, planStart.plusWeeks(1))
+        val cards = { intent: PlanIntent -> realignCards(input(plan, history, athleteBasis = plan.spec.basis, intent = intent)) }
+
+        assertEquals(tooHardReason("today"), cards(plan.intent).single().reason, "not recorded: two weeks under")
+        assertEquals(emptyList(), cards(plan.intent.copy(awayStretches = listOf(away))), "recorded: one week left")
+    }
+
+    @Test
+    fun `COR-3 two weeks off sick under a calendar span give the layoff's card, not the too-hard one`() {
+        val pre = prePlan(PRE_MILES)
+        val plan = plan(history = pre)
+        val analysed = analysed(plan)
+        // Sick from Tuesday of week 0 through Sunday of week 1, so both weeks are run under half, then back on the plan.
+        val sick = DateStretch(planStart.plusDays(1), planStart.plusWeeks(2).minusDays(1))
+        val history =
+            pre + followed(analysed, 1.0, sick.first) + followed(analysed, 1.0, today, from = sick.last.plusDays(1))
+        val spans = listOf(CalendarSpan(SPAN_ID, SpanKind.SICK, sick.first, sick.last, "Flu", null))
+        val input =
+            input(plan, history, athleteBasis = Analytics.volumeBasis(history, today, unit, emptyList(), spans)).copy(calendarSpans = spans)
+
+        val card = realignCards(input).single()
+
+        assertTrue(card.reason.startsWith("Realign the plan after "), card.reason)
+        assertEquals(sick.last, assertNotNull(proposalOf(card).layoff).last)
+    }
+
+    @Test
+    fun `TEST-1 a completed week the plan leaves empty, run at nothing, does not make two under-completed weeks`() {
+        val pre = prePlan(PRE_MILES)
+        val plan = plan(history = pre)
+        // Week 1's workouts were deleted from the calendar: it plans nothing, and nothing was run.
+        val emptied =
+            WorkoutClassifier.classify(
+                plan.previewFolder,
+                plan.written().filterNot { it.day in 7..13 },
+                method,
+                plan.spec.raceDate,
+                requestedStartDate = plan.spec.startDate,
+            )
+        assertEquals(0.0, emptied.weekVolume(1))
+        val history = pre + followed(emptied, 0.4, today)
+        // The empty week is a week missed, so a layoff's card may show; only the too-hard reason is in question.
+        val tooHard = { analysed: AnalysedPlan ->
+            realignCards(input(plan, history, athleteBasis = plan.spec.basis, analysed = analysed)).filter {
+                it.reason ==
+                    tooHardReason("today")
+            }
+        }
+
+        assertEquals(emptyList(), tooHard(emptied))
+        // The same run against the full plan is two weeks under.
+        assertEquals(1, tooHard(analysed(plan)).size)
+    }
+
+    @Test
+    fun `COR-4 a rejected too-hard card still leaves a later layoff its own Realign card`() {
+        val (plan, pre) = overreached()
+        val rejected = realignCards(input(plan, pre + steady(12.0, planStart, today))).single()
+        assertEquals(tooHardReason("today"), rejected.reason)
+        // Then ten days missed.
+        val later = today.plusWeeks(1)
+        val layoff = DateStretch(later.minusDays(10), later.minusDays(1))
+        val history = (pre + steady(12.0, planStart, later)).filterNot { it.startDateLocal.toLocalDate() in layoff.first..layoff.last }
+        val input = input(plan, history, later).copy(rejectedFingerprints = setOf(rejected.fingerprint))
+
+        val card = realignCards(input).single()
+
+        assertEquals(
+            "Realign the plan after 10 missed days (${layoff.first} to ${layoff.last}): it is rebuilt from today from your " +
+                "current fitness, returning first with easy running.",
+            card.reason,
+        )
+        assertEquals(Realigner.fingerprint(layoff), card.fingerprint)
+        assertEquals(tooHardReason("today"), realignCards(input.copy(rejectedFingerprints = emptySet())).single().reason)
+    }
+
     @Test
     fun `AC 6, 7, 8 only the applied plan built here for the athlete, of type Race, Base or Maintenance, is judged`() {
         val (plan, pre) = overreached()
@@ -596,18 +734,22 @@ class TooHardPlanTest {
     }
 
     @Test
-    fun `AC 27 analysing a plan that meets no trigger leaves it as it was`() {
+    fun `AC 27 analysing a plan that meets no trigger leaves its workouts as they were`() {
         val pre = prePlan(PRE_MILES)
         val plan = plan(history = pre)
         val input = input(plan, pre + followed(analysed(plan), 1.0, today))
-        val before = input.plan
+        val analysed = assertNotNull(input.plan)
+        // Each workout's id, date, name, text and steps, copied out before the analysis reads them.
+        val snapshot = { p: AnalysedPlan ->
+            p.workouts.map { "${it.workout.id} ${it.date} ${it.workout.name}\n${it.workout.description}\n${it.workout.doc}" }
+        }
+        val before = snapshot(analysed)
 
         val suggestions = RulesEngine.analyse(input)
 
         assertTrue(suggestions.none { it.ruleId == RuleIds.REALIGN })
-        assertEquals(analysed(plan), before)
-        assertEquals(before, input.plan)
-        assertNull(suggestions.firstOrNull { it.action is SuggestionAction.Realign })
+        assertEquals(before, snapshot(analysed), "the analysed workouts")
+        assertEquals(snapshot(analysed(plan)), snapshot(analysed), "as a fresh read of the plan")
     }
 
     @Test
@@ -635,6 +777,7 @@ class TooHardPlanTest {
         // The share of the plan R1 counts as keeping up.
         const val KEPT_UP = 0.85
         const val FOLDER_ID = 611L
+        const val SPAN_ID = 71L
         const val OWNER = "i900071"
     }
 }

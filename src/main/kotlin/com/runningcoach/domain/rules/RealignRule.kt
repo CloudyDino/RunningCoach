@@ -11,6 +11,7 @@ import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.VolumeMath.VOLUME_EPSILON
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.Zone
+import com.runningcoach.domain.fingerprint
 import com.runningcoach.domain.weekIndexFrom
 
 /**
@@ -43,14 +44,18 @@ internal object RealignRule {
 
     fun drafts(input: AnalysisInput): List<RuleDraft> {
         if (input.realignInput == null) return emptyList()
-        val tooHard = input.plan?.takeIf { tooHard(input, it) }
+        // A rejected too-hard card stays away, but leaves a layoff its own card (COR-4).
+        val tooHard =
+            input.plan?.takeIf {
+                tooHard(input, it) && fingerprint(RuleIds.REALIGN, null, "", tooHardValues(it)) !in input.rejectedFingerprints
+            }
         val layoff = LayoffRule.layoff(input)?.takeUnless { input.planIntent.realignedAround(it) }
         if (tooHard == null && layoff == null) return emptyList()
         val proposal = Realigner.propose(input, tooHard = tooHard != null)
         val from = if (input.firstChangeableDay == input.today) "today" else "tomorrow"
         val (reason, compared) =
             if (tooHard != null) {
-                "This plan is above your recent running. Rebuild from $from." to listOf(TOO_HARD, tooHard.folder.id.toString())
+                "This plan is above your recent running. Rebuild from $from." to tooHardValues(tooHard)
             } else {
                 val missed = checkNotNull(layoff)
                 val days = "${missed.days} missed days (${missed.first} to ${missed.last})"
@@ -79,12 +84,17 @@ internal object RealignRule {
         )
     }
 
+    /** What the too-hard card for [plan] compares: its marker and the plan's folder, so a rejection holds for that plan. */
+    private fun tooHardValues(plan: AnalysedPlan): List<String> = listOf(TOO_HARD, plan.folder.id.toString())
+
     /**
      * Whether [plan] is above the athlete's recent running (too-hard SPEC AC 10–16, rulings R1, R2), judged only once it
      * has a completed full week and weeks still to run: one of the next [PROGRESSION_WEEKS] weeks passes its [safeLevels]
      * from current volume by more than one build rise while the athlete has not kept up with the plan, its highest
      * remaining week passes the new-territory cap, both beyond the rounding tolerance and races left out, or the latest
-     * [UNDER_COMPLETED_WEEKS] completed weeks each ran at most [UNDER_COMPLETED_SHARE] of their planned volume.
+     * [UNDER_COMPLETED_WEEKS] completed weeks each ran at most [UNDER_COMPLETED_SHARE] of their planned volume. A week
+     * holding limited, away or return-window days, one current volume leaves out or the plan was built around, is left out
+     * of both the kept-up share and the under-completed weeks, which must then still be consecutive (COR-3).
      */
     private fun tooHard(
         input: AnalysisInput,
@@ -99,11 +109,17 @@ internal object RealignRule {
             }
         if (completed.isEmpty() || upcoming.isEmpty()) return false
         val unit = plan.method.volumeUnit
-        // The completed plan weeks current volume reads, each planned and as run, counted runs only.
+        // The completed plan weeks current volume reads, each planned and as run, counted runs only, but for those under
+        // limited or away days or a return window: such a week says nothing of how the plan fits (COR-3).
         val recent = completed.toList().takeLast(Analytics.CURRENT_VOLUME_WEEKS.toInt())
         val ran =
             Analytics.weeklyVolumes(input.activities, start.plusWeeks(recent.first().toLong()), start.plusWeeks(recent.last().toLong()))
-        val weeks = recent.map(plan::weekVolume).zip(ran.map { it.volume(unit) })
+        val held = input.planIntent.heldWeekIndexes(start, plan.requestedStartDate)
+        val eligible =
+            recent.zip(ran).filterNot { (i, week) ->
+                i in held || Analytics.leftOutOfCurrentVolume(week, unit, input.calendarSpans, input.injuryReports, input.today)
+            }
+        val weeks = eligible.map { (i, week) -> plan.weekVolume(i) to week.volume(unit) }
         val basis = input.athleteBasis
         val current = basis.currentVolume
         val tolerance = ProgressionRule.roundingTolerance(unit) + VOLUME_EPSILON
@@ -125,9 +141,11 @@ internal object RealignRule {
                 ?.let { maxOf(it, basis.peakWeek ?: 0.0) }
                 ?.takeIf { it > 0.0 }
         val abovePeak = peak != null && upcoming.max() > NewTerritory.cap(peak, current ?: 0.0) + tolerance
+        val latest = eligible.takeLast(UNDER_COMPLETED_WEEKS).map { it.first }
         val underCompleted =
-            weeks.size >= UNDER_COMPLETED_WEEKS &&
-                // A week the plan leaves empty, as around time away, asks nothing of the athlete.
+            latest.size == UNDER_COMPLETED_WEEKS &&
+                latest.zipWithNext().all { (earlier, later) -> later == earlier + 1 } &&
+                // A week the plan leaves empty asks nothing of the athlete.
                 weeks.takeLast(UNDER_COMPLETED_WEEKS).all { (plannedWeek, ranWeek) ->
                     plannedWeek > 0.0 && ranWeek <= plannedWeek * UNDER_COMPLETED_SHARE + VOLUME_EPSILON
                 }

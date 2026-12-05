@@ -136,15 +136,27 @@ object Analytics {
         val currentWeek = mondayOnOrBefore(today)
         val weeks = weeklyVolumes(activities, currentWeek.minusWeeks(CURRENT_VOLUME_WEEKS), currentWeek.minusWeeks(1))
         if (weeks.none { it.runCount > 0 }) return null
-        val reportRanges = reports.map { it.startDate to (it.resolvedOn ?: today) }
         return weeks
-            .filterNot { week ->
-                restricted(spans, week.weekStart) ||
-                    (week.volume(unit) == 0.0 && reportRanges.any { (first, last) -> overlapsWeek(first, last, week.weekStart) })
-            }.map { it.volume(unit) }
+            .filterNot { week -> leftOutOfCurrentVolume(week, unit, spans, reports, today) }
+            .map { it.volume(unit) }
             .takeIf { it.isNotEmpty() }
             ?.average()
     }
+
+    /**
+     * Whether [currentVolume] leaves [week] out as saying nothing of capacity: it overlaps a LIMITED or UNAVAILABLE one of
+     * [spans] (AC 15), or it is a zero week in [unit] overlapping a report's `startDate` through `resolvedOn` (or [today]
+     * while open, AC 40). The too-hard check leaves the same weeks out of its plan-adherence comparisons (COR-3).
+     */
+    fun leftOutOfCurrentVolume(
+        week: WeekVolume,
+        unit: VolumeUnit,
+        spans: List<CalendarSpan>,
+        reports: List<InjuryReport>,
+        today: LocalDate,
+    ): Boolean =
+        restricted(spans, week.weekStart) ||
+            (week.volume(unit) == 0.0 && reports.any { overlapsWeek(it.startDate, it.resolvedOn ?: today, week.weekStart) })
 
     /**
      * Established prior volume in [unit]: over the [ESTABLISHED_LOOKBACK_WEEKS] completed weeks before [today]'s week,
