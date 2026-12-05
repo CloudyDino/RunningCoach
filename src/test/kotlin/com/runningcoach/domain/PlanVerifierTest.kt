@@ -1,6 +1,7 @@
 package com.runningcoach.domain
 
 import com.runningcoach.testing.PlanFixtures
+import com.runningcoach.testing.withBasis
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import kotlin.test.assertEquals
@@ -401,7 +402,12 @@ class PlanVerifierTest {
     @Test
     fun `a written Base, Maintenance or Post-race plan skips the race-date check, passes the workout count and fails nothing (AC 132)`() {
         val athlete = { request: PlanRequest ->
-            request.copy(currentVolume = PlanFixtures.athleteVolume(method), recentLongestRun = PlanFixtures.athleteLongestRun(method))
+            request.withBasis {
+                copy(
+                    currentVolume = PlanFixtures.athleteVolume(method),
+                    recentLongestRun = PlanFixtures.athleteLongestRun(method),
+                )
+            }
         }
         val requests =
             listOf(

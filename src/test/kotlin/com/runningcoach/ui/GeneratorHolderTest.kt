@@ -1057,7 +1057,7 @@ class GeneratorHolderTest {
 
             val spec = assertNotNull(state.preview, "${state.validation} ${state.fieldErrors}").spec
             assertEquals(15 * METERS_PER_MILE, spec.currentVolume, 1e-6)
-            assertTrue(spec.currentVolumeEdited)
+            assertTrue(spec.basis.currentVolumeEdited)
             holder.setMethod(MethodId.SINGLES)
             assertEquals("", holder.state.value.currentVolume.text)
             assertEquals(
@@ -1335,7 +1335,7 @@ class GeneratorHolderTest {
             val state = holder.previewThreeRuns("50")
 
             val plan = assertNotNull(state.preview, "${state.validation} ${state.fieldErrors}")
-            assertTrue(plan.spec.recentInjury)
+            assertTrue(plan.spec.basis.recentInjury)
             val warning = assertNotNull(state.warning).message(miles)
             assertTrue("recent injury" in warning, warning)
             session.close()
@@ -1569,7 +1569,7 @@ class GeneratorHolderTest {
             val state = holder.previewThreeRuns("")
 
             val spec = assertNotNull(state.preview, "${state.validation} ${state.fieldErrors}").spec
-            assertEquals(40 * METERS_PER_MILE, assertNotNull(spec.establishedVolume), 1e-6)
+            assertEquals(40 * METERS_PER_MILE, assertNotNull(spec.basis.establishedVolume), 1e-6)
             session.close()
         }
 
@@ -1595,7 +1595,7 @@ class GeneratorHolderTest {
             assertNull(state.fieldErrors[GeneratorHolder.FIELD_CURRENT_VOLUME])
             val spec = assertNotNull(state.preview, "${state.validation} ${state.fieldErrors}").spec
             assertEquals(20 * METERS_PER_MILE, spec.currentVolume, 1e-6)
-            assertFalse(spec.currentVolumeEdited)
+            assertFalse(spec.basis.currentVolumeEdited)
             // Nothing writes the computed volume into the field, a preview included.
             assertEquals("", state.currentVolumeText(METERS_PER_MILE))
             session.close()

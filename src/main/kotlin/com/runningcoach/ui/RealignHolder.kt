@@ -285,7 +285,7 @@ class RealignHolder(
         }
         val shown = state.value.proposal
         mutableState.update { it.copy(result = result, replaced = replaced, proposal = null) }
-        if ((result as? CreateResult.Failure)?.message?.startsWith(RevisionService.NEW_DAY) == true) {
+        if ((result as? CreateResult.Failure)?.newDay == true) {
             reanalysed { Realigner.propose(it, shown?.raceDate, shown?.option) }.join()
         }
         onChanged()

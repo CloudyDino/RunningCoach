@@ -70,10 +70,15 @@ sealed interface CreateResult {
         val name: String,
     ) : CreateResult
 
-    /** [failedCall] failed and nothing was written after it; [message] lists what was created before it (AC 93). */
+    /**
+     * [failedCall] failed and nothing was written after it; [message] lists what was created before it (AC 93).
+     * [newDay] when a revision was refused because the day changed, or today's run was done, since it was proposed
+     * ([RevisionService.NEW_DAY]), so it is proposed again (SPEC AC 225, REQUEST 14).
+     */
     data class Failure(
         val failedCall: String,
         val message: String,
+        val newDay: Boolean = false,
     ) : CreateResult
 
     /** Another write for the selected athlete was in flight; nothing was sent. */
@@ -249,11 +254,13 @@ class PlanWriter(
         check(folder.revises == null || (applying && confirmed?.planId == folder.revises)) { "A revision is written only once confirmed" }
         if (folder.startDate < today || folder.workouts.any { it.date < today }) {
             // A revision was built for a day that has passed since, so it is proposed again (SPEC AC 225).
-            return CreateResult.Failure(PREFLIGHT_CALL, if (folder.revises != null) RevisionService.NEW_DAY else PAST_DATES)
+            return if (folder.revises != null) newDayFailure(PREFLIGHT_CALL) else CreateResult.Failure(PREFLIGHT_CALL, PAST_DATES)
         }
         // Midnight may have passed since the revision was built, so today is read again just before the first write; a
         // revision holding today is refused, too, once the athlete has run today (REQUEST 14).
-        if (folder.revises != null) revisionDayRefusal(folder, planDto, athleteId)?.let { return CreateResult.Failure(PREFLIGHT_CALL, it) }
+        if (folder.revises != null) {
+            revisionDayRefusal(folder, planDto, athleteId)?.let { return CreateResult.Failure(PREFLIGHT_CALL, it.message, it.newDay) }
+        }
 
         val ownerId = session.ownerId
         var createdFolderId: Long? = null
@@ -289,7 +296,7 @@ class PlanWriter(
                             try {
                                 revisionDayRefusal(folder, currentDto, athleteId)
                             } catch (e: IntervalsApiException) {
-                                "today's run couldn't be checked (${e.message})"
+                                DayRefusal("today's run couldn't be checked (${e.message})")
                             }
                         if (refusal != null) return unapplied(call, id, workoutIds, refusal)
                     }
@@ -350,25 +357,31 @@ class PlanWriter(
         folder: FolderToWrite,
         plan: TrainingPlanDto,
         athleteId: String,
-    ): String? {
-        val today = session.athleteToday(plan) ?: return REVISION_TIMEZONE_UNKNOWN
+    ): DayRefusal? {
+        val today = session.athleteToday(plan) ?: return DayRefusal(REVISION_TIMEZONE_UNKNOWN)
         val holdsToday = folder.startDate <= today || folder.workouts.any { it.date <= today }
         val first = if (holdsToday) session.firstChangeableDay(today, athleteId) else today
-        return RevisionService.NEW_DAY.takeIf { folder.startDate < first || folder.workouts.any { it.date < first } }
+        return NEW_DAY_REFUSAL.takeIf { folder.startDate < first || folder.workouts.any { it.date < first } }
     }
 
+    /** Why a revision may not be applied today: its [message], and whether that is a [newDay] ([CreateResult.Failure.newDay]). */
+    private class DayRefusal(
+        val message: String,
+        val newDay: Boolean = false,
+    )
+
     /**
-     * A revision refused for [reason] once its folder [folderId] and [workoutIds] were created, with [call], the apply,
+     * A revision refused for [refusal] once its folder [folderId] and [workoutIds] were created, with [call], the apply,
      * not sent: the folder stays in the library unapplied, which changes nothing on the calendar.
      */
     private fun unapplied(
         call: String,
         folderId: Long,
         workoutIds: List<Long>,
-        reason: String,
+        refusal: DayRefusal,
     ): CreateResult.Failure {
         val created = if (workoutIds.isEmpty()) "folder $folderId" else "folder $folderId and workouts ${workoutIds.joinToString(", ")}"
-        return CreateResult.Failure(call, "$reason. Created $created; $UNAPPLIED_NOTICE")
+        return CreateResult.Failure(call, "${refusal.message}. Created $created; $UNAPPLIED_NOTICE", refusal.newDay)
     }
 
     /** The planned workouts replacing a plan deletes, [events], dated [from] or later. */
@@ -429,6 +442,11 @@ class PlanWriter(
     }
 
     companion object {
+        private val NEW_DAY_REFUSAL = DayRefusal(RevisionService.NEW_DAY, newDay = true)
+
+        /** A revision refused at [call] because the day changed since it was proposed ([CreateResult.Failure.newDay]). */
+        internal fun newDayFailure(call: String) = CreateResult.Failure(call, RevisionService.NEW_DAY, newDay = true)
+
         /** [CreateResult.Failure.failedCall] when the plan was rejected before any write. */
         const val PREFLIGHT_CALL = "preflight"
 

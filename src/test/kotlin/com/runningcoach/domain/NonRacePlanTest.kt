@@ -3,6 +3,7 @@ package com.runningcoach.domain
 import com.runningcoach.testing.DownWeekChecks
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.PlanFixtures.spec
+import com.runningcoach.testing.withBasis
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -46,7 +47,7 @@ class NonRacePlanTest {
         val unit = method.volumeUnit
         val plan = PlanGenerator.generate(spec)
         val step = ProgressionRule.perSessionStep(unit, plan.bands.e.fastSecPerMi)
-        val levels = ProgressionRule.levels(spec.currentVolume, spec.establishedVolume, spec.runsPerWeek, step, weeks)
+        val levels = ProgressionRule.levels(spec.currentVolume, spec.basis.establishedVolume, spec.runsPerWeek, step, weeks)
         // A hill-sprint run counts at the whole units it was planned at, as its reps ride inside them (AC 115).
         val volume = { fullWeek: Int -> PlanFixtures.plannedWeekVolume(plan, spec.weekIndex(fullWeek), unit) }
         val clean = (1..weeks).filterNot { plan.weeks[spec.weekIndex(it)].downWeek }
@@ -74,7 +75,7 @@ class NonRacePlanTest {
         val volume = PlanFixtures.athleteVolume(method)
         val request =
             base(method, runs = 4, downWeekEvery = 3, ceiling = CEILING_BOUND * volume)
-                .copy(currentVolume = volume / 3, recentLongestRun = null)
+                .withBasis { copy(currentVolume = volume / 3, recentLongestRun = null) }
         val plan = PlanGenerator.generate(spec(request))
         val spec = plan.spec
         val planned = { fullWeek: Int -> PlanFixtures.plannedWeekVolume(plan, spec.weekIndex(fullWeek), method.volumeUnit) }
@@ -210,7 +211,7 @@ class NonRacePlanTest {
         val target = PlanRequestValidator.defaultCeiling(request)
         val unit = method.volumeUnit
 
-        assertEquals(request.currentVolume, target, "AC 119 a blank ceiling is the current volume")
+        assertEquals(request.basis.currentVolume, target, "AC 119 a blank ceiling is the current volume")
         // A ceiling above the current volume still holds the plan there; one below it holds the plan at the ceiling.
         val ceilings = listOf(2 * checkNotNull(target), BELOW_CURRENT * target)
         for (ceiling in ceilings) {

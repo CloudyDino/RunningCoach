@@ -162,7 +162,7 @@ class RevisionServiceTest {
                         baseWeeks = BASE_WEEKS,
                         currentVolume = race.currentVolume,
                         ceiling = race.volumeCeiling,
-                        recentLongestRun = race.recentLongestRun,
+                        recentLongestRun = race.basis.recentLongestRun,
                         downWeekEvery = method.defaultDownWeekEvery,
                     ).copy(startDate = race.startDate),
             )
@@ -1676,7 +1676,10 @@ class RevisionServiceTest {
                 holder.accept().join()
                 testScheduler.advanceUntilIdle()
 
-                assertEquals(CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, RevisionService.NEW_DAY), holder.state.value.result)
+                assertEquals(
+                    CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, RevisionService.NEW_DAY, newDay = true),
+                    holder.state.value.result,
+                )
                 assertNull(holder.state.value.replaced, "refused before any prompt, it replaced nothing")
                 assertTrue(server.writes().isEmpty(), "${server.writes()}")
                 val todays = known(assertNotNull(holder.state.value.proposal, "proposed again"))
@@ -1722,7 +1725,10 @@ class RevisionServiceTest {
                 holder.confirmReplace().join()
                 testScheduler.advanceUntilIdle()
 
-                assertEquals(CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, RevisionService.NEW_DAY), holder.state.value.result)
+                assertEquals(
+                    CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, RevisionService.NEW_DAY, newDay = true),
+                    holder.state.value.result,
+                )
                 assertTrue(server.writes().isEmpty(), "${server.writes()}")
                 val todays = known(assertNotNull(holder.state.value.proposal, "proposed again"))
                 assertEquals(firstDay(), todays.plan?.spec?.startDate)
@@ -1755,6 +1761,7 @@ class RevisionServiceTest {
 
                 val refused = assertIs<CreateResult.Failure>(holder.state.value.result)
                 assertTrue(refused.message.startsWith("${RevisionService.NEW_DAY}. Created folder $REVISED_ID"), refused.message)
+                assertTrue(refused.newDay)
                 assertTrue(refused.message.endsWith(PlanWriter.UNAPPLIED_NOTICE), refused.message)
                 assertTrue(server.writes().none { it.method == "PUT" || it.method == "DELETE" }, "${server.writes()}")
                 assertEquals(OLD_ID, library.applied)

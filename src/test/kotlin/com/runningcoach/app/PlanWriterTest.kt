@@ -48,6 +48,7 @@ import java.time.ZoneOffset
 import kotlin.io.path.readText
 import kotlin.random.Random
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -434,7 +435,7 @@ class PlanWriterTest {
 
             val refused = writer.confirmed(revision())
 
-            assertEquals(CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, RevisionService.NEW_DAY), refused)
+            assertEquals(CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, RevisionService.NEW_DAY, newDay = true), refused)
             assertTrue(server.writes().isEmpty(), "${server.writes()}")
 
             intervals.activities = "[]"
@@ -472,6 +473,7 @@ class PlanWriterTest {
 
             val failure = assertIs<CreateResult.Failure>(result)
             assertEquals("PUT /athlete/$COACHED/training-plan", failure.failedCall)
+            assertTrue(failure.newDay, failure.message)
             assertTrue(failure.message.startsWith(RevisionService.NEW_DAY), failure.message)
             assertTrue(failure.message.startsWith("${RevisionService.NEW_DAY}. Created folder $FOLDER_ID and workouts $WORKOUT_ID_BASE, "))
             assertTrue(failure.message.endsWith(PlanWriter.UNAPPLIED_NOTICE), failure.message)
@@ -495,6 +497,7 @@ class PlanWriterTest {
                 writer.confirmed(revisionFromToday())
 
             val failure = assertIs<CreateResult.Failure>(result)
+            assertTrue(failure.newDay, failure.message)
             assertTrue(failure.message.startsWith("${RevisionService.NEW_DAY}. Created folder $FOLDER_ID"), failure.message)
             assertTrue(applies().isEmpty(), "${server.writes()}")
             assertEquals(APPLIED_ID, intervals.appliedPlanId)
@@ -515,6 +518,7 @@ class PlanWriterTest {
 
             val failure = assertIs<CreateResult.Failure>(result)
             assertTrue(failure.message.startsWith("today's run couldn't be checked ("), failure.message)
+            assertFalse(failure.newDay, "a failed read is no new day")
             assertTrue(failure.message.endsWith(PlanWriter.UNAPPLIED_NOTICE), failure.message)
             assertTrue(applies().isEmpty(), "${server.writes()}")
             assertEquals(APPLIED_ID, intervals.appliedPlanId)
@@ -862,10 +866,10 @@ class PlanWriterTest {
                     basis =
                         ProgressionBasisRecord(
                             currentVolume = spec.currentVolume,
-                            establishedVolume = spec.establishedVolume,
-                            recentInjury = spec.recentInjury,
-                            recentLongestRun = spec.recentLongestRun,
-                            currentVolumeEdited = spec.currentVolumeEdited,
+                            establishedVolume = spec.basis.establishedVolume,
+                            recentInjury = spec.basis.recentInjury,
+                            recentLongestRun = spec.basis.recentLongestRun,
+                            currentVolumeEdited = spec.basis.currentVolumeEdited,
                         ),
                     planType = "RACE",
                     runCaps = emptyMap(),
@@ -875,7 +879,13 @@ class PlanWriterTest {
                         WeekLevelsRecord(
                             beforeWeek1 = spec.currentVolume,
                             weeks =
-                                ProgressionRule.levels(spec.currentVolume, spec.establishedVolume, spec.runsPerWeek, step, spec.fullWeeks),
+                                ProgressionRule.levels(
+                                    spec.currentVolume,
+                                    spec.basis.establishedVolume,
+                                    spec.runsPerWeek,
+                                    step,
+                                    spec.fullWeeks,
+                                ),
                         ),
                 )
             assertEquals(expected, store.load().plans["$FOLDER_ID"])

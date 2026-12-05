@@ -258,10 +258,8 @@ object Realigner {
                 longRunDay = realign.longRunDay,
                 volumeCeiling = realign.peakCeiling,
                 today = today,
-                currentVolume = basis.currentVolume,
-                establishedVolume = basis.establishedVolume,
-                recentLongestRun = basis.recentLongestRun,
-                recentInjury = basis.recentInjury,
+                // A realigned plan builds from today's volumes, never from a typed one.
+                basis = basis.copy(currentVolumeEdited = false),
                 goalTimeSec = input.goalTimeSec.takeIf { race != null },
                 downWeekEvery = realign.downWeekEvery,
                 availability = around.copy(earlierVPre = vPre),

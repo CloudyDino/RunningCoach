@@ -160,7 +160,7 @@ class GenerateNeverThrowsTest {
                     }
                     runs
                 }.map { (first, last, day) -> "$first..$last ${day.availability} ${day.capSec}" }
-        return "${request.method.id} ${request.goal.type} runs=${request.runsPerWeek} current=${request.currentVolume} " +
+        return "${request.method.id} ${request.goal.type} runs=${request.runsPerWeek} current=${request.basis.currentVolume} " +
             "ceiling=${request.volumeCeiling} goal=${request.goal} " +
             "start=${request.startDate} down=${request.downWeekEvery} away=$spans " +
             "weekdays=${request.limitedWeekdays}"

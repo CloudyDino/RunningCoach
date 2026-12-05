@@ -2,6 +2,7 @@ package com.runningcoach.domain
 
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.PlanFixtures.TODAY
+import com.runningcoach.testing.withBasis
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
@@ -160,7 +161,7 @@ class PlanRequestValidatorTest {
 
         assertEquals(PlanGenerator.safeRampPeak(spec), PlanRequestValidator.defaultCeiling(request))
         assertNull(PlanRequestValidator.defaultCeiling(request.copy(anchor = null)))
-        assertNull(PlanRequestValidator.defaultCeiling(request.copy(currentVolume = null)))
+        assertNull(PlanRequestValidator.defaultCeiling(request.withBasis { copy(currentVolume = null) }))
         assertNull(PlanRequestValidator.defaultCeiling(request.copy(runsPerWeek = 9)))
     }
 
@@ -174,14 +175,14 @@ class PlanRequestValidatorTest {
                 ceiling = PlanFixtures.GENEROUS_CEILING,
                 weeks = 16,
                 established = 60 * METERS_PER_MILE,
-            ).copy(recentInjury = recentInjury)
+            ).withBasis { copy(recentInjury = recentInjury) }
 
     @Test
     fun `a recent injury turns regain off, so the plan builds from current volume at the build rate (AC 150)`() {
         val injured = regainSpec(recentInjury = true)
         val healthy = regainSpec(recentInjury = false)
 
-        assertEquals(PlanGenerator.safeRampPeak(injured.copy(establishedVolume = null)), PlanGenerator.safeRampPeak(injured))
+        assertEquals(PlanGenerator.safeRampPeak(injured.withBasis { copy(establishedVolume = null) }), PlanGenerator.safeRampPeak(injured))
         assertTrue(PlanGenerator.safeRampPeak(injured) < PlanGenerator.safeRampPeak(healthy))
     }
 

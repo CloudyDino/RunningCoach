@@ -10,10 +10,9 @@ import kotlin.math.ceil
 
 /**
  * What the user asked for; [startDate] null means the default start, [volumeCeiling] is in the method's unit.
- * [currentVolume], [establishedVolume] and [recentLongestRun] are in the method's unit too (SPEC AC 40, 43, 56);
- * [currentVolumeEdited] marks a current volume the user typed rather than the computed one; [recentInjury]
- * (`Analytics.recentInjury`) rules out regaining [establishedVolume] (AC 150). [goalTimeSec] is the optional race goal,
- * which only the plan's record keeps (SPEC AC 83). [downWeekEvery] is the down-week interval N, null for Off (AC 87).
+ * [basis] holds the athlete volumes the progression builds from, in the method's unit too (SPEC AC 40, 43, 56, 150):
+ * its current volume is the one typed when [ProgressionBasis.currentVolumeEdited], else the computed one.
+ * [goalTimeSec] is the optional race goal, which only the plan's record keeps (SPEC AC 83). [downWeekEvery] is the down-week interval N, null for Off (AC 87).
  * [availability] is each plan date's resolved availability (SPEC AC 24); [limitedWeekdays] are the run pattern's LIMITED
  * weekdays, each with its cap in seconds or null for none (AC 58). The [goal] says what the plan builds toward, with
  * what its type needs (SPEC AC 110, 122–128).
@@ -29,11 +28,7 @@ data class PlanRequest(
     val longRunDay: DayOfWeek,
     val volumeCeiling: Double?,
     val today: LocalDate,
-    val currentVolume: Double? = null,
-    val currentVolumeEdited: Boolean = false,
-    val establishedVolume: Double? = null,
-    val recentLongestRun: Double? = null,
-    val recentInjury: Boolean = false,
+    val basis: ProgressionBasis = ProgressionBasis(),
     val goalTimeSec: Int? = null,
     val downWeekEvery: Int? = null,
     val availability: PlanAvailability = PlanAvailability.NONE,
@@ -63,9 +58,10 @@ sealed interface PlanValidation {
 
 /**
  * A validated request: [startDate] is the athlete's first day, [weeks] counts from [folderStart] through race week, or
- * through the last full week of a plan without a race; [anchorVdot] sets every band. The volume inputs, the goal time,
- * the down-week interval, the availability and the limited weekdays are [PlanRequest]'s. A Post-race plan's V_race is
- * its [currentVolume].
+ * through the last full week of a plan without a race; [anchorVdot] sets every band. The goal time, the down-week
+ * interval, the availability and the limited weekdays are [PlanRequest]'s. [currentVolume] is the one the plan builds
+ * from, a Post-race plan's V_race; [basis] holds it with the athlete volumes the progression builds from, which the
+ * plan's record stores for rule 1 (SPEC AC 147).
  */
 data class PlanSpec(
     val name: String,
@@ -79,10 +75,7 @@ data class PlanSpec(
     val volumeCeiling: Double,
     val anchorVdot: Double,
     val currentVolume: Double,
-    val currentVolumeEdited: Boolean = false,
-    val establishedVolume: Double? = null,
-    val recentLongestRun: Double? = null,
-    val recentInjury: Boolean = false,
+    val basis: ProgressionBasis,
     val goalTimeSec: Int? = null,
     val downWeekEvery: Int? = null,
     val availability: PlanAvailability = PlanAvailability.NONE,
@@ -117,10 +110,6 @@ data class PlanSpec(
 
     /** The week index of the peak, full week B. */
     val peakWeekIndex: Int get() = weekIndex(buildWeeks)
-
-    /** The athlete volumes the plan's progression is built from; its record stores them for rule 1 (SPEC AC 147). */
-    val basis: ProgressionBasis
-        get() = ProgressionBasis(currentVolume, establishedVolume, recentInjury, recentLongestRun, currentVolumeEdited)
 }
 
 /**
@@ -316,9 +305,9 @@ object PlanRequestValidator {
             currentVolume = spec.currentVolume,
             buildWeeks = spec.buildWeeks,
             peak = peak,
-            recentInjury = spec.recentInjury,
+            recentInjury = spec.basis.recentInjury,
             longestWeek1Run = plan.longestWeek1Run,
-            recentLongestRun = spec.recentLongestRun,
+            recentLongestRun = spec.basis.recentLongestRun,
         )
     }
 
@@ -333,8 +322,8 @@ object PlanRequestValidator {
         val currentVolume =
             when (req.goal.type) {
                 // A Post-race plan's V_race is the current volume as of race day, else one the user typed (SPEC AC 127).
-                PlanType.POST_RACE -> vRace ?: req.currentVolume?.takeIf { req.currentVolumeEdited }
-                PlanType.RACE, PlanType.BASE, PlanType.MAINTENANCE -> req.currentVolume
+                PlanType.POST_RACE -> vRace ?: req.basis.currentVolume?.takeIf { req.basis.currentVolumeEdited }
+                PlanType.RACE, PlanType.BASE, PlanType.MAINTENANCE -> req.basis.currentVolume
             } ?: return PlanValidation.Blocked(NO_CURRENT_VOLUME_MESSAGE)
         val start = req.startDate ?: defaultStartDate(req.today)
         val availableDays = DayOfWeek.entries.size - req.unavailableDays.size
@@ -433,10 +422,7 @@ object PlanRequestValidator {
                 volumeCeiling = PlanGenerator.LARGEST_CEILING,
                 anchorVdot = anchorVdot,
                 currentVolume = currentVolume,
-                currentVolumeEdited = req.currentVolumeEdited && vRace == null,
-                establishedVolume = req.establishedVolume,
-                recentLongestRun = req.recentLongestRun,
-                recentInjury = req.recentInjury,
+                basis = req.basis.copy(currentVolume = currentVolume, currentVolumeEdited = req.basis.currentVolumeEdited && vRace == null),
                 goalTimeSec = req.goalTimeSec,
                 downWeekEvery = req.downWeekEvery.takeIf { downWeeks },
                 availability = req.availability,

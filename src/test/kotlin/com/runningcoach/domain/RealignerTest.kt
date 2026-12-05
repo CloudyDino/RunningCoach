@@ -6,6 +6,7 @@ import com.runningcoach.data.AwayPeriodRecord
 import com.runningcoach.data.PlanOrigin
 import com.runningcoach.domain.rules.LayoffRule
 import com.runningcoach.testing.PlanFixtures
+import com.runningcoach.testing.withBasis
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertTimeoutPreemptively
 import org.junit.jupiter.params.ParameterizedTest
@@ -52,8 +53,9 @@ class RealignerTest {
                 athlete
             } else {
                 PlanFixtures
-                    .request(method, planType = type, baseWeeks = baseWeeks, currentVolume = athlete.currentVolume)
-                    .copy(volumeCeiling = athlete.volumeCeiling, recentLongestRun = athlete.recentLongestRun)
+                    .request(method, planType = type, baseWeeks = baseWeeks, currentVolume = athlete.basis.currentVolume)
+                    .copy(volumeCeiling = athlete.volumeCeiling)
+                    .withBasis { copy(recentLongestRun = athlete.basis.recentLongestRun) }
             }
         return PlanFixtures.generate(request.copy(today = planStart.minusDays(5), startDate = planStart))
     }
@@ -149,7 +151,7 @@ class RealignerTest {
         assertEquals(built.limitedWeekdays, spec.limitedWeekdays)
         assertEquals(GOAL_50_00, spec.goalTimeSec)
         assertEquals(basis.currentVolume, spec.currentVolume, "today's basis, not the one the plan was built from")
-        assertEquals(basis.recentLongestRun, spec.recentLongestRun)
+        assertEquals(basis.recentLongestRun, spec.basis.recentLongestRun)
         assertEquals(AnchorSelector.anchorVdot(PlanFixtures.FIVE_K_ANCHOR), spec.anchorVdot)
         assertEquals(emptyList(), proposal.failingChecks)
         assertTrue(proposal.acceptable)

@@ -395,10 +395,10 @@ internal class PlanContext(
 
     private val baselineRun =
         ProgressionRule.baselineRun(
-            spec.recentLongestRun,
+            spec.basis.recentLongestRun,
             spec.currentVolume,
             spec.runsPerWeek,
-            floor = spec.currentVolumeEdited,
+            floor = spec.basis.currentVolumeEdited,
             roundingStep = ProgressionRule.volumeStep(volumeUnit),
             minimumRun = spec.method.easyRunMinimum,
         )

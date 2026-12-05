@@ -148,7 +148,11 @@ class RevisionService(
         val today = session.today(session.trainingPlan(athleteId))
         val first = session.firstChangeableDay(today, athleteId)
         val written = build(folder, first)
-        if (written.startDate < first || written.workouts.any { it.date < first }) return failure(NEW_DAY)
+        if (written.startDate < first ||
+            written.workouts.any { it.date < first }
+        ) {
+            return PlanWriter.newDayFailure(PlanWriter.PREFLIGHT_CALL)
+        }
         val revision =
             written.copy(
                 name = RevisionNames.name(folder.name, verb, today, folders.map { it.name }.toSet()),

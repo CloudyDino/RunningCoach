@@ -5,6 +5,7 @@ import com.runningcoach.testing.DownWeekChecks
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.PlanFixtures.day
 import com.runningcoach.testing.PostRaceChecks
+import com.runningcoach.testing.withBasis
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
@@ -131,7 +132,7 @@ class PlanGeneratorPropertiesTest {
                 recentLongestRun = PlanFixtures.athleteLongestRun(case.method),
                 downWeekEvery = case.method.defaultDownWeekEvery,
             )
-        val current = checkNotNull(request.currentVolume)
+        val current = checkNotNull(request.basis.currentVolume)
         val base = PlanFixtures.planAt(request, minOf(case.ceiling * current, PlanFixtures.GENEROUS_CEILING)).spec
         // A start after the base's Monday has the race date and full weeks of the plan started the next Monday.
         val nextMonday = PlanGenerator.generate(base.copy(startDate = base.startDate.plusWeeks(1), weeks = base.weeks - 1))
@@ -352,7 +353,7 @@ class PlanGeneratorPropertiesTest {
         val spec = plan.spec
         val unit = spec.method.volumeUnit
         val step = ProgressionRule.perSessionStep(unit, plan.bands.e.fastSecPerMi)
-        val levels = ProgressionRule.levels(spec.currentVolume, spec.establishedVolume, spec.runsPerWeek, step, spec.fullWeeks)
+        val levels = ProgressionRule.levels(spec.currentVolume, spec.basis.establishedVolume, spec.runsPerWeek, step, spec.fullWeeks)
         // A hill-sprint run counts at the whole units it was planned at, as its reps ride inside them (AC 115).
         val volume = { fullWeek: Int -> PlanFixtures.plannedWeekVolume(plan, spec.weekIndex(fullWeek), unit) }
         val down = plan.weeks.filter { it.downWeek }.mapNotNull { it.fullWeek }
@@ -589,10 +590,10 @@ class PlanGeneratorPropertiesTest {
         val step = ProgressionRule.perSessionStep(unit, plan.bands.e.fastSecPerMi)
         val baseline =
             ProgressionRule.baselineRun(
-                spec.recentLongestRun,
+                spec.basis.recentLongestRun,
                 current,
                 spec.runsPerWeek,
-                spec.currentVolumeEdited,
+                spec.basis.currentVolumeEdited,
                 rounding,
                 spec.method.easyRunMinimum,
             )
@@ -617,7 +618,7 @@ class PlanGeneratorPropertiesTest {
             }
         // A down week is no step on the ramp (SPEC AC 180): the week after it rises from the week before it.
         rises.withIndex().filterNot { plan.weeks[it.index].downWeek }.zipWithNext().forEach { (previous, next) ->
-            val allowed = maxRise(previous.value, spec.establishedVolume, spec.runsPerWeek, step)
+            val allowed = maxRise(previous.value, spec.basis.establishedVolume, spec.runsPerWeek, step)
             assertTrue(
                 next.value - previous.value <= allowed + rounding,
                 "AC 46 rise into week ${next.index}: ${previous.value} to ${next.value}",
@@ -625,7 +626,7 @@ class PlanGeneratorPropertiesTest {
         }
 
         val peak = lead + spec.buildWeeks - 1
-        val levels = ProgressionRule.levels(current, spec.establishedVolume, spec.runsPerWeek, step, spec.buildWeeks)
+        val levels = ProgressionRule.levels(current, spec.basis.establishedVolume, spec.runsPerWeek, step, spec.buildWeeks)
         val guards = PlanFixtures.perRunGuards(plan, off)
         for (week in 0..raceWeek) {
             val runs =
@@ -824,7 +825,7 @@ class PlanGeneratorPropertiesTest {
         val request =
             PlanFixtures
                 .request(singles, runsPerWeek = 5, raceDistanceM = FIVE_K_M, ceiling = null, currentVolume = 100 * minute)
-                .copy(recentLongestRun = minutes * minute)
+                .withBasis { copy(recentLongestRun = minutes * minute) }
         val default = assertNotNull(PlanRequestValidator.defaultCeiling(request))
         val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request.copy(volumeCeiling = default))).spec
         val plan = PlanGenerator.generate(spec)

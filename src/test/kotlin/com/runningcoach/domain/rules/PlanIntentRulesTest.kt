@@ -20,6 +20,7 @@ import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.formatVolume
 import com.runningcoach.domain.hasLabel
 import com.runningcoach.testing.PlanFixtures
+import com.runningcoach.testing.withBasis
 import org.junit.jupiter.api.Test
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -234,7 +235,13 @@ class PlanIntentRulesTest {
     @Test
     fun `a hand-edited run one step above the generator's guard after a down week is flagged by the replaced week's longest run (RR-2)`() {
         // 30 mi a week with an 18 mi recent long run: every guard is 19 mi, above the plan's own long runs.
-        val request = request(daniels, downWeekEvery = daniels.defaultDownWeekEvery).copy(recentLongestRun = 18 * METERS_PER_MILE)
+        val request =
+            request(daniels, downWeekEvery = daniels.defaultDownWeekEvery).withBasis {
+                copy(
+                    recentLongestRun =
+                        18 * METERS_PER_MILE,
+                )
+            }
         val plan = PlanFixtures.generate(request)
         val off = PlanGenerator.generate(plan.spec.copy(downWeekEvery = null))
         val down = plan.weeks.first { it.downWeek }.index

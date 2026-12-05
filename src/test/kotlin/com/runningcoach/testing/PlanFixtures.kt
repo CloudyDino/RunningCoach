@@ -25,6 +25,7 @@ import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanValidation
 import com.runningcoach.domain.PlanVerifier
 import com.runningcoach.domain.PlannedWorkout
+import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.RecoveryRace
 import com.runningcoach.domain.RulesEngine
@@ -165,8 +166,7 @@ object PlanFixtures {
             longRunDay = longRunDay,
             volumeCeiling = ceiling,
             today = TODAY,
-            currentVolume = currentVolume,
-            recentLongestRun = recentLongestRun,
+            basis = ProgressionBasis(currentVolume = currentVolume, recentLongestRun = recentLongestRun),
             downWeekEvery = downWeekEvery,
             availability = availability,
             limitedWeekdays = limitedWeekdays,
@@ -275,7 +275,7 @@ object PlanFixtures {
     ): PlanSpec =
         spec(
             request(method, weeks = weeks, runsPerWeek = runs, ceiling = ceiling, currentVolume = current, recentLongestRun = longest)
-                .copy(currentVolumeEdited = edited, establishedVolume = established),
+                .withBasis { copy(currentVolumeEdited = edited, establishedVolume = established) },
         )
 
     /** [request]'s minimum ceiling on the validator's grid; the request must have one. */
@@ -348,10 +348,10 @@ object PlanFixtures {
         val step = ProgressionRule.perSessionStep(unit, plan.bands.e.fastSecPerMi)
         val baseline =
             ProgressionRule.baselineRun(
-                spec.recentLongestRun,
+                spec.basis.recentLongestRun,
                 spec.currentVolume,
                 spec.runsPerWeek,
-                spec.currentVolumeEdited,
+                spec.basis.currentVolumeEdited,
                 ProgressionRule.volumeStep(unit),
                 method.easyRunMinimum,
             )
@@ -469,3 +469,9 @@ object PlanFixtures {
         unit: VolumeUnit,
     ): Double = plan.workouts.filter { it.weekIndex == weekIndex }.sumOf { stepVolume(it, unit) }
 }
+
+/** This request with its progression basis changed by [change]. */
+fun PlanRequest.withBasis(change: ProgressionBasis.() -> ProgressionBasis): PlanRequest = copy(basis = basis.change())
+
+/** This spec with its progression basis changed by [change]; its current volume stays [PlanSpec.currentVolume]. */
+fun PlanSpec.withBasis(change: ProgressionBasis.() -> ProgressionBasis): PlanSpec = copy(basis = basis.change())

@@ -114,7 +114,7 @@ class PlanRecordMappingTest {
                 requestedStartDate = spec.startDate.toString(),
                 runsPerWeek = spec.runsPerWeek,
                 peakCeiling = spec.volumeCeiling,
-                basis = ProgressionBasisRecord(spec.currentVolume, recentLongestRun = spec.recentLongestRun),
+                basis = ProgressionBasisRecord(spec.currentVolume, recentLongestRun = spec.basis.recentLongestRun),
                 planType = "RACE",
                 downWeekEvery = method.defaultDownWeekEvery,
                 downWeekIndexes = downWeeks,

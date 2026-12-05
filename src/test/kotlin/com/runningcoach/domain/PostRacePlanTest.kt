@@ -3,6 +3,7 @@ package com.runningcoach.domain
 import com.runningcoach.domain.Rule
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.PostRaceChecks
+import com.runningcoach.testing.withBasis
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
@@ -191,22 +192,28 @@ class PostRacePlanTest {
         val method = SinglesMethod()
         val request = PlanFixtures.postRaceRequest(method, TEN_K_M)
         val typed = 300.0 * SECONDS_PER_MINUTE
-        val noVRace = request.copy(goal = assertIs<PlanGoalInput.PostRace>(request.goal).copy(vRace = null), currentVolume = typed)
+        val noVRace =
+            request
+                .copy(goal = assertIs<PlanGoalInput.PostRace>(request.goal).copy(vRace = null))
+                .withBasis { copy(currentVolume = typed) }
 
         assertEquals(
             PlanValidation.Blocked(PlanRequestValidator.NO_CURRENT_VOLUME_MESSAGE),
             PlanRequestValidator.validate(noVRace),
         )
-        val typedSpec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(noVRace.copy(currentVolumeEdited = true))).spec
+        val typedSpec =
+            assertIs<PlanValidation.Ok>(
+                PlanRequestValidator.validate(noVRace.withBasis { copy(currentVolumeEdited = true) }),
+            ).spec
         assertEquals(typed, typedSpec.currentVolume)
         val raceDate = assertNotNull(assertIs<PlanGoalInput.PostRace>(request.goal).race).raceDate
         assertEquals(PlanGoal.PostRace(RecoveryRace(raceDate, TEN_K_M)), typedSpec.goal)
         val vRaceSpec =
             assertIs<PlanValidation.Ok>(
-                PlanRequestValidator.validate(request.copy(currentVolume = typed, currentVolumeEdited = true)),
+                PlanRequestValidator.validate(request.withBasis { copy(currentVolume = typed, currentVolumeEdited = true) }),
             ).spec
         assertEquals(PlanFixtures.athleteVolume(method), vRaceSpec.currentVolume, "V_race wins over a typed volume")
-        assertEquals(false, vRaceSpec.currentVolumeEdited)
+        assertEquals(false, vRaceSpec.basis.currentVolumeEdited)
     }
 
     @ParameterizedTest(name = "{0}")
@@ -242,7 +249,8 @@ class PostRacePlanTest {
             errors(
                 PlanFixtures
                     .postRaceRequest(method, FIVE_K_M)
-                    .copy(goal = PlanGoalInput.PostRace(race = null, vRace = null), currentVolumeEdited = true),
+                    .copy(goal = PlanGoalInput.PostRace(race = null, vRace = null))
+                    .withBasis { copy(currentVolumeEdited = true) },
             ),
         )
         // The last recovery day itself may start the plan, and the race day itself too.

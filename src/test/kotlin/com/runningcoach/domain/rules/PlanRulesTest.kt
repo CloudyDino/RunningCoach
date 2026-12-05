@@ -56,6 +56,7 @@ import com.runningcoach.domain.formatPace
 import com.runningcoach.domain.hasLabel
 import com.runningcoach.domain.midSecPerMi
 import com.runningcoach.testing.PlanFixtures
+import com.runningcoach.testing.withBasis
 import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.function.ThrowingSupplier
@@ -415,10 +416,10 @@ class PlanRulesTest {
                     val variants =
                         listOf(
                             base,
-                            base.copy(establishedVolume = 2 * current),
+                            base.withBasis { copy(establishedVolume = 2 * current) },
                             base.copy(volumeCeiling = PlanGenerator.safeRampPeak(base) - ProgressionRule.volumeStep(method.volumeUnit)),
                             // AC 67: a typed current volume and no recent run.
-                            base.copy(currentVolumeEdited = true, recentLongestRun = null),
+                            base.withBasis { copy(currentVolumeEdited = true, recentLongestRun = null) },
                         )
                     for (variant in variants) {
                         PlanFixtures.forEachStartWeekday(variant) { spec ->
