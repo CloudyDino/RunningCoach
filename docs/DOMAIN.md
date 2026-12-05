@@ -613,6 +613,67 @@ Test: [GradedReturnTest.kt](/src/test/kotlin/com/runningcoach/domain/GradedRetur
 [RaceReadinessTest.kt](/src/test/kotlin/com/runningcoach/domain/RaceReadinessTest.kt),
 [RealignerTest.kt](/src/test/kotlin/com/runningcoach/domain/RealignerTest.kt)
 
+## Moving workouts
+
+The calendar drawer's **Move to…** action, or dragging a chip onto another day, moves a planned workout of the selected
+plan, today or later and not the race, to another date of the plan. The plan must have a plan record, not be applied to
+another connected athlete, and the athlete's time zone must be known. Every write goes through one path that checks the
+move again under the athlete's write lock and stops, with a fresh preview, if anything it read has changed.
+
+- **Move and swap**: a move changes the folder workout's `day` and the date of the athlete's existing calendar event for
+  it, in place, keeping its time of day; a date holding one plan workout swaps the two sessions instead: both workout
+  slots and both events keep their ids and dates and take each other's name and description. A move never re-applies the
+  plan, and never creates or deletes a workout or event; an unapplied plan's move writes the folder only. A failed write
+  restores what was already written, last first. app default (no book source)
+- **Hard blocks**: no move is saved, and no deviation is offered, to a date before today ("Dates before today can't be
+  changed."), before the plan's first day (its stored requested start, else its first workout) or after its last day
+  (its race, else its last workout), onto the race date ("The race is fixed."), onto a RACE_A, RACE_B or RACE_C event,
+  onto a day holding two or more plan workouts, onto today once the athlete has run today ("You've already run today;
+  today's workout stays."), or without the athlete's time zone ("Set your time zone in intervals.icu to move
+  workouts."). app default (no book source)
+- **Violations**: a move may break a training rule, listed one per row with its date or week: "Unavailable day" and
+  "Limited day" (availability resolved as plans resolve it, a limited easy run only past its cap), "Back-to-back hard
+  days", "Down week" (a session moved into a planned down week; not for an external plan), "Race taper" (a long run or
+  session inside the taper windows before the race, see Taper windows), and each plan check that the moved plan fails
+  in a week where the current plan passes it, judged as the plan builder judges a plan. A finding the plan had already
+  is not listed. app default (no book source)
+- **Back-to-back hard days**: a moved long run or quality session may not sit the day before or after another long run or
+  session, across week boundaries too; a pair of hard days the move does not touch is never reported. app default (no
+  book source)
+- **Accepted deviations**: with a violation and no hard block, Save needs **Accept deviation** and a reason of at most
+  200 characters. The plan record stores each accepted violation for the slot that holds the session, with its date,
+  label, week and reason; it applies while that workout is on that date, lapses while it is moved elsewhere, and a swap
+  takes it along. While it applies, the analysis leaves out the matching suggestion: rule 2, 3 or 6 for that workout,
+  rule 1 for its week, rule 4 for that workout by "Race taper", and no Away or Limited card changes it, while other
+  workouts keep theirs. Every verification report lists each one as an INFO `accepted-deviation` check, and the long-run
+  check reads INFO with the reason when each failing week holds one; a structural or move check is never waived. A
+  revision keeps a deviation only for a session it leaves unchanged and lists each one it drops. app default (no book
+  source)
+- **Dropped-link fallback**: the move reads back the folder and the moved events with GET only (`move-workout`,
+  `move-event`, `event-link`, `duplicate-event`, and the folder's checks, whose id order leaves out moved workouts). An
+  event read back without `plan_folder_id` or `plan_workout_id`, or not read back at all, is mapped in the plan record
+  from its event id to its workout, on that athlete's calendar. The calendar finds a chip's workout through the map, the
+  analysis pairs a run with it, the verifier counts it as the plan's, and replacing the plan deletes it as it deletes
+  the plan's linked workouts: once, only a WORKOUT dated today or later (not today after today's run), and never
+  without the athlete's time zone. Accepting a suggestion on the applied plan once any of its workouts was moved is
+  refused, as re-applying it could duplicate calendar events. app default (no book source)
+
+**Manual check M3** (for the user to run in intervals.icu, on a scratch synthetic athlete only; never run by the tests):
+apply a small plan built by the app, then (1) move one future workout to an empty date and confirm the event keeps its
+id, has the new date, keeps both `plan_folder_id` and `plan_workout_id`, and the folder workout's `day` moved with it;
+(2) swap two future workouts and confirm both events and workouts keep their ids and dates while names, descriptions and
+steps follow the other session (a swap whose folder `workout_doc` did not follow reads back as `move-workout` FAIL
+"written but steps did not follow"); (3) replace the plan and confirm the moved events are deleted. Note whether the
+event PUT kept or dropped the plan links and whether steps followed.
+
+Source: [MoveCheck.kt](/src/main/kotlin/com/runningcoach/domain/MoveCheck.kt),
+[MoveService.kt](/src/main/kotlin/com/runningcoach/app/MoveService.kt),
+[PlanDeviation.kt](/src/main/kotlin/com/runningcoach/domain/PlanDeviation.kt),
+[PlanVerifier.kt](/src/main/kotlin/com/runningcoach/domain/PlanVerifier.kt)
+Test: [MoveCheckTest.kt](/src/test/kotlin/com/runningcoach/domain/MoveCheckTest.kt),
+[MoveServiceTest.kt](/src/test/kotlin/com/runningcoach/app/MoveServiceTest.kt),
+[PlanVerifierTest.kt](/src/test/kotlin/com/runningcoach/domain/PlanVerifierTest.kt)
+
 ## Wellness readiness
 
 The Dashboard's Readiness card reads HRV, resting heart rate and sleep (intervals.icu's `hrv`, `restingHR` and
@@ -730,7 +791,9 @@ Applying a plan with `PUT /athlete/{id}/training-plan` leaves the replaced plan'
 plan's planned workouts dated today or later, in the athlete's timezone. intervals.icu links each event applied from
 a plan to it: the `Event` schema carries `plan_folder_id`, the plan folder it came from, and `plan_workout_id`, the
 workout. An event is deleted only when its `category` is `WORKOUT`, its `plan_folder_id` is the replaced plan's id and
-its date is today or later; anything else, an event without `plan_folder_id` included, is kept. Races, notes, SICK,
+its date is today or later; anything else, an event without `plan_folder_id` included, is kept, except a moved
+workout's event whose link a move dropped, which the plan record maps to the plan (Moving workouts, "Dropped-link
+fallback") and which is deleted on the same terms, once. Races, notes, SICK,
 INJURED and HOLIDAY events, other plans' workouts and anything before today are never deleted, and completed
 activities are not events. Once the athlete has a run dated today, today's planned workout is kept too, and the
 count starts tomorrow. The replace prompt counts these workouts and names their first day. After the apply the

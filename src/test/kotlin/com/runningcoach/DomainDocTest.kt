@@ -83,6 +83,22 @@ class DomainDocTest {
         }
     }
 
+    @Test
+    fun `move AC 140 DOMAIN md documents the move check, the spacing default, acknowledgment, the fallback and manual check M3`() {
+        assertTopics(MOVE_HEADING, MOVE_TOPICS)
+        assertTrue(APP_DEFAULT in item(MOVE_HEADING, "Back-to-back hard days"))
+        val violations = item(MOVE_HEADING, "Violations")
+        listOf("Unavailable day", "Limited day", "Back-to-back hard days", "Down week", "Race taper").forEach {
+            assertTrue(it in violations, "Violations names $it: $violations")
+        }
+        val blocks = item(MOVE_HEADING, "Hard blocks")
+        listOf("Dates before today can't be changed.", "The race is fixed.", "RACE_A", "You've already run today").forEach {
+            assertTrue(it in blocks, "Hard blocks names $it: $blocks")
+        }
+        val section = doc.substringAfter(MOVE_HEADING).substringBefore("\n## ")
+        assertTrue("**Manual check M3**" in section, section)
+    }
+
     /** The `- **Topic**:` items of the section under [heading], each with its text on one line. */
     private fun items(heading: String): Map<String, String> {
         val start = doc.indexOf(heading)
@@ -120,6 +136,9 @@ class DomainDocTest {
         const val TRAP_ENTRIES = 12
         const val PROGRESSION_HEADING = "## Progression and volume"
         const val PLAN_TYPES_HEADING = "## Plan types and adjustments"
+        const val MOVE_HEADING = "## Moving workouts"
+        val MOVE_TOPICS =
+            setOf("Move and swap", "Hard blocks", "Violations", "Back-to-back hard days", "Accepted deviations", "Dropped-link fallback")
         const val APP_DEFAULT = "app default (no book source)"
         val PROGRESSION_TOPICS =
             setOf(

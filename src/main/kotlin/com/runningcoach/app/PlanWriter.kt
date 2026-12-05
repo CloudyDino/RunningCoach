@@ -406,19 +406,25 @@ class PlanWriter(
 
     /**
      * [athleteId]'s planned workouts applied from the plan [planId] and dated [today] or later, in the athlete's own
-     * timezone: what replacing that plan deletes (REQUEST 13, 14). A workout planned today stays once the athlete has a
-     * run dated today, so they are counted from tomorrow then; their runs are read only when one is planned today. Races,
-     * notes, sick, injured and holiday days, other plans' workouts and anything before today are never among them, and
-     * completed activities are not calendar events.
+     * timezone: what replacing that plan deletes (REQUEST 13, 14). They are its events by their plan link, and those its
+     * record maps to its workouts on the athlete's calendar since a move dropped their link, each once (move SPEC AC
+     * 129, 155). A workout planned today stays once the athlete has a run dated today, so they are counted from tomorrow
+     * then; their runs are read only when one is planned today. Races, notes, sick, injured and holiday days, other
+     * plans' workouts and anything before today are never among them, and completed activities are not calendar events.
      */
     private suspend fun replacedWorkouts(
         athleteId: String,
         planId: Long,
         today: LocalDate,
     ): Replaced {
+        val future = session.futureEvents(today, athleteId)
+        val prefs = withContext(session.services.ioDispatcher) { session.services.prefs.load() }
+        // A record kept for another account's folder of the same id maps nothing of this one.
+        val record = prefs.plans[planId.toString()]?.takeIf { it.ownerId == session.ownerId }
+        val mapped = record?.movedEventsOf(athleteId, future.map { it.id }).orEmpty()
         val events =
-            session.futureEvents(today, athleteId).filter {
-                it.category == CalendarEvent.WORKOUT && it.planFolderId == planId && it.date >= today
+            future.filter {
+                it.category == CalendarEvent.WORKOUT && (it.planFolderId == planId || it.id in mapped) && it.date >= today
             }
         val from = if (events.any { it.date == today }) session.firstChangeableDay(today, athleteId) else today
         return Replaced(from, events.filter { it.date >= from })

@@ -319,7 +319,10 @@ class AnalysisService(
         val unit = method.volumeUnit
         val applied = folder != null && folder.id == planDto.trainingPlanId
         val ceiling = planCeiling(settings, unit, plan, applied, record)
-        val workoutIdByEvent = events.mapNotNull { e -> e.planWorkoutId?.let { e.id to it } }.toMap()
+        // A run pairs with its event's workout: by the event's plan link, or for an event a move left without one, by the
+        // plan record's map of this athlete's moved events (move SPEC AC 133).
+        val moved = record?.movedEventsOf(athleteId, events.filter { it.planWorkoutId == null }.map { it.id }).orEmpty()
+        val workoutIdByEvent = moved + events.mapNotNull { e -> e.planWorkoutId?.let { e.id to it } }
         val completed =
             activities.mapNotNull { a ->
                 a.pairedEventId?.let(workoutIdByEvent::get)?.let { CompletedWorkout(it, a.startDateLocal.toLocalDate()) }

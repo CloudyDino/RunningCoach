@@ -39,6 +39,13 @@ plan adjustments that you can accept or reject.
   stays. That is the only thing RunningCoach ever deletes: earlier workouts, completed activities, races, notes, sick,
   injured and holiday days, and other plans' workouts stay, as do the old plan's folder and its workouts in your
   library. When the athlete's time zone is unknown to intervals.icu nothing is deleted, and the prompt says so.
+- **Moving workouts**: in the **Calendar**, open a planned workout of the selected plan and choose **Move to…**, or
+  drag its chip onto another day. Dropping it on a day that holds another workout of the plan swaps the two. A preview
+  lists the dates, each affected week's volume before and after, anything that blocks the move (a past date, a day
+  outside the plan, the race or another race day) and any training rule it breaks; to save a move that breaks one, tick
+  **Accept deviation** and give a reason, which is kept with the workout and stops the same suggestion coming back. The
+  workout and its calendar event are changed in place, never re-applied, and read back to check. Once a workout of the
+  applied plan has been moved, **Suggestions** won't re-apply that plan; move it in intervals.icu or replace the plan.
 - **Race distance and readiness**: the race date, name and distance prefill from your next goal race on the
   intervals.icu calendar; without one, the plan name fills in from the race distance and month ("Half marathon · Mar
   2027"). A distance you pick is remembered until a different calendar race appears, and with neither

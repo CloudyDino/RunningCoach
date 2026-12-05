@@ -161,6 +161,9 @@ class CalendarHolder(
     private var awaySpans: List<CalendarSpan> = emptyList()
     private var folderWorkouts: Map<Long, PlanWorkout> = emptyMap()
     private var records: Map<Long, PlanRecord> = emptyMap()
+
+    // The selected plan's events on the grid that its record maps to its workouts, event id to workout id.
+    private var movedEvents: Map<Long, Long> = emptyMap()
     private var statusJob: Job? = null
     private var previewJob: Job? = null
 
@@ -329,7 +332,7 @@ class CalendarHolder(
         return entry.workout != null &&
             entry.state == EntryState.PLANNED &&
             entry.date >= today &&
-            (entry.notApplied || entry.event?.planFolderId == folderId)
+            (entry.notApplied || entry.event?.let { it.planFolderId == folderId || it.id in movedEvents } == true)
     }
 
     /** Whether [entry]'s chip can be dragged: a movable workout other than the race (move SPEC AC 19). */
@@ -579,7 +582,9 @@ class CalendarHolder(
             (st.calendar as? FolderCalendar.Aligned)
                 ?.takeIf { folderId != null && folderId != st.appliedPlanId }
                 ?.let { UnappliedPlan(checkNotNull(folderId), it.dated, st.appliedPlanId) }
-        val weeks = MonthGrid.build(month, monthEvents, monthActivities, folderWorkouts, today, awaySpans, unapplied)
+        // The selected plan's events whose link a move dropped, on this athlete's calendar (move SPEC AC 132).
+        movedEvents = folderId?.let(records::get)?.movedEventsOf(session.selectedAthleteId.value, monthEvents.map { it.id }).orEmpty()
+        val weeks = MonthGrid.build(month, monthEvents, monthActivities, folderWorkouts, today, awaySpans, unapplied, movedEvents)
         mutableState.update { s ->
             val days = weeks.flatMap { it.days }
             val selection =

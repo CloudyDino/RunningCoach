@@ -24,6 +24,12 @@ class ReadmeTest {
         )
     }
 
+    @Test
+    fun `move AC 140 readme describes Move to, drag and swap`() {
+        val moving = readme.substringAfter("- **Moving workouts**:").substringBefore("\n- **")
+        listOf("**Move to…**", "drag", "swaps").forEach { assertTrue(it in moving, "Moving workouts names $it: $moving") }
+    }
+
     @ParameterizedTest
     @ValueSource(
         strings = [

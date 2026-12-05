@@ -60,8 +60,9 @@ class AcceptService(
      * Writes [suggestion]'s edit for [athleteId] (the athlete [ctx] was analysed for) under its write lock: the workout
      * PUT under the owner with the suggestion's after text, then, for the applied plan, the apply PUT with the pre-edit
      * plan id and applied start date unless another was applied meanwhile (AC 97, 99), then the read-back. Events are
-     * never written (AC 98); the first failed request stops the sequence. Advisory, past-dated, or the applied plan with
-     * no Monday applied start to re-apply it from: NotWritable (AC 104); inputs changed since [ctx]'s analysis: Stale.
+     * never written (AC 98); the first failed request stops the sequence. Advisory, past-dated, the applied plan with
+     * no Monday applied start to re-apply it from (AC 104), or one whose record holds a moved workout or event (move SPEC
+     * AC 135): NotWritable; inputs changed since [ctx]'s analysis: Stale.
      * Nothing is written in any of these cases.
      */
     suspend fun accept(
@@ -109,6 +110,10 @@ class AcceptService(
             } else {
                 null
             }
+        // Re-applying a plan whose workouts were moved by hand could add their events again (move SPEC AC 135, 153).
+        if (appliedStart != null && read.record?.let { it.movedWorkouts.isNotEmpty() || it.movedEvents.isNotEmpty() } == true) {
+            return AcceptResult.NotWritable(MOVED_PLAN_REASON)
+        }
 
         val workoutCall = "PUT /athlete/$ownerId/workouts/$workoutId"
         val workout = WrittenObject(WrittenObject.WORKOUT, workoutId.toString())
@@ -214,6 +219,11 @@ class AcceptService(
     companion object {
         /** [AcceptResult.NotWritable.reason] for a workout dated before today, or undated (AC 104). */
         const val PAST_WORKOUT_REASON = "workout is dated before today"
+
+        /** [AcceptResult.NotWritable.reason] for the applied plan once a workout of it was moved (move SPEC AC 135). */
+        const val MOVED_PLAN_REASON =
+            "this plan has manually moved workouts, so re-applying it could duplicate calendar events; move it in intervals.icu or " +
+                "replace the plan"
 
         /** What an Accept says when the workout was written but its accepted deviations could not be dropped (move SPEC AC 152). */
         const val DEVIATIONS_NOT_DROPPED = "Change applied; couldn't update its accepted deviations in the preferences file."

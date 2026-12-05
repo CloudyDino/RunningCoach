@@ -1,6 +1,7 @@
 package com.runningcoach.app
 
 import com.runningcoach.data.AcceptedDeviationRecord
+import com.runningcoach.data.MovedEventRecord
 import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
@@ -32,6 +33,7 @@ import java.nio.file.Path
 import java.time.Clock
 import java.time.DayOfWeek
 import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -105,6 +107,65 @@ class AnalysisServiceIntentTest {
         }
 
     @Test
+    fun `move AC 133 a run of an event a move left without its plan link is paired with the workout the record maps it to`() =
+        runTest {
+            // Hill sprints done three days ago, an injury of 3 the morning after, and hill sprints planned in two days: rule 7
+            // drops the later ones only once the run is paired with the earlier workout.
+            val start = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).minusWeeks(1)
+            val done = today.minusDays(3)
+            val hills = """{"steps":[{"text":"Easy","distance":5000},{"text":"${StepLabels.HILL_SPRINTS}","duration":10}]}"""
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":$APPLIED_ID,"timezone":"UTC"}""")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER", body = """{"id":"$OWNER"}""")
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/folders",
+                body = """[{"id":$APPLIED_ID,"name":"Spring","start_date_local":"${start}T00:00:00"}]""",
+            )
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/workouts",
+                body =
+                    listOf(1L to done, 2L to today.plusDays(2)).joinToString(",", "[", "]") { (id, date) ->
+                        val day = ChronoUnit.DAYS.between(start, date)
+                        """{"id":$id,"folder_id":$APPLIED_ID,"day":$day,"name":"Hills $id","workout_doc":$hills}"""
+                    },
+            )
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/events",
+                body = """[{"id":$MOVED_EVENT_ID,"category":"WORKOUT","start_date_local":"${done}T00:00:00","name":"Hills 1"}]""",
+            )
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/activities",
+                body =
+                    """[{"id":"r1","start_date_local":"${done}T07:00:00","type":"Run","distance":6000,"moving_time":1800,""" +
+                        """"paired_event_id":$MOVED_EVENT_ID}]""",
+            )
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = """[{"id":"${done.plusDays(1)}","injury":3}]""")
+
+            suspend fun rule7(movedEvents: Map<Long, MovedEventRecord>): List<Long?> {
+                val record = PlanRecord(APPLIED_ID, OWNER, OWNER, MethodId.DANIELS.name, movedEvents = movedEvents)
+                store.update { it.copy(plans = mapOf("$APPLIED_ID" to record)) }
+                val services =
+                    AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler))
+                val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
+                try {
+                    return AnalysisService(session).analyse(null, null).suggestions.filter { it.ruleId == RuleIds.rule(7) }.map {
+                        it.targetWorkoutId
+                    }
+                } finally {
+                    session.close()
+                }
+            }
+
+            assertEquals(emptyList(), rule7(emptyMap()))
+            // Mapped on another athlete's calendar, it pairs nothing here.
+            assertEquals(emptyList(), rule7(mapOf(MOVED_EVENT_ID to MovedEventRecord(1, "i900099"))))
+            assertEquals(listOf(2L), rule7(mapOf(MOVED_EVENT_ID to MovedEventRecord(1, OWNER))))
+        }
+
+    @Test
     fun `a generated record's race week takes no fallback long run, and an external record's keeps it (RR-4)`() {
         // A label-less race week, the folder's second: easy 2, 8 and 2 mi before a 10K on its Saturday.
         val start = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
@@ -168,5 +229,6 @@ class AnalysisServiceIntentTest {
         const val OWNER = "i900041"
         const val APPLIED_ID = 77L
         const val PEAK_M = 20000.0
+        const val MOVED_EVENT_ID = 5001L
     }
 }

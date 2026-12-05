@@ -5,11 +5,13 @@ import com.runningcoach.app.MoveEntryStatus
 import com.runningcoach.app.MoveService
 import com.runningcoach.data.AcceptedDeviationRecord
 import com.runningcoach.data.AwayPeriodRecord
+import com.runningcoach.data.MovedEventRecord
 import com.runningcoach.domain.AcceptedDeviation
 import com.runningcoach.domain.CheckNames
 import com.runningcoach.domain.MoveCheck
 import com.runningcoach.domain.PlanDeviations
 import com.runningcoach.ui.MoveCalendar.Companion.COACHED
+import com.runningcoach.ui.MoveCalendar.Companion.EVENT_OFFSET
 import com.runningcoach.ui.MoveCalendar.Companion.NOTE_ID
 import com.runningcoach.ui.MoveCalendar.Companion.OTHER
 import com.runningcoach.ui.MoveCalendar.Companion.OTHER_EVENT_ID
@@ -92,6 +94,26 @@ class CalendarMoveHolderTest {
             }
             assertFalse(holder.movable(holder.entryOf(81).copy(date = mar(2))))
             assertTrue(calendar.server.writes().isEmpty())
+        }
+
+    @Test
+    fun `move AC 132 a chip whose event lost its plan link finds its workout through the record's map, and moves`() =
+        runTest {
+            val i = calendar.events.indexOfFirst { it.workoutId == 81L }
+            calendar.events[i] =
+                calendar.events[i].let { MoveCalendar.Event(it.id, it.category, it.start, it.name, it.description, null, null) }
+            assertTrue(loaded().entries().none { it.workout?.id == 81L })
+
+            // Mapped on another athlete's calendar, it is not this one's.
+            val event = EVENT_OFFSET + 81
+            calendar.storeRecord(calendar.record().copy(movedEvents = mapOf(event to MovedEventRecord(81, COACHED))))
+            assertTrue(loaded().entries().none { it.workout?.id == 81L })
+            calendar.storeRecord(calendar.record().copy(movedEvents = mapOf(event to MovedEventRecord(81, OWNER))))
+            val holder = loaded()
+
+            assertEquals(event, holder.entryOf(81).event?.id)
+            assertTrue(holder.movable(holder.entryOf(81)))
+            assertEquals(MoveEntryStatus.Enabled, holder.opened(81).status)
         }
 
     @Test

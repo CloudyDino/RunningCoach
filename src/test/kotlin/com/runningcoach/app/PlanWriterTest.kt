@@ -1,6 +1,7 @@
 package com.runningcoach.app
 
 import com.runningcoach.data.IntervalsClient
+import com.runningcoach.data.MovedEventRecord
 import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
@@ -10,6 +11,7 @@ import com.runningcoach.domain.CheckNames
 import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.GeneratedPlan
+import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanGoal
 import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.mondayOnOrBefore
@@ -624,6 +626,99 @@ class PlanWriterTest {
             assertTrue(server.requests.none { it.method == "DELETE" }, "${server.writes()}")
         }
 
+    /** The replaced plan's record, mapping each of [moved]'s event ids to a workout on that athlete's calendar. */
+    private fun storeMoved(moved: Map<Long, String>) =
+        store.update { p ->
+            val record =
+                PlanRecord(
+                    APPLIED_ID,
+                    OWNER,
+                    COACHED,
+                    MethodId.DANIELS.name,
+                    movedEvents = moved.mapValues { (id, athlete) -> MovedEventRecord(MOVED_WORKOUT_BASE + id, athlete) },
+                )
+            p.copy(plans = p.plans + ("$APPLIED_ID" to record))
+        }
+
+    @Test
+    fun `move AC 129, 130, 131 and 155 a replace counts and deletes the mapped and linked workouts once each, re-checked`() =
+        runTest {
+            val events =
+                listOf(
+                    event(1, today.plusDays(1), APPLIED_ID),
+                    // Mapped since a move dropped its link.
+                    event(2, today.plusDays(2), null),
+                    // Linked and mapped.
+                    event(3, today.plusDays(3), APPLIED_ID),
+                    // Mapped, but a note, or before today, or mapped on another athlete's calendar, or not mapped.
+                    event(4, today.plusDays(4), null, category = "NOTE"),
+                    event(5, today.minusDays(1), null),
+                    event(6, today.plusDays(6), null),
+                    event(7, today.plusDays(7), null),
+                    event(8, today.plusDays(8), null),
+                )
+            storeMoved(mapOf(2L to COACHED, 3L to COACHED, 4L to COACHED, 5L to COACHED, 6L to OWNER, 8L to COACHED))
+            val intervals = Intervals(appliedPlanId = APPLIED_ID, events = events.joinToString(",", "[", "]"))
+            val writer = writer()
+
+            val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY))
+            assertEquals(ReplaceInfo("plan $APPLIED_ID", 4, today), prompt.info)
+            assertEquals(setOf(1L, 2L, 3L, 8L), prompt.token.eventIds)
+            // A counted mapped event that reads back as a note by the delete is kept (AC 130).
+            intervals.events =
+                events
+                    .map {
+                        if ("\"id\":8," in
+                            it
+                        ) {
+                            event(8, today.plusDays(8), null, category = "NOTE")
+                        } else {
+                            it
+                        }
+                    }.joinToString(",", "[", "]")
+
+            assertIs<CreateResult.Success>(writer.create(plan, CreateMode.CREATE_AND_APPLY, token = prompt.token))
+
+            assertEquals(listOf(1L, 2L, 3L), intervals.deleted)
+            assertEquals(
+                listOf(1, 2, 3).map { "/athlete/$COACHED/events/$it" },
+                server.writes().filter { it.method == "DELETE" }.map { it.path },
+            )
+        }
+
+    @Test
+    fun `move AC 130 a mapped workout planned today is neither counted nor deleted once the athlete has run today`() =
+        runTest {
+            val events = listOf(event(1, today, null), event(2, today.plusDays(1), null))
+            storeMoved(mapOf(1L to COACHED, 2L to COACHED))
+            val ran = """[{"id":"r1","start_date_local":"${today}T07:00:00","type":"Run","distance":5000,"moving_time":1500}]"""
+            val intervals = Intervals(appliedPlanId = APPLIED_ID, events = events.joinToString(",", "[", "]"), activities = ran)
+            val writer = writer()
+
+            val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY))
+            assertEquals(ReplaceInfo("plan $APPLIED_ID", 1, today.plusDays(1)), prompt.info)
+            assertIs<CreateResult.Success>(writer.create(plan, CreateMode.CREATE_AND_APPLY, token = prompt.token))
+
+            assertEquals(listOf(2L), intervals.deleted)
+        }
+
+    @Test
+    fun `move AC 154 without the athlete's time zone mapped workouts count for nothing and none is deleted`() =
+        runTest {
+            val events = listOf(event(1, today.plusDays(1), null), event(2, today.plusDays(2), APPLIED_ID))
+            storeMoved(mapOf(1L to COACHED))
+            Intervals(appliedPlanId = APPLIED_ID, events = events.joinToString(",", "[", "]"), timezone = null)
+            val writer = writer()
+
+            val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY))
+            assertEquals(ReplaceInfo("plan $APPLIED_ID", 0, null), prompt.info)
+            assertEquals(emptySet(), prompt.token.eventIds)
+            val result = assertIs<CreateResult.Success>(writer.create(plan, CreateMode.CREATE_AND_APPLY, token = prompt.token))
+
+            assertEquals(PlanWriter.TIMEZONE_UNKNOWN, result.deleteFailure)
+            assertTrue(server.requests.none { it.method == "DELETE" }, "${server.writes()}")
+        }
+
     @Test
     fun `REQUEST 13 a declined prompt and a confirmed replace whose apply fails delete nothing`() =
         runTest {
@@ -975,6 +1070,7 @@ class PlanWriterTest {
         const val WORKOUT_ID_BASE = 1000L
         const val APPLIED_ID = 55L
         const val OTHER_FOLDER_ID = 77L
+        const val MOVED_WORKOUT_BASE = 3000L
         const val SHUFFLE_SEED = 7
         const val NAME_CHECK_WAIT_MS = 500L
         const val DATE_LENGTH = 10

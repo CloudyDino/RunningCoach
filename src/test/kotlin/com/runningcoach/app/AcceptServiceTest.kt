@@ -3,6 +3,7 @@ package com.runningcoach.app
 import com.runningcoach.data.AcceptedDeviationRecord
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.IntervalsJson
+import com.runningcoach.data.MovedEventRecord
 import com.runningcoach.data.PaceTargetDto
 import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
@@ -47,6 +48,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Path
 import java.time.Clock
 import java.time.DayOfWeek
@@ -393,6 +396,42 @@ class AcceptServiceTest {
 
             assertEquals(listOf("PUT" to "/athlete/$OWNER/workouts/$WORKOUT_ID"), server.writes().map { it.method to it.path })
             assertEquals(listOf(WrittenObject(WrittenObject.WORKOUT, WORKOUT_ID.toString())), result.written)
+        }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["moved workout", "moved event"])
+    fun `move AC 135 and 153 an Accept on the applied plan whose record holds a moved workout or event sends nothing`(moved: String) =
+        runTest {
+            Intervals()
+            val record =
+                when (moved) {
+                    // A move whose event kept both plan links records the workout alone (AC 153).
+                    "moved workout" -> record(null).copy(movedWorkouts = mapOf(OTHER_WORKOUT_ID to "$workoutDate"))
+                    else -> record(null).copy(movedEvents = mapOf(EVENT_ID + 1 to MovedEventRecord(OTHER_WORKOUT_ID, COACHED)))
+                }
+            PreferencesStore(dir.resolve("preferences.json")).update { it.copy(plans = mapOf(FOLDER_ID.toString() to record)) }
+
+            val result = service().accept(suggestion(), context.copy(analysedRecord = record))
+
+            assertEquals(AcceptResult.NotWritable(AcceptService.MOVED_PLAN_REASON), result)
+            assertEquals(
+                "this plan has manually moved workouts, so re-applying it could duplicate calendar events; move it in intervals.icu " +
+                    "or replace the plan",
+                AcceptService.MOVED_PLAN_REASON,
+            )
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+        }
+
+    @Test
+    fun `move AC 144 an Accept on a plan that is not applied puts its workout whatever its record's moves, and re-applies nothing`() =
+        runTest {
+            Intervals(appliedPlanId = OTHER_FOLDER_ID)
+            val record = record(null).copy(movedWorkouts = mapOf(OTHER_WORKOUT_ID to "$workoutDate"))
+            PreferencesStore(dir.resolve("preferences.json")).update { it.copy(plans = mapOf(FOLDER_ID.toString() to record)) }
+
+            assertIs<AcceptResult.Success>(service().accept(suggestion(), context.copy(analysedRecord = record)))
+
+            assertEquals(listOf("PUT" to "/athlete/$OWNER/workouts/$WORKOUT_ID"), server.writes().map { it.method to it.path })
         }
 
     @Test

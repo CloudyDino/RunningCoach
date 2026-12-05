@@ -177,7 +177,8 @@ object MonthGrid {
      * a planned workout is dimmed only under an illness span that restricts training (AC 20). With an [unapplied] plan
      * selected, its workouts show as Not applied chips on their dates in place of every plan's workout events; a run
      * paired with one of those still counts as done, a completed chip on its own date titled as the event, from the
-     * applied plan when it is that plan's (move SPEC AC 11, 12).
+     * applied plan when it is that plan's (move SPEC AC 11, 12). [moved] maps each event whose plan link a move dropped
+     * to its workout among [workouts] ([entries], move SPEC AC 132).
      */
     fun build(
         month: YearMonth,
@@ -187,6 +188,7 @@ object MonthGrid {
         today: LocalDate,
         awaySpans: List<CalendarSpan> = emptyList(),
         unapplied: UnappliedPlan? = null,
+        moved: Map<Long, Long> = emptyMap(),
     ): List<CalendarWeek> {
         val (first, last) = span(month)
         val hidden =
@@ -195,7 +197,7 @@ object MonthGrid {
             ) {
                 emptyMap()
             } else {
-                events.filter { it.category == CalendarEvent.WORKOUT && it.planFolderId != null }.associateBy { it.id }
+                events.filter { it.category == CalendarEvent.WORKOUT && (it.planFolderId != null || it.id in moved) }.associateBy { it.id }
             }
         val shown = events.filterNot { it.id in hidden }
         val notApplied =
@@ -204,7 +206,7 @@ object MonthGrid {
             }
         // A run of a left-out workout event is still that workout done, not a run off the plan.
         val runs =
-            entries(shown, activities, workouts, today).map { entry ->
+            entries(shown, activities, workouts, today, moved).map { entry ->
                 val event = entry.activity?.pairedEventId?.let(hidden::get)
                 if (entry.state != EntryState.UNPLANNED || event == null) {
                     entry
@@ -250,20 +252,22 @@ object MonthGrid {
     /**
      * One chip per event that is not a span: a WORKOUT in its [CalendarMapper.eventStatuses] state, any other category
      * as a NOTE on its start date, a race marker among them (AC 27); plus one UNPLANNED chip per run paired with none of
-     * [events].
+     * [events]. A chip's workout is the one its event's plan link names, or for an event without one, the one [moved]
+     * maps it to (move SPEC AC 132).
      */
     fun entries(
         events: List<CalendarEvent>,
         activities: List<RunActivity>,
         workouts: Map<Long, PlanWorkout>,
         today: LocalDate,
+        moved: Map<Long, Long> = emptyMap(),
     ): List<DayEntry> {
         val pairedIds = events.map { it.id }.toSet()
         val spanIds = EventSpans.spans(events).map { it.eventId }.toSet()
         val planned =
             CalendarMapper.eventStatuses(events.filter { it.id !in spanIds }, activities, today).map { status ->
                 val event = status.event
-                val workout = event.planWorkoutId?.let(workouts::get)
+                val workout = (event.planWorkoutId ?: moved[event.id])?.let(workouts::get)
                 workoutEntry(
                     date = event.date,
                     title = event.name.ifBlank { workout?.name ?: if (event.category == CalendarEvent.WORKOUT) "Workout" else "Note" },
