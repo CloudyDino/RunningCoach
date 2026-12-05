@@ -335,26 +335,32 @@ object Realigner {
                     (lowerRace && goal is PlanGoalInput.Race)
             }
         val recordedTarget = realign.peakCeiling
+        val target = listOfNotNull(recordedTarget, safe).minOrNull()
+        // A plan too hard for the athlete is never rebuilt to peak above its own highest week left (QA-12), when a plan
+        // held to it still validates.
+        val peakLeft = remainingPeak(plan, first).takeIf { lowerRace }
+        val heldTarget = peakLeft?.let { peak -> target?.let { minOf(it, peak) } ?: peak }
+        val heldValidation =
+            heldTarget
+                ?.let { PlanRequestValidator.validate(request.copy(volumeCeiling = it)) }
+                ?.takeIf { it is PlanValidation.Ok }
+        val used = if (heldValidation != null) heldTarget else target
+        val validation = heldValidation ?: PlanRequestValidator.validate(request.copy(volumeCeiling = target))
+        // The plan's own highest week binds when it is below the target the record and today's running allow.
+        val heldBinds = heldTarget?.let { t -> heldValidation != null && (target == null || t < target - VolumeMath.VOLUME_EPSILON) }
+        val why =
+            if (heldBinds == true) {
+                "the plan's own highest week left"
+            } else {
+                "the safe default from your current running"
+            }
         // A no-op change, the same figure either side once shown, is no note (QA-12).
         val targetNote =
-            if (recordedTarget != null &&
-                safe != null &&
-                formatVolume(plan.method, recordedTarget) != formatVolume(plan.method, minOf(recordedTarget, safe))
-            ) {
-                "Target ${formatVolume(plan.method, recordedTarget)} → ${formatVolume(plan.method, safe)}: " +
-                    "the safe default from your current running"
+            if (recordedTarget != null && used != null && formatVolume(plan.method, recordedTarget) != formatVolume(plan.method, used)) {
+                "Target ${formatVolume(plan.method, recordedTarget)} → ${formatVolume(plan.method, used)}: $why"
             } else {
                 null
             }
-        val target = listOfNotNull(recordedTarget, safe).minOrNull()
-        // A plan too hard for the athlete is never rebuilt to peak above its own highest week left (QA-12), when that
-        // still validates.
-        val lower = remainingPeak(plan, first).takeIf { lowerRace }?.let { peak -> target?.let { minOf(it, peak) } ?: peak }
-        val validation =
-            lower
-                ?.let { PlanRequestValidator.validate(request.copy(volumeCeiling = it)) }
-                ?.takeIf { it is PlanValidation.Ok }
-                ?: PlanRequestValidator.validate(request.copy(volumeCeiling = target))
         return when (validation) {
             is PlanValidation.Ok -> {
                 val generated = PlanGenerator.generate(validation.spec)

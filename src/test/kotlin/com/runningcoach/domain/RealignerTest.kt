@@ -501,6 +501,11 @@ class RealignerTest {
         assertTrue(rebuilt.weeks.maxOf { it.volume } <= left + 1e-6, "${rebuilt.weeks.maxOf { it.volume }} vs $left")
         assertEquals("You ran about 45% of it.", proposal.notes.first())
         assertEquals("You ran about 45% of it.", proposal.tooHardReason)
+        val shown = { v: Double -> formatVolume(method, v) }
+        assertTrue(
+            "Target ${shown(left + 5 * METERS_PER_MILE)} → ${shown(left)}: the plan's own highest week left" in proposal.notes,
+            "${proposal.notes}",
+        )
     }
 
     @Test
