@@ -46,11 +46,13 @@ import com.runningcoach.app.aiPrompt
 import com.runningcoach.app.methodId
 import com.runningcoach.app.shortReason
 import com.runningcoach.app.valueChange
+import com.runningcoach.data.PlanRecord
 import com.runningcoach.domain.Change
 import com.runningcoach.domain.DiffLine
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.ThresholdBasis
@@ -158,7 +160,7 @@ fun SuggestionsScreen(
             if (context.folderId != null && !context.methodKnown) MethodQuestion(planName, holder)
         }
         InjuryRow(context?.activeInjury, reporting, { reporting = it }, holder)
-        context?.record?.let { GoalRow(it.goalTimeSec, holder) }
+        context?.record?.let { GoalRow(it, holder) }
         state.result?.let { AcceptResultView(it, athleteName, onViewCalendar) }
         state.revision?.let { CreateResultView(it, athleteName, state.replaced, onViewCalendar) }
         val realignShown = realigning.open || realigning.result != null
@@ -590,12 +592,17 @@ private fun InjuryRow(
     }
 }
 
-/** The analysed plan's goal as one compact row, which it can be given or changed at any time (SPEC AC 83). */
+/**
+ * The analysed plan's goal as one compact row, which it can be given or changed at any time (SPEC AC 83); none for a plan
+ * with no race to set a goal for.
+ */
 @Composable
-private fun GoalRow(
-    goalSec: Int?,
+internal fun GoalRow(
+    record: PlanRecord,
     holder: SuggestionsHolder,
 ) {
+    if (!PlanType.valueOf(record.planType).hasRace) return
+    val goalSec = record.goalTimeSec
     var editing by remember { mutableStateOf(false) }
     if (editing) {
         Panel(Modifier.fillMaxWidth()) {
