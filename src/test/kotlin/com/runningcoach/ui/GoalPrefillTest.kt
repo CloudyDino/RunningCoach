@@ -92,7 +92,7 @@ class GoalPrefillTest {
             assertEquals(FULL_WEEKS, PlanRequestValidator.fullWeeks(bed.start, bed.raceDate))
             assertEquals(predicted(race, FULL_WEEKS), race.goalTime)
             assertEquals("${help(race)} + expected gain over 12 weeks (+1 VDOT)", race.prefillHelp[Prefill.GOAL])
-            holder.previewNow().join()
+            waitForPreview()
             val spec = assertNotNull(holder.state.value.preview).spec
             assertEquals(GoalPrediction.predict(race.vdot(), TEN_K_M, FULL_WEEKS)?.timeSec, spec.goalTimeSec)
             session.close()
@@ -158,7 +158,7 @@ class GoalPrefillTest {
             holder.setRaceDistance(HALF_MARATHON_M)
             holder.setStartDate(bed.start.plusDays(2))
             holder.load().join()
-            holder.previewNow().join()
+            waitForPreview()
 
             val state = holder.state.value
             assertEquals("" to null, state.goalTime to state.prefillHelp[Prefill.GOAL])
@@ -202,12 +202,12 @@ class GoalPrefillTest {
 
             for (type in listOf(PlanType.BASE, PlanType.MAINTENANCE)) {
                 holder.setPlanType(type)
-                holder.previewNow().join()
+                waitForPreview()
                 assertNull(assertNotNull(holder.state.value.preview, "$type").spec.goalTimeSec, "$type")
             }
             holder.setPlanType(PlanType.POST_RACE)
             holder.setPostRaceDate(bed.today.minusDays(2))
-            holder.previewNow().join()
+            waitForPreview()
             assertNull(assertNotNull(holder.state.value.preview, "${holder.state.value.validation}").spec.goalTimeSec)
             session.close()
         }
@@ -335,7 +335,7 @@ class GoalPrefillTest {
             val (session, holder) = bed.holder(this)
 
             holder.load().join()
-            holder.previewNow().join()
+            waitForPreview()
             testScheduler.runCurrent()
             assertNull(
                 bed.store
@@ -359,11 +359,11 @@ class GoalPrefillTest {
             val (session, holder) = bed.holder(this)
             holder.load().join()
             bed.fillRace(holder)
-            holder.previewNow().join()
+            waitForPreview()
             val prefilled = assertNotNull(holder.state.value.preview)
 
             holder.setGoalTime(holder.state.value.goalTime)
-            holder.previewNow().join()
+            waitForPreview()
             val typed = assertNotNull(holder.state.value.preview)
 
             assertEquals(prefilled.spec, typed.spec)

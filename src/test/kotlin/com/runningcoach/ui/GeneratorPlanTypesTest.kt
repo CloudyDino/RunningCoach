@@ -86,7 +86,7 @@ class GeneratorPlanTypesTest {
 
             holder.load().join()
             bed.fillRace(holder)
-            holder.previewNow().join()
+            waitForPreview()
 
             val availability = assertNotNull(holder.state.value.preview, "${holder.state.value.fieldErrors}").spec.availability
             assertEquals(
@@ -112,7 +112,7 @@ class GeneratorPlanTypesTest {
             holder.load().join()
             holder.setStartDate(start)
             bed.fillRace(holder)
-            holder.previewNow().join()
+            waitForPreview()
 
             val state = holder.state.value
             val plan = assertNotNull(state.preview, "${state.fieldErrors}")
@@ -151,7 +151,7 @@ class GeneratorPlanTypesTest {
 
             assertEquals("$race", events().last().query["newest"], "read again through race day")
             assertEquals("Race day is inside Autumn trip (22 Oct – 24 Oct); the race stays on race day.", state.raceDayNote)
-            holder.previewNow().join()
+            waitForPreview()
             val plan = assertNotNull(holder.state.value.preview, "${holder.state.value.fieldErrors}")
             assertEquals(
                 dates(race.minusDays(1), race.plusDays(1), DayAvailability(Availability.UNAVAILABLE)).filterKeys { it <= race },
@@ -222,14 +222,14 @@ class GeneratorPlanTypesTest {
             val (session, holder) = bed.holder(this)
             holder.load().join()
             bed.fillRace(holder)
-            holder.previewNow().join()
+            waitForPreview()
 
             val availability = assertNotNull(holder.state.value.preview, "${holder.state.value.fieldErrors}").spec.availability
             assertEquals(emptyMap(), availability.days)
             assertEquals(emptyList(), availability.earlierStretches)
 
             holder.setRaceDate(bed.raceDate.plusWeeks(1))
-            holder.previewNow().join()
+            waitForPreview()
             val moved = assertNotNull(holder.state.value.preview, "${holder.state.value.fieldErrors}").spec.availability
             assertEquals(mapOf(afterRace to DayAvailability(Availability.UNAVAILABLE)), moved.days, "inside the longer plan")
             session.close()
@@ -245,7 +245,7 @@ class GeneratorPlanTypesTest {
 
             holder.load().join()
             bed.fillRace(holder)
-            holder.previewNow().join()
+            waitForPreview()
 
             val preview = assertNotNull(holder.state.value.preview)
             assertEquals(mapOf(away to DayAvailability(Availability.UNAVAILABLE)), preview.spec.availability.days)
@@ -262,7 +262,7 @@ class GeneratorPlanTypesTest {
 
             holder.load().join()
             bed.fillRace(holder)
-            holder.previewNow().join()
+            waitForPreview()
 
             val state = holder.state.value
             val plan = assertNotNull(state.preview, "${state.validation}")
@@ -283,7 +283,7 @@ class GeneratorPlanTypesTest {
 
             holder.load().join()
             bed.fillRace(holder)
-            holder.previewNow().join()
+            waitForPreview()
 
             val state = holder.state.value
             val plan = assertNotNull(state.preview, "${state.validation}")
@@ -313,18 +313,18 @@ class GeneratorPlanTypesTest {
             holder.load().join()
             assertEquals(PICKED_DOWN, holder.state.value.downWeekEvery)
             bed.fillRace(holder)
-            holder.previewNow().join()
+            waitForPreview()
             assertEquals(PICKED_DOWN, assertNotNull(holder.state.value.preview).spec.downWeekEvery)
             // Off goes to the request as null; Maintenance sends none but keeps the pick for Race and Base.
             holder.setDownWeeks(null)
-            holder.previewNow().join()
+            waitForPreview()
             assertNull(assertNotNull(holder.state.value.preview).spec.downWeekEvery)
             holder.setDownWeeks(PICKED_DOWN)
             holder.setPlanType(PlanType.MAINTENANCE)
-            holder.previewNow().join()
+            waitForPreview()
             assertNull(assertNotNull(holder.state.value.preview, "${holder.state.value.validation}").spec.downWeekEvery)
             holder.setPlanType(PlanType.BASE)
-            holder.previewNow().join()
+            waitForPreview()
             assertEquals(PICKED_DOWN, assertNotNull(holder.state.value.preview).spec.downWeekEvery)
 
             session.select(COACHED)
@@ -347,7 +347,7 @@ class GeneratorPlanTypesTest {
 
             for (text in listOf("2000000000", "99999999999999")) {
                 val took = measureTime { holder.setBaseWeeks(text) }
-                holder.previewNow().join()
+                waitForPreview()
                 assertTrue(took < 1.seconds, "$text took $took")
                 assertEquals(PlanRequestValidator.BASE_WEEKS_MESSAGE, holder.state.value.fieldErrors[PlanRequestValidator.FIELD_WEEKS])
                 assertNull(holder.state.value.preview)
@@ -356,7 +356,7 @@ class GeneratorPlanTypesTest {
             holder.setPlanType(PlanType.RACE)
             val far = LocalDate.of(9999, 12, 25)
             val took = measureTime { holder.setRaceDate(far) }
-            holder.previewNow().join()
+            waitForPreview()
             assertTrue(took < 1.seconds, "a race date in $far took $took")
             assertNotNull(holder.state.value.fieldErrors[PlanRequestValidator.FIELD_RACE_DATE])
             session.close()
@@ -382,32 +382,32 @@ class GeneratorPlanTypesTest {
             assertEquals(mapOf(THURSDAY to null), kept.limitedWeekdays)
 
             holder.setPlanType(PlanType.BASE)
-            holder.previewNow().join()
+            waitForPreview()
             val base = assertNotNull(holder.state.value.preview, "${holder.state.value.fieldErrors}").spec
             assertEquals(PlanGoal.Base(PlanRequestValidator.DEFAULT_BASE_WEEKS), base.goal)
             assertEquals(mapOf(THURSDAY to null), base.limitedWeekdays, "the Base plan keeps the limited Thursday")
             holder.setBaseWeeks("12")
-            holder.previewNow().join()
+            waitForPreview()
             assertEquals(PlanGoal.Base(BASE_WEEKS), assertNotNull(holder.state.value.preview).spec.goal)
             holder.setBaseWeeks("31")
-            holder.previewNow().join()
+            waitForPreview()
             assertEquals("Choose 6 to 30 weeks.", holder.state.value.fieldErrors[PlanRequestValidator.FIELD_WEEKS])
             holder.setBaseWeeks("ten")
-            holder.previewNow().join()
+            waitForPreview()
             assertEquals("Enter the weeks as a whole number.", holder.state.value.fieldErrors[PlanRequestValidator.FIELD_WEEKS])
             assertEquals("Target weekly volume", ceilingLabel(PlanType.BASE))
 
             holder.setPlanType(PlanType.MAINTENANCE)
-            holder.previewNow().join()
+            waitForPreview()
             assertEquals(PlanGoal.Maintenance, assertNotNull(holder.state.value.preview).spec.goal)
 
             holder.setPlanType(PlanType.POST_RACE)
-            holder.previewNow().join()
+            waitForPreview()
             assertNotNull(holder.state.value.fieldErrors[PlanRequestValidator.FIELD_RACE_DAY])
             assertNull(ceilingLabel(PlanType.POST_RACE))
 
             holder.setPlanType(PlanType.RACE)
-            holder.previewNow().join()
+            waitForPreview()
             val back = holder.state.value
             assertEquals(PlanGoal.Race(bed.raceDate, TEN_K_M), assertNotNull(back.preview).spec.goal)
             val fields = { s: GeneratorState ->
@@ -444,14 +444,14 @@ class GeneratorPlanTypesTest {
             holder.setPostRaceDistance(TEN_K_M)
 
             holder.setPostRaceDate(bed.today.minusDays(2))
-            holder.previewNow().join()
+            waitForPreview()
             val recovery = assertNotNull(holder.state.value.preview, "${holder.state.value.validation}")
             assertEquals(bed.today.plusDays(1), recovery.spec.startDate)
             assertIs<PlanGoal.PostRace>(recovery.spec.goal)
 
             // Ten days after a 10K, whose recovery is 7 days, recovery is over.
             holder.setPostRaceDate(bed.today.minusDays(TOO_LATE_DAYS))
-            holder.previewNow().join()
+            waitForPreview()
             assertEquals(PlanRequestValidator.RECOVERY_OVER_MESSAGE, holder.state.value.fieldErrors[PlanRequestValidator.FIELD_START_DATE])
             session.close()
         }
@@ -498,7 +498,7 @@ class GeneratorPlanTypesTest {
             assertEquals(bed.today.minusDays(OFFER_DAYS) to TEN_K_M, offered.postRaceDate to offered.postRaceDistanceM)
             assertEquals("Your race on 25 Feb has passed", offered.prefillHelp[Prefill.PLAN_TYPE])
             assertEquals(bed.today.plusDays(1), offered.startDate)
-            holder.previewNow().join()
+            waitForPreview()
             assertIs<PlanGoal.PostRace>(assertNotNull(holder.state.value.preview, "${holder.state.value.validation}").spec.goal)
 
             appliedRecord(PlanType.RACE, bed.today.minusDays(OFFER_DAYS + 1L), TEN_K_M)

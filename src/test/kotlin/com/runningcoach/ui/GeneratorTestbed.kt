@@ -19,6 +19,7 @@ import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -155,7 +156,7 @@ internal class GeneratorTestbed(
         holder.setName("Spring race")
         holder.setRaceDate(raceDate)
         holder.setRaceDistance(distanceM)
-        holder.setCeiling("${PlanFixtures.GENEROUS_CEILING}")
+        holder.setCeilingIn("${PlanFixtures.GENEROUS_CEILING}", 1.0)
     }
 
     companion object {
@@ -208,3 +209,9 @@ internal suspend fun GeneratorHolder.reloaded(): GeneratorState {
     state.first { it.loading }
     return state.first { !it.loading }
 }
+
+/**
+ * Waits out the plan builder's [GeneratorHolder.AUTO_PREVIEW_DELAY_MS] on the test's virtual clock, and a moment past it,
+ * so the preview the last input change scheduled has been built, as it is after that pause in the app.
+ */
+internal suspend fun waitForPreview() = delay(GeneratorHolder.AUTO_PREVIEW_DELAY_MS + 1)

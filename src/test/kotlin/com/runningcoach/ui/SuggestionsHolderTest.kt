@@ -8,6 +8,9 @@ import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.DtoMapping
+import com.runningcoach.app.PlanWriter
+import com.runningcoach.app.RevisionService
+import com.runningcoach.app.ThresholdWriter
 import com.runningcoach.app.VerificationRunner
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.AwayPeriodRecord
@@ -141,7 +144,14 @@ class SuggestionsHolderTest {
         val io = StandardTestDispatcher(testScheduler)
         val services = AppServices({ server.engine }, InMemorySecretStore(), PreferencesStore(prefsFile), clock, {}, {}, io)
         val session = AthleteSession(testClient(server), ATHLETE, athletes, services).also { lastSession = it }
-        return SuggestionsHolder(session, AnalysisService(session), AcceptService(session, VerificationRunner(session)), backgroundScope)
+        return SuggestionsHolder(
+            session,
+            AnalysisService(session),
+            AcceptService(session, VerificationRunner(session)),
+            backgroundScope,
+            ThresholdWriter(session),
+            RevisionService(session, PlanWriter(session, VerificationRunner(session))),
+        )
     }
 
     private lateinit var lastSession: AthleteSession

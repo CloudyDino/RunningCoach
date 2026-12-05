@@ -62,6 +62,7 @@ import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.RevisionService
+import com.runningcoach.app.ThresholdWriter
 import com.runningcoach.app.VerificationRunner
 import com.runningcoach.data.AppInfo
 import com.runningcoach.data.ConnectionStatus
@@ -205,7 +206,7 @@ private fun Shell(
     val suggestions =
         remember {
             val accept = AcceptService(session, VerificationRunner(session))
-            SuggestionsHolder(session, analysis, accept, sessionScope, revisions = revisions).also { it.analyse() }
+            SuggestionsHolder(session, analysis, accept, sessionScope, ThresholdWriter(session), revisions).also { it.analyse() }
         }
     // A realigned plan, or a rejected Realign card, changes what the analysis finds.
     val realign = remember { RealignHolder(session, analysis, revisions, sessionScope, Dispatchers.Default) { suggestions.analyse() } }

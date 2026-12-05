@@ -54,9 +54,6 @@ data class GeneratedPlan(
 ) {
     fun weekVolume(weekIndex: Int): Double = workouts.volumeIn(weekIndex)
 
-    fun weekVolumeExcludingRace(weekIndex: Int): Double =
-        workouts.filter { it.weekIndex == weekIndex && it.kind != WorkoutKind.RACE }.sumOf { it.volume }
-
     /** The folder the plan will be written to, as the preview reads it before any folder exists. */
     val previewFolder: FolderSnapshot get() = FolderSnapshot(PREVIEW_FOLDER_ID, spec.name, spec.folderStart)
 

@@ -105,17 +105,6 @@ class IntervalsClientTest {
             assertEquals(listOf(2000L), delays)
         }
 
-    @ParameterizedTest
-    @ValueSource(strings = ["DELETE", "POST", "PATCH"])
-    fun `the generic sender refuses every method but GET and PUT and sends nothing`(method: String) =
-        runTest {
-            assertFailsWith<IllegalArgumentException> {
-                client.executeIdempotent(HttpMethod.parse(method), "/athlete/$ATHLETE/events/42", emptyMap(), null)
-            }
-
-            assertTrue(server.requests.isEmpty())
-        }
-
     @Test
     fun `deleteEvent sends one DELETE of that event alone, with no query and no body`() =
         runTest {
@@ -133,20 +122,20 @@ class IntervalsClientTest {
     @ValueSource(strings = ["GET", "PUT", "DELETE"])
     fun `five failures raise an error naming method, path and last status and send no sixth request`(method: String) =
         runTest {
-            // A DELETE goes through the client's one removal, which deletes an event.
-            val delete = method == "DELETE"
-            val path = if (delete) "/athlete/$ATHLETE/events/42" else "/athlete/$ATHLETE/workouts/42"
+            val path =
+                when (method) {
+                    "GET" -> "/athlete/$ATHLETE/folders"
+                    "PUT" -> "/athlete/$ATHLETE/workouts/42"
+                    else -> "/athlete/$ATHLETE/events/42"
+                }
             server.onJson(HttpMethod.parse(method), path, HttpStatusCode.ServiceUnavailable, "{}")
 
             val error =
                 assertFailsWith<IntervalsApiException> {
-                    if (delete) {
-                        client.deleteEvent(
-                            ATHLETE,
-                            42,
-                        )
-                    } else {
-                        client.executeIdempotent(HttpMethod.parse(method), path, emptyMap(), null)
+                    when (method) {
+                        "GET" -> client.getFolders(ATHLETE)
+                        "PUT" -> client.updateWorkout(ATHLETE, 42, WorkoutUpdateDto("Easy", "- 5km Z2 Pace"))
+                        else -> client.deleteEvent(ATHLETE, 42)
                     }
                 }
 

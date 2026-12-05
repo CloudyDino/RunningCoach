@@ -269,9 +269,6 @@ object DataStyles {
     /** Workout steps and diff lines. */
     val text: TextStyle get() = DataStyle.copy(lineHeight = 20.sp)
 
-    /** Today's workout steps. */
-    val reading: TextStyle get() = DataStyle.copy(fontSize = 12.5.sp, lineHeight = 20.sp)
-
     /** Table cells, paces and changed values. */
     val table: TextStyle get() = DataStyle.copy(fontSize = 13.sp)
 

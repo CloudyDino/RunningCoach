@@ -84,7 +84,7 @@ class GeneratorPrefillTest {
             assertEquals("Limited ≤ 45 min", state.limitedLabel(THURSDAY))
             assertNull(state.limitedLabel(MONDAY))
             bed.fillRace(holder)
-            holder.previewNow().join()
+            waitForPreview()
             assertEquals(mapOf(THURSDAY to LIMIT_SEC), assertNotNull(holder.state.value.preview).spec.limitedWeekdays)
             session.close()
         }
@@ -96,7 +96,7 @@ class GeneratorPrefillTest {
             val (session, holder) = bed.holder(this)
             holder.load().join()
             bed.fillRace(holder)
-            holder.previewNow().join()
+            waitForPreview()
             val state = holder.state.value
             assertEquals(DayOfWeek.entries.toSet(), state.unavailableDays)
             assertEquals(SUNDAY, state.longRunDay, "kept as it was")
@@ -214,7 +214,7 @@ class GeneratorPrefillTest {
             holder.load().join()
 
             bed.fillRace(holder, MARATHON_M)
-            holder.previewNow().join()
+            waitForPreview()
 
             val state = holder.state.value
             val note = assertNotNull(state.readinessNote)
@@ -243,7 +243,7 @@ class GeneratorPrefillTest {
 
             holder.setName("Base")
             holder.setPlanType(PlanType.BASE)
-            holder.previewNow().join()
+            waitForPreview()
             assertIs<PlanGoal.Base>(assertNotNull(holder.state.value.preview, "${holder.state.value.validation}").spec.goal)
             session.close()
         }

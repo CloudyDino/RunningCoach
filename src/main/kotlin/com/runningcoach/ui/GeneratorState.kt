@@ -150,9 +150,6 @@ data class GeneratorState(
      */
     val shownErrors: Map<String, String> get() = formErrors.shown(fieldErrors, prefillHelp.keys.flatMap { it.fields }.toSet())
 
-    /** The ceiling text in the method's unit. */
-    val ceilingInput: String get() = ceiling.text
-
     /** The current volume the plan builds from: the typed one, or the computed one while the field is blank. */
     val currentVolumeValue: Double? get() = if (currentVolume.text.isBlank()) computedCurrentVolume else currentVolume.number
 

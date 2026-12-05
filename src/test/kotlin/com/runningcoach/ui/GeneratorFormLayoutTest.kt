@@ -92,7 +92,7 @@ class GeneratorFormLayoutTest {
             bed.athlete(GeneratorTestbed.OWNER)
             val (session, holder) = bed.holder(this)
             holder.load().join()
-            holder.previewNow().join()
+            waitForPreview()
             val fresh = holder.state.value
             assertTrue(fresh.fieldErrors.isNotEmpty())
             assertEquals(emptyMap(), fresh.shownErrors)

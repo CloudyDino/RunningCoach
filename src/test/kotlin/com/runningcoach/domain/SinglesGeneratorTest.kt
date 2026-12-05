@@ -31,7 +31,7 @@ class SinglesGeneratorTest {
         val plan = plan(runs, weeks, raceDistanceM, ceilingFactor)
         val raceWeek = weeks - 1
 
-        val easy = plan.weekVolumeExcludingRace(raceWeek)
+        val easy = plan.workouts.filter { it.weekIndex == raceWeek && it.kind != WorkoutKind.RACE }.sumOf { it.volume }
         val before = plan.weekVolume(raceWeek - 1)
         val peak = plan.weekVolume(raceWeek - 3)
         assertTrue(easy < before, "race week $easy s vs previous $before s")

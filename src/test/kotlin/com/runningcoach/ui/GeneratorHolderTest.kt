@@ -154,8 +154,8 @@ class GeneratorHolderTest {
 
             holder.load().join()
             holder.fillValidForm()
-            holder.setCeiling("${PlanFixtures.GENEROUS_CEILING}").join()
-            holder.previewNow().join()
+            holder.setCeilingIn("${PlanFixtures.GENEROUS_CEILING}", 1.0).join()
+            waitForPreview()
 
             val state = holder.state.value
             assertNull(state.error)
@@ -183,7 +183,7 @@ class GeneratorHolderTest {
             assertEquals(Triple(3, ownerRunDays, DayOfWeek.TUESDAY), loaded.runPattern())
             assertEquals(GeneratorHolder.RUN_PATTERN_HELP, loaded.prefillHelp[Prefill.RUN_PATTERN])
             holder.fillValidForm()
-            holder.previewNow().join()
+            waitForPreview()
             val spec = assertNotNull(holder.state.value.preview, "${holder.state.value.fieldErrors}").spec
             assertEquals(
                 Triple(3, DayOfWeek.entries.toSet() - ownerRunDays, DayOfWeek.TUESDAY),
@@ -278,7 +278,7 @@ class GeneratorHolderTest {
             val (session, holder) = holder()
             holder.load().join()
             holder.fillValidForm()
-            holder.previewNow().join()
+            waitForPreview()
             assertNotNull(holder.state.value.preview)
 
             holder.setRaceDate(checkNotNull(holder.state.value.raceDate).plusDays(1))
@@ -297,16 +297,16 @@ class GeneratorHolderTest {
             val (session, holder) = holder()
             holder.load().join()
             holder.fillValidForm()
-            assertEquals("", holder.state.value.ceilingInput)
+            assertEquals("", holder.state.value.ceiling.text)
 
-            holder.setCeiling("  ").join()
-            holder.previewNow().join()
+            holder.setCeilingIn("  ", 1.0).join()
+            waitForPreview()
 
             val state = holder.state.value
             val plan = assertNotNull(state.preview, "${state.validation} ${state.fieldErrors}")
             val peak = PlanGenerator.safeRampPeak(plan.spec)
             assertEquals(peak, plan.spec.volumeCeiling)
-            assertEquals("  ", state.ceilingInput)
+            assertEquals("  ", state.ceiling.text)
             assertEquals(peak, state.defaultCeiling)
             assertEquals(entryText(peak, METERS_PER_MILE), state.ceilingHint(METERS_PER_MILE))
             assertEquals(peak, plan.weeks.maxOf { it.volume }, METERS_PER_MILE)
@@ -330,9 +330,9 @@ class GeneratorHolderTest {
         )
         holder.load().join()
         assertTrue(
-            holder.state.value.ceilingInput
+            holder.state.value.ceiling.text
                 .isBlank(),
-            holder.state.value.ceilingInput,
+            holder.state.value.ceiling.text,
         )
     }
 
@@ -344,17 +344,27 @@ class GeneratorHolderTest {
             val (session, holder) = holder()
             holder.load().join()
 
-            holder.setCeiling("30000").join()
+            holder.setCeilingIn("30000", 1.0).join()
 
             val athletes = bed.store.load().athletes
             assertEquals(30000.0, athletes[OWNER]?.volumeCeilingMeters)
             assertNull(athletes[COACHED])
             session.select(COACHED)
             testScheduler.runCurrent()
-            assertEquals("", holder.state.first { it.recentRuns.isNotEmpty() }.ceilingInput)
+            assertEquals(
+                "",
+                holder.state
+                    .first { it.recentRuns.isNotEmpty() }
+                    .ceiling.text,
+            )
             session.select(OWNER)
             testScheduler.runCurrent()
-            assertEquals("30000", holder.state.first { it.ceilingInput.isNotEmpty() }.ceilingInput)
+            assertEquals(
+                "30000",
+                holder.state
+                    .first { it.ceiling.text.isNotEmpty() }
+                    .ceiling.text,
+            )
             session.close()
         }
 
@@ -368,7 +378,7 @@ class GeneratorHolderTest {
 
             holder.setCeilingIn("20.0", Units.MILES.metres).join()
 
-            assertEquals("32186.88", holder.state.value.ceilingInput)
+            assertEquals("32186.88", holder.state.value.ceiling.text)
             assertEquals(
                 32186.88,
                 bed.store
@@ -395,8 +405,8 @@ class GeneratorHolderTest {
             val (session, holder) = holder()
             holder.load().join()
             holder.fillValidForm()
-            holder.setCeiling("${PlanFixtures.GENEROUS_CEILING}").join()
-            holder.previewNow().join()
+            holder.setCeilingIn("${PlanFixtures.GENEROUS_CEILING}", 1.0).join()
+            waitForPreview()
 
             holder.createAndApply().join()
             assertEquals(
@@ -439,8 +449,8 @@ class GeneratorHolderTest {
     private suspend fun GeneratorHolder.previewValidPlan() {
         load().join()
         fillValidForm()
-        setCeiling("${PlanFixtures.GENEROUS_CEILING}").join()
-        previewNow().join()
+        setCeilingIn("${PlanFixtures.GENEROUS_CEILING}", 1.0).join()
+        waitForPreview()
         assertNotNull(state.value.preview, "${state.value.validation} ${state.value.fieldErrors}")
     }
 
@@ -477,15 +487,15 @@ class GeneratorHolderTest {
             val (session, holder) = holder()
             holder.load().join()
             holder.fillValidForm()
-            holder.setCeiling("${PlanFixtures.GENEROUS_CEILING}").join()
+            holder.setCeilingIn("${PlanFixtures.GENEROUS_CEILING}", 1.0).join()
 
             holder.setGoalTime("52 min")
-            holder.previewNow().join()
+            waitForPreview()
             assertNotNull(holder.state.value.fieldErrors[GeneratorHolder.FIELD_GOAL_TIME])
             assertNull(holder.state.value.preview)
 
             holder.setGoalTime("1:02:30")
-            holder.previewNow().join()
+            waitForPreview()
             holder.createOnly().join()
 
             assertIs<CreateResult.Success>(holder.state.value.result, "${holder.state.value}")
@@ -507,15 +517,15 @@ class GeneratorHolderTest {
             val (session, holder) = holder()
             holder.load().join()
             holder.fillValidForm()
-            holder.setCeiling("${PlanFixtures.GENEROUS_CEILING}").join()
+            holder.setCeilingIn("${PlanFixtures.GENEROUS_CEILING}", 1.0).join()
 
             holder.setGoalTime("24:00:01")
-            holder.previewNow().join()
+            waitForPreview()
             assertEquals("Enter a goal time of at most 24:00:00.", holder.state.value.fieldErrors[GeneratorHolder.FIELD_GOAL_TIME])
             assertNull(holder.state.value.preview)
 
             holder.setGoalTime("24:00:00")
-            holder.previewNow().join()
+            waitForPreview()
             assertNull(holder.state.value.fieldErrors[GeneratorHolder.FIELD_GOAL_TIME])
             assertEquals(
                 24 * 3600,
@@ -525,7 +535,7 @@ class GeneratorHolderTest {
             )
 
             holder.setGoalTime("")
-            holder.previewNow().join()
+            waitForPreview()
             assertNotNull(holder.state.value.preview)
             assertNull(
                 holder.state.value.preview
@@ -602,13 +612,14 @@ class GeneratorHolderTest {
             val (session, holder) = holder(compute = gate)
             holder.load().join()
             holder.fillValidForm()
-            holder.setCeiling("${PlanFixtures.GENEROUS_CEILING}").join()
+            holder.setCeilingIn("${PlanFixtures.GENEROUS_CEILING}", 1.0).join()
 
-            val preview = holder.previewNow()
+            // The scheduled preview starts, its generation held at the gate; the name edit comes while it computes.
+            testScheduler.advanceTimeBy(GeneratorHolder.AUTO_PREVIEW_DELAY_MS)
             testScheduler.runCurrent()
             holder.setName("Autumn 10K")
             gate.release()
-            preview.join()
+            testScheduler.runCurrent()
 
             assertNull(holder.state.value.preview)
             assertEquals("Autumn 10K", holder.state.value.name)
@@ -709,9 +720,9 @@ class GeneratorHolderTest {
             val (session, holder) = holder()
             holder.load().join()
 
-            val daniels = holder.setCeiling("30000")
+            val daniels = holder.setCeilingIn("30000", 1.0)
             holder.setMethod(MethodId.SINGLES)
-            val singles = holder.setCeiling("9000")
+            val singles = holder.setCeilingIn("9000", 1.0)
             daniels.join()
             singles.join()
 
@@ -846,11 +857,11 @@ class GeneratorHolderTest {
             val (session, holder) = holder()
             holder.load().join()
 
-            val save = holder.setCeiling("30000")
+            val save = holder.setCeilingIn("30000", 1.0)
             holder.setMethod(MethodId.SINGLES)
             holder.setMethod(MethodId.DANIELS)
 
-            assertEquals("30000", holder.state.value.ceilingInput)
+            assertEquals("30000", holder.state.value.ceiling.text)
             save.join()
             session.close()
         }
@@ -879,7 +890,7 @@ class GeneratorHolderTest {
             ownerActivities()
             val (session, holder) = holder()
             holder.load().join()
-            holder.setCeiling("30000").join()
+            holder.setCeilingIn("30000", 1.0).join()
             assertEquals(
                 30000.0,
                 bed.store
@@ -888,14 +899,14 @@ class GeneratorHolderTest {
                     ?.volumeCeilingMeters,
             )
 
-            val typed = holder.setCeiling("32000")
-            val cleared = holder.setCeiling("")
+            val typed = holder.setCeilingIn("32000", 1.0)
+            val cleared = holder.setCeilingIn("", 1.0)
             holder.setMethod(MethodId.SINGLES)
             holder.setMethod(MethodId.DANIELS)
             typed.join()
             cleared.join()
 
-            assertEquals("", holder.state.value.ceilingInput)
+            assertEquals("", holder.state.value.ceiling.text)
             assertNull(
                 bed.store
                     .load()
@@ -903,8 +914,8 @@ class GeneratorHolderTest {
                     ?.volumeCeilingMeters,
             )
             // Whitespace is blank too, so it removes a stored override (AC 70).
-            holder.setCeiling("30000").join()
-            holder.setCeiling("   ").join()
+            holder.setCeilingIn("30000", 1.0).join()
+            holder.setCeilingIn("   ", 1.0).join()
             assertNull(
                 bed.store
                     .load()
@@ -966,7 +977,7 @@ class GeneratorHolderTest {
         fillValidForm()
         setRunsPerWeek(3)
         setCeilingIn(ceilingMiles, METERS_PER_MILE).join()
-        previewNow().join()
+        waitForPreview()
         return state.value
     }
 
@@ -1065,7 +1076,7 @@ class GeneratorHolderTest {
             assertEquals("", holder.state.value.currentVolume.text)
 
             holder.fillValidForm()
-            holder.previewNow().join()
+            waitForPreview()
 
             val state = holder.state.value
             assertEquals(PlanRequestValidator.NO_CURRENT_VOLUME_MESSAGE, state.fieldErrors[GeneratorHolder.FIELD_CURRENT_VOLUME])
@@ -1107,7 +1118,7 @@ class GeneratorHolderTest {
             val default = assertNotNull(holder.state.value.defaultCeiling)
             assertEquals("", holder.state.value.ceilingText(METERS_PER_MILE))
             assertEquals(entryText(default, METERS_PER_MILE), holder.state.value.ceilingHint(METERS_PER_MILE))
-            holder.previewNow().join()
+            waitForPreview()
             val plan = assertNotNull(holder.state.value.preview, "${holder.state.value.validation} ${holder.state.value.fieldErrors}")
             assertEquals(PlanGenerator.safeRampPeak(plan.spec), plan.spec.volumeCeiling)
             assertEquals(default, plan.spec.volumeCeiling)
@@ -1122,7 +1133,7 @@ class GeneratorHolderTest {
             // The hint is the 4-run plan's default, the peak its preview builds to.
             val fourRuns = assertNotNull(holder.state.value.defaultCeiling)
             assertEquals(entryText(fourRuns, METERS_PER_MILE), holder.state.value.ceilingHint(METERS_PER_MILE))
-            holder.previewNow().join()
+            waitForPreview()
             val fourRunPlan = assertNotNull(holder.state.value.preview).spec
             assertEquals(4, fourRunPlan.runsPerWeek)
             assertEquals(PlanGenerator.safeRampPeak(fourRunPlan), fourRuns)
@@ -1139,7 +1150,7 @@ class GeneratorHolderTest {
             holder.fillValidForm()
 
             holder.setCeilingIn("30", METERS_PER_MILE).join()
-            holder.previewNow().join()
+            waitForPreview()
 
             val plan = assertNotNull(holder.state.value.preview, "${holder.state.value.validation} ${holder.state.value.fieldErrors}")
             assertEquals(30 * METERS_PER_MILE, plan.spec.volumeCeiling, 1e-6)
@@ -1216,7 +1227,7 @@ class GeneratorHolderTest {
             val default = assertNotNull(holder.state.value.defaultCeiling)
             assertNotNull(holder.state.value.selectedAnchor)
             assertEquals(entryText(default, METERS_PER_MILE), holder.state.value.ceilingHint(METERS_PER_MILE))
-            holder.previewNow().join()
+            waitForPreview()
             assertEquals(PlanGenerator.safeRampPeak(assertNotNull(holder.state.value.preview).spec), default)
             session.close()
         }
@@ -1261,12 +1272,12 @@ class GeneratorHolderTest {
             holder.fillValidForm()
 
             for (text in listOf("abc", "0", "-5")) {
-                holder.setCeiling(text).join()
-                holder.previewNow().join()
+                holder.setCeilingIn(text, 1.0).join()
+                waitForPreview()
 
                 val state = holder.state.value
                 assertNotNull(state.fieldErrors[PlanRequestValidator.FIELD_VOLUME_CEILING], text)
-                assertEquals(text, state.ceilingInput)
+                assertEquals(text, state.ceiling.text)
                 assertNull(state.preview, text)
             }
             session.close()
@@ -1281,7 +1292,7 @@ class GeneratorHolderTest {
             holder.fillValidForm()
 
             holder.setCeilingIn("3", METERS_PER_MILE).join()
-            holder.previewNow().join()
+            waitForPreview()
 
             val error =
                 holder.state.value.fieldErrors[PlanRequestValidator.FIELD_VOLUME_CEILING]
@@ -1299,14 +1310,14 @@ class GeneratorHolderTest {
             holder.fillValidForm()
 
             holder.setMethod(MethodId.SINGLES)
-            holder.previewNow().join()
+            waitForPreview()
 
             val singles = assertNotNull(holder.state.value.preview, "${holder.state.value.validation} ${holder.state.value.fieldErrors}")
             assertEquals(MethodId.SINGLES, singles.spec.method.id)
             assertEquals(PlanGenerator.safeRampPeak(singles.spec), singles.spec.volumeCeiling)
             holder.setMethod(MethodId.DANIELS)
-            assertEquals("", holder.state.value.ceilingInput)
-            holder.previewNow().join()
+            assertEquals("", holder.state.value.ceiling.text)
+            waitForPreview()
             val daniels = assertNotNull(holder.state.value.preview)
             assertEquals(PlanGenerator.safeRampPeak(daniels.spec), daniels.spec.volumeCeiling)
             session.close()
@@ -1359,7 +1370,7 @@ class GeneratorHolderTest {
             }
             val (session, holder) = holder()
             holder.load().join()
-            holder.setCeiling("10000").join()
+            holder.setCeilingIn("10000", 1.0).join()
             assertEquals(
                 10000.0,
                 bed.store
@@ -1368,7 +1379,7 @@ class GeneratorHolderTest {
                     ?.volumeCeilingMeters,
             )
 
-            holder.setCeiling("").join()
+            holder.setCeilingIn("", 1.0).join()
 
             assertNull(
                 bed.store
@@ -1489,7 +1500,7 @@ class GeneratorHolderTest {
             gate.complete(Unit)
             val failed = holder.state.first { !it.loading }
             assertNotNull(failed.error)
-            holder.previewNow().join()
+            waitForPreview()
             holder.createOnly().join()
             holder.confirmReplace().join()
 
@@ -1506,7 +1517,7 @@ class GeneratorHolderTest {
             val (session, holder) = holder()
             val first = holder.previewThreeRuns("")
             val default = assertNotNull(first.defaultCeiling)
-            assertEquals("", first.ceilingInput)
+            assertEquals("", first.ceiling.text)
 
             holder.setCurrentVolumeIn("30", METERS_PER_MILE)
 
@@ -1515,18 +1526,18 @@ class GeneratorHolderTest {
             testScheduler.runCurrent()
             val next = assertNotNull(holder.state.value.defaultCeiling)
             assertTrue(next > default, "$next $default")
-            holder.previewNow().join()
+            waitForPreview()
             val plan = assertNotNull(holder.state.value.preview, "${holder.state.value.validation} ${holder.state.value.fieldErrors}")
             val peak = PlanGenerator.safeRampPeak(plan.spec)
             assertEquals(next, peak)
             assertEquals(peak, plan.spec.volumeCeiling)
-            assertEquals("", holder.state.value.ceilingInput)
+            assertEquals("", holder.state.value.ceiling.text)
             assertTrue(plan.weekVolume(plan.spec.weekIndex(1)) >= 29 * METERS_PER_MILE, "${plan.weeks}")
             assertNull(holder.state.value.warning)
 
             val start = PlanRequestValidator.defaultStartDate(today)
             holder.setRaceDate(start.plusWeeks(15).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY)))
-            holder.previewNow().join()
+            waitForPreview()
             val longer = assertNotNull(holder.state.value.preview).spec
             assertEquals(PlanGenerator.safeRampPeak(longer), longer.volumeCeiling)
             assertTrue(longer.volumeCeiling > peak)
@@ -1597,7 +1608,7 @@ class GeneratorHolderTest {
             val (session, holder) = holder()
             holder.load().join()
             holder.fillValidForm()
-            holder.setCeiling("${PlanFixtures.GENEROUS_CEILING}").join()
+            holder.setCeilingIn("${PlanFixtures.GENEROUS_CEILING}", 1.0).join()
             val wednesday = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.WEDNESDAY))
             val race = wednesday.plusWeeks(11).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
 
@@ -1614,7 +1625,7 @@ class GeneratorHolderTest {
 
             assertEquals(wednesday, holder.state.value.startDate)
             assertEquals(race, holder.state.value.raceDate)
-            holder.previewNow().join()
+            waitForPreview()
             val state = holder.state.value
             assertEquals(emptyMap(), state.fieldErrors)
             assertEquals(wednesday, assertNotNull(state.preview, "${state.validation}").spec.startDate)
@@ -1631,7 +1642,7 @@ class GeneratorHolderTest {
             val race = assertNotNull(holder.state.value.raceDate)
 
             holder.setStartDate(race.plusDays(1))
-            holder.previewNow().join()
+            waitForPreview()
 
             assertEquals(race, holder.state.value.raceDate)
             assertNotNull(holder.state.value.fieldErrors[PlanRequestValidator.FIELD_RACE_DATE], "${holder.state.value.fieldErrors}")
@@ -1702,9 +1713,9 @@ class GeneratorHolderTest {
             holder.load().join()
             holder.setName("Spring 10K")
             holder.setRaceDistance(TEN_K_M)
-            holder.setCeiling("${PlanFixtures.GENEROUS_CEILING}").join()
+            holder.setCeilingIn("${PlanFixtures.GENEROUS_CEILING}", 1.0).join()
 
-            holder.previewNow().join()
+            waitForPreview()
 
             val state = holder.state.value
             assertNull(state.raceDate)
@@ -1815,7 +1826,7 @@ class GeneratorHolderTest {
                 holder.state.value.fieldErrors,
             )
             holder.fillValidForm()
-            holder.setCeiling("abc")
+            holder.setCeilingIn("abc", 1.0)
             awaitAutoPreview()
             val state = holder.state.value
             assertNull(state.preview)
@@ -1985,7 +1996,7 @@ class GeneratorHolderTest {
             val (session, holder) = holder()
             holder.load().join()
             holder.fillValidForm()
-            holder.previewNow().join()
+            waitForPreview()
 
             val atDefault = holder.state.value
             assertNotNull(atDefault.preview)
@@ -1996,7 +2007,7 @@ class GeneratorHolderTest {
             assertEquals(3, holder.state.value.selectedWeek)
 
             holder.setCeilingIn("40", METERS_PER_MILE).join()
-            holder.previewNow().join()
+            waitForPreview()
             val above = holder.state.value
             val safeBuild = above.checks.first()
             assertFalse(safeBuild.passed)
@@ -2041,7 +2052,7 @@ class GeneratorHolderTest {
             holder.load().join()
             holder.setMethod(method)
             holder.fillValidForm()
-            holder.previewNow().join()
+            waitForPreview()
 
             val checks = holder.state.value.checks
             assertNotNull(holder.state.value.preview, "${holder.state.value.fieldErrors}")
@@ -2059,13 +2070,13 @@ class GeneratorHolderTest {
             val (session, holder) = holder()
             holder.load().join()
             holder.fillValidForm()
-            holder.previewNow().join()
+            waitForPreview()
             val weeks = assertNotNull(holder.state.value.preview).spec.weeks
             holder.selectWeek(weeks - 1)
 
             val start = PlanRequestValidator.defaultStartDate(today)
             holder.setRaceDate(start.plusWeeks(8).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY)))
-            holder.previewNow().join()
+            waitForPreview()
 
             val shorter = assertNotNull(holder.state.value.preview)
             assertTrue(shorter.spec.weeks < weeks, "${shorter.spec.weeks} of $weeks")

@@ -97,7 +97,7 @@ class GeneratorHolder(
     private var defaultJob: Job? = null
     private var defaultGeneration = 0L
 
-    /** The preview scheduled by the last input change ([schedulePreview]); a newer change or [previewNow] cancels it. */
+    /** The preview scheduled by the last input change ([schedulePreview]); a newer change cancels it. */
     private var autoPreview: Job? = null
 
     /** The name of the folder the last write sent, which a created folder or a refused one now holds. */
@@ -435,16 +435,12 @@ class GeneratorHolder(
     fun manualRaceSelectable(date: LocalDate): Boolean = state.value.today?.let { date <= it } ?: true
 
     /**
-     * Sets the ceiling text and, when it is a positive number, stores it for the selected athlete in the method's unit
-     * (AC 82); other athletes keep their own. Blank text removes the stored value, so the default applies everywhere
-     * (AC 70); other text is kept unsaved. Saves wait [CEILING_SAVE_DELAY_MS] and run one at a time, and a save
-     * superseded by a later edit is skipped, so typing writes the file once and the last edit always wins (AC 71).
-     */
-    fun setCeiling(input: String): Job = setCeilingTo(VolumeInput(input))
-
-    /**
-     * Sets the ceiling from [text] typed in a display unit of [perUnit] metres (distance plans) or seconds (time plans):
-     * a number is converted and saved as [setCeiling] does; the text is kept as typed for [GeneratorState.ceilingText].
+     * Sets the ceiling from [text] typed in a display unit of [perUnit] metres (distance plans) or seconds (time plans),
+     * the text kept as typed for [GeneratorState.ceilingText]. A positive number is converted and stored for the selected
+     * athlete in the method's unit (AC 82); other athletes keep their own. Blank text removes the stored value, so the
+     * default applies everywhere (AC 70); other text is kept unsaved. Saves wait [CEILING_SAVE_DELAY_MS] and run one at a
+     * time, and a save superseded by a later edit is skipped, so typing writes the file once and the last edit always
+     * wins (AC 71).
      */
     fun setCeilingIn(
         text: String,
@@ -538,15 +534,6 @@ class GeneratorHolder(
                 mutableState.update { it.copy(candidates = candidates) }
             }
         }
-    }
-
-    /**
-     * Builds the preview now rather than after [AUTO_PREVIEW_DELAY_MS]: the same preview an input change schedules,
-     * cancelling that one. For tests that do not wait out the delay.
-     */
-    internal fun previewNow(): Job {
-        autoPreview?.cancel()
-        return scope.launch { buildPreview() }
     }
 
     /**
@@ -655,15 +642,12 @@ class GeneratorHolder(
     fun declineReplace() = planWrite.decline()
 
     /**
-     * Writes [plan] for the athlete selected now, whatever is selected by the time the write runs. The outcome is shown
+     * Writes the preview in [mode] for the athlete selected now, whatever is selected by the time the write runs. The outcome is shown
      * only under that athlete (kept for later while another is selected); a replace prompt is dropped when the form or
      * the athlete changed meanwhile.
      */
-    private fun write(
-        mode: CreateMode,
-        plan: GeneratedPlan? = state.value.preview,
-    ): Job {
-        val currentPlan = plan ?: return completedJob()
+    private fun write(mode: CreateMode): Job {
+        val currentPlan = state.value.preview ?: return completedJob()
         // The plan name names the folder written; the preview builds without one, the write does not.
         if (currentPlan.spec.name.isBlank()) {
             mutableState.update { it.copy(fieldErrors = it.fieldErrors + nameErrors(currentPlan.spec.name)) }

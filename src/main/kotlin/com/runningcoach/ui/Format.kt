@@ -31,9 +31,6 @@ enum class Units(
     /** [distanceM] as a number in this unit. */
     fun of(distanceM: Double): Double = distanceM / metres
 
-    /** [value] in this unit as metres; the inverse of [of]. */
-    fun toMetres(value: Double): Double = value * metres
-
     /** [distanceM] in this unit, one decimal place, without the label. */
     fun distance(distanceM: Double): String = formatOneDecimal(distanceM / metres)
 

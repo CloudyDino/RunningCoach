@@ -617,7 +617,7 @@ class PlanGeneratorPropertiesTest {
             }
         // A down week is no step on the ramp (SPEC AC 180): the week after it rises from the week before it.
         rises.withIndex().filterNot { plan.weeks[it.index].downWeek }.zipWithNext().forEach { (previous, next) ->
-            val allowed = ProgressionRule.maxRise(previous.value, spec.establishedVolume, spec.runsPerWeek, step)
+            val allowed = maxRise(previous.value, spec.establishedVolume, spec.runsPerWeek, step)
             assertTrue(
                 next.value - previous.value <= allowed + rounding,
                 "AC 46 rise into week ${next.index}: ${previous.value} to ${next.value}",
@@ -1284,4 +1284,12 @@ class PlanGeneratorPropertiesTest {
             }
         }
     }
+
+    /** The largest one-week rise from [previous]: the level [ProgressionRule.allowedAfter] gives once its hold is done. */
+    private fun maxRise(
+        previous: Double,
+        established: Double?,
+        runsPerWeek: Int,
+        step: Double,
+    ): Double = ProgressionRule.allowedAfter(previous, Int.MAX_VALUE, established, runsPerWeek, step) - previous
 }

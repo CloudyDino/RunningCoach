@@ -1887,7 +1887,8 @@ class RevisionServiceTest {
             AnalysisService(session),
             AcceptService(session, VerificationRunner(session)),
             backgroundScope,
-            revisions = RevisionService(session, writer),
+            ThresholdWriter(session),
+            RevisionService(session, writer),
         )
     }
 

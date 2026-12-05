@@ -8,12 +8,10 @@ import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.CreateResult
 import com.runningcoach.app.DtoMapping
-import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.PreferencesException
 import com.runningcoach.app.ReplaceInfo
 import com.runningcoach.app.RevisionService
 import com.runningcoach.app.ThresholdWriter
-import com.runningcoach.app.VerificationRunner
 import com.runningcoach.app.prefsIo
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AthleteSettings
@@ -82,8 +80,8 @@ class SuggestionsHolder(
     private val analysis: AnalysisService,
     private val accept: AcceptService,
     private val scope: CoroutineScope,
-    private val threshold: ThresholdWriter = ThresholdWriter(session),
-    private val revisions: RevisionService = RevisionService(session, PlanWriter(session, VerificationRunner(session))),
+    private val threshold: ThresholdWriter,
+    private val revisions: RevisionService,
 ) {
     private val mutableState = MutableStateFlow(SuggestionsState())
     val state: StateFlow<SuggestionsState> = mutableState.asStateFlow()

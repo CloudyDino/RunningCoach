@@ -38,7 +38,7 @@ class ProgressionTest {
         val step = ProgressionRule.perSessionStep(VolumeUnit.TIME_SEC, 530.0)
 
         assertEquals(540.0, step)
-        assertEquals(4 * 540.0, ProgressionRule.maxRise(3600.0, null, 4, step), tolerance)
+        assertEquals(4 * 540.0, maxRise(3600.0, null, 4, step), tolerance)
     }
 
     @Test
@@ -79,21 +79,21 @@ class ProgressionTest {
 
     @Test
     fun `a build rise is capped at 10 steps however many runs a week`() {
-        assertEquals(10.0, ProgressionRule.maxRise(20.0, null, 12, 1.0), tolerance)
+        assertEquals(10.0, maxRise(20.0, null, 12, 1.0), tolerance)
         assertEquals(30.0, ProgressionRule.levels(20.0, null, 12, 1.0, 5).last(), tolerance)
     }
 
     @Test
     fun `the max rise below established volume reaches the next tier`() {
-        assertEquals(20.0 - 40.0 / 3, ProgressionRule.maxRise(40.0 / 3, 40.0, 3, 1.0), tolerance)
+        assertEquals(20.0 - 40.0 / 3, maxRise(40.0 / 3, 40.0, 3, 1.0), tolerance)
     }
 
     @Test
     fun `a level a rounding error below a tier counts as having reached it`() {
         val justBelow = Math.nextDown((1.0 / 3) * 40.0)
         assertLevels(listOf(justBelow, justBelow, 20.0, 20.0), ProgressionRule.levels(justBelow, 40.0, 3, 1.0, 4))
-        assertEquals(20.0 - justBelow, ProgressionRule.maxRise(justBelow, 40.0, 3, 1.0), tolerance)
-        assertEquals(43.0, ProgressionRule.maxRise(Math.nextDown(40.0), 40.0, 3, 1.0) + Math.nextDown(40.0), tolerance)
+        assertEquals(20.0 - justBelow, maxRise(justBelow, 40.0, 3, 1.0), tolerance)
+        assertEquals(43.0, maxRise(Math.nextDown(40.0), 40.0, 3, 1.0) + Math.nextDown(40.0), tolerance)
     }
 
     @Test
@@ -130,4 +130,12 @@ class ProgressionTest {
         assertFalse(ProgressionRule.raceLeftOutOfVolume(TEN_K_M, 25 * METERS_PER_MILE))
         assertFalse(ProgressionRule.raceLeftOutOfVolume(MARATHON_M, null))
     }
+
+    /** The largest one-week rise from [previous]: the level [ProgressionRule.allowedAfter] gives once its hold is done. */
+    private fun maxRise(
+        previous: Double,
+        established: Double?,
+        runsPerWeek: Int,
+        step: Double,
+    ): Double = ProgressionRule.allowedAfter(previous, Int.MAX_VALUE, established, runsPerWeek, step) - previous
 }

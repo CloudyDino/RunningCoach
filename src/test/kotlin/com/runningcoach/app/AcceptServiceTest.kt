@@ -416,7 +416,15 @@ class AcceptServiceTest {
             val testDispatcher = StandardTestDispatcher(testScheduler)
             val accept = service(services(testDispatcher))
             val writer = PlanWriter(session, VerificationRunner(session))
-            val holder = SuggestionsHolder(session, AnalysisService(session), accept, backgroundScope)
+            val holder =
+                SuggestionsHolder(
+                    session,
+                    AnalysisService(session),
+                    accept,
+                    backgroundScope,
+                    ThresholdWriter(session),
+                    RevisionService(session, PlanWriter(session, VerificationRunner(session))),
+                )
             val plan = PlanFixtures.plan(PlanFixtures.request(method), 1.2)
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"timezone":"UTC"}""")
 
@@ -465,7 +473,15 @@ class AcceptServiceTest {
             }
             val accept = service(services(StandardTestDispatcher(testScheduler)))
             val writer = PlanWriter(session, VerificationRunner(session))
-            val suggestions = SuggestionsHolder(session, AnalysisService(session), accept, backgroundScope)
+            val suggestions =
+                SuggestionsHolder(
+                    session,
+                    AnalysisService(session),
+                    accept,
+                    backgroundScope,
+                    ThresholdWriter(session),
+                    RevisionService(session, PlanWriter(session, VerificationRunner(session))),
+                )
             val generator = GeneratorHolder(session, writer, backgroundScope, StandardTestDispatcher(testScheduler))
             val plan = PlanFixtures.plan(PlanFixtures.request(method), 1.2)
 

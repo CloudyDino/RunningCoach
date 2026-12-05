@@ -269,21 +269,6 @@ class IntervalsClient(
         }
 
     /**
-     * Sends a GET or PUT with the retry policy of [withRetry] and returns the first successful response body. Any other
-     * method is refused before anything is sent, so the client's one removal stays the single event it deletes by id
-     * (REQUEST 13).
-     */
-    internal suspend fun executeIdempotent(
-        method: HttpMethod,
-        path: String,
-        query: Map<String, String>,
-        body: Any?,
-    ): String {
-        require(method == HttpMethod.Get || method == HttpMethod.Put) { "executeIdempotent sends only GET or PUT, not ${method.value}" }
-        return withRetry(method, path, query, body, { it })
-    }
-
-    /**
      * Sends a request up to [MAX_ATTEMPTS] times, retrying 429/5xx statuses and transport failures with a linear
      * backoff, and returns [parse] applied to the first successful response body. When [findExisting] is given it
      * runs after every backoff, including one after the last attempt, and a non-null result is returned instead of

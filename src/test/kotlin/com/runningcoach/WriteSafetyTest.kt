@@ -9,6 +9,8 @@ import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.CreateMode
 import com.runningcoach.app.CreateResult
 import com.runningcoach.app.PlanWriter
+import com.runningcoach.app.RevisionService
+import com.runningcoach.app.ThresholdWriter
 import com.runningcoach.app.VerificationRunner
 import com.runningcoach.data.ApplyPlanDto
 import com.runningcoach.data.EventDto
@@ -35,6 +37,7 @@ import com.runningcoach.ui.ConnectHolder
 import com.runningcoach.ui.DashboardHolder
 import com.runningcoach.ui.GeneratorHolder
 import com.runningcoach.ui.SuggestionsHolder
+import com.runningcoach.ui.waitForPreview
 import io.ktor.http.HttpMethod
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -510,15 +513,22 @@ class WriteSafetyTest {
             generator.setName("Spring 10K")
             generator.setRaceDate(start.plusWeeks(RACE_WEEKS).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY)))
             generator.setRaceDistance(TEN_K_M)
-            generator.setCeiling("${PlanFixtures.GENEROUS_CEILING}").join()
-            generator.previewNow().join()
+            generator.setCeilingIn("${PlanFixtures.GENEROUS_CEILING}", 1.0).join()
+            waitForPreview()
             assertNotNull(generator.state.value.preview, "${generator.state.value}")
             generator.createAndApply().join()
             assertNotNull(generator.state.value.replacePrompt, "${generator.state.value}")
             generator.declineReplace()
 
             val suggestions =
-                SuggestionsHolder(session, AnalysisService(session), AcceptService(session, VerificationRunner(session)), backgroundScope)
+                SuggestionsHolder(
+                    session,
+                    AnalysisService(session),
+                    AcceptService(session, VerificationRunner(session)),
+                    backgroundScope,
+                    ThresholdWriter(session),
+                    RevisionService(session, PlanWriter(session, VerificationRunner(session))),
+                )
             testScheduler.runCurrent()
             suggestions.analyse().join()
             val listed = assertNotNull(suggestions.state.value.context, "${suggestions.state.value}").suggestions

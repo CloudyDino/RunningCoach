@@ -177,14 +177,6 @@ object ProgressionRule {
         perSessionStep: Double,
     ): Double = if (weeksAtLevel >= holdWeeks(level, established)) nextLevel(level, established, runsPerWeek, perSessionStep) else level
 
-    /** The largest allowed one-week rise from [previous]: to the next regain tier below [established], else one build rise. */
-    fun maxRise(
-        previous: Double,
-        established: Double?,
-        runsPerWeek: Int,
-        perSessionStep: Double,
-    ): Double = nextLevel(previous, established, runsPerWeek, perSessionStep) - previous
-
     /** The per-run cap plus one per-session step: no run may be longer than this (AC 56). */
     fun perRunLimit(
         recentBaseline: Double,
