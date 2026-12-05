@@ -3,6 +3,7 @@ package com.runningcoach.domain
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -232,14 +233,109 @@ class RaceReadinessTest {
     }
 
     @Test
-    fun `the performance line shows with a goal whatever completion says, and without one only once completion passes`() {
+    fun `short of completion a goal shows the base to build later, and without one the performance line waits for completion`() {
         val noGoal = note(HALF_MARATHON_M, USER_SIGNALS, ELEVEN_WEEKS)
         val goal = note(HALF_MARATHON_M, USER_SIGNALS, ELEVEN_WEEKS, goalSet = true)
 
         assertEquals(1, lines(noGoal).size)
         assertEquals(listOf(false, false), lines(goal).map { it.good })
-        assertTrue(lines(goal).last().text.startsWith("To race a half marathon for time, build your base first"))
+        assertEquals(
+            "Focus on finishing this one first; to race a half marathon for time later, build to 25 mi/week and a long run of 9 mi.",
+            lines(goal).last().text,
+        )
         assertEquals(2, lines(note(TEN_K_M, USER_SIGNALS, ELEVEN_WEEKS)).size, "completion passes: the secondary line")
+        // Every threshold missed is named, the habits too.
+        assertEquals(
+            "Focus on finishing this one first; to race a marathon for time later, build to 25 mi/week, a long run of 11 mi " +
+                "and 4 runs/week.",
+            lines(note(MARATHON_M, signals(15.0, 6.0, 3), LocalDate.of(2027, 5, 30), goalSet = true)).last().text,
+        )
+    }
+
+    @Test
+    fun `the performance line never says ready while completion falls short, and says nothing when the base is already there`() {
+        // Marathon, 40 mi weeks and a 13 mi long run, 12 weeks out: Pfitzinger's tier passes, but the finishing plan's
+        // week 9 is 45 mi, so it takes 13 weeks.
+        for (goalSet in listOf(true, false)) {
+            val marathon = note(MARATHON_M, READY, LocalDate.of(2027, 5, 30), goalSet)
+
+            assertEquals(12, marathon.fullWeeks)
+            assertEquals(13, marathon.completion.weeksNeeded)
+            assertNull(marathon.performance, "goal set: $goalSet")
+            assertEquals(listOf(false), lines(marathon).map { it.good })
+            assertTrue(lines(marathon).none { "ready to train" in it.text })
+        }
+        // Half, 25 mi weeks and a 9 mi long run: the finishing plan takes 11 weeks; with 8 to 10 only the completion line
+        // shows, and with 11 both lines are green.
+        val halfBase = signals(25.0, 9.0, 4)
+        for (race in listOf(LocalDate.of(2027, 5, 2), LocalDate.of(2027, 5, 9), LocalDate.of(2027, 5, 16))) {
+            val half = note(HALF_MARATHON_M, halfBase, race, goalSet = true)
+
+            assertEquals(11, half.completion.weeksNeeded)
+            assertEquals(listOf(false), lines(half).map { it.good }, "$race")
+            assertTrue(lines(half).none { "ready to train" in it.text }, "$race")
+        }
+        assertEquals(
+            ReadinessLine("You're ready to train to improve your half marathon time.", true),
+            lines(note(HALF_MARATHON_M, halfBase, ELEVEN_WEEKS, goalSet = true)).last(),
+        )
+    }
+
+    @Test
+    fun `a shorter race is offered only when the plan has the shortest plan's 6 weeks`() {
+        // A 10K from 26 mi weeks and a 6 mi long run takes 9 weeks, a 5K 1.
+        val base = signals(26.0, 6.0, 4)
+
+        assertEquals(
+            RaceAlternative(null, LocalDate.of(2027, 5, 9)),
+            note(TEN_K_M, base, LocalDate.of(2027, 3, 28)).completion.instead,
+            "3 weeks: no plan fits",
+        )
+        assertNull(note(TEN_K_M, base, LocalDate.of(2027, 4, 11)).completion.instead?.suggestedM, "5 weeks")
+        assertEquals(FIVE_K_M, note(TEN_K_M, base, LocalDate.of(2027, 4, 18)).completion.instead?.suggestedM, "6 weeks")
+    }
+
+    @Test
+    fun `one week to the race reads as one week`() {
+        val note = note(TEN_K_M, READY, LocalDate.of(2027, 3, 14), goalSet = true)
+
+        assertEquals(
+            listOf(
+                ReadinessLine(
+                    "You're in a good spot to finish a 10K: from 40.0 mi a week and a longest recent run of 13.0 mi, a beginner's " +
+                        "plan takes 1 week and you have 1.",
+                    true,
+                ),
+                ReadinessLine(
+                    "You have the base to race a 10K for time, but 1 week is short of the 8 a performance plan needs: consider a " +
+                        "race on or after 2 May 2027.",
+                    false,
+                ),
+            ),
+            lines(note),
+        )
+    }
+
+    @Test
+    fun `before a race date is set, the base advice names the thresholds missed, and none shows with the base there`() {
+        val novice = signals(15.0, 6.0, 4)
+        val base = assertNotNull(RaceReadiness.baseNote(MARATHON_M, novice, MethodId.DANIELS))
+
+        assertEquals(RaceReadiness.failures(MARATHON_M, novice, MethodId.DANIELS), base.failures)
+        assertEquals(
+            ReadinessLine(
+                "To race a marathon for time, build your base first: raise your weekly mileage to 25 mi and your long run to 11 mi " +
+                    "before focusing on improving this distance.",
+                false,
+            ),
+            base.line(::threshold, ::raceName),
+        )
+        assertNull(RaceReadiness.baseNote(FIVE_K_M, novice, MethodId.DANIELS), "a 5K has no tier")
+        assertNull(RaceReadiness.baseNote(MARATHON_M, READY, MethodId.DANIELS))
+        assertEquals(
+            listOf(ReadinessSignal.WEEKLY_TIME),
+            RaceReadiness.baseNote(FIVE_K_M, novice, MethodId.SINGLES)?.failures?.map { it.signal },
+        )
     }
 
     @Test

@@ -175,7 +175,7 @@ internal object GeneratorDefaults {
                 computedCurrentVolume = loaded.bases[method.volumeUnit]?.currentVolume,
             )
         // The notes read the goal, so it is prefilled first.
-        return withDefaultName(withNotes(withGoal(next, loaded, touched), loaded), touched, loaded)
+        return withDefaultName(withNotes(withGoal(next, loaded, touched), loaded, touched), touched, loaded)
     }
 
     /**
@@ -374,24 +374,30 @@ internal object GeneratorDefaults {
     /**
      * [form] with a Race plan's notes, neither of which blocks the preview or Create: the race-day note, from the first
      * UNAVAILABLE span covering the race date (SPEC AC 26, 27, 211), and, once the race date is after the start, the
-     * readiness note for its race distance, dates, goal and the [loaded] signals (AC 159–161).
+     * readiness note for its race distance, dates and the [loaded] signals (AC 159–161), whose goal is set only when the
+     * user typed it ([touched]): a prefilled one is the app's, not a time the user is after. With no race date yet, the
+     * readiness base advice instead.
      */
     internal fun withNotes(
         form: GeneratorState,
         loaded: LoadedInputs,
+        touched: Set<Prefill>,
     ): GeneratorState {
-        if (form.planType != PlanType.RACE) return form.copy(raceDayNote = null, readinessNote = null)
+        if (form.planType != PlanType.RACE) return form.copy(raceDayNote = null, readinessNote = null, readinessBaseNote = null)
         val signals = loaded.readiness
         val start = form.startDate
         val raceDate = start?.let { form.raceDate?.takeIf { it > start } }
+        val goalSet = Prefill.GOAL in touched && parseGoalTime(form.goalTime) != null
         return form.copy(
             raceDayNote = form.raceDate?.let { PlanNotes.raceDayNote(loaded.spans, it) },
             readinessNote =
                 if (signals != null && start != null && raceDate != null) {
-                    RaceReadiness.note(form.raceDistanceM, signals, form.method, start, raceDate, parseGoalTime(form.goalTime) != null)
+                    RaceReadiness.note(form.raceDistanceM, signals, form.method, start, raceDate, goalSet)
                 } else {
                     null
                 },
+            readinessBaseNote =
+                if (signals != null && form.raceDate == null) RaceReadiness.baseNote(form.raceDistanceM, signals, form.method) else null,
         )
     }
 

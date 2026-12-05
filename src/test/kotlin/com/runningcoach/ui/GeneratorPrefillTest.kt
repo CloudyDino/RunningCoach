@@ -11,6 +11,7 @@ import com.runningcoach.domain.PlanGoal
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanValidation
+import com.runningcoach.domain.ReadinessSignal
 import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.ui.GeneratorTestbed.Companion.COACHED
 import com.runningcoach.ui.GeneratorTestbed.Companion.OWNER
@@ -230,6 +231,54 @@ class GeneratorPrefillTest {
             holder.setRaceDistance(MARATHON_M)
             holder.setPlanType(PlanType.BASE)
             assertNull(holder.state.value.readinessNote)
+            session.close()
+        }
+
+    @Test
+    fun `a prefilled goal leaves the performance line to completion, and a typed one shows it as the base to build later`() =
+        runTest {
+            // 20 mi weeks and a 5 mi long run, with a 5K race to predict the goal from.
+            bed.athlete(OWNER)
+            val (session, holder) = bed.holder(this)
+            holder.load().join()
+
+            bed.fillRace(holder, MARATHON_M)
+            val prefilled = holder.state.value
+            assertTrue(prefilled.goalTime.isNotBlank(), "the goal is predicted")
+            assertTrue(assertNotNull(prefilled.prefillHelp[Prefill.GOAL]).startsWith("Predicted from"))
+            val note = assertNotNull(prefilled.readinessNote)
+            assertNotNull(note.completion.instead, "20 mi weeks are short of a marathon in 12 weeks")
+            assertNull(note.performance, "a prefilled goal is not one the user set")
+
+            holder.setGoalTime(prefilled.goalTime)
+            val typed = assertNotNull(assertNotNull(holder.state.value.readinessNote).performance, "the goal typed")
+            assertEquals(listOf(ReadinessSignal.WEEKLY_DISTANCE, ReadinessSignal.LONGEST_RUN), typed.failures.map { it.signal })
+            holder.setGoalTime("")
+            assertNull(assertNotNull(holder.state.value.readinessNote).performance, "the goal cleared")
+            // With completion good, the performance line shows whatever the goal.
+            holder.setRaceDistance(FIVE_K_M)
+            assertNotNull(assertNotNull(holder.state.value.readinessNote).performance)
+            session.close()
+        }
+
+    @Test
+    fun `before a race date is set the base advice shows, and the dated note replaces it once one is`() =
+        runTest {
+            bed.athlete(OWNER)
+            val (session, holder) = bed.holder(this)
+            holder.load().join()
+
+            holder.setRaceDistance(MARATHON_M)
+            val undated = holder.state.value
+            assertNull(undated.raceDate)
+            assertNull(undated.readinessNote)
+            assertEquals(
+                listOf(ReadinessSignal.WEEKLY_DISTANCE, ReadinessSignal.LONGEST_RUN),
+                assertNotNull(undated.readinessBaseNote).failures.map { it.signal },
+            )
+            holder.setRaceDate(bed.raceDate)
+            assertNull(holder.state.value.readinessBaseNote)
+            assertNotNull(holder.state.value.readinessNote)
             session.close()
         }
 

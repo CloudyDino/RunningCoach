@@ -5,6 +5,7 @@ import com.runningcoach.app.ReplaceInfo
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.Availability
+import com.runningcoach.domain.BaseReadinessNote
 import com.runningcoach.domain.FIVE_K_M
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.MAX_GOAL_TIME_SEC
@@ -84,7 +85,8 @@ internal fun goalTimeError(text: String): String? =
  * [thresholdHrFloor] is the floor in bpm of the athlete's running threshold heart-rate zone, null without one.
  * [calendarNote] says when calendar events could not be read. [recentRuns] are the lookback's runs, newest first, as
  * of [today], the last load's date (null until a load completes). [limitedWeekdays] are the LIMITED weekdays with their
- * caps in seconds (null: none) (AC 60), and [readinessNote] is a Race plan's non-blocking readiness note (AC 159–161).
+ * caps in seconds (null: none) (AC 60), and [readinessNote] is a Race plan's non-blocking readiness note (AC 159–161),
+ * [readinessBaseNote] its base advice before a race date is set.
  * [prefillHelp] says where each field a load or edit prefilled came from ([GeneratorDefaults]), until the user sets it:
  * the run pattern from intervals.icu weekday availability or recent runs (SPEC AC 54, 57), the calendar's race fields
  * (AC 152), why Post-race recovery was preselected (AC 129), and what the goal was predicted from (AC 167–175, 217).
@@ -143,6 +145,7 @@ data class GeneratorState(
     val raceDayNote: String? = null,
     val handOff: HandOffNotice? = null,
     val readinessNote: ReadinessNote? = null,
+    val readinessBaseNote: BaseReadinessNote? = null,
     val prefillHelp: Map<Prefill, String> = emptyMap(),
     val formErrors: FormErrors = FormErrors(),
 ) {

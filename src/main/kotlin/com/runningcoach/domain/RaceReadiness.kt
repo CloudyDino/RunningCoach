@@ -110,44 +110,39 @@ data class ReadinessNote(
         raceName: (Double) -> String,
     ): ReadinessLine {
         if (check.failures.isNotEmpty()) {
-            return ReadinessLine(
-                "To race a $race for time, build your base first: ${targets(check.failures, threshold)} before focusing on " +
-                    "improving this distance.",
-                false,
-            )
+            // Short of finishing, the base is for later: the completion line's advice comes first.
+            if (completion.instead != null) {
+                return ReadinessLine(
+                    "Focus on finishing this one first; to race a $race for time later, build to ${buildTo(check.failures, threshold)}.",
+                    false,
+                )
+            }
+            return baseFirstLine(race, check.failures, threshold)
         }
         val instead = check.instead ?: return ReadinessLine("You're ready to train to improve your $race time.", true)
         return ReadinessLine(
-            "You have the base to race a $race for time, but $fullWeeks weeks is short of the ${check.minimumWeeks} a " +
-                "performance plan needs: consider ${consider(instead, raceName)}.",
+            "You have the base to race a $race for time, but ${countOf(fullWeeks, "week")} is short of the " +
+                "${check.minimumWeeks} a performance plan needs: consider ${consider(instead, raceName)}.",
             false,
         )
     }
 
-    /** What reaching each of [failures]' thresholds takes: the volumes to raise first, then the habits. */
-    private fun targets(
+    /** The thresholds of [failures] to build to: "25 mi/week, a long run of 11 mi and 4 runs/week". */
+    private fun buildTo(
         failures: List<ReadinessFailure>,
         threshold: (ReadinessSignal, Double) -> String,
-    ): String {
-        val (raised, habits) = failures.partition { it.signal in RAISED }
-        val raises =
-            raised.mapIndexed { i, f ->
+    ): String =
+        phrases(
+            failures.map { f ->
                 val shown = threshold(f.signal, f.threshold)
-                val target =
-                    when (f.signal) {
-                        ReadinessSignal.WEEKLY_DISTANCE -> "your weekly mileage to $shown"
-                        ReadinessSignal.LONGEST_RUN -> "your long run to $shown"
-                        else -> "your weekly running to $shown"
-                    }
-                if (i == 0) "raise $target" else target
-            }
-        val runs =
-            habits.map { f ->
-                val shown = threshold(f.signal, f.threshold)
-                if (f.signal == ReadinessSignal.RUNS_PER_WEEK) "run $shown times a week" else "run every week for $shown weeks"
-            }
-        return phrases(raises + runs)
-    }
+                when (f.signal) {
+                    ReadinessSignal.WEEKLY_DISTANCE, ReadinessSignal.WEEKLY_TIME -> "$shown/week"
+                    ReadinessSignal.LONGEST_RUN -> "a long run of $shown"
+                    ReadinessSignal.RUNS_PER_WEEK -> "$shown runs/week"
+                    ReadinessSignal.HISTORY_WEEKS -> "a run every week for $shown weeks"
+                }
+            },
+        )
 
     /** [instead] as the races to consider: "a 10K, or a race on or after 3 Jun 2027". */
     private fun consider(
@@ -157,16 +152,64 @@ data class ReadinessNote(
         val shorter = listOfNotNull(instead.suggestedM?.let { "a ${raceName(it)}" })
         return (shorter + "a race on or after ${instead.earliestRaceDate.format(DAY_MONTH_YEAR)}").joinToString(", or ")
     }
-
-    /** [parts] as one phrase: "a", "a and b", "a, b and c". */
-    private fun phrases(parts: List<String>): String =
-        if (parts.size == 1) parts.single() else "${parts.dropLast(1).joinToString(", ")} and ${parts.last()}"
-
-    private companion object {
-        // The signals a base is built by raising; the rest are habits.
-        val RAISED = setOf(ReadinessSignal.WEEKLY_DISTANCE, ReadinessSignal.LONGEST_RUN, ReadinessSignal.WEEKLY_TIME)
-    }
 }
+
+/**
+ * Before a race date is set, the performance check's base advice for a [distanceM] race: the thresholds the athlete
+ * misses ([failures]). The completion check needs the date.
+ */
+data class BaseReadinessNote(
+    val distanceM: Double,
+    val failures: List<ReadinessFailure>,
+) {
+    /** The note's line: the thresholds read by [threshold] and the race distance's name by [raceName]. */
+    fun line(
+        threshold: (ReadinessSignal, Double) -> String,
+        raceName: (Double) -> String,
+    ): ReadinessLine = baseFirstLine(raceName(distanceM), failures, threshold)
+}
+
+/** The performance line under the tier: build the base to [failures]' thresholds before improving at the [race]. */
+private fun baseFirstLine(
+    race: String,
+    failures: List<ReadinessFailure>,
+    threshold: (ReadinessSignal, Double) -> String,
+) = ReadinessLine(
+    "To race a $race for time, build your base first: ${targets(failures, threshold)} before focusing on improving this distance.",
+    false,
+)
+
+/** What reaching each of [failures]' thresholds takes: the volumes to raise first, then the habits. */
+private fun targets(
+    failures: List<ReadinessFailure>,
+    threshold: (ReadinessSignal, Double) -> String,
+): String {
+    val (raised, habits) = failures.partition { it.signal in RAISED }
+    val raises =
+        raised.mapIndexed { i, f ->
+            val shown = threshold(f.signal, f.threshold)
+            val target =
+                when (f.signal) {
+                    ReadinessSignal.WEEKLY_DISTANCE -> "your weekly mileage to $shown"
+                    ReadinessSignal.LONGEST_RUN -> "your long run to $shown"
+                    else -> "your weekly running to $shown"
+                }
+            if (i == 0) "raise $target" else target
+        }
+    val runs =
+        habits.map { f ->
+            val shown = threshold(f.signal, f.threshold)
+            if (f.signal == ReadinessSignal.RUNS_PER_WEEK) "run $shown times a week" else "run every week for $shown weeks"
+        }
+    return phrases(raises + runs)
+}
+
+/** [parts] as one phrase: "a", "a and b", "a, b and c". */
+private fun phrases(parts: List<String>): String =
+    if (parts.size == 1) parts.single() else "${parts.dropLast(1).joinToString(", ")} and ${parts.last()}"
+
+// The signals a base is built by raising; the rest are habits.
+private val RAISED = setOf(ReadinessSignal.WEEKLY_DISTANCE, ReadinessSignal.LONGEST_RUN, ReadinessSignal.WEEKLY_TIME)
 
 /**
  * Whether the athlete is ready for a race distance, in two tiers.
@@ -432,10 +475,12 @@ object RaceReadiness {
     /**
      * The note for a [distanceM] race from [startDate] to [raceDate]. The completion check always shows: the plan's full
      * weeks against [completionWeeks], with, when they fall short, the longest of the [SUGGESTIONS] shorter than
-     * [distanceM] whose finishing plan they fit. The performance check shows when [goalSet], or else once completion
-     * passes: its [failures], or, with none, the plan's weeks against [minimumWeeks], with, when they fall short, the
-     * longest shorter distance whose thresholds pass and whose minimum weeks fit. Either check's earliest race date is the
-     * first with [raceDate]'s weekday whose plan has the weeks it needs, and never fewer than the shortest plan.
+     * [distanceM] whose finishing plan they fit. The performance check shows once completion passes: its [failures], or,
+     * with none, the plan's weeks against [minimumWeeks], with, when they fall short, the longest shorter distance whose
+     * thresholds pass and whose minimum weeks fit. Short of completion it shows only when [goalSet] and the thresholds
+     * fail, as the base to build later; a base already there adds nothing to the completion line. A shorter race is
+     * offered only when the plan has the shortest plan's weeks. Either check's earliest race date is the first with
+     * [raceDate]'s weekday whose plan has the weeks it needs, and never fewer than the shortest plan.
      */
     fun note(
         distanceM: Double,
@@ -458,14 +503,17 @@ object RaceReadiness {
                 folderStart
                     .plusWeeks(leadInWeeks(folderStart, startDate) + planWeeks - 1L)
                     .with(TemporalAdjusters.nextOrSame(raceDate.dayOfWeek))
-            return RaceAlternative(SUGGESTIONS.firstOrNull { it < distanceM && fits(it) }, earliest)
+            // No plan is shorter than the shortest, so fewer weeks fit no shorter race either.
+            val shorter = SUGGESTIONS.firstOrNull { it < distanceM && fullWeeks >= SHORT_MIN_WEEKS && fits(it) }
+            return RaceAlternative(shorter, earliest)
         }
 
         val needed = completionWeeks(distanceM, signals)
         val completion = CompletionCheck(needed, instead(needed) { completionWeeks(it, signals) <= fullWeeks })
+        val finishing = completion.instead == null
+        val failures = failures(distanceM, signals, method)
         val performance =
-            if (goalSet || completion.instead == null) {
-                val failures = failures(distanceM, signals, method)
+            if (finishing || (goalSet && failures.isNotEmpty())) {
                 val minimum = minimumWeeks(distanceM)
                 val short =
                     if (failures.isEmpty()) {
@@ -479,4 +527,11 @@ object RaceReadiness {
             }
         return ReadinessNote(distanceM, signals.weeklyDistanceM, signals.longestRunM, fullWeeks, completion, performance)
     }
+
+    /** The note for a [distanceM] race before a race date is set: the performance check's base advice, null when [failures] are none. */
+    fun baseNote(
+        distanceM: Double,
+        signals: ReadinessSignals,
+        method: MethodId,
+    ): BaseReadinessNote? = failures(distanceM, signals, method).takeIf { it.isNotEmpty() }?.let { BaseReadinessNote(distanceM, it) }
 }
