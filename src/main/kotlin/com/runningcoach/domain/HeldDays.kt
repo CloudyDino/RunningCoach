@@ -2,7 +2,6 @@ package com.runningcoach.domain
 
 import java.time.DayOfWeek
 import java.time.LocalDate
-import kotlin.math.roundToInt
 
 /**
  * How a run on a held day is kept (SPEC AC 32–37, 50–52, 58): one easy run of at most [capUnits] whole units (null: no
@@ -38,8 +37,9 @@ internal class Held(
 /**
  * Which of [spec]'s days its time away, limited days, limited weekdays and [returnWindows] hold, and how: the one place
  * the generator decides it, so every week (lead-in, full, taper, down, race, recovery) applies the same [Held]. Caps are
- * in whole [unit]s; a cap under [minimumUnits] holds no run. V_pre reads [volumes], each full week's volume as the plan
- * ends with it (a down week's the week it replaced), leaving out the [heldWeeks].
+ * in whole rounding units ([ProgressionRule.roundingUnit]); a cap under [minimumUnits] holds no run. V_pre reads
+ * [volumes], each full week's volume as the plan ends with it (a down week's the week it replaced), leaving out the
+ * [heldWeeks].
  */
 internal class HeldDays(
     private val spec: PlanSpec,
@@ -47,7 +47,6 @@ internal class HeldDays(
     private val returnWindows: List<ReturnWindow>,
     private val heldWeeks: Set<Int>,
     private val volumes: Map<Int, Double>,
-    private val unit: Double,
     private val minimumUnits: Int,
     private val eSlowSecPerMi: Double,
 ) {
@@ -72,7 +71,7 @@ internal class HeldDays(
         if (!datedLimited && weekday == null && windows.isEmpty()) return null
         val caps =
             listOfNotNull(day.capSec?.let(::capUnits), weekday?.capUnits) +
-                windows.mapNotNull { GradedReturn.cap(it, date, vPre(it), spec.runsPerWeek, volumeUnit)?.let(::wholeUnits) }
+                windows.mapNotNull { GradedReturn.cap(it, date, vPre(it), spec.runsPerWeek, volumeUnit) }
         return Hold(
             caps.minOrNull(),
             extra = !datedLimited && weekday == null && windows.all { GradedReturn.stridesAllowed(it, date) },
@@ -114,10 +113,7 @@ internal class HeldDays(
     }
 
     /** A limited day's [capSec] in whole units (SPEC AC 51). */
-    private fun capUnits(capSec: Int): Int = wholeUnits(ProgressionRule.capVolume(capSec, volumeUnit, eSlowSecPerMi))
-
-    /** A volume its rule already floored to the unit (AC 33, 51, 124) in whole units, with no second floor to lose one. */
-    fun wholeUnits(floored: Double): Int = (floored / unit).roundToInt()
+    private fun capUnits(capSec: Int): Int = ProgressionRule.capVolume(capSec, volumeUnit, eSlowSecPerMi)
 
     /**
      * The volume [window]'s caps are shares of, V_pre (SPEC AC 35): that of the last full week ending before its stretch

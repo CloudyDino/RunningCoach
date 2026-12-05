@@ -60,9 +60,9 @@ object DownWeeks {
         unit: Double,
         minimumUnits: Int,
     ): Size? {
-        val longCap = limitUnits(SHARE * (previousLong ?: return null), unit)
+        val longCap = VolumeMath.wholeUnits(SHARE * (previousLong ?: return null), unit)
         val target = SHARE * previousVolume
-        if (longCap < minimumUnits || limitUnits(target, unit) < MIN_RUNS * minimumUnits) return null
+        if (longCap < minimumUnits || VolumeMath.wholeUnits(target, unit) < MIN_RUNS * minimumUnits) return null
         return Size(target, longCap)
     }
 }

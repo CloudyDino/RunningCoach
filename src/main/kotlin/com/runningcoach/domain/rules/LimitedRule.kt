@@ -9,6 +9,7 @@ import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.ProposedChange
 import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.StepNode
+import com.runningcoach.domain.VolumeMath.VOLUME_EPSILON
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.formatMinutes
@@ -36,7 +37,10 @@ internal object LimitedRule {
                 // A cap converts to volume at the slow edge of the plan's E band (AC 51); without one it caps nothing.
                 val cap =
                     day.capSec?.let { sec ->
-                        plan.paces[Zone.E]?.let { ProgressionRule.capVolume(sec, plan.method.volumeUnit, it.slowSecPerMi) }
+                        plan.paces[Zone.E]?.let { e ->
+                            val unit = plan.method.volumeUnit
+                            ProgressionRule.capVolume(sec, unit, e.slowSecPerMi) * ProgressionRule.roundingUnit(unit)
+                        }
                     }
                 val limit = day.capSec?.let { " (at most ${formatMinutes(it.toDouble())})" }.orEmpty()
                 if (workout.kind == WorkoutKind.EASY) shortenedToCap(plan, workout, cap, limit) else eased(plan, workout, cap, limit)

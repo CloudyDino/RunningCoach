@@ -5,6 +5,7 @@ import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.DateStretch
 import com.runningcoach.domain.GoalMove
 import com.runningcoach.domain.GradedReturn
+import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.TrainingMethod
@@ -52,7 +53,8 @@ internal object LayoffRule {
 
         fun shareOn(date: LocalDate) = checkNotNull(GradedReturn.share(window, date))
 
-        fun capFor(share: Double) = GradedReturn.cap(share, mean, input.runsPerWeek, method.volumeUnit)
+        fun capFor(share: Double) =
+            GradedReturn.cap(share, mean, input.runsPerWeek, method.volumeUnit) * ProgressionRule.roundingUnit(method.volumeUnit)
         // A baseline too small to give even the window's first run a whole unit sizes nothing: never propose an empty run.
         if (capFor(shareOn(window.first)) <= 0.0) return noBaseline(layoff, input)
         val runs =

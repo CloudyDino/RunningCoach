@@ -78,8 +78,8 @@ object GradedReturn {
     }
 
     /**
-     * The most a run on [date] may be: [vPre] × its [share] ÷ [runsPerWeek], floored to the unit
-     * ([ProgressionRule.floorToUnit]); null with no share.
+     * The most a run on [date] may be, in whole [ProgressionRule.roundingUnit]s: [vPre] × its [share] ÷ [runsPerWeek],
+     * floored ([ProgressionRule.wholeUnits]); null with no share.
      */
     fun cap(
         window: ReturnWindow,
@@ -87,15 +87,15 @@ object GradedReturn {
         vPre: Double,
         runsPerWeek: Int,
         volumeUnit: VolumeUnit,
-    ): Double? = share(window, date)?.let { cap(it, vPre, runsPerWeek, volumeUnit) }
+    ): Int? = share(window, date)?.let { cap(it, vPre, runsPerWeek, volumeUnit) }
 
-    /** The most a run with [share] of the pre-break week may be: [vPre] × [share] ÷ [runsPerWeek], floored to the unit. */
+    /** The most a run with [share] of the pre-break week may be, in whole units: [vPre] × [share] ÷ [runsPerWeek], floored. */
     fun cap(
         share: Double,
         vPre: Double,
         runsPerWeek: Int,
         volumeUnit: VolumeUnit,
-    ): Double = ProgressionRule.floorToUnit(vPre * share / runsPerWeek, volumeUnit)
+    ): Int = ProgressionRule.wholeUnits(vPre * share / runsPerWeek, volumeUnit)
 
     /**
      * V_pre for a stretch beginning in week [stretchWeek] (SPEC AC 35): the volume, in [volumes] by week index, of the last

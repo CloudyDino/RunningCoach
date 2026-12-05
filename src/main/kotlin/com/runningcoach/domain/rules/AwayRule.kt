@@ -15,12 +15,14 @@ import com.runningcoach.domain.PlanAvailability
 import com.runningcoach.domain.PlanDiffLine
 import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanWorkout
+import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.ReturnWindow
 import com.runningcoach.domain.RevisionOp
 import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.RulesEngine
 import com.runningcoach.domain.StepNode
 import com.runningcoach.domain.SuggestionAction
+import com.runningcoach.domain.VolumeMath.VOLUME_EPSILON
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.Zone
@@ -196,7 +198,11 @@ private class Away(
         val steps = workout.workout.doc?.steps ?: return null
         val pace = ownEasyPace(plan, workout) ?: return null
         // Without a V_pre or with one too small to give a whole unit there is nothing to cap to; the run keeps its volume.
-        val cap = vPre?.let { GradedReturn.cap(window, workout.date, it, input.runsPerWeek, method.volumeUnit) }?.takeIf { it > 0.0 }
+        val cap =
+            vPre
+                ?.let { GradedReturn.cap(window, workout.date, it, input.runsPerWeek, method.volumeUnit) }
+                ?.takeIf { it > 0 }
+                ?.let { it * ProgressionRule.roundingUnit(method.volumeUnit) }
         val volume = cap?.let { minOf(workout.volume, it) } ?: workout.volume
         val single = steps.singleOrNull() as? LeafStep
         if (workout.kind == WorkoutKind.EASY &&

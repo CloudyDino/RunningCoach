@@ -147,7 +147,7 @@ object AwayChecks {
                     val capSec = listOfNotNull(availability.at(date).capSec, spec.limitedWeekdays[date.dayOfWeek]).minOrNull()
                     val cap =
                         capSec
-                            ?.let { ProgressionRule.capVolume(it, unit, plan.bands.e.slowSecPerMi) }
+                            ?.let { ProgressionRule.capVolume(it, unit, plan.bands.e.slowSecPerMi) * ProgressionRule.roundingUnit(unit) }
                             ?.let { if (it < method.easyRunMinimum - EPSILON) 0.0 else it }
                     (run - (cap ?: run)).coerceAtLeast(0.0)
                 }
@@ -239,7 +239,14 @@ object AwayChecks {
             val cap =
                 covering
                     .mapNotNull { w ->
-                        GradedReturn.cap(w, run.date, vPre(plan, off, w, held), spec.runsPerWeek, unit)
+                        GradedReturn
+                            .cap(
+                                w,
+                                run.date,
+                                vPre(plan, off, w, held),
+                                spec.runsPerWeek,
+                                unit,
+                            )?.times(ProgressionRule.roundingUnit(unit))
                     }.minOrNull()
             if (cap != null) assertTrue(PlanFixtures.stepVolume(run, unit) <= cap + EPSILON, "AC 33, 34, 37 $run over $cap")
         }
@@ -258,7 +265,11 @@ object AwayChecks {
         val method = spec.method
         for ((date, runs) in plan.workouts.filter { limited(it.date) }.groupBy { it.date }) {
             val capSec = listOfNotNull(spec.availability.at(date).capSec, spec.limitedWeekdays[date.dayOfWeek]).minOrNull()
-            val cap = capSec?.let { ProgressionRule.capVolume(it, method.volumeUnit, plan.bands.e.slowSecPerMi) }
+            val cap =
+                capSec?.let {
+                    ProgressionRule.capVolume(it, method.volumeUnit, plan.bands.e.slowSecPerMi) *
+                        ProgressionRule.roundingUnit(method.volumeUnit)
+                }
             val run = runs.single()
             assertTrue(cap == null || cap >= method.easyRunMinimum - EPSILON, "AC 52 a run on $date capped at $cap: $run")
             assertEquals(WorkoutKind.EASY, run.kind, "AC 50 $run")

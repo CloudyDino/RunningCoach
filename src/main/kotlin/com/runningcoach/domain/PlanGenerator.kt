@@ -5,8 +5,6 @@ import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import kotlin.math.abs
-import kotlin.math.ceil
-import kotlin.math.floor
 import kotlin.math.roundToInt
 
 enum class WorkoutKind { EASY, LONG, QUALITY, RACE }
@@ -323,14 +321,8 @@ internal val TAPER_SHARES = listOf(0.88, 0.76)
 // The long run plus at least one easy run, so quality days never fill a week.
 private const val MIN_NON_QUALITY_RUNS = 2
 
-// Floors land a hair under the exact quotient, so a total summed from floored parts never exceeds its budget by
-// float error.
-private const val FLOOR_SLACK = 1e-6
-
-private const val HALF = 0.5
-
-// Float tolerance on volume comparisons in [PlanContext.fits].
-private const val VOLUME_EPSILON = 1e-6
+// Half a unit over a whole number of units, so a week's floor ([VolumeMath.floorUnits]) keeps every one of them.
+private const val HALF_UNIT = 0.5
 
 /** One spec's plan under construction: the shared week skeleton, taper and race week around a method's builder. */
 internal class PlanContext(
@@ -344,7 +336,7 @@ internal class PlanContext(
 
     /** How far a week's floored runs may fall short of its target, the tolerance rule 1 allows too. */
     val roundingLoss = ProgressionRule.roundingTolerance(volumeUnit)
-    private val shakeoutUnits = ceil(spec.method.easyRunMinimum / unit - FLOOR_SLACK).toInt()
+    private val shakeoutUnits = VolumeMath.ceilUnits(spec.method.easyRunMinimum, unit)
 
     /** The plan's intent before its down weeks are placed: the away and limited stretches it is built around. */
     val intent =
@@ -380,7 +372,7 @@ internal class PlanContext(
 
     /** Which days the plan's time away, limited days, limited weekdays and return windows hold, and how. */
     private val heldDays =
-        HeldDays(spec, schedule, returnWindows, heldWeeks, builtVolumes, unit, shakeoutUnits, bands.e.slowSecPerMi)
+        HeldDays(spec, schedule, returnWindows, heldWeeks, builtVolumes, shakeoutUnits, bands.e.slowSecPerMi)
 
     /**
      * A training week's roles: the long run on its day and the schedule's quality sessions, both moved off the run
@@ -458,8 +450,8 @@ internal class PlanContext(
             while (built.unscaled.workouts.any(::isCapped) && bound - built.unscaled.volume > roundingLoss && t < target) {
                 t = minOf(target, t + bound - built.unscaled.volume)
                 val raised = scaled(weekUnder(index, t, limit))
-                if (raised.unscaled.volume > bound + VOLUME_EPSILON ||
-                    raised.unscaled.volume <= built.unscaled.volume + VOLUME_EPSILON
+                if (raised.unscaled.volume > bound + VolumeMath.VOLUME_EPSILON ||
+                    raised.unscaled.volume <= built.unscaled.volume + VolumeMath.VOLUME_EPSILON
                 ) {
                     break
                 }
@@ -552,7 +544,7 @@ internal class PlanContext(
     ): Roles {
         val held = held(index)
         if (!held.dated) return fullWeekRoles
-        if (limitUnits(target) < MIN_NON_QUALITY_RUNS * shakeoutUnits) {
+        if (wholeUnits(target) < MIN_NON_QUALITY_RUNS * shakeoutUnits) {
             return Roles(long = null, quality = emptyList(), held = held)
         }
         return rolesAround(held)
@@ -668,13 +660,12 @@ internal class PlanContext(
      */
     private fun leadIn(week1: Week): Week? {
         if (spec.leadInWeeks == 0) return null
-        val roles = Roles(spec.longRunDay.takeIf { started(0, it) }, quality = emptyList(), runCap = limitUnits(perRunLimit(emptyList())))
+        val roles = Roles(spec.longRunDay.takeIf { started(0, it) }, quality = emptyList(), runCap = wholeUnits(perRunLimit(emptyList())))
         val week1Target = target(1, emptyList()).let { if (week1.unscaled.volume < it - roundingLoss) week1.unscaled.volume else it }
         val prorated = { runs: Int -> week1Target * runs / spec.runsPerWeek }
         val week =
             leadInKeeping(roles, prorated).takeIf { it.workouts.isNotEmpty() }
-                // Half a unit over the whole units, so the week's floor keeps every one of them.
-                ?: leadInKeeping(roles) { runs -> (floor(prorated(runs) / unit + FLOOR_SLACK) + HALF) * unit }
+                ?: leadInKeeping(roles) { runs -> (wholeUnits(prorated(runs)) + HALF_UNIT) * unit }
         val held = held(week.index)
         return Week(week.index, week.workouts.mapNotNull { heldRun(it, held) }, week.qualityDays, week.runLimit)
     }
@@ -690,7 +681,7 @@ internal class PlanContext(
         val day = draft.date.dayOfWeek
         if (day in held.skip) return null
         if (day !in held.blocked) return draft
-        val units = minOf(limitUnits(draft.volume), held.caps[day] ?: Int.MAX_VALUE)
+        val units = minOf(wholeUnits(draft.volume), held.caps[day] ?: Int.MAX_VALUE)
         return if (units < shakeoutUnits) null else easyRun(draft.date, units)
     }
 
@@ -713,8 +704,11 @@ internal class PlanContext(
         day: DayOfWeek,
     ): Boolean = !dateIn(weekIndex, day).isBefore(spec.startDate)
 
-    /** Whole units a run may take under [runLimit], kept from dropping one by float error. */
-    private fun limitUnits(runLimit: Double): Int = limitUnits(runLimit, unit)
+    /** Whole units in [volume], such as a run limit, an exact multiple kept whole ([VolumeMath.wholeUnits]). */
+    private fun wholeUnits(volume: Double): Int = VolumeMath.wholeUnits(volume, unit)
+
+    /** Whole units strictly inside [volume], an exact multiple giving one fewer ([VolumeMath.floorUnits]). */
+    private fun floorUnits(volume: Double): Int = VolumeMath.floorUnits(volume, unit)
 
     /**
      * The plan's weeks: a race plan's training weeks, the taper applied to the last of them, then race week
@@ -743,7 +737,7 @@ internal class PlanContext(
         val race = draft(raceDate, WorkoutKind.RACE, listOf(raceStep), null)
         val budget = builder.raceWeekBudget(this, weeks[spec.peakWeekIndex].unscaled.volume, last.volume, race.volume)
         // No run longer than the last week's longest, so race week reaches its share (AC 55) without lengthening one.
-        val runCap = floorUnits((last.workouts.maxOfOrNull { it.volume } ?: 0.0) + FLOOR_SLACK * unit, unit)
+        val runCap = wholeUnits(last.workouts.maxOfOrNull { it.volume } ?: 0.0)
 
         // Race week's easy days share the budget as a training week's do: as many as keep the method minimum each.
         fun raceWeekRuns(
@@ -796,13 +790,13 @@ internal class PlanContext(
                     val kept = scheduled.takeLast(PostRace.maxRuns(distance, r) ?: scheduled.size)
                     kept.mapNotNull { (day, date) ->
                         val share = PostRace.share(distance, day)?.takeIf { date >= spec.startDate } ?: return@mapNotNull null
-                        date to heldDays.wholeUnits(GradedReturn.cap(share, spec.currentVolume, kept.size, volumeUnit))
+                        date to GradedReturn.cap(share, spec.currentVolume, kept.size, volumeUnit)
                     }
                 }.toMap()
         val earlier = mutableListOf<Double>()
         val weeks =
             (0 until spec.weeks).map { index ->
-                val limit = limitUnits(perRunLimit(earlier))
+                val limit = wholeUnits(perRunLimit(earlier))
                 val guarded =
                     formula
                         .filterKeys { weekIndexFrom(spec.folderStart, it) == index }
@@ -862,7 +856,7 @@ internal class PlanContext(
         if (total <= bound) return runs
         return runs
             .map { (date, units) ->
-                date to floor(units * bound / total + FLOOR_SLACK).toInt()
+                date to VolumeMath.wholeUnits(units * bound, total.toDouble())
             }.filter { it.second >= shakeoutUnits }
     }
 
@@ -895,7 +889,7 @@ internal class PlanContext(
     private fun keepsMinimum(drafts: List<Draft>): Boolean =
         drafts
             .filter { it.kind == WorkoutKind.EASY || it.kind == WorkoutKind.LONG }
-            .all { volumeOf(it.steps.take(1), volumeUnit) >= spec.method.easyRunMinimum - VOLUME_EPSILON }
+            .all { volumeOf(it.steps.take(1), volumeUnit) >= spec.method.easyRunMinimum - VolumeMath.VOLUME_EPSILON }
 
     /**
      * Whether a week's longest easy or long run passes the method's long-run share of the week (AC 61), its easy runs
@@ -924,7 +918,7 @@ internal class PlanContext(
         roles: Roles = fullWeekRoles,
         runLimit: Double? = null,
     ): Week {
-        val limitUnits = runLimit?.let(::limitUnits)
+        val limitUnits = runLimit?.let(::wholeUnits)
         val shakeouts =
             roles.shakeouts.map {
                 draft(dateIn(index, it), WorkoutKind.EASY, listOf(builder.easy(shakeoutUnits, bands)), builder.easyNote)
@@ -948,7 +942,7 @@ internal class PlanContext(
             val held = shape.capped == 0 || roles.runCap != null || !longRunShareExceeded(week.workouts)
             if ((structured >= t - shape.capped * unit - roundingLoss && held) || t <= roundingLoss) return week
             if (shape.holds) kept = week
-            t = floorUnits(structured, unit) * unit
+            t = floorUnits(structured) * unit
         }
     }
 
@@ -969,7 +963,7 @@ internal class PlanContext(
         shakeoutVolume: Double,
     ): Shape {
         val shareCap =
-            roles.runCap ?: floorUnits(spec.method.longRunMaxShare * (target + shakeoutVolume - roundingLoss), unit).coerceAtLeast(0)
+            roles.runCap ?: floorUnits(spec.method.longRunMaxShare * (target + shakeoutVolume - roundingLoss)).coerceAtLeast(0)
         val longDays = setOfNotNull(roles.long)
         val minEasy = if (roles.long != null && spec.fullWeekOf(index) != null) MIN_NON_QUALITY_RUNS - 1 else 0
         // Every session count that fits its caps, most first; none leaves an easy-only week.
@@ -984,7 +978,7 @@ internal class PlanContext(
                     ?: (schedule.runDays - longDays - qualityDays.toSet() - roles.shakeouts.toSet() - roles.held.skip).filter {
                         started(index, it)
                     }
-            val available = floorUnits(target - sessions.sumOf { volumeOf(it, volumeUnit) }, unit).coerceAtLeast(0)
+            val available = floorUnits(target - sessions.sumOf { volumeOf(it, volumeUnit) }).coerceAtLeast(0)
             for (easyCount in scheduled.size downTo minOf(minEasy, scheduled.size)) {
                 val runs = longDays.size + sessions.size + easyCount + roles.shakeouts.size
                 // A run cap stands in for the share; without one, a week of too few runs to be held to the share splits
@@ -993,7 +987,7 @@ internal class PlanContext(
                 val cap = if (even) available else shareCap
                 val maxRun = limitUnits?.let { minOf(cap, it) } ?: cap
                 // The long run grows past its share only as far as the easy runs need to stay under it.
-                val grown = maxOf(floorUnits(LONG_RUN_SHARE * target, unit), Math.ceilDiv(available, easyCount + 1))
+                val grown = maxOf(floorUnits(LONG_RUN_SHARE * target), Math.ceilDiv(available, easyCount + 1))
                 val long = roles.long?.let { minOf(maxRun, roles.longCap ?: maxRun, if (even) available / (easyCount + 1) else grown) }
                 val runCap = long ?: maxRun
                 val easyDays =
@@ -1048,7 +1042,7 @@ internal class PlanContext(
         val evenSplit = splitsEvenly(roles.held)
         val padded =
             shape.sessions.zip(distribute(shape.spare, shape.sessions.size)) { steps, units ->
-                padded(steps, minOf(units, floorUnits(shape.runCap * unit - volumeOf(steps, volumeUnit), unit).coerceAtLeast(0)))
+                padded(steps, minOf(units, floorUnits(shape.runCap * unit - volumeOf(steps, volumeUnit)).coerceAtLeast(0)))
             }
         val others =
             shape.qualityDays.zip(padded) { day, steps -> draft(dateIn(index, day), WorkoutKind.QUALITY, steps, null) } +
@@ -1089,9 +1083,9 @@ internal class PlanContext(
         val capped = others.filter(::isCapped)
         if (roles.runCap != null || capped.isEmpty()) return units
         val share = spec.method.longRunMaxShare * (units * unit + others.sumOf { it.volume })
-        if (spec.method.longRunShareBinds(others.size + 1 - capped.size) || units * unit <= share + VOLUME_EPSILON) return units
+        if (spec.method.longRunShareBinds(others.size + 1 - capped.size) || units * unit <= share + VolumeMath.VOLUME_EPSILON) return units
         val next = (others - capped.toSet()).maxOfOrNull { it.volume } ?: return units
-        return minOf(units, limitUnits(next))
+        return minOf(units, wholeUnits(next))
     }
 
     /** Each plan day's run cap in the method's unit, as [PlanIntent.runCaps] records it ([HeldDays.hold]). */
@@ -1106,7 +1100,7 @@ internal class PlanContext(
     private fun isCapped(draft: Draft): Boolean = draft.kind == WorkoutKind.EASY && heldDays.hold(draft.date)?.capUnits != null
 
     /** The whole units [step] takes out of the run it rides in. */
-    private fun unitsOf(step: StepNode): Int = ceil(volumeOf(listOf(step), volumeUnit) / unit - FLOOR_SLACK).toInt()
+    private fun unitsOf(step: StepNode): Int = VolumeMath.ceilUnits(volumeOf(listOf(step), volumeUnit), unit)
 
     /** An easy run of [units] on [date]. */
     private fun easyRun(
@@ -1155,7 +1149,7 @@ internal class PlanContext(
             val others = (week.workouts - plain.toSet()).map { it.date.dayOfWeek }.toSet()
             val day = pickSpaced(plain.map { it.date.dayOfWeek }, 1, others).single()
             val run = plain.single { it.date.dayOfWeek == day }
-            val hillRun = easyWith(run.date, limitUnits(run.volume), hills) ?: return@map week
+            val hillRun = easyWith(run.date, wholeUnits(run.volume), hills) ?: return@map week
             val withHills = week.workouts.map { if (it === run) hillRun else it }
             if (longRunShareExceeded(withHills)) return@map week
             hillWeeks++
@@ -1181,7 +1175,7 @@ internal class PlanContext(
         while (true) {
             val sessions = builder.sessions(this, fullWeek, count, t)
             val longest = sessions.orEmpty().maxOfOrNull { volumeOf(it, volumeUnit) } ?: 0.0
-            if (longest <= limit + VOLUME_EPSILON) return sessions
+            if (longest <= limit + VolumeMath.VOLUME_EPSILON) return sessions
             if (t <= 0.0) return null
             // Scaling the target by the overshoot jumps close; the unit step guarantees progress.
             t = minOf(t - unit, t * limit / longest).coerceAtLeast(0.0)
@@ -1199,7 +1193,7 @@ internal class PlanContext(
         val longest = week.workouts.maxOf { it.volume }
         val fullWeek = checkNotNull(spec.fullWeekOf(week.index)) { "Week ${week.index} is no full week" }
         val unguarded = week(week.index, minOf(spec.volumeCeiling, levels[fullWeek - 1]))
-        return longest.takeIf { unguarded.workouts.maxOf { it.volume } > it + VOLUME_EPSILON }
+        return longest.takeIf { unguarded.workouts.maxOf { it.volume } > it + VolumeMath.VOLUME_EPSILON }
     }
 
     /**
@@ -1252,9 +1246,17 @@ internal class PlanContext(
         val longOut = roles.long?.takeIf { daysBefore(it) < spec.method.longRunMinDaysBeforeRace }
         val qualityOut = week.qualityDays.filter { daysBefore(it) < spec.method.qualityMinDaysBeforeRace }
         val out = listOfNotNull(longOut) + qualityOut
-        if (out.isEmpty()) return if (week.volume <= bound + VOLUME_EPSILON) week else weekUnder(week.index, bound, week.runLimit, roles)
+        if (out.isEmpty()) {
+            return if (week.volume <=
+                bound + VolumeMath.VOLUME_EPSILON
+            ) {
+                week
+            } else {
+                weekUnder(week.index, bound, week.runLimit, roles)
+            }
+        }
         val cut = week.workouts.filter { it.date.dayOfWeek in out }.sumOf { it.volume }
-        val longUnits = floorUnits(week.workouts.filter { it.kind == WorkoutKind.LONG }.sumOf { it.volume } + FLOOR_SLACK * unit, unit)
+        val longUnits = wholeUnits(week.workouts.filter { it.kind == WorkoutKind.LONG }.sumOf { it.volume })
         val taperRoles =
             roles.copy(
                 long = roles.long.takeIf { it != longOut },
@@ -1333,7 +1335,7 @@ internal class PlanContext(
                 }.filter { longRunShareExceeded(it.value) }
                 .map { it.index }
         return keepsMinimum(training.flatMap { it.workouts } + raceWeek) &&
-            volumes.all { it <= spec.volumeCeiling + VOLUME_EPSILON } &&
+            volumes.all { it <= spec.volumeCeiling + VolumeMath.VOLUME_EPSILON } &&
             exceptions.size <= method.longRunExceptionAllowance &&
             exceptions.zipWithNext().none { (a, b) -> b == a + 1 } &&
             when (spec.goal.type) {
@@ -1352,8 +1354,8 @@ internal class PlanContext(
         val clean = training.drop(spec.leadInWeeks).filter { !it.downWeek && it.index !in heldWeeks }
         val volume = { week: Week -> week.unscaled.volume }
         val last = clean.lastOrNull() ?: return true
-        return clean.zipWithNext().none { (a, b) -> b.index == a.index + 1 && volume(b) < volume(a) - VOLUME_EPSILON } &&
-            clean.all { volume(it) <= volume(last) + VOLUME_EPSILON }
+        return clean.zipWithNext().none { (a, b) -> b.index == a.index + 1 && volume(b) < volume(a) - VolumeMath.VOLUME_EPSILON } &&
+            clean.all { volume(it) <= volume(last) + VolumeMath.VOLUME_EPSILON }
     }
 }
 
@@ -1419,18 +1421,6 @@ private fun <T> combinations(
     } else {
         items.indices.flatMap { i -> combinations(items.drop(i + 1), k - 1).map { listOf(items[i]) + it } }
     }
-
-/** Whole [unit]s that fit in [value], rounded down so no week exceeds its budget. */
-internal fun floorUnits(
-    value: Double,
-    unit: Double,
-): Int = floor(value / unit - FLOOR_SLACK).toInt()
-
-/** Whole [unit]s a run may take under [limit], an exact multiple of [unit] kept whole despite float error (2.8 mi is 28 tenths). */
-internal fun limitUnits(
-    limit: Double,
-    unit: Double,
-): Int = floor(limit / unit + FLOOR_SLACK).toInt()
 
 /** [units] split over [count] runs as evenly as whole units allow, spare units to the earliest runs. */
 internal fun distribute(

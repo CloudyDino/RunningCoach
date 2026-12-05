@@ -16,6 +16,9 @@ import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.StepNode
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.ThresholdBasis
+import com.runningcoach.domain.VolumeMath
+import com.runningcoach.domain.VolumeMath.UNIT_SLACK
+import com.runningcoach.domain.VolumeMath.VOLUME_EPSILON
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutDoc
@@ -28,7 +31,6 @@ import com.runningcoach.domain.volume
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.util.IdentityHashMap
-import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /**
@@ -57,11 +59,8 @@ internal data class RuleDraft(
     val encodable: Boolean = true,
 )
 
-// Below this share of their size left, easy steps are cut away entirely.
-private const val EMPTY_FACTOR = 1e-9
-
-/** The rules' float tolerance on volume comparisons, so a run or week built exactly at a limit is not over it. */
-internal const val VOLUME_EPSILON = 1e-6
+// Below this share of their size left, easy steps are cut away entirely: a ratio, not a volume.
+private const val NEGLIGIBLE_SHARE_LEFT = 1e-9
 
 private const val PERCENT = 100
 
@@ -137,17 +136,17 @@ internal fun shortened(
         } else {
             ProgressionRule.roundingUnit(plan.method.volumeUnit)
         }
-    val kept = (easyVolume - reduction).let { exact -> (floor(exact / unit + WHOLE_AMOUNT_SLACK) * unit).takeIf { it > 0.0 } ?: exact }
+    val kept = (easyVolume - reduction).let { exact -> (VolumeMath.wholeUnits(exact, unit) * unit).takeIf { it > 0.0 } ?: exact }
     // A cut that takes all the easy running drops those steps rather than writing zero-length ones; with nothing
     // else in the workout there is nothing left to propose.
-    if (kept / easyVolume < EMPTY_FACTOR) {
+    if (kept / easyVolume < NEGLIGIBLE_SHARE_LEFT) {
         return if (easyLeaves.size < steps.size) steps.filterNot { node -> easyLeaves.any { it === node } } else null
     }
     // Each step as it will be written: scaled, then rounded as the encoder rounds it.
     val factor = kept / amounts.sumOf { it.second.volume }
     val own = amounts.map { (_, amount) -> amount.nearest(amount.own * factor) }.toMutableList()
     val over = amounts.indices.sumOf { amounts[it].second.volumeOf(own[it]) } - kept
-    if (over > WRITTEN_SLACK) {
+    if (over > VOLUME_EPSILON) {
         // The largest step, the last of equals, gives up the rounding excess, rounded down to what can be written.
         val j = amounts.indices.reversed().maxBy { amounts[it].second.volumeOf(own[it]) }
         val amount = amounts[j].second
@@ -198,7 +197,7 @@ internal class WrittenAmount private constructor(
     fun nearest(amount: Double): Double = onGrid(amount, RoundingMode.HALF_UP)
 
     /** [amount] rounded down to what the encoder can write. */
-    fun roundedDown(amount: Double): Double = onGrid(amount + (grid ?: 0.0) * WHOLE_AMOUNT_SLACK, RoundingMode.FLOOR)
+    fun roundedDown(amount: Double): Double = onGrid(amount + (grid ?: 0.0) * UNIT_SLACK, RoundingMode.FLOOR)
 
     private fun onGrid(
         amount: Double,
@@ -250,12 +249,6 @@ private fun easyLeaves(
     plan: AnalysedPlan,
     steps: List<StepNode>,
 ): List<LeafStep> = steps.filterIsInstance<LeafStep>().filter { WorkoutClassifier.leafZone(it) == Zone.E }
-
-// Slack so an amount a float error short of a whole amount keeps it rather than dropping a whole unit.
-private const val WHOLE_AMOUNT_SLACK = 1e-6
-
-// How far, in the plan's unit, rounding may leave the written steps over what they keep before one is cut back.
-private const val WRITTEN_SLACK = 1e-6
 
 private const val METERS_PER_KM = 1000.0
 private const val TENTHS = 10

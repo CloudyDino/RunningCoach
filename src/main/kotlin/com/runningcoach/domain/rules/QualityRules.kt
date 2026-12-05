@@ -18,6 +18,7 @@ import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.ThresholdBasis
 import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.Vdot
+import com.runningcoach.domain.VolumeMath.VOLUME_EPSILON
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.WorkoutKind

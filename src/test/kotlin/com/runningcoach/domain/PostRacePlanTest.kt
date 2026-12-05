@@ -159,12 +159,13 @@ class PostRacePlanTest {
     fun `a run limit on an exact multiple of the unit keeps every unit, so a half share of 40 mi over 7 runs is 2 point 8 mi (AC 124)`() {
         for (unit in VolumeUnit.entries) {
             val whole = ProgressionRule.roundingUnit(unit)
-            (1..1000).forEach { k -> assertEquals(k, limitUnits(k * whole, whole), "$unit $k units") }
+            (1..1000).forEach { k -> assertEquals(k, VolumeMath.wholeUnits(k * whole, whole), "$unit $k units") }
         }
         val request = PlanFixtures.postRaceRequest(DanielsMethod(), HALF_MARATHON_M, runsPerWeek = 7)
         val plan =
             PlanFixtures.generate(request.copy(goal = assertIs<PlanGoalInput.PostRace>(request.goal).copy(vRace = 40 * METERS_PER_MILE)))
-        val cap = GradedReturn.cap(0.5, 40 * METERS_PER_MILE, 7, VolumeUnit.DISTANCE_M)
+        val cap =
+            GradedReturn.cap(0.5, 40 * METERS_PER_MILE, 7, VolumeUnit.DISTANCE_M) * ProgressionRule.roundingUnit(VolumeUnit.DISTANCE_M)
 
         assertEquals(2.8, cap / METERS_PER_MILE, 1e-9)
         // Days 6-12, Saturday 13 to Friday 19 Mar, at 0.50.

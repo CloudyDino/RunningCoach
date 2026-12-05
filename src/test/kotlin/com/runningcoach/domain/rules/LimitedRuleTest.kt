@@ -54,7 +54,8 @@ class LimitedRuleTest {
         )
 
     /** A day's cap converted at the slow edge of the plan's E band, floored to 0.1 mi (SPEC AC 51). */
-    private fun cap(sec: Int) = ProgressionRule.capVolume(sec, VolumeUnit.DISTANCE_M, D_BANDS.e.slowSecPerMi)
+    private fun cap(sec: Int) =
+        ProgressionRule.capVolume(sec, VolumeUnit.DISTANCE_M, D_BANDS.e.slowSecPerMi) * ProgressionRule.roundingUnit(VolumeUnit.DISTANCE_M)
 
     private fun limited(
         day: Int,

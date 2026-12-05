@@ -90,8 +90,8 @@ interface TrainingMethod {
         weekRuns: List<Double>,
         cappedRuns: Int = 0,
     ): Boolean =
-        run <= longRunMaxShare * weekRuns.sum() + SHARE_EPSILON ||
-            (!longRunShareBinds(weekRuns.size - cappedRuns) && weekRuns.count { it >= run - SHARE_EPSILON } > 1)
+        run <= longRunMaxShare * weekRuns.sum() + VolumeMath.VOLUME_EPSILON ||
+            (!longRunShareBinds(weekRuns.size - cappedRuns) && weekRuns.count { it >= run - VolumeMath.VOLUME_EPSILON } > 1)
 
     /** Per-session zone volume cap as a share of the week's volume, by zone. */
     val sessionZoneCaps: Map<Zone, Double>
@@ -137,9 +137,6 @@ interface TrainingMethod {
 
 /** Share of the predicted race pace a race band spans either side of it. */
 private const val RACE_PACE_SPREAD = 0.01
-
-// Float tolerance on the long-run share, so a long run built exactly at the share, or tied with another, passes.
-private const val SHARE_EPSILON = 1e-6
 
 // Shared by both methods (`R/AGENTS.md` §6 rules 2 and 3): 35% long run with two exceptions, 30 min at threshold.
 private const val LONG_RUN_MAX_SHARE = 0.35

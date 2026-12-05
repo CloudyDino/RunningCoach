@@ -74,7 +74,9 @@ class GradedReturnTest {
         assertNull(GradedReturn.share(halves, halves.first.minusDays(1)))
         assertNull(GradedReturn.share(halves, halves.last.plusDays(1)))
         assertNull(GradedReturn.share(easy, easy.first))
-        assertNull(GradedReturn.cap(easy, easy.first, 20.0, 4, VolumeUnit.TIME_SEC))
+        assertNull(
+            GradedReturn.cap(easy, easy.first, 20.0, 4, VolumeUnit.TIME_SEC)?.times(ProgressionRule.roundingUnit(VolumeUnit.TIME_SEC)),
+        )
     }
 
     @Test
@@ -83,10 +85,46 @@ class GradedReturnTest {
         val week = 20 * METERS_PER_MILE
 
         // 20 mi × 0.75 / 4 = 3.75 mi, down to 3.7; 20 mi × 0.50 / 4 = 2.5 mi exactly.
-        assertEquals(3.7 * METERS_PER_MILE, assertNotNull(GradedReturn.cap(window, window.last, week, 4, VolumeUnit.DISTANCE_M)), 1e-6)
-        assertEquals(2.5 * METERS_PER_MILE, assertNotNull(GradedReturn.cap(window, window.first, week, 4, VolumeUnit.DISTANCE_M)), 1e-6)
+        assertEquals(
+            3.7 * METERS_PER_MILE,
+            assertNotNull(
+                GradedReturn
+                    .cap(
+                        window,
+                        window.last,
+                        week,
+                        4,
+                        VolumeUnit.DISTANCE_M,
+                    )?.times(ProgressionRule.roundingUnit(VolumeUnit.DISTANCE_M)),
+            ),
+            1e-6,
+        )
+        assertEquals(
+            2.5 * METERS_PER_MILE,
+            assertNotNull(
+                GradedReturn
+                    .cap(
+                        window,
+                        window.first,
+                        week,
+                        4,
+                        VolumeUnit.DISTANCE_M,
+                    )?.times(ProgressionRule.roundingUnit(VolumeUnit.DISTANCE_M)),
+            ),
+            1e-6,
+        )
         // 200 min × 0.75 / 4 = 37.5 min, down to 37.
-        assertEquals(37.0 * 60, GradedReturn.cap(window, window.last, 200.0 * 60, 4, VolumeUnit.TIME_SEC))
+        assertEquals(
+            37.0 * 60,
+            GradedReturn
+                .cap(
+                    window,
+                    window.last,
+                    200.0 * 60,
+                    4,
+                    VolumeUnit.TIME_SEC,
+                )?.times(ProgressionRule.roundingUnit(VolumeUnit.TIME_SEC)),
+        )
         assertEquals(METERS_PER_MILE / 10, ProgressionRule.roundingUnit(VolumeUnit.DISTANCE_M))
         assertEquals(60.0, ProgressionRule.roundingUnit(VolumeUnit.TIME_SEC))
     }

@@ -196,7 +196,7 @@ class ReturnLimitedPlanTest {
 
         assertEquals(listOf(firstWindow, ReturnWindow(DateStretch(second.start, second.endInclusive))), windows)
         assertTrue(runs.isNotEmpty(), "runs on the overlapping days")
-        val lower = GradedReturn.cap(0.50, vPre, plan.spec.runsPerWeek, method.volumeUnit)
+        val lower = GradedReturn.cap(0.50, vPre, plan.spec.runsPerWeek, method.volumeUnit) * ProgressionRule.roundingUnit(method.volumeUnit)
         runs.forEach { assertTrue(PlanFixtures.stepVolume(it, method.volumeUnit) <= lower + EPSILON, "$it over $lower") }
         assertEquals(lower, runs.maxOf { PlanFixtures.stepVolume(it, method.volumeUnit) }, EPSILON, "the lower cap binds")
         AwayChecks.assertAwayPlan(plan, plain)
@@ -294,8 +294,15 @@ class ReturnLimitedPlanTest {
 
     @Test
     fun `a limited day's cap converts to whole minutes, or to tenths of a mile at the E band's slow edge (AC 51)`() {
-        assertEquals(4.2 * METERS_PER_MILE, ProgressionRule.capVolume(2700, VolumeUnit.DISTANCE_M, 630.0), EPSILON)
-        assertEquals(2700.0, ProgressionRule.capVolume(2759, VolumeUnit.TIME_SEC, 630.0))
+        assertEquals(
+            4.2 * METERS_PER_MILE,
+            ProgressionRule.capVolume(2700, VolumeUnit.DISTANCE_M, 630.0) * ProgressionRule.roundingUnit(VolumeUnit.DISTANCE_M),
+            EPSILON,
+        )
+        assertEquals(
+            2700.0,
+            ProgressionRule.capVolume(2759, VolumeUnit.TIME_SEC, 630.0) * ProgressionRule.roundingUnit(VolumeUnit.TIME_SEC),
+        )
     }
 
     @ParameterizedTest(name = "{0}")
@@ -303,7 +310,9 @@ class ReturnLimitedPlanTest {
     fun `a limited week runs one easy step a day within its cap, with no long run or session (AC 50, 51)`(method: TrainingMethod) {
         val limited = PlanFixtures.away(day(4, MONDAY)..day(4, SUNDAY), availability = Availability.LIMITED, capSec = THREE_QUARTER_HOUR)
         val (plan, plain) = plans(athleteRequest(method, availability = limited))
-        val cap = ProgressionRule.capVolume(THREE_QUARTER_HOUR, method.volumeUnit, plan.bands.e.slowSecPerMi)
+        val cap =
+            ProgressionRule.capVolume(THREE_QUARTER_HOUR, method.volumeUnit, plan.bands.e.slowSecPerMi) *
+                ProgressionRule.roundingUnit(method.volumeUnit)
         val week = week(plan, 4)
 
         assertTrue(week.isNotEmpty())
@@ -338,7 +347,9 @@ class ReturnLimitedPlanTest {
         val limited = PlanAvailability(runDays.associate { day(4, it) to DayAvailability(Availability.LIMITED, capSec) })
         val (plan, plain) = plans(athleteRequest(method, availability = limited))
         val unit = method.volumeUnit
-        val cap = capSec?.let { ProgressionRule.capVolume(it, unit, plan.bands.e.slowSecPerMi) } ?: Double.POSITIVE_INFINITY
+        val cap =
+            capSec?.let { ProgressionRule.capVolume(it, unit, plan.bands.e.slowSecPerMi) * ProgressionRule.roundingUnit(unit) }
+                ?: Double.POSITIVE_INFINITY
         val removed =
             runDays.sumOf { day ->
                 week(plain, 4)
@@ -375,7 +386,10 @@ class ReturnLimitedPlanTest {
             )
         val plan = PlanGenerator.generate(spec(request))
         val unlimited = PlanGenerator.generate(spec(request.copy(availability = PlanAvailability.NONE, limitedWeekdays = emptyMap())))
-        val capOf = { sec: Int -> ProgressionRule.capVolume(sec, method.volumeUnit, plan.bands.e.slowSecPerMi) }
+        val capOf = { sec: Int ->
+            ProgressionRule.capVolume(sec, method.volumeUnit, plan.bands.e.slowSecPerMi) *
+                ProgressionRule.roundingUnit(method.volumeUnit)
+        }
         val thursdays = plan.workouts.filter { it.date.dayOfWeek == THURSDAY && it.kind != WorkoutKind.RACE }
 
         assertTrue(thursdays.isNotEmpty())
@@ -411,7 +425,9 @@ class ReturnLimitedPlanTest {
         val request = athleteRequest(method, runs = 3, limitedWeekdays = mapOf(THURSDAY to HALF_HOUR))
         val plan = PlanGenerator.generate(spec(request))
         val off = PlanGenerator.generate(spec(request.copy(limitedWeekdays = emptyMap())))
-        val cap = ProgressionRule.capVolume(HALF_HOUR, method.volumeUnit, plan.bands.e.slowSecPerMi)
+        val cap =
+            ProgressionRule.capVolume(HALF_HOUR, method.volumeUnit, plan.bands.e.slowSecPerMi) *
+                ProgressionRule.roundingUnit(method.volumeUnit)
         val build = plan.spec.leadInWeeks..plan.spec.peakWeekIndex
 
         assertEquals(listOf(TUESDAY, THURSDAY, SUNDAY), schedule(plan.spec).runDays)
@@ -476,7 +492,7 @@ class ReturnLimitedPlanTest {
     ) {
         val plan = PlanGenerator.generate(spec(athleteRequest(method, runs = 3, limitedWeekdays = mapOf(THURSDAY to HALF_HOUR))))
         val unit = method.volumeUnit
-        val cap = ProgressionRule.capVolume(HALF_HOUR, unit, plan.bands.e.slowSecPerMi)
+        val cap = ProgressionRule.capVolume(HALF_HOUR, unit, plan.bands.e.slowSecPerMi) * ProgressionRule.roundingUnit(unit)
         // Every training week's Thursday past its cap and the rounding tolerance, too many weeks for the method's exceptions.
         val over = cap + 2 * ProgressionRule.roundingTolerance(unit)
         val edited =
@@ -513,7 +529,7 @@ class ReturnLimitedPlanTest {
         val limited = PlanFixtures.away(day(4, MONDAY)..day(4, TUESDAY), availability = Availability.LIMITED, capSec = HALF_HOUR)
         val (plan, plain) = plans(athleteRequest(method, availability = limited))
         val unit = method.volumeUnit
-        val cap = ProgressionRule.capVolume(HALF_HOUR, unit, plan.bands.e.slowSecPerMi)
+        val cap = ProgressionRule.capVolume(HALF_HOUR, unit, plan.bands.e.slowSecPerMi) * ProgressionRule.roundingUnit(unit)
         val capped = listOf(day(4, MONDAY), day(4, TUESDAY))
 
         capped.forEach { date ->
@@ -541,7 +557,9 @@ class ReturnLimitedPlanTest {
                 ),
             )
         val (plan, plain) = plans(athleteRequest(method, runs = 3, availability = week4))
-        val cap = ProgressionRule.capVolume(TWO_AND_A_HALF_HOURS, method.volumeUnit, plan.bands.e.slowSecPerMi)
+        val cap =
+            ProgressionRule.capVolume(TWO_AND_A_HALF_HOURS, method.volumeUnit, plan.bands.e.slowSecPerMi) *
+                ProgressionRule.roundingUnit(method.volumeUnit)
         val runs = week(plan, 4)
 
         assertEquals(listOf(TUESDAY, THURSDAY, SUNDAY), schedule(plan.spec).runDays)
@@ -620,7 +638,7 @@ class ReturnLimitedPlanTest {
         val byShare = runs.groupBy { assertNotNull(GradedReturn.share(window, it.date)) }
 
         assertEquals(shares.toSet(), byShare.keys, "every part of the window holds a run")
-        val cap = { share: Double -> GradedReturn.cap(share, vPre, plan.spec.runsPerWeek, unit) }
+        val cap = { share: Double -> GradedReturn.cap(share, vPre, plan.spec.runsPerWeek, unit) * ProgressionRule.roundingUnit(unit) }
         for ((share, inPart) in byShare) {
             inPart.forEach { assertTrue(PlanFixtures.stepVolume(it, unit) <= cap(share) + EPSILON, "$it over ${cap(share)}") }
         }

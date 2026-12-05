@@ -150,10 +150,10 @@ internal object DanielsPlanBuilder : MethodPlanBuilder {
         val (rep, count) =
             session.reps
                 .map { rep ->
-                    val byCap = minOf(MAX_REPS, floorUnits(zoneBudget, rep.distanceM))
+                    val byCap = minOf(MAX_REPS, VolumeMath.floorUnits(zoneBudget, rep.distanceM))
                     // The band's slow end gives the longest a rep can take.
                     val repSec = rep.distanceM / METERS_PER_MILE * band.slowSecPerMi
-                    rep to if (session.zone == method.thresholdZone) minOf(byCap, floorUnits(thresholdSec, repSec)) else byCap
+                    rep to if (session.zone == method.thresholdZone) minOf(byCap, VolumeMath.floorUnits(thresholdSec, repSec)) else byCap
                 }.filter { it.second > 0 }
                 .maxByOrNull { (rep, count) -> rep.distanceM * count } ?: return null
         val work = LeafStep(session.label, null, rep.distanceM, rep.unit, band, StepIntensity.INTERVAL)

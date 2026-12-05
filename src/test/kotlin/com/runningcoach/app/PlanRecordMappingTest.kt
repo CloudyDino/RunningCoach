@@ -94,7 +94,13 @@ class PlanRecordMappingTest {
         val record = DtoMapping.planRecord(plan, FOLDER_ID, OWNER, ATHLETE, revisedFrom = REPLACED_ID)
         // The capped limited day's cap in whole units, as the generator holds its run.
         val whole = ProgressionRule.roundingUnit(method.volumeUnit)
-        val cap = (ProgressionRule.capVolume(LIMITED_CAP_SEC, method.volumeUnit, plan.bands.e.slowSecPerMi) / whole).roundToInt() * whole
+        val cap =
+            (
+                ProgressionRule.capVolume(LIMITED_CAP_SEC, method.volumeUnit, plan.bands.e.slowSecPerMi) *
+                    ProgressionRule.roundingUnit(method.volumeUnit) /
+                    whole
+            ).roundToInt() *
+                whole
 
         assertTrue(downWeeks.isNotEmpty(), "the plan has down weeks")
         assertEquals(

@@ -10,6 +10,7 @@ import com.runningcoach.domain.ProposedChange
 import com.runningcoach.domain.RepeatBlock
 import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.StepNode
+import com.runningcoach.domain.VolumeMath.VOLUME_EPSILON
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.Zone
@@ -68,9 +69,6 @@ internal object InjuryRules {
             "thirtieth",
             "thirty first",
         )
-
-    // Float tolerance so a cut never leaves an easy step too small to carry the marker.
-    private const val CUT_EPSILON = 1e-6
 
     // The marker step takes at most this share of the step it is split from.
     private const val MAX_MARKER_SHARE = 0.5
@@ -137,7 +135,7 @@ internal object InjuryRules {
                 val cut = minOf(longCut, workout.volume - plan.method.easyRunMinimum)
                 // Only top-level easy running shrinks, and some of it must stay to carry the marker; a partial cut
                 // would mark the report as handled, so a run that cannot lose the whole cut gets an advisory instead.
-                val cutSteps = if (cut > 0 && cut < easyVolume(plan, steps) - CUT_EPSILON) shortened(plan, workout, steps, cut) else null
+                val cutSteps = if (cut > 0 && cut < easyVolume(plan, steps) - VOLUME_EPSILON) shortened(plan, workout, steps, cut) else null
                 if (cutSteps != null) {
                     steps = withCutMarker(plan, cutSteps, marker)
                     actions +=

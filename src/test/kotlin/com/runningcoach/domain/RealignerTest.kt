@@ -170,8 +170,12 @@ class RealignerTest {
 
         val workouts = assertNotNull(proposal.plan).workouts.filter { it.date <= LocalDate.of(2027, 3, 23) }
         assertTrue(workouts.isNotEmpty())
-        val half = GradedReturn.cap(GradedReturn.HALF_SHARE, vPre, runs, VolumeUnit.DISTANCE_M)
-        val threeQuarters = GradedReturn.cap(GradedReturn.THREE_QUARTER_SHARE, vPre, runs, VolumeUnit.DISTANCE_M)
+        val half =
+            GradedReturn.cap(GradedReturn.HALF_SHARE, vPre, runs, VolumeUnit.DISTANCE_M) *
+                ProgressionRule.roundingUnit(VolumeUnit.DISTANCE_M)
+        val threeQuarters =
+            GradedReturn.cap(GradedReturn.THREE_QUARTER_SHARE, vPre, runs, VolumeUnit.DISTANCE_M) *
+                ProgressionRule.roundingUnit(VolumeUnit.DISTANCE_M)
         for (w in workouts) {
             val step = w.steps.single() as LeafStep
             assertEquals(Zone.E, WorkoutClassifier.leafZone(step), "$w")
@@ -179,7 +183,9 @@ class RealignerTest {
             assertTrue(w.volume <= cap + 1e-6, "${w.date}: ${w.volume} over $cap")
         }
         // At least one run reaches its cap, which today's lower basis would not give.
-        val todays = GradedReturn.cap(GradedReturn.THREE_QUARTER_SHARE, 30 * METERS_PER_MILE, runs, VolumeUnit.DISTANCE_M)
+        val todays =
+            GradedReturn.cap(GradedReturn.THREE_QUARTER_SHARE, 30 * METERS_PER_MILE, runs, VolumeUnit.DISTANCE_M) *
+                ProgressionRule.roundingUnit(VolumeUnit.DISTANCE_M)
         assertTrue(workouts.any { it.volume > todays + 1e-6 }, "V_pre is the replaced plan's week, not today's basis")
         // Days 4-6 of the window are three quarters, not halves as counted from tomorrow (TEST-3).
         val threeQuarterDays = workouts.filter { it.date >= LocalDate.of(2027, 3, 21) }
@@ -193,8 +199,11 @@ class RealignerTest {
         val proposal = Realigner.propose(input(plan(), history(layoff)))
 
         val mean = 7 * RUN_MILES * METERS_PER_MILE
-        val half = GradedReturn.cap(GradedReturn.HALF_SHARE, mean, 5, VolumeUnit.DISTANCE_M)
-        val threeQuarters = GradedReturn.cap(GradedReturn.THREE_QUARTER_SHARE, mean, 5, VolumeUnit.DISTANCE_M)
+        val half =
+            GradedReturn.cap(GradedReturn.HALF_SHARE, mean, 5, VolumeUnit.DISTANCE_M) * ProgressionRule.roundingUnit(VolumeUnit.DISTANCE_M)
+        val threeQuarters =
+            GradedReturn.cap(GradedReturn.THREE_QUARTER_SHARE, mean, 5, VolumeUnit.DISTANCE_M) *
+                ProgressionRule.roundingUnit(VolumeUnit.DISTANCE_M)
         val window = assertNotNull(GradedReturn.window(layoff))
         val inWindow = assertNotNull(proposal.plan).workouts.filter { window.covers(it.date) }
         assertTrue(inWindow.isNotEmpty())
@@ -348,7 +357,17 @@ class RealignerTest {
         val capped = shifted.workouts.filter { window.covers(it.date) }
         assertTrue(capped.isNotEmpty())
         for (w in capped) {
-            val cap = assertNotNull(GradedReturn.cap(window, w.date, mean, plan.spec.runsPerWeek, VolumeUnit.DISTANCE_M))
+            val cap =
+                assertNotNull(
+                    GradedReturn
+                        .cap(
+                            window,
+                            w.date,
+                            mean,
+                            plan.spec.runsPerWeek,
+                            VolumeUnit.DISTANCE_M,
+                        )?.times(ProgressionRule.roundingUnit(VolumeUnit.DISTANCE_M)),
+                )
             assertTrue(w.volume <= cap + 1e-6, "${w.date}: ${w.volume} over $cap")
             assertEquals(WorkoutKind.EASY, w.kind)
         }
