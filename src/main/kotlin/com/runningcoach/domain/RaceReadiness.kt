@@ -33,10 +33,14 @@ data class RaceAlternative(
     val earliestRaceDate: LocalDate,
 )
 
-/** Whether the athlete can be ready to finish the race: the [weeksNeeded] a finishing plan takes, and [instead] when the plan has fewer. */
+/**
+ * Whether the athlete can be ready to finish the race: the [weeksNeeded] a finishing plan takes, and [instead] when the
+ * plan has fewer; [hasBase] when the athlete already runs every week of that plan, its peak included (QA-10).
+ */
 data class CompletionCheck(
     val weeksNeeded: Int,
     val instead: RaceAlternative?,
+    val hasBase: Boolean = false,
 )
 
 /**
@@ -95,7 +99,13 @@ data class ReadinessNote(
                 "from ${value(ReadinessSignal.WEEKLY_DISTANCE, weekly)} a week and a longest recent run of " +
                     value(ReadinessSignal.LONGEST_RUN, longest)
             }
-        val plan = "$from, a beginner's plan takes ${countOf(completion.weeksNeeded, "week")} and you have $fullWeeks."
+        // Past a finishing plan's peak, its weeks are behind the athlete: "takes 1 week" would read oddly (QA-10).
+        val plan =
+            if (completion.hasBase) {
+                "$from, you already have the base a beginner's plan builds."
+            } else {
+                "$from, a beginner's plan takes ${countOf(completion.weeksNeeded, "week")} and you have $fullWeeks."
+            }
         val instead = completion.instead ?: return ReadinessLine("You're in a good spot to finish a $race: $plan", true)
         return ReadinessLine(
             "Not yet in a good spot to finish a $race: $plan Focus on finishing: consider ${consider(instead, raceName)}.",
@@ -485,7 +495,8 @@ object RaceReadiness {
      * weeks against [completionWeeks], with, when they fall short, the longest of the [SUGGESTIONS] shorter than
      * [distanceM] whose finishing plan they fit. With no [failures] the performance check shows once completion passes:
      * the plan's weeks against [minimumWeeks], with, when they fall short, the longest shorter distance whose thresholds
-     * pass and whose minimum weeks fit; a base already there adds nothing to a completion line that falls short. With
+     * pass and whose minimum weeks fit; a base already there adds nothing to a completion line that falls short, and an
+     * athlete who joins no week of the finishing plan, as with no recent running, has no base to improve from (QA-11). With
      * failures it shows only when [goalSet], a goal the user typed (user feedback 2026-12-05): the base to build first,
      * or, short of completion, later. A shorter race is offered only when the plan has the shortest plan's weeks. Either
      * check's earliest race date is the first with [raceDate]'s weekday whose plan has the weeks it needs, and never
@@ -518,10 +529,15 @@ object RaceReadiness {
         }
 
         val needed = completionWeeks(distanceM, signals)
-        val completion = CompletionCheck(needed, instead(needed) { completionWeeks(it, signals) <= fullWeeks })
+        val finishingPlan = finishingPlan(DistanceBand.of(distanceM))
+        val joined = joinWeek(finishingPlan, signals)
+        val completion =
+            CompletionCheck(needed, instead(needed) { completionWeeks(it, signals) <= fullWeeks }, joined == finishingPlan.weeks.size)
         val finishing = completion.instead == null
         val failures = failures(distanceM, signals, method)
-        val shows = if (failures.isEmpty()) finishing else goalSet
+        // A distance with no tier (the 5K, the mile) still needs a base from real running, at least the finishing plan's
+        // first week, before the athlete is ready to improve at it: never beside "with no recent running" (QA-11).
+        val shows = if (failures.isEmpty()) finishing && joined > 0 else goalSet
         val performance =
             if (shows) {
                 val minimum = minimumWeeks(distanceM)

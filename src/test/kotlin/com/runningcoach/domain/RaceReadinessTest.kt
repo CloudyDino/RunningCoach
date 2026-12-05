@@ -3,6 +3,7 @@ package com.runningcoach.domain
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -193,8 +194,9 @@ class RaceReadinessTest {
         assertEquals(
             listOf(
                 ReadinessLine(
+                    // Past the finishing plan's peak, its weeks are behind the athlete (QA-10).
                     "You're in a good spot to finish a half marathon: from 40.0 mi a week and a longest recent run of 13.0 mi, " +
-                        "a beginner's plan takes 1 week and you have 11.",
+                        "you already have the base a beginner's plan builds.",
                     true,
                 ),
                 ReadinessLine("You're ready to train to improve your half marathon time.", true),
@@ -335,8 +337,8 @@ class RaceReadinessTest {
         assertEquals(
             listOf(
                 ReadinessLine(
-                    "You're in a good spot to finish a 10K: from 40.0 mi a week and a longest recent run of 13.0 mi, a beginner's " +
-                        "plan takes 1 week and you have 1.",
+                    "You're in a good spot to finish a 10K: from 40.0 mi a week and a longest recent run of 13.0 mi, you already " +
+                        "have the base a beginner's plan builds.",
                     true,
                 ),
                 ReadinessLine(
@@ -391,6 +393,40 @@ class RaceReadinessTest {
             ),
             lines(note),
         )
+    }
+
+    @Test
+    fun `QA-11 with no recent running a 5K, which has no tier, never reads as ready to improve beside the beginner's plan`() {
+        // An empty account, a goal typed: the completion line from scratch, and no performance line at all.
+        val none = note(FIVE_K_M, ReadinessSignals(null, null, null, null, 0), LocalDate.of(2027, 6, 6), goalSet = true)
+
+        assertEquals(
+            listOf(
+                ReadinessLine(
+                    "You're in a good spot to finish a 5K: with no recent running, a beginner's plan takes 9 weeks and you have 13.",
+                    true,
+                ),
+            ),
+            lines(none),
+        )
+        // Running the 5K finishing plan's first week (12 mi, a 4 mi long run), the athlete has a base to improve from.
+        val running = note(FIVE_K_M, signals(12.0, 4.0, 4), LocalDate.of(2027, 6, 6), goalSet = true)
+        assertEquals("You're ready to train to improve your 5K time.", lines(running).last().text)
+    }
+
+    @Test
+    fun `QA-10 an athlete past the finishing plan's peak already has the base, never a beginner's plan of 1 week`() {
+        // 43.3 mi a week and a 14 mi long run, past the half's Just Finish peak of 32 mi and 10 mi.
+        val note = note(HALF_MARATHON_M, signals(43.3, 14.0, 6), ELEVEN_WEEKS)
+
+        assertTrue(note.completion.hasBase)
+        val completion = lines(note).first().text
+        assertTrue("you already have the base a beginner's plan builds" in completion, completion)
+        assertFalse("takes 1 week" in completion, completion)
+        // A week short of the peak, the plan's last week is still ahead.
+        val short = note(HALF_MARATHON_M, signals(31.0, 14.0, 6), ELEVEN_WEEKS)
+        assertFalse(short.completion.hasBase)
+        assertTrue("a beginner's plan takes" in lines(short).first().text, lines(short).first().text)
     }
 
     @Test

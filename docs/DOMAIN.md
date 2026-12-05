@@ -597,7 +597,9 @@ Method. Every item names its book source (author, book and chapter) or is marked
   whether the athlete is in a good spot to finish the race, never blocking. It joins a book's finishing plan at the last
   week whose volume and long run, and every earlier week's, the athlete already runs (the current weekly distance and
   the longest run of the last 8 weeks), as Pfitzinger FRR ch. 8 tells runners to join his base schedules where their
-  mileage is; the weeks needed are the plan's length less that week, plus one. The plans are Humphrey HHM ch. 4's Just
+  mileage is; the weeks needed are the plan's length less that week, plus one. An athlete who already runs every
+  week of it, its peak included, already has the base, and the line says so rather than "a beginner's plan takes 1
+  week" (QA report, 2026-12-05; app default, no book source). The plans are Humphrey HHM ch. 4's Just
   Finish plan (Table 4.4, 7 mi a week and a 3 mi long run up to 32 mi and 10 mi over 18 weeks, for the absolute novice)
   for the half and the 15K, and Hudson RF ch. 12's level-1 plans for the 5K and the mile (12 mi and 4 mi up to 26 mi and
   6 mi over 12 weeks), the 10K (16 mi and 4 mi up to 29 mi and 8 mi over 14 weeks) and the marathon (15 mi and 3 mi up
@@ -615,15 +617,19 @@ Method. Every item names its book source (author, book and chapter) or is marked
   the completion line good it says to build the base first, and short of that to focus on finishing this race first,
   naming the weekly mileage and long run to build to for racing the distance for time later. A base already there adds
   nothing to a completion line that falls short, so the line never says the athlete is ready to train to improve while
-  that line says not yet. Before a race date is set, the note is this line's base advice alone, when the athlete is
-  under the tier and typed a goal. A 10K to marathon needs Pfitzinger's lowest tier of 25 mi a week and a recent long run
-  near the week-1 long run of his schedules, 9, 10 and 12 mi for the 10K, half and marathon (Pfitzinger FRR ch. 10 and
-  ch. 12, AM ch. 9); a marathon also needs 4 runs a week (Daniels DRF ch. 16). Singles plans also need 4 h a week,
-  Copeland NSM ch. 4's gateway, and 7 h for a marathon with a run in each of the last 26 weeks (Copeland NSM ch. 6).
-  Under the tier the line says to build the base first, naming the weekly mileage and long run to reach before focusing
-  on improving the distance. With the base, a plan needs at least 12 weeks for a marathon (Pfitzinger AM ch. 9), 8 for a
-  10K to a half (Pfitzinger FRR ch. 9–12), and 6 for shorter races; fewer, and the line names a shorter distance that
-  passes and fits the weeks, and the earliest race date on the same weekday.
+  that line says not yet. A distance with no tier, the 5K or the mile, still needs a base from the running on record
+  before the line says the athlete is ready to improve: at least its finishing plan's first week (12 mi with a 4 mi long
+  run, Hudson RF ch. 12), so an account with no recent running never reads "with no recent running" beside "ready to
+  train to improve" (QA report, 2026-12-05; the threshold is the book plan's, the rule an app default). Before a race
+  date is set, the note is this line's base advice alone, when the athlete is under the tier and typed a goal. A 10K to
+  marathon needs Pfitzinger's lowest tier of 25 mi a week and a recent long run near the week-1 long run of his
+  schedules, 9, 10 and 12 mi for the 10K, half and marathon (Pfitzinger FRR ch. 10 and ch. 12, AM ch. 9); a marathon
+  also needs 4 runs a week (Daniels DRF ch. 16). Singles plans also need 4 h a week, Copeland NSM ch. 4's gateway, and
+  7 h for a marathon with a run in each of the last 26 weeks (Copeland NSM ch. 6). Under the tier the line says to build
+  the base first, naming the weekly mileage and long run to reach before focusing on improving the distance. With the
+  base, a plan needs at least 12 weeks for a marathon (Pfitzinger AM ch. 9), 8 for a 10K to a half (Pfitzinger FRR
+  ch. 9–12), and 6 for shorter races; fewer, and the line names a shorter distance that passes and fits the weeks, and the
+  earliest race date on the same weekday.
 - **Readiness tolerance**: the long-run thresholds are the books' week-1 long runs less 1 mi, so 8, 9 and 11 mi; the
   15K takes the half's plans and thresholds; "consistent" history is a counted run in each of the last 26 weeks; the
   longest run is read from the last 8 completed weeks; and a finishing plan is joined only once every week to the join
