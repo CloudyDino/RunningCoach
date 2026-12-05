@@ -41,7 +41,7 @@ internal object LayoffRule {
      * up to 28 days, × 33%, 50% then 75% after more (AC 39, 40, AC 231), never with strides, plus one goal card when a
      * goal is set (AC 41, 84). Without a complete pre-break week only one advisory is given (AC 43), followed by the
      * goal card when a goal is set. A plan realigned around this layoff, whose record stores it, already returns from it,
-     * so only the goal card is given (SPEC AC 235).
+     * so only the goal card is given (SPEC AC 235); a plan built after it gives no card at all ([layoff]).
      */
     fun rule0(input: AnalysisInput): List<RuleDraft> {
         val layoff = layoff(input) ?: return emptyList()
@@ -89,12 +89,13 @@ internal object LayoffRule {
 
     /**
      * The layoff: the latest of the [missedStretches] with at least [GradedReturn.LAYOFF_MIN_DAYS] days, when its return
-     * window (its length again, from the day after its last) reaches today; else null.
+     * window (its length again, from the day after its last) reaches today and the analysed plan was not built after it
+     * (`PlanIntent.builtAfter`); else null.
      */
     fun layoff(input: AnalysisInput): DateStretch? =
         missedStretches(input)
             .firstOrNull { it.days >= GradedReturn.LAYOFF_MIN_DAYS }
-            ?.takeIf { ReturnWindow(it).last >= input.today }
+            ?.takeIf { ReturnWindow(it).last >= input.today && !input.planIntent.builtAfter(it) }
 
     /**
      * Every stretch of consecutive missed days before today in the window, latest first. A day is missed when it has no

@@ -173,7 +173,9 @@ object PlanOrigin {
  * the violations accepted for them (AC 110). [buildPeakWeek] is the athlete's biggest week of the 52 completed weeks
  * before the plan was built, in its method's unit, 0.0 when there was none (`Analytics.peakWeek12`); a revised or
  * shifted plan keeps the larger of its replaced plan's and the one on the day it was revised. It is null in a record
- * from before it was stored, whose plan the too-hard check does not hold to a past-year peak.
+ * from before it was stored, whose plan the too-hard check does not hold to a past-year peak. [builtOn] is the day
+ * (`YYYY-MM-DD`) the plan was created, rebuilt by a Realign card or revised by an Away card, which a shifted plan keeps;
+ * null in a record from before it was stored, whose plan returns from every layoff.
  */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
@@ -211,6 +213,7 @@ data class PlanRecord(
     val movedWorkouts: Map<Long, String> = emptyMap(),
     val acceptedDeviations: List<AcceptedDeviationRecord> = emptyList(),
     val buildPeakWeek: Double? = null,
+    val builtOn: String? = null,
 ) {
     /**
      * [athleteId]'s [movedEvents] among [eventIds], the ids of that athlete's own event read: event id to workout id. A

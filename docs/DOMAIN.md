@@ -37,7 +37,10 @@ the run gap it lies in or touches, and separate stretches never add up. With no 
 Nov that is 11 days; with a run every day it is 4, too few to trigger the rule. A NORMAL or LIMITED illness span, a
 HOLIDAY span and an away period add no days of their own, and neither does an away stretch the plan was built around.
 A plan realigned around a layoff, whose record stores it, already returns from it, so rule 0 then gives only its goal
-card.
+card. A plan built after a layoff ended was built from the fitness the layoff left, so it has nothing to return from:
+its record stores the day it was created, rebuilt by a Realign card or revised by an Away card (a shifted plan keeps
+its own), and a layoff whose last day is before that day gives no rule 0 card and no Realign card. A layoff running on
+to that day or starting after it still does, and a record from before that day was stored returns from every layoff.
 
 Decision: a plan's race goal is an optional time kept in the app's plan record only; the intervals.icu race event is
 never changed. With a goal set, the rule's goal card moves it 1% per full week missed, rounded half-up to the whole
@@ -545,8 +548,8 @@ Method. Every item names its book source (author, book and chapter) or is marked
   weeks before raising it follows Daniels DRF ch. 2 and Daniels DRF ch. 13, and raising volume in steps rather than
   every week follows Pfitzinger FRR ch. 8; half of the planned volume is the first level of a return after a break
   (Daniels DRF ch. 9). A too-hard plan after a layoff gets one card, with the too-hard reason, whose rebuild still
-  returns from the layoff; a rejected card stays away for that plan, a layoff then getting its own Realign card, and a
-  freshly rebuilt plan has no completed week to judge. The 4-week window, the 85% share and the two-week persistence
+  returns from the layoff; a rejected card stays away for that plan, a layoff then getting its own Realign card unless
+  the plan was built after it, and a freshly rebuilt plan has no completed week to judge. The 4-week window, the 85% share and the two-week persistence
   are app default (no book source).
 - **New-race threshold**: time away of more than 28 days asks for a new race instead of moving the goal, on rule 0's,
   the Away card's and the Realign card's text (Hansons HHM ch. 5, where Daniels DRF ch. 9's middle return band ends).

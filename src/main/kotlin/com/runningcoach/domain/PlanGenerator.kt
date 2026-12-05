@@ -120,6 +120,7 @@ object PlanGenerator {
                 limitedWeekdays = spec.limitedWeekdays,
                 runCaps = layout.plan.runCaps(),
                 levels = WeekLevels(spec.currentVolume, levels),
+                builtOn = spec.builtOn,
             )
         val laterRaceNote = LaterRaceNote.of(spec, intent.returnWindows(spec.startDate))
         return GeneratedPlan(spec, layout.plan.bands, workouts, weeks, longestWeek1Run, intent, laterRaceNote)

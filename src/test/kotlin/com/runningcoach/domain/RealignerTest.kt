@@ -41,11 +41,13 @@ class RealignerTest {
     private val tomorrow = today.plusDays(1)
     private val historyFrom = LocalDate.of(2027, 1, 4)
 
-    /** The plan of [type], built from 15 Feb around the [availability] it was given. */
+    /** The plan of [type], built on [built] from [start] (15 Feb) around the [availability] it was given. */
     private fun plan(
         type: PlanType = PlanType.RACE,
         availability: PlanAvailability = PlanAvailability.NONE,
         baseWeeks: Int = BASE_WEEKS,
+        built: LocalDate = planStart.minusDays(5),
+        start: LocalDate = planStart,
     ): GeneratedPlan {
         val athlete = PlanFixtures.athleteRequest(method, weeks = RACE_WEEKS, availability = availability)
         val request =
@@ -57,7 +59,7 @@ class RealignerTest {
                     .copy(volumeCeiling = athlete.volumeCeiling)
                     .withBasis { copy(recentLongestRun = athlete.basis.recentLongestRun) }
             }
-        return PlanFixtures.generate(request.copy(today = planStart.minusDays(5), startDate = planStart))
+        return PlanFixtures.generate(request.copy(today = built, startDate = start))
     }
 
     /** A 5 mi run on [date]. */
@@ -663,6 +665,37 @@ class RealignerTest {
 
         assertEquals(emptyList(), realignCards(realigned))
         assertEquals(rule0(input).filter { it.targetWorkoutId == null }, rule0(realigned), "only the goal card, as without it")
+    }
+
+    @Test
+    fun `user feedback 2026-12-05 a plan built after a layoff ended gets no rule 0 card and no Realign card for it`() {
+        // Seven days missed, ending five days before a Base plan is built from today: built from the fitness they left.
+        val layoff = DateStretch(today.minusDays(11), today.minusDays(5))
+        val built = plan(PlanType.BASE, built = today, start = today)
+        val intent = DtoMapping.planIntent(DtoMapping.planRecord(built, FOLDER_ID, OWNER, OWNER))
+        assertEquals(today, intent.builtOn, "the record stores the build day")
+        val rule0 = { i: AnalysisInput -> RulesEngine.analyse(i).filter { it.ruleId == RuleIds.rule(0) } }
+        for (day in listOf(today, tomorrow)) {
+            val input = input(built, history(layoff), intent = intent, goal = GOAL_50_00, day = day)
+
+            assertNull(LayoffRule.layoff(input), "$day")
+            assertEquals(emptyList(), rule0(input), "$day")
+            assertEquals(emptyList(), realignCards(input), "$day")
+        }
+
+        // A record from before the build day was stored returns from it as before.
+        val legacy = input(built, history(layoff), intent = intent.copy(builtOn = null))
+        assertTrue(rule0(legacy).any { it.targetWorkoutId != null })
+        assertEquals(1, realignCards(legacy).size)
+        val rebuilt = assertNotNull(Realigner.propose(legacy).plan)
+        assertEquals(today, rebuilt.intent.builtOn, "a rebuild is built today")
+        // A layoff that starts after the plan was built still gives both.
+        val earlier = plan(PlanType.BASE)
+        val after =
+            input(earlier, history(layoff(10)), intent = DtoMapping.planIntent(DtoMapping.planRecord(earlier, FOLDER_ID, OWNER, OWNER)))
+        assertTrue(checkNotNull(after.planIntent.builtOn) < layoff(10).first)
+        assertTrue(rule0(after).any { it.targetWorkoutId != null })
+        assertEquals(1, realignCards(after).size)
     }
 
     @Test

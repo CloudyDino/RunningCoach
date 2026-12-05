@@ -15,7 +15,9 @@ import java.time.LocalDate
  * week's volume, which stands for the down week in V_pre ([replacedVolumes], AC 35); the away stretches and dated limited stretches it was built around, and those of the latter whose days carry a
  * cap ([cappedStretches]); its limited weekdays with their caps in seconds (null: none); the cap of each day it holds
  * a run to, in the method's unit ([runCaps], null in a record from before they were stored), which [capsRun] reads; the
- * progression [levels] rule 1 holds it to (AC 218); and a realigned plan's layoff (AC 224).
+ * progression [levels] rule 1 holds it to (AC 218); a realigned plan's layoff (AC 224); and the day it was built or
+ * revised from the athlete's fitness ([builtOn], null in a record from before it was stored), after which no earlier
+ * layoff is returned from again ([builtAfter]).
  */
 data class PlanIntent(
     val planType: PlanType = PlanType.RACE,
@@ -31,6 +33,7 @@ data class PlanIntent(
     val runCaps: Map<LocalDate, Double>? = null,
     val levels: WeekLevels? = null,
     val realignedLayoff: DateStretch? = null,
+    val builtOn: LocalDate? = null,
 ) {
     /** How many weeks before race week a race plan's volume peaks: its taper weeks, then race week. */
     val peakWeeksBeforeRace: Int get() = (taperWeeks ?: TaperShape.LEGACY_WEEKS) + 1
@@ -107,6 +110,13 @@ data class PlanIntent(
      * layoff stays the same whether the athlete rested that day or not.
      */
     fun realignedAround(layoff: DateStretch): Boolean = realignedLayoff?.let { it.first == layoff.first && layoff.last <= it.last } == true
+
+    /**
+     * Whether this plan was built after [layoff] ended (user feedback 2026-12-05): its [builtOn] day follows the layoff's
+     * last, so it was built from the fitness the layoff left and has nothing to return from. A layoff running on to that
+     * day or past it, or a record without [builtOn], is not.
+     */
+    fun builtAfter(layoff: DateStretch): Boolean = builtOn?.let { layoff.last < it } == true
 
     companion object {
         val NONE = PlanIntent()

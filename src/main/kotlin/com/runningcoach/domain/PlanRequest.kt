@@ -82,6 +82,8 @@ data class PlanSpec(
     val limitedWeekdays: Map<DayOfWeek, Int?> = emptyMap(),
     /** The weekly volume a load-following taper is sized from instead of the plan's peak (0: the shortest taper); null for the peak. */
     val taperLoad: Double? = null,
+    /** The day the request was validated ([PlanRequest.today]), which the plan's intent keeps as [PlanIntent.builtOn]. */
+    val builtOn: LocalDate? = null,
 ) {
     /** The goal race's day, null for a plan without a race. */
     val raceDate: LocalDate? get() = (goal as? PlanGoal.Race)?.date
@@ -485,6 +487,7 @@ object PlanRequestValidator {
                 downWeekEvery = req.downWeekEvery.takeIf { downWeeks },
                 availability = req.availability,
                 limitedWeekdays = req.limitedWeekdays,
+                builtOn = req.today,
             ),
         )
     }

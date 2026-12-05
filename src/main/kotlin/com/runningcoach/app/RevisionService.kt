@@ -55,7 +55,7 @@ class RevisionService(
         // Built from what the analysis read; the preflight under the lock refuses it unless that is what is there now.
         val workouts = ctx.analysedWorkouts
         val ownerId = session.ownerId
-        return replace(ctx, athleteId, REVISED, token) { folder, first ->
+        return replace(ctx, athleteId, REVISED, token) { folder, first, today ->
             val dated =
                 when (val calendar = CalendarMapper.folderCalendar(folder.copy(startDate = ctx.preEditStartDate), workouts)) {
                     is FolderCalendar.Aligned -> calendar.dated
@@ -80,6 +80,7 @@ class RevisionService(
                         folderId,
                         start,
                         first,
+                        today,
                         revised,
                         action,
                         ctx.athleteBasis,
@@ -128,7 +129,7 @@ class RevisionService(
                 ?: return failure(if (proposal.encodable) FAILS_CHECKS else ADVISORY)
         val replaced = checkNotNull(ctx.analysedRecord) { "a realigned plan's record is the one it replaces" }
         val ownerId = session.ownerId
-        return replace(ctx, athleteId, REALIGNED, token) { folder, _ ->
+        return replace(ctx, athleteId, REALIGNED, token) { folder, _, _ ->
             val written =
                 when (realigned) {
                     is RealignedPlan.Rebuilt ->
@@ -147,8 +148,8 @@ class RevisionService(
     }
 
     /**
-     * Writes the folder [build] makes from the folder [ctx] analysed, as the owner's folders list it now, and the athlete's
-     * first changeable day ([AthleteSession.firstChangeableDay]: today, or tomorrow once today's run is done), for
+     * Writes the folder [build] makes from the folder [ctx] analysed, as the owner's folders list it now, the athlete's
+     * first changeable day ([AthleteSession.firstChangeableDay]: today, or tomorrow once today's run is done) and today, for
      * [athleteId]: named for today's [verb] (SPEC AC 70), in place of that folder once the prompt of [token] is confirmed
      * ([PlanWriter.write]), and only while it reads as the analysis read it ([unchanged]). One holding a day before that
      * first day, built for an earlier one, is refused (AC 225, REQUEST 14).
@@ -158,13 +159,13 @@ class RevisionService(
         athleteId: String,
         verb: String,
         token: ReplaceToken?,
-        build: (folder: FolderSnapshot, first: LocalDate) -> FolderToWrite,
+        build: (folder: FolderSnapshot, first: LocalDate, today: LocalDate) -> FolderToWrite,
     ): CreateResult {
         val folders = session.ownerFolders()
         val folder = folders.firstOrNull { it.id == ctx.folderId } ?: return failure(CHANGED)
         val today = session.today(session.trainingPlan(athleteId))
         val first = session.firstChangeableDay(today, athleteId)
-        val written = build(folder, first)
+        val written = build(folder, first, today)
         if (written.startDate < first ||
             written.workouts.any { it.date < first }
         ) {
@@ -220,8 +221,8 @@ class RevisionService(
         private fun failure(message: String) = CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, message)
 
         /**
-         * The fresh record of the folder [folderId] revised from [replaced], the record of [plan], from [start] with
-         * [workouts] and the requested start [first], its first day (SPEC AC 72): the plan description copied; the athlete's [basis]
+         * The fresh record of the folder [folderId] revised from [replaced], the record of [plan], on [today], from [start]
+         * with [workouts] and the requested start [first], its first day (SPEC AC 72): the plan description copied; the athlete's [basis]
          * as of today; the replaced down weeks re-based to [start], one that ended the week before it kept as week -1, whose
          * week after it is exempt as it was; the longest run each week the card changes held before it
          * ([PlanRevision.withChangedLongestRuns]); the levels of the same calendar weeks at [runsPerWeek] (AC 219); the
@@ -236,6 +237,7 @@ class RevisionService(
             folderId: Long,
             start: LocalDate,
             first: LocalDate,
+            today: LocalDate,
             workouts: List<FolderWorkout>,
             action: SuggestionAction.ReviseForAway,
             basis: ProgressionBasis?,
@@ -265,6 +267,8 @@ class RevisionService(
                     levels = weeks.levels?.let(DtoMapping::weekLevelsRecord),
                     revisedFrom = replaced.folderId,
                     buildPeakWeek = buildPeakWeek(replaced, basis),
+                    // Revised from today's basis, so a layoff that ended before today is not returned from again.
+                    builtOn = today.toString(),
                     // The replaced folder's moves name its own workouts and events, none of which the new folder holds.
                     movedEvents = emptyMap(),
                     movedWorkouts = emptyMap(),

@@ -145,6 +145,8 @@ class PlanRecordMappingTest {
                     ),
                 revisedFrom = REPLACED_ID,
                 buildPeakWeek = spec.basis.peakWeek ?: 0.0,
+                // The day the request was made (user feedback 2026-12-05).
+                builtOn = "${PlanFixtures.TODAY}",
             ),
             record,
         )

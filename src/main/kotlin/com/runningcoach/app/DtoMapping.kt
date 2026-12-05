@@ -282,7 +282,7 @@ object DtoMapping {
     /**
      * This record storing [intent], [planIntent]'s inverse (SPEC AC 185, 224): its plan type, taper weeks, down weeks, the volumes
      * and longest runs of the weeks they replaced, its away stretches and the [limitedSpans] its limited stretches are,
-     * each with its cap, its limited weekdays, run caps, levels and realigned layoff.
+     * each with its cap, its limited weekdays, run caps, levels, realigned layoff and build day.
      */
     fun PlanRecord.withIntent(
         intent: PlanIntent,
@@ -301,6 +301,7 @@ object DtoMapping {
             runCaps = intent.runCaps?.mapKeys { it.key.toString() },
             levels = intent.levels?.let(::weekLevelsRecord),
             realignedLayoff = intent.realignedLayoff?.let(::dateRangeRecord),
+            builtOn = intent.builtOn?.toString(),
         )
 
     /**
@@ -334,6 +335,7 @@ object DtoMapping {
             runCaps = record.runCaps?.mapKeys { LocalDate.parse(it.key) },
             levels = record.levels?.let { WeekLevels(it.beforeWeek1, it.weeks, it.leadIn, it.beforeLeadIn) },
             realignedLayoff = record.realignedLayoff?.let { DateStretch(LocalDate.parse(it.first), LocalDate.parse(it.last)) },
+            builtOn = record.builtOn?.let(LocalDate::parse),
         )
     }
 

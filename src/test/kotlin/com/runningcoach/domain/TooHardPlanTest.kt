@@ -659,6 +659,21 @@ class TooHardPlanTest {
     }
 
     @Test
+    fun `user feedback 2026-12-05 a rejected too-hard card leaves no layoff card for a layoff the plan was built after`() {
+        val (plan, pre) = overreached()
+        val rejected = realignCards(input(plan, pre + steady(12.0, planStart, today))).single()
+        val later = today.plusWeeks(1)
+        val layoff = DateStretch(later.minusDays(10), later.minusDays(3))
+        val history = (pre + steady(12.0, planStart, later)).filterNot { it.startDateLocal.toLocalDate() in layoff.first..layoff.last }
+        val built = { day: LocalDate ->
+            input(plan, history, later, intent = plan.intent.copy(builtOn = day)).copy(rejectedFingerprints = setOf(rejected.fingerprint))
+        }
+
+        assertEquals(emptyList(), realignCards(built(layoff.last.plusDays(1))), "built after the layoff")
+        assertEquals(Realigner.fingerprint(layoff), realignCards(built(layoff.last)).single().fingerprint, "built on its last day")
+    }
+
+    @Test
     fun `AC 6, 7, 8 only the applied plan built here for the athlete, of type Race, Base or Maintenance, is judged`() {
         val (plan, pre) = overreached()
         val history = pre + steady(12.0, planStart, today)

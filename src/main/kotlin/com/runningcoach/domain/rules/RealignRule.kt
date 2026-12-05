@@ -17,7 +17,8 @@ import com.runningcoach.domain.weekIndexFrom
 /**
  * The automatic Realign card (SPEC AC 133, 147, 235; too-hard SPEC AC 5–27): the applied plan built here realigned as
  * of today, when the plan is above the athlete's recent running ([tooHard]), or after rule 0's layoff while its return
- * window reaches today, unless it was already realigned around that layoff. Both give one card, with the too-hard reason.
+ * window reaches today, unless it was already realigned around that layoff or built after it. Both give one card, with
+ * the too-hard reason.
  */
 internal object RealignRule {
     // Upcoming plan weeks the progression check reads (coordinator ruling R1): app default (no book source).

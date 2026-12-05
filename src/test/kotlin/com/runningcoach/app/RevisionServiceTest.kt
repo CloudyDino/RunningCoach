@@ -590,6 +590,8 @@ class RevisionServiceTest {
                     revisedFrom = OLD_ID,
                     // The larger of the past-year peak the replaced plan was built under and today's (too-hard COR-1).
                     buildPeakWeek = maxOf(checkNotNull(replacedRecord.buildPeakWeek), context.accept?.athleteBasis?.peakWeek ?: 0.0),
+                    // Revised today, not on the day the replaced plan was built (user feedback 2026-12-05).
+                    builtOn = "$today",
                 ),
                 record,
             )
@@ -697,7 +699,7 @@ class RevisionServiceTest {
         val lastRun = listOf(FolderWorkout(7, first.plusWeeks(1), "Easy", "- E 3mi"))
 
         val record =
-            RevisionService.revisedRecord(replaced, analysed, REVISED_ID, first, tomorrow, lastRun, accepted, null, 5, OWNER, OWNER)
+            RevisionService.revisedRecord(replaced, analysed, REVISED_ID, first, tomorrow, today, lastRun, accepted, null, 5, OWNER, OWNER)
 
         assertEquals(listOf(windowIn, onStart, later, StretchRecord("$awayFirst", "$awayLast", "UNAVAILABLE")), record.stretches)
     }
@@ -717,8 +719,20 @@ class RevisionServiceTest {
         val today = { peak: Double? -> ProgressionBasis(currentVolume = 20_000.0, peakWeek = peak) }
         val revised = { replaced: PlanRecord, basis: ProgressionBasis ->
             RevisionService
-                .revisedRecord(replaced, analysed, REVISED_ID, revisedStart, tomorrow, lastRun, accepted, basis, 5, OWNER, OWNER)
-                .buildPeakWeek
+                .revisedRecord(
+                    replaced,
+                    analysed,
+                    REVISED_ID,
+                    revisedStart,
+                    tomorrow,
+                    this.today,
+                    lastRun,
+                    accepted,
+                    basis,
+                    5,
+                    OWNER,
+                    OWNER,
+                ).buildPeakWeek
         }
         val shifted = { replaced: PlanRecord, basis: ProgressionBasis ->
             val proposal =
