@@ -348,7 +348,8 @@ and chapter) or is marked as the app's own choice.
   method minimum each, those nearest the race; a budget under one minimum run leaves race week shakeouts at the method
   minimum on its days nearest the race, as many as the method's shape and the ceiling hold, else the race alone; no
   race-week run is longer than the last training week's longest easy run (a Copeland race week's, the normal easy
-  run; see Taper by race distance). Trimmed further
+  run; see Taper by race distance), sessions included: a session is shortened to it, or dropped, its day easy, when not
+  one rep fits, and a sharpener longer than it is dropped. Trimmed further
   to keep the long-run share, it drops the run furthest from the race first, so it keeps the same days. A race longer
   than the athlete's current week is left out of its week where the ceiling is checked (generator and rule 1), so
   race week may be the race alone, above it; the ceiling bounds training volume, and race week's running is still held

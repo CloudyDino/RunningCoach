@@ -214,6 +214,33 @@ class TaperByDistanceTest {
         assertEquals(listOf(WorkoutKind.EASY), raceWeek(plan).filter { it.kind != WorkoutKind.RACE }.map { it.kind }.distinct())
     }
 
+    @Test
+    fun `a 3-run Singles 10K race week drops a sharpener past the normal easy run and shortens its session to it (RR-3)`() {
+        // 8 mi a week over 3 runs: the normal easy run is 40 min, under the 44 min sharpener and the peak's session.
+        val plan = PlanGenerator.generate(PlanFixtures.spec(PlanFixtures.requestAtMiles(singles, 8, 12, 3, TEN_K_M)))
+        val week = raceWeek(plan)
+        val normal = longestEasy(plan, plan.spec.peakWeekIndex)
+        val session = week.single { it.kind == WorkoutKind.QUALITY }
+
+        assertTrue(longestRun(plan, plan.spec.peakWeekIndex, WorkoutKind.QUALITY) > normal, "the peak's session is longer")
+        assertTrue(normal < 44 * SECONDS_PER_MINUTE, "the sharpener does not fit: $normal")
+        assertEquals(1, session.steps.count { it is RepeatBlock }, "a normal session, no sharpener: $session")
+        week.filter { it.kind != WorkoutKind.RACE }.forEach { assertTrue(it.volume <= normal + 1e-6, "$it longer than $normal") }
+        PlanFixtures.assertIntentHolds(plan)
+    }
+
+    @Test
+    fun `a 7-run Daniels 5K race week drops a T session that no rep keeps within the last week's longest easy run (RR-3)`() {
+        // 12 mi a week over 7 runs: the shortest T session is longer than the last training week's longest easy run.
+        val plan = PlanGenerator.generate(PlanFixtures.spec(PlanFixtures.requestAtMiles(daniels, 12, 12, 7, FIVE_K_M)))
+        val week = raceWeek(plan)
+        val cap = longestEasy(plan, plan.spec.weeks - 2)
+
+        assertEquals(listOf(WorkoutKind.EASY), week.filter { it.kind != WorkoutKind.RACE }.map { it.kind }.distinct(), "$week")
+        week.filter { it.kind != WorkoutKind.RACE }.forEach { assertTrue(it.volume <= cap + 1e-6, "$it longer than $cap") }
+        PlanFixtures.assertIntentHolds(plan)
+    }
+
     /**
      * The sharpener 3 days out, else 2 (Copeland Tables 3.3, 3.5): 4 reps of 3 min at [repBand], then 2 at the race's
      * pace, each with a 1 min walk; one normal session 2 or more days before it; no long run.
@@ -316,7 +343,13 @@ class TaperByDistanceTest {
     private fun longestEasy(
         plan: GeneratedPlan,
         week: Int,
-    ): Double = plan.workouts.filter { it.weekIndex == week && it.kind == WorkoutKind.EASY }.maxOf { it.volume }
+    ): Double = longestRun(plan, week, WorkoutKind.EASY)
+
+    private fun longestRun(
+        plan: GeneratedPlan,
+        week: Int,
+        kind: WorkoutKind,
+    ): Double = plan.workouts.filter { it.weekIndex == week && it.kind == kind }.maxOf { it.volume }
 
     companion object {
         @JvmStatic

@@ -471,10 +471,10 @@ class PlanGeneratorPropertiesTest {
     /**
      * Race week's budget, for every method and race distance: a Copeland race week (Singles 5K, 10K and half; Tables 3.3
      * and 3.5) runs at most its normal week less its cuts, the race not counted ([PlanFixtures.copelandBudget]), and no
-     * easy run longer than the normal easy run; any other race week counts its race (AC 55): its runs before the race,
-     * easy runs and sessions alike, total at most the taper's race-week share of the peak less the race, or are shakeouts
-     * at the method minimum when the race leaves none, and no easy run is longer than the last training week's longest
-     * easy run.
+     * run, sessions included, longer than the normal easy run; any other race week counts its race (AC 55): its runs
+     * before the race, easy runs and sessions alike, total at most the taper's race-week share of the peak less the race,
+     * or are shakeouts at the method minimum when the race leaves none, and no run, sessions included, is longer than the
+     * last training week's longest easy run.
      */
     private fun assertRaceWeekBudget(plan: GeneratedPlan) {
         val spec = plan.spec
@@ -498,7 +498,8 @@ class PlanGeneratorPropertiesTest {
             } else {
                 (last.filter { it.kind == WorkoutKind.EASY }.ifEmpty { last }).maxOfOrNull { PlanFixtures.stepVolume(it, unit) } ?: 0.0
             }
-        runs.filter { it.kind == WorkoutKind.EASY }.forEach {
+        // Sessions included (taper re-review RR-3): a sharpener or session past the cap is shortened or dropped.
+        runs.forEach {
             assertTrue(PlanFixtures.stepVolume(it, unit) <= longestEasy + 1e-6, "race-week $it longer than $longestEasy")
         }
     }

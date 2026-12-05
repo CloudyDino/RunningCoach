@@ -822,8 +822,9 @@ internal class PlanContext(
      * cut ([normalEasyUnits]), its sessions sized as the peak week's, while all of it fits; otherwise, and for a shape
      * without them, the sessions are sized for [budget] and the easy days share what they leave. A budget that holds no
      * run leaves race week shakeouts at the method minimum on its days nearest the race, as many as [bound] holds. Every
-     * run keeps [runCap]; with [shareTrim], race week's easy runs keep the long-run share of the week, its sessions and
-     * race of [raceVolume] included ([withinShare]).
+     * run keeps [runCap], sessions included: a session is shortened to it, or dropped when not one rep fits, its day then
+     * easy, and a sharpener longer is dropped; with [shareTrim], race week's easy runs keep the long-run share of the
+     * week, its sessions and race of [raceVolume] included ([withinShare]).
      */
     private inner class RaceWeek(
         val index: Int,
@@ -847,7 +848,7 @@ internal class PlanContext(
                     ?.let { s ->
                         val day = days.filter { daysBefore(it) in s.daysBefore }.maxByOrNull(::daysBefore) ?: return@let null
                         builder.sharpener(this@PlanContext, s, raceBand)?.let { session(day, it) }
-                    }?.takeIf { it.volume <= budget }
+                    }?.takeIf { it.volume <= minOf(budget, runCap * unit) + VolumeMath.VOLUME_EPSILON }
             val allowed = schedule.qualityDays.size
             val count = minOf(planned.sessions ?: (allowed - 1), allowed - if (sharpener == null) 0 else 1).coerceAtLeast(0)
             val sessionDays = mutableListOf<DayOfWeek>()
@@ -877,37 +878,41 @@ internal class PlanContext(
             }
         }
 
-        /** [sessionDays]' sessions sized as the peak week's and [easyDays]' runs the peak week's less [cuts]; null past [budget]. */
+        /**
+         * [sessionDays]' sessions sized as the peak week's, shortened to [runCap] (none when not one rep fits, its day
+         * then easy), and [easyDays]' runs the peak week's less [cuts]; null past [budget].
+         */
         private fun normalWeek(
             cuts: List<Double>,
             sessionDays: List<DayOfWeek>,
             easyDays: List<DayOfWeek>,
             budget: Double,
         ): List<Draft>? {
-            val fullWeek = checkNotNull(spec.fullWeekOf(index)) { "Race week $index is no full week" }
             val sessions =
                 if (sessionDays.isEmpty()) {
                     emptyList()
                 } else {
-                    builder.sessions(this@PlanContext, fullWeek, schedule.qualityDays.size, peak.volume)?.take(sessionDays.size)
-                        ?: return null
+                    sessionsWithin(index, schedule.qualityDays.size, peak.volume, runCap)?.take(sessionDays.size).orEmpty()
                 }
-            if (sessions.size < sessionDays.size) return null
             val normal = normalEasyUnits(peak)
             val easy =
-                easyDays
+                (easyDays + sessionDays.drop(sessions.size))
+                    .sorted()
                     .reversed()
                     .mapIndexed { fromRace, day ->
                         val cut = cuts.getOrElse(fromRace) { 0.0 }
                         day to minOf(runCap, (normal * (1 - cut)).toInt()).coerceAtLeast(shakeoutUnits)
                     }.reversed()
-            val drafts = sessionDays.zip(sessions, ::session)
+            val drafts = sessionDays.take(sessions.size).zip(sessions, ::session)
             val trimmed = trimmed(easy, drafts)
             val runs = drafts + trimmed.map { (day, units) -> easyRun(dateIn(index, day), units) }
             return runs.takeIf { it.sumOf { d -> d.volume } <= budget + VolumeMath.VOLUME_EPSILON && trimmed.size == easy.size }
         }
 
-        /** [sessionDays]' sessions sized for [budget], fewer when they do not fit, and [easyDays] sharing what they leave. */
+        /**
+         * [sessionDays]' sessions sized for [budget] and shortened to [runCap], fewer when they do not fit, and [easyDays]
+         * sharing what they leave.
+         */
         private fun sharedWeek(
             sessionDays: List<DayOfWeek>,
             easyDays: List<DayOfWeek>,
@@ -919,7 +924,7 @@ internal class PlanContext(
             var sessionTarget = target
             var runs: List<Draft>
             do {
-                val built = shape(index, target, sessionTarget, roles, limitUnits = null, shakeoutVolume = 0.0)
+                val built = shape(index, target, sessionTarget, roles, limitUnits = runCap, shakeoutVolume = 0.0)
                 val drafts = built.qualityDays.zip(built.sessions, ::session)
                 runs = drafts + trimmed(built.easy, drafts).map { (day, units) -> easyRun(dateIn(index, day), units) }
                 val kept = runs.sumOf { it.volume }
