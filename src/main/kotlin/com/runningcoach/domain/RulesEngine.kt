@@ -93,7 +93,8 @@ object RulesEngine {
 
     /**
      * [planFindings], each with the workouts its suggestions are about ([RuleDraft.about]), workout id to date: those a
-     * move's accepted deviation of that finding covers (move SPEC AC 110, 120, 122).
+     * move's accepted deviation of that finding covers (move SPEC AC 110, 120, 122); and the problems they name
+     * ([RuleDraft.problem]), which a move's warning shows.
      */
     fun planFindingTargets(
         plan: AnalysedPlan,
@@ -104,20 +105,20 @@ object RulesEngine {
         basis: ProgressionBasis,
         planBasis: ProgressionBasis?,
         intent: PlanIntent,
-    ): Map<PlanFinding, Map<Long, LocalDate>> {
+    ): Map<PlanFinding, FindingDetail> {
         val checked = Rule.entries.filter { it.checks(plan.method.id, intent.planType) }.toSet()
-        val findings = linkedMapOf<PlanFinding, MutableMap<Long, LocalDate>>()
+        val targets = linkedMapOf<PlanFinding, MutableMap<Long, LocalDate>>()
+        val problems = mutableMapOf<PlanFinding, MutableSet<String>>()
         drafts(planInput(plan, today, runsPerWeek, ceiling, raceDate, basis, planBasis, intent))
             .filter { draft -> draft.target.let { it == null || it.date >= today } }
             .forEach { draft ->
                 val rule = Rule.of(draft.ruleId)?.takeIf { it in checked } ?: return@forEach
-                val targets =
-                    findings.getOrPut(PlanFinding(rule, (draft.target?.date ?: draft.date)?.let(::mondayOnOrBefore))) {
-                        mutableMapOf()
-                    }
-                draft.about?.let { targets[it.workout.id] = it.date }
+                val finding = PlanFinding(rule, (draft.target?.date ?: draft.date)?.let(::mondayOnOrBefore))
+                val workouts = targets.getOrPut(finding) { mutableMapOf() }
+                draft.about?.let { workouts[it.workout.id] = it.date }
+                draft.problem?.let { problems.getOrPut(finding) { linkedSetOf() } += it }
             }
-        return findings
+        return targets.mapValues { (finding, workouts) -> FindingDetail(workouts, problems[finding].orEmpty()) }
     }
 
     /** The input [planChecks] and [planFindings] judge [plan] with: the plan alone, with no history. */

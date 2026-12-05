@@ -674,7 +674,11 @@ move again under the athlete's write lock and stops, with a fresh preview, if an
   days", "Down week" (a session moved into a planned down week; not for an external plan), "Race taper" (a long run or
   session inside the taper windows before the race, see Taper windows), and each plan check that the moved plan fails
   in a week where the current plan passes it, judged as the plan builder judges a plan. A finding the plan had already
-  is not listed. app default (no book source)
+  is not listed. A failed plan check's warning names the problem, not the check: "Weekly volume above the ceiling",
+  "above the safe build rate" or "above the ceiling and the safe build rate" for the limit the week passes, "Run above
+  the safe build rate" for a run past the per-run limit, "Long run over its share of the week" and so on; a stored
+  accepted deviation keeps the check's name, and its line reads as that rule's problem ("Weekly volume above its
+  limits" for rule 1). app default (no book source)
 - **Back-to-back hard days**: a moved long run or quality session may not sit the day before or after another long run or
   session, across week boundaries too; a pair of hard days the move does not touch is never reported. app default (no
   book source)

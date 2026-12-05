@@ -45,7 +45,8 @@ data class MoveChange(
  * A rule the move breaks, which an accepted deviation may override: its [label], a one-line [reason], for a rule-table
  * violation the Monday of its week and the workouts its rule's findings there are about ([targets], each on its date in
  * the moved plan), and the receiving slots ([MoveChange.receivingWorkoutId]) of the moved sessions it concerns, whose
- * records store it once accepted (AC 110, 111).
+ * records store it once accepted (AC 110, 111). Its warning tag says the [problem]: for a rule-table violation, whose
+ * label is the rule's check name, what fails it (user feedback 2026-12-05); else the label.
  */
 data class MoveViolation(
     val label: String,
@@ -53,6 +54,7 @@ data class MoveViolation(
     val weekMonday: LocalDate? = null,
     val workoutIds: Set<Long> = emptySet(),
     val targets: Map<Long, LocalDate> = emptyMap(),
+    val problem: String = label,
 )
 
 /**
@@ -380,12 +382,18 @@ object MoveCheck {
             .map { finding ->
                 val monday = finding.weekMonday
                 val inWeek = sessions.filter { mondayOnOrBefore(it.date) == monday }.ifEmpty { sessions }
+                val detail = after.getValue(finding)
                 MoveViolation(
                     checkNotNull(finding.rule.checkName(input.intent)),
                     monday?.let { "In the week of ${formatDisplayDate(it)}" } ?: "Across the plan's weeks",
                     monday,
                     inWeek.map { it.workout.id }.toSet(),
-                    after.getValue(finding),
+                    detail.workouts,
+                    // One sentence of the limits broken: "Weekly volume above the ceiling; run above the safe build rate".
+                    detail.problems
+                        .mapIndexed { i, problem -> if (i == 0) problem else problem.replaceFirstChar(Char::lowercase) }
+                        .joinToString("; ")
+                        .ifEmpty { checkNotNull(finding.rule.violation(input.intent)) },
                 )
             }
     }

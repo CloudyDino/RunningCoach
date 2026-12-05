@@ -54,6 +54,7 @@ import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.data.StepDto
 import com.runningcoach.data.TrainingPlanDto
+import com.runningcoach.data.WeekLevelsRecord
 import com.runningcoach.data.WorkoutDocDto
 import com.runningcoach.data.WorkoutDto
 import com.runningcoach.domain.CheckResult
@@ -787,10 +788,12 @@ class ScreenshotsTest {
                 )
             }
         }
-        // Built under a 40 mi ceiling, which this week passes once the next Sunday's long run joins it.
+        // Built under a 40 mi ceiling and 35 mi levels, both of which this week passes once the next Sunday's long run joins
+        // it: the warning names both limits, too long for one line.
+        val levels = WeekLevelsRecord(35 * METERS_PER_MILE, List(WEEKS) { 35 * METERS_PER_MILE })
         renderCalendar(
             "dark-1440-calendar-move-wrapped-tag",
-            mapOf("$FOLDER" to record.copy(peakCeiling = 40 * METERS_PER_MILE)),
+            mapOf("$FOLDER" to record.copy(peakCeiling = 40 * METERS_PER_MILE, levels = levels)),
         ) { holder ->
             holder.select(holder.entryOf(nextSunday.id))
             holder.chooseMoveDate(today.plusDays(2))?.join()
@@ -800,7 +803,11 @@ class ScreenshotsTest {
                     ?.check
                     ?.violations
                     .orEmpty()
-            assertTrue(violations.any { it.label == Rule.R1.checkName }, "${violations.map { it.label }}")
+            assertEquals(
+                listOf("Weekly volume above the ceiling and the safe build rate"),
+                violations.filter { it.label == Rule.R1.checkName }.map { it.problem },
+                "${violations.map { it.problem }}",
+            )
         }
         val accepted = AcceptedDeviationRecord(thursday.id, "${dateOf(thursday)}", "Back-to-back hard days", null, "Club run moved")
         renderCalendar("dark-1440-calendar-move-deviation-line", mapOf("$FOLDER" to record.copy(acceptedDeviations = listOf(accepted)))) {

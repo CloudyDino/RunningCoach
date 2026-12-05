@@ -22,6 +22,7 @@ import com.runningcoach.domain.AcceptedDeviation
 import com.runningcoach.domain.MoveChange
 import com.runningcoach.domain.MoveWeekVolume
 import com.runningcoach.domain.PlanDeviations
+import com.runningcoach.domain.Rule
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.formatMinutes
 import com.runningcoach.ui.components.AppButton
@@ -76,7 +77,8 @@ internal fun weekVolumeLine(
 }
 
 /** The drawer's line for a deviation stored for its workout (move SPEC AC 114). */
-internal fun deviationLine(deviation: AcceptedDeviation): String = "Deviation accepted: ${deviation.label} — ${deviation.reason}"
+internal fun deviationLine(deviation: AcceptedDeviation): String =
+    "Deviation accepted: ${Rule.problemOf(deviation.label)} — ${deviation.reason}"
 
 /** The day whose grid cell, by its bounds in [cells], holds [point]; null outside the grid (move SPEC AC 18, 20). */
 internal fun dropTarget(
@@ -309,7 +311,7 @@ private fun MovePreviewView(
     check.hardBlocks.forEach { Notice(it, tone = Tone.DANGER, icon = AppIcons.Warning) }
     check.violations.forEach { violation ->
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            Tag(violation.label, icon = AppIcons.Warning, iconTone = Tone.ATTENTION, wrap = true)
+            Tag(violation.problem, icon = AppIcons.Warning, iconTone = Tone.ATTENTION, wrap = true)
             Muted(violation.reason)
         }
     }

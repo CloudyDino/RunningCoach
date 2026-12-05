@@ -44,6 +44,7 @@ import kotlin.math.roundToInt
  * [date] is the day an untargeted draft is about, which places it in its week (`RulesEngine.planFindings`); null for one
  * about the whole plan. [subject] is the workout an advisory that cannot edit it is about, which an accepted move
  * deviation for that workout answers for as it does for a [target] (move SPEC AC 120, 122); it is never written.
+ * [problem] names the limit it breaks where its rule's [Rule.violation] cannot say which: rule 1's.
  */
 internal data class RuleDraft(
     val ruleId: String,
@@ -63,6 +64,7 @@ internal data class RuleDraft(
     val encodable: Boolean = true,
     val date: LocalDate? = null,
     val subject: ClassifiedWorkout? = null,
+    val problem: String? = null,
 ) {
     /** The workout the draft is about: its [target], else its [subject]. */
     val about: ClassifiedWorkout? get() = target ?: subject

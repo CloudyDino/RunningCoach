@@ -488,6 +488,41 @@ class MoveCheckTest {
     }
 
     @Test
+    fun `user feedback 2026-12-05 the volume rule's warning names the limit the move breaks, its stored label the check`() {
+        val plan = weeks(listOf(8.0, 7.0, 4.0, 9.0), listOf(8.0, 7.0, 4.0, 9.0), listOf(8.0, 7.0, 4.0, 9.0))
+        // Fri 18 Dec's 4 mi run into Thu 10 Dec's 28 mi week: 32 mi, over a 30 mi ceiling and over 28 mi levels.
+        val move = baseInput(plan, dec(18), dec(10))
+        val levels = WeekLevels(mi(28.0), List(RACE_WEEK.toInt() + 1) { mi(28.0) })
+        val held = move.intent.copy(levels = levels)
+        val volume = { input: MoveCheckInput -> check(input).violations.single { it.label == Rule.R1.checkName } }
+
+        assertEquals("Weekly volume above the ceiling", volume(move.copy(effectiveCeiling = mi(30.0))).problem)
+        assertEquals("Weekly volume above the safe build rate", volume(move.copy(intent = held)).problem)
+        assertEquals(
+            "Weekly volume above the ceiling and the safe build rate",
+            volume(move.copy(intent = held, effectiveCeiling = mi(30.0))).problem,
+        )
+        // Every other warning says its problem too: the long-run share's (AC 58's move), and a move check's own label as it is.
+        val sharePlan =
+            weeks(listOf(3.0, 10.0), listOf(8.0, 6.0, 6.0, 10.0), listOf(3.0, 10.0), listOf(8.0, 6.0, 6.0, 10.0), listOf(8.0, 10.0))
+        val share = check(baseInput(sharePlan, jan(1), jan(7)))
+        assertTrue(share.violations.any { it.label == longRunShare })
+        assertEquals(
+            share.violations.map { if (it.label == longRunShare) Rule.R2.violation else it.label },
+            share.violations.map { it.problem },
+        )
+    }
+
+    @Test
+    fun `user feedback 2026-12-05 a stored deviation's rule check name reads as its problem, any other label as it is`() {
+        assertTrue(Rule.entries.filter { it.checkName != null }.all { it.violation != null && it.violation != it.checkName })
+        assertEquals("Weekly volume above its limits", Rule.problemOf(checkNotNull(Rule.R1.checkName)))
+        assertEquals("Long run over its share of the week", Rule.problemOf(longRunShare))
+        assertEquals(Rule.R5.violation, Rule.problemOf(checkNotNull(Rule.R5.checkName(intent))), "rule 5's, for its taper")
+        assertEquals("Back-to-back hard days", Rule.problemOf("Back-to-back hard days"))
+    }
+
+    @Test
     fun `AC 61 a swap keeps both slots and exchanges their sessions, each checked at its receiving slot's date`() {
         val plan = racePlan()
         val away = listOf(span(SpanKind.AWAY, dec(15), note = "Work trip"))

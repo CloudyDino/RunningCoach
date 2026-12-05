@@ -33,6 +33,13 @@ internal object VolumeRules {
 
     private const val PER_RUN_CITATION = "App default (no book source): no run beyond the longest recent or earlier plan run plus one step"
 
+    // Rule 1's problems by the limit broken (user feedback 2026-12-05): a week's volume over the ceiling, its rise, both,
+    // or a run past the per-run limit.
+    private const val ABOVE_CEILING = "Weekly volume above the ceiling"
+    private const val ABOVE_RISE = "Weekly volume above the safe build rate"
+    private const val ABOVE_BOTH = "Weekly volume above the ceiling and the safe build rate"
+    private const val RUN_ABOVE_RISE = "Run above the safe build rate"
+
     private const val PEAK_CITATION =
         "Daniels' Running Formula ch. 13 (peak, then cut volume each week and keep the intensity); Pfitzinger, Faster Road " +
             "Racing ch. 6 and Advanced Marathoning ch. 6 (a taper as long as the race distance needs)"
@@ -199,6 +206,12 @@ internal object VolumeRules {
         if (!overCeiling && !overRise) return emptyList()
         // The lower limit binds, the ceiling on a tie.
         val (limit, bound) = listOfNotNull(ceilingBound, riseBound).minBy { it.first }
+        val problem =
+            when {
+                overCeiling && overRise -> ABOVE_BOTH
+                overCeiling -> ABOVE_CEILING
+                else -> ABOVE_RISE
+            }
         val easyRuns = plan.week(i).filter { it.kind == WorkoutKind.EASY && it.date >= input.today && it.workout.doc != null }
         // A run gives up only its top-level easy steps, and never drops below the method's shortest easy run.
         val floors =
@@ -227,11 +240,12 @@ internal object VolumeRules {
                     proposedValue = null,
                     groupKey = weekStart.toString(),
                     comparedValues = listOf(limit.toString(), formatVolume(method, volume)),
+                    problem = problem,
                 )
             }
         val left = volume - limit - cut
         if (left <= VOLUME_EPSILON) return cuts
-        return cuts + leftoverDraft(method, weekStart, volume, limit, bound, left)
+        return cuts + leftoverDraft(method, weekStart, volume, limit, bound, left, problem)
     }
 
     /** The volume of week [i]'s races longer than [currentVolume], which the ceiling leaves out. */
@@ -311,6 +325,7 @@ internal object VolumeRules {
                     groupKey = null,
                     comparedValues = listOf(run.workout.id.toString(), formatVolume(method, run.volume), formatVolume(method, limit)),
                     date = run.date,
+                    problem = RUN_ABOVE_RISE,
                 )
             }
         }
@@ -474,6 +489,7 @@ internal object VolumeRules {
         limit: Double,
         bound: Bound,
         left: Double,
+        problem: String,
     ): RuleDraft =
         RuleDraft(
             ruleId = RuleIds.rule(1),
@@ -489,6 +505,7 @@ internal object VolumeRules {
             comparedValues =
                 listOf(weekStart.toString(), limit.toString(), formatVolume(method, volume), formatVolume(method, left)),
             date = weekStart,
+            problem = problem,
         )
 
     private fun weekStart(

@@ -26,15 +26,20 @@ enum class ProposedChange {
     DROP_HILLS,
 }
 
+// Rule 5's check name around its peak: before the taper, or how many weeks out (Rule.checkName).
+private const val PEAK_START = "Volume peaks"
+private const val PEAK_END = ", then falls every week"
+
 /** The notice on an advisory workout edit: where its change can be made instead (SU-6). */
 const val WORKOUT_ADVISORY_NOTICE = "Advisory only: RunningCoach will not write this change; make it in intervals.icu to apply it."
 
 /**
  * Every rule a suggestion can come from, in display order (AC 29), with what each one means to the screens: its
  * category tag (SPEC AC 120), the [change] its targeted suggestions propose unless the rule names another on the draft,
- * the plan-preview check it answers for when it judges a plan's own shape ([checkName], SPEC AC 115), the methods it
- * holds for, the plan types whose checks show it ([planTypes]), the notice on its advisory cards and the [label] a
- * card's meta line names it by. A new rule, or a method or plan type a rule holds for, is one entry here.
+ * the plan-preview check it answers for when it judges a plan's own shape ([checkName], SPEC AC 115), the problem a
+ * warning names when a plan fails that check ([violation]: the check name says what passes), the methods it holds for,
+ * the plan types whose checks show it ([planTypes]), the notice on its advisory cards and the [label] a card's meta line
+ * names it by. A new rule, or a method or plan type a rule holds for, is one entry here.
  */
 enum class Rule(
     val id: String,
@@ -45,6 +50,7 @@ enum class Rule(
     val planTypes: Set<PlanType> = PlanType.entries.toSet(),
     val advisoryNotice: String = WORKOUT_ADVISORY_NOTICE,
     val label: String = id,
+    val violation: String? = null,
 ) {
     INJURY_CONFIRM(RuleIds.INJURY_CONFIRM, "Injury", null),
     R8(RuleIds.rule(8), "Injury", ProposedChange.SHORTEN),
@@ -52,9 +58,29 @@ enum class Rule(
     AWAY(RuleIds.AWAY, "Away", null, label = "Away period"),
     LIMITED(RuleIds.LIMITED, "Limited", ProposedChange.EASE, label = "Limited day"),
     REALIGN(RuleIds.REALIGN, "Realign", null, label = "Realign"),
-    R1(RuleIds.rule(1), "Volume", ProposedChange.TRIM, "Weekly volume within the ceiling and the safe build rate"),
-    R2(RuleIds.rule(2), "Long run", ProposedChange.SHORTEN, "Long run within its share of each week"),
-    R3(RuleIds.rule(3), "Quality", ProposedChange.EASE_SESSION, "Quality sessions within their zone caps"),
+
+    // Rule 1's violation, for a warning that cannot say which limit was broken; each draft names its own (RuleDraft.problem).
+    R1(
+        RuleIds.rule(1),
+        "Volume",
+        ProposedChange.TRIM,
+        "Weekly volume within the ceiling and the safe build rate",
+        violation = "Weekly volume above its limits",
+    ),
+    R2(
+        RuleIds.rule(2),
+        "Long run",
+        ProposedChange.SHORTEN,
+        "Long run within its share of each week",
+        violation = "Long run over its share of the week",
+    ),
+    R3(
+        RuleIds.rule(3),
+        "Quality",
+        ProposedChange.EASE_SESSION,
+        "Quality sessions within their zone caps",
+        violation = "Quality sessions over their zone caps",
+    ),
     R4(
         RuleIds.rule(4),
         "Quality",
@@ -62,16 +88,24 @@ enum class Rule(
         "No interval work in the three weeks before race week",
         methods = setOf(MethodId.DANIELS),
         planTypes = setOf(PlanType.RACE),
+        violation = "Interval work in the three weeks before race week",
     ),
     R5(
         RuleIds.rule(5),
         "Volume",
         null,
-        "Volume peaks before the taper, then falls every week",
+        "$PEAK_START before the taper$PEAK_END",
         methods = setOf(MethodId.DANIELS),
         planTypes = setOf(PlanType.RACE),
+        violation = "Volume does not peak before the taper, then fall",
     ),
-    R6(RuleIds.rule(6), "Quality", ProposedChange.RUN_EASY, "No more quality sessions than the week allows"),
+    R6(
+        RuleIds.rule(6),
+        "Quality",
+        ProposedChange.RUN_EASY,
+        "No more quality sessions than the week allows",
+        violation = "More quality sessions than the week allows",
+    ),
     R7(RuleIds.rule(7), "Injury", ProposedChange.DROP_HILLS),
     THRESHOLD(
         RuleIds.THRESHOLD,
@@ -91,8 +125,15 @@ enum class Rule(
      */
     fun checkName(intent: PlanIntent): String? =
         when (this) {
-            R5 -> "Volume peaks ${countOf(intent.peakWeeksBeforeRace, "week")} out, then falls every week"
+            R5 -> "$PEAK_START ${countOf(intent.peakWeeksBeforeRace, "week")} out$PEAK_END"
             else -> checkName
+        }
+
+    /** The problem a plan of [intent] failing this rule's check has ([violation]), as [checkName] names the check. */
+    fun violation(intent: PlanIntent): String? =
+        when (this) {
+            R5 -> "Volume does not peak ${countOf(intent.peakWeeksBeforeRace, "week")} out, then fall"
+            else -> violation
         }
 
     /** Whether a plan of [method] and [type] is checked by this rule: it has a [checkName] and holds for both. */
@@ -106,6 +147,16 @@ enum class Rule(
 
         /** The rule with [id]. */
         fun of(id: String): Rule? = byId[id]
+
+        /**
+         * The problem a stored violation [label] names (user feedback 2026-12-05): a rule's check name, rule 5's for any
+         * taper, as that rule's [violation]; any other label, a move's own check, already names one and is kept.
+         */
+        fun problemOf(label: String): String {
+            val rule =
+                entries.firstOrNull { it.checkName == label } ?: R5.takeIf { label.startsWith(PEAK_START) && label.endsWith(PEAK_END) }
+            return rule?.violation ?: label
+        }
     }
 }
 
@@ -126,4 +177,13 @@ data class RuleCheck(
 data class PlanFinding(
     val rule: Rule,
     val weekMonday: LocalDate?,
+)
+
+/**
+ * What a [PlanFinding]'s suggestions say beyond its rule and week: the [workouts] they are about, workout id to date,
+ * and the [problems] they name (`RuleDraft.problem`), in the order found; none where the rule's [Rule.violation] says it.
+ */
+data class FindingDetail(
+    val workouts: Map<Long, LocalDate>,
+    val problems: Set<String>,
 )
