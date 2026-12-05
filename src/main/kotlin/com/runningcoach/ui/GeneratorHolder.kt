@@ -51,7 +51,8 @@ import java.time.LocalDate
 /**
  * Builds a plan for the selected athlete from the form, anchors and volume ceiling. Loading and previewing only read
  * from intervals.icu (AC 81); plan validation and generation run on [compute], never on the UI thread. [onWritten] runs
- * after a write that may have created anything in intervals.icu.
+ * after a write that may have created anything in intervals.icu, a write stopped by a thrown failure included; then
+ * [onApplied] too when it may have changed which plan the athlete has applied ([appliedBy]).
  */
 class GeneratorHolder(
     private val session: AthleteSession,
@@ -59,6 +60,7 @@ class GeneratorHolder(
     private val scope: CoroutineScope,
     private val compute: CoroutineDispatcher,
     private val onWritten: () -> Unit = {},
+    private val onApplied: (athleteId: String, folderId: Long?) -> Unit = { _, _ -> },
 ) {
     private val mutableState = MutableStateFlow(GeneratorState())
     val state: StateFlow<GeneratorState> = mutableState.asStateFlow()
@@ -134,11 +136,15 @@ class GeneratorHolder(
             { athleteId, result, replaced ->
                 written(result)?.let { name -> loaded = loaded.copy(takenNames = loaded.takenNames + name) }
                 if (result is CreateResult.Success || result is CreateResult.Failure) onWritten()
+                appliedBy(result)?.let { onApplied(athleteId, it.folderId) }
                 if (result !is CreateResult.Busy || athleteId == session.selectedAthleteId.value) {
                     deliver(WriteOutcome(athleteId, result, null, replaced))
                 }
             },
             { athleteId, failure ->
+                // What was written, and whether the plan was applied, is unknown.
+                onWritten()
+                onApplied(athleteId, null)
                 deliver(WriteOutcome(athleteId, null, "Creating the plan stopped: ${failure.message}. $CHECK_INTERVALS_MESSAGE"))
             },
             {

@@ -1669,12 +1669,46 @@ class RevisionServiceTest {
     /** The Realign card's holder on the Plan screen and in Suggestions (SPEC AC 77, 139, 226, 227). */
     @Nested
     inner class RealignHolderTest {
-        private fun TestScope.realignHolder(athletes: List<String> = listOf(OWNER)): RealignHolder {
+        private fun TestScope.realignHolder(
+            athletes: List<String> = listOf(OWNER),
+            onChanged: () -> Unit = {},
+            onApplied: (String, Long?) -> Unit = { _, _ -> },
+        ): RealignHolder {
             session = AthleteSession(testClient(server), OWNER, athletes, services())
             val writer = PlanWriter(session, VerificationRunner(session))
             val dispatcher = StandardTestDispatcher(testScheduler)
-            return RealignHolder(session, AnalysisService(session), RevisionService(session, writer), backgroundScope, dispatcher)
+            return RealignHolder(
+                session,
+                AnalysisService(session),
+                RevisionService(session, writer),
+                backgroundScope,
+                dispatcher,
+                onChanged,
+                onApplied,
+            )
         }
+
+        @Test
+        fun `COR-1 a realigned plan written in the replaced plan's place is the one the suggestions analyse next`() =
+            runTest {
+                Library()
+                layoff()
+                storePrefs()
+                storeAnchor()
+                val told = mutableListOf<String>()
+                val holder = realignHolder(onChanged = { told += "analyse" }, onApplied = { a, f -> told += "$a applied $f" })
+                holder.open().join()
+                testScheduler.advanceUntilIdle()
+                known(assertNotNull(holder.state.value.proposal))
+                holder.accept().join()
+                assertNotNull(holder.state.value.replacePrompt)
+                testScheduler.runCurrent()
+
+                holder.confirmReplace().join()
+
+                assertTrue(assertIs<CreateResult.Success>(holder.state.value.result).applied)
+                assertEquals(listOf("$OWNER applied $REVISED_ID", "analyse"), told, "the new plan chosen before the analysis runs")
+            }
 
         @ParameterizedTest
         @EnumSource(value = PlanType::class, names = ["RACE", "BASE", "MAINTENANCE"])

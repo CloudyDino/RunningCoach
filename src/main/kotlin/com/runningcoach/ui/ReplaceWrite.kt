@@ -125,6 +125,22 @@ internal inline fun <R : Any> stoppable(
         null
     }
 
+/** A plan write's effect on which plan is applied: [folderId] applied, or, when null, whichever plan is applied now. */
+internal class AppliedChange(
+    val folderId: Long?,
+)
+
+/**
+ * What [result] did to the applied plan: the folder a write applied; after a failure, which may have stopped after its
+ * apply landed, an unknown plan; null when the applied plan stayed as it was (nothing written, or a folder created only).
+ */
+internal fun appliedBy(result: CreateResult): AppliedChange? =
+    when (result) {
+        is CreateResult.Success -> AppliedChange(result.folderId).takeIf { result.applied }
+        is CreateResult.Failure -> AppliedChange(null)
+        is CreateResult.NeedsReplaceConfirmation, is CreateResult.FolderExists, CreateResult.Busy -> null
+    }
+
 /** Whether a write for the selected athlete is in flight (SPEC AC 101). */
 internal fun AthleteSession.writingFlow(): Flow<Boolean> = combine(writes.inFlight, selectedAthleteId) { ids, id -> id in ids }
 

@@ -208,14 +208,30 @@ private fun Shell(
             val accept = AcceptService(session, VerificationRunner(session))
             SuggestionsHolder(session, analysis, accept, sessionScope, ThresholdWriter(session), revisions).also { it.analyse() }
         }
-    // A realigned plan, or a rejected Realign card, changes what the analysis finds.
-    val realign = remember { RealignHolder(session, analysis, revisions, sessionScope, Dispatchers.Default) { suggestions.analyse() } }
+    // A realigned plan, or a rejected Realign card, changes what the analysis finds; a realigned plan applied is the one
+    // to analyse (COR-1).
+    val realign =
+        remember {
+            RealignHolder(
+                session,
+                analysis,
+                revisions,
+                sessionScope,
+                Dispatchers.Default,
+                onChanged = { suggestions.analyse() },
+                onApplied = suggestions::followApplied,
+            )
+        }
     val dashboard = remember { DashboardHolder(session, sessionScope, analysis) }
     val summaries = remember { AthleteSummariesHolder(session, sessionScope, suggestions.pendingWritable) }
-    // A plan written or a move saved on another tab changes what the analysis finds.
+    // A plan written or a move saved on another tab changes what the analysis finds; a plan the builder applied is the one
+    // to analyse next, not the one it replaced (COR-1).
     val calendar = remember { CalendarHolder(session, sessionScope, onMoved = suggestions::markStale) }
     val generator =
-        remember { GeneratorHolder(session, writer, sessionScope, Dispatchers.Default, suggestions::markStale).also { it.load() } }
+        remember {
+            GeneratorHolder(session, writer, sessionScope, Dispatchers.Default, suggestions::markStale, suggestions::followApplied)
+                .also { it.load() }
+        }
     val awayPeriods =
         remember {
             // The plan builder's inputs, the calendar and the analysis read away periods, so each change reloads the first

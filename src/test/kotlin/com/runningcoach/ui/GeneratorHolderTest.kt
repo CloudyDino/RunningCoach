@@ -117,12 +117,13 @@ class GeneratorHolderTest {
      * The owner's lookback: the 4 completed weeks before today's hold 20, 20, 15 and 23 km (10 + 8 km + a 5 km race),
      * a current volume a 5-run Daniels plan can start from; the current week's run never counts.
      */
-    private fun ownerActivities(appliedPlanId: Long? = null) {
-        bed.server.onJson(
-            HttpMethod.Get,
-            "/athlete/$OWNER/training-plan",
-            body = """{"training_plan_id":$appliedPlanId,"timezone":"UTC"}""",
-        )
+    private fun ownerActivities(
+        appliedPlanId: Long? = null,
+        applied: () -> Long? = { appliedPlanId },
+    ) {
+        bed.server.on(HttpMethod.Get, "/athlete/$OWNER/training-plan") {
+            respondJson("""{"training_plan_id":${applied()},"timezone":"UTC"}""")
+        }
         bed.server.onJson(
             HttpMethod.Get,
             "/athlete/$OWNER/activities",
@@ -437,9 +438,15 @@ class GeneratorHolderTest {
             session.close()
         }
 
-    /** The owner's library: an initially empty folder list that grows with the POSTs, and an apply PUT that is echoed. */
-    private fun ownerWrites() {
-        val folders = mutableListOf<String>()
+    /**
+     * The owner's library: a folder list holding [existing] that grows with the POSTs, and an apply PUT that is echoed,
+     * then [onApply].
+     */
+    private fun ownerWrites(
+        existing: List<String> = emptyList(),
+        onApply: () -> Unit = {},
+    ) {
+        val folders = existing.toMutableList()
         var nextWorkoutId = WORKOUT_ID_BASE
         bed.server.on(HttpMethod.Get, "/athlete/$OWNER/folders") { respondJson(folders.joinToString(",", "[", "]")) }
         bed.server.on(HttpMethod.Post, "/athlete/$OWNER/folders") {
@@ -449,6 +456,7 @@ class GeneratorHolderTest {
         bed.server.on(HttpMethod.Post, "/athlete/$OWNER/workouts") { respondJson("""{"id":${nextWorkoutId++}}""") }
         bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", body = "[]")
         bed.server.on(HttpMethod.Put, "/athlete/$OWNER/training-plan") {
+            onApply()
             respondJson(
                 bed.server.requests
                     .last()
@@ -602,6 +610,152 @@ class GeneratorHolderTest {
             assertTrue(suggestions.state.value.stale, "the analysis runs again once Suggestions or the Dashboard shows")
             suggestions.analyseIfStale().join()
             assertFalse(suggestions.state.value.stale)
+            session.close()
+        }
+
+    /** Suggestions wired to [holder]'s callbacks as the app wires them, on [session]. */
+    private fun TestScope.suggestionsFor(session: AthleteSession): SuggestionsHolder {
+        val verify = VerificationRunner(session)
+        return SuggestionsHolder(
+            session,
+            AnalysisService(session),
+            AcceptService(session, verify),
+            backgroundScope,
+            ThresholdWriter(session),
+            RevisionService(session, PlanWriter(session, verify)),
+        )
+    }
+
+    @Test
+    fun `COR-1 after a create and apply over the applied plan, the next analysis reads the new plan, not the one it replaced`() =
+        runTest {
+            var applied: Long? = APPLIED_ID
+            ownerActivities { applied }
+            // The replaced plan's folder stays in the library: a replace never removes a folder.
+            ownerWrites(listOf("""{"id":$APPLIED_ID,"name":"Winter base"}""")) { applied = FOLDER_ID }
+            bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
+            bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER", body = """{"id":"$OWNER"}""")
+            lateinit var suggestions: SuggestionsHolder
+            val (session, holder) =
+                bed.holder(this, onWritten = { suggestions.markStale() }, onApplied = { a, f -> suggestions.followApplied(a, f) })
+            suggestions = suggestionsFor(session)
+            holder.previewValidPlan()
+            suggestions.analyse().join()
+            assertEquals(
+                APPLIED_ID,
+                suggestions.state.value.context
+                    ?.folderId,
+                "the applied plan, before the write",
+            )
+            assertEquals(APPLIED_ID, suggestions.state.value.selectedFolderId)
+            holder.createAndApply().join()
+            advanceUntilIdle()
+            assertNotNull(holder.state.value.replacePrompt)
+
+            holder.confirmReplace().join()
+            advanceUntilIdle()
+
+            val written = assertIs<CreateResult.Success>(holder.state.value.result)
+            assertTrue(written.applied)
+            assertEquals(FOLDER_ID, written.folderId)
+            assertTrue(suggestions.state.value.stale)
+            suggestions.analyseIfStale().join()
+            assertEquals(
+                FOLDER_ID,
+                suggestions.state.value.context
+                    ?.folderId,
+                "the new plan",
+            )
+            assertEquals(FOLDER_ID, suggestions.state.value.selectedFolderId)
+            session.close()
+        }
+
+    @Test
+    fun `COR-1 a write applied while an analysis of the old plan runs leaves the next analysis on the new plan`() =
+        runTest {
+            ownerActivities(appliedPlanId = APPLIED_ID)
+            ownerWrites(listOf("""{"id":$APPLIED_ID,"name":"Winter base"}""", """{"id":$FOLDER_ID,"name":"Spring 10K"}"""))
+            bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER", body = """{"id":"$OWNER"}""")
+            val wellness = CompletableDeferred<Unit>()
+            bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
+            bed.server.on(HttpMethod.Get, "/athlete/$OWNER/wellness") {
+                wellness.await()
+                respondJson("[]")
+            }
+            val (session, _) = bed.holder(this)
+            val suggestions = suggestionsFor(session)
+            suggestions.analyse().join()
+            assertEquals(APPLIED_ID, suggestions.state.value.selectedFolderId)
+
+            // The second analysis is held at its wellness read while the write's result comes in.
+            val running = suggestions.analyse()
+            testScheduler.runCurrent()
+            suggestions.followApplied(OWNER, FOLDER_ID)
+            wellness.complete(Unit)
+            running.join()
+
+            assertEquals(
+                APPLIED_ID,
+                suggestions.state.value.context
+                    ?.folderId,
+                "the analysis that began before it",
+            )
+            assertEquals(FOLDER_ID, suggestions.state.value.selectedFolderId, "kept for the next")
+            assertTrue(suggestions.state.value.stale)
+            // Another athlete's write changes nothing here.
+            suggestions.followApplied(COACHED, APPLIED_ID)
+            assertEquals(FOLDER_ID, suggestions.state.value.selectedFolderId)
+            session.close()
+        }
+
+    @Test
+    fun `COR-3 and TEST-2 a create that failed after writing, or stopped on an exception, reloads the Dashboard and stales the analysis`() =
+        runTest {
+            ownerActivities(appliedPlanId = APPLIED_ID)
+            val folders = mutableListOf<String>()
+            bed.server.on(HttpMethod.Get, "/athlete/$OWNER/folders") { respondJson(folders.joinToString(",", "[", "]")) }
+            bed.server.on(HttpMethod.Post, "/athlete/$OWNER/folders") {
+                folders += """{"id":$FOLDER_ID,"name":"Spring 10K"}"""
+                respondJson("""{"id":$FOLDER_ID,"name":"Spring 10K"}""")
+            }
+            // The first workout POST is refused, so the first create fails having made its folder.
+            bed.server.onJson(HttpMethod.Post, "/athlete/$OWNER/workouts", HttpStatusCode.BadRequest, "{}")
+            bed.server.onJson(HttpMethod.Post, "/athlete/$OWNER/workouts", body = """{"id":$WORKOUT_ID_BASE}""")
+            // The second create's read-back fails, which stops it on an exception after its writes.
+            bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", HttpStatusCode.BadRequest, "{}")
+            var wellnessRead: CompletableDeferred<Unit>? = null
+            bed.server.on(HttpMethod.Get, "/athlete/$OWNER/wellness") {
+                wellnessRead?.complete(Unit)
+                respondJson("[]")
+            }
+            var staled = 0
+            val applied = mutableListOf<Pair<String, Long?>>()
+            val (session, holder) = bed.holder(this, onWritten = { staled++ }, onApplied = { a, f -> applied += a to f })
+            val dashboard = DashboardHolder(session, backgroundScope)
+            holder.previewValidPlan()
+            dashboard.refresh().join()
+
+            var reloaded = CompletableDeferred<Unit>().also { wellnessRead = it }
+            holder.createOnly().join()
+            advanceUntilIdle()
+            assertIs<CreateResult.Failure>(holder.state.value.result)
+            reloaded.await()
+            assertEquals(1, staled, "a failure after the folder POST")
+            assertEquals(listOf<Pair<String, Long?>>(OWNER to null), applied, "whichever plan is applied is analysed next")
+
+            folders.clear()
+            reloaded = CompletableDeferred<Unit>().also { wellnessRead = it }
+            holder.createOnly().join()
+            advanceUntilIdle()
+            assertTrue(
+                holder.state.value.error
+                    .orEmpty()
+                    .startsWith("Creating the plan stopped:"),
+                holder.state.value.error,
+            )
+            reloaded.await()
+            assertEquals(2, staled, "a write stopped on an exception")
+            assertEquals(listOf<Pair<String, Long?>>(OWNER to null, OWNER to null), applied)
             session.close()
         }
 

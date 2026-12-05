@@ -97,6 +97,10 @@ class SuggestionsHolder(
             { mutableState.update { it.copy(error = null, result = null, revision = null) } },
         )
 
+    // Bumped by [followApplied], so an analysis that began before it never puts back the folder it read.
+    @Volatile
+    private var appliedWrites = 0L
+
     /** Each analysed athlete's writable suggestions in their last analysis, kept across athlete switches (SPEC AC 102). */
     val pendingWritable: StateFlow<Map<String, Int>> = writable.asStateFlow()
 
@@ -119,6 +123,21 @@ class SuggestionsHolder(
      * ([analyseIfStale]).
      */
     fun markStale() = mutableState.update { it.copy(stale = true) }
+
+    /**
+     * After a plan write for [athleteId] that may have changed which plan is applied (the plan builder's or a Realign
+     * write): the analysis is out of date, and the next one reads [folderId], the plan the write applied, or, when null,
+     * whichever plan is applied then, never the folder the last analysis read, which may be the plan it replaced. Nothing
+     * for an athlete no longer selected, whose analysis starts on its applied plan when selected again.
+     */
+    fun followApplied(
+        athleteId: String,
+        folderId: Long?,
+    ) {
+        if (athleteId != session.selectedAthleteId.value) return
+        appliedWrites++
+        mutableState.update { it.copy(selectedFolderId = folderId, stale = true) }
+    }
 
     /** Analyses again when the analysis is [SuggestionsState.stale]; otherwise does nothing. */
     fun analyseIfStale(): Job = if (state.value.stale) analyse() else completedJob()
@@ -342,9 +361,17 @@ class SuggestionsHolder(
             // Until this analysis succeeds, the previous one's cards belong to another folder or to the plan before a write.
             mutableState.update { it.withoutActions() }
             val athleteId = session.selectedAthleteId.value
+            val followed = appliedWrites
             val context = analysis.analyse(state.value.selectedFolderId, methodOverride)
             val at = LocalTime.now(session.services.clock)
-            mutableState.update { it.copy(context = context, selectedFolderId = context.folderId, analysedAt = at) }
+            // After a write that applied another plan meanwhile ([followApplied]), the next analysis reads what it chose.
+            mutableState.update {
+                it.copy(
+                    context = context,
+                    selectedFolderId = if (followed == appliedWrites) context.folderId else it.selectedFolderId,
+                    analysedAt = at,
+                )
+            }
             countWritable(athleteId, context)
         }
     }

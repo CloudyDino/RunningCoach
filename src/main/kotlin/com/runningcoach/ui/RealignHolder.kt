@@ -58,7 +58,8 @@ private class RealignWrite(
  * The Realign card shared by the Plan screen, which opens it on request (SPEC AC 226), and Suggestions, which shows the
  * automatic card and an Away card's Realign action (AC 77, 133). Proposals are computed on [compute]; Accept writes
  * through [RevisionService] once the user confirms replacing the applied plan (AC 146), and [onChanged] runs after a
- * write or a rejection, so the suggestions are analysed again. A card closed for a layoff stays closed for it while the
+ * write or a rejection, so the suggestions are analysed again; before it, [onApplied] after a write that may have
+ * changed which plan is applied ([appliedBy]), with the folder it applied, null when unknown. A card closed for a layoff stays closed for it while the
  * app runs, and an open one keeps its race date, option and prompt, however often the suggestions are analysed again.
  */
 class RealignHolder(
@@ -68,6 +69,7 @@ class RealignHolder(
     private val scope: CoroutineScope,
     private val compute: CoroutineDispatcher,
     private val onChanged: () -> Unit = {},
+    private val onApplied: (athleteId: String, folderId: Long?) -> Unit = { _, _ -> },
 ) {
     private val mutableState = MutableStateFlow(RealignState())
     val state: StateFlow<RealignState> = mutableState.asStateFlow()
@@ -294,6 +296,7 @@ class RealignHolder(
         if ((result as? CreateResult.Failure)?.newDay == true) {
             reanalysed { Realigner.propose(it, shown?.raceDate, shown?.option) }.join()
         }
+        appliedBy(result)?.let { onApplied(athleteId, it.folderId) }
         onChanged()
         refresh()
     }
@@ -305,6 +308,7 @@ class RealignHolder(
     ) {
         if (athleteId != session.selectedAthleteId.value) return
         mutableState.update { it.copy(proposal = null, error = "Realigning stopped: ${failure.message}. $CHECK_INTERVALS") }
+        onApplied(athleteId, null)
         onChanged()
     }
 
