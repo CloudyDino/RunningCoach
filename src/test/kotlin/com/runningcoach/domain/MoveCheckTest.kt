@@ -6,6 +6,7 @@ import com.runningcoach.domain.RuleFixtures.FOLDER_ID
 import com.runningcoach.domain.RuleFixtures.SINGLES
 import com.runningcoach.domain.RuleFixtures.easyMi
 import com.runningcoach.domain.RuleFixtures.easyMin
+import com.runningcoach.domain.RuleFixtures.iRep
 import com.runningcoach.domain.RuleFixtures.longMi
 import com.runningcoach.domain.RuleFixtures.mi
 import com.runningcoach.domain.RuleFixtures.session
@@ -297,6 +298,92 @@ class MoveCheckTest {
         val second = on(dec(14), session(2, tRep()), "Second session")
 
         assertEquals(emptyList(), check(input(racePlan(extra = listOf(second)), dec(22), dec(17))).violations)
+    }
+
+    @Test
+    fun `AC 56 and 57 a rule already broken in one week still lists the move's new finding of that rule in another week`() {
+        // The week of Mon 14 Dec already holds two sessions; Tue 29 Dec's session moves into the week of Mon 21 Dec.
+        val second = on(dec(14), session(2, tRep()), "Second session")
+        val quality = Rule.R6.checkName
+
+        val result = check(input(racePlan(extra = listOf(second)), dec(29), dec(24)))
+
+        assertEquals(listOf(dec(21)), result.violations.filter { it.label == quality }.map { it.weekMonday })
+    }
+
+    @Test
+    fun `AC 51 a Singles week allows two sessions at up to 5 runs a week and three at 6, judged at each boundary`() {
+        // Two sub-T sessions a week (Tue, Thu); Tue 15 Dec's moves onto Sat 12 Dec's easy run, a third in that week.
+        val week = { monday: LocalDate ->
+            singlesWeek(monday).map { if (it.name == "Sub-T Sat") on(monday.plusDays(5), listOf(easyMin(50)), "Easy 50 min") else it }
+        }
+        val plan = classify((0L until 3).flatMap { week(start.plusWeeks(it)) }, SINGLES, raceDate = null)
+        val base = input(plan, dec(15), dec(12)).copy(raceDate = null, intent = PlanIntent(PlanType.BASE, levels = noRise))
+        val move = { runs: Int -> check(base.copy(runsPerWeek = runs)) }
+        val quality = Rule.R6.checkName
+
+        assertEquals(listOf(dec(7)), move(5).violations.filter { it.label == quality }.map { it.weekMonday })
+        assertEquals(emptyList(), move(6).violations.filter { it.label == quality })
+    }
+
+    @Test
+    fun `AC 56 an easy run moved out of a week that lifts its session over the zone cap lists the quality-cap rule for that week`() {
+        // 2.5 mi at T in a 27.5 mi week is 9.1%; without Wed 16 Dec's 5 mi run it is 11.1%, over Daniels' 10% cap.
+        val week = { monday: LocalDate ->
+            danielsWeek(monday).map { if (it.name == "Threshold") it.copy(doc = WorkoutDoc(session(2, tRep(1.25)))) else it }
+        }
+
+        val result = check(input(racePlan(week = week), dec(16), dec(24)))
+
+        assertEquals(listOf(dec(14)), result.violations.filter { it.label == Rule.R3.checkName }.map { it.weekMonday })
+    }
+
+    @Test
+    fun `AC 56 an interval session moved into the three weeks before race week lists the no-interval rule for that week`() {
+        // Thu 25 Feb's I session, in the fourth week before race week, onto the free Thu 4 Mar, in the third.
+        val intervals = on(LocalDate.of(2027, 2, 25), session(4, iRep()), "Intervals")
+
+        val result = check(input(racePlan(extra = listOf(intervals)), LocalDate.of(2027, 2, 25), mar(4)))
+
+        assertEquals(listOf(mar(1)), result.violations.filter { it.label == Rule.R4.checkName }.map { it.weekMonday })
+    }
+
+    @Test
+    fun `a folder starting on a Thursday keys its week volumes and rule-table violations by the same calendar Mondays`() {
+        val thursday = dec(10)
+        val external = { date: LocalDate, steps: List<StepNode>, name: String ->
+            val day = ChronoUnit.DAYS.between(thursday, date).toInt()
+            workout(day + 1L, day, steps, name)
+        }
+        val workouts =
+            listOf(
+                external(dec(14), listOf(easyMi(5.0)), "Easy 5 mi"),
+                external(dec(15), listOf(easyMi(5.0)), "Easy 5 mi"),
+                external(dec(20), listOf(longMi(9.0)), "Long Run 9 mi"),
+                external(dec(22), listOf(easyMi(5.0)), "Easy 5 mi"),
+                external(dec(28), listOf(easyMi(5.0)), "Easy 5 mi"),
+            )
+        val plan = WorkoutClassifier.classify(FolderSnapshot(FOLDER_ID, "External", thursday), workouts, DANIELS, null)
+        // Tue 22 Dec's run onto Wed 16 Dec lifts the folder week from Thu 10 Dec to 15 mi, over its 14 mi ceiling.
+        val move =
+            input(plan, dec(22), dec(16)).copy(
+                sourceWorkoutId = ChronoUnit.DAYS.between(thursday, dec(22)) + 1,
+                raceDate = null,
+                intent = PlanIntent.NONE,
+                external = true,
+                effectiveCeiling = mi(14.0),
+                basis = ProgressionBasis(mi(40.0), recentLongestRun = mi(12.0)),
+            )
+
+        val result = check(move)
+
+        // Mon 14 to Sun 20 Dec holds 19 mi, then 24; Mon 21 to Sun 27 Dec 5 mi, then none.
+        assertEquals(listOf(dec(14), dec(21)), result.weekVolumes.map { it.monday })
+        val expected = listOf(mi(19.0), mi(24.0), mi(5.0), 0.0)
+        expected.zip(result.weekVolumes.flatMap { listOf(it.before, it.after) }).forEach { (e, a) -> assertEquals(e, a, 1e-6) }
+        val ceiling = result.violations.filter { it.label == Rule.R1.checkName }.map { it.weekMonday }
+        assertEquals(listOf(dec(14)), ceiling)
+        assertTrue(ceiling.all { monday -> result.weekVolumes.any { it.monday == monday } })
     }
 
     @Test

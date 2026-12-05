@@ -3,7 +3,6 @@ package com.runningcoach.domain
 import com.runningcoach.domain.VolumeMath.VOLUME_EPSILON
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
-import kotlin.math.abs
 
 /**
  * What moving plan workout [sourceWorkoutId] of [plan] to [destination] is checked against (move SPEC AC 30–64): the
@@ -52,7 +51,10 @@ data class MoveViolation(
     val weekMonday: LocalDate? = null,
 )
 
-/** The planned volume of the week starting [monday], in the plan method's unit, [before] and [after] the move. */
+/**
+ * The planned volume of the Monday–Sunday week starting [monday], in the plan method's unit, [before] and [after] the
+ * move: the calendar week the rule-table violations are keyed by, also for a folder that starts on another weekday.
+ */
 data class MoveWeekVolume(
     val monday: LocalDate,
     val before: Double,
@@ -95,8 +97,6 @@ object MoveCheck {
     // How an away period without a note is named.
     private const val AWAY_NAME = "Away"
 
-    private val HARD = setOf(WorkoutKind.QUALITY, WorkoutKind.LONG)
-
     fun check(input: MoveCheckInput): MoveCheckResult {
         // Without the athlete's own date, neither today nor the past is known.
         if (!input.timeZoneValid) return blocked(NO_TIME_ZONE)
@@ -119,10 +119,11 @@ object MoveCheck {
             sessions.flatMap { availability(input, moved, it) + downWeek(input, start, it) + taper(moved.method, it, raceDay) } +
                 spacing(moved, sessions) +
                 ruleTable(input, current, moved)
-        val weeks =
+        // Calendar Monday weeks, as the rule-table violations are keyed, whatever weekday the folder starts on.
+        val mondays =
             changes
                 .flatMap { listOf(it.from, it.to) }
-                .map { weekIndexFrom(start, it) }
+                .map(::mondayOnOrBefore)
                 .distinct()
                 .sorted()
         return MoveCheckResult(
@@ -130,9 +131,13 @@ object MoveCheck {
             changes = changes,
             hardBlocks = blocks,
             violations = violations,
-            weekVolumes = weeks.map { MoveWeekVolume(start.plusWeeks(it.toLong()), current.weekVolume(it), moved.weekVolume(it)) },
+            weekVolumes = mondays.map { MoveWeekVolume(it, current.volumeInWeekOf(it), moved.volumeInWeekOf(it)) },
         )
     }
+
+    /** The planned volume of the Monday–Sunday week starting [monday]. */
+    private fun AnalysedPlan.volumeInWeekOf(monday: LocalDate): Double =
+        workouts.filter { mondayOnOrBefore(it.date) == monday }.sumOf { it.volume }
 
     private fun blocked(block: String) = MoveCheckResult(null, emptyList(), listOf(block), emptyList(), emptyList())
 
@@ -279,14 +284,9 @@ object MoveCheck {
         raceDay: LocalDate?,
     ): List<MoveViolation> {
         val race = raceDay ?: return emptyList()
-        val window =
-            when (session.kind) {
-                WorkoutKind.LONG -> method.longRunMinDaysBeforeRace
-                WorkoutKind.QUALITY -> method.qualityMinDaysBeforeRace
-                WorkoutKind.EASY, WorkoutKind.RACE -> return emptyList()
-            }
+        val window = HardDays.raceWindow(method, session.kind) ?: return emptyList()
+        if (!HardDays.inRaceWindow(method, session.kind, session.date, race)) return emptyList()
         val days = ChronoUnit.DAYS.between(session.date, race)
-        if (days !in 0 until window) return emptyList()
         return listOf(
             MoveViolation(
                 RACE_TAPER,
@@ -298,17 +298,17 @@ object MoveCheck {
 
     /**
      * Each long run or session next to another one, only where one of the pair is a moved session (AC 45–50): the same
-     * rule as AwayRule's `fits`, an app default with no book source. A pair is listed once.
+     * rule as AwayRule's `fits` ([HardDays]), an app default with no book source. A pair is listed once.
      */
     private fun spacing(
         plan: AnalysedPlan,
         sessions: List<ClassifiedWorkout>,
     ): List<MoveViolation> =
         sessions
-            .filter { it.kind in HARD }
+            .filter { HardDays.isHard(it.kind) }
             .flatMap { moved ->
                 plan.workouts
-                    .filter { it !== moved && it.kind in HARD && abs(ChronoUnit.DAYS.between(moved.date, it.date)) == 1L }
+                    .filter { HardDays.nextTo(moved, it) }
                     .map { setOf(moved.workout.id, it.workout.id) }
             }.distinct()
             .map { ids ->

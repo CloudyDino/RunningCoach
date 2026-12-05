@@ -9,6 +9,7 @@ import com.runningcoach.domain.DateStretch
 import com.runningcoach.domain.GoalMove
 import com.runningcoach.domain.GoalUpdate
 import com.runningcoach.domain.GradedReturn
+import com.runningcoach.domain.HardDays
 import com.runningcoach.domain.LaterRaceNote
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.PlanAvailability
@@ -292,14 +293,8 @@ private class Away(
         val placed = revised.workouts.single { it.workout.id == targetId }
         val share = placed.weekIndex !in WorkoutClassifier.judgedLongRunWeeks(revised, input.planIntent)
         val caps = revised.week(placed.weekIndex).filter { it.kind == WorkoutKind.QUALITY }.all { QualityRules.withinCaps(revised, it) }
-        val spaced =
-            revised.workouts.none {
-                it !== placed &&
-                    (it.kind == WorkoutKind.LONG || it.kind == WorkoutKind.QUALITY) &&
-                    abs(ChronoUnit.DAYS.between(placed.date, it.date)) == 1L
-            }
-        val minDays = if (kind == WorkoutKind.LONG) method.longRunMinDaysBeforeRace else method.qualityMinDaysBeforeRace
-        val tapered = input.raceDate?.let { ChronoUnit.DAYS.between(placed.date, it) !in 0 until minDays } ?: true
+        val spaced = revised.workouts.none { HardDays.nextTo(placed, it) }
+        val tapered = input.raceDate?.let { !HardDays.inRaceWindow(method, kind, placed.date, it) } ?: true
         return share && caps && spaced && tapered
     }
 
