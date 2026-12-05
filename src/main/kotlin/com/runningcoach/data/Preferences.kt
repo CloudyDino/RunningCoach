@@ -241,7 +241,8 @@ data class MovedEventRecord(
 
 /**
  * An accepted deviation of [PlanRecord.acceptedDeviations] (`AcceptedDeviation`): plan slot [workoutId] on [date], the
- * violation's [label], its rule-table week's Monday [weekMonday] (dates `YYYY-MM-DD`), and the user's [reason].
+ * violation's [label], its rule-table week's Monday [weekMonday] (dates `YYYY-MM-DD`), the user's [reason], and the
+ * workouts its rule targets, each workout id to its date ([targets]; none: the slot itself).
  */
 @Serializable
 data class AcceptedDeviationRecord(
@@ -250,6 +251,7 @@ data class AcceptedDeviationRecord(
     val label: String,
     val weekMonday: String? = null,
     val reason: String,
+    val targets: Map<Long, String> = emptyMap(),
 )
 
 /** The days [first] through [last] (`YYYY-MM-DD`), as `DateStretch` holds them. */
@@ -318,7 +320,8 @@ data class ProgressionBasisRecord(
  * - a `movedEvents` entry a development build stored as a bare workout id, with no athlete, is dropped: an event id
  *   that names no calendar is never matched or removed;
  * - a `movedWorkouts` entry that is not a workout id to a date text, or an `acceptedDeviations` entry missing a field
- *   it needs, is dropped, so one bad entry never keeps the rest of the file from loading.
+ *   it needs or whose `targets` are not workout ids to date texts, is dropped, so one bad entry never keeps the rest of
+ *   the file from loading.
  */
 internal object StoredPlanRecordSerializer : JsonTransformingSerializer<PlanRecord>(PlanRecord.serializer()) {
     override fun transformDeserialize(element: JsonElement): JsonElement {
@@ -372,7 +375,11 @@ internal object StoredPlanRecordSerializer : JsonTransformingSerializer<PlanReco
         entry is JsonObject &&
             (entry["workoutId"] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull != null &&
             listOf("date", "label", "reason").all { entry[it].isText() } &&
-            entry["weekMonday"].let { it.isAbsent() || it.isText() }
+            entry["weekMonday"].let { it.isAbsent() || it.isText() } &&
+            entry["targets"].let { targets ->
+                targets.isAbsent() ||
+                    (targets is JsonObject && targets.all { (id, date) -> id.toLongOrNull() != null && date.isText() })
+            }
 }
 
 /** Reads and writes [AppPreferences] as one JSON file; use a single store per file so its updates are serialised. */

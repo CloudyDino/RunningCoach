@@ -43,14 +43,16 @@ data class MoveChange(
 
 /**
  * A rule the move breaks, which an accepted deviation may override: its [label], a one-line [reason], for a rule-table
- * violation the Monday of its week, and the receiving slots ([MoveChange.receivingWorkoutId]) of the moved sessions it
- * concerns, whose records store it once accepted (AC 110, 111).
+ * violation the Monday of its week and the workouts its rule's findings there are about ([targets], each on its date in
+ * the moved plan), and the receiving slots ([MoveChange.receivingWorkoutId]) of the moved sessions it concerns, whose
+ * records store it once accepted (AC 110, 111).
  */
 data class MoveViolation(
     val label: String,
     val reason: String,
     val weekMonday: LocalDate? = null,
     val workoutIds: Set<Long> = emptySet(),
+    val targets: Map<Long, LocalDate> = emptyMap(),
 )
 
 /**
@@ -348,7 +350,8 @@ object MoveCheck {
     /**
      * Each plan-check rule finding of the [moved] plan in a week where the [current] plan has none of that rule (AC 56,
      * 57), labelled with the rule's check name; both plans judged as the plan builder's checks judge one. It concerns the
-     * moved [sessions] that land in its week, or all of them when none does or it has no week.
+     * moved [sessions] that land in its week, or all of them when none does or it has no week, and targets the workouts
+     * the rule's suggestions there are about, which may be other workouts of that week.
      */
     private fun ruleTable(
         input: MoveCheckInput,
@@ -359,7 +362,7 @@ object MoveCheck {
         val planBasis = input.basis.takeUnless { input.external }
 
         fun findings(plan: AnalysedPlan) =
-            RulesEngine.planFindings(
+            RulesEngine.planFindingTargets(
                 plan,
                 input.today,
                 input.runsPerWeek,
@@ -369,8 +372,9 @@ object MoveCheck {
                 planBasis,
                 input.intent,
             )
-        val before = findings(current).toSet()
-        return findings(moved)
+        val before = findings(current).keys
+        val after = findings(moved)
+        return after.keys
             .filter { it !in before }
             .sortedWith(compareBy<PlanFinding> { it.rule.ordinal }.thenBy(nullsFirst()) { it.weekMonday })
             .map { finding ->
@@ -381,6 +385,7 @@ object MoveCheck {
                     monday?.let { "In the week of ${formatDisplayDate(it)}" } ?: "Across the plan's weeks",
                     monday,
                     inWeek.map { it.workout.id }.toSet(),
+                    after.getValue(finding),
                 )
             }
     }

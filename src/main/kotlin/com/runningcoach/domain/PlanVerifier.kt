@@ -352,13 +352,18 @@ object PlanVerifier {
 
     /**
      * One INFO check for each deviation the plan record stores (move SPEC AC 118, 119), with its workout's date, its label
-     * and its reason; one whose workout is on another date now says it has lapsed (AC 126).
+     * and its reason; one a workout of which is on another date now says it has lapsed (AC 126).
      */
     private fun deviationChecks(input: VerificationInput): List<CheckResult> {
         val start = input.folder.startDate
         val dates = input.workouts.associate { it.id to start?.plusDays(it.day.toLong()) }
         return input.acceptedDeviations.map { d ->
-            val lapsed = if (dates[d.workoutId] == d.date) "" else " (lapsed: workout ${d.workoutId} is on another date)"
+            val away =
+                d.involved.entries
+                    .sortedBy { it.key != d.workoutId }
+                    .firstOrNull { (id, date) -> dates[id] != date }
+                    ?.key
+            val lapsed = if (away == null) "" else " (lapsed: workout $away is on another date)"
             CheckResult(
                 CheckNames.ACCEPTED_DEVIATION,
                 CheckStatus.INFO,
@@ -535,51 +540,66 @@ object PlanVerifier {
         if (!type.hasLongRuns) return result(CheckNames.LONG_RUN, true, "no long run in a $type plan")
         val violations = WorkoutClassifier.longRunShareViolations(plan, input.intent)
         val share = "long run above ${method.longRunMaxShare} of its week in weeks $violations"
-        val (failing, check) =
+        // The over-share weeks the check blames, and how many of them may stand without an accepted deviation.
+        val (failing, allowed, check) =
             when (val scope = input.scope) {
                 VerificationScope.AfterCreate -> {
                     // Weeks around recorded time away are left out, as rule 2 leaves them out (SPEC AC 223).
                     val flagged = WorkoutClassifier.judgedLongRunWeeks(plan, input.intent)
-                    flagged to
+                    Triple(
+                        flagged,
+                        0,
                         result(
                             CheckNames.LONG_RUN,
                             flagged.isEmpty(),
                             "$share; beyond ${method.longRunExceptionAllowance} exceptions: $flagged",
-                        )
+                        ),
+                    )
                 }
-                is VerificationScope.AfterAccept -> violations to withinCount(violations, scope.preEditLongRunFlagged, method, share)
-                is VerificationScope.AfterMove -> violations to withinCount(violations, scope.preMoveLongRunFlagged, method, share)
+                is VerificationScope.AfterAccept -> withinCount(violations, scope.preEditLongRunFlagged, method, share)
+                is VerificationScope.AfterMove -> withinCount(violations, scope.preMoveLongRunFlagged, method, share)
             }
-        return if (check.status == CheckStatus.FAIL) acknowledged(check, failing, plan, input) else check
+        return if (check.status == CheckStatus.FAIL) acknowledged(check, failing, allowed, plan, input) else check
     }
 
-    /** PASS when [violations] number no more than the larger of [before], the count before the write, and the allowance. */
+    /**
+     * PASS when [violations] number no more than the larger of [before], the count before the write, and the allowance:
+     * the weeks, that limit and the check.
+     */
     private fun withinCount(
         violations: List<Int>,
         before: Int,
         method: TrainingMethod,
         share: String,
-    ): CheckResult {
+    ): Triple<List<Int>, Int, CheckResult> {
         val limit = maxOf(before, method.longRunExceptionAllowance)
-        return result(CheckNames.LONG_RUN, violations.size <= limit, "$share; ${violations.size} weeks, at most $limit allowed")
+        return Triple(
+            violations,
+            limit,
+            result(CheckNames.LONG_RUN, violations.size <= limit, "$share; ${violations.size} weeks, at most $limit allowed"),
+        )
     }
 
     /**
-     * The failed long-run [check] as INFO, with the reasons given, when each of its [failing] weeks holds a workout with
-     * an accepted long-run-share deviation that applies (move SPEC AC 127); else as it is (AC 128).
+     * The failed long-run [check] as INFO, with the reasons given, when no more than [allowed] of its [failing] weeks hold
+     * no workout an accepted long-run-share deviation that applies covers (move SPEC AC 127): after a create, every
+     * flagged week needs one; after an accept or a move, the weeks left without one must fit the weeks the check already
+     * allows over the share: the method's exceptions, or as many as the plan held before the write. Else as it is (AC 128).
      */
     private fun acknowledged(
         check: CheckResult,
         failing: List<Int>,
+        allowed: Int,
         plan: AnalysedPlan,
         input: VerificationInput,
     ): CheckResult {
         val label = Rule.R2.checkName
         val accepted = PlanDeviations.live(input.acceptedDeviations, plan).filter { it.label == label }
         val weeks = plan.workouts.associate { it.workout.id to it.weekIndex }
-        val acceptedWeeks = accepted.mapNotNull { weeks[it.workoutId] }.toSet()
-        if (failing.isEmpty() || !acceptedWeeks.containsAll(failing)) return check
-        val reasons = accepted.filter { weeks[it.workoutId] in failing }.joinToString("; ") { it.reason }
+        val weeksOf = { d: AcceptedDeviation -> d.covered.mapNotNull(weeks::get).toSet() }
+        val acceptedWeeks = accepted.flatMap(weeksOf).toSet() intersect failing.toSet()
+        if (acceptedWeeks.isEmpty() || failing.count { it !in acceptedWeeks } > allowed) return check
+        val reasons = accepted.filter { d -> weeksOf(d).any { it in acceptedWeeks } }.joinToString("; ") { it.reason }
         return check.copy(status = CheckStatus.INFO, detail = "${check.detail}; accepted deviation: $reasons")
     }
 

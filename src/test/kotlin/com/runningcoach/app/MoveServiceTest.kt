@@ -1073,6 +1073,46 @@ class MoveServiceTest {
         }
 
     @Test
+    fun `move C COR-2 an accepted rule-table violation stores the workouts its rule targets, which lapse it when they move`() =
+        runTest {
+            // AC 60's fixture: the week of Mon 7 Dec plans 28 mi under a 30 mi stored ceiling; Tue 15 Dec's 4 mi moves in.
+            val intervals = Intervals().apply { steps = true }
+            listOf("- 8mi easy", "- 7mi easy", "- 13mi long").forEachIndexed { i, d -> intervals.workouts[i].description = d }
+            intervals.events.take(3).forEachIndexed { i, e -> e.description = intervals.workouts[i].description }
+            val service = service(record().copy(peakCeiling = mi(30.0)))
+            val preview = service.ready(3004, dec(10))
+            val ceiling = preview.check.violations.single { it.label == ceilingRule }
+            assertTrue(ceiling.targets.isNotEmpty(), "$ceiling")
+
+            assertIs<MoveSaveResult.Success>(service.save(preview, accepted = true, reason = "Big week"))
+
+            val stored = storedRecord().acceptedDeviations.single { it.label == ceilingRule }
+            assertEquals(ceiling.targets.mapValues { it.value.toString() }, stored.targets)
+            // Moving one of its targets lapses it, as moving its own session does.
+            val target = ceiling.targets.keys.first { it != 3004L }
+            val away = assertIs<MovePreviewResult.Ready>(service.preview(FOLDER_ID, target, dec(12))).preview
+            assertEquals(listOf("Big week"), away.lapsing.map { it.reason })
+        }
+
+    @Test
+    fun `move C COR-2 a swap takes a stored deviation's targets along with their sessions`() =
+        runTest {
+            Intervals()
+            val service = service()
+            // Accepted for Tue 8 Dec's run, its rule targeting Sun 13 Dec's long run.
+            val held =
+                AcceptedDeviationRecord(3001, "2026-12-08", ceilingRule, "2026-12-07", "Big week", mapOf(3003L to "2026-12-13"))
+            store.update { p -> p.copy(plans = mapOf(FOLDER_ID.toString() to record().copy(acceptedDeviations = listOf(held)))) }
+            // The long run swaps into Tue 15 Dec's slot.
+            val preview = service.ready(3003, dec(15))
+            assertEquals(listOf("Big week"), preview.lapsing.map { it.reason })
+
+            assertIs<MoveSaveResult.Success>(service.save(preview, accepted = true, reason = "Swap"))
+
+            assertEquals(held.copy(targets = mapOf(3004L to "2026-12-13")), storedRecord().acceptedDeviations.first())
+        }
+
+    @Test
     fun `AC 126 a moved session's deviation lapses, kept in the record and warned of, and applies again once it returns`() =
         runTest {
             Intervals()

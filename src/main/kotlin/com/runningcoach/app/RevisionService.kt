@@ -65,6 +65,7 @@ class RevisionService(
             val start = mondayOnOrBefore(first)
             val revised = PlanRevision.workouts(dated, action.ops, first.minusDays(1), start)
             val plan = analysed(ctx, folder, replaced)
+            val carry = PlanDeviations.carry(DtoMapping.acceptedDeviations(replaced), plan, revised)
             FolderToWrite(
                 name = folder.name,
                 folderStart = start,
@@ -87,7 +88,8 @@ class RevisionService(
                         ownerId,
                     )
                 },
-                deviations = PlanDeviations.carry(DtoMapping.acceptedDeviations(replaced), plan, revised).carried,
+                deviations = carry.carried,
+                deviationSlots = carry.heldAt,
             )
         }
     }
@@ -140,7 +142,7 @@ class RevisionService(
                         FolderToWrite.of(realigned.plan, raceDate = null) { shiftedRecord(replaced, proposal, it, athleteId, ownerId) }
                 }
             val carry = PlanDeviations.carry(DtoMapping.acceptedDeviations(replaced), analysed(ctx, folder, replaced), written.workouts)
-            written.copy(deviations = carry.carried)
+            written.copy(deviations = carry.carried, deviationSlots = carry.heldAt)
         }
     }
 

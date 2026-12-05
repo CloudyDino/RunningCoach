@@ -78,6 +78,26 @@ class PlanDeviationTest {
     }
 
     @Test
+    fun `move C COR-2 a deviation with targets applies while each workout it involves is on its date, and a revision carries them all`() {
+        // Accepted for the Monday run's move, its rule targeting Sunday's long run.
+        val targeted = AcceptedDeviation(1, dec(8), "Long run within its share of each week", dec(7), "Short week", mapOf(3L to dec(13)))
+
+        assertEquals(listOf(targeted), PlanDeviations.live(listOf(targeted), plan))
+        assertEquals(emptyList(), PlanDeviations.live(listOf(targeted.copy(targets = mapOf(3L to dec(12)))), plan))
+        assertEquals(listOf(targeted), PlanDeviations.involving(listOf(targeted), 3))
+        assertEquals(emptyList(), PlanDeviations.involving(listOf(targeted), 2))
+
+        // A revised folder from Wed 9 Dec holding the Monday run and the long run unchanged, after a new workout.
+        val revisedFolder = listOf(FolderWorkout(0, dec(9), "Easy 3 mi", "- 3mi easy"), revised(1, start), revised(3, start))
+        val carry = PlanDeviations.carry(listOf(targeted), plan, revisedFolder)
+        assertEquals(listOf(IndexedValue(1, targeted)), carry.carried)
+        assertEquals(mapOf(1L to 1, 3L to 2), carry.heldAt)
+        // A revision that rewrites the long run drops it.
+        val rewritten = revised(3, start).copy(description = "- 6mi easy")
+        assertEquals(listOf(targeted), PlanDeviations.carry(listOf(targeted), plan, listOf(revised(1, start), rewritten)).dropped)
+    }
+
+    @Test
     fun `AC 66 a stored reason is trimmed and holds at most 200 characters`() {
         assertEquals("Work trip", PlanDeviations.storedReason("  Work trip \n"))
         assertEquals(PlanDeviations.MAX_REASON_LENGTH, PlanDeviations.storedReason("x".repeat(250)).length)

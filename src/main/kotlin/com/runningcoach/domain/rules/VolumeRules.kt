@@ -384,6 +384,7 @@ internal object VolumeRules {
             comparedValues =
                 listOf(long.workout.id.toString(), long.date.toString(), formatDecimal(method.longRunMaxShare), formatVolume(method, rest)),
             date = long.date,
+            subject = long,
         )
 
     /**

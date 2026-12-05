@@ -642,13 +642,19 @@ move again under the athlete's write lock and stops, with a fresh preview, if an
   book source)
 - **Accepted deviations**: with a violation and no hard block, Save needs **Accept deviation** and a reason of at most
   200 characters. The plan record stores each accepted violation for the slot that holds the session, with its date,
-  label, week and reason; it applies while that workout is on that date, lapses while it is moved elsewhere, and a swap
-  takes it along. While it applies, the analysis leaves out the matching suggestion: rule 2, 3 or 6 for that workout,
-  rule 1 for its week, rule 4 for that workout by "Race taper", and no Away or Limited card changes it, while other
-  workouts keep theirs. Every verification report lists each one as an INFO `accepted-deviation` check, and the long-run
-  check reads INFO with the reason when each failing week holds one; a structural or move check is never waived. A
-  revision keeps a deviation only for a session it leaves unchanged and lists each one it drops. app default (no book
-  source)
+  label, week and reason, and for a plan check the workouts that check's suggestions in that week are about (say the
+  week's long run, when moving an easy run out left it over its share). It applies while every workout it involves is
+  on its stored date, lapses while any of them is elsewhere (and applies again once it returns), and a swap takes it
+  along. While it applies, the analysis leaves out the matching suggestion, an advisory that cannot edit its workout
+  included: rule 2, 3 or 6 for the workouts it covers (those targets, else the moved session), rule 1 for its week, rule
+  4 for its workout by "Race taper"; an "Unavailable day" keeps Away cards from changing its workout and a "Limited
+  day" keeps Limited cards from changing it, each only cards of its own kind, while other workouts keep theirs. Every
+  verification report lists each one as an INFO `accepted-deviation` check. The long-run check reads INFO with the
+  reason when the weeks over the share that no deviation covers fit what the check allows (after a create, none; after
+  an accept or a move, the method's exceptions or the count before it); a structural or move check is never waived.
+  Accepting a suggestion drops the deviations involving the workout it rewrites before its read-back, and a revision
+  keeps a deviation only when it leaves each of its sessions unchanged, and lists each one it drops. app default (no
+  book source)
 - **Dropped-link fallback**: the move reads back the folder and the moved events with GET only (`move-workout`,
   `move-event`, `event-link`, `duplicate-event`, and the folder's checks, whose id order leaves out moved workouts). An
   event read back without `plan_folder_id` or `plan_workout_id`, or not read back at all, is mapped in the plan record

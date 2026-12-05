@@ -458,6 +458,46 @@ class AcceptServiceTest {
         }
 
     @Test
+    fun `move C COR-8 an Accept's report neither lists nor is waived by the deviations its edit drops, its rule's targets too`() =
+        runTest {
+            Intervals(appliedPlanId = OTHER_FOLDER_ID)
+            val edited = AcceptedDeviationRecord(WORKOUT_ID, workoutDate.toString(), "Back-to-back hard days", null, "Club night")
+            // Accepted for another workout's move, its rule targeting the workout the edit rewrites.
+            val targeting =
+                AcceptedDeviationRecord(
+                    OTHER_WORKOUT_ID,
+                    workoutDate.toString(),
+                    "Long run within its share of each week",
+                    null,
+                    "Short week",
+                    mapOf(WORKOUT_ID to workoutDate.toString()),
+                )
+            val other = AcceptedDeviationRecord(OTHER_WORKOUT_ID, workoutDate.toString(), "Limited day", null, "Short day")
+            val record = PlanRecord(FOLDER_ID, OWNER, COACHED, MethodId.DANIELS.name, acceptedDeviations = listOf(edited, targeting, other))
+            val store = PreferencesStore(dir.resolve("preferences.json"))
+            store.update { it.copy(plans = mapOf(FOLDER_ID.toString() to record)) }
+
+            val result = assertIs<AcceptResult.Success>(service().accept(suggestion(), context.copy(analysedRecord = record)))
+
+            assertEquals(
+                listOf(other),
+                store
+                    .load()
+                    .plans
+                    .getValue(FOLDER_ID.toString())
+                    .acceptedDeviations,
+            )
+            assertEquals(
+                listOf(
+                    "workout $OTHER_WORKOUT_ID on $workoutDate: Limited day — Short day (lapsed: workout $OTHER_WORKOUT_ID is on another date)",
+                ),
+                result.report.checks
+                    .filter { it.name == CheckNames.ACCEPTED_DEVIATION }
+                    .map { it.detail },
+            )
+        }
+
+    @Test
     fun `move AC 149 and 152 an accepted Rule 4 edit drops its workout's deviations and keeps every other under its own id`() =
         runTest {
             // A Rule 4 Accept rewrites its workout in place, under the same id: no session gets a new id, so every other

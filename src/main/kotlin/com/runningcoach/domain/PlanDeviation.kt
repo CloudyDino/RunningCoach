@@ -5,7 +5,8 @@ import java.time.LocalDate
 /**
  * A move's violation the user accepted with their [reason] (move SPEC AC 110): stored for the plan slot [workoutId]
  * holding the moved session, on its [date] when accepted, with the violation's [label] and, for a rule-table violation,
- * its week's Monday. It applies while that workout is on [date] (AC 126).
+ * its week's Monday and the [targets] its rule targets, each on its date then (empty: the moved session itself). It
+ * applies while every workout it involves ([involved]) is on its stored date (AC 126).
  */
 data class AcceptedDeviation(
     val workoutId: Long,
@@ -13,16 +14,25 @@ data class AcceptedDeviation(
     val label: String,
     val weekMonday: LocalDate?,
     val reason: String,
-)
+    val targets: Map<Long, LocalDate> = emptyMap(),
+) {
+    /** Each workout the deviation involves, the moved session's slot and the rule's targets, with its stored date. */
+    val involved: Map<Long, LocalDate> get() = targets + (workoutId to date)
+
+    /** The workouts whose findings the deviation answers for: the rule's [targets], else the moved session's slot. */
+    val covered: Set<Long> get() = targets.keys.ifEmpty { setOf(workoutId) }
+}
 
 /**
  * What a revision keeps of a plan's live accepted deviations (move SPEC AC 147–152): each [carried] one with the index,
- * in the revised workouts, of the one holding its unchanged session; each [dropped] one, whose session the revision
- * changes or leaves out.
+ * in the revised workouts, of the one holding its unchanged session; each [dropped] one, a session of which the revision
+ * changes or leaves out. [heldAt] gives, for each workout a carried one involves, the index of the revised workout
+ * holding it, so its [AcceptedDeviation.targets] follow too.
  */
 data class DeviationCarry(
     val carried: List<IndexedValue<AcceptedDeviation>>,
     val dropped: List<AcceptedDeviation>,
+    val heldAt: Map<Long, Int> = emptyMap(),
 )
 
 object PlanDeviations {
@@ -39,19 +49,32 @@ object PlanDeviations {
     fun lapsedNote(deviation: AcceptedDeviation): String =
         "Accepted deviation \"${deviation.label} — ${deviation.reason}\" no longer applies on the new date"
 
-    /** Those of [deviations] whose workout is still on the date stored for it in [plan]; the rest have lapsed (AC 126). */
+    /** Those of [deviations] whose workouts are all still on the dates stored for them in [plan]; the rest have lapsed (AC 126). */
     fun live(
         deviations: List<AcceptedDeviation>,
         plan: AnalysedPlan,
-    ): List<AcceptedDeviation> {
-        val dates = plan.workouts.associate { it.workout.id to it.date }
-        return deviations.filter { dates[it.workoutId] == it.date }
-    }
+    ): List<AcceptedDeviation> = live(deviations, plan.workouts.associate { it.workout.id to it.date })
 
     /**
-     * Whether one of [live], deviations that apply, acknowledges a finding of [rule] on the workout [workoutId] dated
-     * [date] (move SPEC AC 120–125, 145): rule 1's for any workout of the deviation's week, the others' for its own
-     * workout only, each by the labels that answer for it; a finding of any other rule is never acknowledged.
+     * Those of [deviations] each workout of which ([AcceptedDeviation.involved]) is on its stored date by [dates], workout
+     * id to date; one any of whose workouts left its date has lapsed, and applies again once it returns (AC 126).
+     */
+    fun live(
+        deviations: List<AcceptedDeviation>,
+        dates: Map<Long, LocalDate>,
+    ): List<AcceptedDeviation> = deviations.filter { d -> d.involved.all { (id, date) -> dates[id] == date } }
+
+    /** Those of [deviations] that involve workout [workoutId], which an edit rewriting it drops (AC 150, 152). */
+    fun involving(
+        deviations: List<AcceptedDeviation>,
+        workoutId: Long?,
+    ): List<AcceptedDeviation> = deviations.filter { workoutId != null && workoutId in it.involved }
+
+    /**
+     * Whether one of [live], deviations that apply, acknowledges a finding of [rule] about the workout [workoutId] dated
+     * [date] (move SPEC AC 120–125, 145): rule 1's for any workout of the deviation's week, the others' for the workouts
+     * it covers ([AcceptedDeviation.covered]) only, each by the labels that answer for it; a finding of any other rule is
+     * never acknowledged.
      */
     fun acknowledges(
         live: List<AcceptedDeviation>,
@@ -65,23 +88,27 @@ object PlanDeviations {
                 if (rule == Rule.R1) {
                     date != null && mondayOnOrBefore(date) == (d.weekMonday ?: mondayOnOrBefore(d.date))
                 } else {
-                    workoutId == d.workoutId
+                    workoutId != null && workoutId in d.covered
                 }
         }
     }
 
-    /** The move violation labels whose acceptance answers for [rule]'s findings: its own check, and the move's own checks. */
+    /**
+     * The move violation labels whose acceptance answers for [rule]'s findings: its own check, and the move's own checks of
+     * the same kind; an unavailable day answers only for an Away card, a limited day only for a Limited one.
+     */
     private fun acknowledgingLabels(rule: Rule): Set<String> =
         when (rule) {
             Rule.R1, Rule.R2, Rule.R3, Rule.R6 -> setOfNotNull(rule.checkName)
             Rule.R4 -> setOfNotNull(rule.checkName, MoveCheck.RACE_TAPER)
-            Rule.AWAY, Rule.LIMITED -> setOf(MoveCheck.UNAVAILABLE_DAY, MoveCheck.LIMITED_DAY)
+            Rule.AWAY -> setOf(MoveCheck.UNAVAILABLE_DAY)
+            Rule.LIMITED -> setOf(MoveCheck.LIMITED_DAY)
             else -> emptySet()
         }
 
     /**
-     * [plan]'s live [deviations] through a revision to [revised]: a deviation goes with its session when a revised workout
-     * holds it unchanged, on the same date with the same name and description, whose steps, classification and volume
+     * [plan]'s live [deviations] through a revision to [revised]: a deviation goes with its sessions when revised workouts
+     * hold each unchanged, on the same date with the same name and description, whose steps, classification and volume
      * follow from them; a new workout id alone changes nothing (AC 147–149). Every other live one is dropped (AC 150–152).
      */
     fun carry(
@@ -108,10 +135,17 @@ object PlanDeviations {
         }
         val carried = mutableListOf<IndexedValue<AcceptedDeviation>>()
         val dropped = mutableListOf<AcceptedDeviation>()
+        val heldAt = mutableMapOf<Long, Int>()
         for (d in live(deviations, plan)) {
-            val index = held(d.workoutId)
-            if (index == null) dropped += d else carried += IndexedValue(index, d)
+            val indexes = d.involved.keys.associateWith(held)
+            val index = indexes[d.workoutId]
+            if (index == null || indexes.values.any { it == null }) {
+                dropped += d
+            } else {
+                carried += IndexedValue(index, d)
+                indexes.forEach { (id, i) -> heldAt[id] = checkNotNull(i) }
+            }
         }
-        return DeviationCarry(carried, dropped)
+        return DeviationCarry(carried, dropped, heldAt)
     }
 }

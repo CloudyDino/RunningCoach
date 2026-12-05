@@ -523,6 +523,20 @@ class MoveCheckTest {
     }
 
     @Test
+    fun `move C COR-2 a rule-table violation targets the workout its rule's finding is about, here the week's long run`() {
+        val plan = weeks(listOf(3.0, 10.0), listOf(8.0, 6.0, 6.0, 10.0), listOf(3.0, 10.0), listOf(8.0, 6.0, 6.0, 10.0), listOf(8.0, 10.0))
+
+        // Fri 1 Jan's 6 mi run leaves the week of Mon 28 Dec, whose Sun 3 Jan long run is then over its share.
+        val share = check(baseInput(plan, jan(1), jan(7))).violations.single { it.label == longRunShare }
+
+        assertEquals(mapOf(id(jan(3)) to jan(3)), share.targets)
+        // An availability violation targets nothing beyond its moved session.
+        val away = listOf(span(SpanKind.AWAY, jan(7), note = "Work trip"))
+        val unavailable = check(baseInput(plan, jan(1), jan(7)).copy(calendarSpans = away)).violations.first()
+        assertEquals("Unavailable day" to emptyMap(), unavailable.label to unavailable.targets)
+    }
+
+    @Test
     fun `AC 62 an external plan keeps the dated limited span and spacing checks`() {
         val limited = listOf(span(SpanKind.HOLIDAY, dec(14), Availability.LIMITED, "Trip"))
 

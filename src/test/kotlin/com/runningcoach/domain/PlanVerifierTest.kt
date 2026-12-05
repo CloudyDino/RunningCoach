@@ -511,6 +511,40 @@ class PlanVerifierTest {
     }
 
     @Test
+    fun `move C COR-1 and COR-2 after a move or Accept, a deviation for the week the write made fail turns the long-run FAIL to INFO`() {
+        // Long runs of 7 mi in weeks 0, 2 and 4 are over their share: weeks 0 and 2 are the method's two exceptions.
+        val weeks = workouts(listOf(7.0, 5.0, 7.0, 5.0, 7.0).withIndex().flatMap { (i, miles) -> trainingWeek(i, miles) })
+        val share = checkNotNull(Rule.R2.checkName)
+        // Week i's easy runs are 4i+1 to 4i+3 on days 7i, 7i+1 and 7i+3, its long run 4i+4 on day 7i+6.
+        val longOf = { week: Int -> 4L * week + 4 to dayOf(7 * week + 6) }
+        // Accepted for the move of easy run 15 onto day 24, in week 3, after which week 4's long run 20 was over its share.
+        val forMove = AcceptedDeviation(15, dayOf(24), share, dayOf(28), "Race-week shuffle", mapOf(longOf(4)))
+        val scopes =
+            listOf(
+                VerificationScope.AfterMove(2, dayOf(24)..dayOf(24)),
+                VerificationScope.AfterAccept(20, 2, start),
+            )
+        for (scope in scopes) {
+            val written = input(weeks).copy(futureEvents = null, scope = scope)
+            val longRun = { deviations: List<AcceptedDeviation> ->
+                PlanVerifier.verify(written.copy(acceptedDeviations = deviations)).checks.single { it.name == CheckNames.LONG_RUN }
+            }
+            assertEquals(CheckStatus.FAIL, longRun(emptyList()).status, "$scope")
+
+            val waived = longRun(listOf(forMove))
+            assertEquals(CheckStatus.INFO, waived.status, "$scope")
+            assertTrue("Race-week shuffle" in waived.detail, waived.detail)
+            // On week 4's long run itself too.
+            val (id, date) = longOf(4)
+            assertEquals(CheckStatus.INFO, longRun(listOf(AcceptedDeviation(id, date, share, null, "Long day"))).status, "$scope")
+            // Another rule's, or one whose target left its date, waives nothing.
+            for (none in listOf(forMove.copy(label = "Limited day"), forMove.copy(targets = mapOf(id to date.minusDays(1))))) {
+                assertEquals(CheckStatus.FAIL, longRun(listOf(none)).status, "$scope $none")
+            }
+        }
+    }
+
+    @Test
     fun `move AC 134 the calendar counts an event the record maps to a plan workout as the folder's`() {
         val unlinked = eventsFor(plan).map { if (it.planWorkoutId == 5L) it.copy(planFolderId = null, planWorkoutId = null) else it }
 

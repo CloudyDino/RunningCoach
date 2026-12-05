@@ -110,6 +110,7 @@ internal object QualityRules {
                         comparedValues =
                             listOf(session.workout.id.toString(), session.date.toString(), formatDecimal(weekDistance)) + problems + caps,
                         date = session.date,
+                        subject = session,
                     )
                 }
                 RuleDraft(

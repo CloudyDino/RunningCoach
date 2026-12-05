@@ -144,7 +144,7 @@ class AwayRuleTest {
     }
 
     @Test
-    fun `move AC 123, 124 and 126 an accepted unavailable or limited day keeps its workout out of the cards, not the others`() {
+    fun `move AC 123, 124 and 126 an accepted unavailable or limited day keeps its workout out of its own kind of card, not the others`() {
         val stretch = listOf(away(date(14), date(16)))
         val tripTo = { id: Long, day: Int, label: String -> AcceptedDeviation(id, date(day), label, null, "Trip, run anyway") }
 
@@ -152,7 +152,12 @@ class AwayRuleTest {
             analyse(steady, stretch) { it.copy(acceptedDeviations = deviations.toList()) }.away()
 
         assertEquals(mapOf(116L to REMOVED), cards(tripTo(114, 14, MoveCheck.UNAVAILABLE_DAY)).single().changes())
-        assertEquals(emptyList(), cards(tripTo(114, 14, MoveCheck.UNAVAILABLE_DAY), tripTo(116, 16, MoveCheck.LIMITED_DAY)))
+        assertEquals(emptyList(), cards(tripTo(114, 14, MoveCheck.UNAVAILABLE_DAY), tripTo(116, 16, MoveCheck.UNAVAILABLE_DAY)))
+        // An accepted limited day answers for a Limited card only: a later away period over it still removes the run.
+        assertEquals(
+            mapOf(116L to REMOVED),
+            cards(tripTo(114, 14, MoveCheck.UNAVAILABLE_DAY), tripTo(116, 16, MoveCheck.LIMITED_DAY)).single().changes(),
+        )
         // Lapsed, or for another rule, it keeps nothing out.
         assertEquals(mapOf(114L to REMOVED, 116L to REMOVED), cards(tripTo(114, 15, MoveCheck.UNAVAILABLE_DAY)).single().changes())
         assertEquals(mapOf(114L to REMOVED, 116L to REMOVED), cards(tripTo(114, 14, "Back-to-back hard days")).single().changes())
@@ -167,6 +172,8 @@ class AwayRuleTest {
                 .map { it.targetWorkoutId }
         assertEquals(listOf(120L), limitedCards())
         assertEquals(emptyList(), limitedCards(tripTo(120, 20, MoveCheck.LIMITED_DAY)))
+        // An accepted unavailable day answers for an Away card only, never for a Limited one.
+        assertEquals(listOf(120L), limitedCards(tripTo(120, 20, MoveCheck.UNAVAILABLE_DAY)))
     }
 
     @Test

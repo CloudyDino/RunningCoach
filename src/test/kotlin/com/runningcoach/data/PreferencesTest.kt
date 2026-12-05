@@ -555,6 +555,42 @@ class PreferencesTest {
     }
 
     @Test
+    fun `move C a deviation's rule targets load back as saved, and one with malformed targets is left out`() {
+        val targeted = AcceptedDeviationRecord(3001, "2026-12-09", "Limited day", null, "Kept short", mapOf(3003L to "2026-12-13"))
+        PreferencesStore(file).save(
+            AppPreferences(plans = mapOf("720" to PlanRecord(720, "i900001", "i900002", "DANIELS", acceptedDeviations = listOf(targeted)))),
+        )
+        assertEquals(
+            listOf(targeted),
+            PreferencesStore(file)
+                .load()
+                .plans
+                .getValue("720")
+                .acceptedDeviations,
+        )
+
+        file.writeText(
+            """
+            {"plans": {"720": {"folderId": 720, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS",
+              "origin": "GENERATED", "acceptedDeviations": [
+                {"workoutId": 3001, "date": "2026-12-09", "label": "Limited day", "reason": "Kept short", "targets": {"3003": "2026-12-13"}},
+                {"workoutId": 3002, "date": "2026-12-09", "label": "Limited day", "reason": "Bad id", "targets": {"x": "2026-12-13"}},
+                {"workoutId": 3004, "date": "2026-12-09", "label": "Limited day", "reason": "Bad date", "targets": {"3003": 13}},
+                {"workoutId": 3005, "date": "2026-12-09", "label": "Limited day", "reason": "Not a map", "targets": [3003]}
+              ]}}}
+            """.trimIndent(),
+        )
+        assertEquals(
+            listOf(targeted),
+            PreferencesStore(file)
+                .load()
+                .plans
+                .getValue("720")
+                .acceptedDeviations,
+        )
+    }
+
+    @Test
     fun `a stored origin is always written and read back as stored, whatever the record's other fields`() {
         val generated = PlanRecord(folderId = 710, ownerId = "i900001", athleteId = "i900002", method = "DANIELS")
         val external =

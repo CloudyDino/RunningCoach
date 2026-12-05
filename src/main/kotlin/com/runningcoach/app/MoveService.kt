@@ -304,9 +304,10 @@ class MoveService(
 
     /**
      * [record] with [changes]' receiving slots each on its resulting date (AC 109), and each of [violations], accepted with
-     * [reason], as a deviation of each moved session it concerns, on its new date (AC 110). The deviations stored before
-     * follow their sessions: a moved session keeps its own on their dates, where they lapse until it returns (AC 126), and
-     * a swap exchanges the two slots' (AC 111). A new one replaces one stored for the same slot, date and label.
+     * [reason], as a deviation of each moved session it concerns, on its new date, with the workouts its rule targets
+     * (AC 110). The deviations stored before follow their sessions, targets too: a moved session keeps its own on their
+     * dates, where they lapse until it returns (AC 126), and a swap exchanges the two slots' (AC 111). A new one replaces
+     * one stored for the same slot, date and label.
      */
     private fun movedRecord(
         record: PlanRecord,
@@ -317,16 +318,17 @@ class MoveService(
         val dates = changes.associate { it.receivingWorkoutId to it.to }
         // The slot each moved session leaves for the one receiving it: itself for a move, the other slot for a swap.
         val receiving = changes.associate { it.workoutId to it.receivingWorkoutId }
+        val follow = { id: Long -> receiving[id] ?: id }
         val stored = PlanDeviations.storedReason(reason)
         val deviations =
             violations.flatMap { v ->
                 v.workoutIds.map { id ->
-                    DtoMapping.acceptedDeviationRecord(AcceptedDeviation(id, dates.getValue(id), v.label, v.weekMonday, stored))
+                    DtoMapping.acceptedDeviationRecord(AcceptedDeviation(id, dates.getValue(id), v.label, v.weekMonday, stored, v.targets))
                 }
             }
         val followed =
             record.acceptedDeviations
-                .map { d -> receiving[d.workoutId]?.let { d.copy(workoutId = it) } ?: d }
+                .map { d -> d.copy(workoutId = follow(d.workoutId), targets = d.targets.mapKeys { follow(it.key) }) }
                 .filterNot { d -> deviations.any { it.workoutId == d.workoutId && it.date == d.date && it.label == d.label } }
         return record.copy(
             movedWorkouts = record.movedWorkouts + dates.mapValues { it.value.toString() },
@@ -764,9 +766,9 @@ class MoveService(
         val check = MoveCheck.check(input)
         // The check is fingerprinted with its input, so a preview carrying another check is not this one's.
         val fingerprint = sha256Hex(listOf(input, record, read.applied, slotEvents, check).joinToString("\n"))
-        // Each moved session's accepted deviations that apply now lapse on its new date (AC 126).
+        // The accepted deviations that apply now and involve a moved session lapse once it is on its new date (AC 126).
         val moved = check.changes.map { it.workoutId }.toSet()
-        val lapsing = PlanDeviations.live(DtoMapping.acceptedDeviations(record), plan).filter { it.workoutId in moved }
+        val lapsing = PlanDeviations.live(DtoMapping.acceptedDeviations(record), plan).filter { d -> d.involved.keys.any { it in moved } }
         val preview = MovePreview(read.folder.id, athleteId, sourceWorkoutId, destination, check, fingerprint, lapsing)
         return Checked(preview, slotEvents)
     }

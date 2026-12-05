@@ -898,6 +898,46 @@ class RevisionServiceTest {
         }
 
     @Test
+    fun `move C COR-2 an Away revision carries a deviation's rule targets to their sessions' new ids`() =
+        runTest {
+            val library = Library()
+            storePrefs()
+            revisions()
+            val ops =
+                analyse()
+                    .away()
+                    .revise.ops
+                    .map { it.workoutId }
+                    .toSet()
+            val (unchanged, target) = oldWorkouts.filter { it.id !in ops && oldDate(it.id) >= firstDay() }.take(2)
+            val kept =
+                deviationOf(unchanged.id, "Long run within its share of each week").copy(
+                    targets =
+                        mapOf(
+                            target.id to "${oldDate(target.id)}",
+                        ),
+                )
+            storePrefs(replacedRecord.copy(acceptedDeviations = listOf(kept)))
+
+            val (_, _, result) = accepted(revisions())
+
+            assertIs<CreateResult.Success>(result)
+            val newId = { old: Long ->
+                library.workouts
+                    .single { it.folderId == REVISED_ID && revisedStart.plusDays(checkNotNull(it.day).toLong()) == oldDate(old) }
+                    .id
+            }
+            assertEquals(
+                listOf(kept.copy(workoutId = newId(unchanged.id), targets = mapOf(newId(target.id) to "${oldDate(target.id)}"))),
+                store
+                    .load()
+                    .plans
+                    .getValue("$REVISED_ID")
+                    .acceptedDeviations,
+            )
+        }
+
+    @Test
     fun `AC 70 a taken revised name gets the first free number, and an advisory card or a write in flight writes nothing`() =
         runTest {
             val library = Library()

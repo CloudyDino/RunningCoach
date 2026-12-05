@@ -343,7 +343,8 @@ object DtoMapping {
         record.acceptedDeviations.mapNotNull { r ->
             val date = runCatching { LocalDate.parse(r.date) }.getOrNull() ?: return@mapNotNull null
             val monday = r.weekMonday?.let { runCatching { LocalDate.parse(it) }.getOrNull() ?: return@mapNotNull null }
-            AcceptedDeviation(r.workoutId, date, r.label, monday, r.reason)
+            val targets = r.targets.mapValues { (_, d) -> runCatching { LocalDate.parse(d) }.getOrNull() ?: return@mapNotNull null }
+            AcceptedDeviation(r.workoutId, date, r.label, monday, r.reason, targets)
         }
 
     /** [deviation] as a record stores it. */
@@ -354,6 +355,7 @@ object DtoMapping {
             deviation.label,
             deviation.weekMonday?.toString(),
             deviation.reason,
+            deviation.targets.mapValues { it.value.toString() },
         )
 
     /** [dates] as a record stores a realigned plan's layoff. */

@@ -89,15 +89,35 @@ object RulesEngine {
         basis: ProgressionBasis,
         planBasis: ProgressionBasis?,
         intent: PlanIntent,
-    ): List<PlanFinding> {
+    ): List<PlanFinding> = planFindingTargets(plan, today, runsPerWeek, ceiling, raceDate, basis, planBasis, intent).keys.toList()
+
+    /**
+     * [planFindings], each with the workouts its suggestions are about ([RuleDraft.about]), workout id to date: those a
+     * move's accepted deviation of that finding covers (move SPEC AC 110, 120, 122).
+     */
+    fun planFindingTargets(
+        plan: AnalysedPlan,
+        today: LocalDate,
+        runsPerWeek: Int,
+        ceiling: Double?,
+        raceDate: LocalDate?,
+        basis: ProgressionBasis,
+        planBasis: ProgressionBasis?,
+        intent: PlanIntent,
+    ): Map<PlanFinding, Map<Long, LocalDate>> {
         val checked = Rule.entries.filter { it.checks(plan.method.id, intent.planType) }.toSet()
-        return drafts(planInput(plan, today, runsPerWeek, ceiling, raceDate, basis, planBasis, intent))
+        val findings = linkedMapOf<PlanFinding, MutableMap<Long, LocalDate>>()
+        drafts(planInput(plan, today, runsPerWeek, ceiling, raceDate, basis, planBasis, intent))
             .filter { draft -> draft.target.let { it == null || it.date >= today } }
-            .mapNotNull { draft ->
-                Rule.of(draft.ruleId)?.takeIf { it in checked }?.let { rule ->
-                    PlanFinding(rule, (draft.target?.date ?: draft.date)?.let(::mondayOnOrBefore))
-                }
-            }.distinct()
+            .forEach { draft ->
+                val rule = Rule.of(draft.ruleId)?.takeIf { it in checked } ?: return@forEach
+                val targets =
+                    findings.getOrPut(PlanFinding(rule, (draft.target?.date ?: draft.date)?.let(::mondayOnOrBefore))) {
+                        mutableMapOf()
+                    }
+                draft.about?.let { targets[it.workout.id] = it.date }
+            }
+        return findings
     }
 
     /** The input [planChecks] and [planFindings] judge [plan] with: the plan alone, with no history. */
@@ -154,8 +174,8 @@ object RulesEngine {
         ).flatMap {
             it(input)
         }.filterNot { draft ->
-            val target = draft.target
-            Rule.of(draft.ruleId)?.let { PlanDeviations.acknowledges(live, it, target?.workout?.id, target?.date ?: draft.date) } == true
+            val about = draft.about
+            Rule.of(draft.ruleId)?.let { PlanDeviations.acknowledges(live, it, about?.workout?.id, about?.date ?: draft.date) } == true
         }
     }
 
@@ -255,10 +275,11 @@ object RulesEngine {
     ): List<AcceptedDeviation> {
         val plan = input.plan ?: return emptyList()
         return when (action) {
-            SuggestionAction.WorkoutEdit -> {
-                val id = target?.workout?.id
-                PlanDeviations.live(input.acceptedDeviations, plan).filter { it.workoutId == id }
-            }
+            SuggestionAction.WorkoutEdit ->
+                PlanDeviations.involving(
+                    PlanDeviations.live(input.acceptedDeviations, plan),
+                    target?.workout?.id,
+                )
             is SuggestionAction.ReviseForAway -> {
                 val first = input.firstChangeableDay
                 val revised =

@@ -42,7 +42,8 @@ import kotlin.math.roundToInt
  * names the edit made when it is not the rule's usual one ([Rule.change]). [planDiff] and [notes] are a plan revision's
  * rows and lines, and [encodable] is false when a workout the revision changes cannot be written, which leaves it advisory.
  * [date] is the day an untargeted draft is about, which places it in its week (`RulesEngine.planFindings`); null for one
- * about the whole plan.
+ * about the whole plan. [subject] is the workout an advisory that cannot edit it is about, which an accepted move
+ * deviation for that workout answers for as it does for a [target] (move SPEC AC 120, 122); it is never written.
  */
 internal data class RuleDraft(
     val ruleId: String,
@@ -61,7 +62,11 @@ internal data class RuleDraft(
     val notes: List<String> = emptyList(),
     val encodable: Boolean = true,
     val date: LocalDate? = null,
-)
+    val subject: ClassifiedWorkout? = null,
+) {
+    /** The workout the draft is about: its [target], else its [subject]. */
+    val about: ClassifiedWorkout? get() = target ?: subject
+}
 
 // Below this share of their size left, easy steps are cut away entirely: a ratio, not a volume.
 private const val NEGLIGIBLE_SHARE_LEFT = 1e-9

@@ -1,5 +1,6 @@
 package com.runningcoach.app
 
+import com.runningcoach.data.AcceptedDeviationRecord
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.TrainingPlanDto
 import com.runningcoach.data.WorkoutUpdateDto
@@ -123,6 +124,16 @@ class AcceptService(
             return writeFailure(workoutCall, emptyList(), workout, e)
         }
         val written = mutableListOf(workout)
+        // The record follows the written workout before the read-back, so its report neither lists nor is waived by a
+        // deviation the edit ends; failing, it stops neither the re-apply nor the read-back, and the result says so.
+        val dropped =
+            try {
+                dropDeviations(ctx, workoutId)
+                true
+            } catch (e: PreferencesException) {
+                session.services.logger("Accepted deviations of workout $workoutId not dropped: ${e.message}")
+                false
+            }
         // Once the workout is written, every later failure is reported with it rather than thrown past it.
         val result =
             try {
@@ -131,15 +142,7 @@ class AcceptService(
                 val call = "${e.method} ${e.path}"
                 AcceptResult.Failure(call, written.toList(), "$call failed after the workout was written (${e.message}).")
             }
-        // The record follows the written workout last, whatever the re-apply and read-back found; failing, it never
-        // undoes or hides them.
-        return try {
-            dropDeviations(ctx, workoutId)
-            result
-        } catch (e: PreferencesException) {
-            session.services.logger("Accepted deviations of workout $workoutId not dropped: ${e.message}")
-            result.withDeviationsUnstored()
-        }
+        return if (dropped) result else result.withDeviationsUnstored()
     }
 
     /** This result once the edited workout's accepted deviations could not be dropped from its plan record. */
@@ -152,17 +155,18 @@ class AcceptService(
         }
 
     /**
-     * Removes from [ctx]'s plan record the deviations accepted for workout [workoutId], whose session the edit just
-     * written changed (move SPEC AC 152); the file is not touched when it holds none.
+     * Removes from [ctx]'s plan record the deviations that involve workout [workoutId], as their slot or a target of their
+     * rule, whose session the edit just written changed (move SPEC AC 152); the file is not touched when it holds none.
      */
     private suspend fun dropDeviations(
         ctx: AcceptContext,
         workoutId: Long,
     ) {
+        val involves = { d: AcceptedDeviationRecord -> d.workoutId == workoutId || workoutId in d.targets }
         if (ctx.analysedRecord
                 ?.acceptedDeviations
                 .orEmpty()
-                .none { it.workoutId == workoutId }
+                .none(involves)
         ) {
             return
         }
@@ -170,10 +174,7 @@ class AcceptService(
         session.services.prefsIo("write") { store ->
             store.update { p ->
                 val record = p.plans[key] ?: return@update p
-                p.copy(
-                    plans =
-                        p.plans + (key to record.copy(acceptedDeviations = record.acceptedDeviations.filter { it.workoutId != workoutId })),
-                )
+                p.copy(plans = p.plans + (key to record.copy(acceptedDeviations = record.acceptedDeviations.filterNot(involves))))
             }
         }
     }

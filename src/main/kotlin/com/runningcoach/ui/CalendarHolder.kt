@@ -556,14 +556,12 @@ class CalendarHolder(
         if (state.value.selectedFolderId != folderId) return
         folderWorkouts = workouts.associateBy { it.id }
         val calendar = folder?.let { f -> CalendarMapper.folderCalendar(f, workouts) }
-        // Only those that apply: a deviation lapses while its workout is on another date than the one stored (move SPEC AC 126).
+        // Only those that apply: a deviation lapses while a workout it involves is on another date than the one stored
+        // (move SPEC AC 126).
         val dates = (calendar as? FolderCalendar.Aligned)?.dated.orEmpty().associate { (w, date) -> w.id to date }
         val deviations =
-            folderId
-                ?.let(records::get)
-                ?.let(DtoMapping::acceptedDeviations)
-                .orEmpty()
-                .filter { dates[it.workoutId] == it.date }
+            PlanDeviations
+                .live(folderId?.let(records::get)?.let(DtoMapping::acceptedDeviations).orEmpty(), dates)
                 .groupBy { it.workoutId }
         mutableState.update { it.copy(calendar = calendar, deviations = deviations) }
         rebuildGrid()

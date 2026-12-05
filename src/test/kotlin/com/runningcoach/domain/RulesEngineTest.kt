@@ -836,6 +836,111 @@ class RulesEngineTest {
         assertEquals(listOf(2L, 3L), input(crowded).targets(Rule.R6, accepted(3, 4, Rule.R3)))
     }
 
+    /** [rule]'s check accepted for the moved session [id] on [day], its rule targeting the workouts [targets] on their days. */
+    private fun acceptedFor(
+        id: Long,
+        day: Int,
+        rule: Rule,
+        vararg targets: Pair<Long, Int>,
+        label: String = checkNotNull(rule.checkName),
+    ): AcceptedDeviation =
+        accepted(id, day, rule, label).copy(targets = targets.associate { (target, on) -> target to START.plusDays(on.toLong()) })
+
+    @Test
+    fun `move C COR-2 a deviation accepted for an easy run's move hides rule 2 for the long run its week targets, while both stay`() {
+        // Weeks 0-3 hold a 6 mi long run over 35%: weeks 1 and 3 are flagged, their long runs 13 and 33.
+        val weeks =
+            plan(
+                (0..4).flatMap { w ->
+                    listOf(
+                        workout(10L * w + 1, 7 * w + 1, listOf(easyMi(3.0))),
+                        workout(10L * w + 2, 7 * w + 3, listOf(easyMi(3.0))),
+                        workout(10L * w + 3, 7 * w + 6, listOf(longMi(if (w < 4) 6.0 else 3.0))),
+                    )
+                },
+            )
+        val analysis = input(weeks)
+        // Accepted for the move of easy run 21, now on day 15, which left week 1's long run 13 over its share.
+        val share = acceptedFor(21, 15, Rule.R2, 13L to 13)
+
+        assertEquals(listOf(33L), analysis.targets(Rule.R2, share))
+        // Rule-specific: the same acceptance for rule 3 hides no rule 2 card.
+        assertEquals(listOf(13L, 33L), analysis.targets(Rule.R2, acceptedFor(21, 15, Rule.R3, 13L to 13)))
+        // It lapses once either workout it involves leaves its date.
+        assertEquals(listOf(13L, 33L), analysis.targets(Rule.R2, acceptedFor(21, 16, Rule.R2, 13L to 13)))
+        assertEquals(listOf(13L, 33L), analysis.targets(Rule.R2, acceptedFor(21, 15, Rule.R2, 13L to 12)))
+    }
+
+    @Test
+    fun `move C COR-2 a deviation hides rule 3 for the session and rule 6 for the later session its rule targets, not the moved one`() {
+        val capped =
+            plan(
+                listOf(
+                    workout(1, 0, listOf(easyMi(5.0))),
+                    workout(2, 1, session(3, tRep())),
+                    workout(3, 3, listOf(easyMi(5.0))),
+                    workout(4, 6, listOf(longMi(8.0))),
+                ),
+            )
+        // Easy run 3 moved, raising session 2's zone share.
+        assertEquals(emptyList(), input(capped).targets(Rule.R3, acceptedFor(3, 3, Rule.R3, 2L to 1)))
+        assertEquals(listOf(2L), input(capped).targets(Rule.R3, acceptedFor(3, 3, Rule.R6, 2L to 1)))
+
+        val crowded =
+            plan(
+                listOf(
+                    workout(1, 0, session(2, tRep())),
+                    workout(2, 2, session(3, iRep())),
+                    workout(3, 4, session(2, tRep())),
+                    workout(4, 6, listOf(longMi(8.0))),
+                ),
+            )
+        // Session 1 moved onto Monday, ahead of the week's others: rule 6 targets the later session 3.
+        assertEquals(listOf(2L), input(crowded).targets(Rule.R6, acceptedFor(1, 0, Rule.R6, 3L to 4)))
+        assertEquals(listOf(2L, 3L), input(crowded).targets(Rule.R6, acceptedFor(1, 0, Rule.R3, 3L to 4)))
+    }
+
+    @Test
+    fun `move C COR-3 rule 2 and rule 3 advisories about a workout a live deviation covers are hidden too`() {
+        // Week 1's long run 13 holds no top-level easy running to cut, so rule 2 can only advise on it.
+        val weeks =
+            plan(
+                (0..4).flatMap { w ->
+                    val long = if (w == 1) listOf(RepeatBlock(2, listOf(longMi(3.0)))) else listOf(longMi(if (w < 4) 6.0 else 3.0))
+                    listOf(
+                        workout(10L * w + 1, 7 * w + 1, listOf(easyMi(3.0))),
+                        workout(10L * w + 2, 7 * w + 3, listOf(easyMi(3.0))),
+                        workout(10L * w + 3, 7 * w + 6, long),
+                    )
+                },
+            )
+
+        fun rule2(vararg deviations: AcceptedDeviation) =
+            RulesEngine.analyse(input(weeks).copy(acceptedDeviations = deviations.toList())).filter { it.ruleId == Rule.R2.id }
+        val advisory = rule2().single { it.targetWorkoutId == null }
+        assertTrue("on ${START.plusDays(13)}" in advisory.reason, advisory.reason)
+        assertEquals(listOf(33L), rule2(acceptedFor(21, 15, Rule.R2, 13L to 13)).map { it.targetWorkoutId })
+        assertEquals(listOf(33L), rule2(accepted(13, 13, Rule.R2)).map { it.targetWorkoutId })
+
+        // One 4 mi T rep is over the week's T cap whatever the reps, so rule 3 can only advise on session 2.
+        val capped =
+            plan(
+                listOf(
+                    workout(1, 0, listOf(easyMi(5.0))),
+                    workout(2, 1, session(1, tRep(4.0))),
+                    workout(3, 3, listOf(easyMi(5.0))),
+                    workout(4, 6, listOf(longMi(8.0))),
+                ),
+            )
+
+        fun rule3(vararg deviations: AcceptedDeviation) =
+            RulesEngine.analyse(input(capped).copy(acceptedDeviations = deviations.toList())).filter { it.ruleId == Rule.R3.id }
+        assertEquals(listOf<Long?>(null), rule3().map { it.targetWorkoutId })
+        assertEquals(emptyList(), rule3(accepted(2, 1, Rule.R3)))
+        assertEquals(emptyList(), rule3(acceptedFor(3, 3, Rule.R3, 2L to 1)))
+        assertEquals(1, rule3(accepted(2, 1, Rule.R6)).size)
+    }
+
     @Test
     fun `move AC 145 and 146 an accepted race taper deviation hides rule 4 for its workout on every analysis, not for another`() {
         val sessions = listOf(workout(1, 2, session(3, iRep())), workout(2, 9, session(3, iRep())), workout(3, 11, session(3, iRep())))
