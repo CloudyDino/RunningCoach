@@ -1059,6 +1059,23 @@ class MoveServiceTest {
             )
         }
 
+    @ParameterizedTest(name = "{0}")
+    @CsvSource("RACE_A, true", "RACE_B, true", "RACE_C, true", "NOTE, false", "WORKOUT, false")
+    fun `AC 36 a destination on a RACE_A, RACE_B or RACE_C event is a hard block, and on another event is not`(
+        category: String,
+        blocked: Boolean,
+    ) = runTest {
+        val intervals = Intervals()
+        intervals.events += Event(7001, category, "2026-12-10T00:00:00", null, "Parkrun", null, null, null)
+        val service = service()
+
+        val preview = service.ready(3002, dec(10))
+
+        assertEquals(if (blocked) listOf("Race day (Parkrun)") else emptyList(), preview.check.hardBlocks)
+        if (blocked) assertEquals(MoveSaveResult.NotWritable("Race day (Parkrun)"), service.save(preview, true, "reason"))
+        assertEquals(emptyList(), writes())
+    }
+
     @Test
     fun `AC 142 and 143 a note and another plan's workout on the destination make no swap and get no request`() =
         runTest {

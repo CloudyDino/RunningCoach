@@ -93,6 +93,9 @@ class WriteSafetyTest {
     private val removal = Regex("""DELETE|HttpMethod\.Delete|\bdelete\s*[<(]|prepareDelete\b""")
     private val removalCall = Regex("""(\.|::)deleteEvent\b""")
 
+    // Any reference to the client's one in-place event write, a call, a function reference or a bare name in a scope.
+    private val eventUpdateReference = Regex("""\bupdateEvent\b""")
+
     // Anything that can name or send a removal: the DELETE method however spelled, a method parsed or built from a
     // string, and any reference to the client's one removal.
     private val removalReference =
@@ -208,7 +211,16 @@ class WriteSafetyTest {
         val client = sources("data").getValue("data/IntervalsClient.kt")
 
         assertTrue("put(\"/athlete/\${segment(athleteId)}/events/\$eventId\", body)" in clientBodies(client).getValue("updateEvent"))
-        assertEquals(setOf("app/MoveService.kt"), matching(sources(), Regex("""\.updateEvent\(""")))
+        // However referenced (`client.updateEvent(…)`, `client::updateEvent`, `with(client) { updateEvent(…) }`), only
+        // its definition and MoveService's send and restore name it.
+        assertEquals(
+            listOf(
+                "app/MoveService.kt: restore = { session.client.updateEvent(athleteId, event.id, original) },",
+                "app/MoveService.kt: send = { session.client.updateEvent(athleteId, event.id, body) },",
+                "data/IntervalsClient.kt: suspend fun updateEvent(",
+            ),
+            codeLines(sources(), eventUpdateReference).sorted(),
+        )
     }
 
     @Test
@@ -447,6 +459,9 @@ class WriteSafetyTest {
             "client.deleteEvent(a, 1)",
         ).forEach { assertTrue(removalReference.containsMatchIn(it), it) }
         assertTrue(removalCall.containsMatchIn("run(client::deleteEvent)"))
+        listOf("val f = client::updateEvent", "with(session.client) { updateEvent(id, eventId, body) }", "client.updateEvent(a, 1, b)")
+            .forEach { assertTrue(eventUpdateReference.containsMatchIn(it), it) }
+        assertTrue(codeLines(mapOf("x.kt" to " * The only caller of `IntervalsClient.updateEvent`."), eventUpdateReference).isEmpty())
         assertTrue(codeLines(mapOf("x.kt" to " * [deleteEvent] in a comment"), removalReference).isEmpty())
         assertTrue(clockUse.containsMatchIn("LocalDate.now()"))
         assertTrue(domainForbiddenImport.containsMatchIn("import com.runningcoach.data.PlanRecord"))
