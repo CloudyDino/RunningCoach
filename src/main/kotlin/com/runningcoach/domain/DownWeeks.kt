@@ -9,8 +9,10 @@ object DownWeeks {
     /** A down week's volume, and its long run's, as a share of the full week before it (SPEC AC 91, 94). */
     const val SHARE = 0.8
 
-    // The last down week is full week B − 2: never B − 1 (app default, no book source) or the peak.
+    // A Race plan's last down week is full week B − 2: never B − 1 (app default, no book source) or the peak. A Base
+    // plan has no peak to rest for, so its cycle runs through B − 1 (app default, no book source); never its last week.
     private const val WEEKS_BEFORE_PEAK = 2
+    private const val WEEKS_BEFORE_BASE_END = 1
 
     // A plan this long or shorter, lead-in included, has no down week (SPEC AC 90).
     private const val MAX_WEEKS_WITHOUT = 8
@@ -19,14 +21,16 @@ object DownWeeks {
     private const val MIN_RUNS = 2
 
     /**
-     * The full weeks m × (N + 1), m ≥ 1, through B − 2 that [spec] may make down weeks (SPEC AC 88, 89), F − 2 in a Base
-     * plan, whose every full week builds; none with down weeks Off, in a plan of 8 weeks or fewer (AC 90) or in a
+     * The full weeks m × (N + 1), m ≥ 1, through B − 2 that [spec] may make down weeks (SPEC AC 88, 89); through F − 1
+     * in a Base plan, whose every full week builds and none peaks, so its cycle follows to the end (a 17-week Base plan
+     * with N = 3 has weeks 4, 8, 12 and 16); none with down weeks Off, in a plan of 8 weeks or fewer (AC 90) or in a
      * Maintenance plan, which builds no week. The lead-in never counts toward N.
      */
     fun candidates(spec: PlanSpec): List<Int> {
         val every = spec.downWeekEvery ?: return emptyList()
         if (spec.weeks <= MAX_WEEKS_WITHOUT) return emptyList()
-        return (every + 1..spec.buildWeeks - WEEKS_BEFORE_PEAK step every + 1).toList()
+        val last = spec.buildWeeks - if (spec.goal.type == PlanType.BASE) WEEKS_BEFORE_BASE_END else WEEKS_BEFORE_PEAK
+        return (every + 1..last step every + 1).toList()
     }
 
     /** A placed down week's [target] volume and the whole units [longCapUnits] its long run may take. */

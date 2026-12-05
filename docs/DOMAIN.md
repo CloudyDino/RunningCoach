@@ -448,11 +448,13 @@ Method. Every item names its book source (author, book and chapter) or is marked
   as Pfitzinger FRR ch. 2 and AM ch. 3 drop the hard work and Daniels DRF ch. 16 runs the cycle's last week easy.
   Hudson RF ch. 7 disagrees: his recovery weeks keep the same sessions in the same order, only shorter. A Daniels Base
   plan's hill-sprint count pauses on a down week.
-- **Down-week placement**: down weeks fall on full weeks N + 1, 2(N + 1) and so on, through the second week before the
-  peak, never on the lead-in, the week just before the peak, the peak, a taper week or race week, and a plan of 8 weeks
-  or fewer has none. A Base plan's last week counts as its peak here; Maintenance and Post-race plans have none. A week
-  holding, or following, away, limited or return-window days takes none, and the weeks after a down week return to the
-  levels of the same plan without down weeks, so the progression levels never change. app default (no book source)
+- **Down-week placement**: down weeks fall on full weeks N + 1, 2(N + 1) and so on. In a Race plan they run through
+  the second week before the peak, never on the lead-in, the week just before the peak, the peak, a taper week or race
+  week. A Base plan has no peak to rest for, so its cycle follows through the week before its last (a 17-week Base plan
+  at N = 3 has down weeks 4, 8, 12 and 16), never its last week. A plan of 8 weeks or fewer has none, and Maintenance
+  and Post-race plans have none. A week holding, or following, away, limited or return-window days takes none, and the
+  weeks after a down week return to the levels of the same plan without down weeks, so the progression levels never
+  change. app default (no book source)
 - **Away periods**: each athlete's away periods are kept in the app (Settings → Away periods): first and last day,
   availability (Unavailable by default, Limited with an optional cap of 1 to 600 minutes a day, or Available) and an
   optional note. intervals.icu SICK, INJURED and HOLIDAY events count the same way, by their own availability, and a

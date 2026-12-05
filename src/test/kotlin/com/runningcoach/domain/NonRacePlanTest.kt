@@ -188,14 +188,16 @@ class NonRacePlanTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
-    fun `Base down weeks fall every N full weeks through F - 2, none in a plan of 8 weeks or fewer (AC 88, 90)`(method: TrainingMethod) {
+    fun `Base down weeks follow the cycle through F - 1, none in a plan of 8 weeks or fewer (AC 88, 90)`(method: TrainingMethod) {
         // N full weeks and the start weekday: a Tuesday start adds the lead-in, which AC 90 counts.
-        val cases = listOf(6, 8, 9, 12).map { it to MONDAY } + listOf(7 to TUESDAY, 8 to TUESDAY)
+        val cases = listOf(6, 8, 9, 12, 17).map { it to MONDAY } + listOf(7 to TUESDAY, 8 to TUESDAY, 9 to TUESDAY)
         for ((weeks, startDay) in cases) {
             val start = PlanRequestValidator.defaultStartDate(PlanFixtures.TODAY).with(TemporalAdjusters.nextOrSame(startDay))
             val spec = spec(base(method, weeks = weeks, downWeekEvery = 3).copy(startDate = start))
             val plan = PlanGenerator.generate(spec)
-            val expected = if (spec.weeks <= 8) emptyList() else (4..weeks - 2 step 4).toList()
+            // A Base plan has no peak to rest for, so its cycle runs on through the week before its last (user, 2026-12-05).
+            val expected = if (spec.weeks <= 8) emptyList() else (4..weeks - 1 step 4).toList()
+            if (weeks == 17) assertEquals(listOf(4, 8, 12, 16), expected, "the user's 17-week Base plan at N = 3")
 
             assertEquals(if (startDay == MONDAY) weeks else weeks + 1, spec.weeks, "$weeks weeks from $startDay")
             assertEquals(expected, plan.weeks.filter { it.downWeek }.map { it.fullWeek }, "$weeks weeks from $startDay")
@@ -399,11 +401,11 @@ class NonRacePlanTest {
 
         /**
          * N, the down weeks every 3 and the T-session weeks of a Daniels Base plan (SPEC AC 116): N = 10 is the AC's
-         * fixture, and odd N = 9 tells ⌊N/2⌋ from ⌈N/2⌉.
+         * fixture, and odd N = 9 tells ⌊N/2⌋ from ⌈N/2⌉; its down weeks run through week 8, B − 1 (re-pinned 2026-12-05).
          */
         @JvmStatic
         fun qualityWeeks(): List<Arguments> =
-            listOf(Arguments.of(10, listOf(4, 8), listOf(5, 7, 9)), Arguments.of(9, listOf(4), listOf(6, 8)))
+            listOf(Arguments.of(10, listOf(4, 8), listOf(5, 7, 9)), Arguments.of(9, listOf(4, 8), listOf(6)))
 
         /**
          * Runs per week and the hill weeks of a 10-week Daniels Base plan: with 5 runs every non-down week from 3; with 3

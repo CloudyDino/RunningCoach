@@ -3,6 +3,7 @@ package com.runningcoach.testing
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlannedWorkout
 import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.StepLabels
@@ -55,14 +56,14 @@ object DownWeekChecks {
         val flagged = plan.weeks.filter { it.downWeek }
 
         assertTrue(off.weeks.none { it.downWeek }, "AC 90 a plan with down weeks Off has none")
-        // AC 88-90, 97, 100: full weeks m(N + 1) through B − 2, less those whose week before cannot hold a long run and
-        // an easy run at the method minimum.
+        // AC 88-90, 97, 100: full weeks m(N + 1) through B − 2, through B − 1 in a Base plan, which has no peak to rest
+        // for, less those whose week before cannot hold a long run and an easy run at the method minimum.
         val every = spec.downWeekEvery
         val expected =
             if (every == null || spec.weeks <= MAX_WEEKS_WITHOUT) {
                 emptyList()
             } else {
-                (1..spec.buildWeeks - WEEKS_BEFORE_PEAK).filter { it % (every + 1) == 0 }.filter { w ->
+                (1..spec.buildWeeks - if (spec.goal.type == PlanType.BASE) 1 else WEEKS_BEFORE_PEAK).filter { it % (every + 1) == 0 }.filter { w ->
                     val previous = spec.weekIndex(w - 1)
                     floorUnits(SHARE * volume(previous), rounding) >= 2 * floorUnits(method.easyRunMinimum, rounding) &&
                         floorUnits(SHARE * longest(previous), rounding) * rounding >= method.easyRunMinimum - EPSILON
