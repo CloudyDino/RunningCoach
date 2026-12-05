@@ -48,8 +48,8 @@ import java.time.YearMonth
  * when the user closed the detail, until they choose a chip or span or change the month or plan. [methods] is the
  * training method each folder's stored record names, which the plan picker shows (CA-6). [awayUnreadable] is set while
  * the preferences could not be read, so the grid shows without the athlete's away periods. [move] is the move of the
- * drawer's workout, and [deviations] the deviations the selected plan's record stores as accepted, by workout (move
- * SPEC AC 114).
+ * drawer's workout, and [deviations] the deviations the selected plan's record stores as accepted that apply, their
+ * workout on their date, by workout (move SPEC AC 114, 126).
  */
 data class CalendarState(
     val loading: Boolean = false,
@@ -519,15 +519,17 @@ class CalendarHolder(
         val workouts = folder?.let { session.folderWorkouts(it.id) }.orEmpty()
         if (state.value.selectedFolderId != folderId) return
         folderWorkouts = workouts.associateBy { it.id }
+        val calendar = folder?.let { f -> CalendarMapper.folderCalendar(f, workouts) }
+        // Only those that apply: a deviation lapses while its workout is on another date than the one stored (move SPEC AC 126).
+        val dates = (calendar as? FolderCalendar.Aligned)?.dated.orEmpty().associate { (w, date) -> w.id to date }
         val deviations =
             folderId
                 ?.let(records::get)
                 ?.let(DtoMapping::acceptedDeviations)
                 .orEmpty()
+                .filter { dates[it.workoutId] == it.date }
                 .groupBy { it.workoutId }
-        mutableState.update {
-            it.copy(calendar = folder?.let { f -> CalendarMapper.folderCalendar(f, workouts) }, deviations = deviations)
-        }
+        mutableState.update { it.copy(calendar = calendar, deviations = deviations) }
         rebuildGrid()
     }
 

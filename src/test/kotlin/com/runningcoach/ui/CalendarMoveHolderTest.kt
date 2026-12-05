@@ -402,6 +402,48 @@ class CalendarMoveHolderTest {
         }
 
     @Test
+    fun `AC 126 the drawer lists a deviation while its workout is on its date, the preview warns it lapses, and the record keeps it`() =
+        runTest {
+            val held = AcceptedDeviationRecord(81, "2027-03-04", "Limited day", null, "Short lunch run")
+            calendar.storeRecord(calendar.record().copy(acceptedDeviations = listOf(held)))
+            val holder = loaded()
+            assertEquals(
+                listOf("Short lunch run"),
+                holder.state.value.deviations[81L]
+                    .orEmpty()
+                    .map { it.reason },
+            )
+            holder.opened(81)
+            holder.chooseMoveDate(mar(6))!!.join()
+            assertEquals(
+                listOf("Short lunch run"),
+                holder
+                    .move()
+                    .preview!!
+                    .lapsing
+                    .map { it.reason },
+            )
+
+            holder.saveMove()!!.join()
+
+            assertTrue(holder.move().verified)
+            val moved =
+                holder.state.first { s ->
+                    !s.loading &&
+                        s.weeks.any { w -> w.days.any { d -> d.date == mar(6) && d.entries.any { it.workout?.id == 81L } } }
+                }
+            assertNull(moved.deviations[81L])
+            assertEquals(
+                listOf(held),
+                calendar.store
+                    .load()
+                    .plans
+                    .getValue("8")
+                    .acceptedDeviations,
+            )
+        }
+
+    @Test
     fun `AC 117 a failed write shows its message, and a failed read-back lists its failing checks`() =
         runTest {
             calendar.rejectEventPut = true

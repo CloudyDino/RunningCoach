@@ -137,6 +137,7 @@ private fun MovePreviewView(
     val units = LocalUnits.current
     Cap(if (check.changes.size > 1) "Swap" else "Move")
     check.changes.forEach { Text(moveLine(it), style = MaterialTheme.typography.bodyMedium) }
+    preview.lapsing.forEach { Notice(PlanDeviations.lapsedNote(it), tone = Tone.ATTENTION) }
     check.resultingPlan
         ?.method
         ?.volumeUnit

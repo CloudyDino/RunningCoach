@@ -35,6 +35,10 @@ object PlanDeviations {
     /** A revision preview's line for [deviation], which it drops (move SPEC AC 150–152). */
     fun droppedNote(deviation: AcceptedDeviation): String = "Dropped accepted deviation: ${deviation.label} — ${deviation.reason}"
 
+    /** A move preview's line for [deviation], which lapses as its session moves to another date (move SPEC AC 126). */
+    fun lapsedNote(deviation: AcceptedDeviation): String =
+        "Accepted deviation \"${deviation.label} — ${deviation.reason}\" no longer applies on the new date"
+
     /** Those of [deviations] whose workout is still on the date stored for it in [plan]; the rest have lapsed (AC 126). */
     fun live(
         deviations: List<AcceptedDeviation>,

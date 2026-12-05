@@ -19,6 +19,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.runningcoach.data.AcceptedDeviationRecord
 import com.runningcoach.data.AwayPeriodRecord
 import com.runningcoach.domain.MoveChange
 import com.runningcoach.domain.MoveWeekVolume
@@ -274,6 +275,25 @@ class CalendarMoveUiTest {
             ).assertExists()
             assertTrue(calendar.server.writes().isEmpty())
         }
+
+    @Test
+    fun `AC 126 the preview warns that the moved workout's accepted deviation no longer applies on its new date`() {
+        val held = AcceptedDeviationRecord(81, "2027-03-04", "Limited day", null, "Short lunch run")
+        onCalendar(DOCKED, prepare = { it.storeRecord(it.record().copy(acceptedDeviations = listOf(held))) }) { holder, _ ->
+            holder.select(
+                holder.state.value.weeks
+                    .flatMap { w -> w.days.flatMap { it.entries } }
+                    .single { it.workout?.id == 81L },
+            )
+            awaitState(holder) { it.move?.workoutId == 81L && it.move?.status != null }
+            onNodeWithText("Deviation accepted: Limited day — Short lunch run").assertExists()
+
+            holder.chooseMoveDate(mar(6))
+            awaitState(holder) { it.move?.preview != null }
+
+            onNodeWithText("Accepted deviation \"Limited day — Short lunch run\" no longer applies on the new date").assertExists()
+        }
+    }
 
     private companion object {
         val OVERLAID = 960.dp

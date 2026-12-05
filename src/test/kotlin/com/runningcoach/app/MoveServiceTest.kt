@@ -10,6 +10,7 @@ import com.runningcoach.domain.CheckNames
 import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.MoveCheck
+import com.runningcoach.domain.PlanDeviations
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.RecordedRequest
@@ -1008,24 +1009,61 @@ class MoveServiceTest {
         runTest {
             Intervals()
             val service = service()
-            // Slot 3001's session held a deviation at its old date, which lapses as the session moves.
+            // Each slot's session holds a deviation at its date, which goes with it to the other slot and lapses there.
+            val held = AcceptedDeviationRecord(3001, "2026-12-08", "Limited day", null, "Earlier move")
+            val other = AcceptedDeviationRecord(3002, "2026-12-09", "Back-to-back hard days", null, "Club night")
             store.update { p ->
-                val held = AcceptedDeviationRecord(3001, "2026-12-08", "Limited day", null, "Earlier move")
-                p.copy(plans = mapOf(FOLDER_ID.toString() to record().copy(acceptedDeviations = listOf(held))))
+                p.copy(plans = mapOf(FOLDER_ID.toString() to record().copy(acceptedDeviations = listOf(held, other))))
             }
             store.updateAthlete(COACHED) { it.copy(awayPeriods = listOf(AwayPeriodRecord("2026-12-09", "2026-12-09"))) }
             // Tue 8 Dec's Easy 4 mi swaps into Wed 9 Dec's slot, an away day.
             val preview = service.ready(3001, dec(9))
             assertEquals(2, preview.check.changes.size)
+            assertEquals(listOf("Earlier move", "Club night"), preview.lapsing.map { it.reason })
 
             assertIs<MoveSaveResult.Success>(service.save(preview, accepted = true, reason = "Away for the day"))
 
             val record = storedRecord()
             assertEquals(mapOf(3001L to "2026-12-08", 3002L to "2026-12-09"), record.movedWorkouts)
             assertEquals(
-                listOf(AcceptedDeviationRecord(3002, "2026-12-09", "Unavailable day", null, "Away for the day")),
+                listOf(
+                    held.copy(workoutId = 3002),
+                    other.copy(workoutId = 3001),
+                    AcceptedDeviationRecord(3002, "2026-12-09", "Unavailable day", null, "Away for the day"),
+                ),
                 record.acceptedDeviations,
             )
+            // Swapped back, each session's own deviation applies again in its own slot.
+            store.updateAthlete(COACHED) { it.copy(awayPeriods = emptyList()) }
+            assertIs<MoveSaveResult.Success>(service.save(service.ready(3001, dec(9)), false, ""))
+            assertEquals(
+                listOf(held, other, AcceptedDeviationRecord(3001, "2026-12-09", "Unavailable day", null, "Away for the day")),
+                storedRecord().acceptedDeviations,
+            )
+            assertEquals(listOf("Earlier move", "Club night"), service.ready(3001, dec(9)).lapsing.map { it.reason })
+        }
+
+    @Test
+    fun `AC 126 a moved session's deviation lapses, kept in the record and warned of, and applies again once it returns`() =
+        runTest {
+            Intervals()
+            val service = service()
+            val held = AcceptedDeviationRecord(3002, "2026-12-09", "Limited day", null, "Short lunch run")
+            store.update { p -> p.copy(plans = mapOf(FOLDER_ID.toString() to record().copy(acceptedDeviations = listOf(held)))) }
+
+            val away = service.ready(3002, dec(10))
+            assertEquals(
+                listOf("Accepted deviation \"Limited day — Short lunch run\" no longer applies on the new date"),
+                away.lapsing.map(PlanDeviations::lapsedNote),
+            )
+            assertIs<MoveSaveResult.Success>(service.save(away, false, ""))
+
+            assertEquals(listOf(held), storedRecord().acceptedDeviations)
+            // Lapsed, it is not warned of again; back on its date, it applies again.
+            assertEquals(emptyList(), service.ready(3002, dec(11)).lapsing)
+            assertIs<MoveSaveResult.Success>(service.save(service.ready(3002, dec(9)), false, ""))
+            assertEquals(listOf(held), storedRecord().acceptedDeviations)
+            assertEquals(listOf("Short lunch run"), service.ready(3002, dec(10)).lapsing.map { it.reason })
         }
 
     @Test

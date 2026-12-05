@@ -64,7 +64,8 @@ sealed interface MovePreviewResult {
  * The move of folder [folderId]'s workout [sourceWorkoutId] to [destination] for [athleteId], with its [check];
  * [snapshotFingerprint] stands for every input the check read, every event field the move overwrites and the check
  * itself, so Save writes only while all of them are unchanged (move SPEC AC 88). Save never writes from [check]: it
- * checks the move again under the lock and writes that check, once it equals this one.
+ * checks the move again under the lock and writes that check, once it equals this one. [lapsing] are the moved sessions'
+ * accepted deviations that apply now, which lapse on their new dates (AC 126).
  */
 data class MovePreview(
     val folderId: Long,
@@ -73,6 +74,7 @@ data class MovePreview(
     val destination: LocalDate,
     val check: MoveCheckResult,
     val snapshotFingerprint: String,
+    val lapsing: List<AcceptedDeviation> = emptyList(),
 )
 
 sealed interface MoveSaveResult {
@@ -269,8 +271,10 @@ class MoveService(
     /**
      * Stores in folder [folderId]'s record, once the writes landed, each of [changes]' receiving slots with its resulting
      * date (AC 109), and each of [violations], accepted with [reason], as a deviation of each moved session it concerns,
-     * on its new date (AC 110, 111). Those replace the deviations the moved sessions held, which lapsed with their dates
-     * (AC 126); every other field and record is kept (AC 113). A message saying it failed, else null.
+     * on its new date (AC 110). The deviations stored before follow their sessions: a moved session keeps its own on
+     * their dates, where they lapse until it returns (AC 126), and a swap exchanges the two slots' (AC 111). A new one
+     * replaces one stored for the same slot, date and label; every other field and record is kept (AC 113). A message
+     * saying it failed, else null.
      */
     private suspend fun recordMove(
         folderId: Long,
@@ -280,6 +284,8 @@ class MoveService(
     ): String? {
         val key = folderId.toString()
         val dates = changes.associate { it.receivingWorkoutId to it.to }
+        // The slot each moved session leaves for the one receiving it: itself for a move, the other slot for a swap.
+        val receiving = changes.associate { it.workoutId to it.receivingWorkoutId }
         val stored = PlanDeviations.storedReason(reason)
         val deviations =
             violations.flatMap { v ->
@@ -291,10 +297,14 @@ class MoveService(
             session.services.prefsIo("write") { store ->
                 store.update { p ->
                     val record = p.plans[key] ?: return@update p
+                    val followed =
+                        record.acceptedDeviations
+                            .map { d -> receiving[d.workoutId]?.let { d.copy(workoutId = it) } ?: d }
+                            .filterNot { d -> deviations.any { it.workoutId == d.workoutId && it.date == d.date && it.label == d.label } }
                     val moved =
                         record.copy(
                             movedWorkouts = record.movedWorkouts + dates.mapValues { it.value.toString() },
-                            acceptedDeviations = record.acceptedDeviations.filter { it.workoutId !in dates } + deviations,
+                            acceptedDeviations = followed + deviations,
                         )
                     p.copy(plans = p.plans + (key to moved))
                 }
@@ -744,7 +754,10 @@ class MoveService(
         val check = MoveCheck.check(input)
         // The check is fingerprinted with its input, so a preview carrying another check is not this one's.
         val fingerprint = sha256Hex(listOf(input, record, read.applied, slotEvents, check).joinToString("\n"))
-        val preview = MovePreview(read.folder.id, athleteId, sourceWorkoutId, destination, check, fingerprint)
+        // Each moved session's accepted deviations that apply now lapse on its new date (AC 126).
+        val moved = check.changes.map { it.workoutId }.toSet()
+        val lapsing = PlanDeviations.live(DtoMapping.acceptedDeviations(record), plan).filter { it.workoutId in moved }
+        val preview = MovePreview(read.folder.id, athleteId, sourceWorkoutId, destination, check, fingerprint, lapsing)
         return Checked(preview, slotEvents)
     }
 
