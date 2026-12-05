@@ -1,9 +1,14 @@
 package com.runningcoach.ui
 
 import androidx.compose.runtime.mutableStateOf
+import com.runningcoach.app.AcceptService
 import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.CreateResult
+import com.runningcoach.app.PlanWriter
+import com.runningcoach.app.RevisionService
+import com.runningcoach.app.ThresholdWriter
+import com.runningcoach.app.VerificationRunner
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.AwayPeriodRecord
@@ -51,6 +56,7 @@ import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -550,6 +556,47 @@ class GeneratorHolderTest {
                     ?.goalTimeSec,
             )
             assertTrue(bed.server.writes().isEmpty(), "${bed.server.writes()}")
+            session.close()
+        }
+
+    @Test
+    fun `a create and apply reloads the Dashboard and marks the analysis stale, which the Suggestions screen then runs`() =
+        runTest {
+            ownerActivities()
+            ownerWrites()
+            // Only the Dashboard and the analysis read wellness, and the analysis only once it runs again.
+            var wellnessRead: CompletableDeferred<Unit>? = null
+            bed.server.on(HttpMethod.Get, "/athlete/$OWNER/wellness") {
+                wellnessRead?.complete(Unit)
+                respondJson("[]")
+            }
+            val (session, holder) = holder()
+            // Wired as the app wires them, on the same session.
+            val dashboard = DashboardHolder(session, backgroundScope)
+            val verify = VerificationRunner(session)
+            val suggestions =
+                SuggestionsHolder(
+                    session,
+                    AnalysisService(session),
+                    AcceptService(session, verify),
+                    backgroundScope,
+                    ThresholdWriter(session),
+                    RevisionService(session, PlanWriter(session, verify)),
+                )
+            holder.previewValidPlan()
+            dashboard.refresh().join()
+            suggestions.analyse().join()
+            assertFalse(suggestions.state.value.stale)
+            val reloaded = CompletableDeferred<Unit>().also { wellnessRead = it }
+
+            holder.createAndApply().join()
+            advanceUntilIdle()
+
+            assertTrue(assertIs<CreateResult.Success>(holder.state.value.result).applied)
+            reloaded.await()
+            assertTrue(suggestions.state.value.stale, "the analysis runs again once Suggestions or the Dashboard shows")
+            suggestions.analyseIfStale().join()
+            assertFalse(suggestions.state.value.stale)
             session.close()
         }
 

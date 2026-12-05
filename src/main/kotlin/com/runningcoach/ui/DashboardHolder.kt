@@ -31,7 +31,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 
@@ -84,8 +86,8 @@ data class DashboardState(
 )
 
 /**
- * Loads the dashboard for the selected athlete, and again whenever another athlete is selected; [analysis] supplies the
- * chart's effective ceiling.
+ * Loads the dashboard for the selected athlete, and again whenever another athlete is selected or a write finishes;
+ * [analysis] supplies the chart's effective ceiling.
  */
 class DashboardHolder(
     private val session: AthleteSession,
@@ -102,6 +104,13 @@ class DashboardHolder(
             // Never show the previous athlete's data under the new selection, even if the reload fails.
             mutableState.value = DashboardState()
             refresh()
+        }
+        // A finished write (a plan created or applied, a suggestion accepted, a move saved) may change the applied plan
+        // and the workouts shown.
+        scope.launch {
+            session.writes.finishedWrites
+                .drop(1)
+                .collect { refresh() }
         }
     }
 
