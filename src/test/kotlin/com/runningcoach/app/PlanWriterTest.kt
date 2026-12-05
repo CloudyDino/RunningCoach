@@ -19,6 +19,8 @@ import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.testClient
 import com.runningcoach.ui.ReplaceWrite
+import io.ktor.client.engine.mock.toByteArray
+import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
@@ -101,8 +103,8 @@ class PlanWriterTest {
                 if (server.writes().isNotEmpty() && plansAtFirstVerification == null) plansAtFirstVerification = store.load().plans
                 respondJson(folders.joinToString(",", "[", "]"))
             }
-            server.on(HttpMethod.Post, "/athlete/$OWNER/folders") {
-                val body = lastBody()
+            server.on(HttpMethod.Post, "/athlete/$OWNER/folders") { request ->
+                val body = body(request)
                 folders += """{"id":$FOLDER_ID,"name":${body["name"]},"start_date_local":${body["start_date_local"]}}"""
                 respondJson("""{"id":$FOLDER_ID,"name":${body["name"]}}""")
             }
@@ -150,6 +152,8 @@ class PlanWriterTest {
         }
 
         private fun lastBody() = Json.parseToJsonElement(server.requests.last().body).jsonObject
+
+        private suspend fun body(request: HttpRequestData) = Json.parseToJsonElement(String(request.body.toByteArray())).jsonObject
     }
 
     private lateinit var session: AthleteSession
