@@ -274,7 +274,7 @@ class MoveService(
         }
         recordMove(read.folder.id, changes, check.violations, reason)?.let { return MoveSaveResult.Failure(PREFERENCES_CALL, it) }
         val recorded = movedRecord(checkNotNull(read.record), changes, check.violations, reason)
-        return readBack(read, athleteId, moves, events.mapValues { eventOf(it.key) }, swap, recorded)
+        return readBack(read, athleteId, moves, events.mapValues { eventOf(it.key) }, swap, recorded, fresh.events)
     }
 
     /**
@@ -371,8 +371,9 @@ class MoveService(
     /**
      * The GET-only read-back (AC 97–108): the folder's workouts and, for the applied plan, the athlete's events over the
      * moved dates, verified ([PlanVerifier.verifyMove]) against each moved slot and event and the plan as [recorded] after
-     * the move; an event whose plan link read back dropped, or that did not read back, is mapped to its workout in the
-     * plan record whatever the checks find, as is every moved event when the read-back fails.
+     * the move, and against [read] and the athlete's events read before it ([before]), so a check failing alike then is
+     * reported as pre-existing; an event whose plan link read back dropped, or that did not read back, is mapped to its
+     * workout in the plan record whatever the checks find, as is every moved event when the read-back fails.
      */
     private suspend fun readBack(
         read: PlanRead,
@@ -381,6 +382,7 @@ class MoveService(
         events: Map<Long, EventDto>,
         swap: Boolean,
         recorded: PlanRecord,
+        before: List<CalendarEvent>,
     ): MoveSaveResult {
         val ownerId = session.ownerId
         val dates = moves.flatMap { listOf(it.change.from, it.change.to) }
@@ -413,6 +415,7 @@ class MoveService(
                     VerificationScope.AfterMove(
                         WorkoutClassifier.longRunShareViolations(read.plan, intent).size,
                         dates.min()..dates.max(),
+                        dates.toSet(),
                     ),
                 external = recorded.external,
                 intent = intent,
@@ -446,6 +449,8 @@ class MoveService(
                     applied = read.applied,
                     movedWorkoutIds = moves.map { it.change.receivingWorkoutId }.toSet(),
                     movedEvents = recorded.movedEventsOf(athleteId, eventsBack.map { it.id }),
+                    beforeWorkouts = read.workouts,
+                    beforeEvents = before.filter { it.date in dates.min()..dates.max() }.takeIf { read.applied },
                 ),
             )
         // Every event read back without its link is mapped whatever else the report finds (AC 101), as is one that did not
@@ -675,9 +680,13 @@ class MoveService(
         val refusal: String?,
     )
 
-    /** A move checked from [read]: its [preview], and the athlete's WORKOUT events of its plan slots as read ([slotEvent]). */
+    /**
+     * A move checked from [read]: its [preview], the athlete's [events] as read for it, and their WORKOUT events of its
+     * plan slots ([slotEvent]).
+     */
     private class Checked(
         val preview: MovePreview,
+        val events: List<CalendarEvent>,
         private val slotEvents: List<SlotEvent>,
     ) {
         /** Slot [workoutId]'s one event of the plan, dated [date] as its slot is; null when there is not exactly one so. */
@@ -770,7 +779,7 @@ class MoveService(
         val moved = check.changes.map { it.workoutId }.toSet()
         val lapsing = PlanDeviations.live(DtoMapping.acceptedDeviations(record), plan).filter { d -> d.involved.keys.any { it in moved } }
         val preview = MovePreview(read.folder.id, athleteId, sourceWorkoutId, destination, check, fingerprint, lapsing)
-        return Checked(preview, slotEvents)
+        return Checked(preview, events, slotEvents)
     }
 
     companion object {

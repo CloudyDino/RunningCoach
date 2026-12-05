@@ -634,6 +634,27 @@ class PlanVerifierTest {
         assertTrue("workout 2 has events 102, 900" in check.detail, check.detail)
     }
 
+    @Test
+    fun `move C COR-5 a check failing only on what failed before the move is INFO, one with a new problem still FAILs`() {
+        val stale = CalendarEvent(900, CalendarEvent.WORKOUT, dayOf(2), "Old session", FOLDER_ID, 99)
+        val moved = eventsFor(movedTo(2, 2))
+        val before = { input: MoveVerificationInput ->
+            input.copy(beforeWorkouts = plan, beforeEvents = eventsFor(plan) + stale)
+        }
+
+        val kept = PlanVerifier.verifyMove(before(moveInput(moved + stale)))
+        val calendar = kept.checks.single { it.name == CheckNames.CALENDAR }
+        assertEquals(CheckStatus.INFO, calendar.status)
+        assertEquals("pre-existing: stale 'Old session' on ${dayOf(2)}", calendar.detail)
+        assertTrue(kept.passed, "${kept.failing}")
+
+        // The moved event read back elsewhere adds a problem the plan did not have before.
+        val lost = moved.filter { it.id != 102L } + stale
+        assertEquals(CheckStatus.FAIL, before(moveInput(lost)).statuses()[CheckNames.CALENDAR])
+        // Without the plan as read before, nothing is held as pre-existing.
+        assertEquals(CheckStatus.FAIL, moveInput(moved + stale).statuses()[CheckNames.CALENDAR])
+    }
+
     private companion object {
         const val VDOT = 50.0
         const val FOLDER_ID = 42L

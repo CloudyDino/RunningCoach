@@ -656,7 +656,10 @@ move again under the athlete's write lock and stops, with a fresh preview, if an
   keeps a deviation only when it leaves each of its sessions unchanged, and lists each one it drops. app default (no
   book source)
 - **Dropped-link fallback**: the move reads back the folder and the moved events with GET only (`move-workout`,
-  `move-event`, `event-link`, `duplicate-event`, and the folder's checks, whose id order leaves out moved workouts). An
+  `move-event`, `event-link`, `duplicate-event`, and the folder's checks, whose id order leaves out moved workouts and
+  whose calendar check compares only the dates the move left or entered). A folder check or `duplicate-event` failing
+  only on problems the plan, as read before the move, already had is INFO "pre-existing", so a correct move still
+  succeeds; the move's own slot and event checks always count. An
   event read back without `plan_folder_id` or `plan_workout_id`, or not read back at all, is mapped in the plan record
   from its event id to its workout, on that athlete's calendar. The calendar finds a chip's workout through the map, the
   analysis pairs a run with it, the verifier counts it as the plan's, and replacing the plan deletes it as it deletes

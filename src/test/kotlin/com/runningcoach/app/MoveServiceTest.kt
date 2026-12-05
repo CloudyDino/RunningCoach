@@ -913,6 +913,92 @@ class MoveServiceTest {
             )
         }
 
+    /** The external folder's Tue 15 and Wed 16 Dec workouts dated the other way round, so their ids no longer ascend by day. */
+    private fun Intervals.outOfOrder() {
+        workouts[3].day = 9
+        workouts[4].day = 8
+        event(3004).start = "2026-12-16T00:00:00"
+        event(3005).start = "2026-12-15T00:00:00"
+    }
+
+    private val externalRecord get() = record().copy(origin = PlanOrigin.EXTERNAL, requestedStartDate = null)
+
+    @Test
+    fun `move C COR-5 a folder check failing before the move, as an external folder's id order, is INFO and the move succeeds`() =
+        runTest {
+            Intervals().outOfOrder()
+            val service = service(externalRecord)
+
+            val result = assertIs<MoveSaveResult.Success>(service.save(service.ready(3002, dec(10)), false, ""))
+
+            val idOrder = result.report.checks.single { it.name == CheckNames.ID_ORDER }
+            assertEquals(CheckStatus.INFO, idOrder.status)
+            assertEquals(
+                "pre-existing: workout 3004 on day 9 has a smaller id than workout 3005 on day 8",
+                idOrder.detail,
+            )
+        }
+
+    @Test
+    fun `move C COR-5 a problem the move caused still fails beside a pre-existing one`() =
+        runTest {
+            val intervals = Intervals().apply { outOfOrder() }
+            intervals.afterEventPut = { it.start = "2026-12-11T00:00:00" }
+            val service = service(externalRecord)
+
+            val failed = assertIs<MoveSaveResult.VerificationFailed>(service.save(service.ready(3002, dec(10)), false, ""))
+
+            assertEquals(
+                listOf(CheckNames.MOVE_EVENT),
+                failed.report.failing
+                    .map { it.name }
+                    .filter { it in MOVE_CHECKS },
+            )
+            assertEquals(
+                CheckStatus.INFO,
+                failed.report.checks
+                    .single { it.name == CheckNames.ID_ORDER }
+                    .status,
+            )
+        }
+
+    @Test
+    fun `move C COR-5 the calendar is compared on the moved dates only, so an untouched event renamed between them passes`() =
+        runTest {
+            val intervals = Intervals()
+            // Wed 16 Dec's event, between the moved dates, was renamed in intervals.icu.
+            intervals.event(3005).name = "Renamed by hand"
+            val service = service()
+
+            // Tue 8 Dec's Easy 4 mi onto Thu 17 Dec.
+            val result = assertIs<MoveSaveResult.Success>(service.save(service.ready(3001, dec(17)), false, ""))
+
+            assertEquals(
+                CheckStatus.PASS,
+                result.report.checks
+                    .single { it.name == CheckNames.CALENDAR }
+                    .status,
+            )
+        }
+
+    @Test
+    fun `move C COR-5 an old duplicate event on a moved date is pre-existing on the duplicate-event and calendar checks`() =
+        runTest {
+            val intervals = Intervals()
+            // A second event of Wed 9 Dec's run, left on Thu 10 Dec.
+            intervals.events += Event(7000, "WORKOUT", "2026-12-10T00:00:00", null, "Easy 5 mi", "- 5mi easy", FOLDER_ID, 3002)
+            val service = service()
+
+            // Tue 8 Dec's Easy 4 mi onto Thu 10 Dec.
+            val result = assertIs<MoveSaveResult.Success>(service.save(service.ready(3001, dec(10)), false, ""))
+
+            val checks = result.report.checks.associateBy { it.name }
+            for (name in listOf(CheckNames.DUPLICATE_EVENT, CheckNames.CALENDAR)) {
+                assertEquals(CheckStatus.INFO, checks.getValue(name).status, "$name")
+                assertTrue(checks.getValue(name).detail.startsWith("pre-existing: "), checks.getValue(name).detail)
+            }
+        }
+
     @Test
     fun `AC 97 the read-back reads the athlete's events from the earliest to the latest moved date, for a move and a swap`() =
         runTest {

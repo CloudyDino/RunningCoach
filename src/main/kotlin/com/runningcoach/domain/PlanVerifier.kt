@@ -66,12 +66,14 @@ sealed interface VerificationScope {
 
     /**
      * A move or swap (move SPEC AC 97, 106): [preMoveLongRunFlagged] is the plan's raw violating-week count before it,
-     * as [AfterAccept.preEditLongRunFlagged] is; [eventDates] are the dates the athlete's events were read back over, the
-     * only ones the calendar is compared on. It rewrites no steps, which `move-workout` checks follow a swapped session.
+     * as [AfterAccept.preEditLongRunFlagged] is; [eventDates] are the dates the athlete's events were read back over,
+     * and [movedDates], when given, the dates the move left or entered: only those are compared on the calendar. It
+     * rewrites no steps, which `move-workout` checks follow a swapped session.
      */
     data class AfterMove(
         val preMoveLongRunFlagged: Int,
         val eventDates: ClosedRange<LocalDate>,
+        val movedDates: Set<LocalDate> = emptySet(),
     ) : VerificationScope
 }
 
@@ -111,7 +113,9 @@ data class VerificationInput(
 /**
  * A move's read-back (move SPEC AC 97–108): [base], the folder and, when [applied], the athlete's events over the moved
  * dates as read back; each moved slot and its event as expected; the slots this move wrote ([movedWorkoutIds]) and the
- * athlete's mapped events ([movedEvents]), added to [base]'s.
+ * athlete's mapped events ([movedEvents]), added to [base]'s. [beforeWorkouts] and [beforeEvents] are the folder's
+ * workouts and the athlete's events over the same dates as read before the move, when known: a check failing alike on
+ * them failed before the move, so the move's report holds it as INFO.
  */
 data class MoveVerificationInput(
     val base: VerificationInput,
@@ -120,6 +124,8 @@ data class MoveVerificationInput(
     val applied: Boolean,
     val movedWorkoutIds: Set<Long>,
     val movedEvents: Map<Long, Long>,
+    val beforeWorkouts: List<PlanWorkout>? = null,
+    val beforeEvents: List<CalendarEvent>? = null,
 )
 
 /**
@@ -158,6 +164,15 @@ object PlanVerifier {
 
     /** The detail of the calendar and move-event checks, skipped for a plan that is not applied (move SPEC AC 104). */
     const val NOT_APPLIED = "plan not applied"
+
+    /** How a move's report starts the detail of a check that failed alike before the move, held as INFO. */
+    const val PRE_EXISTING = "pre-existing: "
+
+    // The checks a move's report compares with the plan as read before it. The move's own slot and event checks and the
+    // workout count, which it never changes, are never held as pre-existing; the long-run check already compares with
+    // the count before the move, and a move skips the step checks.
+    private val BASELINED =
+        setOf(CheckNames.START_ALIGNMENT, CheckNames.ID_ORDER, CheckNames.RACE_DATE, CheckNames.CALENDAR, CheckNames.DUPLICATE_EVENT)
 
     /** The `event-link` detail when a moved event reads back without its plan link (move SPEC AC 101). */
     const val LINK_DROPPED = "plan link dropped; matched by event id"
@@ -225,7 +240,9 @@ object PlanVerifier {
 
     /**
      * [input]'s move read back (move SPEC AC 98–108): the folder's checks, the moved slots' and events' checks, then one
-     * per accepted deviation. A deviation never waives a move check.
+     * per accepted deviation. A deviation never waives a move check. A folder check, or a duplicate event, failing only on
+     * what already failed before the move ([MoveVerificationInput.beforeWorkouts]) is INFO, "pre-existing"; the move's
+     * own slot and event checks always count.
      */
     fun verifyMove(input: MoveVerificationInput): VerificationReport {
         // The moved events are the folder's by their ids, whatever links they read back with (AC 101).
@@ -247,8 +264,26 @@ object PlanVerifier {
                 listOf(moveWorkout(base, input.expectedSlots)) +
                     listOf(CheckNames.MOVE_EVENT, CheckNames.EVENT_LINK, CheckNames.DUPLICATE_EVENT).map { skipped(it, NOT_APPLIED) }
             }
-        return VerificationReport(folderChecks(base) + moveChecks + deviationChecks(base))
+        val baseline =
+            input.beforeWorkouts
+                ?.let { workouts ->
+                    val before = base.copy(workouts = workouts, futureEvents = input.beforeEvents)
+                    val events = listOfNotNull(duplicateEvent(before, input.beforeEvents.orEmpty()).takeIf { input.applied })
+                    (folderChecks(before) + events).filter { it.status == CheckStatus.FAIL }.associate { it.name to problems(it) }
+                }.orEmpty()
+        val preExisting = { check: CheckResult ->
+            val before = baseline[check.name]
+            if (check.status == CheckStatus.FAIL && check.name in BASELINED && before != null && before.containsAll(problems(check))) {
+                check.copy(status = CheckStatus.INFO, detail = PRE_EXISTING + check.detail)
+            } else {
+                check
+            }
+        }
+        return VerificationReport((folderChecks(base) + moveChecks).map(preExisting) + deviationChecks(base))
     }
+
+    /** The problems a failed [check] lists, one per item of its detail. */
+    private fun problems(check: CheckResult): Set<String> = check.detail.split("; ").toSet()
 
     /** Each moved slot reads back by id on its day, holding its session, and a swapped one with its steps (AC 98). */
     private fun moveWorkout(
@@ -631,7 +666,7 @@ object PlanVerifier {
      * For the applied plan, the WORKOUT events from today on match the folder's workouts from today on one-to-one by
      * (date, name) (AC 23), an event the plan record maps to one of them counted as the folder's (move SPEC AC 134). Days
      * before the requested start date are not compared, so a plan day there is never reported missing (SPEC AC 138), nor
-     * after a move, days its events were not read on.
+     * after a move, days its events were not read on or that it did not leave or enter.
      */
     private fun calendar(
         plan: AnalysedPlan,
@@ -640,9 +675,13 @@ object PlanVerifier {
         if (input.appliedPlan?.trainingPlanId != input.folder.id) return skipped(CheckNames.CALENDAR, NOT_APPLIED)
         if (input.folder.startDate == null) return skipped(CheckNames.CALENDAR, NO_START)
         val events = input.futureEvents ?: return skipped(CheckNames.CALENDAR, "calendar events not read")
-        val read = (input.scope as? VerificationScope.AfterMove)?.eventDates
+        val move = input.scope as? VerificationScope.AfterMove
+        val read = move?.eventDates
+        val moved = move?.movedDates.orEmpty()
         val from = listOfNotNull(input.today, input.requestedStartDate, read?.start).max()
-        val compared = { date: LocalDate -> date >= from && (read == null || date <= read.endInclusive) }
+        val compared = { date: LocalDate ->
+            date >= from && (read == null || date <= read.endInclusive) && (moved.isEmpty() || date in moved)
+        }
         val expected =
             plan.workouts
                 .filter { compared(it.date) }
