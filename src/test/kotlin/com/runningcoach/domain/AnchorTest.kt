@@ -249,7 +249,12 @@ class AnchorTest {
                 distanceM = 4400.0,
                 movingTimeSec = 1700,
                 elapsedTimeSec = 1800,
-                intervals = listOf(ActivityInterval("RECOVERY", 1200, 2000.0), ActivityInterval("RECOVERY", 600, 0.0)),
+                intervals =
+                    listOf(
+                        ActivityInterval("WORK", 600, 2400.0),
+                        ActivityInterval("RECOVERY", 1200, 2000.0),
+                        ActivityInterval("RECOVERY", 600, 0.0),
+                    ),
             )
         val noDistanceLeft =
             run(
@@ -257,7 +262,7 @@ class AnchorTest {
                 today.minusDays(2),
                 distanceM = 1000.0,
                 movingTimeSec = 600,
-                intervals = listOf(ActivityInterval("RECOVERY", 300, 1000.0)),
+                intervals = listOf(ActivityInterval("WORK", 300, 0.0), ActivityInterval("RECOVERY", 300, 1000.0)),
             )
         val noElapsed = run("noElapsed", today.minusDays(3), elapsedTimeSec = null)
 
@@ -270,6 +275,30 @@ class AnchorTest {
             )
 
         assertTrue(candidates.isEmpty(), "$candidates")
+    }
+
+    @Test
+    fun `an effort whose intervals are all recoveries is taken whole (user report 2026-12-05)`() {
+        // A steady 4.99 km time trial in 33:24 that intervals.icu typed lap by lap as RECOVERY, every lap being slower
+        // than the athlete's threshold setting.
+        val timeTrial =
+            run(
+                "tt",
+                today.minusDays(49),
+                distanceM = 4989.0,
+                movingTimeSec = 2004,
+                intervals =
+                    listOf(
+                        ActivityInterval("RECOVERY", 650, 1609.3),
+                        ActivityInterval("RECOVERY", 645, 1609.3),
+                        ActivityInterval("RECOVERY", 640, 1609.3),
+                        ActivityInterval("RECOVERY", 69, 161.1),
+                    ),
+            )
+
+        val candidate = AnchorSelector.candidates(listOf(timeTrial), setOf("tt"), emptyList(), today).single()
+
+        assertEquals(AnchorCandidate(AnchorSource.HARD_EFFORT, today.minusDays(49), 4989.0, 2004.0, "tt"), candidate)
     }
 
     @Test

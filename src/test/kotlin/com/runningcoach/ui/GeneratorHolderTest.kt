@@ -2235,6 +2235,46 @@ class GeneratorHolderTest {
         }
 
     @Test
+    fun `a coached athlete's ticked time trial that intervals icu typed all recovery becomes their anchor (user report 2026-12-05)`() =
+        runTest {
+            ownerActivities()
+            val day = today.minusDays(49)
+            bed.server.onJson(HttpMethod.Get, "/athlete/$COACHED/training-plan", body = """{"timezone":"UTC"}""")
+            bed.server.onJson(
+                HttpMethod.Get,
+                "/athlete/$COACHED/activities",
+                body =
+                    """[{"id":"tt","name":"5K Time Trial (target ~34:29)","start_date_local":"${day}T07:00:00","type":"Run",""" +
+                        """"distance":4989.0,"moving_time":2004,"elapsed_time":2004}]""",
+            )
+            // Every lap slower than the athlete's threshold setting, so intervals.icu typed each one RECOVERY.
+            bed.server.onJson(
+                HttpMethod.Get,
+                "/athlete/$COACHED/activities/.+",
+                body =
+                    """[{"id":"tt","icu_intervals":[{"type":"RECOVERY","elapsed_time":650,"distance":1609.3},""" +
+                        """{"type":"RECOVERY","elapsed_time":645,"distance":1609.3},""" +
+                        """{"type":"RECOVERY","elapsed_time":640,"distance":1609.3},""" +
+                        """{"type":"RECOVERY","elapsed_time":69,"distance":161.1}]}]""",
+            )
+            bed.server.onJson(HttpMethod.Get, "/athlete/$COACHED/events", body = "[]")
+            val (session, holder) = holder()
+            holder.load().join()
+            session.select(COACHED)
+            testScheduler.runCurrent()
+            assertEquals(listOf("tt"), holder.reloaded().recentRuns.map { it.id })
+
+            holder.toggleHardEffort("tt").join()
+
+            val anchor = AnchorCandidate(AnchorSource.HARD_EFFORT, day, 4989.0, 2004.0, "tt")
+            val stored = bed.store.load().settings(COACHED)
+            assertEquals(setOf("tt"), stored.hardEffortActivityIds)
+            assertEquals(listOf(anchor), holder.state.value.candidates)
+            assertEquals(anchor, holder.state.value.selectedAnchor)
+            session.close()
+        }
+
+    @Test
     fun `AC 114 a burst of edits previews once, 400 ms after the last, with the blank ceiling's default`() =
         runTest {
             ownerActivities()

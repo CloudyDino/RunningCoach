@@ -237,6 +237,11 @@ Standing or jogging recoveries inside a recorded effort are not race time. Their
 the activity's distance and elapsed time, like from like; taking them off moving time would remove standing twice and
 inflate the VDOT.
 
+Decision (user report, 2026-12-05): an activity whose recorded intervals are all recoveries is taken whole.
+intervals.icu types intervals by intensity against the athlete's threshold setting, so a steady time trial slower than
+that setting comes back lap by lap as RECOVERY; stripping them left nothing, and a ticked effort silently gave no
+anchor. Only an activity with at least one other interval has its recoveries removed. `app default (no book source)`.
+
 Source: [Anchor.kt](/src/main/kotlin/com/runningcoach/domain/Anchor.kt)
 Test: [AnchorTest.kt](/src/test/kotlin/com/runningcoach/domain/AnchorTest.kt)
 

@@ -124,13 +124,20 @@ object AnchorSelector {
      * The effort with embedded recoveries removed: a standing recovery inside an activity is not race time.
      * Recovery intervals carry only elapsed time, so they come off the activity's elapsed time (like from like);
      * taking them off moving time, which already excludes standing, would remove a standing recovery twice and
-     * inflate VDOT. Null when the activity lacks a distance or elapsed time (redacted or manual entries) or when
-     * nothing positive remains once recoveries are removed, so no candidate yields a non-finite VDOT.
+     * inflate VDOT. Intervals that are all recoveries mark no rest inside the effort: intervals.icu types intervals by
+     * intensity against the athlete's threshold setting, so a steady effort slower than that setting can come back as
+     * nothing but recoveries, and the whole activity is then the effort. Null when the activity lacks a distance or
+     * elapsed time (redacted or manual entries) or when nothing positive remains once recoveries are removed, so no
+     * candidate yields a non-finite VDOT.
      */
     fun stripRecoveries(activity: RunActivity): AnchorCandidate? {
         val distanceM = activity.distanceM ?: return null
         val elapsedSec = activity.elapsedTimeSec ?: return null
-        val recoveries = activity.intervals.filter { it.type == RECOVERY_INTERVAL_TYPE }
+        val recoveries =
+            activity.intervals
+                .filter { it.type == RECOVERY_INTERVAL_TYPE }
+                .takeIf { it.size < activity.intervals.size }
+                .orEmpty()
         val effortDistanceM = distanceM - recoveries.sumOf { it.distanceM }
         val effortSec = elapsedSec.toDouble() - recoveries.sumOf { it.elapsedTimeSec }
         if (effortDistanceM <= 0.0 || effortSec <= 0.0) return null
