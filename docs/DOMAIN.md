@@ -662,7 +662,7 @@ move again under the athlete's write lock and stops, with a fresh preview, if an
   succeeds; the move's own slot and event checks always count. An
   event read back without `plan_folder_id` or `plan_workout_id`, or not read back at all, is mapped in the plan record
   from its event id to its workout, on that athlete's calendar; the map is read only for an event without a plan link
-  of its own (one linked to another folder or to a workout is that one's), and only from a record of the owner's
+  of its own (one linked to another folder or to a workout is that one's), and only from the owner's record naming that
   folder. The calendar and the dashboard find a chip's workout (and its planned volume) through the map, the calendar
   leaves it out as the applied plan's while another plan is shown, the analysis and the dashboard's easy/hard split pair
   a run with it, the verifier counts it as the plan's, and replacing the plan deletes it as it deletes

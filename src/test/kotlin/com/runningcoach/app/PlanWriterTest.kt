@@ -729,6 +729,32 @@ class PlanWriterTest {
         }
 
     @Test
+    fun `move C RR-1 a record keyed by the replaced plan but naming another folder maps nothing on a replace`() =
+        runTest {
+            val events =
+                listOf(
+                    event(1, today.plusDays(1), APPLIED_ID),
+                    // Linked to the other folder with no workout, as that folder's own record could map it.
+                    event(2, today.plusDays(2), OTHER_FOLDER_ID),
+                    event(3, today.plusDays(3), null),
+                )
+            storeMoved(mapOf(2L to COACHED, 3L to COACHED))
+            store.update { p ->
+                p.copy(plans = p.plans + ("$APPLIED_ID" to p.plans.getValue("$APPLIED_ID").copy(folderId = OTHER_FOLDER_ID)))
+            }
+            val intervals = Intervals(appliedPlanId = APPLIED_ID, events = events.joinToString(",", "[", "]"))
+            val writer = writer()
+
+            val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY))
+            assertEquals(ReplaceInfo("plan $APPLIED_ID", 1, today), prompt.info)
+            assertEquals(setOf(1L), prompt.token.eventIds)
+            assertIs<CreateResult.Success>(writer.create(plan, CreateMode.CREATE_AND_APPLY, token = prompt.token))
+
+            assertEquals(listOf(1L), intervals.deleted)
+            assertEquals(listOf("/athlete/$COACHED/events/1"), server.writes().filter { it.method == "DELETE" }.map { it.path })
+        }
+
+    @Test
     fun `move AC 130 a mapped workout planned today is neither counted nor deleted once the athlete has run today`() =
         runTest {
             val events = listOf(event(1, today, null), event(2, today.plusDays(1), null))

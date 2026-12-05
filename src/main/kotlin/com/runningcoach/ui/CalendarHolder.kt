@@ -585,7 +585,8 @@ class CalendarHolder(
         val today = st.today ?: return
         val folderId = st.selectedFolderId
         // A plan's events whose link a move dropped, on this athlete's calendar (move SPEC AC 132).
-        val movedOf = { id: Long? -> MovedEvents.of(id?.let(records::get), session.ownerId, session.selectedAthleteId.value, monthEvents) }
+        val athleteId = session.selectedAthleteId.value
+        val movedOf = { id: Long? -> MovedEvents.of(id?.let(records::get), id, session.ownerId, athleteId, monthEvents) }
         val unapplied =
             (st.calendar as? FolderCalendar.Aligned)
                 ?.takeIf { folderId != null && folderId != st.appliedPlanId }

@@ -190,7 +190,7 @@ class DashboardHolder(
         val read = session.eventsWithLookback(monday, last)
         val events = EventSpans.overlapping(read, monday, last)
         val thisWeeksRuns = activities.filter { it.startDateLocal.toLocalDate() >= monday }
-        val moved = MovedEvents.of(record, session.ownerId, athleteId, read)
+        val moved = MovedEvents.of(record, planId, session.ownerId, athleteId, read)
         val entries = MonthGrid.entries(events, thisWeeksRuns, workouts.associateBy { it.id }, today, moved)
         val until = today.plusDays(UPCOMING_DAYS.toLong())
         val start = trainingPlan.trainingPlanStartDate?.let(LocalDate::parse)

@@ -426,7 +426,7 @@ class PlanWriter(
         val future = session.futureEvents(today, athleteId)
         val prefs = withContext(session.services.ioDispatcher) { session.services.prefs.load() }
         // A record kept for another account's folder of the same id maps nothing of this one, nor any event linked elsewhere.
-        val mapped = MovedEvents.of(prefs.plans[planId.toString()], session.ownerId, athleteId, future)
+        val mapped = MovedEvents.of(prefs.plans[planId.toString()], planId, session.ownerId, athleteId, future)
         val events =
             future.filter {
                 it.category == CalendarEvent.WORKOUT && (it.planFolderId == planId || it.id in mapped) && it.date >= today
