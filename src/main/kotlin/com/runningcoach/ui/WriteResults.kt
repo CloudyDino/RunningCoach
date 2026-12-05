@@ -78,13 +78,15 @@ private fun checksPassed(report: VerificationReport): String? {
 /**
  * What a plan write did: once applied, a receipt naming [athleteName]'s calendar, with what it wrote and removed of the
  * plan the confirmed prompt [replaced] named, and [onViewCalendar] when set; created only, the folder; or why nothing (or
- * only part) was written. Old workouts left behind and failing checks stay listed.
+ * only part) was written, with the free name [renamedTo] the plan took for writing again (QA-8). Old workouts left
+ * behind and failing checks stay listed.
  */
 @Composable
 fun CreateResultView(
     result: CreateResult,
     athleteName: String? = null,
     replaced: ReplaceInfo? = null,
+    renamedTo: String? = null,
     onViewCalendar: (() -> Unit)? = null,
 ) {
     when (result) {
@@ -99,8 +101,13 @@ fun CreateResultView(
                 if (!result.report.passed) Panel(Modifier.fillMaxWidth()) { VerificationReportView(result.report) }
             }
         }
-        is CreateResult.FolderExists -> Notice(folderExistsMessage(result.name), tone = Tone.DANGER)
-        is CreateResult.Failure -> Notice(result.message, tone = Tone.DANGER)
+        is CreateResult.FolderExists ->
+            Notice(renamedTo?.let { folderRenamedMessage(result.name, it) } ?: folderExistsMessage(result.name), tone = Tone.DANGER)
+        is CreateResult.Failure ->
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                Notice(result.message, tone = Tone.DANGER)
+                renamedTo?.let { Muted(renamedAfterFailureText(it), small = false) }
+            }
         CreateResult.Busy -> Notice(WRITE_BUSY, tone = Tone.ATTENTION)
         // The holder turns this into the replace dialog and never stores it as a result.
         is CreateResult.NeedsReplaceConfirmation -> Unit
@@ -112,6 +119,15 @@ fun CreateResultView(
  * the library's names only when they could be read, so this is what says to pick another.
  */
 internal fun folderExistsMessage(name: String): String = "A folder named \"$name\" already exists; choose another plan name."
+
+/** Why Create wrote nothing when the default plan name [name] was taken, and the free name [renamed] it now has (QA-8). */
+internal fun folderRenamedMessage(
+    name: String,
+    renamed: String,
+): String = "A folder named \"$name\" already exists, so the plan is now named \"$renamed\". Create it again."
+
+/** After a failed write left a partial folder of its name: the free name [renamed] the plan now has (QA-8). */
+internal fun renamedAfterFailureText(renamed: String): String = "The plan is now named \"$renamed\", so you can create it again."
 
 /**
  * What an Accept did: once written and verified, a receipt naming [athleteName]'s calendar and [onViewCalendar] when set;

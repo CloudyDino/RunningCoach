@@ -73,7 +73,9 @@ date as `Mon 8 Feb` (`formatShortDate`), as those dates sit near today: "easy ru
   blank plan name fills in from the race ("Half marathon · Mar 2027") or, for other plan types, from the type and start
   ("Base building · Dec 2026"); a coached athlete's leads with their first name ("Sam · Half marathon · Mar
   2027"), and a name a folder in the owner's library already has takes the first free number ("… (2)"). A calendar
-  race's name wins, and an edit is kept.
+  race's name wins, and an edit is kept. After a Create that failed with its name left taken (a partial folder, or one
+  already there), a default name still untouched takes the next free number at once, and the error says so, so Create
+  works again without renaming (QA-8).
 - **Disabled buttons say why**: a muted reason beside them ("Add a race date to create the plan.") or a tooltip (Realign).
 
 ## Plan builder
@@ -85,7 +87,8 @@ written to intervals.icu until you create it.", then a checklist of what the pla
 `previewChecklist` (PreviewChecklist.kt). Create only and the primary Create and apply sit in the card with a muted line
 before them, why they cannot write yet (`createBlockedReason`) or, when they can, that Create and apply also puts the plan on
 the athlete's calendar: at the card's foot while it is empty, and right under its header once a built preview makes the
-card tall, so they stay in reach without scrolling. Creating over an applied plan still goes through the review sheet.
+card tall, so they stay in reach without scrolling. What Create did, its receipt or its error, shows right under them
+in the card, never below the preview (QA-8). Creating over an applied plan still goes through the review sheet.
 
 The plan is built and written in the display units (QA-6): with Kilometres its titles in the preview, on calendar chips,
 in the drawer and in the Dashboard's Next 7 days read `Easy 7.2 km`, `Long Run 16 km` or `Easy 5.8 km + 6 Strides` over
@@ -152,7 +155,8 @@ the plan is rewritten, with the exact count the write deletes (`revisionReplaceT
 `Receipt`, a `Notice` frame in the success tone ("Applied to Alex Rivera's calendar.", what was written, "Old workouts
 from Thu 10 Dec on removed" without a count, since the write reports none, and View in Calendar), the same for a new,
 revised or realigned plan; a failure, a verification failure and old workouts left behind stay listed in full, as they
-are what to check.
+are what to check. A receipt is one row (check, words, button), never a FlowRow with a weighted child, which an
+equal-height split held to the check's height (QA-30).
 
 ## Compared bars
 

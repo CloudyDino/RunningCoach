@@ -140,6 +140,9 @@ class GeneratorHolder(
                 if (result !is CreateResult.Busy || athleteId == session.selectedAthleteId.value) {
                     deliver(WriteOutcome(athleteId, result, null, replaced))
                 }
+                // A failed write may have left a partial folder of its name: the library is read again (QA-8).
+                if (result is CreateResult.Failure) readFolderNames()?.let { loaded = loaded.copy(takenNames = loaded.takenNames + it) }
+                if (result is CreateResult.Failure || result is CreateResult.FolderExists) renumberAfterFailure(athleteId)
             },
             { athleteId, failure ->
                 // What was written is unknown.
@@ -148,7 +151,7 @@ class GeneratorHolder(
             },
             {
                 shownWrite = null
-                mutableState.update { it.copy(error = null, result = null) }
+                mutableState.update { it.copy(error = null, result = null, renamedTo = null) }
             },
             // Only Create and apply can change which plan is applied (RR-1).
             applies = { it.mode == CreateMode.CREATE_AND_APPLY },
@@ -721,6 +724,7 @@ class GeneratorHolder(
                 warning = null,
                 checks = emptyList(),
                 result = null,
+                renamedTo = null,
                 defaultCeiling = next.defaultCeiling.takeIf { keepDefault },
             )
         }
@@ -770,6 +774,22 @@ class GeneratorHolder(
         if (folderNames !== read) return
         loaded = loaded.copy(takenNames = loaded.takenNames + names)
         if (GeneratorDefaults.withDefaultName(state.value, touched, loaded).name != state.value.name) edit(keepDefault = true) { it }
+    }
+
+    /**
+     * After a write for [athleteId] that left its name taken in the owner's library, a partial folder or one already
+     * there, an untouched default plan name still selected is numbered anew ("… (2)"), so Create can write again at once
+     * (QA-8, DESIGN "Forms"). The preview rebuilds with it as a name edit does, and the write's outcome stays on screen,
+     * with the name it now has ([GeneratorState.renamedTo]).
+     */
+    private fun renumberAfterFailure(athleteId: String) {
+        if (athleteId != session.selectedAthleteId.value) return
+        val name = GeneratorDefaults.withDefaultName(state.value, touched, loaded).name
+        if (name == state.value.name) return
+        val shown = shownWrite
+        edit(keepDefault = true) { it }
+        shown?.let(::deliver)
+        mutableState.update { it.copy(renamedTo = name) }
     }
 
     /** The selected athlete's profile, or null when it cannot be read: their weekday availability is then missing (AC 57). */

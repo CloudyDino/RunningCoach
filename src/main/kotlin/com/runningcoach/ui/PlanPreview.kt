@@ -70,18 +70,25 @@ import kotlin.math.roundToLong
  * The preview card, built as the form is filled in (SPEC AC 114), then the preview's Checks card (SPEC AC 115). Until the
  * plan can be built it teaches: what it has and what it still needs ([previewChecklist]). Create only and Create and
  * apply sit in the card, with why they are disabled beside them ([createBlockedReason]): at its foot while it is short,
- * and under its header once a built preview makes it tall, so they stay in reach.
+ * and under its header once a built preview makes it tall, so they stay in reach; what Create did shows right under
+ * them, its receipt offering [onViewCalendar].
  */
 @Composable
 internal fun PreviewCard(
     state: GeneratorState,
     holder: GeneratorHolder,
     athleteName: String?,
+    onViewCalendar: (() -> Unit)? = null,
 ) {
     val plan = state.preview
     val units = LocalUnits.current
     val checklist = previewChecklist(state) { distanceLabel(it, units) }
-    val actions = @Composable { CreateActions(state, holder, createBlockedReason(state, checklist), athleteName) }
+    val actions =
+        @Composable {
+            CreateActions(state, holder, createBlockedReason(state, checklist), athleteName)
+            // What Create did shows right under its buttons, never below the preview (QA-8).
+            state.result?.let { CreateResultView(it, athleteName, state.replaced, state.renamedTo, onViewCalendar) }
+        }
     Panel(Modifier.fillMaxWidth()) {
         PanelHeader(
             "Preview",

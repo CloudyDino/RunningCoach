@@ -162,7 +162,7 @@ fun SuggestionsScreen(
         InjuryRow(context?.activeInjury, reporting, { reporting = it }, holder)
         context?.record?.let { GoalRow(it, holder) }
         state.result?.let { AcceptResultView(it, athleteName, onViewCalendar) }
-        state.revision?.let { CreateResultView(it, athleteName, state.replaced, onViewCalendar) }
+        state.revision?.let { CreateResultView(it, athleteName, state.replaced, onViewCalendar = onViewCalendar) }
         val realignShown = realigning.open || realigning.result != null
         if (context != null && !state.loading) {
             // The automatic card is the Realign card, with its race date or options, gate and write; shown again after

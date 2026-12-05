@@ -61,8 +61,7 @@ fun GeneratorScreen(
         if (realigning.open || realigning.result != null) RealignCard(realign, athlete?.let(names::nameOf), onViewCalendar)
         Split(stack, 5f, 6f, { FormCard(state, holder) }, {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.section)) {
-                PreviewCard(state, holder, athlete?.let(names::nameOf))
-                state.result?.let { CreateResultView(it, athlete?.let(names::nameOf), state.replaced, onViewCalendar) }
+                PreviewCard(state, holder, athlete?.let(names::nameOf), onViewCalendar)
             }
         })
     }

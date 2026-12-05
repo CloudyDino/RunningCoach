@@ -1124,6 +1124,53 @@ class GeneratorHolderTest {
         }
 
     @Test
+    fun `QA-8 a create that failed leaving a partial folder takes the next free default name, so Create works again`() =
+        runTest {
+            ownerActivities()
+            val race = PlanRequestValidator.defaultStartDate(today).plusWeeks(11).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
+            val name = "10K · ${race.format(Dates.shortMonthYear)}"
+            val folders = mutableListOf<String>()
+            bed.server.on(HttpMethod.Get, "/athlete/$OWNER/folders") { respondJson(folders.joinToString(",", "[", "]")) }
+            bed.server.on(HttpMethod.Post, "/athlete/$OWNER/folders") {
+                val written =
+                    Regex("\"name\":\"([^\"]*)\"")
+                        .find(
+                            bed.server.requests
+                                .last()
+                                .body,
+                        )!!
+                        .groupValues[1]
+                folders += """{"id":${FOLDER_ID + folders.size},"name":"$written"}"""
+                respondJson("""{"id":${FOLDER_ID + folders.size - 1},"name":"$written"}""")
+            }
+            // The first workout POST fails after the folder was made; the server then recovers.
+            bed.server.onJson(HttpMethod.Post, "/athlete/$OWNER/workouts", HttpStatusCode.BadRequest, "{}")
+            var nextWorkoutId = WORKOUT_ID_BASE
+            bed.server.on(HttpMethod.Post, "/athlete/$OWNER/workouts") { respondJson("""{"id":${nextWorkoutId++}}""") }
+            bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", body = "[]")
+            val (session, holder) = holder()
+            holder.load().join()
+            holder.setRaceDistance(TEN_K_M)
+            holder.setRaceDate(race)
+            holder.setCeilingIn("${PlanFixtures.GENEROUS_CEILING}", 1.0).join()
+            waitForPreview()
+            assertEquals(name, holder.state.value.name)
+
+            holder.createOnly().join()
+            advanceUntilIdle()
+
+            assertIs<CreateResult.Failure>(holder.state.value.result, "the failure stays on screen")
+            assertEquals("$name (2)", holder.state.value.name)
+            assertEquals("$name (2)", holder.state.value.renamedTo)
+            waitForPreview()
+            holder.createOnly().join()
+            val created = assertIs<CreateResult.Success>(holder.state.value.result, "${holder.state.value.result}")
+            assertEquals("$name (2)", created.folderName)
+            assertNull(holder.state.value.renamedTo)
+            session.close()
+        }
+
+    @Test
     fun `AC 89 a replace prompt raised for an athlete switched away from is dropped`() =
         runTest {
             ownerActivities(appliedPlanId = APPLIED_ID)

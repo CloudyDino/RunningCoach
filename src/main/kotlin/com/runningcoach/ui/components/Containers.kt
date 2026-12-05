@@ -488,7 +488,8 @@ fun GroupCard(
 
 /**
  * What a write did, in a [Notice]'s success frame: a check, the [headline], a muted [detail] and [actions], such as
- * "View in Calendar".
+ * "View in Calendar". One row, never a FlowRow: a FlowRow with a weighted child under-reports its intrinsic height, so
+ * in an equal-height split ([Panes]) it was held to the check's height and left the rest unplaced (QA-30).
  */
 @Composable
 fun Receipt(
@@ -497,11 +498,10 @@ fun Receipt(
     modifier: Modifier = Modifier,
     actions: (@Composable RowScope.() -> Unit)? = null,
 ) {
-    FlowRow(
+    Row(
         modifier.noticeFrame(Tone.SUCCESS),
         horizontalArrangement = Arrangement.spacedBy(Spacing.l),
-        verticalArrangement = Arrangement.spacedBy(Spacing.m),
-        itemVerticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             AppIcons.Check,

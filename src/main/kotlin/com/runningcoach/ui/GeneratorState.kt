@@ -104,7 +104,8 @@ internal fun goalTimeError(text: String): String? =
  * "Forms").
  *
  * [replaced] is the applied plan the shown [result] was written in the place of, as the confirmed replace prompt named
- * it (null: it replaced none), for the receipt.
+ * it (null: it replaced none), for the receipt. [renamedTo] is the default plan name numbered anew after the shown
+ * [result] failed with its name left taken in the library (null: not renamed), so Create can write again (QA-8).
  *
  * [raceSuggestedFor] is the method an untouched race distance's readiness suggestion was made for (null: none made yet),
  * so a method switch, and a reload after it, keeps the race the runner is aiming at (QA-2).
@@ -142,6 +143,7 @@ data class GeneratorState(
     val replacePrompt: ReplaceInfo? = null,
     val result: CreateResult? = null,
     val replaced: ReplaceInfo? = null,
+    val renamedTo: String? = null,
     val writing: Boolean = false,
     val planType: PlanType = PlanType.RACE,
     val baseWeeks: String = "",

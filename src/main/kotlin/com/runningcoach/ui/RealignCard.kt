@@ -76,7 +76,7 @@ internal fun RealignCard(
             if (weeks && proposal.diff.isNotEmpty()) PlanDiff(proposal.diff, "Week of")
             if (text) chart?.let { RealignWorkoutText(it) }
         }
-        state.result?.let { CreateResultView(it, athleteName, state.replaced, onViewCalendar) }
+        state.result?.let { CreateResultView(it, athleteName, state.replaced, onViewCalendar = onViewCalendar) }
         FlowRow(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(Spacing.m),
