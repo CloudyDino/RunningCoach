@@ -112,11 +112,16 @@ data class PlanIntent(
     fun realignedAround(layoff: DateStretch): Boolean = realignedLayoff?.let { it.first == layoff.first && layoff.last <= it.last } == true
 
     /**
-     * Whether this plan was built after [layoff] ended (user feedback 2026-12-05): its [builtOn] day follows the layoff's
-     * last, so it was built from the fitness the layoff left and has nothing to return from. A layoff running on to that
-     * day or past it, or a record without [builtOn], is not.
+     * Whether this plan was built after [layoff] ended (user feedback 2026-12-05): its last day is before yesterday, so a
+     * day before [today] followed it unmissed, and before [builtOn], so the plan was built from the fitness the layoff
+     * left and has nothing to return from. Missed stretches stop at yesterday, so a layoff through yesterday may still
+     * be running and is not, whatever [builtOn]; nor is one running on to the build day or past it, or any layoff for a
+     * record without [builtOn].
      */
-    fun builtAfter(layoff: DateStretch): Boolean = builtOn?.let { layoff.last < it } == true
+    fun builtAfter(
+        layoff: DateStretch,
+        today: LocalDate,
+    ): Boolean = layoff.last < today.minusDays(1) && builtOn?.let { layoff.last < it } == true
 
     companion object {
         val NONE = PlanIntent()

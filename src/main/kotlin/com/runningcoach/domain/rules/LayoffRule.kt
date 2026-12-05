@@ -95,7 +95,7 @@ internal object LayoffRule {
     fun layoff(input: AnalysisInput): DateStretch? =
         missedStretches(input)
             .firstOrNull { it.days >= GradedReturn.LAYOFF_MIN_DAYS }
-            ?.takeIf { ReturnWindow(it).last >= input.today && !input.planIntent.builtAfter(it) }
+            ?.takeIf { ReturnWindow(it).last >= input.today && !input.planIntent.builtAfter(it, input.today) }
 
     /**
      * Every stretch of consecutive missed days before today in the window, latest first. A day is missed when it has no

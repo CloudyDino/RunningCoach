@@ -718,6 +718,26 @@ class RealignerTest {
     }
 
     @Test
+    fun `a layoff still running through yesterday gets its cards from a plan built today, one that ended before the build does not`() {
+        val built = plan(PlanType.BASE, built = today, start = today)
+        val intent = DtoMapping.planIntent(DtoMapping.planRecord(built, FOLDER_ID, OWNER, OWNER))
+        assertEquals(today, intent.builtOn, "the record stores the build day")
+        val rule0 = { i: AnalysisInput -> RulesEngine.analyse(i).filter { it.ruleId == RuleIds.rule(0) } }
+        // Seven days missed through yesterday and no run yet today: the layoff may still be running.
+        val ongoing = DateStretch(today.minusDays(7), today.minusDays(1))
+        val running = input(built, history(ongoing), intent = intent, goal = GOAL_50_00)
+
+        assertEquals(ongoing, LayoffRule.layoff(running))
+        assertTrue(rule0(running).isNotEmpty())
+        assertEquals(1, realignCards(running).size)
+        // The user's case: seven days missed, ending five days before the build.
+        val ended = input(built, history(DateStretch(today.minusDays(11), today.minusDays(5))), intent = intent, goal = GOAL_50_00)
+        assertNull(LayoffRule.layoff(ended))
+        assertEquals(emptyList(), rule0(ended))
+        assertEquals(emptyList(), realignCards(ended))
+    }
+
+    @Test
     fun `inputs built apart from the same values give the same proposal`() {
         for (type in listOf(PlanType.RACE, PlanType.BASE)) {
             val build = { input(plan(type), history(layoff(10)), periods = listOf(period(tomorrow, tomorrow.plusDays(2)))) }
