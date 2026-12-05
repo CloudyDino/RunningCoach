@@ -182,6 +182,7 @@ class DomainDocTest {
                 "Post-race recovery",
                 "Post-race hand-off",
                 "Realignment",
+                "Too-hard plan",
                 "New-race threshold",
                 "Completion readiness",
                 "Race readiness",
