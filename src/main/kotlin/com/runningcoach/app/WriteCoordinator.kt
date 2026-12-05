@@ -19,16 +19,6 @@ data class WrittenObject(
     }
 }
 
-/** The outcome of [WriteCoordinator.runExclusive]: the block's value, or [Busy] when it did not run. */
-sealed interface Exclusive<out T> {
-    data class Ran<T>(
-        val value: T,
-    ) : Exclusive<T>
-
-    /** Another write for the same athlete was already in flight. */
-    data object Busy : Exclusive<Nothing>
-}
-
 /**
  * Allows at most one write sequence, including its read-back verification, per athlete at a time. Once [close]d, for
  * example while the session logs out, it starts no write at all.
@@ -47,35 +37,25 @@ class WriteCoordinator {
     val finishedWrites: StateFlow<Long> = finished.asStateFlow()
 
     /**
-     * Runs [block] unless a write for [athleteId] is already in flight or the coordinator is closed, in which case it
-     * returns [Exclusive.Busy] at once.
+     * Runs [block] and returns its value, unless a write for [athleteId] is already in flight or the coordinator is
+     * closed: then it returns [busy] at once, without running [block].
      */
-    suspend fun <T> runExclusive(
+    suspend fun <T> runOrBusy(
         athleteId: String,
+        busy: T,
         block: suspend () -> T,
-    ): Exclusive<T> {
+    ): T {
         synchronized(lock) {
-            if (closed || athleteId in running.value) return Exclusive.Busy
+            if (closed || athleteId in running.value) return busy
             running.update { it + athleteId }
         }
         try {
-            return Exclusive.Ran(block())
+            return block()
         } finally {
             synchronized(lock) { running.update { it - athleteId } }
             finished.update { it + 1 }
         }
     }
-
-    /** [runExclusive]'s value of [block], or [busy] when it did not run. */
-    suspend fun <T> runOrBusy(
-        athleteId: String,
-        busy: T,
-        block: suspend () -> T,
-    ): T =
-        when (val outcome = runExclusive(athleteId, block)) {
-            is Exclusive.Ran -> outcome.value
-            Exclusive.Busy -> busy
-        }
 
     /** Refuses every later write and returns true; returns false, staying open, while any write is in flight. */
     fun close(): Boolean =

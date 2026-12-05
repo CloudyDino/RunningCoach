@@ -1,7 +1,6 @@
 package com.runningcoach.ui
 
 import com.runningcoach.app.AppServices
-import com.runningcoach.app.Exclusive
 import com.runningcoach.data.API_KEY_ACCOUNT
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.PreferencesStore
@@ -590,7 +589,7 @@ class ConnectHolderTest {
             assertEquals(TEST_API_KEY, secrets.entries[API_KEY_ACCOUNT])
             assertSame(before, holder.state.value.session)
             // The write gate is open again.
-            assertEquals(Exclusive.Ran("wrote"), before.writes.runExclusive(OWNER) { "wrote" })
+            assertEquals("wrote", before.writes.runOrBusy(OWNER, "busy") { "wrote" })
             before.close()
         }
 
@@ -609,7 +608,7 @@ class ConnectHolderTest {
             assertEquals(TEST_API_KEY, secrets.entries[API_KEY_ACCOUNT])
             assertSame(before, holder.state.value.session)
             assertFalse(holder.state.value.replacingKey)
-            assertEquals(Exclusive.Ran("wrote"), before.writes.runExclusive(OWNER) { "wrote" })
+            assertEquals("wrote", before.writes.runOrBusy(OWNER, "busy") { "wrote" })
             before.close()
         }
 
@@ -631,7 +630,7 @@ class ConnectHolderTest {
             assertSame(before, holder.state.value.session)
             assertFalse(holder.state.value.keyReplaced)
             assertFalse(holder.state.value.replacingKey)
-            assertEquals(Exclusive.Ran("wrote"), before.writes.runExclusive(OWNER) { "wrote" })
+            assertEquals("wrote", before.writes.runOrBusy(OWNER, "busy") { "wrote" })
             before.close()
         }
 
@@ -642,7 +641,7 @@ class ConnectHolderTest {
             val session = assertNotNull(holder.state.value.session)
             val started = CompletableDeferred<Unit>()
             val release = CompletableDeferred<Unit>()
-            val write = launch { session.writes.runExclusive(OWNER) { started.complete(Unit).also { release.await() } } }
+            val write = launch { session.writes.runOrBusy(OWNER, Unit) { started.complete(Unit).also { release.await() } } }
             started.await()
 
             holder.replaceKey(NEW_KEY).join()

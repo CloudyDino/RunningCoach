@@ -797,7 +797,7 @@ class SuggestionsHolderTest {
             holder.analyse().join()
             holder.accept(assertNotNull(holder.thresholdCard())).join()
             val release = CompletableDeferred<Unit>()
-            val other = backgroundScope.launch { lastSession.writes.runExclusive(ATHLETE) { release.await() } }
+            val other = backgroundScope.launch { lastSession.writes.runOrBusy(ATHLETE, Unit) { release.await() } }
             testScheduler.runCurrent()
 
             holder.confirmThreshold().join()

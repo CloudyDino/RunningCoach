@@ -486,7 +486,7 @@ class CalendarHolderTest {
             val holder = CalendarHolder(session, backgroundScope)
             holder.state.first { it.appliedPlanId == 7L && !it.loading }
 
-            session.writes.runExclusive(OWNER) { "wrote" }
+            session.writes.runOrBusy(OWNER, "busy") { "wrote" }
 
             val reloaded = holder.state.first { it.appliedPlanId == 10L && !it.loading }
             assertTrue(reloaded.folders.any { it.id == 10L })

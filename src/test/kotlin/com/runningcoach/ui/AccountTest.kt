@@ -464,7 +464,7 @@ class AccountTest {
             val session = assertNotNull(holder.state.value.session)
             val started = CompletableDeferred<Unit>()
             val release = CompletableDeferred<Unit>()
-            val write = launch { session.writes.runExclusive(COACHED) { started.complete(Unit).also { release.await() } } }
+            val write = launch { session.writes.runOrBusy(COACHED, Unit) { started.complete(Unit).also { release.await() } } }
             started.await()
 
             holder.logout(clearLocalData = true).join()
@@ -504,11 +504,11 @@ class AccountTest {
             val logout = holder.logout(clearLocalData = false)
             assertTrue(holder.state.value.loggingOut)
             withContext(Dispatchers.IO) { entered.await() }
-            val attempt = session.writes.runExclusive(OWNER) { "wrote" }
+            val attempt = session.writes.runOrBusy(OWNER, "busy") { "wrote" }
             release.countDown()
             logout.join()
 
-            assertEquals(com.runningcoach.app.Exclusive.Busy, attempt)
+            assertEquals("busy", attempt)
             assertNull(holder.state.value.session)
         }
 
@@ -591,7 +591,7 @@ class AccountTest {
             val session = assertNotNull(holder.state.value.session)
             val started = CompletableDeferred<Unit>()
             val release = CompletableDeferred<Unit>()
-            val write = launch { session.writes.runExclusive(COACHED) { started.complete(Unit).also { release.await() } } }
+            val write = launch { session.writes.runOrBusy(COACHED, Unit) { started.complete(Unit).also { release.await() } } }
             started.await()
 
             holder.removeCoached(COACHED).join()
