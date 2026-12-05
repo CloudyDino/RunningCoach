@@ -295,7 +295,7 @@ private class Away(
         val share = placed.weekIndex !in WorkoutClassifier.judgedLongRunWeeks(revised, input.planIntent)
         val caps = revised.week(placed.weekIndex).filter { it.kind == WorkoutKind.QUALITY }.all { QualityRules.withinCaps(revised, it) }
         val spaced = revised.workouts.none { HardDays.nextTo(placed, it) }
-        val tapered = input.raceDate?.let { !HardDays.inRaceWindow(method, kind, placed.date, it) } ?: true
+        val tapered = input.raceDate?.let { !HardDays.inRaceWindow(method, kind, placed.date, it, input.planIntent.raceWeek) } ?: true
         return share && caps && spaced && tapered
     }
 

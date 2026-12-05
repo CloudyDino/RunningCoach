@@ -20,7 +20,7 @@ data class TaperShape(
 
     /**
      * This shape for a race on [raceDay] whose taper windows reach [windowDays] days before it
-     * ([TrainingMethod.longRunMinDaysBeforeRace]). A shape tapering in race week alone gains the week before race week
+     * ([HardDays.longRunWindow]). A shape tapering in race week alone gains the week before race week
      * when the windows reach back into it, as they do for a race early in its week: that week, held a unit under the
      * peak, is the one they cut, so the peak stays whole.
      */

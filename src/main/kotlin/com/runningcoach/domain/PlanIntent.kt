@@ -6,7 +6,9 @@ import java.time.LocalDate
 /**
  * What a plan meant its weeks to be, so the rules and checks judge it by that rather than by its bare volumes (SPEC
  * AC 178–185): its type; a race plan's taper weeks before race week ([TaperShape.weeks]; null in a plan from before
- * they were stored, which [peakWeeksBeforeRace] reads as [TaperShape.LEGACY_WEEKS]); its down weeks (week indexes
+ * they were stored, which [peakWeeksBeforeRace] reads as [TaperShape.LEGACY_WEEKS]) and what its race week runs before
+ * the race ([TaperShape.raceWeek], null without a race), whose long-run window the checks hold it to
+ * ([HardDays.longRunWindow]); its down weeks (week indexes
  * from the folder start), each with the longest run of the week it
  * replaced, which guards the runs after it as that week did ([replacedLongestRuns], absent from records written before
  * it; a revised plan's also holds, for each week its Away card changed, the longest run the week held before), and that
@@ -18,6 +20,7 @@ import java.time.LocalDate
 data class PlanIntent(
     val planType: PlanType = PlanType.RACE,
     val taperWeeks: Int? = null,
+    val raceWeek: RaceWeekShape? = null,
     val downWeekIndexes: Set<Int> = emptySet(),
     val replacedLongestRuns: Map<Int, Double> = emptyMap(),
     val replacedVolumes: Map<Int, Double> = emptyMap(),

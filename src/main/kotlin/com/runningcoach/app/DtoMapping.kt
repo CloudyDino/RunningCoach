@@ -54,6 +54,7 @@ import com.runningcoach.domain.StepNode
 import com.runningcoach.domain.WeekLevels
 import com.runningcoach.domain.WellnessRecord
 import com.runningcoach.domain.WorkoutDoc
+import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.schedule
 import com.runningcoach.domain.stretchesOf
 import java.time.DayOfWeek
@@ -309,15 +310,18 @@ object DtoMapping {
 
     /**
      * The intent [record] stores (SPEC AC 185–187): every field as [planRecord] wrote it, its limited spans merged back
-     * into maximal limited stretches, and those with a cap into maximal capped ones. A record from before intents were
-     * stored reads as a Race plan with down weeks Off and nothing else.
+     * into maximal limited stretches, and those with a cap into maximal capped ones, and a Race plan's race week as its
+     * method plans it for the race distance. A record from before intents were stored reads as a Race plan with down weeks
+     * Off and nothing else.
      */
     fun planIntent(record: PlanRecord): PlanIntent {
         val (away, limited) = record.stretches.partition { Availabilities.parse(it.availability) == Availability.UNAVAILABLE }
         val dates = { r: StretchRecord -> stretch(r).dates }
+        val raceDistanceM = record.raceDistanceMeters.takeIf { record.goalRaceDate != null }
         return PlanIntent(
             planType = PlanType.valueOf(record.planType),
             taperWeeks = record.taperWeeks,
+            raceWeek = record.methodId?.let { id -> raceDistanceM?.let(methodFor(id)::raceWeek) },
             downWeekIndexes = record.downWeekIndexes.toSet(),
             replacedLongestRuns = record.replacedLongestRuns,
             replacedVolumes = record.replacedVolumes,

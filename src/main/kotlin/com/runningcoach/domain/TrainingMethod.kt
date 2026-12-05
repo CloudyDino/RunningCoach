@@ -110,7 +110,7 @@ interface TrainingMethod {
     /** Shortest easy run, in [volumeUnit]. */
     val easyRunMinimum: Double
 
-    /** A long run fewer days than this before the race becomes a shakeout. */
+    /** A long run fewer days than this before the race becomes a shakeout, unless race week keeps it ([HardDays.longRunWindow]). */
     val longRunMinDaysBeforeRace: Long
 
     /** A quality session fewer days than this before the race becomes a shakeout. */
@@ -127,6 +127,9 @@ interface TrainingMethod {
         raceDistanceM: Double,
         weeklyVolume: Double,
     ): TaperShape
+
+    /** What race week runs before a [raceDistanceM] race ([TaperShape.raceWeek]), whatever the load the taper weeks follow. */
+    fun raceWeek(raceDistanceM: Double): RaceWeekShape
 
     /**
      * Whether [taperShape] for a [raceDistanceM] race follows the weekly volume, so a plan sizes it from the peak it
@@ -196,12 +199,18 @@ data class DanielsMethod(
     override fun taperShape(
         raceDistanceM: Double,
         weeklyVolume: Double,
-    ): TaperShape =
-        when {
-            raceDistanceM < FIFTEEN_K_M -> TaperShape(emptyList(), RACE_WEEK_SHARE, RaceWeekShape(sessions = 1))
-            raceDistanceM <= HALF_MARATHON_M -> TaperShape(listOf(HALF_TAPER_SHARE), RACE_WEEK_SHARE)
-            else -> TaperShape(MARATHON_TAPER_SHARES, RACE_WEEK_SHARE)
-        }
+    ): TaperShape {
+        val weeks =
+            when {
+                raceDistanceM < FIFTEEN_K_M -> emptyList()
+                raceDistanceM <= HALF_MARATHON_M -> listOf(HALF_TAPER_SHARE)
+                else -> MARATHON_TAPER_SHARES
+            }
+        return TaperShape(weeks, RACE_WEEK_SHARE, raceWeek(raceDistanceM))
+    }
+
+    override fun raceWeek(raceDistanceM: Double): RaceWeekShape =
+        if (raceDistanceM < FIFTEEN_K_M) RaceWeekShape(sessions = 1) else RaceWeekShape.EASY
 
     override fun bands(vdot: Double): MethodBands {
         val z = Vdot.zones(vdot)
@@ -263,12 +272,17 @@ data class SinglesMethod(
     override fun taperShape(
         raceDistanceM: Double,
         weeklyVolume: Double,
-    ): TaperShape =
+    ): TaperShape {
+        val weeks = if (raceDistanceM <= HALF_MARATHON_M) emptyList() else List(marathonTaperWeeks(weeklyVolume)) { MARATHON_TAPER_SHARE }
+        return TaperShape(weeks, RACE_WEEK_SHARE, raceWeek(raceDistanceM))
+    }
+
+    override fun raceWeek(raceDistanceM: Double): RaceWeekShape =
         when {
-            raceDistanceM <= FIVE_K_M -> TaperShape(emptyList(), RACE_WEEK_SHARE, FIVE_K_RACE_WEEK)
-            raceDistanceM < FIFTEEN_K_M -> TaperShape(emptyList(), RACE_WEEK_SHARE, TEN_K_RACE_WEEK)
-            raceDistanceM <= HALF_MARATHON_M -> TaperShape(emptyList(), RACE_WEEK_SHARE, HALF_RACE_WEEK)
-            else -> TaperShape(List(marathonTaperWeeks(weeklyVolume)) { MARATHON_TAPER_SHARE }, RACE_WEEK_SHARE)
+            raceDistanceM <= FIVE_K_M -> FIVE_K_RACE_WEEK
+            raceDistanceM < FIFTEEN_K_M -> TEN_K_RACE_WEEK
+            raceDistanceM <= HALF_MARATHON_M -> HALF_RACE_WEEK
+            else -> RaceWeekShape.EASY
         }
 
     override fun taperFollowsLoad(raceDistanceM: Double): Boolean = raceDistanceM > HALF_MARATHON_M

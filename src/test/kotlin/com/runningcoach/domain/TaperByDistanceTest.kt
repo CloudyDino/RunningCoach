@@ -236,6 +236,22 @@ class TaperByDistanceTest {
         PlanFixtures.assertIntentHolds(plan)
     }
 
+    @Test
+    fun `a Singles 5K on a Tuesday keeps the Sunday long run 2 days before it, which a 10K's 6-day window turns easy`() {
+        val fiveK = athletePlan(singles, FIVE_K_M, DayOfWeek.TUESDAY)
+        val tenK = athletePlan(singles, TEN_K_M, DayOfWeek.TUESDAY)
+        val sundayBefore = { plan: GeneratedPlan ->
+            plan.workouts.single { it.weekIndex == plan.spec.weeks - 2 && it.date.dayOfWeek == DayOfWeek.SUNDAY }
+        }
+
+        // The 5K's windows, 2 days, reach no day of the week before race week, so it is the peak week, its long run kept.
+        assertEquals(0, checkNotNull(fiveK.spec.taper).weeks)
+        assertEquals(WorkoutKind.LONG to 2L, sundayBefore(fiveK).kind to daysBefore(fiveK, sundayBefore(fiveK)))
+        assertEquals(1, checkNotNull(tenK.spec.taper).weeks)
+        assertEquals(WorkoutKind.EASY, sundayBefore(tenK).kind)
+        PlanFixtures.assertIntentHolds(fiveK)
+    }
+
     @ParameterizedTest(name = "{0}")
     @CsvSource("5000.0", "10000.0")
     fun `a Daniels 5K or 10K tapers in race week alone, which keeps one T session about 4 days out (COR-4, COR-5)`(raceDistanceM: Double) {
@@ -415,6 +431,9 @@ class TaperByDistanceTest {
                 Case(daniels, HALF_MARATHON_M, saturday, 1, exact = listOf(0.7)),
                 Case(daniels, MARATHON_M, saturday, 2, exact = listOf(0.88, 0.76)),
                 Case(singles, TEN_K_M, saturday, 0),
+                // A 5K's long-run window is its race week's, 2 days: only a Monday race reaches the week before.
+                Case(singles, FIVE_K_M, DayOfWeek.TUESDAY, 0),
+                Case(singles, FIVE_K_M, DayOfWeek.MONDAY, 1),
                 Case(singles, HALF_MARATHON_M, DayOfWeek.TUESDAY, 1),
                 Case(singles, MARATHON_M, saturday, 0, hours = 4.0),
                 Case(singles, MARATHON_M, saturday, 1, exact = listOf(0.7), hours = 10.0),

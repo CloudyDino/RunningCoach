@@ -103,7 +103,8 @@ data class PlanSpec(
      */
     val taper: TaperShape? by lazy {
         (goal as? PlanGoal.Race)?.let { race ->
-            method.taperShape(race.distanceM, taperBasis).forRaceOn(race.date.dayOfWeek, method.longRunMinDaysBeforeRace)
+            val shape = method.taperShape(race.distanceM, taperBasis)
+            shape.forRaceOn(race.date.dayOfWeek, HardDays.longRunWindow(method, shape.raceWeek))
         }
     }
 

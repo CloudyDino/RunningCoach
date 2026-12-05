@@ -8,6 +8,7 @@ import com.runningcoach.domain.CheckNames
 import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.DateStretch
+import com.runningcoach.domain.FIVE_K_M
 import com.runningcoach.domain.GoalBeforeLayoff
 import com.runningcoach.domain.GoalUpdate
 import com.runningcoach.domain.GradedReturn
@@ -45,6 +46,7 @@ import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.StepNode
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
+import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutEncoder
 import com.runningcoach.domain.WorkoutKind
@@ -452,6 +454,35 @@ class AwayRuleTest {
 
         assertEquals(mapOf(109L to REMOVED), card(easyDay = 12).changes())
         assertEquals(mapOf(109L to REMOVED, 111L to "Wed sub-T"), card(easyDay = 11).changes())
+    }
+
+    @Test
+    fun `Singles - a 5K's long run moves 2 days before the race but not 1, as its race week keeps it, a 10K's not within 6 days`() {
+        val race = date(13)
+
+        fun card(
+            raceDistanceM: Double,
+            easyDay: Int,
+        ): Map<Long, String?> {
+            val week =
+                plan(
+                    listOf(
+                        workout(107, 7, listOf(easyMin(50))),
+                        workout(109, 9, listOf(easyMin(50, StepLabels.LONG)), "Wed long"),
+                        workout(100L + easyDay, easyDay, listOf(easyMin(50))),
+                        workout(113, 13, listOf(easyMin(30, StepLabels.RACE))),
+                    ),
+                    SINGLES,
+                    race,
+                )
+            return analyse(week, listOf(away(date(9)))) {
+                it.copy(raceDate = race, planIntent = it.planIntent.copy(raceWeek = SINGLES.raceWeek(raceDistanceM)))
+            }.away().single().changes()
+        }
+
+        assertEquals(mapOf(109L to REMOVED, 111L to "Wed long"), card(FIVE_K_M, easyDay = 11))
+        assertEquals(mapOf(109L to REMOVED), card(FIVE_K_M, easyDay = 12))
+        assertEquals(mapOf(109L to REMOVED), card(TEN_K_M, easyDay = 11))
     }
 
     @Test

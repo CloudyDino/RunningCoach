@@ -25,6 +25,7 @@ import com.runningcoach.domain.PlanRequest
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.ProgressionRule
+import com.runningcoach.domain.RaceWeekShape
 import com.runningcoach.domain.Rule
 import com.runningcoach.domain.RulesEngine
 import com.runningcoach.domain.SinglesMethod
@@ -220,6 +221,8 @@ class PlanRecordMappingTest {
         assertEquals(
             PlanIntent(
                 planType = PlanType.RACE,
+                // Not stored: the race week a Daniels marathon plans.
+                raceWeek = RaceWeekShape.EASY,
                 downWeekIndexes = setOf(3),
                 awayStretches = listOf(DateStretch(date("2027-03-20"), date("2027-03-26"))),
                 limitedStretches = listOf(DateStretch(date("2027-04-02"), date("2027-04-04"))),

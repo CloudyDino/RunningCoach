@@ -113,6 +113,7 @@ object PlanGenerator {
             layout.plan.intent.copy(
                 planType = spec.goal.type,
                 taperWeeks = spec.taper?.weeks,
+                raceWeek = spec.taper?.raceWeek,
                 downWeekIndexes = downWeeks,
                 replacedLongestRuns = layout.plan.builtLongestRuns.filterKeys { it in downWeeks },
                 replacedVolumes = layout.plan.builtVolumes.filterKeys { it in downWeeks },
@@ -856,10 +857,10 @@ internal class PlanContext(
          * it, or a race week with no run before the race.
          */
         private fun keptLongRun(): Draft? {
-            val window = planned.longRunDaysBefore ?: return null
+            planned.longRunDaysBefore ?: return null
             val run = peak.workouts.firstOrNull { it.kind == WorkoutKind.LONG } ?: return null
             val day = run.date.dayOfWeek
-            if (schedule.raceWeekEasyDays.isEmpty() || daysBefore(day) < window) return null
+            if (schedule.raceWeekEasyDays.isEmpty() || daysBefore(day) < HardDays.longRunWindow(spec.method, planned)) return null
             return draft(dateIn(index, day), WorkoutKind.LONG, run.steps, run.note)
         }
 
@@ -1454,7 +1455,7 @@ internal class PlanContext(
         raceDate: LocalDate,
     ): Week {
         fun daysBefore(day: DayOfWeek) = ChronoUnit.DAYS.between(dateIn(week.index, day), raceDate)
-        val longOut = roles.long?.takeIf { daysBefore(it) < spec.method.longRunMinDaysBeforeRace }
+        val longOut = roles.long?.takeIf { daysBefore(it) < HardDays.longRunWindow(spec.method, taper.raceWeek) }
         val qualityOut = week.qualityDays.filter { daysBefore(it) < spec.method.qualityMinDaysBeforeRace }
         val out = listOfNotNull(longOut) + qualityOut
         if (out.isEmpty()) {

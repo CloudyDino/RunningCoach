@@ -399,16 +399,18 @@ and chapter) or is marked as the app's own choice.
   past race week's 7 days come before it, so a marathon peaking at 8 h or more tapers a week before race week. Singles
   has no marathon-pace band, so the half's sharpener runs its marathon-pace reps at the method's slowest sub-T band,
   the 10-minute reps' 30K pace, a little quicker. A taper in race week alone gains the week before it for a race on
-  Monday to Friday, which the 6-day taper windows reach into: that week stays a unit under the peak and only the windows
-  cut it. A race week around time away or limited days is easy only, at what it keeps of the race week planned without
+  Monday to Friday, which the 6-day taper windows reach into (a Singles 5K's 2-day windows only from a Monday): that
+  week stays a unit under the peak and only the windows cut it. A race week around time away or limited days is easy only, at what it keeps of the race week planned without
   them. A plan record written before tapers followed the race distance reads as the 3-week taper. app default (no book
   source) for the 70% Daniels and Singles taper weeks, the half-peak and 60% race weeks, the marathon shares, the hours
   interpolation, the sharpener's 6 reps and 1 min walks, its 30K-pace stand-in, the peak week's longest easy run as
   Copeland's normal easy run, and the early-week race's added week.
 - **Taper windows**: Daniels turns a long run fewer than 6 days before the race and a quality session fewer than 4 days
   before it into a shakeout, in the spirit of Pfitzinger's progressive two-week taper; Singles keeps the 6-day long-run
-  window and allows quality up to 2 days out, as Copeland's sharpener does, so only a session 1 day out is cut. Race
-  week's own sessions keep these windows too.
+  window and allows quality up to 2 days out, as Copeland's sharpener does, so only a session 1 day out is cut. A
+  Singles 5K, whose race week keeps the long run, holds the long run to that race week's 2-day window instead. Race
+  week's own sessions keep these windows too, and the Away card and the move check judge a placed long run or session
+  by the same windows.
   app default (no book source)
 - **Race-pace band**: the race step's band is the predicted race pace ±1%. app default (no book source)
 - **Elapsed-time anchor**: race and hard-effort anchors use elapsed time, stops included, less any recorded recovery

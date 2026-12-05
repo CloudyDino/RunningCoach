@@ -118,7 +118,9 @@ object MoveCheck {
         val moved = reclassify(input.plan, workouts, input.raceDate, input.external)
         val sessions = changes.map { change -> moved.workouts.single { it.workout.id == change.receivingWorkoutId } }
         val violations =
-            sessions.flatMap { availability(input, moved, it) + downWeek(input, start, it) + taper(moved.method, it, raceDay) } +
+            sessions.flatMap {
+                availability(input, moved, it) + downWeek(input, start, it) + taper(moved.method, it, raceDay, input.intent.raceWeek)
+            } +
                 spacing(moved, sessions) +
                 ruleTable(input, current, moved, sessions)
         // Calendar Monday weeks, as the rule-table violations are keyed, whatever weekday the folder starts on.
@@ -298,15 +300,16 @@ object MoveCheck {
         )
     }
 
-    /** A long run or session moved inside the method's taper window before the race (AC 53–55), as AwayRule's `fits` judges it. */
+    /** A long run or session moved inside its window before the race (AC 53–55, [HardDays.raceWindow]), as AwayRule's `fits` judges it. */
     private fun taper(
         method: TrainingMethod,
         session: ClassifiedWorkout,
         raceDay: LocalDate?,
+        raceWeek: RaceWeekShape?,
     ): List<MoveViolation> {
         val race = raceDay ?: return emptyList()
-        val window = HardDays.raceWindow(method, session.kind) ?: return emptyList()
-        if (!HardDays.inRaceWindow(method, session.kind, session.date, race)) return emptyList()
+        val window = HardDays.raceWindow(method, session.kind, raceWeek) ?: return emptyList()
+        if (!HardDays.inRaceWindow(method, session.kind, session.date, race, raceWeek)) return emptyList()
         val days = ChronoUnit.DAYS.between(session.date, race)
         return listOf(
             MoveViolation(

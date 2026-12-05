@@ -420,6 +420,19 @@ class MoveCheckTest {
         assertFalse("Race taper" in check(input(plan, mar(21), mar(22))).labels())
     }
 
+    @Test
+    fun `a Singles 5K's long run 2 days before the race is outside the race taper, as its race week keeps it, the day before it is not`() {
+        val plan = racePlan(SINGLES, ::singlesWeek)
+        val singles = { distanceM: Double, destination: LocalDate ->
+            input(plan, mar(21), destination).copy(runsPerWeek = 6, intent = intent.copy(raceWeek = SINGLES.raceWeek(distanceM)))
+        }
+
+        assertFalse("Race taper" in check(singles(FIVE_K_M, mar(26))).labels())
+        assertTrue("Race taper" in check(singles(FIVE_K_M, mar(27))).labels())
+        // A 10K's race week keeps no long run, so the method's 6 days hold.
+        assertTrue("Race taper" in check(singles(TEN_K_M, mar(26))).labels())
+    }
+
     /** Daniels weeks as [weeks] lists their runs: Tue, Wed and Fri easy runs, then the Sun long run, last. */
     private fun weeks(vararg weeks: List<Double>): AnalysedPlan =
         classify(
