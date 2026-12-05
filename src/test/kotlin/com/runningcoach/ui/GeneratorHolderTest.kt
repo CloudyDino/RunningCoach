@@ -810,6 +810,25 @@ class GeneratorHolderTest {
         }
 
     @Test
+    fun `RR-3 following quietly moves the next analysis to the applied plan without staling the one shown`() =
+        runTest {
+            ownerActivities(appliedPlanId = APPLIED_ID)
+            val (session, _) = bed.holder(this)
+            val suggestions = suggestionsFor(session)
+            suggestions.selectFolder(APPLIED_ID).join()
+            assertEquals(APPLIED_ID, suggestions.state.value.selectedFolderId)
+            assertFalse(suggestions.state.value.stale)
+
+            // An Away revision whose apply is unknown: the next analysis reads whichever plan is applied, and the open
+            // screen keeps its "Accepting stopped" error rather than analysing again at once.
+            suggestions.followApplied(OWNER, null, markStale = false)
+
+            assertEquals(null, suggestions.state.value.selectedFolderId)
+            assertFalse(suggestions.state.value.stale)
+            session.close()
+        }
+
+    @Test
     fun `COR-3 and TEST-2 a create that failed after writing, or stopped on an exception, reloads the Dashboard and stales the analysis`() =
         runTest {
             ownerActivities(appliedPlanId = APPLIED_ID)

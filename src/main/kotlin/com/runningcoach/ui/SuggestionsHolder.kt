@@ -95,6 +95,8 @@ class SuggestionsHolder(
             ::showRevision,
             { athleteId, failure -> stopped(athleteId, failure, CHECK_INTERVALS_MESSAGE) },
             { mutableState.update { it.copy(error = null, result = null, revision = null) } },
+            // Not stale: a stopped revision's error stays shown; a returned result is analysed again by [showRevision].
+            onApplied = { athleteId, folderId -> followApplied(athleteId, folderId, markStale = false) },
         )
 
     // Bumped by [followApplied], so an analysis that began before it never puts back the folder it read.
@@ -133,22 +135,25 @@ class SuggestionsHolder(
      * out of date, and the next one reads [folderId], the plan the write applied, or, when null, its outcome unknown,
      * whichever plan is applied then, never the folder the last analysis read, which may be the plan it replaced. A folder
      * the user picked that was not the applied plan the last analysis read, so not the plan replaced, stays theirs (RR-1).
-     * Nothing for an athlete no longer selected, whose analysis starts on its applied plan when selected again.
+     * Nothing for an athlete no longer selected, whose analysis starts on its applied plan when selected again. With
+     * [markStale] false the analysis is not marked out of date, for a caller that analyses again itself or must keep an
+     * error shown (an Away revision, RR-3).
      */
     fun followApplied(
         athleteId: String,
         folderId: Long?,
+        markStale: Boolean = true,
     ) {
         if (athleteId != session.selectedAthleteId.value) return
         val pick = picked
         val applied = state.value.context?.appliedFolderId
         if (pick != null && state.value.context != null && pick != applied) {
-            mutableState.update { it.copy(stale = true) }
+            if (markStale) mutableState.update { it.copy(stale = true) }
             return
         }
         picked = null
         appliedWrites++
-        mutableState.update { it.copy(selectedFolderId = folderId, stale = true) }
+        mutableState.update { it.copy(selectedFolderId = folderId, stale = it.stale || markStale) }
     }
 
     /** Analyses again when the analysis is [SuggestionsState.stale]; otherwise does nothing. */
