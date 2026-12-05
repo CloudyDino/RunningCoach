@@ -514,18 +514,19 @@ Method. Every item names its book source (author, book and chapter) or is marked
   the plan builder preselects Post-race recovery and says why. From a week before to a week after the recovery's last day
   it offers Maintenance first, or Base building toward the pre-race volume, starting the day after, as the athlete
   returns to normal running before structured training (Hansons HHM ch. 11). The offer windows are app defaults.
-- **Realignment**: a race plan is generated again from today to the same race date, which the card lets the user
-  move, from today's basis and anchor, returning first from rule 0's layoff and from every recent away stretch of 3 days
-  or more. It keeps the usual shape, peaking before the race distance's taper (see Taper by race distance), and a
-  short block gives up interval weeks before threshold weeks, keeping at least three threshold weeks (Daniels DRF
-  ch. 10). Fewer
-  than 6 weeks to the race gives no rebuild until the race moves. A Base or Maintenance plan is rebuilt from today by
-  default; after a layoff it may instead have its workouts moved later by whole weeks, the second option, and moved
-  workouts follow the away and limited rules. A Base rebuild lowers a target above the default today's basis gives
-  (the safe-ramp peak held to the new-territory cap) to that default, and the card shows both; a lower target stays. A
-  race inside an away stretch stays. Post-race plans are not realigned. Once the athlete has a run dated today, the
-  realigned plan starts tomorrow instead. app default (no book source) for the 6-week floor, the whole-week shift and
-  the rebuild.
+- **Realignment**: a race plan is generated again from today to the same race date, which the card lets the user move,
+  from today's basis and anchor, returning first from rule 0's layoff and from every recent away stretch of 3 days or
+  more. It keeps the usual shape, peaking before the race distance's taper (see Taper by race distance), and a short
+  block gives up interval weeks before threshold weeks, keeping at least three threshold weeks (Daniels DRF ch. 10).
+  Fewer than 6 weeks to the race gives no rebuild until the race moves. A Base or Maintenance plan is rebuilt from
+  today by default; after a layoff it may instead have its workouts moved later by whole weeks, the second option, and
+  moved workouts follow the away and limited rules. On the too-hard card, Shift later is offered only for a layoff the
+  plan was not already realigned around, as a second shift for it would only move the same volumes later again. A Base
+  rebuild lowers a target above the default today's basis gives (the safe-ramp peak held to the new-territory cap) to
+  that default, and the card shows both; a lower target stays. On the too-hard card a Race rebuild lowers its target
+  the same way, keeping its race distance and date; elsewhere a Race target stays as typed. A race inside an away
+  stretch stays. Post-race plans are not realigned. Once the athlete has a run dated today, the realigned plan starts
+  tomorrow instead. app default (no book source) for the 6-week floor, the whole-week shift and the rebuild.
 - **Too-hard plan**: once an applied Race, Base or Maintenance plan built here has a completed full week and weeks
   left, the Realign card offers to rebuild it from today, or tomorrow once today's run is done, when it is above the
   athlete's recent running, with or without a layoff. Any one of three checks is enough. One of the plan's next 4
@@ -533,14 +534,20 @@ Method. Every item names its book source (author, book and chapter) or is marked
   counting current volume as already held so one rise may come at once, through the regain tiers below established
   volume but never slower than one build rise; this check is skipped while the athlete ran at least 85% of the plan's
   completed weeks in the current-volume window, as current volume trails a plan that has just risen. Or the plan's
-  highest remaining week passes the new-territory cap. Or each of its latest two completed full weeks ran half its
-  planned volume or less. The volume checks allow the rounding tolerance. Pre-plan weeks count toward current volume
-  and the past-year peak, never toward how the plan was run, and a lead-in week is not a full week. Holding a level for
-  some weeks before raising it follows Daniels DRF ch. 2 and Daniels DRF ch. 13, and raising volume in steps rather
-  than every week follows Pfitzinger FRR ch. 8; half of the planned volume is the first level of a return after a
-  break (Daniels DRF ch. 9). A too-hard plan after a layoff gets one card, with the too-hard reason, whose rebuild still
-  returns from the layoff; a rejected card stays away for that plan, and a freshly rebuilt plan has no completed week
-  to judge. The 4-week window, the 85% share and the two-week persistence are app default (no book source).
+  highest remaining week passes the new-territory cap, from the larger of the past-year peak the plan was built under,
+  which its record stores, and today's, so a peak that has since left the 52 weeks still counts; a record from before
+  that peak was stored skips this check. Or each of its latest two completed full weeks ran half its planned volume or
+  less, a week the plan leaves empty never counting. A week that current volume leaves out (limited or away days, or a
+  zero week under an injury report), or that the plan was built around time away, a limited stretch or a return
+  window, says nothing of how the plan fits, so it is left out of the 85% share and of the two weeks, which must still
+  be consecutive. The volume checks allow the rounding tolerance. Pre-plan weeks count toward current volume and the
+  past-year peak, never toward how the plan was run, and a lead-in week is not a full week. Holding a level for some
+  weeks before raising it follows Daniels DRF ch. 2 and Daniels DRF ch. 13, and raising volume in steps rather than
+  every week follows Pfitzinger FRR ch. 8; half of the planned volume is the first level of a return after a break
+  (Daniels DRF ch. 9). A too-hard plan after a layoff gets one card, with the too-hard reason, whose rebuild still
+  returns from the layoff; a rejected card stays away for that plan, a layoff then getting its own Realign card, and a
+  freshly rebuilt plan has no completed week to judge. The 4-week window, the 85% share and the two-week persistence
+  are app default (no book source).
 - **New-race threshold**: time away of more than 28 days asks for a new race instead of moving the goal, on rule 0's,
   the Away card's and the Realign card's text (Hansons HHM ch. 5, where Daniels DRF ch. 9's middle return band ends).
   Pfitzinger FRR ch. 7 is stricter, about 21 days without cross-training. It is advice only and never blocks a plan or
