@@ -611,6 +611,25 @@ class AwayRuleTest {
     }
 
     @Test
+    fun `an Away card's later-race note reads the plan's stored taper, its peak that many weeks before race week (AC 77, TEST-3)`() {
+        // Race Sunday 03-28, race week from 03-22; away Wednesday 03-10 to Friday 03-12, its 3-day window to Monday 03-15.
+        val spans = listOf(away(date(9), date(11)))
+
+        fun note(taperWeeks: Int?) =
+            analyse(steady, spans) { it.copy(raceDate = date(27), planIntent = it.planIntent.copy(taperWeeks = taperWeeks)) }
+                .away()
+                .single()
+                .revise.laterRace
+
+        // A half's one taper week: its peak week of 03-08, two weeks out, must start after 03-15, so it races on 04-11.
+        assertEquals(LaterRaceNote(LocalDate.of(2027, 4, 11)), note(1))
+        // A 10K's taper in race week alone: its peak week of 03-15, the week before race week, races on 04-04.
+        assertEquals(LaterRaceNote(LocalDate.of(2027, 4, 4)), note(0))
+        // A record from before tapers were stored: the peak 3 weeks out.
+        assertEquals(LaterRaceNote(LocalDate.of(2027, 4, 18)), note(null))
+    }
+
+    @Test
     fun `past 28 days the goal line asks for a new race and moves nothing, and no goal, race or Race plan shows none (AC 216)`() {
         val race = date(27)
         val spans = listOf(away(date(9), date(37)))

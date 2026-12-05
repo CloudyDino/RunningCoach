@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
+import java.time.DayOfWeek
 import kotlin.math.roundToInt
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -144,6 +145,32 @@ class PlanChecksTest {
         assertTrue(training(raised, week) < peak, "${training(raised, week)} under $peak")
         assertEquals(listOf(Rule.R5), flagged)
         assertEquals(emptyList(), exempt)
+    }
+
+    @Test
+    fun `rule 5's check names how many weeks out each race distance peaks, and a record's from before tapers were stored 3 (TEST-4)`() {
+        val plan = { distance: Double, raceDay: DayOfWeek ->
+            val request =
+                PlanFixtures.request(
+                    DanielsMethod(),
+                    raceDistanceM = distance,
+                    raceDay = raceDay,
+                    currentVolume = PlanFixtures.athleteVolume(DanielsMethod()),
+                    recentLongestRun = PlanFixtures.athleteLongestRun(DanielsMethod()),
+                )
+            PlanFixtures.planAt(request, PlanFixtures.GENEROUS_CEILING)
+        }
+        val name = { p: GeneratedPlan -> RulesEngine.planChecks(p, PlanFixtures.TODAY).single { it.rule == Rule.R5 }.name }
+        val saturday = DayOfWeek.SATURDAY
+        val tenK = plan(TEN_K_M, saturday)
+
+        assertEquals("Volume peaks 1 week out, then falls every week", name(plan(FIVE_K_M, saturday)))
+        assertEquals("Volume peaks 1 week out, then falls every week", name(tenK))
+        // A Wednesday 10K's taper windows reach the week before race week, which joins its taper.
+        assertEquals("Volume peaks 2 weeks out, then falls every week", name(plan(TEN_K_M, DayOfWeek.WEDNESDAY)))
+        assertEquals("Volume peaks 2 weeks out, then falls every week", name(plan(HALF_MARATHON_M, saturday)))
+        assertEquals("Volume peaks 3 weeks out, then falls every week", name(plan(MARATHON_M, saturday)))
+        assertEquals("Volume peaks 3 weeks out, then falls every week", name(tenK.copy(intent = tenK.intent.copy(taperWeeks = null))))
     }
 
     @ParameterizedTest
