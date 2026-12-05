@@ -15,6 +15,7 @@ import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanPhaseName
 import com.runningcoach.domain.RealignInput
 import com.runningcoach.domain.RealignProposal
+import com.runningcoach.domain.RealignedPlan
 import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.SpanKind
@@ -195,8 +196,7 @@ class RealignWeeksTest {
         plan: GeneratedPlan? = realigned,
         shifted: AnalysedPlan? = null,
     ) = RealignProposal(
-        plan,
-        shifted,
+        plan?.let(RealignedPlan::Rebuilt) ?: shifted?.let(RealignedPlan::Shifted),
         PlanIntent.NONE,
         emptyList(),
         emptyList(),

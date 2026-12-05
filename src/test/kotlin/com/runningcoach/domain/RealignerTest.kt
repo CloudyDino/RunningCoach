@@ -134,7 +134,8 @@ class RealignerTest {
 
         val proposal = Realigner.propose(input(plan, basis = basis, goal = GOAL_50_00))
 
-        val spec = assertNotNull(proposal.plan, "${proposal.failingChecks} ${proposal.notes}").spec
+        val realigned = assertNotNull(proposal.plan, "${proposal.failingChecks} ${proposal.notes}")
+        val spec = realigned.spec
         val built = plan.spec
         // From today, not yet run (REQUEST 14).
         assertEquals(today, spec.startDate)
@@ -144,7 +145,7 @@ class RealignerTest {
         assertEquals(method.id, spec.method.id)
         assertEquals(built.runsPerWeek, spec.runsPerWeek)
         val record = { p: GeneratedPlan -> DtoMapping.planRecord(p, FOLDER_ID, OWNER, OWNER) }
-        assertEquals(record(plan).runDays, record(proposal.plan).runDays)
+        assertEquals(record(plan).runDays, record(realigned).runDays)
         assertEquals(built.longRunDay, spec.longRunDay)
         assertEquals(built.volumeCeiling, spec.volumeCeiling)
         assertEquals(built.downWeekEvery, spec.downWeekEvery)
@@ -155,7 +156,7 @@ class RealignerTest {
         assertEquals(AnchorSelector.anchorVdot(PlanFixtures.FIVE_K_ANCHOR), spec.anchorVdot)
         assertEquals(emptyList(), proposal.failingChecks)
         assertTrue(proposal.acceptable)
-        assertTrue(proposal.plan.workouts.all { it.date > today }, "AC 225")
+        assertTrue(realigned.workouts.all { it.date > today }, "AC 225")
     }
 
     @Test
@@ -207,7 +208,8 @@ class RealignerTest {
             GradedReturn.cap(GradedReturn.THREE_QUARTER_SHARE, mean, 5, VolumeUnit.DISTANCE_M) *
                 ProgressionRule.roundingUnit(VolumeUnit.DISTANCE_M)
         val window = assertNotNull(GradedReturn.window(layoff))
-        val inWindow = assertNotNull(proposal.plan).workouts.filter { window.covers(it.date) }
+        val realigned = assertNotNull(proposal.plan)
+        val inWindow = realigned.workouts.filter { window.covers(it.date) }
         assertTrue(inWindow.isNotEmpty())
         for (w in inWindow) {
             val cap = if (window.dayNumber(w.date) <= 5) half else threeQuarters
@@ -219,7 +221,7 @@ class RealignerTest {
         assertTrue(days6and7.any { it.volume > half + 1e-6 }, "${days6and7.map { it.date to it.volume }} over $half")
         assertEquals(layoff, proposal.layoff)
         // Stored through the Accept day, which the plan leaves unplanned (COR-9).
-        assertEquals(DateStretch(layoff.first, today), proposal.plan.intent.realignedLayoff, "AC 224")
+        assertEquals(DateStretch(layoff.first, today), realigned.intent.realignedLayoff, "AC 224")
     }
 
     /**
@@ -293,10 +295,11 @@ class RealignerTest {
 
         val proposal = Realigner.propose(input(plan()), raceDate = race)
 
-        assertEquals(race, assertNotNull(proposal.plan).spec.raceDate)
+        val realigned = assertNotNull(proposal.plan)
+        assertEquals(race, realigned.spec.raceDate)
         assertEquals(
             race,
-            proposal.plan.workouts
+            realigned.workouts
                 .single { it.kind == WorkoutKind.RACE }
                 .date,
         )
@@ -383,10 +386,12 @@ class RealignerTest {
         val notRun = Realigner.propose(input(plan))
         val ran = Realigner.propose(input(plan, history = history() + run(today)))
 
-        assertEquals(today, assertNotNull(notRun.plan).spec.startDate)
-        assertTrue(notRun.plan.workouts.all { it.date >= today })
-        assertEquals(tomorrow, assertNotNull(ran.plan).spec.startDate)
-        assertTrue(ran.plan.workouts.all { it.date > today }, "today's planned workout stays once run")
+        val notRunPlan = assertNotNull(notRun.plan)
+        val ranPlan = assertNotNull(ran.plan)
+        assertEquals(today, notRunPlan.spec.startDate)
+        assertTrue(notRunPlan.workouts.all { it.date >= today })
+        assertEquals(tomorrow, ranPlan.spec.startDate)
+        assertTrue(ranPlan.workouts.all { it.date > today }, "today's planned workout stays once run")
     }
 
     @Test
@@ -401,8 +406,9 @@ class RealignerTest {
         assertEquals(PlanGoal.Base(PlanRequestValidator.BASE_WEEKS.first), assertNotNull(short.plan).spec.goal)
 
         val maintenance = Realigner.propose(input(plan(PlanType.MAINTENANCE)))
-        assertEquals(PlanGoal.Maintenance, assertNotNull(maintenance.plan).spec.goal)
-        assertEquals(PlanRequestValidator.MAINTENANCE_WEEKS, maintenance.plan.spec.fullWeeks)
+        val maintenancePlan = assertNotNull(maintenance.plan)
+        assertEquals(PlanGoal.Maintenance, maintenancePlan.spec.goal)
+        assertEquals(PlanRequestValidator.MAINTENANCE_WEEKS, maintenancePlan.spec.fullWeeks)
     }
 
     @Test

@@ -24,10 +24,21 @@ data class RealignInput(
     val downWeekEvery: Int?,
 )
 
+/** What a realignment writes: the plan [Rebuilt] from its first day, or the applied plan's workouts [Shifted] later. */
+sealed interface RealignedPlan {
+    data class Rebuilt(
+        val plan: GeneratedPlan,
+    ) : RealignedPlan
+
+    data class Shifted(
+        val plan: AnalysedPlan,
+    ) : RealignedPlan
+}
+
 /**
- * A realigned plan (SPEC AC 133–148): rebuilt from its first day ([plan]), today, or tomorrow once today's run is done
- * ([AnalysisInput.firstChangeableDay], REQUEST 14), or the applied plan's workouts moved later ([shifted], read from the
- * Monday on or before that day), with its [intent]; null both while there is none to propose.
+ * A realigned plan (SPEC AC 133–148), [realigned]: rebuilt from its first day ([plan]), today, or tomorrow once today's
+ * run is done ([AnalysisInput.firstChangeableDay], REQUEST 14), or the applied plan's workouts moved later ([shifted],
+ * read from the Monday on or before that day), with its [intent]; null while there is none to propose.
  * [diff] compares it with the applied plan week by week, and [failingChecks] names each check it fails. A Race plan
  * races on [raceDate]; a Base or Maintenance plan offers [options], [option] the one taken. [notes] are what the card
  * says besides, [goal] the moved goal its record stores, and [layoff] rule 0's layoff it returns from, if any. [basis]
@@ -36,8 +47,7 @@ data class RealignInput(
  * changes has no text Accept can write, so it is advisory only.
  */
 data class RealignProposal(
-    val plan: GeneratedPlan?,
-    val shifted: AnalysedPlan?,
+    val realigned: RealignedPlan?,
     val intent: PlanIntent,
     val diff: List<PlanDiffLine>,
     val failingChecks: List<String>,
@@ -47,12 +57,18 @@ data class RealignProposal(
     val notes: List<String>,
     val goal: GoalUpdate?,
     val layoff: DateStretch?,
-    val basis: ProgressionBasis = plan?.spec?.basis ?: ProgressionBasis(),
+    val basis: ProgressionBasis = (realigned as? RealignedPlan.Rebuilt)?.plan?.spec?.basis ?: ProgressionBasis(),
     val limitedSpans: List<Pair<DateStretch, Int?>> = emptyList(),
     val encodable: Boolean = true,
 ) {
+    /** The rebuilt plan, when [realigned] is one. */
+    val plan: GeneratedPlan? get() = (realigned as? RealignedPlan.Rebuilt)?.plan
+
+    /** The shifted workouts, when [realigned] is them. */
+    val shifted: AnalysedPlan? get() = (realigned as? RealignedPlan.Shifted)?.plan
+
     /** Whether Accept may write it: a plan that passes every check, every workout of it written (SPEC AC 140, 145). */
-    val acceptable: Boolean get() = (plan != null || shifted != null) && failingChecks.isEmpty() && encodable
+    val acceptable: Boolean get() = realigned != null && failingChecks.isEmpty() && encodable
 }
 
 /** A workout as a Realign card's diff reads it: its [date], its [title] and its [volume]. */
@@ -111,15 +127,19 @@ object Realigner {
                 rebuild(input, realign, plan, race, layoff)
             }
         val goal = race?.let { goal(input, built.away, layoff, it) }
-        val proposed = built.plan?.workouts?.map { DiffWorkout(it.date, it.name, it.volume) } ?: built.shifted?.let(::upcoming)
+        val proposed =
+            when (val realigned = built.realigned) {
+                is RealignedPlan.Rebuilt -> realigned.plan.workouts.map { DiffWorkout(it.date, it.name, it.volume) }
+                is RealignedPlan.Shifted -> upcoming(realigned.plan)
+                null -> null
+            }
         val notes =
             listOfNotNull(
                 LayoffRule.NEW_RACE_ADVICE.takeIf { race != null && layoff != null && layoff.days > GoalMove.NEW_RACE_AFTER_DAYS },
                 race?.let { PlanNotes.raceDayNote(input.calendarSpans, it) },
             ) + built.notes + listOfNotNull(goal?.first)
         return RealignProposal(
-            plan = built.plan,
-            shifted = built.shifted,
+            realigned = built.realigned,
             intent = built.intent,
             diff =
                 proposed
@@ -145,18 +165,17 @@ object Realigner {
     internal fun comparedValues(layoff: DateStretch): List<String> = listOf(layoff.first.toString(), layoff.last.toString())
 
     /**
-     * What a realignment builds: the [plan] or the [shifted] workouts with their [intent], the checks it fails, its notes,
+     * What a realignment builds: the [realigned] plan or shifted workouts with their [intent], the checks it fails, its notes,
      * the [away] stretches it was built around, the [basis] it was built from and judged by, the [limitedSpans] shifted
      * workouts were moved around, and whether every workout it changes can be written ([encodable]).
      */
     private class Built(
-        val plan: GeneratedPlan? = null,
-        val shifted: AnalysedPlan? = null,
+        val realigned: RealignedPlan? = null,
         val intent: PlanIntent = PlanIntent.NONE,
         val failing: List<String> = emptyList(),
         val notes: List<String> = emptyList(),
         val away: List<DateStretch> = emptyList(),
-        val basis: ProgressionBasis = plan?.spec?.basis ?: ProgressionBasis(),
+        val basis: ProgressionBasis = (realigned as? RealignedPlan.Rebuilt)?.plan?.spec?.basis ?: ProgressionBasis(),
         val limitedSpans: List<Pair<DateStretch, Int?>> = emptyList(),
         val encodable: Boolean = true,
     )
@@ -272,7 +291,7 @@ object Realigner {
                 val checks =
                     RulesEngine.planChecks(realigned, today).failing() + PlanVerifier.preWrite(realigned, today).failing.map { it.name }
                 Built(
-                    plan = realigned,
+                    RealignedPlan.Rebuilt(realigned),
                     intent = realigned.intent,
                     failing = checks,
                     notes = listOfNotNull(realigned.laterRaceNote?.message()),
@@ -360,7 +379,7 @@ object Realigner {
             RulesEngine.planChecks(shifted, today, input.runsPerWeek, ceiling, null, basis, intent).failing() +
                 PlanVerifier.preWrite(shifted, null, intent, today).failing.map { it.name }
         return Built(
-            shifted = shifted,
+            RealignedPlan.Shifted(shifted),
             intent = intent,
             failing = checks,
             away = resolved.awayStretches(),

@@ -15,6 +15,7 @@ import com.runningcoach.domain.GradedReturn
 import com.runningcoach.domain.PlanRevision
 import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.RealignProposal
+import com.runningcoach.domain.RealignedPlan
 import com.runningcoach.domain.RevisionNames
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
@@ -110,21 +111,22 @@ class RevisionService(
         athleteId: String,
         token: ReplaceToken? = null,
     ): CreateResult {
-        if (!proposal.acceptable) return failure(if (proposal.encodable) FAILS_CHECKS else ADVISORY)
+        val realigned =
+            proposal.realigned?.takeIf { proposal.acceptable }
+                ?: return failure(if (proposal.encodable) FAILS_CHECKS else ADVISORY)
         val replaced = checkNotNull(ctx.analysedRecord) { "a realigned plan's record is the one it replaces" }
         val ownerId = session.ownerId
-        val plan = proposal.plan
         return replace(ctx, athleteId, REALIGNED, token) { _, _ ->
-            if (plan != null) {
-                FolderToWrite.of(plan) {
-                    DtoMapping
-                        .planRecord(plan, it, ownerId, athleteId, revisedFrom = replaced.folderId)
-                        .copy(goalTimeSec = replaced.goalTimeSec, goalBeforeLayoff = replaced.goalBeforeLayoff)
-                        .withGoal(proposal.goal)
-                }
-            } else {
-                val shifted = checkNotNull(proposal.shifted) { "an acceptable proposal has a plan" }
-                FolderToWrite.of(shifted, raceDate = null) { shiftedRecord(replaced, proposal, it, athleteId, ownerId) }
+            when (realigned) {
+                is RealignedPlan.Rebuilt ->
+                    FolderToWrite.of(realigned.plan) {
+                        DtoMapping
+                            .planRecord(realigned.plan, it, ownerId, athleteId, revisedFrom = replaced.folderId)
+                            .copy(goalTimeSec = replaced.goalTimeSec, goalBeforeLayoff = replaced.goalBeforeLayoff)
+                            .withGoal(proposal.goal)
+                    }
+                is RealignedPlan.Shifted ->
+                    FolderToWrite.of(realigned.plan, raceDate = null) { shiftedRecord(replaced, proposal, it, athleteId, ownerId) }
             }
         }
     }

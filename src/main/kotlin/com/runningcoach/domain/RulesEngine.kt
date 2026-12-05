@@ -132,6 +132,13 @@ object RulesEngine {
                     input.injuryReports.none { it.active && span.covers(it.startDate) }
             }.map { InjuryReport(it.first, it.name, resolvedOn = null, fromCalendar = true) }
 
+    /** A draft's edit of [target] to [afterSteps], in the analysed [plan]. */
+    private class Targeted(
+        val target: ClassifiedWorkout,
+        val afterSteps: List<StepNode>,
+        val plan: AnalysedPlan,
+    )
+
     private fun suggestion(
         draft: RuleDraft,
         input: AnalysisInput,
@@ -141,12 +148,13 @@ object RulesEngine {
         val before = target?.let { snapshot(it.workout) }
         val readBack = target?.workout?.doc?.steps
         val method = input.plan?.method
-        val edit =
+        val targeted =
             if (target != null && afterSteps != null) {
-                editedWorkout(target, afterSteps, checkNotNull(method) { "A targeted draft comes from the analysed plan" })
+                Targeted(target, afterSteps, checkNotNull(input.plan) { "A targeted draft comes from the analysed plan" })
             } else {
                 null
             }
+        val edit = targeted?.let { editedWorkout(it.target, it.afterSteps, it.plan.method) }
         val previewText = edit?.preview
         val edited = edit?.written
         // What the fingerprint hashes: the written edit, else the proposed steps with each unwritable step marked, never
@@ -185,7 +193,7 @@ object RulesEngine {
             action = action,
             threshold = draft.threshold,
             targetKind = target?.kind,
-            afterVolume = after?.let { runningVolume(checkNotNull(input.plan), checkNotNull(target), checkNotNull(afterSteps)) },
+            afterVolume = targeted?.let { runningVolume(it.plan, it.target, it.afterSteps) },
             volumeUnit = method?.volumeUnit?.takeIf { after != null },
             change = (draft.change ?: Rule.of(draft.ruleId)?.change).takeIf { after != null },
             planDiff = draft.planDiff,

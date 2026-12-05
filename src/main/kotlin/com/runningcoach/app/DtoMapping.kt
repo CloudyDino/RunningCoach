@@ -159,9 +159,9 @@ object DtoMapping {
      * (docs/DOMAIN.md, "Trap: `day_of_week`'s numbering is unstated"); null for any other value.
      */
     private fun weekday(dayOfWeek: Int?): DayOfWeek? =
-        when (dayOfWeek) {
-            SUNDAY_FROM_ZERO -> DayOfWeek.SUNDAY
-            in ISO_DAYS_OF_WEEK -> DayOfWeek.of(checkNotNull(dayOfWeek))
+        when {
+            dayOfWeek == SUNDAY_FROM_ZERO -> DayOfWeek.SUNDAY
+            dayOfWeek != null && dayOfWeek in ISO_DAYS_OF_WEEK -> DayOfWeek.of(dayOfWeek)
             else -> null
         }
 

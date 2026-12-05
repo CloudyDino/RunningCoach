@@ -199,7 +199,7 @@ class SuggestionTriageTest {
     }
 
     private val realignProposal =
-        RealignProposal(null, null, PlanIntent.NONE, emptyList(), emptyList(), emptyList(), null, null, emptyList(), null, null)
+        RealignProposal(null, PlanIntent.NONE, emptyList(), emptyList(), emptyList(), null, null, emptyList(), null, null)
 
     // Two Away cards, a batch of three trims and a lone volume edit, and two advisory ones.
     private val awayA = suggestion(RuleIds.AWAY, "a1", action = away)

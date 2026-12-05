@@ -180,21 +180,25 @@ internal object VolumeRules {
         if (weekStart.plusDays(DAYS_PER_WEEK - 1L) < input.today) return emptyList()
         val method = plan.method
         val volume = plan.weekVolume(i)
-        val ceiling = input.volumeCeiling
-        val ceilingLimit = ceiling?.plus(leftOutRaces(plan, i, currentVolume))
-        val overCeiling = ceilingLimit != null && volume > ceilingLimit + VOLUME_EPSILON
-        val overRise = rise != null && volume > rise.limit + ProgressionRule.roundingTolerance(method.volumeUnit) + VOLUME_EPSILON
-        if (!overCeiling && !overRise) return emptyList()
-        val limit = listOfNotNull(ceilingLimit, rise?.limit).min()
-        val bound =
-            if (limit == ceilingLimit) {
-                Bound("the ${formatVolume(method, checkNotNull(ceiling))} ceiling", ceilingCitation(method))
-            } else {
-                Bound(
-                    "the ${formatVolume(method, limit)} the progression rule allows after ${formatVolume(method, checkNotNull(rise).from)}",
-                    PROGRESSION_CITATION,
-                )
+        // Each bound with the limit it sets: the ceiling, plus any race left out of the week's volume, and the rise.
+        val ceilingBound =
+            input.volumeCeiling?.let { ceiling ->
+                ceiling + leftOutRaces(plan, i, currentVolume) to
+                    Bound("the ${formatVolume(method, ceiling)} ceiling", ceilingCitation(method))
             }
+        val riseBound =
+            rise?.let {
+                it.limit to
+                    Bound(
+                        "the ${formatVolume(method, it.limit)} the progression rule allows after ${formatVolume(method, it.from)}",
+                        PROGRESSION_CITATION,
+                    )
+            }
+        val overCeiling = ceilingBound != null && volume > ceilingBound.first + VOLUME_EPSILON
+        val overRise = riseBound != null && volume > riseBound.first + ProgressionRule.roundingTolerance(method.volumeUnit) + VOLUME_EPSILON
+        if (!overCeiling && !overRise) return emptyList()
+        // The lower limit binds, the ceiling on a tie.
+        val (limit, bound) = listOfNotNull(ceilingBound, riseBound).minBy { it.first }
         val easyRuns = plan.week(i).filter { it.kind == WorkoutKind.EASY && it.date >= input.today && it.workout.doc != null }
         // A run gives up only its top-level easy steps, and never drops below the method's shortest easy run.
         val floors =

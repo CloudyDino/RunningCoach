@@ -6,6 +6,7 @@ import com.runningcoach.domain.DateStretch
 import com.runningcoach.domain.GoalMove
 import com.runningcoach.domain.GradedReturn
 import com.runningcoach.domain.ProgressionRule
+import com.runningcoach.domain.ReturnWindow
 import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.TrainingMethod
@@ -47,7 +48,7 @@ internal object LayoffRule {
         val layoff = layoff(input) ?: return emptyList()
         val days = layoff.days
         // A layoff is long enough for a halves or thirds window, so every day of the window has a share.
-        val window = checkNotNull(GradedReturn.window(layoff))
+        val window = ReturnWindow(layoff)
         val plan = input.plan?.takeUnless { input.planIntent.realignedAround(layoff) } ?: return listOfNotNull(goalDraft(layoff, input))
         val method = plan.method
         val mean = preBreakMean(input, method, layoff.first) ?: return noBaseline(layoff, input)
@@ -94,7 +95,7 @@ internal object LayoffRule {
     fun layoff(input: AnalysisInput): DateStretch? =
         missedStretches(input)
             .firstOrNull { it.days >= GradedReturn.LAYOFF_MIN_DAYS }
-            ?.takeIf { checkNotNull(GradedReturn.window(it)).last >= input.today }
+            ?.takeIf { ReturnWindow(it).last >= input.today }
 
     /**
      * Every stretch of consecutive missed days before today in the window, latest first. A day is missed when it has no

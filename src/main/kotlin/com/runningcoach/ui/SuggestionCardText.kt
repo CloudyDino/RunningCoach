@@ -181,7 +181,7 @@ internal fun realignCardNotes(proposal: RealignProposal): List<String> =
             proposal.acceptable -> listOf(acceptWrites("the realigned plan"))
             proposal.failingChecks.isNotEmpty() ->
                 listOf("Accept is disabled: ${RevisionService.REALIGNED_FAILS} ${proposal.failingChecks.joinToString("; ")}.")
-            (proposal.plan != null || proposal.shifted != null) && !proposal.encodable -> listOf(UNWRITABLE)
+            proposal.realigned != null && !proposal.encodable -> listOf(UNWRITABLE)
             else -> emptyList()
         }
 

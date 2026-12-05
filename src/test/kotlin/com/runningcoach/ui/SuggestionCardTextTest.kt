@@ -12,6 +12,7 @@ import com.runningcoach.domain.LaterRaceNote
 import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.RealignOption
 import com.runningcoach.domain.RealignProposal
+import com.runningcoach.domain.RealignedPlan
 import com.runningcoach.domain.Realigner
 import com.runningcoach.domain.Revisable
 import com.runningcoach.domain.RuleIds
@@ -60,8 +61,7 @@ class SuggestionCardTextTest {
     private val realign: RealignProposal by lazy {
         val plan = PlanFixtures.generate(PlanFixtures.athleteRequest(DanielsMethod()))
         RealignProposal(
-            plan = plan,
-            shifted = null,
+            realigned = RealignedPlan.Rebuilt(plan),
             intent = plan.intent,
             diff = emptyList(),
             failingChecks = emptyList(),
@@ -113,7 +113,7 @@ class SuggestionCardTextTest {
             listOf("Goal 50:00 → 50:30", "Accept is disabled: the realigned plan fails long-run; Long run within its share of each week."),
             realignCardNotes(failing),
         )
-        assertEquals(listOf(Realigner.TOO_CLOSE), realignCardNotes(realign.copy(plan = null, notes = listOf(Realigner.TOO_CLOSE))))
+        assertEquals(listOf(Realigner.TOO_CLOSE), realignCardNotes(realign.copy(realigned = null, notes = listOf(Realigner.TOO_CLOSE))))
         assertEquals(
             "\"Spring 10K\" is applied. The realigned plan is applied in its place. 12 planned workouts from " +
                 "Thu 11 Mar on will be deleted from intervals.icu.",

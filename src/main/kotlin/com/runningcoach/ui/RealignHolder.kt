@@ -73,8 +73,14 @@ class RealignHolder(
     val state: StateFlow<RealignState> = mutableState.asStateFlow()
     private val loads = LoadRunner(scope) { loading, error -> mutableState.update { it.copy(loading = loading, error = error) } }
 
+    /** An analysis whose applied plan can be realigned, with the [input] that realigns it. */
+    private class Realignable(
+        val analysed: AnalysisContext,
+        val input: AnalysisInput,
+    )
+
     // The analysis the open card realigns, and the fingerprint of the automatic card for its layoff, if any.
-    private var context: AnalysisContext? = null
+    private var context: Realignable? = null
     private var fingerprint: String? = null
 
     // The automatic cards closed, by athlete and fingerprint: each stays closed until its layoff changes.
@@ -144,7 +150,7 @@ class RealignHolder(
         analysed: AnalysisContext,
         suggestion: Suggestion?,
     ): Job {
-        if (analysed.realignableInput == null) return completedJob()
+        val input = analysed.realignableInput ?: return completedJob()
         val shown = state.value
         if (suggestion != null) {
             if (session.selectedAthleteId.value to suggestion.fingerprint in closed) return completedJob()
@@ -156,7 +162,7 @@ class RealignHolder(
         replace.clear()
         fingerprint = suggestion?.fingerprint
         val automatic = (suggestion?.action as? SuggestionAction.Realign)?.proposal
-        return loads.launch { propose(analysed, suggestion?.fingerprint) { automatic ?: Realigner.propose(it) } }
+        return loads.launch { propose(Realignable(analysed, input), suggestion?.fingerprint) { automatic ?: Realigner.propose(it) } }
     }
 
     /** The card realigned to race on [date] instead (SPEC AC 139). */
@@ -170,8 +176,7 @@ class RealignHolder(
      * today's run is done) and 6 to 30 plan weeks from it, as the plan builder's race date (SPEC AC 139, 140; REQUEST 14).
      */
     fun raceDateSelectable(date: LocalDate): Boolean {
-        val analysed = context ?: return false
-        val first = analysed.realignableInput?.firstChangeableDay ?: analysed.today
+        val first = (context ?: return false).input.firstChangeableDay
         val weeks = PlanRequestValidator.PLAN_WEEKS
         return date > first && PlanRequestValidator.weeksBetween(first, date) in weeks.first.toLong()..weeks.last.toLong()
     }
@@ -193,7 +198,7 @@ class RealignHolder(
      */
     fun accept(): Job {
         val proposal = state.value.proposal ?: return completedJob()
-        val ctx = context?.accept ?: return completedJob()
+        val ctx = context?.analysed?.accept ?: return completedJob()
         if (!proposal.acceptable || state.value.writing) return completedJob()
         return replace.launch(session.selectedAthleteId.value, RealignWrite(proposal, ctx))
     }
@@ -228,26 +233,26 @@ class RealignHolder(
     }
 
     /**
-     * Shows [proposal] of [analysed] on its card, with the chart it draws, both computed on [compute], and the automatic
-     * card's [cardFingerprint].
+     * Shows [proposal] of [realignable]'s input on its card, with the chart it draws, both computed on [compute], and the
+     * automatic card's [cardFingerprint].
      */
     private suspend fun propose(
-        analysed: AnalysisContext,
+        realignable: Realignable,
         cardFingerprint: String?,
         proposal: (AnalysisInput) -> RealignProposal,
     ) {
-        val input = checkNotNull(analysed.realignableInput)
+        val input = realignable.input
         val (proposed, chart) = withContext(compute) { proposal(input).let { it to realignChart(input, it) } }
-        context = analysed
+        context = realignable
         fingerprint = cardFingerprint ?: proposed.layoff?.let(Realigner::fingerprint)
         mutableState.update { it.copy(proposal = proposed, chart = chart) }
     }
 
     /** The open card's plan realigned again by [proposal] from what its analysis read. */
     private fun again(proposal: (AnalysisInput, RealignProposal) -> RealignProposal): Job {
-        val analysed = context ?: return completedJob()
+        val realignable = context ?: return completedJob()
         val shown = state.value.proposal ?: return completedJob()
-        return loads.launch { propose(analysed, fingerprint) { proposal(it, shown) } }
+        return loads.launch { propose(realignable, fingerprint) { proposal(it, shown) } }
     }
 
     /**
@@ -259,11 +264,12 @@ class RealignHolder(
         return loads.launch {
             val analysed = analysis.analyse(null, null)
             if (athleteId != session.selectedAthleteId.value) return@launch
-            if (analysed.realignableInput == null) {
-                mutableState.update { it.copy(open = false, proposal = null, enabled = false) }
-                throw LoadException(DISABLED_TOOLTIP, IllegalStateException("the applied plan is not realigned"))
-            }
-            propose(analysed, null, proposal)
+            val input =
+                analysed.realignableInput ?: run {
+                    mutableState.update { it.copy(open = false, proposal = null, enabled = false) }
+                    throw LoadException(DISABLED_TOOLTIP, IllegalStateException("the applied plan is not realigned"))
+                }
+            propose(Realignable(analysed, input), null, proposal)
         }
     }
 

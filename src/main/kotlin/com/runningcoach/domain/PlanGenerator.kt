@@ -985,7 +985,12 @@ internal class PlanContext(
                 val maxRun = limitUnits?.let { minOf(cap, it) } ?: cap
                 // The long run grows past its share only as far as the easy runs need to stay under it.
                 val grown = maxOf(floorUnits(LONG_RUN_SHARE * target), Math.ceilDiv(available, easyCount + 1))
-                val long = roles.long?.let { minOf(maxRun, roles.longCap ?: maxRun, if (even) available / (easyCount + 1) else grown) }
+                val longRun =
+                    roles.long?.let {
+                        it to
+                            minOf(maxRun, roles.longCap ?: maxRun, if (even) available / (easyCount + 1) else grown)
+                    }
+                val long = longRun?.second
                 val runCap = long ?: maxRun
                 val easyDays =
                     roles.raceWeekDays?.takeLast(easyCount)
@@ -1002,7 +1007,7 @@ internal class PlanContext(
                     Shape(
                         sessions,
                         qualityDays,
-                        roles.long?.let { it to checkNotNull(long) },
+                        longRun,
                         easyDays.zip(easyUnits),
                         spare,
                         runCap,
