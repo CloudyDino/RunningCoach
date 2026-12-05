@@ -2,7 +2,7 @@ package com.runningcoach.ui
 
 /**
  * Which of a form's errors show (DESIGN "Forms"): none on a fresh form; a field's once the user has [left] it, or once a
- * load or an edit prefilled it, which the user has not set since (it says where it came from), and all of them once the
+ * load or an edit prefilled it, which the user has not set since, and all of them once the
  * user has pressed Create ([submitted]), so Create is never a silent dead end.
  */
 data class FormErrors(

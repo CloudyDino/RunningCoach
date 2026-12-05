@@ -188,7 +188,7 @@ class GeneratorHolderTest {
 
             val loaded = holder.state.value
             assertEquals(Triple(3, ownerRunDays, DayOfWeek.TUESDAY), loaded.runPattern())
-            assertEquals(GeneratorHolder.RUN_PATTERN_HELP, loaded.prefillHelp[Prefill.RUN_PATTERN])
+            assertTrue(Prefill.RUN_PATTERN in loaded.prefilled)
             holder.fillValidForm()
             waitForPreview()
             val spec = assertNotNull(holder.state.value.preview, "${holder.state.value.fieldErrors}").spec
@@ -212,7 +212,7 @@ class GeneratorHolderTest {
 
             val coached = holder.state.first { it.recentRuns.isNotEmpty() }
             assertEquals(Triple(5, DayOfWeek.entries.toSet(), DayOfWeek.SUNDAY), coached.runPattern())
-            assertNull(coached.prefillHelp[Prefill.RUN_PATTERN])
+            assertFalse(Prefill.RUN_PATTERN in coached.prefilled)
             session.close()
         }
 
@@ -231,7 +231,7 @@ class GeneratorHolderTest {
 
             val edited = holder.state.value
             assertEquals(Triple(6, ownerRunDays + DayOfWeek.MONDAY, DayOfWeek.SATURDAY), edited.runPattern())
-            assertNull(edited.prefillHelp[Prefill.RUN_PATTERN])
+            assertFalse(Prefill.RUN_PATTERN in edited.prefilled)
             session.select(COACHED)
             testScheduler.runCurrent()
             assertEquals(
@@ -242,7 +242,7 @@ class GeneratorHolderTest {
             testScheduler.runCurrent()
             val again = holder.state.first { it.recentRuns.isNotEmpty() }
             assertEquals(Triple(3, ownerRunDays, DayOfWeek.TUESDAY), again.runPattern())
-            assertEquals(GeneratorHolder.RUN_PATTERN_HELP, again.prefillHelp[Prefill.RUN_PATTERN])
+            assertTrue(Prefill.RUN_PATTERN in again.prefilled)
             session.close()
         }
 
@@ -1124,20 +1124,18 @@ class GeneratorHolderTest {
         }
 
     @Test
-    fun `AC 62 AC 64 the default ceiling draws no warning and the help shows the default and the current volume`() =
+    fun `AC 62 AC 64 the default ceiling draws no warning and the blank field shows the default`() =
         runTest {
             steadyAthlete(OWNER, weeklyRuns = 4, runMiles = 5.0)
             val (session, holder) = holder()
             holder.load().join()
-            val miles: (Double) -> String = { "${formatOneDecimal(it / METERS_PER_MILE)} mi" }
-            assertEquals("Blank: builds from your current ~20.0 mi/week at the books' safe rate", holder.state.value.ceilingHelp(miles))
 
             val state = holder.previewThreeRuns("")
 
             val peak = assertNotNull(state.defaultCeiling)
             assertNotNull(state.preview, "${state.validation} ${state.fieldErrors}")
             assertNull(state.warning)
-            assertEquals("Default ${miles(peak)}: builds from your current ~20.0 mi/week at the books' safe rate", state.ceilingHelp(miles))
+            assertEquals(entryText(peak, METERS_PER_MILE), state.ceilingHint(METERS_PER_MILE))
             session.close()
         }
 
@@ -2040,7 +2038,7 @@ class GeneratorHolderTest {
             holder.setRaceDate(race)
             val month = race.format(Dates.shortMonthYear)
             assertEquals("Half marathon · $month", holder.state.value.name)
-            assertEquals(GeneratorDefaults.NAME_FROM_RACE_HELP, holder.state.value.prefillHelp[Prefill.NAME])
+            assertTrue(holder.state.value.autoNamed && Prefill.NAME in holder.state.value.prefilled)
             holder.setRaceDistance(TEN_K_M)
             assertEquals("10K · $month", holder.state.value.name)
 
@@ -2051,7 +2049,7 @@ class GeneratorHolderTest {
             holder.setName("My base")
             holder.setPlanType(PlanType.RACE)
             assertEquals("My base", holder.state.value.name)
-            assertNull(holder.state.value.prefillHelp[Prefill.NAME])
+            assertFalse(Prefill.NAME in holder.state.value.prefilled)
 
             // A name the user cleared stays blank, whatever they set next.
             holder.setName("")
@@ -2111,12 +2109,12 @@ class GeneratorHolderTest {
             // Back to a Race plan with no race date: there is no month to name it by.
             holder.setPlanType(PlanType.RACE)
             assertEquals("", holder.state.value.name)
-            assertNull(holder.state.value.prefillHelp[Prefill.NAME])
+            assertFalse(Prefill.NAME in holder.state.value.prefilled)
 
             holder.setPlanType(PlanType.BASE)
             holder.load().join()
             assertEquals("City 10K", holder.state.value.name)
-            assertEquals(GeneratorHolder.CALENDAR_HELP, holder.state.value.prefillHelp[Prefill.NAME])
+            assertTrue(Prefill.NAME in holder.state.value.prefilled)
             session.close()
         }
 
@@ -2145,7 +2143,7 @@ class GeneratorHolderTest {
             holder.setRaceDistance(HALF_MARATHON_M)
             holder.setRaceDate(race)
             assertEquals("Sam · Half marathon · $month (2)", holder.state.value.name)
-            assertEquals(GeneratorDefaults.NAME_FROM_RACE_HELP, holder.state.value.prefillHelp[Prefill.NAME])
+            assertTrue(holder.state.value.autoNamed && Prefill.NAME in holder.state.value.prefilled)
             session.close()
         }
 

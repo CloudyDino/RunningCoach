@@ -125,7 +125,7 @@ class GeneratorPlanTypesTest {
             val vdot = AnchorSelector.anchorVdot(assertNotNull(state.selectedAnchor))
             val predicted = assertNotNull(GoalPrediction.predict(vdot, TEN_K_M, PlanRequestValidator.fullWeeks(start, bed.raceDate)))
             assertEquals(formatDuration(GoalPrediction.withAway(predicted.timeSec, 2).toLong()), state.goalTime)
-            assertTrue(assertNotNull(state.prefillHelp[Prefill.GOAL]).endsWith(" − 2 weeks away (+2%)"), state.prefillHelp[Prefill.GOAL])
+            assertTrue(Prefill.GOAL in state.prefilled)
             session.close()
         }
 
@@ -428,7 +428,7 @@ class GeneratorPlanTypesTest {
                 )
             }
             assertEquals(fields(kept), fields(back))
-            assertEquals(TYPED_GOAL to null, back.goalTime to back.prefillHelp[Prefill.GOAL], "the typed goal, not a prediction")
+            assertEquals(TYPED_GOAL to false, back.goalTime to (Prefill.GOAL in back.prefilled), "the typed goal, not a prediction")
             assertEquals(CURRENT_MILES, back.currentVolume.typed?.text)
             session.close()
         }
@@ -496,7 +496,7 @@ class GeneratorPlanTypesTest {
             val offered = holder.state.value
             assertEquals(PlanType.POST_RACE, offered.planType)
             assertEquals(bed.today.minusDays(OFFER_DAYS) to TEN_K_M, offered.postRaceDate to offered.postRaceDistanceM)
-            assertEquals("Your race on 25 Feb has passed", offered.prefillHelp[Prefill.PLAN_TYPE])
+            assertTrue(Prefill.PLAN_TYPE in offered.prefilled)
             assertEquals(bed.today.plusDays(1), offered.startDate)
             waitForPreview()
             assertIs<PlanGoal.PostRace>(assertNotNull(holder.state.value.preview, "${holder.state.value.validation}").spec.goal)

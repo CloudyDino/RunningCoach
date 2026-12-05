@@ -18,7 +18,6 @@ import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.ManualRaceRecord
 import com.runningcoach.data.RaceDistanceChoiceRecord
-import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.GeneratedPlan
@@ -356,7 +355,7 @@ class GeneratorHolder(
     }
 
     /** Sets the plan (folder) name, which the default ceiling does not depend on. */
-    fun setName(name: String) = touch(Prefill.NAME, keepDefault = true) { it.copy(name = name) }
+    fun setName(name: String) = touch(Prefill.NAME, keepDefault = true) { it.copy(name = name, autoNamed = false) }
 
     fun setRaceDate(date: LocalDate) {
         leave(PlanRequestValidator.FIELD_RACE_DATE)
@@ -706,14 +705,14 @@ class GeneratorHolder(
         if (inputsCurrent && readsPastEvents(state.value)) load()
     }
 
-    /** An edit to the prefilled [field], which loads and edits then leave as set, its help line gone (SPEC AC 189). */
+    /** An edit to the prefilled [field], which loads and edits then leave as set, no longer prefilled (SPEC AC 189). */
     private fun touch(
         field: Prefill,
         keepDefault: Boolean = false,
         transform: (GeneratorState) -> GeneratorState,
     ) {
         touched += field
-        edit(keepDefault) { transform(it).withHelp(field, null) }
+        edit(keepDefault) { transform(it).withPrefilled(field, false) }
     }
 
     /** Whether [form]'s plan runs past the last day the last load read calendar events through (SPEC AC 24). */
@@ -804,15 +803,6 @@ class GeneratorHolder(
 
         /** How long the preview waits after an input change, so a burst of keystrokes previews once (SPEC AC 114). */
         const val AUTO_PREVIEW_DELAY_MS = 400L
-
-        /** Shown under runs per week, the available days and the long-run day while recent runs set them. */
-        const val RUN_PATTERN_HELP = "From your last ${Analytics.RUN_PATTERN_WEEKS} weeks"
-
-        /** Shown under the same fields while the athlete's intervals.icu weekday availability set them (SPEC AC 54). */
-        const val AVAILABILITY_HELP = "From your intervals.icu availability"
-
-        /** Shown under the race distance, race date and plan name the upcoming calendar race set (SPEC AC 152). */
-        const val CALENDAR_HELP = "From your intervals.icu calendar"
 
         /** Shown under the volume fields when the calendar could not be read. */
         const val CALENDAR_UNREAD_NOTE =

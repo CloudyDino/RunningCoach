@@ -34,7 +34,6 @@ import com.runningcoach.domain.RunPattern
 import com.runningcoach.domain.UpcomingRace
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.formatDuration
-import com.runningcoach.domain.label
 import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.parseGoalTime
 import java.time.DayOfWeek
@@ -139,7 +138,7 @@ data class LoadedInputs(
 
 /**
  * The plan builder's defaults (SPEC AC 54–57, 85, 129, 130, 149–152, 159–161, 167–177, 189, 217): every prefilled
- * field's value and help line, and the notes, for a form, the inputs a load read and the fields the user has touched.
+ * field's value, marked prefilled, and the notes, for a form, the inputs a load read and the fields the user has touched.
  */
 internal object GeneratorDefaults {
     /** How many days either side of a recovery's last day its hand-off shows (SPEC AC 130). */
@@ -147,7 +146,7 @@ internal object GeneratorDefaults {
 
     /**
      * [form] as a load leaves it (SPEC AC 54–57, 129, 130, 149–152): each untouched field the [loaded] inputs prefill set
-     * from them, with its help line, the start date defaulted, then [refresh]ed.
+     * from them and marked prefilled, the start date defaulted, then [refresh]ed.
      */
     fun apply(
         form: GeneratorState,
@@ -180,8 +179,8 @@ internal object GeneratorDefaults {
 
     /**
      * [form] with an untouched plan name that is blank, or still the one this fills in, set to [defaultName] for the
-     * [loaded] athlete with its help line (DESIGN "Forms"); a name the calendar or the user set is kept, and so is a blank
-     * one the user cleared.
+     * [loaded] athlete (DESIGN "Forms"); a name the calendar or the user set is kept, and so is a blank one the user
+     * cleared.
      */
     internal fun withDefaultName(
         form: GeneratorState,
@@ -191,8 +190,8 @@ internal object GeneratorDefaults {
         if (Prefill.NAME in touched || (form.name.isNotBlank() && !form.autoNamed)) return form
         val name = defaultName(form, loaded)
         return when {
-            name != null -> form.copy(name = name).withHelp(Prefill.NAME, nameHelp(form.planType))
-            form.autoNamed -> form.copy(name = "").withHelp(Prefill.NAME, null)
+            name != null -> form.copy(name = name, autoNamed = true).withPrefilled(Prefill.NAME, true)
+            form.autoNamed -> form.copy(name = "", autoNamed = false).withPrefilled(Prefill.NAME, false)
             else -> form
         }
     }
@@ -222,15 +221,6 @@ internal object GeneratorDefaults {
         taken: Set<String>,
     ): String = if (name !in taken) name else generateSequence(2) { it + 1 }.map { "$name ($it)" }.first { it !in taken }
 
-    /** The default name's help line for [type]. */
-    fun nameHelp(type: PlanType): String = if (type == PlanType.RACE) NAME_FROM_RACE_HELP else NAME_FROM_START_HELP
-
-    /** Under a plan name filled in from a race. */
-    const val NAME_FROM_RACE_HELP = "Fills in from the race; edit if you like"
-
-    /** Under a plan name filled in from the plan type and its start. */
-    const val NAME_FROM_START_HELP = "Fills in from the start; edit if you like"
-
     /**
      * [form]'s run pattern while untouched (SPEC AC 54–57): from the athlete's weekday availability when one is LIMITED or
      * UNAVAILABLE ([fromAvailability]), else from the recent run pattern, else as it is.
@@ -252,7 +242,7 @@ internal object GeneratorDefaults {
                         unavailableDays = DayOfWeek.entries.toSet() - pattern.runDays,
                         longRunDay = pattern.longRunDay,
                         limitedWeekdays = emptyMap(),
-                    ).withHelp(Prefill.RUN_PATTERN, GeneratorHolder.RUN_PATTERN_HELP)
+                    ).withPrefilled(Prefill.RUN_PATTERN, true)
             else -> form
         }
     }
@@ -281,13 +271,13 @@ internal object GeneratorDefaults {
                 unavailableDays = DayOfWeek.entries.toSet() - available.toSet(),
                 limitedWeekdays = limited,
                 longRunDay = pattern?.longRunDay?.takeIf { it in open } ?: open.lastOrNull() ?: form.longRunDay,
-            ).withHelp(Prefill.RUN_PATTERN, GeneratorHolder.AVAILABILITY_HELP)
+            ).withPrefilled(Prefill.RUN_PATTERN, true)
     }
 
     /**
      * [form] with the untouched race fields set (SPEC AC 149–152): the upcoming calendar race's date, and its name while
      * the name is blank; the race distance from the calendar race when it is not the one the remembered choice was made
-     * under, else the choice, else the readiness suggestion (AC 156). Each field the calendar set says so.
+     * under, else the choice, else the readiness suggestion (AC 156). Each field the calendar set is marked prefilled.
      */
     internal fun withRaceFields(
         form: GeneratorState,
@@ -298,10 +288,10 @@ internal object GeneratorDefaults {
         val upcoming = loaded.upcomingRace
         var next = withRaceDistance(form, loaded, touched)
         if (upcoming != null && Prefill.RACE_DATE !in touched) {
-            next = next.copy(raceDate = upcoming.date).withHelp(Prefill.RACE_DATE, GeneratorHolder.CALENDAR_HELP)
+            next = next.copy(raceDate = upcoming.date).withPrefilled(Prefill.RACE_DATE, true)
         }
         if (upcoming != null && Prefill.NAME !in touched && (form.name.isBlank() || form.autoNamed)) {
-            next = next.copy(name = upcoming.name).withHelp(Prefill.NAME, GeneratorHolder.CALENDAR_HELP)
+            next = next.copy(name = upcoming.name, autoNamed = false).withPrefilled(Prefill.NAME, true)
         }
         return next
     }
@@ -309,7 +299,7 @@ internal object GeneratorDefaults {
     /**
      * [form] with an untouched race distance set (SPEC AC 152, 156): from the upcoming calendar race when it is not the one
      * the remembered choice was made under, else the choice, else the readiness suggestion for the form's method, so a
-     * method switch suggests again. The calendar's says so.
+     * method switch suggests again. The calendar's is marked prefilled.
      */
     internal fun withRaceDistance(
         form: GeneratorState,
@@ -322,7 +312,7 @@ internal object GeneratorDefaults {
         val calendar = loaded.upcomingRace?.takeIf { choice == null || it.id != choice.eventId }?.let(UpcomingRace::distanceM)
         return form
             .copy(raceDistanceM = calendar ?: choice?.distanceMeters ?: RaceReadiness.suggest(signals, form.method))
-            .withHelp(Prefill.RACE_DISTANCE, GeneratorHolder.CALENDAR_HELP.takeIf { calendar != null })
+            .withPrefilled(Prefill.RACE_DISTANCE, calendar != null)
     }
 
     /**
@@ -347,7 +337,7 @@ internal object GeneratorDefaults {
                         postRaceDate = race.raceDate,
                         postRaceDistanceM = race.raceDistanceM,
                         startDate = dayAfter(race.raceDate, day),
-                    ).withHelp(Prefill.PLAN_TYPE, PlanNotes.racePassed(race.raceDate))
+                    ).withPrefilled(Prefill.PLAN_TYPE, true)
             } ?: form
         return offered.copy(
             startDate = offered.startDate ?: PlanRequestValidator.defaultStartDate(day),
@@ -415,8 +405,8 @@ internal object GeneratorDefaults {
     /**
      * [form] with an untouched Race goal prefilled (SPEC AC 167–175, 217): the time the anchor's VDOT plus the expected
      * gain over the full weeks to the race predicts at the race distance ([GoalPrediction.predict]), slowed 1% per full
-     * week of each away stretch of 6 days or more before race day, with the help line naming each part; blank with no
-     * help without an anchor or a time the tables can give. A touched goal, and a plan without a race, keep theirs.
+     * week of each away stretch of 6 days or more before race day, marked prefilled; blank and unmarked without an
+     * anchor or a time the tables can give. A touched goal, and a plan without a race, keep theirs.
      */
     internal fun withGoal(
         form: GeneratorState,
@@ -426,7 +416,7 @@ internal object GeneratorDefaults {
         if (Prefill.GOAL in touched || form.planType != PlanType.RACE) return form
         val anchor = form.selectedAnchor
         val start = form.startDate
-        val blank = form.copy(goalTime = "").withHelp(Prefill.GOAL, null)
+        val blank = form.copy(goalTime = "").withPrefilled(Prefill.GOAL, false)
         if (anchor == null || start == null || form.today == null) return blank
         val raceDate = form.raceDate?.takeIf { it > start }
         val fullWeeks = raceDate?.let { PlanRequestValidator.fullWeeks(start, it) }
@@ -438,10 +428,9 @@ internal object GeneratorDefaults {
                 .orEmpty()
                 .filter { it.days >= GradedReturn.LAYOFF_MIN_DAYS && it.first < raceDate }
                 .sumOf { it.days / DAYS_PER_WEEK }
-        val name = anchor.activityId?.let { id -> form.recentRuns.firstOrNull { it.id == id }?.name } ?: anchor.source.label
         return form
             .copy(goalTime = formatDuration(GoalPrediction.withAway(predicted.timeSec, weeksAway).toLong()))
-            .withHelp(Prefill.GOAL, PlanNotes.goalHelp(vdot, name, anchor.date, fullWeeks, predicted.gain, weeksAway))
+            .withPrefilled(Prefill.GOAL, true)
     }
 
     /**
@@ -500,15 +489,11 @@ internal object GeneratorDefaults {
     fun eventsFrom(day: LocalDate): LocalDate = day.minusWeeks(Analytics.RECENT_INJURY_WEEKS)
 }
 
-/** Whether the plan name is the one [GeneratorDefaults.withDefaultName] filled in, which follows the form until edited. */
-internal val GeneratorState.autoNamed: Boolean
-    get() = prefillHelp[Prefill.NAME].let { it == GeneratorDefaults.NAME_FROM_RACE_HELP || it == GeneratorDefaults.NAME_FROM_START_HELP }
-
-/** This form with [field]'s help line [text], or none. */
-internal fun GeneratorState.withHelp(
+/** This form with [field] marked [prefilled], or not. */
+internal fun GeneratorState.withPrefilled(
     field: Prefill,
-    text: String?,
-): GeneratorState = copy(prefillHelp = if (text == null) prefillHelp - field else prefillHelp + (field to text))
+    prefilled: Boolean,
+): GeneratorState = copy(prefilled = if (prefilled) this.prefilled + field else this.prefilled - field)
 
 /** The later of the day after [date] and tomorrow, [today] being today: where a plan after [date] may start. */
 internal fun dayAfter(

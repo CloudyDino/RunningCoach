@@ -17,11 +17,9 @@ import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.formatDuration
-import com.runningcoach.domain.formatOneDecimal
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.ui.GeneratorTestbed.Companion.COACHED
 import com.runningcoach.ui.GeneratorTestbed.Companion.OWNER
-import com.runningcoach.ui.GeneratorTestbed.Companion.RACE_NAME
 import com.runningcoach.ui.GeneratorTestbed.Companion.event
 import io.ktor.http.HttpMethod
 import kotlinx.coroutines.flow.first
@@ -36,6 +34,7 @@ import java.nio.file.Path
 import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -63,8 +62,6 @@ class GoalPrefillTest {
         return formatDuration(GoalPrediction.withAway(prediction.timeSec, weeksAway).toLong())
     }
 
-    private fun help(state: GeneratorState): String = "Predicted from VDOT ${formatOneDecimal(state.vdot())} ($RACE_NAME, 1 Mar)"
-
     private suspend fun TestScope.select(
         holder: GeneratorHolder,
         athleteId: String,
@@ -76,7 +73,7 @@ class GoalPrefillTest {
     }
 
     @Test
-    fun `AC 167 and 170 the goal is the anchor's prediction with the gain over the full weeks, and the help says so`() =
+    fun `AC 167 and 170 the goal is the anchor's prediction with the gain over the full weeks, marked prefilled`() =
         runTest {
             bed.athlete(OWNER)
             val (session, holder) = bed.holder(this)
@@ -85,13 +82,13 @@ class GoalPrefillTest {
             val loaded = holder.state.value
             assertEquals(anchorDate, loaded.selectedAnchor?.date)
             assertEquals(predicted(loaded, null), loaded.goalTime, "no race date: no gain")
-            assertEquals(help(loaded), loaded.prefillHelp[Prefill.GOAL])
+            assertTrue(Prefill.GOAL in loaded.prefilled)
 
             bed.fillRace(holder)
             val race = holder.state.value
             assertEquals(FULL_WEEKS, PlanRequestValidator.fullWeeks(bed.start, bed.raceDate))
             assertEquals(predicted(race, FULL_WEEKS), race.goalTime)
-            assertEquals("${help(race)} + expected gain over 12 weeks (+1 VDOT)", race.prefillHelp[Prefill.GOAL])
+            assertTrue(Prefill.GOAL in race.prefilled)
             waitForPreview()
             val spec = assertNotNull(holder.state.value.preview).spec
             assertEquals(GoalPrediction.predict(race.vdot(), TEN_K_M, FULL_WEEKS)?.timeSec, spec.goalTimeSec)
@@ -119,16 +116,12 @@ class GoalPrefillTest {
             )
             val manual = holder.state.value
             assertEquals(predicted(manual, FULL_WEEKS - 1), manual.goalTime)
-            assertTrue(
-                assertNotNull(
-                    manual.prefillHelp[Prefill.GOAL],
-                ).startsWith("Predicted from VDOT ${formatOneDecimal(manual.vdot())} (Entered by hand, "),
-            )
+            assertTrue(Prefill.GOAL in manual.prefilled)
             session.close()
         }
 
     @Test
-    fun `AC 172 a typed goal stays through distance and date changes and reloads, with no prediction help`() =
+    fun `AC 172 a typed goal stays through distance and date changes and reloads, not marked prefilled`() =
         runTest {
             bed.athlete(OWNER)
             val (session, holder) = bed.holder(this)
@@ -142,7 +135,7 @@ class GoalPrefillTest {
 
             val state = holder.state.value
             assertEquals(TYPED, state.goalTime)
-            assertNull(state.prefillHelp[Prefill.GOAL])
+            assertFalse(Prefill.GOAL in state.prefilled)
             session.close()
         }
 
@@ -161,7 +154,7 @@ class GoalPrefillTest {
             waitForPreview()
 
             val state = holder.state.value
-            assertEquals("" to null, state.goalTime to state.prefillHelp[Prefill.GOAL])
+            assertEquals("" to false, state.goalTime to (Prefill.GOAL in state.prefilled))
             val plan = assertNotNull(state.preview)
             assertNull(plan.spec.goalTimeSec)
             assertNull(DtoMapping.planRecord(plan, FOLDER_ID, OWNER, OWNER).goalTimeSec)
@@ -169,14 +162,14 @@ class GoalPrefillTest {
         }
 
     @Test
-    fun `AC 174 and 175 without an anchor, or past the tables, the goal is blank with no help and nothing throws`() =
+    fun `AC 174 and 175 without an anchor, or past the tables, the goal is blank, unmarked, and nothing throws`() =
         runTest {
             bed.athlete(OWNER, race = false)
             val (session, holder) = bed.holder(this)
             holder.load().join()
             bed.fillRace(holder)
             assertNull(holder.state.value.selectedAnchor)
-            assertEquals("" to null, holder.state.value.goalTime to holder.state.value.prefillHelp[Prefill.GOAL])
+            assertEquals("" to false, holder.state.value.goalTime to (Prefill.GOAL in holder.state.value.prefilled))
 
             // A 3:21 mile resolves at its own VDOT, but not 2 VDOT faster, over 16 weeks.
             holder.addManualRace(bed.today.minusDays(3), METERS_PER_MILE, FAST_MILE_SEC).join()
@@ -184,7 +177,7 @@ class GoalPrefillTest {
             holder.setRaceDate(bed.raceDate.plusWeeks(4))
             val beyond = holder.state.value
             assertNotNull(GoalPrediction.predict(beyond.vdot(), METERS_PER_MILE, null), "the fixture resolves without a gain")
-            assertEquals("" to null, beyond.goalTime to beyond.prefillHelp[Prefill.GOAL])
+            assertEquals("" to false, beyond.goalTime to (Prefill.GOAL in beyond.prefilled))
             session.close()
         }
 
@@ -230,33 +223,33 @@ class GoalPrefillTest {
             holder.setGoalTime(TYPED)
 
             val coached = select(holder, COACHED, session)
-            assertEquals(help(coached), coached.prefillHelp[Prefill.GOAL], "untouched, so prefilled")
+            assertTrue(Prefill.GOAL in coached.prefilled, "untouched, so prefilled")
             assertEquals(predicted(coached, null), coached.goalTime, "an athlete with no draft is prefilled")
             holder.setGoalTime("")
 
             val owner = select(holder, OWNER, session)
-            assertEquals(TYPED to null, owner.goalTime to owner.prefillHelp[Prefill.GOAL])
+            assertEquals(TYPED to false, owner.goalTime to (Prefill.GOAL in owner.prefilled))
             val back = select(holder, COACHED, session)
-            assertEquals("" to null, back.goalTime to back.prefillHelp[Prefill.GOAL])
+            assertEquals("" to false, back.goalTime to (Prefill.GOAL in back.prefilled))
             testScheduler.runCurrent()
             assertEquals(before, prefs(), "the preferences file is as it was before the goals were typed")
             session.close()
         }
 
-    /** Each prefilled field's value and help line as the form holds them (SPEC AC 189). */
+    /** Each prefilled field's value and whether it is marked prefilled, as the form holds them (SPEC AC 189). */
     private fun field(
         state: GeneratorState,
         field: Prefill,
-    ): Pair<Any?, String?> =
-        state.prefillHelp[field].let { help ->
+    ): Pair<Any?, Boolean> =
+        (field in state.prefilled).let { marked ->
             when (field) {
-                Prefill.RUN_PATTERN -> listOf(state.runsPerWeek, state.unavailableDays, state.limitedWeekdays, state.longRunDay) to help
-                Prefill.PLAN_TYPE -> state.planType to help
-                Prefill.DOWN_WEEKS -> state.downWeekEvery to help
-                Prefill.RACE_DISTANCE -> state.raceDistanceM to help
-                Prefill.RACE_DATE -> state.raceDate to help
-                Prefill.NAME -> state.name to help
-                Prefill.GOAL -> state.goalTime to help
+                Prefill.RUN_PATTERN -> listOf(state.runsPerWeek, state.unavailableDays, state.limitedWeekdays, state.longRunDay) to marked
+                Prefill.PLAN_TYPE -> state.planType to marked
+                Prefill.DOWN_WEEKS -> state.downWeekEvery to marked
+                Prefill.RACE_DISTANCE -> state.raceDistanceM to marked
+                Prefill.RACE_DATE -> state.raceDate to marked
+                Prefill.NAME -> state.name to marked
+                Prefill.GOAL -> state.goalTime to marked
             }
         }
 
@@ -307,7 +300,7 @@ class GoalPrefillTest {
             holder.load().join()
 
             assertNotEquals(prefilled.first, edited.first, "the edit differs from the prefill")
-            assertEquals(edited.first to null, field(holder.state.value, field), "kept through the reload, with no help")
+            assertEquals(edited.first to false, field(holder.state.value, field), "kept through the reload, not prefilled")
             select(holder, COACHED, session)
             val again = field(select(holder, OWNER, session), field)
             if (field == Prefill.GOAL) {
@@ -390,7 +383,7 @@ class GoalPrefillTest {
 
             val state = holder.state.value
             assertEquals(predicted(state, FULL_WEEKS, weeksAway = 2), state.goalTime)
-            assertTrue(assertNotNull(state.prefillHelp[Prefill.GOAL]).endsWith(" − 2 weeks away (+2%)"), state.prefillHelp[Prefill.GOAL])
+            assertTrue(Prefill.GOAL in state.prefilled)
             session.close()
         }
 

@@ -31,6 +31,7 @@ import java.time.DayOfWeek.THURSDAY
 import java.time.DayOfWeek.TUESDAY
 import java.time.LocalDate
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -81,7 +82,7 @@ class GeneratorPrefillTest {
             assertEquals(mapOf(THURSDAY to LIMIT_SEC), state.limitedWeekdays)
             assertEquals(RECENT_RUNS, state.runsPerWeek)
             assertEquals(SUNDAY, state.longRunDay, "the recent long-run day is limited, so the last open weekday")
-            assertEquals(GeneratorHolder.AVAILABILITY_HELP, state.prefillHelp[Prefill.RUN_PATTERN])
+            assertTrue(Prefill.RUN_PATTERN in state.prefilled)
             assertEquals("Limited ≤ 45 min", state.limitedLabel(THURSDAY))
             assertNull(state.limitedLabel(MONDAY))
             bed.fillRace(holder)
@@ -124,7 +125,7 @@ class GeneratorPrefillTest {
             holder.toggleUnavailableDay(THURSDAY)
             assertTrue(THURSDAY !in holder.state.value.unavailableDays)
             assertNull(holder.state.value.limitedLabel(THURSDAY))
-            assertNull(holder.state.value.prefillHelp[Prefill.RUN_PATTERN])
+            assertFalse(Prefill.RUN_PATTERN in holder.state.value.prefilled)
 
             holder.load().join()
             assertEquals(setOf(TUESDAY), holder.state.value.unavailableDays)
@@ -183,7 +184,7 @@ class GeneratorPrefillTest {
             // The load stores the pick in the background once it knows the race.
             testScheduler.runCurrent()
 
-            assertEquals(TEN_K_M to null, loaded.raceDistanceM to loaded.prefillHelp[Prefill.RACE_DISTANCE])
+            assertEquals(TEN_K_M to false, loaded.raceDistanceM to (Prefill.RACE_DISTANCE in loaded.prefilled))
             assertEquals(
                 RaceDistanceChoiceRecord(TEN_K_M, CALENDAR_ID),
                 bed.store
@@ -194,14 +195,14 @@ class GeneratorPrefillTest {
             // The next session, the same race upcoming: the remembered 10K wins (AC 163).
             val (later, laterHolder) = bed.holder(this)
             laterHolder.load().join()
-            assertEquals(TEN_K_M to null, laterHolder.state.value.let { it.raceDistanceM to it.prefillHelp[Prefill.RACE_DISTANCE] })
+            assertEquals(TEN_K_M to false, laterHolder.state.value.let { it.raceDistanceM to (Prefill.RACE_DISTANCE in it.prefilled) })
             later.close()
             // A new race re-suggests (AC 164).
             val (next, nextHolder) = bed.holder(this)
             nextHolder.load().join()
             assertEquals(
-                HALF_MARATHON_M to GeneratorHolder.CALENDAR_HELP,
-                nextHolder.state.value.let { it.raceDistanceM to it.prefillHelp[Prefill.RACE_DISTANCE] },
+                HALF_MARATHON_M to true,
+                nextHolder.state.value.let { it.raceDistanceM to (Prefill.RACE_DISTANCE in it.prefilled) },
             )
             next.close()
             session.close()
@@ -245,7 +246,7 @@ class GeneratorPrefillTest {
             bed.fillRace(holder, MARATHON_M)
             val prefilled = holder.state.value
             assertTrue(prefilled.goalTime.isNotBlank(), "the goal is predicted")
-            assertTrue(assertNotNull(prefilled.prefillHelp[Prefill.GOAL]).startsWith("Predicted from"))
+            assertTrue(Prefill.GOAL in prefilled.prefilled)
             val note = assertNotNull(prefilled.readinessNote)
             assertNotNull(note.completion.instead, "20 mi weeks are short of a marathon in 12 weeks")
             assertNull(note.performance, "a prefilled goal is not one the user set")
@@ -376,14 +377,14 @@ class GeneratorPrefillTest {
         val shown = fieldOf.getValue(field)
         assertEquals(value, shown(edited), "the edit")
         assertTrue(shown(prefilled) != value, "the load would have prefilled ${shown(prefilled)}")
-        assertNull(edited.prefillHelp[field])
+        assertFalse(field in edited.prefilled)
         for (other in Prefill.entries - field) {
             if (other == Prefill.GOAL && field in GOAL_INPUTS) {
                 // The goal for the edited plan type, distance or date is still a prediction.
-                assertTrue(assertNotNull(edited.prefillHelp[other]).startsWith("Predicted from"), "$other")
+                assertTrue(other in edited.prefilled, "$other")
             } else {
                 assertEquals(fieldOf.getValue(other)(prefilled), fieldOf.getValue(other)(edited), "$other")
-                assertEquals(prefilled.prefillHelp[other], edited.prefillHelp[other], "$other's help")
+                assertEquals(other in prefilled.prefilled, other in edited.prefilled, "$other prefilled")
             }
         }
     }

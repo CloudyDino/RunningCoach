@@ -19,7 +19,9 @@ import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import java.nio.file.Path
+import java.time.LocalDate
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -65,25 +67,36 @@ class GeneratorFormLayoutTest {
             val shown = texts(GeneratorState(planType = type), holder)
 
             val expected = SHOWN.getValue(type)
-            for (label in SHOWN.values.flatten().toSet() + MAINTENANCE_HELP) {
+            for (label in SHOWN.values.flatten().toSet()) {
                 assertEquals(label in expected, label in shown, "$type: '$label'")
             }
             session.close()
         }
 
-    @Test
-    fun `AC 107 the ceiling help is the Maintenance plan's length for Maintenance, and the default's for the others`() {
-        val volume = { metres: Double -> "${metres.toInt()} m" }
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(PlanType::class)
+    fun `the form shows no help line under its fields, prefilled or not, but a Race plan's start date counts the weeks`(type: PlanType) =
+        runTest {
+            val (session, holder) = GeneratorTestbed(dir).holder(this)
+            val start = LocalDate.of(2027, 3, 8)
+            val state =
+                GeneratorState(
+                    planType = type,
+                    startDate = start,
+                    raceDate = start.plusWeeks(12),
+                    defaultCeiling = 30_000.0,
+                    computedCurrentVolume = 20_000.0,
+                    prefilled = Prefill.entries.toSet(),
+                )
 
-        assertEquals(
-            "16 weeks in four 4-week blocks; rebuild it to extend",
-            GeneratorState(planType = PlanType.MAINTENANCE).ceilingHelp(volume),
-        )
-        assertEquals(
-            "Default 30000 m: builds from your current weekly volume at the books' safe rate",
-            GeneratorState(planType = PlanType.BASE, defaultCeiling = 30_000.0).ceilingHelp(volume),
-        )
-    }
+            val shown = texts(state, holder)
+
+            val hints =
+                listOf("From your", "edit if you like", "Blank for", "safe rate", "Optional", "full weeks", "rebuild it", "Predicted")
+            assertEquals(emptyList(), shown.filter { text -> hints.any { it in text } })
+            assertEquals(type == PlanType.RACE, assertNotNull(state.weeksHelp()) in shown)
+            session.close()
+        }
 
     @Test
     fun `a press on Create and apply while a field has an error shows every error and writes nothing (DESIGN Forms)`() =
@@ -148,7 +161,7 @@ class GeneratorFormLayoutTest {
                         "Weekly ceiling",
                     ),
                 PlanType.BASE to setOf("Plan name", "Weeks", "Start date", "Down weeks", "Target weekly volume"),
-                PlanType.MAINTENANCE to setOf("Plan name", "Start date", "Weekly ceiling", MAINTENANCE_HELP),
+                PlanType.MAINTENANCE to setOf("Plan name", "Start date", "Weekly ceiling"),
                 PlanType.POST_RACE to setOf("Plan name", "Race run", "Race day", "Start date"),
             )
     }

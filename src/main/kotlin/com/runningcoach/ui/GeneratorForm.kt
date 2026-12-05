@@ -32,7 +32,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
-import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.FIFTEEN_K_M
 import com.runningcoach.domain.FIVE_K_M
@@ -108,8 +107,7 @@ internal fun FormCard(
         }
         PlanTypeFields(state, holder)
         PlanNoticeRows(state, holder)
-        val patternHelp = state.prefillHelp[Prefill.RUN_PATTERN]
-        Labelled("Runs per week and available days", error = errors[PlanRequestValidator.FIELD_RUNS_PER_WEEK], help = patternHelp) {
+        Labelled("Runs per week and available days", error = errors[PlanRequestValidator.FIELD_RUNS_PER_WEEK]) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.l),
                 verticalArrangement = Arrangement.spacedBy(Spacing.m),
@@ -124,7 +122,7 @@ internal fun FormCard(
             }
         }
         LongRunRow(state, holder) {
-            Labelled("Long run day", error = errors[PlanRequestValidator.FIELD_LONG_RUN_DAY], help = patternHelp) {
+            Labelled("Long run day", error = errors[PlanRequestValidator.FIELD_LONG_RUN_DAY]) {
                 Dropdown(DayOfWeek.entries, state.longRunDay, ::dayName, holder::setLongRunDay, fillWidth = true)
             }
         }
@@ -269,7 +267,6 @@ private fun VolumeFields(
                 { holder.setCurrentVolumeIn(it, perUnit) },
                 placeholder = state.currentVolumeHint(perUnit),
                 suffix = suffix,
-                help = "Blank for your mean of the last ${Analytics.CURRENT_VOLUME_WEEKS} completed weeks",
                 error = state.shownErrors[GeneratorHolder.FIELD_CURRENT_VOLUME],
                 onBlur = { holder.leave(GeneratorHolder.FIELD_CURRENT_VOLUME) },
             )
@@ -283,7 +280,6 @@ private fun VolumeFields(
                     { holder.setCeilingIn(it, perUnit) },
                     placeholder = state.ceilingHint(perUnit),
                     suffix = suffix,
-                    help = state.ceilingHelp { units.volume(unit, it) },
                     error = state.shownErrors[PlanRequestValidator.FIELD_VOLUME_CEILING],
                     onBlur = { holder.leave(PlanRequestValidator.FIELD_VOLUME_CEILING) },
                 )

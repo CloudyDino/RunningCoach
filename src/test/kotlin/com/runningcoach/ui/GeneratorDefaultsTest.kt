@@ -34,6 +34,7 @@ import java.time.DayOfWeek.TUESDAY
 import java.time.DayOfWeek.WEDNESDAY
 import java.time.LocalDate
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -95,7 +96,7 @@ class GeneratorDefaultsTest {
         val state = apply(loaded(weekdays(TUESDAY to off, THURSDAY to DayAvailability(Availability.LIMITED, LIMIT_SEC))))
 
         assertEquals(listOf(4, setOf(TUESDAY), mapOf(THURSDAY to LIMIT_SEC), SUNDAY), state.pattern())
-        assertEquals(GeneratorHolder.AVAILABILITY_HELP, state.prefillHelp[Prefill.RUN_PATTERN])
+        assertTrue(Prefill.RUN_PATTERN in state.prefilled)
         assertEquals("Limited ≤ 45 min", state.limitedLabel(THURSDAY))
         assertNull(state.limitedLabel(MONDAY))
     }
@@ -105,7 +106,7 @@ class GeneratorDefaultsTest {
         val state = apply(loaded(weekdays(TUESDAY to off)))
 
         assertEquals(listOf(4, setOf(TUESDAY), emptyMap<DayOfWeek, Int?>(), THURSDAY), state.pattern())
-        assertEquals(GeneratorHolder.AVAILABILITY_HELP, state.prefillHelp[Prefill.RUN_PATTERN])
+        assertTrue(Prefill.RUN_PATTERN in state.prefilled)
     }
 
     @Test
@@ -137,13 +138,13 @@ class GeneratorDefaultsTest {
                 listOf(4, setOf(DayOfWeek.FRIDAY, DayOfWeek.SATURDAY, SUNDAY), emptyMap<DayOfWeek, Int?>(), THURSDAY),
                 state.pattern(),
             )
-            assertEquals(GeneratorHolder.RUN_PATTERN_HELP, state.prefillHelp[Prefill.RUN_PATTERN])
+            assertTrue(Prefill.RUN_PATTERN in state.prefilled)
         }
         assertEquals(GeneratorState(today = today).pattern(), apply(loaded(pattern = null)).pattern(), "no source: as it is")
     }
 
     @Test
-    fun `AC 149 to 152 with no calendar race or choice the suggestion applies, with no help`() {
+    fun `AC 149 to 152 with no calendar race or choice the suggestion applies, unmarked`() {
         assertEquals(HALF_MARATHON_M, RaceReadiness.suggest(HALF_SIGNALS), "the fixture")
 
         for ((signals, suggested) in listOf(FIVE_K_SIGNALS to FIVE_K_M, HALF_SIGNALS to HALF_MARATHON_M)) {
@@ -151,7 +152,7 @@ class GeneratorDefaultsTest {
 
             assertEquals(suggested, state.raceDistanceM)
             assertEquals(null to "", state.raceDate to state.name)
-            assertEquals(emptySet(), state.prefillHelp.keys - Prefill.RUN_PATTERN - Prefill.GOAL)
+            assertEquals(emptySet(), state.prefilled - Prefill.RUN_PATTERN - Prefill.GOAL)
         }
     }
 
@@ -164,8 +165,9 @@ class GeneratorDefaultsTest {
 
         assertEquals(listOf(TEN_K_M, RACE_DATE, "Harbour race"), listOf(blank.raceDistanceM, blank.raceDate, blank.name))
         val calendarFields = listOf(Prefill.RACE_DISTANCE, Prefill.RACE_DATE, Prefill.NAME)
-        assertEquals(List(3) { GeneratorHolder.CALENDAR_HELP }, calendarFields.map { blank.prefillHelp[it] })
-        assertEquals("Mine" to null, named.name to named.prefillHelp[Prefill.NAME])
+        assertTrue(blank.prefilled.containsAll(calendarFields))
+        assertFalse(blank.autoNamed, "the calendar's name, not the default")
+        assertEquals("Mine" to false, named.name to (Prefill.NAME in named.prefilled))
     }
 
     @Test
@@ -180,10 +182,10 @@ class GeneratorDefaultsTest {
             )
 
         assertEquals(TEN_K_M to RACE_DATE, state.raceDistanceM to state.raceDate)
-        assertNull(state.prefillHelp[Prefill.RACE_DISTANCE], "the distance is the choice, not the calendar's")
-        assertEquals(GeneratorHolder.CALENDAR_HELP, state.prefillHelp[Prefill.RACE_DATE])
+        assertFalse(Prefill.RACE_DISTANCE in state.prefilled, "the distance is the choice, not the calendar's")
+        assertTrue(Prefill.RACE_DATE in state.prefilled)
         val unremembered = apply(loaded(upcoming = race(CALENDAR_ID, null), readiness = HALF_SIGNALS))
-        assertEquals(HALF_MARATHON_M to null, unremembered.raceDistanceM to unremembered.prefillHelp[Prefill.RACE_DISTANCE])
+        assertEquals(HALF_MARATHON_M to false, unremembered.raceDistanceM to (Prefill.RACE_DISTANCE in unremembered.prefilled))
     }
 
     @Test
@@ -193,8 +195,8 @@ class GeneratorDefaultsTest {
         val same = apply(loaded(upcoming = race(CALENDAR_ID, TEN_K_M), choice = choice))
         val new = apply(loaded(upcoming = race(NEW_CALENDAR_ID, HALF_MARATHON_M), choice = choice))
 
-        assertEquals(MARATHON_M to null, same.raceDistanceM to same.prefillHelp[Prefill.RACE_DISTANCE])
-        assertEquals(HALF_MARATHON_M to GeneratorHolder.CALENDAR_HELP, new.raceDistanceM to new.prefillHelp[Prefill.RACE_DISTANCE])
+        assertEquals(MARATHON_M to false, same.raceDistanceM to (Prefill.RACE_DISTANCE in same.prefilled))
+        assertEquals(HALF_MARATHON_M to true, new.raceDistanceM to (Prefill.RACE_DISTANCE in new.prefilled))
     }
 
     /** Each prefilled field's value, but the plan type, which [GeneratorDefaults.withPlanTypeOffer] is checked for below. */
@@ -210,7 +212,7 @@ class GeneratorDefaultsTest {
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(Prefill::class, names = ["PLAN_TYPE"], mode = EnumSource.Mode.EXCLUDE)
-    fun `AC 189 a load writes only the untouched fields and their help, leaving a touched one as set`(field: Prefill) {
+    fun `AC 189 a load writes only the untouched fields, marked prefilled, leaving a touched one as set`(field: Prefill) {
         // Every field set to something no prefill gives.
         val form =
             GeneratorState(
@@ -222,7 +224,7 @@ class GeneratorDefaultsTest {
                 raceDistanceM = MARATHON_M,
                 raceDate = RACE_DATE.plusWeeks(1),
                 goalTime = "3:30:00",
-                prefillHelp = mapOf(field to "left as it was"),
+                prefilled = setOf(field),
             )
         val loaded = loaded(weekdays(TUESDAY to off), upcoming = race(CALENDAR_ID, TEN_K_M))
 
@@ -231,11 +233,11 @@ class GeneratorDefaultsTest {
 
         for ((other, value) in fieldOf) assertNotEquals(value(form), value(untouched), "$other is prefilled while untouched")
         assertEquals(fieldOf.getValue(field)(form), fieldOf.getValue(field)(touched), "$field as set")
-        assertEquals("left as it was", touched.prefillHelp[field])
+        assertTrue(field in touched.prefilled, "left as it was")
         for ((other, value) in fieldOf - field) {
             if (other == Prefill.GOAL && field in setOf(Prefill.RACE_DISTANCE, Prefill.RACE_DATE)) {
                 // The goal is predicted for the distance and date as set: still a prediction.
-                assertTrue(assertNotNull(touched.prefillHelp[other]).startsWith("Predicted from"), "$other")
+                assertTrue(other in touched.prefilled, "$other")
             } else {
                 assertEquals(value(untouched), value(touched), "$other")
             }
@@ -258,12 +260,9 @@ class GeneratorDefaultsTest {
         if (expected == PlanType.POST_RACE) {
             assertEquals(today.minusDays(daysAgo) to TEN_K_M, state.postRaceDate to state.postRaceDistanceM)
             assertEquals(today.plusDays(1), state.startDate)
-            assertEquals(
-                "Your race on ${today.minusDays(daysAgo).format(Dates.dayMonth)} has passed",
-                state.prefillHelp[Prefill.PLAN_TYPE],
-            )
+            assertTrue(Prefill.PLAN_TYPE in state.prefilled)
         } else {
-            assertEquals(start to null, state.startDate to state.prefillHelp[Prefill.PLAN_TYPE])
+            assertEquals(start to false, state.startDate to (Prefill.PLAN_TYPE in state.prefilled))
         }
     }
 

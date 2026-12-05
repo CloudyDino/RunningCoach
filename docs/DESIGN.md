@@ -66,9 +66,9 @@ default plan name. Every date field takes the picker or a typed date (`Mon 14 De
   from the fields left and `submitted`; a date field's own typing error waits for blur the same way. While a field has
   an error Create still takes a press (`createPressable`), which writes nothing and shows every error, so it is never a
   silent dead end.
-- **Prefilled values say where they came from** in the help line under the field. A blank plan name fills in from the
-  race ("Half marathon · Mar 2027", "Fills in from the race; edit if you like") or, for other plan types, from the type
-  and start ("Base building · Dec 2026"); a coached athlete's leads with their first name ("Sam · Half marathon · Mar
+- **The plan builder has no help lines under its fields**: only errors, the notices and the start date's week count. A
+  blank plan name fills in from the race ("Half marathon · Mar 2027") or, for other plan types, from the type and start
+  ("Base building · Dec 2026"); a coached athlete's leads with their first name ("Sam · Half marathon · Mar
   2027"), and a name a folder in the owner's library already has takes the first free number ("… (2)"). A calendar
   race's name wins, and an edit is kept.
 - **Disabled buttons say why**: a muted reason beside them ("Add a race date to create the plan.") or a tooltip (Realign).

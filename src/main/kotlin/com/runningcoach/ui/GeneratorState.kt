@@ -87,9 +87,10 @@ internal fun goalTimeError(text: String): String? =
  * of [today], the last load's date (null until a load completes). [limitedWeekdays] are the LIMITED weekdays with their
  * caps in seconds (null: none) (AC 60), and [readinessNote] is a Race plan's non-blocking readiness note (AC 159–161),
  * [readinessBaseNote] its base advice before a race date is set.
- * [prefillHelp] says where each field a load or edit prefilled came from ([GeneratorDefaults]), until the user sets it:
- * the run pattern from intervals.icu weekday availability or recent runs (SPEC AC 54, 57), the calendar's race fields
- * (AC 152), why Post-race recovery was preselected (AC 129), and what the goal was predicted from (AC 167–175, 217).
+ * [prefilled] are the fields a load or edit prefilled ([GeneratorDefaults]) that the user has not set since: the run
+ * pattern from intervals.icu weekday availability or recent runs (SPEC AC 54, 57), the calendar's race fields
+ * (AC 152), a preselected Post-race recovery (AC 129), the predicted goal (AC 167–175, 217) and the plan name;
+ * [autoNamed] says the name is the default [GeneratorDefaults.withDefaultName] filled in, which follows the form.
  *
  * [planType] picks the plan's fields (SPEC AC 104–109): a Base plan's [baseWeeks] (blank for the default), a Race or
  * Base plan's [downWeekEvery] (null: Off), and a Post-race plan's race run [postRaceDistanceM] and race day
@@ -146,14 +147,15 @@ data class GeneratorState(
     val handOff: HandOffNotice? = null,
     val readinessNote: ReadinessNote? = null,
     val readinessBaseNote: BaseReadinessNote? = null,
-    val prefillHelp: Map<Prefill, String> = emptyMap(),
+    val prefilled: Set<Prefill> = emptySet(),
+    val autoNamed: Boolean = false,
     val formErrors: FormErrors = FormErrors(),
 ) {
     /**
      * The errors the form shows (DESIGN "Forms"): of the fields the user has left, of the prefilled ones they have not
-     * set since (each still with its help line), and all of them once they have pressed Create.
+     * set since, and all of them once they have pressed Create.
      */
-    val shownErrors: Map<String, String> get() = formErrors.shown(fieldErrors, prefillHelp.keys.flatMap { it.fields }.toSet())
+    val shownErrors: Map<String, String> get() = formErrors.shown(fieldErrors, prefilled.flatMap { it.fields }.toSet())
 
     /** The current volume the plan builds from: the typed one, or the computed one while the field is blank. */
     val currentVolumeValue: Double? get() = if (currentVolume.text.isBlank()) computedCurrentVolume else currentVolume.number
@@ -210,7 +212,7 @@ fun GeneratorState.ceilingText(perUnit: Double): String = ceiling.display(perUni
 
 /**
  * The blank ceiling field's hint, the default it stands for as the field takes it in a display unit of [perUnit] metres
- * or seconds, its unit left to the field's suffix and its meaning to the help below (`20`); null while the default is unknown.
+ * or seconds, its unit left to the field's suffix (`20`); null while the default is unknown.
  */
 fun GeneratorState.ceilingHint(perUnit: Double): String? = defaultCeiling?.let { entryText(it, perUnit) }
 
@@ -223,18 +225,6 @@ fun GeneratorState.currentVolumeText(perUnit: Double): String = currentVolume.di
  */
 fun GeneratorState.currentVolumeHint(perUnit: Double): String? =
     computedCurrentVolume?.takeIf { currentVolume.text.isBlank() }?.let { entryText(it, perUnit) }
-
-/**
- * The ceiling field's help, each volume shown by [volume]: a Maintenance plan's length and how to go on (SPEC AC 107);
- * else the default and the current volume it builds from (AC 64), or what a blank field builds from while the default
- * is unknown.
- */
-fun GeneratorState.ceilingHelp(volume: (Double) -> String): String {
-    if (planType == PlanType.MAINTENANCE) return MAINTENANCE_HELP
-    val from = currentVolumeValue?.let { "your current ~${volume(it)}/week" } ?: "your current weekly volume"
-    val lead = defaultCeiling?.let { "Default ${volume(it)}" } ?: "Blank"
-    return "$lead: builds from $from at the books' safe rate"
-}
 
 /**
  * The start date's help: the full weeks to race day, `11 weeks`, plus the days of a partial first week before them,
