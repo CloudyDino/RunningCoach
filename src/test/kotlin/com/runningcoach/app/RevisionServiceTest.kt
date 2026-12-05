@@ -28,7 +28,9 @@ import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.FolderWorkout
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.LeafStep
+import com.runningcoach.domain.MARATHON_M
 import com.runningcoach.domain.METERS_PER_MILE
+import com.runningcoach.domain.PlanGoalInput
 import com.runningcoach.domain.PlanRevision
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanWorkout
@@ -152,6 +154,28 @@ class RevisionServiceTest {
         plan.workouts.mapIndexed { i, w ->
             WorkoutDto(OLD_WORKOUT_BASE + i, OLD_ID, w.day, w.name, w.description, "Run", WorkoutDocDto(steps = w.steps.map(::stepDto)))
         }
+
+    /**
+     * Makes the applied plan a [weeks]-week Daniels plan to a [raceDistanceM] race of the same athlete from the Race plan's
+     * Monday, by the same request values. Call it before [Library].
+     */
+    private fun useRacePlan(
+        weeks: Int,
+        raceDistanceM: Double,
+    ) {
+        val request =
+            PlanFixtures.athleteRequest(
+                method,
+                weeks = weeks,
+                ceilingFactor = RISING_CEILING,
+                downWeekEvery = method.defaultDownWeekEvery,
+            )
+        val goal = assertIs<PlanGoalInput.Race>(request.goal).copy(distanceM = raceDistanceM)
+        plan = PlanFixtures.generate(request.copy(goal = goal))
+        check(plan.spec.folderStart == start)
+        replacedRecord = recordOf(plan)
+        oldWorkouts = workoutsOf(plan)
+    }
 
     /**
      * Makes the applied plan a 12-week Daniels Base plan of the same athlete from the Race plan's Monday, by the same
@@ -527,6 +551,18 @@ class RevisionServiceTest {
             val replacedLevels = checkNotNull(replacedRecord.levels)
             // Tomorrow is a Thursday, so the revised folder opens with a lead-in and its full week 1 is the replaced week 5.
             val revisedWeeks = weekIndexFrom(revisedStart, checkNotNull(plan.spec.raceDate))
+            // Each week the card changes keeps the longest run it held, a down week's the larger (AC 220, 221).
+            val changed =
+                context
+                    .away()
+                    .revise.ops
+                    .map { weekIndexFrom(revisedStart, oldDate(it.workoutId)) }
+                    .toSet()
+            val changedLongest =
+                changed.associateWith { w ->
+                    plan.workouts.filter { it.kind != WorkoutKind.RACE && weekIndexFrom(revisedStart, it.date) == w }.maxOf { it.volume }
+                }
+            val downLongest = rebased(replacedRecord.replacedLongestRuns)
             assertEquals(
                 replacedRecord.copy(
                     folderId = REVISED_ID,
@@ -535,7 +571,8 @@ class RevisionServiceTest {
                     goalTimeSec = GOAL_51_00,
                     goalBeforeLayoff = GoalBeforeLayoffRecord("$awayFirst", GOAL_50_00, "$awayLast"),
                     downWeekIndexes = replacedRecord.downWeekIndexes.map { it - shift }.filter { it >= 0 },
-                    replacedLongestRuns = rebased(replacedRecord.replacedLongestRuns),
+                    replacedLongestRuns =
+                        (downLongest.keys + changed).associateWith { maxOf(downLongest[it] ?: 0.0, changedLongest[it] ?: 0.0) },
                     replacedVolumes = rebased(replacedRecord.replacedVolumes),
                     stretches = listOf(StretchRecord("$awayFirst", "$awayLast", "UNAVAILABLE")),
                     runCaps = null,
@@ -554,6 +591,7 @@ class RevisionServiceTest {
             assertEquals(PlanOrigin.GENERATED, record.origin)
             assertEquals(listOf(shift), replacedRecord.downWeekIndexes, "this week, the revised folder's first, is a down week")
             assertEquals(listOf(0), record.downWeekIndexes)
+            assertTrue(weekIndexFrom(revisedStart, awayFirst) in changed, "$changed")
             // AC 219 by calendar week: each revised full week's level is the replaced plan's for the same Monday.
             val levels = checkNotNull(record.levels)
             levels.weeks.forEachIndexed { k, level ->
@@ -676,6 +714,33 @@ class RevisionServiceTest {
                 before.suggestions.filter { it.ruleId in volumeRules }.map { it.reason },
                 "the replaced plan, followed",
             )
+            assertEquals(emptyList(), after.suggestions.filter { it.ruleId in volumeRules }.map { it.reason }, "AC 221")
+        }
+
+    @Test
+    fun `AC 220, 221 a 13-week plan whose 14-day trip's return runs into the week before the peak gives no rule 1 suggestion`() =
+        runTest {
+            // A 13-week marathon peaks in week 10, as every 13-week race plan did before tapers followed the distance.
+            // Away weeks 6 and 7: the return window takes week 8, a down week, and the start of week 9, whose long run
+            // the peak's was built from, so the card shortens the run the peak's long run steps up from.
+            useRacePlan(13, MARATHON_M)
+            check(plan.spec.peakWeekIndex == 9)
+            Library()
+            storePrefs()
+            val (before, _, result) = accepted(revisions())
+            assertIs<CreateResult.Success>(result)
+            val record = store.load().plans.getValue("$REVISED_ID")
+            val after = analyse()
+
+            assertEquals(REVISED_ID, after.folderId)
+            assertEquals(
+                emptyList(),
+                before.suggestions.filter { it.ruleId in volumeRules }.map { it.reason },
+                "the replaced plan, followed",
+            )
+            // The week before the peak keeps the longest run it held before the card: 20.5 mi.
+            val weekBeforePeak = weekIndexFrom(revisedStart, start.plusWeeks(8))
+            assertEquals(20.5 * METERS_PER_MILE, assertNotNull(record.replacedLongestRuns[weekBeforePeak]), 0.05 * METERS_PER_MILE)
             assertEquals(emptyList(), after.suggestions.filter { it.ruleId in volumeRules }.map { it.reason }, "AC 221")
         }
 

@@ -208,7 +208,8 @@ class RevisionService(
          * The fresh record of the folder [folderId] revised from [replaced], the record of [plan], from [start] with
          * [workouts] and the requested start [first], its first day (SPEC AC 72): the plan description copied; the athlete's [basis]
          * as of today; the replaced down weeks re-based to [start], one that ended the week before it kept as week -1, whose
-         * week after it is exempt as it was; the levels of the same calendar weeks at [runsPerWeek] (AC 219); the
+         * week after it is exempt as it was; the longest run each week the card changes held before it
+         * ([PlanRevision.withChangedLongestRuns]); the levels of the same calendar weeks at [runsPerWeek] (AC 219); the
          * replaced away and limited stretches touching the folder or, for an away one, its return window, with the
          * accepted stretch; the card's moved goal when it has one (AC 215); and the replaced folder as its origin. It
          * names [athleteId] and [ownerId], those it is written for, never copied from [replaced].
@@ -238,7 +239,7 @@ class RevisionService(
                     requestedStartDate = first.toString(),
                     basis = basis?.let(DtoMapping::progressionBasisRecord),
                     downWeekIndexes = weeks.downWeekIndexes.sorted(),
-                    replacedLongestRuns = weeks.replacedLongestRuns,
+                    replacedLongestRuns = PlanRevision.withChangedLongestRuns(weeks.replacedLongestRuns, plan, action.ops, start),
                     replacedVolumes = weeks.replacedVolumes,
                     stretches =
                         replaced.stretches.filter { touches(it, start, last) } +

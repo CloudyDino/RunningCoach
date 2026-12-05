@@ -9,7 +9,8 @@ import java.time.LocalDate
  * they were stored, which [peakWeeksBeforeRace] reads as [TaperShape.LEGACY_WEEKS]); its down weeks (week indexes
  * from the folder start), each with the longest run of the week it
  * replaced, which guards the runs after it as that week did ([replacedLongestRuns], absent from records written before
- * it), and that week's volume, which stands for the down week in V_pre ([replacedVolumes], AC 35); the away stretches and dated limited stretches it was built around, and those of the latter whose days carry a
+ * it; a revised plan's also holds, for each week its Away card changed, the longest run the week held before), and that
+ * week's volume, which stands for the down week in V_pre ([replacedVolumes], AC 35); the away stretches and dated limited stretches it was built around, and those of the latter whose days carry a
  * cap ([cappedStretches]); its limited weekdays with their caps in seconds (null: none); the cap of each day it holds
  * a run to, in the method's unit ([runCaps], null in a record from before they were stored), which [capsRun] reads; the
  * progression [levels] rule 1 holds it to (AC 218); and a realigned plan's layoff (AC 224).

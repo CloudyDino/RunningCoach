@@ -155,7 +155,8 @@ object PlanOrigin {
  *
  * A generated plan's intent (SPEC AC 185, `PlanIntent`): its [planType] (a `PlanType` name), a race plan's [taperWeeks]
  * before race week (null in a record from before they were stored, read as the 2 every race plan then had), its
- * down-week interval and down weeks (week indexes from the folder Monday), each down week's replaced longest run and volume, its away stretches and limited
+ * down-week interval and down weeks (week indexes from the folder Monday), each down week's replaced longest run (and a
+ * revised plan's, each week its Away card changed, the longest run it held before) and volume, its away stretches and limited
  * spans, its limited weekdays (`MONDAY`…`SUNDAY` to a cap in seconds, or null for none), each capped day's run cap in
  * its method's unit ([runCaps], `YYYY-MM-DD` keys; null in a record from before they were stored, whose capped days are
  * then judged by date alone), run days and long-run day, and

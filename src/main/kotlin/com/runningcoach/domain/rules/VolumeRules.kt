@@ -258,7 +258,8 @@ internal object VolumeRules {
      * plan weeks, and the first week with runs not at all. A down week the plan's intent names stands for the week it
      * replaced, as the generator guards later weeks by that one (SPEC AC 95, 99): its own runs never count, and it counts
      * as running that week's longest run as the intent stores it, or, for an intent without it, up to its own limit, the
-     * most the week it replaced could run.
+     * most the week it replaced could run. A week an accepted Away card changed counts as running at least the longest
+     * run it held before, which the intent stores too, as the weeks the card left were built from it (SPEC AC 220, 221).
      */
     private fun perRunAdvisories(
         input: AnalysisInput,
@@ -285,7 +286,14 @@ internal object VolumeRules {
             val runs = plan.week(i).filter { it.kind != WorkoutKind.RACE }
             val before = earlierLongest
             val limit = if (baseline == null && before == null) null else ProgressionRule.perRunLimit(baseline ?: 0.0, before ?: 0.0, step)
-            val longest = if (i in downWeeks) replaced[i] ?: limit else runs.maxOfOrNull { it.volume }
+            val longest =
+                if (i in
+                    downWeeks
+                ) {
+                    replaced[i] ?: limit
+                } else {
+                    listOfNotNull(runs.maxOfOrNull { it.volume }, replaced[i]).maxOrNull()
+                }
             longest?.let { earlierLongest = maxOf(before ?: 0.0, it) }
             if (limit == null) return@flatMap emptyList()
             runs.filter { it.date >= input.today && it.volume > limit + VOLUME_EPSILON }.map { run ->

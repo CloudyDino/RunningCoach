@@ -83,7 +83,8 @@ over its limit sheds the excess, down to the limit itself, from its easy runs, i
 run drops below the method's shortest run; long runs, sessions and races are left alone. When the floors stop the cut
 short, an advisory names what is left over (Daniels ch. 4; Copeland ch. 4; Daniels ch. 13). A run longer than the
 per-run step allows, from the same basis, gets an advisory only; without a current volume only earlier plan weeks
-bound it.
+bound it. A down week counts as the week it replaced, and a week an accepted Away card changed as running at least the
+longest run it held before, which the revised plan's record keeps: the weeks the card left were built from it.
 
 Source: [VolumeRules.kt](/src/main/kotlin/com/runningcoach/domain/rules/VolumeRules.kt)
 Test: [PlanRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/PlanRulesTest.kt)

@@ -87,6 +87,24 @@ object PlanRevision {
     }
 
     /**
+     * [rebased], a revised plan's down weeks' longest runs, with, for each week from the Monday [start] that an Away
+     * card's [ops] change, the longest run [plan], the replaced plan, held that week before them, the larger where a down
+     * week's is kept too: the weeks the card leaves were built from those runs, so rule 1's per-run guard reads them for
+     * that week, as it reads a down week's (SPEC AC 220, 221).
+     */
+    fun withChangedLongestRuns(
+        rebased: Map<Int, Double>,
+        plan: AnalysedPlan,
+        ops: List<RevisionOp>,
+        start: LocalDate,
+    ): Map<Int, Double> {
+        val runs = plan.workouts.filter { it.kind != WorkoutKind.RACE }
+        val changed = ops.mapNotNull { op -> runs.firstOrNull { it.workout.id == op.workoutId } }.map { weekIndexFrom(start, it.date) }
+        val longest = changed.toSet().associateWith { i -> runs.filter { weekIndexFrom(start, it.date) == i }.maxOf { it.volume } }
+        return (rebased.keys + longest.keys).associateWith { maxOf(rebased[it] ?: 0.0, longest[it] ?: 0.0) }
+    }
+
+    /**
      * The levels a revised plan whose full week 1 starts on [revisedWeek1] and which has [revisedWeeks] full weeks is held
      * to (SPEC AC 219): each week takes the [replaced] plan's level for the same Mon–Sun calendar week, that plan's full
      * week 1 starting on [replacedWeek1]; a week before it takes its level before week 1, one past its last its last.
