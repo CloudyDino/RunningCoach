@@ -282,7 +282,18 @@ private fun Shell(
         }
     CompositionLocalProvider(LocalShortcuts provides shortcuts, LocalTextFocus provides textFocus, LocalOpenDialogs provides dialogs) {
         Row(Modifier.fillMaxSize().then(keys)) {
-            Sidebar(session, connect, summaries, tab, onTab, rail, suggestionCount)
+            Sidebar(
+                session,
+                connect,
+                summaries,
+                tab,
+                onTab,
+                rail,
+                suggestionCount,
+                calendar.state
+                    .collectAsState()
+                    .value.savingMove,
+            )
             VerticalDivider(color = MaterialTheme.colorScheme.outline)
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 when (tab) {
@@ -312,6 +323,7 @@ private fun Sidebar(
     onTab: (AppTab) -> Unit,
     rail: Boolean,
     suggestionCount: Int,
+    savingMove: Boolean,
 ) {
     val width: Dp = if (rail) RailWidth else SidebarWidth
     val status by session.client.status.collectAsState()
@@ -325,7 +337,7 @@ private fun Sidebar(
         verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
         Box(Modifier.padding(start = if (rail) 0.dp else Spacing.ml, top = Spacing.xs, bottom = Spacing.xl)) { Brand(showName = !rail) }
-        AthleteSwitcher(session, connect, summaries, onManage = { onTab(AppTab.SETTINGS) }, rail = rail)
+        AthleteSwitcher(session, connect, summaries, onManage = { onTab(AppTab.SETTINGS) }, rail = rail, locked = savingMove)
         Spacer(Modifier.height(Spacing.ml))
         AppTab.entries.filter { it != AppTab.SETTINGS }.forEach { entry ->
             NavItem(entry, tab == entry, rail, if (entry == AppTab.SUGGESTIONS) suggestionCount else 0) { onTab(entry) }
@@ -454,7 +466,8 @@ private fun NavItem(
 
 /**
  * The selected athlete by name with a chevron; opens a menu of every athlete, each with this week's line and attention
- * flag, and a link to manage them (AC 76, SPEC AC 101, 102). Opening it reads the other athletes' weeks again.
+ * flag, and a link to manage them (AC 76, SPEC AC 101, 102). Opening it reads the other athletes' weeks again. While
+ * [locked], a move's save running, it does not open and says so, so the athlete and the plan shown stay (move-B RR-2).
  */
 @Composable
 fun AthleteSwitcher(
@@ -463,6 +476,7 @@ fun AthleteSwitcher(
     athleteSummaries: AthleteSummariesHolder,
     onManage: () -> Unit,
     rail: Boolean,
+    locked: Boolean = false,
 ) {
     val ids by session.athletes.collectAsState()
     val selected by session.selectedAthleteId.collectAsState()
@@ -485,13 +499,13 @@ fun AthleteSwitcher(
                     .clip(MaterialTheme.shapes.medium)
                     .background(colors.surface)
                     .border(1.dp, if (expanded) colors.primary else colors.outline, MaterialTheme.shapes.medium)
-                    .clickable(role = Role.Button, onClickLabel = "Switch athlete") { open() }
+                    .clickable(enabled = !locked, role = Role.Button, onClickLabel = "Switch athlete") { open() }
                     .padding(horizontal = Spacing.xs, vertical = Spacing.s),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Avatar(names.nameOf(selected), athleteColor(index), flag = flagged)
                 Text(
-                    firstName(names.nameOf(selected)),
+                    if (locked) CalendarHolder.SAVING_MOVE else firstName(names.nameOf(selected)),
                     Modifier.padding(top = Spacing.xxs),
                     style = MaterialTheme.typography.caption,
                     color = colors.onSurfaceVariant,
@@ -507,7 +521,8 @@ fun AthleteSwitcher(
                 expanded = expanded,
                 fillWidth = true,
                 leading = { Avatar(names.nameOf(selected), athleteColor(index), flag = flagged) },
-                subtitle = athleteSubtitle(selected == session.ownerId, ids.size),
+                enabled = !locked,
+                subtitle = if (locked) CalendarHolder.SAVING_MOVE else athleteSubtitle(selected == session.ownerId, ids.size),
                 shape = MaterialTheme.shapes.medium,
                 contentPadding = PaddingValues(horizontal = Spacing.ml, vertical = Spacing.ml),
             )
@@ -517,7 +532,7 @@ fun AthleteSwitcher(
                 val summary = summaries[id]
                 MenuRow(
                     names.nameOf(id),
-                    { session.select(id) },
+                    { if (!locked) session.select(id) },
                     selected = id == selected,
                     subtitle = switcherLine(id == session.ownerId, summary),
                     subtitleColor = if (summary?.missedRuns == true) ext.attentionText else MaterialTheme.colorScheme.onSurfaceVariant,

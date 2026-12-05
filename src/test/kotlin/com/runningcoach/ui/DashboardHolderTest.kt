@@ -4,6 +4,7 @@ import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AthleteSettings
+import com.runningcoach.data.MovedEventRecord
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.HALF_MARATHON_M
@@ -162,6 +163,55 @@ class DashboardHolderTest {
             assertEquals("2026-03-01", events["oldest"])
             assertEquals("2027-04-04", events["newest"])
             assertTrue(server.writes().isEmpty())
+            session.close()
+        }
+
+    @Test
+    fun `move C COR-7 events whose plan link a move dropped keep their workout's volume and pairing through the record's map`() =
+        runTest {
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/training-plan",
+                body =
+                    """{"training_plan_id":7,"training_plan_start_date":"2027-03-01",""" +
+                        """"training_plan":{"id":7,"name":"Synthetic plan"}}""",
+            )
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/activities",
+                body = """[{"id":"a1","start_date_local":"2027-03-02T07:00:00","type":"Run","distance":8000,"paired_event_id":501}]""",
+            )
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", body = "[${workoutJson(71, 1, 8000)}]")
+            // Every event's link was dropped by a move; the plan's record maps each to workout 71.
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/events",
+                body =
+                    """
+                    [{"id":501,"category":"WORKOUT","start_date_local":"2027-03-02T00:00:00","name":"Easy"},
+                     {"id":502,"category":"WORKOUT","start_date_local":"2027-03-04T00:00:00","name":"Easy"},
+                     {"id":503,"category":"WORKOUT","start_date_local":"2027-03-09T00:00:00","name":"Easy"}]
+                    """.trimIndent(),
+            )
+            val moved = listOf(501L, 502L, 503L).associateWith { MovedEventRecord(71, OWNER) }
+            val record = PlanRecord(folderId = 7, ownerId = OWNER, athleteId = OWNER, method = MethodId.DANIELS.name, movedEvents = moved)
+            PreferencesStore(dir.resolve("preferences.json")).save(AppPreferences(plans = mapOf("7" to record)))
+            val session = session()
+            val holder = DashboardHolder(session, backgroundScope)
+
+            holder.refresh().join()
+
+            val plan = assertNotNull(holder.state.value.plan)
+            assertEquals(listOf(8000.0, 8000.0), plan.thisWeek.map { it.plannedDistanceM })
+            assertEquals(LocalDate.of(2027, 3, 8) to 8000.0, plan.plannedWeeks.first())
+            assertEquals(setOf(LocalDate.of(2027, 3, 1)), plan.weekSplits.keys)
+            assertEquals(
+                8000.0,
+                plan.weekSplits.values
+                    .single()
+                    .matchedM,
+            )
             session.close()
         }
 

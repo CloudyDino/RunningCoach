@@ -1,6 +1,11 @@
 package com.runningcoach.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
@@ -8,9 +13,12 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -30,10 +38,12 @@ import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.ui.MoveCalendar.Companion.OWNER
 import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.ThemeMode
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -149,6 +159,67 @@ class CalendarMoveUiTest {
         press(Key.Enter)
         awaitState(holder) { it.move?.picking == true }
         tabTo(hasSetTextAction())
+    }
+
+    @Test
+    fun `move-B RR-2 while a move saves, the plan picker and the athlete switcher are disabled and say Saving move`() {
+        val calendar = MoveCalendar(dir)
+        val session = calendar.session(MoveCalendar.COACHED)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val holder = CalendarHolder(session, scope)
+            val connect = ConnectHolder(session.services, scope)
+            val summaries = AthleteSummariesHolder(session, scope, MutableStateFlow(emptyMap()))
+            runBlocking {
+                holder.state.first { s -> !s.loading && s.weeks.any { w -> w.days.any { it.entries.isNotEmpty() } } }
+                holder.select(
+                    holder.state.value.weeks
+                        .flatMap { w -> w.days.flatMap { it.entries } }
+                        .single { it.workout?.id == 81L },
+                )
+                holder.state.first { it.move?.status != null }
+                holder.chooseMoveDate(mar(6))!!.join()
+            }
+            val gate = CompletableDeferred<Unit>()
+            calendar.putGate = gate
+            runComposeUiTest {
+                setContent {
+                    CompositionLocalProvider(LocalWindowWidth provides OVERLAID) {
+                        RunningCoachTheme(ThemeMode.DARK) {
+                            Row {
+                                val saving =
+                                    holder.state
+                                        .collectAsState()
+                                        .value.savingMove
+                                Box(
+                                    Modifier.width(280.dp),
+                                ) { AthleteSwitcher(session, connect, summaries, {}, rail = false, locked = saving) }
+                                CalendarScreen(holder)
+                            }
+                        }
+                    }
+                }
+                waitForIdle()
+                onNode(hasText("Plan", substring = true) and hasClickAction()).assertIsEnabled()
+
+                val save = holder.saveMove()!!
+                runBlocking { withTimeout(TIMEOUT_MS) { calendar.putReached.await() } }
+                awaitState(holder) { it.savingMove }
+
+                assertEquals(2, onAllNodesWithText(CalendarHolder.SAVING_MOVE).fetchSemanticsNodes().size)
+                onNode(hasText("Plan", substring = true) and hasClickAction()).assertIsNotEnabled()
+                onNode(hasText(OWNER, substring = true) and hasClickAction()).assertIsNotEnabled()
+
+                gate.complete(Unit)
+                runBlocking { withTimeout(TIMEOUT_MS) { save.join() } }
+                awaitState(holder) { !it.savingMove }
+                assertEquals(0, onAllNodesWithText(CalendarHolder.SAVING_MOVE).fetchSemanticsNodes().size)
+                onNode(hasText("Plan", substring = true) and hasClickAction()).assertIsEnabled()
+            }
+        } finally {
+            scope.cancel()
+            session.close()
+        }
     }
 
     @Test

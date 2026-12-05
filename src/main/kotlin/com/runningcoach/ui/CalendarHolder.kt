@@ -8,6 +8,7 @@ import com.runningcoach.app.MovePreview
 import com.runningcoach.app.MovePreviewResult
 import com.runningcoach.app.MoveSaveResult
 import com.runningcoach.app.MoveService
+import com.runningcoach.app.MovedEvents
 import com.runningcoach.app.PreferencesException
 import com.runningcoach.app.methodId
 import com.runningcoach.app.prefsIo
@@ -70,6 +71,12 @@ data class CalendarState(
 ) {
     /** The chip whose detail is open, if the selection is a chip. */
     val selected: DayEntry? get() = (selection as? CalendarSelection.Entry)?.entry
+
+    /**
+     * Whether a move's save is running: the plan picker and the athlete switcher then change nothing, so its outcome,
+     * a failed restore included, stays in view (move-B RR-2).
+     */
+    val savingMove: Boolean get() = move?.saving == true
 
     /**
      * What the detail shows: the chosen [selection], else, [docked] and not [dismissed], today's or the next workout
@@ -269,9 +276,10 @@ class CalendarHolder(
 
     /**
      * Shows folder [id] on the calendar. Another plan closes the previous one's date picker and preview, and its Save
-     * goes with them (move SPEC AC 73).
+     * goes with them (move SPEC AC 73). While a move is saving it does nothing, and the save goes on ([CalendarState.savingMove]).
      */
     fun selectFolder(id: Long): Job {
+        if (state.value.savingMove) return Job().apply { complete() }
         if (id != state.value.selectedFolderId) {
             listOfNotNull(statusJob, previewJob).forEach(Job::cancel)
             mutableState.update { it.copy(move = null) }
@@ -576,12 +584,13 @@ class CalendarHolder(
         val month = st.month ?: return
         val today = st.today ?: return
         val folderId = st.selectedFolderId
+        // A plan's events whose link a move dropped, on this athlete's calendar (move SPEC AC 132).
+        val movedOf = { id: Long? -> MovedEvents.of(id?.let(records::get), session.ownerId, session.selectedAthleteId.value, monthEvents) }
         val unapplied =
             (st.calendar as? FolderCalendar.Aligned)
                 ?.takeIf { folderId != null && folderId != st.appliedPlanId }
-                ?.let { UnappliedPlan(checkNotNull(folderId), it.dated, st.appliedPlanId) }
-        // The selected plan's events whose link a move dropped, on this athlete's calendar (move SPEC AC 132).
-        movedEvents = folderId?.let(records::get)?.movedEventsOf(session.selectedAthleteId.value, monthEvents.map { it.id }).orEmpty()
+                ?.let { UnappliedPlan(checkNotNull(folderId), it.dated, st.appliedPlanId, movedOf(st.appliedPlanId).keys) }
+        movedEvents = movedOf(folderId)
         val weeks = MonthGrid.build(month, monthEvents, monthActivities, folderWorkouts, today, awaySpans, unapplied, movedEvents)
         mutableState.update { s ->
             val days = weeks.flatMap { it.days }
@@ -621,6 +630,9 @@ class CalendarHolder(
 
         /** The intervals.icu page of [entry]'s run, by the activity's id, null for an entry with no run (SPEC AC 110). */
         fun activityUrl(entry: DayEntry): String? = entry.activity?.let { activityUrl(it.id) }
+
+        /** What the plan picker and the athlete switcher say while a move is saving, which neither may change (move-B RR-2). */
+        const val SAVING_MOVE = "Saving move…"
 
         /** What the drawer says when Save found the plan changed since the preview, which it shows checked again (move SPEC AC 89). */
         const val STALE_MOVE = "This plan changed; review the move again"

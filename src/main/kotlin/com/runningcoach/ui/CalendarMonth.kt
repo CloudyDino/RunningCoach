@@ -74,12 +74,14 @@ data class DayEntry(
 
 /**
  * The selected plan [folderId] when it is not the athlete's applied plan, [appliedFolderId], with its workouts and their
- * dates (move SPEC AC 11).
+ * dates (move SPEC AC 11), and the applied plan's events whose plan link a move dropped, which its record maps
+ * ([appliedMoved]): they are that plan's events as its linked ones are (AC 12).
  */
 data class UnappliedPlan(
     val folderId: Long,
     val dated: List<Pair<PlanWorkout, LocalDate>>,
     val appliedFolderId: Long? = null,
+    val appliedMoved: Set<Long> = emptySet(),
 )
 
 /**
@@ -197,7 +199,11 @@ object MonthGrid {
             ) {
                 emptyMap()
             } else {
-                events.filter { it.category == CalendarEvent.WORKOUT && (it.planFolderId != null || it.id in moved) }.associateBy { it.id }
+                events
+                    .filter {
+                        it.category == CalendarEvent.WORKOUT &&
+                            (it.planFolderId != null || it.id in moved || it.id in unapplied.appliedMoved)
+                    }.associateBy { it.id }
             }
         val shown = events.filterNot { it.id in hidden }
         val notApplied =
@@ -214,7 +220,9 @@ object MonthGrid {
                     entry.copy(
                         title = event.name.ifBlank { entry.title },
                         state = EntryState.COMPLETED,
-                        fromAppliedPlan = event.planFolderId == unapplied?.appliedFolderId,
+                        fromAppliedPlan =
+                            unapplied != null &&
+                                (event.planFolderId == unapplied.appliedFolderId || event.id in unapplied.appliedMoved),
                     )
                 }
             }

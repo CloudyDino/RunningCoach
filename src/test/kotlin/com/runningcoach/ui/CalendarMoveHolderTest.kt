@@ -152,6 +152,36 @@ class CalendarMoveHolderTest {
         }
 
     @Test
+    fun `move C COR-6 with an unapplied plan shown, the applied plan's events whose link a move dropped are left out as its own`() =
+        runTest {
+            // Workouts 80 (done as run r1) and 81 lost their events' plan links in a move; the applied plan's record maps them.
+            for (id in listOf(80L, 81L)) {
+                val i = calendar.events.indexOfFirst { it.workoutId == id }
+                calendar.events[i] =
+                    calendar.events[i].let { MoveCalendar.Event(it.id, it.category, it.start, it.name, it.description, null, null) }
+            }
+            val moved = listOf(80L, 81L).associate { EVENT_OFFSET + it to MovedEventRecord(it, OWNER) }
+            calendar.store.update {
+                it.copy(
+                    plans =
+                        mapOf(
+                            "${MoveCalendar.PLAN}" to calendar.record().copy(movedEvents = moved),
+                            "$OTHER" to calendar.record().copy(folderId = OTHER),
+                        ),
+                )
+            }
+            val holder = loaded()
+
+            holder.selectFolder(OTHER).join()
+
+            val entries = holder.entries()
+            assertTrue(entries.none { it.event?.category == "WORKOUT" }, "$entries")
+            val done = entries.single { it.activity?.id == "r1" }
+            assertEquals(EntryState.COMPLETED, done.state)
+            assertTrue(done.fromAppliedPlan)
+        }
+
+    @Test
     fun `AC 13 to 17 the picker offers today to the plan's end, its own date closes it, and a date previews a move or a swap`() =
         runTest {
             val holder = loaded()
@@ -432,6 +462,32 @@ class CalendarMoveHolderTest {
             assertNull(holder.saveMove())
             holder.escape()
             assertTrue(calendar.server.writes().isEmpty())
+        }
+
+    @Test
+    fun `move-B RR-2 while a save runs another plan chosen changes nothing, and the save's outcome shows on its own plan`() =
+        runTest {
+            calendar.store.update { it.copy(plans = it.plans + ("$OTHER" to calendar.record().copy(folderId = OTHER))) }
+            val holder = loaded()
+            holder.opened(81)
+            holder.chooseMoveDate(mar(6))!!.join()
+            val gate = CompletableDeferred<Unit>()
+            calendar.putGate = gate
+            val save = holder.saveMove()!!
+            calendar.putReached.await()
+            assertTrue(holder.state.value.savingMove)
+
+            holder.selectFolder(OTHER).join()
+
+            assertEquals(MoveCalendar.PLAN, holder.state.value.selectedFolderId)
+            assertTrue(holder.move().saving)
+            gate.complete(Unit)
+            save.join()
+            assertTrue(holder.move().verified, "${holder.move().report}")
+            assertFalse(holder.state.value.savingMove)
+            // Once it is done, another plan may be chosen again.
+            holder.selectFolder(OTHER).join()
+            assertEquals(OTHER, holder.state.value.selectedFolderId)
         }
 
     @Test

@@ -3,6 +3,7 @@ package com.runningcoach.ui
 import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.DASHBOARD_WEEKS
+import com.runningcoach.app.MovedEvents
 import com.runningcoach.app.PreferencesException
 import com.runningcoach.app.prefsIo
 import com.runningcoach.app.trainingMethod
@@ -130,7 +131,8 @@ class DashboardHolder(
             val read =
                 try {
                     val workouts = planId?.let { session.folderWorkouts(it) }.orEmpty()
-                    workouts to planContext(trainingPlan, planId?.let { prefs.plans[it.toString()] }, workouts, today, activities)
+                    workouts to
+                        planContext(trainingPlan, planId?.let { prefs.plans[it.toString()] }, workouts, today, activities, athleteId)
                 } catch (e: IntervalsApiException) {
                     session.services.logger("Dashboard plan context unavailable: ${e.message}")
                     null
@@ -168,8 +170,10 @@ class DashboardHolder(
     fun now(): Instant = session.services.clock.instant()
 
     /**
-     * The plan context around [today] for [trainingPlan], whose folder holds [workouts] and whose stored [record] it has;
-     * [activities] are the dashboard's, which the plan's workouts are matched to through the events they are paired with.
+     * The plan context around [today] for [athleteId]'s [trainingPlan], whose folder holds [workouts] and whose stored
+     * [record] it has; [activities] are the dashboard's, which the plan's workouts are matched to through the events they
+     * are paired with: by their plan link, or for an event whose link a move dropped, by the record's map, as the calendar
+     * and the analysis match them (move SPEC AC 132, 133).
      */
     private suspend fun planContext(
         trainingPlan: TrainingPlanDto,
@@ -177,6 +181,7 @@ class DashboardHolder(
         workouts: List<PlanWorkout>,
         today: LocalDate,
         activities: List<RunActivity>,
+        athleteId: String,
     ): PlanContext {
         val planId = trainingPlan.trainingPlanId
         val monday = mondayOnOrBefore(today)
@@ -185,7 +190,8 @@ class DashboardHolder(
         val read = session.eventsWithLookback(monday, last)
         val events = EventSpans.overlapping(read, monday, last)
         val thisWeeksRuns = activities.filter { it.startDateLocal.toLocalDate() >= monday }
-        val entries = MonthGrid.entries(events, thisWeeksRuns, workouts.associateBy { it.id }, today)
+        val moved = MovedEvents.of(record, session.ownerId, athleteId, read)
+        val entries = MonthGrid.entries(events, thisWeeksRuns, workouts.associateBy { it.id }, today, moved)
         val until = today.plusDays(UPCOMING_DAYS.toLong())
         val start = trainingPlan.trainingPlanStartDate?.let(LocalDate::parse)
         val analysed =
@@ -201,7 +207,7 @@ class DashboardHolder(
             analysed
                 ?.workouts
                 ?.associateBy { it.workout.id }
-                ?.let { byId -> read.mapNotNull { e -> e.planWorkoutId?.let(byId::get)?.let { e.id to it } }.toMap() }
+                ?.let { byId -> read.mapNotNull { e -> (e.planWorkoutId ?: moved[e.id])?.let(byId::get)?.let { e.id to it } }.toMap() }
                 .orEmpty()
         return PlanContext(
             planId = planId,
