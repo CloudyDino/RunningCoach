@@ -69,31 +69,67 @@ object RulesEngine {
         basis: ProgressionBasis,
         intent: PlanIntent,
     ): List<RuleCheck> {
-        val input =
-            AnalysisInput(
-                today = today,
-                plan = plan,
-                methodKnown = true,
-                runsPerWeek = runsPerWeek,
-                volumeCeiling = ceiling,
-                activities = emptyList(),
-                activitiesFrom = today,
-                wellness = emptyList(),
-                injuryReports = emptyList(),
-                anchorVdot = null,
-                thresholdPaceSetting = null,
-                raceDate = raceDate,
-                completedWorkouts = emptyList(),
-                rejectedFingerprints = emptySet(),
-                athleteBasis = basis,
-                planBasis = basis,
-                planIntent = intent,
-            )
-        val byRule = analyse(input).groupBy { it.ruleId }
+        val byRule = analyse(planInput(plan, today, runsPerWeek, ceiling, raceDate, basis, basis, intent)).groupBy { it.ruleId }
         return Rule.entries
             .filter { it.checks(plan.method.id, intent.planType) }
             .map { RuleCheck(it, byRule[it.id]?.firstOrNull(), checkNotNull(it.checkName(intent))) }
     }
+
+    /**
+     * Every finding of the plan-check rules on [plan], judged as [planChecks] judges it, each with its week, so a moved
+     * plan's findings can be compared with the current plan's per rule and week (move SPEC AC 56, 57). [planBasis] is
+     * null for an external plan, which rule 1 judges by the athlete's [basis] as the analysis does.
+     */
+    fun planFindings(
+        plan: AnalysedPlan,
+        today: LocalDate,
+        runsPerWeek: Int,
+        ceiling: Double?,
+        raceDate: LocalDate?,
+        basis: ProgressionBasis,
+        planBasis: ProgressionBasis?,
+        intent: PlanIntent,
+    ): List<PlanFinding> {
+        val checked = Rule.entries.filter { it.checks(plan.method.id, intent.planType) }.toSet()
+        return drafts(planInput(plan, today, runsPerWeek, ceiling, raceDate, basis, planBasis, intent))
+            .filter { draft -> draft.target.let { it == null || it.date >= today } }
+            .mapNotNull { draft ->
+                Rule.of(draft.ruleId)?.takeIf { it in checked }?.let { rule ->
+                    PlanFinding(rule, (draft.target?.date ?: draft.date)?.let(::mondayOnOrBefore))
+                }
+            }.distinct()
+    }
+
+    /** The input [planChecks] and [planFindings] judge [plan] with: the plan alone, with no history. */
+    private fun planInput(
+        plan: AnalysedPlan,
+        today: LocalDate,
+        runsPerWeek: Int,
+        ceiling: Double?,
+        raceDate: LocalDate?,
+        basis: ProgressionBasis,
+        planBasis: ProgressionBasis?,
+        intent: PlanIntent,
+    ): AnalysisInput =
+        AnalysisInput(
+            today = today,
+            plan = plan,
+            methodKnown = true,
+            runsPerWeek = runsPerWeek,
+            volumeCeiling = ceiling,
+            activities = emptyList(),
+            activitiesFrom = today,
+            wellness = emptyList(),
+            injuryReports = emptyList(),
+            anchorVdot = null,
+            thresholdPaceSetting = null,
+            raceDate = raceDate,
+            completedWorkouts = emptyList(),
+            rejectedFingerprints = emptySet(),
+            athleteBasis = basis,
+            planBasis = planBasis,
+            planIntent = intent,
+        )
 
     private fun drafts(input: AnalysisInput): List<RuleDraft> {
         // An active report overrides every other rule (AC 31); the latest one sets the window.

@@ -301,6 +301,7 @@ internal object VolumeRules {
                     proposedValue = "at most ${formatVolume(method, limit)}",
                     groupKey = null,
                     comparedValues = listOf(run.workout.id.toString(), formatVolume(method, run.volume), formatVolume(method, limit)),
+                    date = run.date,
                 )
             }
         }
@@ -373,6 +374,7 @@ internal object VolumeRules {
             groupKey = LONG_RUN_GROUP,
             comparedValues =
                 listOf(long.workout.id.toString(), long.date.toString(), formatDecimal(method.longRunMaxShare), formatVolume(method, rest)),
+            date = long.date,
         )
 
     /**
@@ -471,6 +473,7 @@ internal object VolumeRules {
             groupKey = weekStart.toString(),
             comparedValues =
                 listOf(weekStart.toString(), limit.toString(), formatVolume(method, volume), formatVolume(method, left)),
+            date = weekStart,
         )
 
     private fun weekStart(

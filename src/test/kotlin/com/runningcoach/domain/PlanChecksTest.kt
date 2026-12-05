@@ -192,6 +192,26 @@ class PlanChecksTest {
         assertEquals(emptyList(), r5(exempting(lowPeak, peak)))
     }
 
+    @Test
+    fun `move AC 56 every plan-check finding carries its week, an advisory with no target workout too`() {
+        // Week 1's session is one 3 mi T rep, over its share cap with no rep to drop: rule 3 can only advise.
+        val plan =
+            RuleFixtures.plan(
+                listOf(
+                    RuleFixtures.workout(1, 1, listOf(RuleFixtures.easyMi(5.0))),
+                    RuleFixtures.workout(2, 6, listOf(RuleFixtures.longMi(6.0))),
+                    RuleFixtures.workout(3, 8, RuleFixtures.session(1, RuleFixtures.tRep(3.0))),
+                    RuleFixtures.workout(4, 13, listOf(RuleFixtures.longMi(6.0))),
+                ),
+            )
+        val start = RuleFixtures.START
+
+        val findings = RulesEngine.planFindings(plan, start, 5, null, null, ProgressionBasis(), null, PlanIntent(PlanType.BASE))
+
+        assertTrue(RulesEngine.analyse(RuleFixtures.input(plan)).any { it.ruleId == RuleIds.rule(3) && it.targetWorkoutId == null })
+        assertEquals(listOf(PlanFinding(Rule.R3, start.plusWeeks(1))), findings.filter { it.rule == Rule.R3 })
+    }
+
     /** Rule 1's suggestions on [plan] analysed with no stored basis, so its weeks are walked from the athlete's (AC 180). */
     private fun walkedRule1(plan: GeneratedPlan): List<String> {
         val spec = plan.spec

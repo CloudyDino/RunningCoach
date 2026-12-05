@@ -1,5 +1,7 @@
 package com.runningcoach.domain
 
+import java.time.LocalDate
+
 /** What a rule proposes for its target workout; a suggestion's title names it with a verb (SPEC AC 117). */
 enum class ProposedChange {
     /** Shorten an easy run as one of a week's cut runs, to a volume. */
@@ -115,4 +117,13 @@ data class RuleCheck(
     val rule: Rule,
     val finding: Suggestion?,
     val name: String,
+)
+
+/**
+ * One finding of a plan-shape [rule] (`RulesEngine.planFindings`): the Monday of the week it is in, null for a finding on
+ * the plan as a whole (rule 5's peak and taper).
+ */
+data class PlanFinding(
+    val rule: Rule,
+    val weekMonday: LocalDate?,
 )

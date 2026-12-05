@@ -30,6 +30,7 @@ import com.runningcoach.domain.statedAmount
 import com.runningcoach.domain.volume
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.time.LocalDate
 import java.util.IdentityHashMap
 import kotlin.math.roundToInt
 
@@ -40,6 +41,8 @@ import kotlin.math.roundToInt
  * states its [action], if any (a targeted one is a `WorkoutEdit`); [threshold] is the threshold card's basis. [change]
  * names the edit made when it is not the rule's usual one ([Rule.change]). [planDiff] and [notes] are a plan revision's
  * rows and lines, and [encodable] is false when a workout the revision changes cannot be written, which leaves it advisory.
+ * [date] is the day an untargeted draft is about, which places it in its week (`RulesEngine.planFindings`); null for one
+ * about the whole plan.
  */
 internal data class RuleDraft(
     val ruleId: String,
@@ -57,6 +60,7 @@ internal data class RuleDraft(
     val planDiff: List<PlanDiffLine> = emptyList(),
     val notes: List<String> = emptyList(),
     val encodable: Boolean = true,
+    val date: LocalDate? = null,
 )
 
 // Below this share of their size left, easy steps are cut away entirely: a ratio, not a volume.

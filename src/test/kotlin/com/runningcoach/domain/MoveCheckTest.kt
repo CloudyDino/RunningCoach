@@ -1,0 +1,464 @@
+package com.runningcoach.domain
+
+import com.runningcoach.domain.RuleFixtures.DANIELS
+import com.runningcoach.domain.RuleFixtures.D_BANDS
+import com.runningcoach.domain.RuleFixtures.FOLDER_ID
+import com.runningcoach.domain.RuleFixtures.SINGLES
+import com.runningcoach.domain.RuleFixtures.easyMi
+import com.runningcoach.domain.RuleFixtures.easyMin
+import com.runningcoach.domain.RuleFixtures.longMi
+import com.runningcoach.domain.RuleFixtures.mi
+import com.runningcoach.domain.RuleFixtures.session
+import com.runningcoach.domain.RuleFixtures.singlesSession
+import com.runningcoach.domain.RuleFixtures.tRep
+import com.runningcoach.domain.RuleFixtures.workout
+import org.junit.jupiter.api.Test
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** The pure move check (move SPEC AC 30–64) on synthetic plans from Mon 7 Dec 2026, the race on Sun 28 Mar 2027. */
+class MoveCheckTest {
+    private val start = LocalDate.of(2026, 12, 7)
+    private val race = LocalDate.of(2027, 3, 28)
+
+    private fun dec(day: Int) = LocalDate.of(2026, 12, day)
+
+    private fun jan(day: Int) = LocalDate.of(2027, 1, day)
+
+    private fun mar(day: Int) = LocalDate.of(2027, 3, day)
+
+    private fun id(date: LocalDate) = ChronoUnit.DAYS.between(start, date) + 1
+
+    /** A workout on [date]; its id is its day plus one, so ids ascend with dates. */
+    private fun on(
+        date: LocalDate,
+        steps: List<StepNode>,
+        name: String,
+    ): PlanWorkout {
+        val day = ChronoUnit.DAYS.between(start, date).toInt()
+        return workout(day + 1L, day, steps, name)
+    }
+
+    /** A Daniels week from [monday]: T session Tue, easy 5 mi Wed and Fri, easy 4 mi Sat, long 9 mi Sun; Mon and Thu free. */
+    private fun danielsWeek(monday: LocalDate) =
+        listOf(
+            on(monday.plusDays(1), session(2, tRep()), "Threshold"),
+            on(monday.plusDays(2), listOf(easyMi(5.0)), "Easy 5 mi"),
+            on(monday.plusDays(4), listOf(easyMi(5.0)), "Easy 5 mi"),
+            on(monday.plusDays(5), listOf(easyMi(4.0)), "Easy 4 mi"),
+            on(monday.plusDays(6), listOf(longMi(9.0)), "Long Run 9 mi"),
+        )
+
+    /** A Singles week from [monday]: easy 50 min Mon, sub-T Tue, Thu and Sat, easy 40 min Wed, long 90 min Sun; Fri free. */
+    private fun singlesWeek(monday: LocalDate) =
+        listOf(
+            on(monday, listOf(easyMin(50)), "Easy 50 min"),
+            on(monday.plusDays(1), singlesSession(5, 6), "Sub-T Tue"),
+            on(monday.plusDays(2), listOf(easyMin(40)), "Easy 40 min"),
+            on(monday.plusDays(3), singlesSession(5, 6), "Sub-T Thu"),
+            on(monday.plusDays(5), singlesSession(5, 6), "Sub-T Sat"),
+            on(monday.plusDays(6), listOf(easyMin(90, StepLabels.LONG)), "Long Run 90 min"),
+        )
+
+    private fun classify(
+        workouts: List<PlanWorkout>,
+        method: TrainingMethod = DANIELS,
+        raceDate: LocalDate? = race,
+        requestedStart: LocalDate? = null,
+    ): AnalysedPlan =
+        WorkoutClassifier.classify(
+            FolderSnapshot(FOLDER_ID, "Winter", start),
+            workouts.sortedBy { it.day },
+            method,
+            raceDate,
+            requestedStartDate = requestedStart,
+        )
+
+    /** [week] for each of the 15 weeks before race week, then a race week holding only the 10K on Sun 28 Mar 2027. */
+    private fun racePlan(
+        method: TrainingMethod = DANIELS,
+        week: (LocalDate) -> List<PlanWorkout> = ::danielsWeek,
+        extra: List<PlanWorkout> = emptyList(),
+    ): AnalysedPlan {
+        val raceStep = LeafStep(StepLabels.RACE, null, TEN_K_M, DistanceUnit.KM, D_BANDS.t, StepIntensity.INTERVAL)
+        val workouts = (0L until RACE_WEEK).flatMap { week(start.plusWeeks(it)) } + on(race, listOf(raceStep), "Race 10K") + extra
+        return classify(workouts, method, requestedStart = start)
+    }
+
+    // Levels no week reaches, so rule 1 judges only the ceiling.
+    private val noRise = WeekLevels(UNREACHED, List(RACE_WEEK.toInt() + 1) { UNREACHED })
+
+    // The 10K taper the plan was built with, as its record stores it.
+    private val intent = PlanIntent(taperWeeks = DANIELS.taperShape(TEN_K_M, mi(28.0)).weeks, levels = noRise)
+
+    private fun input(
+        plan: AnalysedPlan,
+        source: LocalDate,
+        destination: LocalDate,
+        today: LocalDate = start,
+    ) = MoveCheckInput(
+        plan = plan,
+        sourceWorkoutId = id(source),
+        destination = destination,
+        today = today,
+        timeZoneValid = true,
+        completedRunToday = false,
+        calendarSpans = emptyList(),
+        raceEvents = emptyList(),
+        raceDate = race,
+        intent = intent,
+        external = false,
+        runsPerWeek = 5,
+        effectiveCeiling = null,
+        basis = ProgressionBasis(),
+    )
+
+    private fun check(input: MoveCheckInput) = MoveCheck.check(input)
+
+    private fun MoveCheckResult.labels() = violations.map { it.label }
+
+    private fun span(
+        kind: SpanKind,
+        date: LocalDate,
+        availability: Availability = Availability.UNAVAILABLE,
+        name: String = "",
+        note: String? = null,
+        capSec: Int? = null,
+        canTrainSports: List<String>? = null,
+    ) = CalendarSpan(1, kind, date, date, name, note, availability, capSec, canTrainSports)
+
+    @Test
+    fun `AC 30 a destination or source before today is a hard block`() {
+        val plan = racePlan()
+
+        assertEquals(listOf("Dates before today can't be changed."), check(input(plan, dec(16), dec(10), today = dec(14))).hardBlocks)
+        assertEquals(listOf("Dates before today can't be changed."), check(input(plan, dec(9), dec(17), today = dec(14))).hardBlocks)
+    }
+
+    @Test
+    fun `AC 31 and 38 today is a destination and a source until the athlete has run today`() {
+        val plan = racePlan()
+        val ranToday = "You've already run today; today's workout stays."
+
+        assertEquals(emptyList(), check(input(plan, dec(9), dec(7))).hardBlocks)
+        assertEquals(listOf(ranToday), check(input(plan, dec(9), dec(7)).copy(completedRunToday = true)).hardBlocks)
+        assertEquals(emptyList(), check(input(plan, dec(9), dec(10), today = dec(9))).hardBlocks)
+        assertEquals(listOf(ranToday), check(input(plan, dec(9), dec(10), today = dec(9)).copy(completedRunToday = true)).hardBlocks)
+    }
+
+    @Test
+    fun `AC 32 and 33 a lead-in workout moves within the lead-in or into full week 1, never before the requested start`() {
+        val workouts =
+            listOf(
+                on(dec(10), listOf(easyMi(4.0)), "Easy 4 mi"),
+                on(dec(12), listOf(easyMi(4.0)), "Easy 4 mi"),
+                on(dec(15), listOf(easyMi(5.0)), "Easy 5 mi"),
+                on(dec(20), listOf(longMi(8.0)), "Long Run 8 mi"),
+            )
+        val plan = classify(workouts, raceDate = null, requestedStart = dec(9))
+        val base = { source: LocalDate, destination: LocalDate ->
+            input(plan, source, destination).copy(raceDate = null, intent = PlanIntent(PlanType.BASE))
+        }
+
+        assertEquals(listOf("Before the plan's start (Wed 9 Dec 2026)"), check(base(dec(10), dec(8))).hardBlocks)
+        assertEquals(emptyList(), check(base(dec(10), dec(11))).hardBlocks)
+        assertEquals(emptyList(), check(base(dec(12), dec(14))).hardBlocks)
+        // AC 34: a plan without a race ends on its last workout.
+        assertEquals(listOf("After the plan's end (Sun 20 Dec 2026)"), check(base(dec(15), dec(21))).hardBlocks)
+    }
+
+    @Test
+    fun `AC 34 to 36 the race plan ends on race day, which is fixed, as is every RACE_A, RACE_B and RACE_C day`() {
+        val plan = racePlan()
+
+        assertEquals(listOf("After the plan's end (Sun 28 Mar 2027)"), check(input(plan, mar(20), mar(29))).hardBlocks)
+        assertEquals(listOf("The race is fixed."), check(input(plan, mar(20), race)).hardBlocks)
+        assertEquals(listOf("The race is fixed."), check(input(plan, race, mar(25))).hardBlocks)
+        val tuneUp = CalendarEvent(5, "RACE_B", dec(17), "Half tune-up", null, null)
+        assertEquals(listOf("Race day (Half tune-up)"), check(input(plan, dec(16), dec(17)).copy(raceEvents = listOf(tuneUp))).hardBlocks)
+    }
+
+    @Test
+    fun `AC 37 a day already holding two workouts is a hard block and lays out no plan`() {
+        val doubled =
+            listOf(
+                PlanWorkout(9001, FOLDER_ID, 3, "AM", null, WorkoutDoc(listOf(easyMi(3.0)))),
+                PlanWorkout(9002, FOLDER_ID, 3, "PM", null, WorkoutDoc(listOf(easyMi(3.0)))),
+            )
+
+        val result = check(input(racePlan(extra = doubled), dec(9), dec(10)))
+
+        assertEquals(listOf("That day has more than one workout; choose another day."), result.hardBlocks)
+        assertNull(result.resultingPlan)
+    }
+
+    @Test
+    fun `an unknown time zone, a workout not in the plan or a folder without a start is a hard block, never a throw`() {
+        val plan = racePlan()
+
+        val noZone = check(input(plan, dec(9), dec(10)).copy(timeZoneValid = false))
+        assertEquals(listOf("Set your time zone in intervals.icu to move workouts."), noZone.hardBlocks)
+        assertNull(noZone.resultingPlan)
+        assertEquals(listOf("That workout is not in this plan."), check(input(plan, dec(9), dec(10)).copy(sourceWorkoutId = 1)).hardBlocks)
+        val noStart = plan.copy(folder = plan.folder.copy(startDate = null))
+        assertEquals(listOf("This plan's folder has no start date."), check(input(noStart, dec(9), dec(10))).hardBlocks)
+    }
+
+    @Test
+    fun `AC 39 to 41 an UNAVAILABLE away period or span is an unavailable day, named by its note, and NORMAL is nothing`() {
+        val plan = racePlan()
+        val move = input(plan, dec(16), dec(17))
+
+        val ski = check(move.copy(calendarSpans = listOf(span(SpanKind.AWAY, dec(17), note = "Ski trip")))).violations.single()
+        assertEquals("Unavailable day", ski.label)
+        assertTrue("Ski trip" in ski.reason && "Thu 17 Dec 2026" in ski.reason, ski.reason)
+        val away = check(move.copy(calendarSpans = listOf(span(SpanKind.AWAY, dec(17))))).violations.single()
+        assertTrue("Away" in away.reason, away.reason)
+        val flu = check(move.copy(calendarSpans = listOf(span(SpanKind.SICK, dec(17), name = "Flu")))).violations.single()
+        assertEquals("Unavailable day", flu.label)
+        assertTrue("Flu" in flu.reason, flu.reason)
+        val ride = span(SpanKind.HOLIDAY, dec(17), Availability.LIMITED, "Bike tour", canTrainSports = listOf("Ride"))
+        assertEquals(listOf("Unavailable day"), check(move.copy(calendarSpans = listOf(ride))).labels())
+        val normal = span(SpanKind.HOLIDAY, dec(17), Availability.NORMAL, "Home")
+        assertEquals(emptyList(), check(move.copy(calendarSpans = listOf(normal))).violations)
+    }
+
+    @Test
+    fun `AC 42 a session or long run onto a dated limited span or a stored limited weekday is a limited day`() {
+        val plan = racePlan()
+        val limited = listOf(span(SpanKind.HOLIDAY, dec(17), Availability.LIMITED, "Trip", capSec = 3600))
+
+        assertEquals(listOf("Limited day"), check(input(plan, dec(15), dec(17)).copy(calendarSpans = limited)).labels())
+        assertEquals(listOf("Limited day"), check(input(plan, dec(20), dec(17)).copy(calendarSpans = limited)).labels())
+        val thursdays = intent.copy(limitedWeekdays = mapOf(DayOfWeek.THURSDAY to null))
+        assertEquals(listOf("Limited day"), check(input(plan, dec(15), dec(17)).copy(intent = thursdays)).labels())
+    }
+
+    @Test
+    fun `AC 43 and 44 an easy run onto a limited day breaks only a cap, sized in the method's unit`() {
+        val plan = classify((0L until 2).flatMap { singlesWeek(start.plusWeeks(it)) }, SINGLES, raceDate = null)
+        val capped = listOf(span(SpanKind.HOLIDAY, dec(11), Availability.LIMITED, "Trip", capSec = 45 * SECONDS_PER_MINUTE))
+        val uncapped = listOf(span(SpanKind.HOLIDAY, dec(11), Availability.LIMITED, "Trip"))
+        val singles = { source: LocalDate, spans: List<CalendarSpan> ->
+            input(plan, source, dec(11)).copy(raceDate = null, intent = PlanIntent(PlanType.BASE), runsPerWeek = 6, calendarSpans = spans)
+        }
+
+        val over = check(singles(dec(7), capped)).violations.single()
+        assertEquals("Limited day", over.label)
+        assertTrue("45 min" in over.reason, over.reason)
+        assertEquals(emptyList(), check(singles(dec(9), capped)).violations)
+        assertEquals(emptyList(), check(singles(dec(7), uncapped)).violations)
+    }
+
+    @Test
+    fun `AC 45 to 48 a moved session or long run next to another, across Sunday to Monday, is back-to-back`() {
+        val plan = racePlan()
+
+        // The week-3 session onto Mon 14 Dec: after Sun 13's long run and before Tue 15's session.
+        val both = check(input(plan, dec(22), dec(14))).violations.filter { it.label == "Back-to-back hard days" }
+        assertEquals(2, both.size)
+        assertTrue("Long Run 9 mi on Sun 13 Dec 2026" in both[0].reason, both[0].reason)
+        assertTrue("Threshold on Tue 15 Dec 2026" in both[1].reason, both[1].reason)
+        // The long run of Sun 13 Dec onto Mon 14 Dec: before Tue 15's session.
+        val long = check(input(plan, dec(13), dec(14))).violations.filter { it.label == "Back-to-back hard days" }
+        assertEquals(listOf("Long Run 9 mi on Mon 14 Dec 2026 and Threshold on Tue 15 Dec 2026"), long.map { it.reason })
+    }
+
+    @Test
+    fun `AC 49 and 50 adjacency of workouts that did not move, and an easy run moved next to a hard day, are never reported`() {
+        val singles = classify((0L until 2).flatMap { singlesWeek(start.plusWeeks(it)) }, SINGLES, raceDate = null)
+        val swap = input(singles, dec(7), dec(9)).copy(raceDate = null, intent = PlanIntent(PlanType.BASE), runsPerWeek = 6)
+
+        assertEquals(emptyList(), check(swap).violations)
+        assertEquals(emptyList(), check(input(racePlan(), dec(16), dec(14))).violations)
+    }
+
+    @Test
+    fun `AC 51 and 56 a session into a week at its quality maximum lists the rule-table violation for that week`() {
+        val violation = check(input(racePlan(), dec(22), dec(17))).violations.single()
+
+        assertEquals("No more quality sessions than the week allows", violation.label)
+        assertEquals(dec(14), violation.weekMonday)
+        assertTrue("Mon 14 Dec 2026" in violation.reason, violation.reason)
+    }
+
+    @Test
+    fun `AC 57 a rule the current plan already breaks in that week lists no violation`() {
+        val second = on(dec(14), session(2, tRep()), "Second session")
+
+        assertEquals(emptyList(), check(input(racePlan(extra = listOf(second)), dec(22), dec(17))).violations)
+    }
+
+    @Test
+    fun `AC 52 and 63 a session into a stored down week is a down-week violation, but not for an external plan`() {
+        val downWeek1 = intent.copy(downWeekIndexes = setOf(1), limitedWeekdays = mapOf(DayOfWeek.THURSDAY to null))
+        val move = input(racePlan(), dec(22), dec(17)).copy(intent = downWeek1)
+
+        assertEquals(listOf("Limited day", "Down week"), check(move).labels().filter { it != Rule.R6.checkName })
+        assertEquals(emptyList(), check(move.copy(external = true)).labels().filter { it != Rule.R6.checkName })
+    }
+
+    @Test
+    fun `AC 53 a Daniels session within 4 days of the race is in the race taper, at 4 days it is not`() {
+        val plan = racePlan()
+
+        assertTrue("Race taper" in check(input(plan, mar(16), mar(25))).labels())
+        assertFalse("Race taper" in check(input(plan, mar(16), mar(24))).labels())
+    }
+
+    @Test
+    fun `AC 54 a Singles session the day before the race is in the race taper, 2 days before it is not`() {
+        val plan = racePlan(SINGLES, ::singlesWeek)
+        val singles = { destination: LocalDate -> input(plan, mar(16), destination).copy(runsPerWeek = 6) }
+
+        assertTrue("Race taper" in check(singles(mar(27))).labels())
+        assertFalse("Race taper" in check(singles(mar(26))).labels())
+    }
+
+    @Test
+    fun `AC 55 a long run within 6 days of the race is in the race taper, at 6 days it is not`() {
+        val plan = racePlan()
+
+        assertTrue("Race taper" in check(input(plan, mar(21), mar(23))).labels())
+        assertFalse("Race taper" in check(input(plan, mar(21), mar(22))).labels())
+    }
+
+    /** Daniels weeks as [weeks] lists their runs: Tue, Wed and Fri easy runs, then the Sun long run, last. */
+    private fun weeks(vararg weeks: List<Double>): AnalysedPlan =
+        classify(
+            weeks.flatMapIndexed { w, runs ->
+                val monday = start.plusWeeks(w.toLong())
+                val easyDays = listOf(1L, 2L, 4L)
+                runs.dropLast(1).mapIndexed { i, miles -> on(monday.plusDays(easyDays[i]), listOf(easyMi(miles)), "Easy") } +
+                    on(monday.plusDays(6), listOf(longMi(runs.last())), "Long Run")
+            },
+            raceDate = null,
+        )
+
+    private fun baseInput(
+        plan: AnalysedPlan,
+        source: LocalDate,
+        destination: LocalDate,
+    ) = input(plan, source, destination).copy(raceDate = null, intent = PlanIntent(PlanType.BASE, levels = noRise))
+
+    private val longRunShare = "Long run within its share of each week"
+
+    @Test
+    fun `AC 58 a week left with too short a share for its long run, its exceptions used, lists the long-run rule for that week`() {
+        // Weeks 0 and 2 already take both exceptions; week 3 is long 10 mi with easy 8, 6 and 6 mi.
+        val plan = weeks(listOf(3.0, 10.0), listOf(8.0, 6.0, 6.0, 10.0), listOf(3.0, 10.0), listOf(8.0, 6.0, 6.0, 10.0), listOf(8.0, 10.0))
+
+        // Fri 1 Jan's 6 mi run into Thu 7 Jan's week.
+        val share = check(baseInput(plan, jan(1), jan(7))).violations.filter { it.label == longRunShare }
+
+        assertEquals(listOf(dec(28)), share.map { it.weekMonday })
+    }
+
+    @Test
+    fun `AC 59 a swap that ends a two-run week's even split lists the long-run rule for that week`() {
+        val plan = weeks(listOf(3.0, 10.0), listOf(8.0, 6.0, 6.0, 10.0), listOf(3.0, 10.0), listOf(5.0, 5.0), listOf(4.0, 5.0))
+
+        // Tue 29 Dec's 5 mi easy run swaps with Tue 5 Jan's 4 mi one.
+        val share = check(baseInput(plan, dec(29), jan(5))).violations.filter { it.label == longRunShare }
+
+        assertEquals(listOf(dec(28)), share.map { it.weekMonday })
+    }
+
+    @Test
+    fun `AC 60 and 64 a run moved into a week up to its stored ceiling lists the ceiling rule for that week, external plans too`() {
+        val plan = weeks(listOf(8.0, 7.0, 4.0, 9.0), listOf(8.0, 7.0, 4.0, 9.0), listOf(8.0, 7.0, 4.0, 9.0))
+        val ceilingRule = "Weekly volume within the ceiling and the safe build rate"
+        // Fri 18 Dec's 4 mi run into Thu 10 Dec's week, which plans 28 mi under a 30 mi ceiling.
+        val move = baseInput(plan, dec(18), dec(10)).copy(effectiveCeiling = mi(30.0))
+
+        assertEquals(listOf(dec(7)), check(move).violations.filter { it.label == ceilingRule }.map { it.weekMonday })
+        val external = move.copy(external = true, intent = PlanIntent.NONE, basis = ProgressionBasis(mi(40.0), recentLongestRun = mi(12.0)))
+        assertEquals(listOf(dec(7)), check(external).violations.filter { it.label == ceilingRule }.map { it.weekMonday })
+        assertEquals(emptyList(), check(move.copy(effectiveCeiling = mi(33.0))).violations.filter { it.label == ceilingRule })
+    }
+
+    @Test
+    fun `AC 61 a swap keeps both slots and exchanges their sessions, each checked at its receiving slot's date`() {
+        val plan = racePlan()
+        val away = listOf(span(SpanKind.AWAY, dec(15), note = "Work trip"))
+
+        val result = check(input(plan, dec(15), dec(19)).copy(calendarSpans = away))
+
+        assertEquals(
+            listOf(
+                MoveChange(id(dec(15)), id(dec(19)), "Threshold", dec(15), dec(19)),
+                MoveChange(id(dec(19)), id(dec(15)), "Easy 4 mi", dec(19), dec(15)),
+            ),
+            result.changes,
+        )
+        val slots = assertNotNull(result.resultingPlan).workouts.associateBy { it.workout.id }
+        assertEquals(dec(15) to "Easy 4 mi", slots.getValue(id(dec(15))).let { it.date to it.workout.name })
+        assertEquals(dec(19) to WorkoutKind.QUALITY, slots.getValue(id(dec(19))).let { it.date to it.kind })
+        // The easy run receives Tue 15's away day; the session receives Sat 19, next to Sun 20's long run.
+        assertEquals(listOf("Unavailable day", "Back-to-back hard days"), result.labels())
+        assertTrue("Easy 4 mi" in result.violations[0].reason, result.violations[0].reason)
+        assertEquals(emptyList(), result.hardBlocks)
+    }
+
+    @Test
+    fun `AC 62 an external plan keeps the dated limited span and spacing checks`() {
+        val limited = listOf(span(SpanKind.HOLIDAY, dec(14), Availability.LIMITED, "Trip"))
+
+        val result = check(input(racePlan(), dec(22), dec(14)).copy(external = true, intent = PlanIntent.NONE, calendarSpans = limited))
+
+        assertEquals(listOf("Limited day", "Back-to-back hard days", "Back-to-back hard days"), result.labels().take(3))
+    }
+
+    @Test
+    fun `AC 24 each week a moved session leaves or enters has its volume before and after`() {
+        val plan = racePlan()
+
+        val result = check(input(plan, dec(22), dec(17)))
+
+        val session = plan.workouts.single { it.workout.id == id(dec(22)) }.volume
+        assertEquals(listOf(dec(14), dec(21)), result.weekVolumes.map { it.monday })
+        val (into, from) = result.weekVolumes
+        assertEquals(plan.weekVolume(1), into.before, 1e-9)
+        assertEquals(plan.weekVolume(1) + session, into.after, 1e-9)
+        assertEquals(plan.weekVolume(2) - session, from.after, 1e-9)
+        assertEquals(listOf(MoveChange(id(dec(22)), id(dec(22)), "Threshold", dec(22), dec(17))), result.changes)
+    }
+
+    @Test
+    fun `the peak check reads the plan's stored taper by race distance, not a fixed number of weeks`() {
+        // A 10K on Sun 10 Jan 2027 tapers one week before race week (DanielsMethod.taperShape), so it peaks in week 2.
+        val tenK = jan(10)
+        val raceStep = LeafStep(StepLabels.RACE, null, TEN_K_M, DistanceUnit.KM, D_BANDS.t, StepIntensity.INTERVAL)
+        val build = weeks(listOf(5.0, 5.0, 4.0, 6.0), listOf(6.0, 5.0, 4.0, 7.0), listOf(6.0, 6.0, 4.0, 8.0), listOf(5.0, 5.0, 4.0, 6.0))
+        val plan =
+            classify(
+                build.workouts.map { it.workout } + on(tenK.minusDays(5), listOf(easyMi(4.0)), "Easy") +
+                    on(tenK, listOf(raceStep), "Race 10K"),
+                raceDate = tenK,
+            )
+        val taper = DANIELS.taperShape(TEN_K_M, mi(24.0))
+        val stored = PlanIntent(taperWeeks = taper.weeks, levels = noRise)
+        // Wed 23 Dec's 6 mi run into Thu 31 Dec's week, after the peak.
+        val move = input(plan, dec(23), dec(31)).copy(raceDate = tenK, intent = stored)
+
+        val peak = check(move).violations.filter { it.label.startsWith("Volume peaks") }
+
+        assertEquals(1, taper.weeks)
+        assertEquals(listOf("Volume peaks 2 weeks out, then falls every week"), peak.map { it.label })
+        assertNull(peak.single().weekMonday)
+        // Read as the legacy taper, week 2 already out-builds its peak, so the move breaks nothing new.
+        val legacy = move.copy(intent = stored.copy(taperWeeks = null))
+        assertEquals(emptyList(), check(legacy).violations.filter { it.label.startsWith("Volume peaks") })
+    }
+
+    private companion object {
+        const val RACE_WEEK = 15L
+        const val UNREACHED = 1e9
+    }
+}

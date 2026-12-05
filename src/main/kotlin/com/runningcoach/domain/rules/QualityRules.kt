@@ -109,6 +109,7 @@ internal object QualityRules {
                         // The violation and caps too, so a rejection does not hide a changed breach.
                         comparedValues =
                             listOf(session.workout.id.toString(), session.date.toString(), formatDecimal(weekDistance)) + problems + caps,
+                        date = session.date,
                     )
                 }
                 RuleDraft(

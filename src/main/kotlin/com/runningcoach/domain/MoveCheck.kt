@@ -1,0 +1,357 @@
+package com.runningcoach.domain
+
+import com.runningcoach.domain.VolumeMath.VOLUME_EPSILON
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+import kotlin.math.abs
+
+/**
+ * What moving plan workout [sourceWorkoutId] of [plan] to [destination] is checked against (move SPEC AC 30–64): the
+ * athlete's [today], whether their time zone is known ([timeZoneValid]) and whether they have completed a run today
+ * ([completedRunToday]); their SICK, INJURED and HOLIDAY spans and away periods ([calendarSpans]) and their RACE_A,
+ * RACE_B and RACE_C events ([raceEvents]); the plan's [raceDate], stored [intent] and whether its record is [external];
+ * and what its rule-table checks hold it to: [runsPerWeek], the [effectiveCeiling] and the progression [basis] (the
+ * stored one for a generated plan, the athlete's for an external one).
+ */
+data class MoveCheckInput(
+    val plan: AnalysedPlan,
+    val sourceWorkoutId: Long,
+    val destination: LocalDate,
+    val today: LocalDate,
+    val timeZoneValid: Boolean,
+    val completedRunToday: Boolean,
+    val calendarSpans: List<CalendarSpan>,
+    val raceEvents: List<CalendarEvent>,
+    val raceDate: LocalDate?,
+    val intent: PlanIntent,
+    val external: Boolean,
+    val runsPerWeek: Int,
+    val effectiveCeiling: Double?,
+    val basis: ProgressionBasis,
+)
+
+/**
+ * One moved session: workout [workoutId]'s session, titled [title], moves from [from] into slot [receivingWorkoutId]
+ * on [to]. A move's session stays in its own slot; a swap's two sessions exchange slots.
+ */
+data class MoveChange(
+    val workoutId: Long,
+    val receivingWorkoutId: Long,
+    val title: String,
+    val from: LocalDate,
+    val to: LocalDate,
+)
+
+/**
+ * A rule the move breaks, which an accepted deviation may override: its [label], a one-line [reason], and for a
+ * rule-table violation the Monday of its week.
+ */
+data class MoveViolation(
+    val label: String,
+    val reason: String,
+    val weekMonday: LocalDate? = null,
+)
+
+/** The planned volume of the week starting [monday], in the plan method's unit, [before] and [after] the move. */
+data class MoveWeekVolume(
+    val monday: LocalDate,
+    val before: Double,
+    val after: Double,
+)
+
+/**
+ * A move's verdict: the plan as it would be ([resultingPlan], null when the move cannot be laid out), each moved
+ * session, the [hardBlocks] that forbid it whatever is accepted, the [violations] an accepted deviation may override, and
+ * the volume of each week a moved session leaves or enters.
+ */
+data class MoveCheckResult(
+    val resultingPlan: AnalysedPlan?,
+    val changes: List<MoveChange>,
+    val hardBlocks: List<String>,
+    val violations: List<MoveViolation>,
+    val weekVolumes: List<MoveWeekVolume>,
+)
+
+/**
+ * Checks a move of one plan workout to another date, or its swap with the one workout already there, before anything is
+ * written (move SPEC AC 30–64). Pure: the caller reads every input, including today.
+ */
+object MoveCheck {
+    const val RACE_FIXED = "The race is fixed."
+    const val RAN_TODAY = "You've already run today; today's workout stays."
+    const val NO_TIME_ZONE = "Set your time zone in intervals.icu to move workouts."
+    private const val PAST = "Dates before today can't be changed."
+    private const val CROWDED = "That day has more than one workout; choose another day."
+    private const val NOT_IN_PLAN = "That workout is not in this plan."
+    private const val NO_START = "This plan's folder has no start date."
+    private const val SAME_DAY = "The workout is already on that day."
+
+    private const val UNAVAILABLE_DAY = "Unavailable day"
+    private const val LIMITED_DAY = "Limited day"
+    private const val BACK_TO_BACK = "Back-to-back hard days"
+    private const val DOWN_WEEK = "Down week"
+    private const val RACE_TAPER = "Race taper"
+
+    // How an away period without a note is named.
+    private const val AWAY_NAME = "Away"
+
+    private val HARD = setOf(WorkoutKind.QUALITY, WorkoutKind.LONG)
+
+    fun check(input: MoveCheckInput): MoveCheckResult {
+        // Without the athlete's own date, neither today nor the past is known.
+        if (!input.timeZoneValid) return blocked(NO_TIME_ZONE)
+        val start = input.plan.folder.startDate ?: return blocked(NO_START)
+        // Both plans are classified alike, so only the move separates their findings.
+        val current = reclassify(input.plan, input.plan.workouts.map { it.workout }, input.raceDate)
+        val source = current.workouts.firstOrNull { it.workout.id == input.sourceWorkoutId } ?: return blocked(NOT_IN_PLAN)
+        val destination = input.destination
+        if (destination == source.date) return blocked(SAME_DAY)
+        val raceDay = input.raceDate?.takeIf { input.intent.planType.hasRace }
+        val holders = current.workouts.filter { it.date == destination }
+        val blocks = hardBlocks(input, current, source, holders, raceDay)
+        if (holders.size > 1) return MoveCheckResult(null, emptyList(), blocks, emptyList(), emptyList())
+        val partner = holders.singleOrNull()
+
+        val (workouts, changes) = laidOut(current, source, partner, destination)
+        val moved = reclassify(input.plan, workouts, input.raceDate)
+        val sessions = changes.map { change -> moved.workouts.single { it.workout.id == change.receivingWorkoutId } }
+        val violations =
+            sessions.flatMap { availability(input, moved, it) + downWeek(input, start, it) + taper(moved.method, it, raceDay) } +
+                spacing(moved, sessions) +
+                ruleTable(input, current, moved)
+        val weeks =
+            changes
+                .flatMap { listOf(it.from, it.to) }
+                .map { weekIndexFrom(start, it) }
+                .distinct()
+                .sorted()
+        return MoveCheckResult(
+            resultingPlan = moved,
+            changes = changes,
+            hardBlocks = blocks,
+            violations = violations,
+            weekVolumes = weeks.map { MoveWeekVolume(start.plusWeeks(it.toLong()), current.weekVolume(it), moved.weekVolume(it)) },
+        )
+    }
+
+    private fun blocked(block: String) = MoveCheckResult(null, emptyList(), listOf(block), emptyList(), emptyList())
+
+    /**
+     * The absolute limits (AC 30–38): the past, the plan's range from its requested start (else first workout) to its race
+     * (else last workout), the race and race days, a day already holding two workouts, and today once the athlete has run.
+     */
+    private fun hardBlocks(
+        input: MoveCheckInput,
+        plan: AnalysedPlan,
+        source: ClassifiedWorkout,
+        holders: List<ClassifiedWorkout>,
+        raceDay: LocalDate?,
+    ): List<String> {
+        val destination = input.destination
+        val today = input.today
+        val first = plan.requestedStartDate ?: plan.workouts.minOf { it.date }
+        val last = raceDay ?: plan.workouts.maxOf { it.date }
+        return buildList {
+            if (source.date < today || destination < today) add(PAST)
+            if (destination < first) add("Before the plan's start (${formatDisplayDate(first)})")
+            if (destination > last) add("After the plan's end (${formatDisplayDate(last)})")
+            if (destination == raceDay || (holders + source).any { it.kind == WorkoutKind.RACE }) add(RACE_FIXED)
+            input.raceEvents.filter { destination in it.date..it.lastDate }.forEach { add("Race day (${it.name})") }
+            if (holders.size > 1) add(CROWDED)
+            if (input.completedRunToday && (source.date == today || destination == today)) add(RAN_TODAY)
+        }
+    }
+
+    /**
+     * [plan]'s workouts with [source]'s session on [destination], and each session moved: a move changes [source]'s day;
+     * a swap with [partner] keeps both slots' ids and days and exchanges their sessions (REQUEST decision 2).
+     */
+    private fun laidOut(
+        plan: AnalysedPlan,
+        source: ClassifiedWorkout,
+        partner: ClassifiedWorkout?,
+        destination: LocalDate,
+    ): Pair<List<PlanWorkout>, List<MoveChange>> {
+        val s = source.workout
+        if (partner == null) {
+            val day = s.day + ChronoUnit.DAYS.between(source.date, destination).toInt()
+            return plan.workouts.map { if (it === source) s.copy(day = day) else it.workout } to
+                listOf(MoveChange(s.id, s.id, s.name, source.date, destination))
+        }
+        val p = partner.workout
+        val workouts =
+            plan.workouts.map {
+                when {
+                    it === source -> s.holding(p)
+                    it === partner -> p.holding(s)
+                    else -> it.workout
+                }
+            }
+        return workouts to
+            listOf(MoveChange(s.id, p.id, s.name, source.date, destination), MoveChange(p.id, s.id, p.name, destination, source.date))
+    }
+
+    /** This slot holding [other]'s session: its name, description and steps. */
+    private fun PlanWorkout.holding(other: PlanWorkout): PlanWorkout =
+        copy(name = other.name, description = other.description, doc = other.doc)
+
+    /** [workouts] classified as [plan] was: its method, bands or paces and requested start. */
+    private fun reclassify(
+        plan: AnalysedPlan,
+        workouts: List<PlanWorkout>,
+        raceDate: LocalDate?,
+    ): AnalysedPlan {
+        val bands = plan.bands
+        return if (bands != null) {
+            WorkoutClassifier.classify(plan.folder, workouts, plan.method, bands, raceDate, plan.requestedStartDate)
+        } else {
+            WorkoutClassifier.classify(plan.folder, workouts, plan.method, raceDate, plan.paces, plan.requestedStartDate)
+        }
+    }
+
+    /**
+     * The availability of moved [session]'s date (AC 39–44), resolved as the plan logic resolves it: any run on an
+     * UNAVAILABLE day; on a LIMITED day (a dated span, or for a generated plan a stored limited weekday) a long run or
+     * session, or an easy run over the day's cap converted into the method's unit as the generator converts it.
+     */
+    private fun availability(
+        input: MoveCheckInput,
+        plan: AnalysedPlan,
+        session: ClassifiedWorkout,
+    ): List<MoveViolation> {
+        val date = session.date
+        val title = session.workout.name
+        val day = Availabilities.resolve(input.calendarSpans, date)
+        if (day.availability == Availability.UNAVAILABLE) {
+            val span = EventSpans.covering(input.calendarSpans, date).first { it.effectiveAvailability == Availability.UNAVAILABLE }
+            val name = if (span.kind == SpanKind.AWAY) span.note ?: AWAY_NAME else span.name
+            return listOf(MoveViolation(UNAVAILABLE_DAY, "$title on ${formatDisplayDate(date)}, in $name"))
+        }
+        val weekdays = if (input.external) emptyMap() else input.intent.limitedWeekdays
+        val weekdayLimited = date.dayOfWeek in weekdays
+        if (day.availability != Availability.LIMITED && !weekdayLimited) return emptyList()
+        val capSec = listOfNotNull(day.capSec, weekdays[date.dayOfWeek]).minOrNull()
+        val reason =
+            when (session.kind) {
+                WorkoutKind.QUALITY, WorkoutKind.LONG -> "$title on ${formatDisplayDate(date)}, a limited day"
+                WorkoutKind.EASY -> {
+                    val cap = capSec?.let { capVolume(plan, it) }
+                    when {
+                        capSec == null -> null
+                        // A distance plan with no easy pace has no way to size the cap, so the run is not shown to fit it.
+                        cap == null -> "$title on ${formatDisplayDate(date)}, a limited day whose cap it cannot be sized against"
+                        session.volume > cap + VOLUME_EPSILON ->
+                            "$title on ${formatDisplayDate(date)} is over the limited day's ${formatVolume(plan.method, cap)} cap"
+                        else -> null
+                    }
+                }
+                WorkoutKind.RACE -> null
+            }
+        return listOfNotNull(reason?.let { MoveViolation(LIMITED_DAY, it) })
+    }
+
+    /** A limited day's [capSec] in [plan]'s unit, as [ProgressionRule.capVolume] sizes it; null for distance without an easy pace. */
+    private fun capVolume(
+        plan: AnalysedPlan,
+        capSec: Int,
+    ): Double? {
+        val unit = plan.method.volumeUnit
+        val eSlow = (plan.bands?.e ?: plan.paces[Zone.E])?.slowSecPerMi
+        if (unit == VolumeUnit.DISTANCE_M && eSlow == null) return null
+        return ProgressionRule.capVolume(capSec, unit, eSlow ?: 0.0) * ProgressionRule.roundingUnit(unit)
+    }
+
+    /** A session moved into a down week the generated plan's record names (AC 52); an external plan has none (AC 63). */
+    private fun downWeek(
+        input: MoveCheckInput,
+        start: LocalDate,
+        session: ClassifiedWorkout,
+    ): List<MoveViolation> {
+        if (input.external || session.kind != WorkoutKind.QUALITY || session.weekIndex !in input.intent.downWeekIndexes) return emptyList()
+        val monday = start.plusWeeks(session.weekIndex.toLong())
+        return listOf(MoveViolation(DOWN_WEEK, "${session.workout.name} in the down week of ${formatDisplayDate(monday)}"))
+    }
+
+    /** A long run or session moved inside the method's taper window before the race (AC 53–55), as AwayRule's `fits` judges it. */
+    private fun taper(
+        method: TrainingMethod,
+        session: ClassifiedWorkout,
+        raceDay: LocalDate?,
+    ): List<MoveViolation> {
+        val race = raceDay ?: return emptyList()
+        val window =
+            when (session.kind) {
+                WorkoutKind.LONG -> method.longRunMinDaysBeforeRace
+                WorkoutKind.QUALITY -> method.qualityMinDaysBeforeRace
+                WorkoutKind.EASY, WorkoutKind.RACE -> return emptyList()
+            }
+        val days = ChronoUnit.DAYS.between(session.date, race)
+        if (days !in 0 until window) return emptyList()
+        return listOf(
+            MoveViolation(
+                RACE_TAPER,
+                "${session.workout.name} on ${formatDisplayDate(session.date)}, ${countOf(days, "day")} before the race " +
+                    "(none within ${countOf(window, "day")})",
+            ),
+        )
+    }
+
+    /**
+     * Each long run or session next to another one, only where one of the pair is a moved session (AC 45–50): the same
+     * rule as AwayRule's `fits`, an app default with no book source. A pair is listed once.
+     */
+    private fun spacing(
+        plan: AnalysedPlan,
+        sessions: List<ClassifiedWorkout>,
+    ): List<MoveViolation> =
+        sessions
+            .filter { it.kind in HARD }
+            .flatMap { moved ->
+                plan.workouts
+                    .filter { it !== moved && it.kind in HARD && abs(ChronoUnit.DAYS.between(moved.date, it.date)) == 1L }
+                    .map { setOf(moved.workout.id, it.workout.id) }
+            }.distinct()
+            .map { ids ->
+                val (a, b) = plan.workouts.filter { it.workout.id in ids }.sortedBy { it.date }
+                MoveViolation(
+                    BACK_TO_BACK,
+                    "${a.workout.name} on ${formatDisplayDate(a.date)} and ${b.workout.name} on ${formatDisplayDate(b.date)}",
+                )
+            }
+
+    /**
+     * Each plan-check rule finding of the [moved] plan in a week where the [current] plan has none of that rule (AC 56,
+     * 57), labelled with the rule's check name; both plans judged as the plan builder's checks judge one.
+     */
+    private fun ruleTable(
+        input: MoveCheckInput,
+        current: AnalysedPlan,
+        moved: AnalysedPlan,
+    ): List<MoveViolation> {
+        val planBasis = input.basis.takeUnless { input.external }
+
+        fun findings(plan: AnalysedPlan) =
+            RulesEngine.planFindings(
+                plan,
+                input.today,
+                input.runsPerWeek,
+                input.effectiveCeiling,
+                input.raceDate,
+                input.basis,
+                planBasis,
+                input.intent,
+            )
+        val before = findings(current).toSet()
+        return findings(moved)
+            .filter { it !in before }
+            .sortedWith(compareBy<PlanFinding> { it.rule.ordinal }.thenBy(nullsFirst()) { it.weekMonday })
+            .map { finding ->
+                val monday = finding.weekMonday
+                MoveViolation(
+                    checkNotNull(finding.rule.checkName(input.intent)),
+                    monday?.let { "In the week of ${formatDisplayDate(it)}" } ?: "Across the plan's weeks",
+                    monday,
+                )
+            }
+    }
+}
