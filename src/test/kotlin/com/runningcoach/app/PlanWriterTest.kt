@@ -687,6 +687,48 @@ class PlanWriterTest {
         }
 
     @Test
+    fun `move C SEC-1 a mapped event linked to another plan, with or without its workout, is neither counted nor deleted`() =
+        runTest {
+            val events =
+                listOf(
+                    event(1, today.plusDays(1), APPLIED_ID),
+                    // Mapped in the replaced plan's record, yet linked to another plan's folder, or to its workout too.
+                    event(2, today.plusDays(2), OTHER_FOLDER_ID),
+                    event(3, today.plusDays(3), OTHER_FOLDER_ID, workoutId = 7003),
+                    // Mapped, linked to no folder: the dropped link a move leaves.
+                    event(4, today.plusDays(4), null),
+                )
+            storeMoved(mapOf(2L to COACHED, 3L to COACHED, 4L to COACHED))
+            val intervals = Intervals(appliedPlanId = APPLIED_ID, events = events.joinToString(",", "[", "]"))
+            val writer = writer()
+
+            val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY))
+            assertEquals(ReplaceInfo("plan $APPLIED_ID", 2, today), prompt.info)
+            assertEquals(setOf(1L, 4L), prompt.token.eventIds)
+            assertIs<CreateResult.Success>(writer.create(plan, CreateMode.CREATE_AND_APPLY, token = prompt.token))
+
+            assertEquals(listOf(1L, 4L), intervals.deleted)
+        }
+
+    @Test
+    fun `move C SEC-1 a record kept for another account's folder of the same id maps nothing on a replace`() =
+        runTest {
+            val events = listOf(event(1, today.plusDays(1), APPLIED_ID), event(2, today.plusDays(2), null))
+            storeMoved(mapOf(2L to COACHED))
+            store.update { p ->
+                p.copy(plans = p.plans + ("$APPLIED_ID" to p.plans.getValue("$APPLIED_ID").copy(ownerId = "i900009")))
+            }
+            val intervals = Intervals(appliedPlanId = APPLIED_ID, events = events.joinToString(",", "[", "]"))
+            val writer = writer()
+
+            val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY))
+            assertEquals(setOf(1L), prompt.token.eventIds)
+            assertIs<CreateResult.Success>(writer.create(plan, CreateMode.CREATE_AND_APPLY, token = prompt.token))
+
+            assertEquals(listOf(1L), intervals.deleted)
+        }
+
+    @Test
     fun `move AC 130 a mapped workout planned today is neither counted nor deleted once the athlete has run today`() =
         runTest {
             val events = listOf(event(1, today, null), event(2, today.plusDays(1), null))
@@ -1061,7 +1103,9 @@ class PlanWriterTest {
         date: LocalDate,
         folderId: Long?,
         category: String = "WORKOUT",
-    ) = """{"id":$id,"category":"$category","start_date_local":"${date}T00:00:00","name":"Run $id","plan_folder_id":$folderId}"""
+        workoutId: Long? = null,
+    ) = """{"id":$id,"category":"$category","start_date_local":"${date}T00:00:00","name":"Run $id","plan_folder_id":$folderId""" +
+        (workoutId?.let { ""","plan_workout_id":$it}""" } ?: "}")
 
     private companion object {
         const val OWNER = "i900001"

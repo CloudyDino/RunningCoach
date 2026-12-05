@@ -738,7 +738,7 @@ class MoveService(
                 .toSet()
         // A plan workout's event names its slot by its plan link, or, once a move dropped the link, by the plan record's
         // map of this athlete's moved events, read on their own calendar (AC 101); an event linked elsewhere is not one.
-        val mapped = record.movedEventsOf(athleteId, raw.map { it.id })
+        val mapped = MovedEvents.of(record, session.ownerId, athleteId, events)
         val slotEvents =
             raw
                 .filter { it.category == CalendarEvent.WORKOUT }

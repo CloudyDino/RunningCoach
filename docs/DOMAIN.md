@@ -661,7 +661,9 @@ move again under the athlete's write lock and stops, with a fresh preview, if an
   only on problems the plan, as read before the move, already had is INFO "pre-existing", so a correct move still
   succeeds; the move's own slot and event checks always count. An
   event read back without `plan_folder_id` or `plan_workout_id`, or not read back at all, is mapped in the plan record
-  from its event id to its workout, on that athlete's calendar. The calendar finds a chip's workout through the map, the
+  from its event id to its workout, on that athlete's calendar; the map is read only for an event without a plan link
+  of its own (one linked to another folder or to a workout is that one's), and only from a record of the owner's
+  folder. The calendar finds a chip's workout through the map, the
   analysis pairs a run with it, the verifier counts it as the plan's, and replacing the plan deletes it as it deletes
   the plan's linked workouts: once, only a WORKOUT dated today or later (not today after today's run), and never
   without the athlete's time zone. Accepting a suggestion on the applied plan once any of its workouts was moved is

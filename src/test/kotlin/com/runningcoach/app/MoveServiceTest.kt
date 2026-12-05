@@ -8,13 +8,17 @@ import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.CheckNames
 import com.runningcoach.domain.CheckStatus
+import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.MoveCheck
 import com.runningcoach.domain.PlanDeviations
+import com.runningcoach.domain.RulesEngine
+import com.runningcoach.domain.WorkoutSnapshot
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.RecordedRequest
 import com.runningcoach.testing.respondJson
+import com.runningcoach.testing.syntheticSuggestion
 import com.runningcoach.testing.testClient
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
@@ -1049,6 +1053,50 @@ class MoveServiceTest {
                     .getValue(FOLDER_ID.toString())
                     .movedEvents,
             )
+        }
+
+    @Test
+    fun `move C TEST-1 AC 153 after a saved move whose events kept their links, an Accept on the applied plan sends nothing`() =
+        runTest {
+            Intervals()
+            val service = service()
+
+            assertIs<MoveSaveResult.Success>(service.save(service.ready(3002, dec(10)), false, ""))
+            val record = storedRecord()
+            assertEquals(mapOf(3002L to "2026-12-10"), record.movedWorkouts)
+            assertEquals(emptyMap(), record.movedEvents)
+            val moveWrites = writes()
+
+            // An edit of Wed 16 Dec's run, built from the folder and record as an analysis reads them after the move.
+            val workouts = session.folderWorkouts(FOLDER_ID)
+            val prefs = store.load()
+            val context =
+                AcceptContext(
+                    folderId = FOLDER_ID,
+                    method = DanielsMethod(),
+                    raceDate = null,
+                    expectedWorkoutCount = workouts.size,
+                    preEditLongRunFlagged = 0,
+                    preEditStartDate = start,
+                    analysedWorkouts = workouts,
+                    analysedSettings = prefs.settings(COACHED).forAccept(),
+                    analysedRecord = prefs.plans.getValue(FOLDER_ID.toString()),
+                )
+            val target = workouts.single { it.id == 3005L }
+            val edit =
+                syntheticSuggestion(
+                    ruleId = "§6 rule 1",
+                    targetWorkoutId = target.id,
+                    targetDate = dec(16),
+                    before = RulesEngine.snapshot(target),
+                    after = WorkoutSnapshot(target.name, null, "- 4mi easy"),
+                )
+
+            val result = AcceptService(session, VerificationRunner(session)).accept(edit, context, COACHED)
+
+            assertEquals(AcceptResult.NotWritable(AcceptService.MOVED_PLAN_REASON), result)
+            assertEquals(moveWrites, writes())
+            assertTrue(server.requests.none { it.path.endsWith("/training-plan") && it.method != "GET" }, "${server.writes()}")
         }
 
     private fun movedEvents() =
