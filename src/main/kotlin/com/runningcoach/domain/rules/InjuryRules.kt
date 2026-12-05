@@ -15,6 +15,7 @@ import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.formatDecimal
+import com.runningcoach.domain.formatShortDate
 import com.runningcoach.domain.formatVolume
 import com.runningcoach.domain.hasLabel
 import com.runningcoach.domain.leaves
@@ -153,7 +154,8 @@ internal object InjuryRules {
                     reason =
                         sourced(
                             report,
-                            "Injury reported from ${report.startDate}: ${actions.joinToString("; ")}. Do not train through symptoms.",
+                            "Injury reported from ${formatShortDate(report.startDate)}: " +
+                                "${actions.joinToString("; ")}. Do not train through symptoms.",
                         ),
                     citation = SYMPTOMS_CITATION,
                     target = workout,
@@ -185,8 +187,9 @@ internal object InjuryRules {
             reason =
                 sourced(
                     report,
-                    "Injury reported from ${report.startDate}: the long run on ${long.date} should be ${formatVolume(method, cut)} " +
-                        "shorter, but $why: shorten it by hand, repeats included. Do not train through symptoms.",
+                    "Injury reported from ${formatShortDate(report.startDate)}: the long run on " +
+                        "${formatShortDate(long.date)} should be ${formatVolume(method, cut)} shorter, but $why: " +
+                        "shorten it by hand, repeats included. Do not train through symptoms.",
                 ),
             citation = SYMPTOMS_CITATION,
             target = null,
@@ -196,9 +199,9 @@ internal object InjuryRules {
                     "long run ${formatVolume(
                         method,
                         long.volume,
-                    )} on ${long.date}"
+                    )} on ${formatShortDate(long.date)}"
                 } else {
-                    "long run on ${long.date}, steps not read"
+                    "long run on ${formatShortDate(long.date)}, steps not read"
                 },
             proposedValue =
                 if (readable) {
@@ -241,12 +244,12 @@ internal object InjuryRules {
             RuleDraft(
                 ruleId = RuleIds.INJURY_CONFIRM,
                 reason =
-                    "Wellness on ${latest.date} scores injury ${formatDecimal(score)}. If something hurts, report it so the plan " +
-                        "cuts to easy running until it settles.",
+                    "Wellness on ${formatShortDate(latest.date)} scores injury ${formatDecimal(score)}. " +
+                        "If something hurts, report it so the plan cuts to easy running until it settles.",
                 citation = SYMPTOMS_CITATION,
                 target = null,
                 afterSteps = null,
-                currentValue = "injury ${formatDecimal(score)} on ${latest.date}, no injury reported",
+                currentValue = "injury ${formatDecimal(score)} on ${formatShortDate(latest.date)}, no injury reported",
                 proposedValue = "report the injury",
                 groupKey = null,
                 comparedValues = listOf(latest.date.toString(), formatDecimal(score)),
@@ -276,7 +279,8 @@ internal object InjuryRules {
                 RuleDraft(
                     ruleId = RuleIds.rule(7),
                     reason =
-                        "Injury scored $score the morning after hill sprints on ${trigger.date}: drop the hill sprints and keep the strides.",
+                        "Injury scored $score the morning after hill sprints on ${formatShortDate(trigger.date)}: " +
+                            "drop the hill sprints and keep the strides.",
                     citation = HILLS_CITATION,
                     target = workout,
                     afterSteps = withoutHills(plan, steps),

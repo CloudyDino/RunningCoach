@@ -20,6 +20,7 @@ import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.WorkoutKind
+import com.runningcoach.domain.formatShortDate
 import com.runningcoach.domain.formatVolume
 import com.runningcoach.domain.hasLabel
 import com.runningcoach.testing.PlanFixtures
@@ -277,7 +278,9 @@ class PlanIntentRulesTest {
         val step = ProgressionRule.perSessionStep(daniels.volumeUnit, plan.bands.e.fastSecPerMi)
         val day = plan.workouts.first { it.weekIndex == after && it.kind == WorkoutKind.EASY }.date
         val edited = PlanFixtures.withRun(plan, day, guard + step)
-        val flagged = { intent: PlanIntent -> PlanFixtures.analyse(edited, intent).any { it.ruleId == R1 && "on $day is" in it.reason } }
+        val flagged = { intent: PlanIntent ->
+            PlanFixtures.analyse(edited, intent).any { it.ruleId == R1 && "on ${formatShortDate(day)} is" in it.reason }
+        }
 
         assertEquals(off.workouts.filter { it.weekIndex == down }.maxOf { it.volume }, plan.intent.replacedLongestRuns[down])
         assertTrue(plan.intent.replacedLongestRuns.getValue(down) + step < guard + 1e-6, "the replaced week is under its own guard")

@@ -56,7 +56,9 @@ One format wherever a full date is shown: `Mon 14 Dec 2026` (`formatDisplayDate`
 fields, the empty preview's checklist, the injury banner ("since Mon 7 Dec 2026") and away-period rows. Shorter forms
 are for tight spots where the year is plain: `14 Dec` in charts, chips and tables, `Wed 9` in a week, `Mar 2027` in a
 default plan name. Every date field takes the picker or a typed date (`Mon 14 Dec 2026`, or ISO), and an empty one says
-"Choose a date"; no field asks for `YYYY-MM-DD`.
+"Choose a date"; no field asks for `YYYY-MM-DD`. A suggestion's reason and a revised or realigned plan's name state a
+date as `Mon 8 Feb` (`formatShortDate`), as those dates sit near today: "easy running only through Sat 9 Jan",
+"Base building · Dec 2026 (realigned Thu 31 Dec)". No user-facing text shows an ISO date.
 
 ## Forms
 

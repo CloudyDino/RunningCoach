@@ -650,7 +650,8 @@ class TooHardPlanTest {
         val card = realignCards(input).single()
 
         assertEquals(
-            "Realign the plan after 10 missed days (${layoff.first} to ${layoff.last}): it is rebuilt from today from your " +
+            "Realign the plan after 10 missed days (${formatShortDate(layoff.first)} to ${formatShortDate(layoff.last)}): " +
+                "it is rebuilt from today from your " +
                 "current fitness, returning first with easy running.",
             card.reason,
         )

@@ -13,6 +13,7 @@ import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.countOf
 import com.runningcoach.domain.formatDuration
+import com.runningcoach.domain.formatShortDate
 import com.runningcoach.domain.formatVolume
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.stretchesOf
@@ -70,7 +71,7 @@ internal object LayoffRule {
                     RuleDraft(
                         ruleId = RuleIds.rule(0),
                         reason =
-                            "Back from $days missed days: easy running only through ${window.last}, this run at most " +
+                            "Back from $days missed days: easy running only through ${formatShortDate(window.last)}, this run at most " +
                                 "${formatVolume(
                                     method,
                                     cap,
@@ -194,7 +195,7 @@ internal object LayoffRule {
         val weeks = GoalMove.weeksAway(layoff.days)
         val weeksMissed = "${countOf(weeks, "full week")} missed"
         val current = "Goal ${formatDuration(goal.toLong())}"
-        val detail = "$weeksMissed (${layoff.days} days, ${layoff.first} to ${layoff.last})"
+        val detail = "$weeksMissed (${layoff.days} days, ${formatShortDate(layoff.first)} to ${formatShortDate(layoff.last)})"
         if (layoff.days > GoalMove.NEW_RACE_AFTER_DAYS) {
             return goalCard(layoff, "$current, $detail. $NEW_RACE_ADVICE", current, NEW_RACE, goal)
         }
@@ -241,7 +242,8 @@ internal object LayoffRule {
             RuleDraft(
                 ruleId = RuleIds.rule(0),
                 reason =
-                    "${layoff.days} days missed (${layoff.first} to ${layoff.last}), but no complete week of running " +
+                    "${layoff.days} days missed (${formatShortDate(layoff.first)} to ${formatShortDate(layoff.last)}), but no complete " +
+                        "week of running " +
                         "before them to size the return from: run easy only for the next ${layoff.days} days and build gradually.",
                 citation = CITATION,
                 target = null,

@@ -232,7 +232,7 @@ class LayoffRuleTest {
         val card = goalCard(10, GOAL_52_00)
 
         assertEquals(
-            "Goal 52:00 → 52:31, 1 full week missed (10 days, 2027-03-04 to 2027-03-13). Pace bands stay as they are.",
+            "Goal 52:00 → 52:31, 1 full week missed (10 days, Thu 4 Mar to Sat 13 Mar). Pace bands stay as they are.",
             card.reason,
         )
         assertEquals("Goal 52:00", card.currentValue)
@@ -296,7 +296,7 @@ class LayoffRuleTest {
                 goalBefore = accepted.from,
             ).goal()
 
-        assertTrue(again.reason.startsWith("Goal 52:31 stays, 1 full week missed (13 days, 2027-03-01 to 2027-03-13)"), again.reason)
+        assertTrue(again.reason.startsWith("Goal 52:31 stays, 1 full week missed (13 days, Mon 1 Mar to Sat 13 Mar)"), again.reason)
         assertNull(again.goalUpdate)
     }
 
@@ -371,6 +371,21 @@ class LayoffRuleTest {
         assertNull(result.single().targetWorkoutId)
         assertFalse(result.single().writable)
         assertTrue("10" in result.single().reason)
+    }
+
+    @Test
+    fun `QA-13 rule 0's caps, goal card and advisory state dates as Sat 13 Mar, never ISO`() {
+        // 10 days, Thu 4 to Sat 13 Mar, runs again from Sun 14 Mar; the return window runs through Tue 23 Mar.
+        val today = LocalDate.of(2027, 3, 17)
+        val capped = analyse(activities(10, 3), today, goal = GOAL_52_00)
+        val from = LocalDate.of(2027, 3, 1)
+        val advisory = analyse(listOf(run(from), run(lastRun), run(gapEnd(10).plusDays(1))), today, activitiesFrom = from)
+        val iso = Regex("""\d{4}-\d{2}-\d{2}""")
+
+        assertTrue(capped.targeted().all { "easy running only through Tue 23 Mar" in it.reason }, capped.first().reason)
+        assertTrue("Thu 4 Mar to Sat 13 Mar" in capped.goal().reason, capped.goal().reason)
+        assertTrue("Thu 4 Mar to Sat 13 Mar" in advisory.single().reason, advisory.single().reason)
+        assertEquals(emptyList(), (capped + advisory).map { it.reason }.filter { iso.containsMatchIn(it) })
     }
 
     @Test
@@ -529,7 +544,7 @@ class LayoffRuleTest {
         val result = rule0(today, dailyRuns(today, gap), sick)
 
         assertTrue(rule0(today, dailyRuns(today, gap), emptyList()).isEmpty())
-        assertTrue("(6 days, 2026-11-20 to 2026-11-25)" in result.single().reason, result.toString())
+        assertTrue("(6 days, Fri 20 Nov to Wed 25 Nov)" in result.single().reason, result.toString())
     }
 
     @Test

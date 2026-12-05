@@ -55,6 +55,7 @@ import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutKind
+import com.runningcoach.domain.formatShortDate
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.statedAmount
 import com.runningcoach.domain.weekIndexFrom
@@ -472,7 +473,7 @@ class RevisionServiceTest {
                 "no PUT to the replaced folder or its workouts, and no DELETE but its workouts from tomorrow",
             )
             val folderBody = Json.parseToJsonElement(writes.first().body).jsonObject
-            assertEquals("$NAME (revised $today)", folderBody.getValue("name").jsonPrimitive.content)
+            assertEquals("$NAME (revised ${formatShortDate(today)})", folderBody.getValue("name").jsonPrimitive.content)
             assertEquals("${revisedStart}T00:00:00", folderBody.getValue("start_date_local").jsonPrimitive.content)
             val apply = Json.parseToJsonElement(writes.single { it.method == "PUT" }.body).jsonObject
             assertEquals("$REVISED_ID", apply.getValue("training_plan_id").jsonPrimitive.content)
@@ -1002,8 +1003,8 @@ class RevisionServiceTest {
     fun `AC 70 a taken revised name gets the first free number, and an advisory card or a write in flight writes nothing`() =
         runTest {
             val library = Library()
-            library.folders += FolderDto(TAKEN_ID, "$NAME (revised $today)", "PLAN", "${start}T00:00:00")
-            library.folders += FolderDto(TAKEN_ID + 1, "$NAME (revised $today) 2", "PLAN", "${start}T00:00:00")
+            library.folders += FolderDto(TAKEN_ID, "$NAME (revised ${formatShortDate(today)})", "PLAN", "${start}T00:00:00")
+            library.folders += FolderDto(TAKEN_ID + 1, "$NAME (revised ${formatShortDate(today)}) 2", "PLAN", "${start}T00:00:00")
             storePrefs()
             val revisions = revisions()
             val context = analyse()
@@ -1021,7 +1022,7 @@ class RevisionServiceTest {
 
             val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(revisions.acceptAway(context.away(), ctx, OWNER))
             assertIs<CreateResult.Success>(revisions.acceptAway(context.away(), ctx, OWNER, prompt.token))
-            assertEquals("$NAME (revised $today) 3", library.folders.last().name)
+            assertEquals("$NAME (revised ${formatShortDate(today)}) 3", library.folders.last().name)
         }
 
     /** What changes after the analysis and before Accept: each makes the Accept a preflight failure that writes nothing. */
@@ -1198,10 +1199,10 @@ class RevisionServiceTest {
             PlanRevision.workouts(dated, ops, wednesday, wednesday.plusDays(1)),
         )
         assertEquals(
-            "Spring (revised 2027-03-31) 3",
-            RevisionNames.name("Spring", "revised", wednesday, setOf("Spring (revised 2027-03-31)", "Spring (revised 2027-03-31) 2")),
+            "Spring (revised Wed 31 Mar) 3",
+            RevisionNames.name("Spring", "revised", wednesday, setOf("Spring (revised Wed 31 Mar)", "Spring (revised Wed 31 Mar) 2")),
         )
-        assertEquals("Spring (revised 2027-03-31)", RevisionNames.name("Spring", "revised", wednesday, setOf("Spring")))
+        assertEquals("Spring (revised Wed 31 Mar)", RevisionNames.name("Spring", "revised", wednesday, setOf("Spring")))
     }
 
     @Test
@@ -1457,7 +1458,7 @@ class RevisionServiceTest {
                 "no PUT to the replaced folder or its workouts, and no DELETE but its workouts from tomorrow",
             )
             val folderBody = Json.parseToJsonElement(writes.first().body).jsonObject
-            assertEquals("$NAME (realigned $today)", folderBody.getValue("name").jsonPrimitive.content)
+            assertEquals("$NAME (realigned ${formatShortDate(today)})", folderBody.getValue("name").jsonPrimitive.content)
             assertEquals("${revisedStart}T00:00:00", folderBody.getValue("start_date_local").jsonPrimitive.content)
             val written = library.workouts.filter { it.folderId == REVISED_ID }
             assertEquals(
@@ -1514,7 +1515,7 @@ class RevisionServiceTest {
         runTest {
             val library = Library()
             layoff()
-            library.folders += FolderDto(TAKEN_ID, "$NAME (realigned $today)", "PLAN", "${start}T00:00:00")
+            library.folders += FolderDto(TAKEN_ID, "$NAME (realigned ${formatShortDate(today)})", "PLAN", "${start}T00:00:00")
             storePrefs()
             storeAnchor()
             val revisions = revisions()
@@ -1529,7 +1530,7 @@ class RevisionServiceTest {
             assertTrue(server.writes().isEmpty(), "${server.writes()}")
 
             assertIs<CreateResult.Success>(realigned(revisions, context).second)
-            assertEquals("$NAME (realigned $today) 2", library.folders.single { it.id == REVISED_ID }.name)
+            assertEquals("$NAME (realigned ${formatShortDate(today)}) 2", library.folders.single { it.id == REVISED_ID }.name)
         }
 
     @Test

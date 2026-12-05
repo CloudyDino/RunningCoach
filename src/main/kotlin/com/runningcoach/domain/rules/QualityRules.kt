@@ -27,6 +27,7 @@ import com.runningcoach.domain.ZonePoint
 import com.runningcoach.domain.countOf
 import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatPace
+import com.runningcoach.domain.formatShortDate
 import com.runningcoach.domain.hasLabel
 import com.runningcoach.domain.label
 import com.runningcoach.domain.weekIndexFrom
@@ -99,7 +100,9 @@ internal object QualityRules {
                             )
                     return@mapNotNull RuleDraft(
                         ruleId = RuleIds.rule(3),
-                        reason = "The session on ${session.date}: ${problems.joinToString("; ")}. Shorten its work to fit the cap.",
+                        reason =
+                            "The session on ${formatShortDate(session.date)}: ${problems.joinToString("; ")}. " +
+                                "Shorten its work to fit the cap.",
                         citation = capsCitation(method),
                         target = null,
                         afterSteps = null,

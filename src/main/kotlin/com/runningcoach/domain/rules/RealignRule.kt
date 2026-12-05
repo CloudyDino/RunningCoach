@@ -12,6 +12,7 @@ import com.runningcoach.domain.VolumeMath.VOLUME_EPSILON
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.fingerprint
+import com.runningcoach.domain.formatShortDate
 import com.runningcoach.domain.weekIndexFrom
 
 /**
@@ -59,7 +60,7 @@ internal object RealignRule {
                 "This plan is above your recent running. Rebuild from $from." to tooHardValues(tooHard)
             } else {
                 val missed = checkNotNull(layoff)
-                val days = "${missed.days} missed days (${missed.first} to ${missed.last})"
+                val days = "${missed.days} missed days (${formatShortDate(missed.first)} to ${formatShortDate(missed.last)})"
                 val rebuilt =
                     if (proposal.shifted != null) {
                         "its workouts move later by whole weeks"

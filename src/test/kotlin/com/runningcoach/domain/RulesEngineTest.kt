@@ -277,7 +277,7 @@ class RulesEngineTest {
         val only = result.single()
         assertEquals(RuleIds.rule(8), only.ruleId)
         assertFalse(only.reason.endsWith(CALENDAR_SOURCE))
-        assertTrue("${report.startDate}" in only.reason)
+        assertTrue(formatShortDate(report.startDate) in only.reason)
     }
 
     @Test
@@ -918,7 +918,7 @@ class RulesEngineTest {
         fun rule2(vararg deviations: AcceptedDeviation) =
             RulesEngine.analyse(input(weeks).copy(acceptedDeviations = deviations.toList())).filter { it.ruleId == Rule.R2.id }
         val advisory = rule2().single { it.targetWorkoutId == null }
-        assertTrue("on ${START.plusDays(13)}" in advisory.reason, advisory.reason)
+        assertTrue("on ${formatShortDate(START.plusDays(13))}" in advisory.reason, advisory.reason)
         assertEquals(listOf(33L), rule2(acceptedFor(21, 15, Rule.R2, 13L to 13)).map { it.targetWorkoutId })
         assertEquals(listOf(33L), rule2(accepted(13, 13, Rule.R2)).map { it.targetWorkoutId })
 

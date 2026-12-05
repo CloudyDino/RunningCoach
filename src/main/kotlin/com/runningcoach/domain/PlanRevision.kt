@@ -1,7 +1,6 @@
 package com.runningcoach.domain
 
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
 /**
@@ -24,19 +23,20 @@ fun AnalysedPlan.folderWorkouts(): List<FolderWorkout> =
 
 /** A revised or realigned folder's name (SPEC AC 70). */
 object RevisionNames {
-    private val DATE: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE
-
     // The first suffix tried when the plain name is taken.
     private const val FIRST_SUFFIX = 2
 
-    /** "<[current]> (<[verb]> yyyy-MM-dd)" for [today], with " 2", " 3" and so on appended while the name is [taken]. */
+    /**
+     * "<[current]> (<[verb]> Thu 31 Dec)" for [today], in the app's short date form, never ISO (QA-13), with " 2", " 3"
+     * and so on appended while the name is [taken].
+     */
     fun name(
         current: String,
         verb: String,
         today: LocalDate,
         taken: Set<String>,
     ): String {
-        val base = "$current ($verb ${today.format(DATE)})"
+        val base = "$current ($verb ${formatShortDate(today)})"
         return (sequenceOf(base) + generateSequence(FIRST_SUFFIX) { it + 1 }.map { "$base $it" }).first { it !in taken }
     }
 }

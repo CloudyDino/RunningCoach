@@ -35,6 +35,7 @@ import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.Zone
+import com.runningcoach.domain.formatShortDate
 import com.runningcoach.domain.hasLabel
 import com.runningcoach.domain.midSecPerMi
 import org.junit.jupiter.api.Test
@@ -220,7 +221,7 @@ class InjuryRulesTest {
             val s = RulesEngine.analyse(input(plan(listOf(workout(1, 6, steps)))).copy(injuryReports = listOf(report))).single()
             assertNull(s.targetWorkoutId)
             assertFalse(s.writable)
-            assertTrue("2.0 mi" in s.reason && START.plusDays(6).toString() in s.reason, s.reason)
+            assertTrue("2.0 mi" in s.reason && formatShortDate(START.plusDays(6)) in s.reason, s.reason)
             assertNotNull(s.proposedValue)
         }
     }
@@ -233,7 +234,7 @@ class InjuryRulesTest {
         assertEquals(RuleIds.rule(8), s.ruleId)
         assertNull(s.targetWorkoutId)
         assertFalse(s.writable)
-        assertTrue("2.0 mi" in s.reason && START.plusDays(6).toString() in s.reason, s.reason)
+        assertTrue("2.0 mi" in s.reason && formatShortDate(START.plusDays(6)) in s.reason, s.reason)
     }
 
     @Test

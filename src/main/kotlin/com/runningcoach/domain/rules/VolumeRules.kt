@@ -322,13 +322,13 @@ internal object VolumeRules {
                 RuleDraft(
                     ruleId = RuleIds.rule(1),
                     reason =
-                        "${run.workout.name} on ${run.date} is ${formatVolume(method, run.volume)}, longer than the " +
+                        "${run.workout.name} on ${formatShortDate(run.date)} is ${formatVolume(method, run.volume)}, longer than the " +
                             "${formatVolume(method, limit)} a run may be: your longest recent or earlier plan run plus one step. " +
                             "Build up to it over more weeks, or shorten it.",
                     citation = PER_RUN_CITATION,
                     target = null,
                     afterSteps = null,
-                    currentValue = "${run.workout.name} ${formatVolume(method, run.volume)} on ${run.date}",
+                    currentValue = "${run.workout.name} ${formatVolume(method, run.volume)} on ${formatShortDate(run.date)}",
                     proposedValue = "at most ${formatVolume(method, limit)}",
                     groupKey = null,
                     comparedValues = listOf(run.workout.id.toString(), formatVolume(method, run.volume), formatVolume(method, limit)),
@@ -393,7 +393,7 @@ internal object VolumeRules {
         RuleDraft(
             ruleId = RuleIds.rule(2),
             reason =
-                "The long run on ${long.date} is ${decimalPercent(
+                "The long run on ${formatShortDate(long.date)} is ${decimalPercent(
                     long.volume / weekVolume,
                 )}% of its week, above ${decimalPercent(method.longRunMaxShare)}%, " +
                     "in more weeks than the ${method.longRunExceptionAllowance} non-consecutive exceptions allow, and its easy running " +
@@ -401,7 +401,7 @@ internal object VolumeRules {
             citation = longRunCitation(method),
             target = null,
             afterSteps = null,
-            currentValue = "long run ${formatVolume(method, long.volume)} on ${long.date}",
+            currentValue = "long run ${formatVolume(method, long.volume)} on ${formatShortDate(long.date)}",
             proposedValue = "long run at most ${formatVolume(method, target)}",
             groupKey = LONG_RUN_GROUP,
             comparedValues =
@@ -438,7 +438,7 @@ internal object VolumeRules {
         val breaks = peakShapeBreaks(volumes, peak, exemptWeeks(input, plan, start), VOLUME_EPSILON)
         if (breaks.holds) return emptyList()
         val method = plan.method
-        val week = { i: Int -> "week of ${weekStart(start, i)} (${formatVolume(method, volumes[i])})" }
+        val week = { i: Int -> "week of ${formatShortDate(weekStart(start, i))} (${formatVolume(method, volumes[i])})" }
         val problems =
             breaks.above.map { "${week(it)} is above the peak" } +
                 breaks.flat.map { "${week(it)} does not drop below the week before" }
@@ -447,13 +447,15 @@ internal object VolumeRules {
             RuleDraft(
                 ruleId = RuleIds.rule(5),
                 reason =
-                    "Volume should peak in the week of ${weekStart(start, peak)}, ${countOf(weeksOut, "week")} before race week, " +
+                    "Volume should peak in the week of ${formatShortDate(weekStart(start, peak))}, " +
+                        "${countOf(weeksOut, "week")} before race week, " +
                         "then fall every week: ${problems.joinToString("; ")}.",
                 citation = PEAK_CITATION,
                 target = null,
                 afterSteps = null,
-                currentValue = "peak ${formatVolume(method, volumes[highest])} in the week of ${weekStart(start, highest)}",
-                proposedValue = "peak in the week of ${weekStart(start, peak)}, then lower every week to the race",
+                currentValue =
+                    "peak ${formatVolume(method, volumes[highest])} in the week of ${formatShortDate(weekStart(start, highest))}",
+                proposedValue = "peak in the week of ${formatShortDate(weekStart(start, peak))}, then lower every week to the race",
                 groupKey = null,
                 comparedValues = volumes.map { formatVolume(method, it) },
             ),

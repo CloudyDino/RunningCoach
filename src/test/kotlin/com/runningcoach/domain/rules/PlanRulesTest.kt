@@ -53,6 +53,7 @@ import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.ZonePoint
 import com.runningcoach.domain.formatPace
+import com.runningcoach.domain.formatShortDate
 import com.runningcoach.domain.hasLabel
 import com.runningcoach.domain.midSecPerMi
 import com.runningcoach.testing.PlanFixtures
@@ -634,7 +635,7 @@ class PlanRulesTest {
         val alone = plan((0..2).map { workout(it + 1L, 7 * it + 6, listOf(longMi(8.0))) })
         val flagged = analyse(input(alone), RuleIds.rule(2)).single()
         assertNull(flagged.targetWorkoutId)
-        assertTrue(START.plusDays(13).toString() in flagged.reason, flagged.reason)
+        assertTrue(formatShortDate(START.plusDays(13)) in flagged.reason, flagged.reason)
     }
 
     @Test
@@ -815,7 +816,7 @@ class PlanRulesTest {
             assertTrue(s.diff().isEmpty())
             assertTrue("30 min" in checkNotNull(s.proposedValue), s.proposedValue)
             assertNotNull(s.currentValue)
-            assertTrue(START.plusDays(1).toString() in s.reason, s.reason)
+            assertTrue(formatShortDate(START.plusDays(1)) in s.reason, s.reason)
         }
 
         // 40 min at T, against 35 min at T plus the same distance easy: same week, same session, bigger breach.
