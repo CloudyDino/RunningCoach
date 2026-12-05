@@ -126,7 +126,9 @@ object WorkoutClassifier {
      * RACE (on [raceDate], or `race` in the name or a leaf label, AC 9) wins over LONG for a name starting `Long Run`,
      * then QUALITY (any T, I, R or sub-T leaf, or `time trial` in the name or a leaf label), then LONG (`long` name or
      * leaf label), else EASY. A week of three or more runs with no LONG then
-     * takes its strictly largest EASY run as LONG, so a label-less taper week still has a long run. [paces] default to
+     * takes its strictly largest EASY run as LONG, so a label-less taper week still has a long run; race week, the week
+     * of [raceDate], does not: it is the race's own taper, whose easy runs stand in for no long run (a race-week easy run
+     * judged as one would be held to the long-run taper window when moved). [paces] default to
      * [workouts]' own; pass the whole plan's when classifying some of its workouts. [requestedStartDate] is the plan's
      * stored start date, which marks a partial lead-in week ([AnalysedPlan.leadInWeeks]).
      */
@@ -165,9 +167,11 @@ object WorkoutClassifier {
     ): AnalysedPlan {
         val start = folder.startDate ?: return AnalysedPlan(folder, method, paces, emptyList(), bands, requestedStartDate)
         val classified = workouts.map { classifyWorkout(it, start, method.volumeUnit, paces[Zone.E], raceDate, zoneOf) }
+        val raceWeek = raceDate?.let { weekIndexFrom(start, it) }
         val fallbackLongs =
             classified
                 .groupBy { it.weekIndex }
+                .filterKeys { it != raceWeek }
                 .values
                 .filter { week -> week.size >= FALLBACK_LONG_MIN_RUNS && week.none { it.kind == WorkoutKind.LONG } }
                 .mapNotNull { week -> strictlyLargestEasy(week) }

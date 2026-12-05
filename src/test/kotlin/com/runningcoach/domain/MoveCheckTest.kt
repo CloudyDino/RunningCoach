@@ -12,7 +12,10 @@ import com.runningcoach.domain.RuleFixtures.session
 import com.runningcoach.domain.RuleFixtures.singlesSession
 import com.runningcoach.domain.RuleFixtures.tRep
 import com.runningcoach.domain.RuleFixtures.workout
+import com.runningcoach.testing.PlanFixtures
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -456,6 +459,73 @@ class MoveCheckTest {
         // Read as the legacy taper, week 2 already out-builds its peak, so the move breaks nothing new.
         val legacy = move.copy(intent = stored.copy(taperWeeks = null))
         assertEquals(emptyList(), check(legacy).violations.filter { it.label.startsWith("Volume peaks") })
+    }
+
+    @ParameterizedTest(name = "{0} {1} m over {2} runs, race on {3}")
+    @CsvSource(
+        "DANIELS, 5000.0, 5, SATURDAY",
+        "DANIELS, 10000.0, 5, SATURDAY",
+        "SINGLES, 5000.0, 7, SATURDAY",
+        "SINGLES, 10000.0, 7, SATURDAY",
+        "SINGLES, 21097.5, 6, SUNDAY",
+    )
+    fun `a generated race week's session moved inside the race's quality window is the race taper, and no rule-table check moves`(
+        id: MethodId,
+        raceDistanceM: Double,
+        runs: Int,
+        raceDay: DayOfWeek,
+    ) {
+        val method = methodFor(id)
+        val request =
+            PlanFixtures.request(
+                method,
+                runsPerWeek = runs,
+                raceDistanceM = raceDistanceM,
+                raceDay = raceDay,
+                currentVolume = PlanFixtures.athleteVolume(method),
+                recentLongestRun = PlanFixtures.athleteLongestRun(method),
+            )
+        val generated = PlanFixtures.planAt(request, PlanFixtures.GENEROUS_CEILING)
+        val spec = generated.spec
+        val raceDate = checkNotNull(spec.raceDate)
+        val plan =
+            WorkoutClassifier.classify(generated.previewFolder, generated.written(), method, generated.bands, raceDate, spec.startDate)
+        val move = { source: ClassifiedWorkout, destination: LocalDate ->
+            MoveCheck.check(
+                MoveCheckInput(
+                    plan = plan,
+                    sourceWorkoutId = source.workout.id,
+                    destination = destination,
+                    today = PlanFixtures.TODAY,
+                    timeZoneValid = true,
+                    completedRunToday = false,
+                    calendarSpans = emptyList(),
+                    raceEvents = emptyList(),
+                    raceDate = raceDate,
+                    intent = generated.intent,
+                    external = false,
+                    runsPerWeek = spec.runsPerWeek,
+                    effectiveCeiling = spec.volumeCeiling,
+                    basis = spec.basis,
+                ),
+            )
+        }
+        val ruleTable = Rule.entries.mapNotNull { it.checkName(generated.intent) }
+        val sessions = plan.workouts.filter { it.weekIndex == spec.weeks - 1 && it.kind == WorkoutKind.QUALITY }
+        val window = method.qualityMinDaysBeforeRace
+
+        assertTrue(sessions.isNotEmpty(), "race week carries a session: ${plan.workouts.filter { it.weekIndex == spec.weeks - 1 }}")
+        val raceWeekDays = (1L..6L).map { raceDate.minusDays(it) }.filter { weekIndexFrom(spec.folderStart, it) == spec.weeks - 1 }
+        for (session in sessions) {
+            for (day in raceWeekDays - session.date) {
+                // Its week keeps its volume and sessions, so no rule-table check moves: only the window judges the day.
+                val result = move(session, day)
+                val inWindow = ChronoUnit.DAYS.between(day, raceDate) < window
+                assertEquals(inWindow, "Race taper" in result.labels(), "${session.workout.name} to $day: ${result.violations}")
+                assertTrue(result.labels().none { it in ruleTable }, "${session.workout.name} to $day: ${result.violations}")
+                assertEquals(emptyList(), result.hardBlocks, "${session.workout.name} to $day")
+            }
+        }
     }
 
     private companion object {

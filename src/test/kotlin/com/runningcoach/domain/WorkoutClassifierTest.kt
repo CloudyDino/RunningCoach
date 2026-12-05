@@ -95,6 +95,27 @@ class WorkoutClassifierTest {
         assertEquals(listOf(1, 3), WorkoutClassifier.flaggedLongRunWeeks(plan))
     }
 
+    @Test
+    fun `a taper week's strictly largest easy run stands in for its long run, race week's does not`() {
+        // Two label-less weeks of easy 3, 5 and 3 mi, the second holding the race on its Saturday.
+        val runs = listOf(0 to 3.0, 2 to 5.0, 3 to 3.0)
+        val run = { id: Long, day: Int, step: LeafStep -> PlanWorkout(id, FOLDER_ID, day, "Run", null, WorkoutDoc(listOf(step))) }
+        val workouts =
+            (0 until 2).flatMap { w -> runs.map { (day, miles) -> run(w * 10L + day, w * 7 + day, easy(miles)) } } +
+                run(99, 12, easy(6.2).copy(label = StepLabels.RACE))
+
+        val plan = WorkoutClassifier.classify(folder, workouts, method, start.plusDays(12))
+
+        assertEquals(
+            listOf(WorkoutKind.EASY, WorkoutKind.LONG, WorkoutKind.EASY),
+            plan.workouts.filter { it.weekIndex == 0 }.map { it.kind },
+        )
+        assertEquals(
+            listOf(WorkoutKind.EASY, WorkoutKind.EASY, WorkoutKind.EASY, WorkoutKind.RACE),
+            plan.workouts.filter { it.weekIndex == 1 }.map { it.kind },
+        )
+    }
+
     @ParameterizedTest(name = "{0}")
     @MethodSource("shareWeeks")
     fun `a long run above the share is exempt only when tied with another run in a week of too few runs (TEST-7)`(
