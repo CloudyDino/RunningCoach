@@ -364,8 +364,10 @@ internal fun HardEfforts(
 ) {
     val units = LocalUnits.current
     val rows = state.hardEffortRows
-    var expanded by remember(rows.shown.isEmpty(), state.selectedAnchor == null) {
-        mutableStateOf(rows.shown.isEmpty() && state.selectedAnchor == null)
+    // With no real effort to anchor on, an estimate from the easy runs included (QA-1), every run is offered to tick.
+    val noEffort = state.selectedAnchor == null || state.anchorEstimated
+    var expanded by remember(rows.shown.isEmpty(), noEffort) {
+        mutableStateOf(rows.shown.isEmpty() && noEffort)
     }
     val runs = if (expanded) state.recentRuns else rows.shown
     if (state.recentRuns.isEmpty()) {

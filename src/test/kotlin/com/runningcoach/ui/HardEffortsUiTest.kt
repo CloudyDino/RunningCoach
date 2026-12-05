@@ -87,4 +87,23 @@ class HardEffortsUiTest {
             onNodeWithText("Show all 2 runs").assertDoesNotExist()
         }
     }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun `QA-1 with paces only estimated from the easy runs the empty list still expands, so a run can be ticked`() {
+        val first = run("first", "Morning Run")
+        val second = run("second", "Evening Jog")
+        // A slow estimate, whose marathon band no run reaches, so no run is a likely effort.
+        val estimate = AnchorCandidate(AnchorSource.EASY_RUNS, today, FIVE_K_M, 2400.0, null)
+        val estimated = GeneratorState(recentRuns = listOf(first, second), selectedAnchor = estimate)
+        assertEquals(0, estimated.hardEffortRows.shown.size)
+
+        runComposeUiTest {
+            setContent { RunningCoachTheme(ThemeMode.DARK) { HardEfforts(estimated) {} } }
+
+            onNodeWithText("Morning Run").assertExists()
+            onNodeWithText("Evening Jog").assertExists()
+            onNodeWithText("Show all 2 runs").assertDoesNotExist()
+        }
+    }
 }
