@@ -5,9 +5,9 @@ import java.time.DayOfWeek
 /**
  * How a race plan tapers into its race, as its method gives it for the race distance ([TrainingMethod.taperShape]):
  * [weekShares] are the weeks between the peak week and race week, in order, each at most its share of the peak week's
- * volume; [raceWeek] is what race week runs before the race, and a race week without [RaceWeekShape.easyCuts], or one
- * around time away, holds that running to at most [raceWeekShare] of the peak. The peak is [weeks] + 1 weeks before race
- * week.
+ * volume; [raceWeek] is what race week runs before the race, and race week, its race counted, is at most [raceWeekShare]
+ * of the peak, so its runs before the race take what the race leaves of that share, shakeouts at the method minimum when
+ * it leaves none. The peak is [weeks] + 1 weeks before race week.
  */
 data class TaperShape(
     val weekShares: List<Double>,
@@ -47,7 +47,8 @@ data class TaperShape(
  * every session of the schedule's week but the one the race replaces. A [sharpener] comes first, 2-3 days out, and
  * counts among the week's sessions. [easyCuts] null shares the rest of race week's budget out as easy running
  * ([TaperShape.raceWeekShare]); otherwise every easy run is as long as the peak week's, the last ones before the race
- * shortened by these shares, nearest the race first.
+ * shortened by these shares, nearest the race first, while the week fits that budget, and shares it as for null when
+ * not.
  */
 data class RaceWeekShape(
     val sessions: Int? = 0,

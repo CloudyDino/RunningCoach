@@ -107,30 +107,69 @@ class TaperByDistanceTest {
     }
 
     @Test
+    fun `a Singles marathon's taper from its own peak is the same each time and only lengthens as the ceiling rises (COR-2)`() {
+        val hours = { h: Double -> h * SECONDS_PER_HOUR }
+        // 18 weeks to a Saturday marathon over 5 runs from 7 h a week, under ceilings from 7 h to 12 h by quarter hours.
+        val spec = { ceiling: Double ->
+            PlanFixtures.spec(
+                PlanFixtures.request(
+                    singles,
+                    weeks = 18,
+                    raceDistanceM = MARATHON_M,
+                    ceiling = hours(ceiling),
+                    currentVolume = hours(7.0),
+                    recentLongestRun = PlanFixtures.athleteLongestRun(singles),
+                ),
+            )
+        }
+        val ceilings = (0..20).map { 7.0 + it * 0.25 }
+        val weeks =
+            ceilings.map { ceiling ->
+                val first = spec(ceiling)
+                val again = spec(ceiling)
+                val plan = PlanGenerator.generate(first)
+                assertEquals(first.taper, again.taper, "$ceiling h")
+                assertEquals(plan, PlanGenerator.generate(again), "$ceiling h")
+                assertEquals(checkNotNull(first.taper).weeks, plan.intent.taperWeeks, "$ceiling h")
+                PlanFixtures.assertIntentHolds(plan)
+                checkNotNull(first.taper).weeks
+            }
+
+        assertEquals(weeks.sorted(), weeks, "taper weeks by ceiling: ${ceilings.zip(weeks)}")
+        assertEquals(listOf(0, 1), weeks.distinct(), "taper weeks by ceiling: ${ceilings.zip(weeks)}")
+    }
+
+    @Test
     fun `a Singles 10K race week runs Table 3_3, a normal session, the sharpener 3 days out and the last easy runs cut (COR-3)`() {
-        val plan = athletePlan(singles, TEN_K_M, DayOfWeek.SUNDAY)
+        // Seven runs to a Saturday 10K, whose race week of Table 3.3 fits its share of the peak less the race.
+        val plan = athletePlan(singles, TEN_K_M, DayOfWeek.SATURDAY, runs = 7)
         val week = raceWeek(plan)
 
         assertEquals(0, checkNotNull(plan.spec.taper).weeks)
-        assertSharpener(plan, week, plan.bands.subT6, cuts = listOf(0.4, 0.3))
+        assertSharpener(plan, week, plan.bands.subT6)
+        assertEasyCuts(plan, week, cuts = listOf(0.4, 0.3))
+        assertWithinShare(plan, week)
         PlanFixtures.assertIntentHolds(plan)
     }
 
     @Test
-    fun `a Singles half race week runs Table 3_5, its sharpener around marathon pace and the last three easy runs cut (COR-3)`() {
-        // Six runs, so race week has three easy runs to cut.
+    fun `a Singles half race week keeps Table 3_5's sharpener around marathon pace and a normal session within its share (COR-3)`() {
+        // Six runs, so race week has three easy runs. Its share of the peak less the half holds no Table 3.5 week of easy
+        // runs cut from the peak's, so they share what the sessions leave.
         val plan = athletePlan(singles, HALF_MARATHON_M, DayOfWeek.SUNDAY, runs = 6)
         val week = raceWeek(plan)
 
         assertEquals(0, checkNotNull(plan.spec.taper).weeks)
         // The method's slowest band, the 10-minute reps' 30K pace, stands for marathon pace.
-        assertSharpener(plan, week, plan.bands.subT10, cuts = listOf(0.4, 0.4, 0.2))
+        assertSharpener(plan, week, plan.bands.subT10)
+        assertWithinShare(plan, week)
         PlanFixtures.assertIntentHolds(plan)
     }
 
     @Test
     fun `a Singles 5K race week is a normal week whose race takes one of its sub-T days, with no taper (COR-3)`() {
-        val plan = athletePlan(singles, FIVE_K_M, DayOfWeek.SUNDAY)
+        // Seven runs from 6 h a week held there, whose normal race week fits its share of the peak less the race.
+        val plan = athletePlan(singles, FIVE_K_M, DayOfWeek.SATURDAY, hours = 6.0, runs = 7, ceilingFactor = 1.0)
         val week = raceWeek(plan)
         val sessions = week.filter { it.kind == WorkoutKind.QUALITY }
         val normal = longestEasy(plan, plan.spec.peakWeekIndex)
@@ -143,6 +182,7 @@ class TaperByDistanceTest {
         }
         assertTrue(week.none { it.kind == WorkoutKind.LONG }, "$week")
         week.filter { it.kind == WorkoutKind.EASY }.forEach { assertEquals(normal, it.volume, 1e-6, "an easy run as normal: $it") }
+        assertWithinShare(plan, week)
         PlanFixtures.assertIntentHolds(plan)
     }
 
@@ -174,14 +214,12 @@ class TaperByDistanceTest {
 
     /**
      * The sharpener 3 days out, else 2 (Copeland Tables 3.3, 3.5): 4 reps of 3 min at [repBand], then 2 at the race's
-     * pace, each with a 1 min walk; one normal session 2 or more days before it; no long run; each easy run the peak
-     * week's longest less the [cuts] of the last ones, nearest the race first, none under the method minimum.
+     * pace, each with a 1 min walk; one normal session 2 or more days before it; no long run.
      */
     private fun assertSharpener(
         plan: GeneratedPlan,
         week: List<PlannedWorkout>,
         repBand: PaceBand?,
-        cuts: List<Double>,
     ) {
         val raceBand = PlanFixtures.leaves(week.single { it.kind == WorkoutKind.RACE }).single().pace
         val sessions = week.filter { it.kind == WorkoutKind.QUALITY }
@@ -203,10 +241,21 @@ class TaperByDistanceTest {
         val normal = sessions.single { it !== sharpener }
         assertTrue(daysBefore(plan, normal) >= daysBefore(plan, sharpener) + 2, "$normal")
         assertTrue(week.none { it.kind == WorkoutKind.LONG }, "$week")
+    }
+
+    /**
+     * Each easy run of race [week] the peak week's longest less the [cuts] of the last ones, nearest the race first, an
+     * earlier one uncut, none under the method minimum.
+     */
+    private fun assertEasyCuts(
+        plan: GeneratedPlan,
+        week: List<PlannedWorkout>,
+        cuts: List<Double>,
+    ) {
         val minute = SECONDS_PER_MINUTE.toDouble()
         val longest = longestEasy(plan, plan.spec.peakWeekIndex) / minute
         val easy = week.filter { it.kind == WorkoutKind.EASY }.sortedByDescending { it.date }
-        assertEquals(cuts.size, easy.size, "$week")
+        assertTrue(easy.size >= cuts.size, "$week")
         easy.forEachIndexed { fromRace, run ->
             val cut = cuts.getOrElse(fromRace) { 0.0 }
             val expected = maxOf(singles.easyRunMinimum / minute, kotlin.math.floor(longest * (1 - cut)))
@@ -214,25 +263,41 @@ class TaperByDistanceTest {
         }
     }
 
-    /** The fixture athlete's plan over [runs] runs, at the method's volume or [hours] a week, to a [raceDistanceM] race on [raceDay]. */
+    /** Race [week]'s runs before the race, sessions included, within the taper's race-week share of the peak less the race (AC 55). */
+    private fun assertWithinShare(
+        plan: GeneratedPlan,
+        week: List<PlannedWorkout>,
+    ) {
+        val race = week.single { it.kind == WorkoutKind.RACE }.volume
+        val share = checkNotNull(plan.spec.taper).raceWeekShare * plan.weekVolume(plan.spec.peakWeekIndex)
+        assertTrue(training(plan, plan.spec.weeks - 1) <= share - race + 1e-6, "$week")
+    }
+
+    /**
+     * The fixture athlete's plan over [runs] runs, at the method's volume or [hours] a week, to a [raceDistanceM] race on
+     * [raceDay], under [ceilingFactor] × that volume, else no effective ceiling.
+     */
     private fun athletePlan(
         method: TrainingMethod,
         raceDistanceM: Double,
         raceDay: DayOfWeek,
         hours: Double? = null,
         runs: Int = 5,
-    ): GeneratedPlan =
-        PlanFixtures.planAt(
+        ceilingFactor: Double? = null,
+    ): GeneratedPlan {
+        val current = hours?.let { it * SECONDS_PER_HOUR } ?: PlanFixtures.athleteVolume(method)
+        return PlanFixtures.planAt(
             PlanFixtures.request(
                 method,
                 runsPerWeek = runs,
                 raceDistanceM = raceDistanceM,
                 raceDay = raceDay,
-                currentVolume = hours?.let { it * SECONDS_PER_HOUR } ?: PlanFixtures.athleteVolume(method),
+                currentVolume = current,
                 recentLongestRun = PlanFixtures.athleteLongestRun(method),
             ),
-            PlanFixtures.GENEROUS_CEILING,
+            ceilingFactor?.let { it * current } ?: PlanFixtures.GENEROUS_CEILING,
         )
+    }
 
     private fun raceWeek(plan: GeneratedPlan): List<PlannedWorkout> = plan.workouts.filter { it.weekIndex == plan.spec.weeks - 1 }
 

@@ -131,11 +131,13 @@ class PlanChecksTest {
             p: GeneratedPlan,
             w: Int,
         ) = p.workouts.filter { it.weekIndex == w && it.kind != WorkoutKind.RACE }.sumOf { it.volume }
-        // Race week's training raised above the half's taper week F-1, still under the peak, by a run on a free day.
+        // Race week's training raised above the half's taper week F-1, still under the peak, spread over its easy runs so
+        // none passes the per-run guard (rule 1): race week's share counts the half, so its runs are short.
         val week = plan.spec.peakWeekIndex + 2
         val day = plan.spec.folderStart.plusWeeks(week.toLong())
-        val free = (0L until 7L).map { day.plusDays(it) }.first { d -> plan.workouts.none { it.date == d } }
-        val raised = PlanFixtures.withRun(plan, free, training(plan, week - 1) - training(plan, week) + 0.05 * peak)
+        val easy = plan.workouts.filter { it.weekIndex == week && it.kind == WorkoutKind.EASY }
+        val raise = training(plan, week - 1) - training(plan, week) + 0.05 * peak
+        val raised = easy.fold(plan) { p, run -> PlanFixtures.withRun(p, run.date, run.volume + raise / easy.size) }
         val away = DateStretch(day, day)
 
         val flagged = RulesEngine.planChecks(raised, PlanFixtures.TODAY).filter { it.finding != null }.map { it.rule }
@@ -214,9 +216,9 @@ class PlanChecksTest {
         val r5 = { p: GeneratedPlan ->
             RulesEngine.planChecks(p, PlanFixtures.TODAY).filter { it.rule == Rule.R5 && it.finding != null }.map { it.rule }
         }
-        // The half's taper week F-1 cut below race week: race week no longer falls from the week before, unless F-1 is left
-        // out as the week compared against.
-        val lowF1 = scaledEasyRunning(plan, peak + 1, 0.5)
+        // The half's taper week F-1 cut below race week's training, which its share less the half keeps short: race week
+        // no longer falls from the week before, unless F-1 is left out as the week compared against.
+        val lowF1 = scaledEasyRunning(plan, peak + 1, 0.1)
         // The peak cut below the weeks before it: none of them is above an exempt peak.
         val lowPeak = scaledEasyRunning(plan, peak, 0.5)
 

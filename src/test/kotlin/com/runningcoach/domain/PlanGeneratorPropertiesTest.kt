@@ -16,6 +16,7 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
+import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.round
 import kotlin.test.assertEquals
@@ -158,6 +159,8 @@ class PlanGeneratorPropertiesTest {
                 val off = PlanGenerator.generate(spec.copy(downWeekEvery = null))
                 assertPlanShape(case, plan, current, off)
                 assertPlanShape(case, off, current)
+                assertRaceWeekBudget(plan)
+                assertRaceWeekBudget(off)
                 DownWeekChecks.assertDownWeeks(plan, off)
                 PlanFixtures.assertIntentHolds(plan)
                 PlanFixtures.assertIntentHolds(off)
@@ -463,6 +466,34 @@ class PlanGeneratorPropertiesTest {
     private fun taperAndRaceWeeks(plan: GeneratedPlan): List<Triple<WorkoutKind, LocalDate, Double>> {
         val weeks = plan.weeks.filter { it.phase == PlanPhaseName.TAPER }.map { it.index }
         return plan.workouts.filter { it.weekIndex in weeks }.map { Triple(it.kind, it.date, it.volume) }
+    }
+
+    /**
+     * Race week's budget counts its race (AC 55), for every method and race distance: its runs before the race, easy runs
+     * and sessions alike, total at most the taper's race-week share of the peak less the race, or are shakeouts at the
+     * method minimum when the race leaves none; and no race-week easy run is longer than the last training week's
+     * longest easy run.
+     */
+    private fun assertRaceWeekBudget(plan: GeneratedPlan) {
+        val spec = plan.spec
+        val unit = spec.method.volumeUnit
+        val raceWeek = spec.weeks - 1
+        val race = plan.workouts.single { it.kind == WorkoutKind.RACE }
+        val runs = plan.workouts.filter { it.weekIndex == raceWeek && it.kind != WorkoutKind.RACE }
+        val peak = PlanFixtures.weekStepVolume(plan, spec.peakWeekIndex, unit)
+        val left = checkNotNull(spec.taper).raceWeekShare * peak - PlanFixtures.stepVolume(race, unit)
+        val running = runs.sumOf { PlanFixtures.stepVolume(it, unit) }
+        assertTrue(
+            running <= maxOf(left, 0.0) + 1e-6 || onlyShakeouts(plan, raceWeek),
+            "race week's $running before the race over the share less the race, $left: $runs",
+        )
+
+        val last = plan.workouts.filter { it.weekIndex == raceWeek - 1 && it.kind != WorkoutKind.RACE }
+        val longestEasy =
+            (last.filter { it.kind == WorkoutKind.EASY }.ifEmpty { last }).maxOfOrNull { PlanFixtures.stepVolume(it, unit) } ?: 0.0
+        runs.filter { it.kind == WorkoutKind.EASY }.forEach {
+            assertTrue(PlanFixtures.stepVolume(it, unit) <= longestEasy + 1e-6, "race-week $it longer than the last week's $longestEasy")
+        }
     }
 
     /** The plan-shape properties of [plan]; [off] is the same spec with down weeks Off, which its per-run guard reads. */
@@ -1018,8 +1049,8 @@ class PlanGeneratorPropertiesTest {
     /**
      * AC 55 on a 12-week, 5-run plan to a Saturday [raceDistanceM] race at [ceilingFactor] × the athlete's current volume,
      * [hours] a week when set: the peak before the taper weeks, each taper week but the last at its share of the peak and
-     * the last, which the race's taper windows may cut, no more, and race week's easy running at its share, or under it
-     * where the race leaves race week less room.
+     * the last, which the race's taper windows may cut, no more, and race week, its race counted, at its share: its runs
+     * before the race what the race leaves of the share (a Daniels 5K or 10K exactly), or shakeouts when it leaves none.
      */
     private fun assertTaperShares(
         method: TrainingMethod,
@@ -1057,13 +1088,24 @@ class PlanGeneratorPropertiesTest {
             assertTrue(week <= share * peak + rounding, "taper week ${i + 1} $week")
         }
         val race = plan.workouts.single { it.kind == WorkoutKind.RACE }
-        when {
-            // Copeland's race weeks run normal easy runs, held to the peak with the race (AC 54), not to a share.
-            taper.raceWeek.easyCuts != null ->
-                assertTrue(raceWeekEasy + PlanFixtures.stepVolume(race, unit) <= peak + rounding, "race week $raceWeekEasy")
-            raceDistanceM <= TEN_K_M -> assertEquals(taper.raceWeekShare * peak, raceWeekEasy, rounding, "race week")
-            else -> assertTrue(raceWeekEasy <= taper.raceWeekShare * peak + rounding, "race week $raceWeekEasy")
+        // Race week's share counts its race: its runs before the race, sessions included, take what the race leaves of it.
+        val left = taper.raceWeekShare * peak - PlanFixtures.stepVolume(race, unit)
+        if (method is DanielsMethod && raceDistanceM <= TEN_K_M) {
+            assertEquals(left, raceWeekEasy, rounding, "race week")
+        } else {
+            assertTrue(raceWeekEasy <= maxOf(left, 0.0) + rounding || onlyShakeouts(plan, raceWeek), "race week $raceWeekEasy")
         }
+    }
+
+    /** Whether week [week]'s runs before its race are all shakeouts at the method minimum, as a race week its budget holds none of. */
+    private fun onlyShakeouts(
+        plan: GeneratedPlan,
+        week: Int,
+    ): Boolean {
+        val method = plan.spec.method
+        return plan.workouts
+            .filter { it.weekIndex == week && it.kind != WorkoutKind.RACE }
+            .all { it.kind == WorkoutKind.EASY && abs(PlanFixtures.stepVolume(it, method.volumeUnit) - method.easyRunMinimum) < 1e-6 }
     }
 
     @Test

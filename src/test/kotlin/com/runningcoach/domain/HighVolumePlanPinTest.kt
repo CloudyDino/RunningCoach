@@ -83,29 +83,29 @@ class HighVolumePlanPinTest {
         private val PINS =
             mapOf(
                 "DANIELS runs=5 weeks=12 10000.0 m ×1000000.0 off=[] SATURDAY" to
-                    "b6fb706bd8b785d1df220c4dc2a28aaa6ea49c017cde9d4c77e45377bf2a85c8",
+                    "799701f13f32a374aa6bb5a850273973266d749cb020b9ac32e3b76450580d58",
                 "DANIELS runs=3 weeks=18 42195.0 m ×1.0 off=[] SATURDAY" to
-                    "78fc2052f1163832e15e8f3f5d49666365c1aa253ef830598f2aa7b5a1fcfff4",
+                    "8dfbcbcd5d05e990ca9d92ef017dbdb6dc40a56f5a0774add5fff9b16957192f",
                 "DANIELS runs=7 weeks=7 10000.0 m ×3.0 off=[] SATURDAY" to
-                    "11cc2da7bde2f9e1c1992e8f96e1d589795bd5ebe1a93a3de1af404f019cc4d0",
+                    "b117814df85689ce24874ba955228339c3a56aebc94f8b4038d31419d33ca53c",
                 "DANIELS runs=5 weeks=18 42195.0 m ×1.0 off=[WEDNESDAY, SATURDAY] MONDAY" to
                     "24bf49ce4cdc6e62e2eb1df631faee3b488edb1c4ae27b3ebbf0cba667241276",
                 "SINGLES runs=5 weeks=12 10000.0 m ×1000000.0 off=[] SATURDAY" to
-                    "b456a12a46174334188f95cfbe6c2a1851d6c0e0e4773d2d3ebda1c3a16da1cf",
+                    "d8c7a3c8ad3ad532cd0ec34a947ef35a702372c369fde8d63aaff8d9da2eeab8",
                 "SINGLES runs=3 weeks=18 42195.0 m ×1.0 off=[] SATURDAY" to
-                    "fb57ff574f08a24053dd3db0ff46a83905924b1c792fb3b4ecb5cd9edf57be48",
+                    "90c8159e8a16c33c114bd71874a23c27d85ab9e985952689897aa6ccc88d9c27",
                 "SINGLES runs=7 weeks=7 10000.0 m ×3.0 off=[] SATURDAY" to
-                    "2163e1a6b4f8e4f5ebb14661824fab7343b29c7531f1f95039dca4df5fb4e78b",
+                    "d099bbb718b0b4b0f6dcd95134600d98ea002147968006d357f0c5b6d8157645",
                 "SINGLES runs=5 weeks=18 42195.0 m ×1.0 off=[WEDNESDAY, SATURDAY] MONDAY" to
                     "1351fb3e27292cb4af444b040d52d4cdbffdc897aa7ea33bf981ed3e169d5552",
                 "DANIELS runs=5 weeks=12 10000.0 m ×1000000.0 off=[] SATURDAY down=3" to
-                    "f58c3f308bae427c9c3b7273c962c369ffb5a7a8f29e96528c145bbb2fb78089",
+                    "5d00b644e5c1da76954a2683469787e8e4e3e1cae937adacaded53a91f5635e7",
                 "DANIELS runs=3 weeks=18 42195.0 m ×1.0 off=[] SATURDAY down=3" to
-                    "9ea9b3ef9bfe25ae64fe94217aad09b38d268eeb936ffd830af53f23236d4fae",
+                    "88cd5179db066785279d4f43e30f69932fcce78dac9a32a3b482128322fcc705",
                 "SINGLES runs=5 weeks=12 10000.0 m ×1000000.0 off=[] SATURDAY down=4" to
-                    "7f661a78f224f314fb4a012d252ddb34c0cec4ac1387342c20365a2b3ef0be92",
+                    "c95d9fa1c95e4abbbc254fed4809b01c5b6eb2dcfe204a5d812cf74382c61c1b",
                 "SINGLES runs=3 weeks=18 42195.0 m ×1.0 off=[] SATURDAY down=4" to
-                    "b3711952f77c4e4b9a3a4371344e6568ea6a78a55e99d878fe4e3d45e26de709",
+                    "f6e78c7d5dd01d1086cd6da7489b6b3d6a01addd9716a58a1e0ed0e531a5768a",
             )
 
         @JvmStatic

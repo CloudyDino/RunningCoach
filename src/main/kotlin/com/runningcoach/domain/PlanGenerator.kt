@@ -302,8 +302,8 @@ internal interface MethodPlanBuilder {
 
     /**
      * The most race week's runs before the race may total by the method's own shape, given the plan's peak, the last
-     * training week's and the race's volume; an easy-only race week is also held to its share of the peak
-     * ([TaperShape.raceWeekShare]) and every race week to the ceiling.
+     * training week's and the race's volume; every race week is also held to the ceiling and, its race counted, to its
+     * share of the peak ([TaperShape.raceWeekShare]).
      */
     fun raceWeekBudget(
         plan: PlanContext,
@@ -745,8 +745,9 @@ internal class PlanContext(
     /**
      * A race plan's training [weeks], the taper applied to the last of them, then race week with the race [goal]: its
      * runs before the race as the taper's [RaceWeekShape] plans them ([RaceWeek]), within the method's budget, the
-     * ceiling with the race where the race counts toward it, and, easy only, the taper's share of the peak (AC 55). A race
-     * week its time away or limited days hold is easy only, at what that race week keeps of the one planned without them.
+     * ceiling with the race where the race counts toward it, and the taper's share of the peak less the race, sessions
+     * and easy runs alike (AC 55: race week's share counts its race). A race week its time away or limited days hold is
+     * easy only, at what that race week keeps of the one planned without them.
      */
     private fun raceLayout(
         weeks: List<Week>,
@@ -762,9 +763,12 @@ internal class PlanContext(
         val peak = weeks[spec.peakWeekIndex].unscaled
         val counted = if (ProgressionRule.raceLeftOutOfVolume(race.volume, spec.currentVolume)) 0.0 else race.volume
         val bound = minOf(builder.raceWeekBudget(this, peak.volume, last.volume, race.volume), spec.volumeCeiling - counted)
-        val easyBudget = minOf(bound, taper.raceWeekShare * peak.volume)
-        // No run longer than the last week's longest, so race week reaches its budget (AC 55) without lengthening one.
-        val runCap = wholeUnits(last.workouts.maxOfOrNull { it.volume } ?: 0.0)
+        // Race week's share of the peak counts its race; its runs before the race share what the race leaves, if any.
+        val raceWeekBudget = minOf(bound, taper.raceWeekShare * peak.volume - race.volume).coerceAtLeast(0.0)
+        // No run longer than the last week's longest easy run (its longest run when it has none), so race week reaches its
+        // budget (AC 55) without lengthening one.
+        val lastEasy = last.workouts.filter { it.kind == WorkoutKind.EASY }.ifEmpty { last.workouts }
+        val runCap = wholeUnits(lastEasy.maxOfOrNull { it.volume } ?: 0.0)
         val shareTrim = longRunShareExceeded(last.workouts)
 
         // Race week's easy days share [budget] as a training week's do: as many as keep the method minimum each.
@@ -781,7 +785,7 @@ internal class PlanContext(
         // Its away days drop their runs and scale the rest, and its held days cap theirs, as a training week's do; the
         // race is exempt (AC 29, 50, 208, 209).
         val held = held(training.size, days)
-        val planned = RaceWeek(training.size, raceDate, raceBand, peak, bound, easyBudget, runCap, race.volume, shareTrim).runs()
+        val planned = RaceWeek(training.size, raceDate, raceBand, peak, bound, raceWeekBudget, runCap, race.volume, shareTrim).runs()
         val raceWeek =
             if (held.blocked.isEmpty()) {
                 planned
@@ -795,11 +799,13 @@ internal class PlanContext(
 
     /**
      * Race week [index]'s runs before the race on [raceDate], as the taper's [RaceWeekShape] plans them on the schedule's
-     * race-week days: its sharpener, with its last reps at [raceBand], then its sessions, then easy runs. A shape with
-     * [RaceWeekShape.easyCuts] gives each easy run the [peak] week's longest easy run less its cut, its sessions sized as
-     * the peak week's, while all of it fits [bound]; otherwise, and for a shape without them, the sessions are sized for
-     * [easyBudget] and the easy days share what they leave. Every run keeps [runCap]; with [shareTrim], race week's
-     * easy runs keep the long-run share of the week, its sessions and race of [raceVolume] included ([withinShare]).
+     * race-week days: its sharpener, with its last reps at [raceBand], then its sessions, then easy runs, all within
+     * [budget]. A shape with [RaceWeekShape.easyCuts] gives each easy run the [peak] week's longest easy run less its
+     * cut, its sessions sized as the peak week's, while all of it fits; otherwise, and for a shape without them, the
+     * sessions are sized for [budget] and the easy days share what they leave. A budget that holds no run leaves race
+     * week shakeouts at the method minimum on its days nearest the race, as many as [bound] holds. Every run keeps
+     * [runCap]; with [shareTrim], race week's easy runs keep the long-run share of the week, its sessions and race of
+     * [raceVolume] included ([withinShare]).
      */
     private inner class RaceWeek(
         val index: Int,
@@ -807,7 +813,7 @@ internal class PlanContext(
         val raceBand: PaceBand,
         val peak: Week,
         val bound: Double,
-        val easyBudget: Double,
+        val budget: Double,
         val runCap: Int,
         val raceVolume: Double,
         val shareTrim: Boolean,
@@ -823,7 +829,7 @@ internal class PlanContext(
                     ?.let { s ->
                         val day = days.filter { daysBefore(it) in s.daysBefore }.maxByOrNull(::daysBefore) ?: return@let null
                         builder.sharpener(this@PlanContext, s, raceBand)?.let { session(day, it) }
-                    }?.takeIf { it.volume <= bound }
+                    }?.takeIf { it.volume <= budget }
             val allowed = schedule.qualityDays.size
             val count = minOf(planned.sessions ?: (allowed - 1), allowed - if (sharpener == null) 0 else 1).coerceAtLeast(0)
             val sessionDays = mutableListOf<DayOfWeek>()
@@ -834,10 +840,23 @@ internal class PlanContext(
             }
             val fixed = listOfNotNull(sharpener)
             val easyDays = days - taken.toSet() - sessionDays.toSet()
+            val left = budget - fixed.sumOf { it.volume }
             val rest =
-                (planned.easyCuts?.let { normalWeek(it, sessionDays.sorted(), easyDays, bound - fixed.sumOf { d -> d.volume }) })
-                    ?: sharedWeek(sessionDays.sorted(), easyDays, easyBudget - fixed.sumOf { it.volume })
-            return (fixed + rest).sortedBy { it.date }
+                (planned.easyCuts?.let { normalWeek(it, sessionDays.sorted(), easyDays, left) })
+                    ?: sharedWeek(sessionDays.sorted(), easyDays, left)
+            return (fixed + rest).sortedBy { it.date }.ifEmpty { shakeouts() }
+        }
+
+        /**
+         * Race week's days nearest the race each holding a shakeout at the method minimum, as many as [bound] holds,
+         * none past [runCap]: race week when its budget holds no run.
+         */
+        private fun shakeouts(): List<Draft> {
+            if (runCap < shakeoutUnits) return emptyList()
+            val count = minOf(days.size, floorUnits(bound).coerceAtLeast(0) / shakeoutUnits)
+            return trimmed(days.takeLast(count).map { it to shakeoutUnits }, emptyList()).map { (day, units) ->
+                easyRun(dateIn(index, day), units)
+            }
         }
 
         /** [sessionDays]' sessions sized as the peak week's and [easyDays]' runs the peak week's less [cuts]; null past [budget]. */
