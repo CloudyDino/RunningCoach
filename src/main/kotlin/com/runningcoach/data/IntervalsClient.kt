@@ -198,12 +198,22 @@ class IntervalsClient(
             getWorkouts(ownerId, body.folderId).firstOrNull { it.day == body.day && it.name == body.name }
         }
 
-    /** Replaces the name and description of a workout owned by [ownerId]. */
+    /** Replaces the name and description of a workout owned by [ownerId], and its day when the body carries one. */
     suspend fun updateWorkout(
         ownerId: String,
         workoutId: Long,
         body: WorkoutUpdateDto,
     ): WorkoutDto = put("/athlete/${segment(ownerId)}/workouts/$workoutId", body)
+
+    /**
+     * Changes the fields [body] carries of [athleteId]'s calendar event [eventId] alone: no query is sent, so a retry can
+     * only change that same event again.
+     */
+    suspend fun updateEvent(
+        athleteId: String,
+        eventId: Long,
+        body: EventUpdateDto,
+    ): EventDto = put("/athlete/${segment(athleteId)}/events/$eventId", body)
 
     /** Applies the plan folder [folderId] to [athleteId]'s calendar from [startDate]. */
     suspend fun applyTrainingPlan(

@@ -215,11 +215,30 @@ data class WorkoutCreateDto(
     val description: String,
 )
 
-/** Body of `PUT /athlete/{id}/workouts/{workoutId}`. */
+/**
+ * Body of `PUT /athlete/{id}/workouts/{workoutId}`: [day], the offset from the folder start, is sent only to move the
+ * workout, and a null [description] is left out, keeping the workout's own.
+ */
 @Serializable
 data class WorkoutUpdateDto(
     val name: String,
-    val description: String,
+    val description: String?,
+    val day: Int? = null,
+)
+
+/**
+ * Body of `PUT /athlete/{id}/events/{eventId}`, which changes only the fields sent: a moved event's start, and its end
+ * shifted alike when it has one, or a swapped event's name and description; always with the event's own plan link, so
+ * it stays matched to its plan workout. Availability fields are never modelled, so never sent.
+ */
+@Serializable
+data class EventUpdateDto(
+    @SerialName("start_date_local") val startDateLocal: String? = null,
+    @SerialName("end_date_local") val endDateLocal: String? = null,
+    val name: String? = null,
+    val description: String? = null,
+    @SerialName("plan_folder_id") val planFolderId: Long?,
+    @SerialName("plan_workout_id") val planWorkoutId: Long?,
 )
 
 /** Body of `PUT /athlete/{id}/training-plan`; `trainingPlanStartDate` has the form `YYYY-MM-DD`. */

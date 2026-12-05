@@ -32,6 +32,11 @@ object CheckNames {
     const val LONG_RUN = "long-run"
     const val RACE_DATE = "race-date"
     const val CALENDAR = "calendar"
+
+    // A move's read-back (move SPEC AC 98-100).
+    const val MOVE_WORKOUT = "move-workout"
+    const val MOVE_EVENT = "move-event"
+    const val EVENT_LINK = "event-link"
 }
 
 /** The athlete's applied plan from `/training-plan`. */

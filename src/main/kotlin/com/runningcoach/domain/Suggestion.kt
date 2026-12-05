@@ -386,4 +386,5 @@ fun fingerprint(
     comparedValues: List<String>,
 ): String = "$ruleId|${workoutId ?: "-"}|" + sha256Hex(encodedText + "\n" + comparedValues.joinToString("|"))
 
-private fun sha256Hex(text: String): String = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.toByteArray()))
+/** [text]'s SHA-256 as lowercase hex: a suggestion's fingerprint, and a move preview's (`MoveService`). */
+internal fun sha256Hex(text: String): String = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.toByteArray()))

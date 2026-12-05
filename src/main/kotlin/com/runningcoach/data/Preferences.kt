@@ -163,7 +163,8 @@ object PlanOrigin {
  * recovered race ([goalRaceDate] tells them apart), and [postRaceVolume] the latter's V_race. [revisedFrom] names the
  * folder a revised plan replaced, and [realignedLayoff] is a realigned plan's layoff. Every field defaults to what a record
  * from before it reads as: a Race plan with down weeks Off and nothing else (AC 187); [StoredPlanRecordSerializer] reads
- * the shapes earlier builds wrote.
+ * the shapes earlier builds wrote. [movedEvents] maps each calendar event a move wrote whose plan link read back dropped,
+ * or could not be read back, to the plan workout it holds (event id to workout id; move SPEC AC 101, 105).
  */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
@@ -197,6 +198,7 @@ data class PlanRecord(
     val revisedFrom: Long? = null,
     val realignedLayoff: DateRangeRecord? = null,
     val postRaceVolume: Double? = null,
+    val movedEvents: Map<Long, Long> = emptyMap(),
 ) {
     /** Whether the folder is verified as an external plan (rule differences INFO); any origin but [PlanOrigin.GENERATED] is. */
     val external: Boolean get() = origin != PlanOrigin.GENERATED

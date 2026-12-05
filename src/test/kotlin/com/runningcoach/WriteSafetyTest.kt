@@ -14,6 +14,7 @@ import com.runningcoach.app.ThresholdWriter
 import com.runningcoach.app.VerificationRunner
 import com.runningcoach.data.ApplyPlanDto
 import com.runningcoach.data.EventDto
+import com.runningcoach.data.EventUpdateDto
 import com.runningcoach.data.FolderCreateDto
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.data.SportSettingsUpdateDto
@@ -63,7 +64,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Proves that only the three write paths (plan creation, Accept and the confirmed threshold write) can change
+ * Proves that only the four write paths (plan creation, Accept, the confirmed threshold write and a workout move) can change
  * intervals.icu, that the one removal is plan creation's delete of a replaced plan's workouts, one event at a time, and
  * that library writes are always under the owner.
  */
@@ -83,6 +84,7 @@ class WriteSafetyTest {
             "applyTrainingPlan",
             "updateSportSettings",
             "deleteEvent",
+            "updateEvent",
         )
     private val writeCall = Regex("""\.(${writeCalls.joinToString("|")})\(""")
     private val writeMethod = Regex("""HttpMethod\.(Post|Put|Delete)\b""")
@@ -191,11 +193,22 @@ class WriteSafetyTest {
     ): Set<String> = files.filterValues { pattern.containsMatchIn(it) }.keys
 
     @Test
-    fun `AC 105 write calls appear only in PlanWriter, AcceptService and ThresholdWriter and write methods only in IntervalsClient`() {
+    fun `AC 105 write calls appear only in the four write paths' sources and write methods only in IntervalsClient`() {
         val all = sources()
 
-        assertEquals(setOf("app/PlanWriter.kt", "app/AcceptService.kt", "app/ThresholdWriter.kt"), matching(all, writeCall))
+        assertEquals(
+            setOf("app/PlanWriter.kt", "app/AcceptService.kt", "app/ThresholdWriter.kt", "app/MoveService.kt"),
+            matching(all, writeCall),
+        )
         assertEquals(setOf("data/IntervalsClient.kt"), matching(all, writeMethod))
+    }
+
+    @Test
+    fun `move AC 137 and 138 the event update changes one event by id with no query, called only from MoveService`() {
+        val client = sources("data").getValue("data/IntervalsClient.kt")
+
+        assertTrue("put(\"/athlete/\${segment(athleteId)}/events/\$eventId\", body)" in clientBodies(client).getValue("updateEvent"))
+        assertEquals(setOf("app/MoveService.kt"), matching(sources(), Regex("""\.updateEvent\(""")))
     }
 
     @Test
@@ -215,6 +228,7 @@ class WriteSafetyTest {
                 FolderCreateDto::class to FolderCreateDto.serializer().descriptor,
                 WorkoutCreateDto::class to WorkoutCreateDto.serializer().descriptor,
                 WorkoutUpdateDto::class to WorkoutUpdateDto.serializer().descriptor,
+                EventUpdateDto::class to EventUpdateDto.serializer().descriptor,
                 ApplyPlanDto::class to ApplyPlanDto.serializer().descriptor,
                 SportSettingsUpdateDto::class to SportSettingsUpdateDto.serializer().descriptor,
             )

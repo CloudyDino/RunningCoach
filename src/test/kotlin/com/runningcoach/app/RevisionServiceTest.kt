@@ -239,7 +239,7 @@ class RevisionServiceTest {
                 val body = IntervalsJson.decodeFromString(WorkoutUpdateDto.serializer(), server.requests.last().body)
                 val i = workouts.indexOfFirst { it.id == id }
                 val old = workouts[i]
-                val doc = runCatching { parsed(body.description) }.getOrDefault(old.workoutDoc)
+                val doc = runCatching { parsed(checkNotNull(body.description)) }.getOrDefault(old.workoutDoc)
                 workouts[i] = old.copy(name = body.name, description = body.description, workoutDoc = doc)
                 respondJson(json(workouts[i]))
             }

@@ -80,7 +80,7 @@ object MoveCheck {
     const val RACE_FIXED = "The race is fixed."
     const val RAN_TODAY = "You've already run today; today's workout stays."
     const val NO_TIME_ZONE = "Set your time zone in intervals.icu to move workouts."
-    private const val PAST = "Dates before today can't be changed."
+    const val PAST = "Dates before today can't be changed."
     private const val CROWDED = "That day has more than one workout; choose another day."
     private const val NOT_IN_PLAN = "That workout is not in this plan."
     private const val NO_START = "This plan's folder has no start date."

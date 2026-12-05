@@ -73,6 +73,7 @@ data class CalendarEvent(
         /** [category] of the athlete's goal races, in priority order, as intervals.icu spells them (SPEC AC 150). */
         const val RACE_A = "RACE_A"
         const val RACE_B = "RACE_B"
+        const val RACE_C = "RACE_C"
     }
 }
 

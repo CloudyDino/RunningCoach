@@ -162,6 +162,37 @@ class IntervalsClientWriteTest {
             )
         }
 
+    @Test
+    fun `move AC 137 an event update PUTs exactly the fields sent to one event by id, with no query`() =
+        runTest {
+            server.onJson(HttpMethod.Put, "/athlete/$ATHLETE/events/77", body = """{"id":77,"category":"WORKOUT","start_date_local":"x"}""")
+
+            val event = client.updateEvent(ATHLETE, 77, EventUpdateDto("2026-01-07T00:00:00", planFolderId = FOLDER_ID, planWorkoutId = 9))
+
+            assertEquals(77, event.id)
+            val write = server.writes().single()
+            assertEquals("PUT /athlete/$ATHLETE/events/77", "${write.method} ${write.path}")
+            assertEquals(emptyMap(), write.query)
+            assertEquals(
+                Json.parseToJsonElement("""{"start_date_local":"2026-01-07T00:00:00","plan_folder_id":$FOLDER_ID,"plan_workout_id":9}"""),
+                Json.parseToJsonElement(write.body),
+            )
+        }
+
+    @Test
+    fun `move AC 77 a workout update sends its day only when moving it, and leaves out a missing description`() =
+        runTest {
+            server.onJson(HttpMethod.Put, "$WORKOUTS/42", body = """{"id":42}""")
+
+            client.updateWorkout(OWNER, 42, WorkoutUpdateDto("Easy", null, day = 3))
+            client.updateWorkout(OWNER, 42, WorkoutUpdateDto("Easy", "- 5km Z2 Pace"))
+
+            assertEquals(
+                listOf("""{"name":"Easy","day":3}""", """{"name":"Easy","description":"- 5km Z2 Pace"}""").map(Json::parseToJsonElement),
+                server.writes().map { Json.parseToJsonElement(it.body) },
+            )
+        }
+
     private fun posts() = server.requests.filter { it.method == "POST" }
 
     private companion object {

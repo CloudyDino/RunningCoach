@@ -1,0 +1,674 @@
+package com.runningcoach.app
+
+import com.runningcoach.data.AwayPeriodRecord
+import com.runningcoach.data.PlanRecord
+import com.runningcoach.data.PreferencesStore
+import com.runningcoach.domain.CheckNames
+import com.runningcoach.domain.CheckStatus
+import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.MoveCheck
+import com.runningcoach.testing.FakeIntervalsServer
+import com.runningcoach.testing.InMemorySecretStore
+import com.runningcoach.testing.RecordedRequest
+import com.runningcoach.testing.respondJson
+import com.runningcoach.testing.testClient
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+/**
+ * The move write path (move SPEC AC 76–96, 101–105, 141–143, 156) against a stateful synthetic intervals.icu: the
+ * owner's folder from Mon 7 Dec 2026 and the coached athlete's calendar, every request asserted on the request log.
+ */
+class MoveServiceTest {
+    @TempDir
+    lateinit var dir: Path
+
+    private val server = FakeIntervalsServer()
+    private val start = LocalDate.of(2026, 12, 7)
+
+    // The app clock reads [now] whenever it is read, so a test may move it on past midnight.
+    private var now: Instant = start.atTime(8, 0).toInstant(ZoneOffset.UTC)
+
+    private fun clockIn(zone: ZoneId): Clock =
+        object : Clock() {
+            override fun getZone(): ZoneId = zone
+
+            override fun withZone(zone: ZoneId): Clock = clockIn(zone)
+
+            override fun instant(): Instant = now
+        }
+
+    private val store by lazy { PreferencesStore(dir.resolve("preferences.json")) }
+
+    private class Workout(
+        val id: Long,
+        var day: Int,
+        var name: String,
+        var description: String?,
+    )
+
+    private class Event(
+        val id: Long,
+        val category: String,
+        var start: String,
+        var end: String?,
+        var name: String?,
+        var description: String?,
+        var folderId: Long?,
+        var workoutId: Long?,
+    )
+
+    /** What a PUT does: answer and apply; refuse with a 400; answer an unreadable 2xx, applying the change or not. */
+    private enum class Put { OK, REJECT, UNREADABLE_APPLIED, UNREADABLE_IGNORED }
+
+    /** How the server keeps an event's plan link on a PUT: as sent, dropped, or pointing at another workout. */
+    private enum class Link { KEPT, DROPPED, ELSEWHERE }
+
+    /** A stateful stand-in for the owner's folder [FOLDER_ID] and the coached athlete's calendar. */
+    private inner class Intervals {
+        var appliedId: Long? = FOLDER_ID
+        var ownerApplied: Long? = null
+        var timezone: String? = "UTC"
+        var link = Link.KEPT
+        var runToday = false
+        var failReadBack = false
+
+        // Queued outcomes of the PUTs to a path; once used up, a PUT is OK.
+        val puts = mutableMapOf<String, ArrayDeque<Put>>()
+
+        val workouts =
+            listOf(
+                Workout(3001, 1, "Easy 4 mi", "- 4mi easy"),
+                Workout(3002, 2, "Easy 5 mi", "- 5mi easy"),
+                Workout(3003, 6, "Long Run 8 mi", "- 8mi long"),
+                Workout(3004, 8, "Easy 4 mi", "- 4mi easy"),
+                Workout(3005, 9, "Easy 5 mi", "- 5mi easy"),
+                Workout(3006, 13, "Long Run 8 mi", "- 8mi long"),
+            )
+        val events =
+            workouts
+                .map {
+                    Event(
+                        it.id + EVENT_OFFSET,
+                        "WORKOUT",
+                        "${start.plusDays(it.day.toLong())}T00:00:00",
+                        null,
+                        it.name,
+                        it.description,
+                        FOLDER_ID,
+                        it.id,
+                    )
+                }.toMutableList()
+
+        init {
+            server.on(HttpMethod.Get, "/athlete/$COACHED/training-plan") {
+                respondJson("""{"training_plan_id":$appliedId,"timezone":${JsonPrimitive(timezone)}}""")
+            }
+            server.on(HttpMethod.Get, "/athlete/$OWNER/training-plan") { respondJson("""{"training_plan_id":$ownerApplied}""") }
+            server.on(HttpMethod.Get, "/athlete/$OWNER/folders") {
+                respondJson("""[{"id":$FOLDER_ID,"name":"Winter block","start_date_local":"${start}T00:00:00"}]""")
+            }
+            server.on(HttpMethod.Get, "/athlete/$OWNER/workouts") {
+                if (failReadBack && server.writes().isNotEmpty()) return@on respondJson("{}", HttpStatusCode.BadRequest)
+                respondJson(
+                    workouts.joinToString(",", "[", "]") {
+                        """{"id":${it.id},"folder_id":$FOLDER_ID,"day":${it.day},"name":"${it.name}","description":${JsonPrimitive(
+                            it.description,
+                        )}}"""
+                    },
+                )
+            }
+            server.on(HttpMethod.Get, "/athlete/$COACHED/events") {
+                respondJson(
+                    events.joinToString(",", "[", "]") {
+                        """{"id":${it.id},"category":"${it.category}","start_date_local":"${it.start}","end_date_local":${JsonPrimitive(
+                            it.end,
+                        )},""" +
+                            """"name":${JsonPrimitive(it.name)},"description":${JsonPrimitive(it.description)},""" +
+                            """"plan_folder_id":${it.folderId},"plan_workout_id":${it.workoutId}}"""
+                    },
+                )
+            }
+            server.on(HttpMethod.Get, "/athlete/$COACHED/activities") {
+                val today = LocalDate.ofInstant(now, ZoneOffset.UTC)
+                respondJson(if (runToday) """[{"id":"r1","start_date_local":"${today}T06:30:00","type":"Run"}]""" else "[]")
+            }
+            server.on(HttpMethod.Put, "/athlete/$OWNER/workouts/\\d+") { request ->
+                val path = request.url.encodedPath.substringAfter("/api/v1")
+                val workout = workouts.single { it.id == path.substringAfterLast('/').toLong() }
+                val body = lastBody()
+                put(path) {
+                    body.string("name")?.let { workout.name = it }
+                    if ("description" in body) workout.description = body.string("description")
+                    body.string("day")?.let { workout.day = it.toInt() }
+                }
+            }
+            server.on(HttpMethod.Put, "/athlete/$COACHED/events/\\d+") { request ->
+                val path = request.url.encodedPath.substringAfter("/api/v1")
+                val event = events.single { it.id == path.substringAfterLast('/').toLong() }
+                val body = lastBody()
+                put(path) {
+                    body.string("start_date_local")?.let { event.start = it }
+                    body.string("end_date_local")?.let { event.end = it }
+                    body.string("name")?.let { event.name = it }
+                    if ("description" in body) event.description = body.string("description")
+                    event.folderId = body.long("plan_folder_id").takeIf { link != Link.DROPPED }
+                    event.workoutId =
+                        when (link) {
+                            Link.KEPT -> body.long("plan_workout_id")
+                            Link.DROPPED -> null
+                            Link.ELSEWHERE -> OTHER_WORKOUT_ID
+                        }
+                }
+            }
+        }
+
+        private fun io.ktor.client.engine.mock.MockRequestHandleScope.put(
+            path: String,
+            apply: () -> Unit,
+        ) = when (puts[path]?.removeFirstOrNull() ?: Put.OK) {
+            Put.OK -> respondJson("{\"id\":1}").also { apply() }
+            Put.REJECT -> respondJson("{}", HttpStatusCode.BadRequest)
+            Put.UNREADABLE_APPLIED -> respondJson("not json").also { apply() }
+            Put.UNREADABLE_IGNORED -> respondJson("not json")
+        }
+
+        fun event(workoutId: Long) = events.single { it.id == workoutId + EVENT_OFFSET }
+    }
+
+    private fun lastBody(): JsonObject = Json.parseToJsonElement(server.requests.last().body).jsonObject
+
+    private fun JsonObject.string(key: String): String? = (get(key) as? JsonPrimitive)?.takeUnless { it is JsonNull }?.contentOrNull
+
+    private fun JsonObject.long(key: String): Long? = (get(key) as? JsonPrimitive)?.longOrNull
+
+    private fun record(athleteId: String = COACHED) =
+        PlanRecord(FOLDER_ID, OWNER, athleteId, MethodId.DANIELS.name, requestedStartDate = start.toString())
+
+    private lateinit var session: AthleteSession
+
+    private fun service(record: PlanRecord? = record()): MoveService {
+        store.update {
+            it.copy(
+                plans = listOfNotNull(record).associateBy { r -> r.folderId.toString() },
+                athleteNames = mapOf(OWNER to "Ada Owner", COACHED to "Bea Coached"),
+            )
+        }
+        val services = AppServices({ server.engine }, InMemorySecretStore(), store, clockIn(ZoneOffset.UTC), {}, {})
+        session = AthleteSession(testClient(server), OWNER, listOf(OWNER, COACHED), services)
+        session.select(COACHED)
+        return MoveService(session)
+    }
+
+    private suspend fun MoveService.ready(
+        source: Long,
+        destination: LocalDate,
+    ): MovePreview = assertIs<MovePreviewResult.Ready>(preview(FOLDER_ID, source, destination)).preview
+
+    private fun RecordedRequest.line() = "$method $path"
+
+    private fun RecordedRequest.json(): JsonObject = Json.parseToJsonElement(body).jsonObject
+
+    private fun writes() = server.writes().map { it.line() }
+
+    private fun dec(day: Int) = LocalDate.of(2026, 12, day)
+
+    @Test
+    fun `AC 76 to 78, 84 to 86 and 141 a move sends the owner's workout PUT then the athlete's event PUT, and nothing else`() =
+        runTest {
+            val intervals = Intervals()
+            val service = service()
+            val preview = service.ready(3002, dec(10))
+            assertEquals(emptyList(), preview.check.hardBlocks + preview.check.violations.map { it.label })
+
+            val result = assertIs<MoveSaveResult.Success>(service.save(preview, accepted = false, reason = ""))
+
+            assertEquals(listOf("PUT /athlete/$OWNER/workouts/3002", "PUT /athlete/$COACHED/events/9002"), writes())
+            val (workout, event) = server.writes().map { it.json() }
+            assertEquals(setOf("name", "description", "day"), workout.keys)
+            assertEquals(
+                3,
+                workout
+                    .getValue("day")
+                    .jsonPrimitive.content
+                    .toInt(),
+            )
+            assertEquals("Easy 5 mi", workout.getValue("name").jsonPrimitive.content)
+            assertEquals(setOf("start_date_local", "plan_folder_id", "plan_workout_id"), event.keys)
+            assertEquals("2026-12-10T00:00:00", event.getValue("start_date_local").jsonPrimitive.content)
+            assertEquals(listOf(FOLDER_ID, 3002L), listOf("plan_folder_id", "plan_workout_id").map { event.long(it) })
+            assertTrue(server.writes().all { it.query.isEmpty() })
+            assertEquals(
+                listOf(CheckStatus.PASS, CheckStatus.PASS, CheckStatus.PASS),
+                listOf(CheckNames.MOVE_WORKOUT, CheckNames.MOVE_EVENT, CheckNames.EVENT_LINK).map { n ->
+                    result.report.checks
+                        .single { it.name == n }
+                        .status
+                },
+            )
+            // Every other workout keeps its day, name and description (AC 141).
+            assertEquals(listOf(1, 3, 6, 8, 9, 13), intervals.workouts.map { it.day })
+            assertEquals("- 5mi easy", intervals.workouts.single { it.id == 3002L }.description)
+        }
+
+    @Test
+    fun `AC 79 a moved event keeps its time of day and shifts its end by the same days`() =
+        runTest {
+            val intervals = Intervals()
+            intervals.event(3002).apply {
+                start = "2026-12-09T07:30:00"
+                end = "2026-12-10T00:00:00"
+            }
+            val service = service()
+
+            assertIs<MoveSaveResult.Success>(service.save(service.ready(3002, dec(11)), false, ""))
+
+            val event = server.writes().last().json()
+            assertEquals("2026-12-11T07:30:00", event.getValue("start_date_local").jsonPrimitive.content)
+            assertEquals("2026-12-12T00:00:00", event.getValue("end_date_local").jsonPrimitive.content)
+        }
+
+    @Test
+    fun `AC 80 to 82 a swap rewrites both workout slots then both events in place, each with the other's session`() =
+        runTest {
+            val intervals = Intervals()
+            intervals.event(3002).name = "Easy 5 mi (calendar)"
+            val service = service()
+            val preview = service.ready(3001, dec(9))
+            assertEquals(2, preview.check.changes.size)
+
+            assertIs<MoveSaveResult.Success>(service.save(preview, false, ""))
+
+            assertEquals(
+                listOf(
+                    "PUT /athlete/$OWNER/workouts/3001",
+                    "PUT /athlete/$OWNER/workouts/3002",
+                    "PUT /athlete/$COACHED/events/9001",
+                    "PUT /athlete/$COACHED/events/9002",
+                ),
+                writes(),
+            )
+            val (a, b, ea, eb) = server.writes().map { it.json() }
+            assertEquals(mapOf("name" to "Easy 5 mi", "description" to "- 5mi easy"), a.mapValues { it.value.jsonPrimitive.content })
+            assertEquals(mapOf("name" to "Easy 4 mi", "description" to "- 4mi easy"), b.mapValues { it.value.jsonPrimitive.content })
+            assertEquals("Easy 5 mi (calendar)", ea.string("name"))
+            assertEquals(listOf(FOLDER_ID, 3001L), listOf(ea.long("plan_folder_id"), ea.long("plan_workout_id")))
+            assertEquals("Easy 4 mi", eb.string("name"))
+            assertEquals(3002L, eb.long("plan_workout_id"))
+            assertTrue(listOf(a, b, ea, eb).none { "day" in it || "start_date_local" in it }, "${server.writes()}")
+            // Slots keep their ids and days; the calendar keeps its dates.
+            assertEquals(listOf(1, 2), intervals.workouts.take(2).map { it.day })
+            assertEquals("2026-12-08T00:00:00", intervals.event(3001).start)
+        }
+
+    @Test
+    fun `AC 83 and 104 a move on an unapplied plan writes the workout only and skips the event checks`() =
+        runTest {
+            Intervals().appliedId = null
+            val service = service()
+
+            val result = assertIs<MoveSaveResult.Success>(service.save(service.ready(3002, dec(10)), false, ""))
+
+            assertEquals(listOf("PUT /athlete/$OWNER/workouts/3002"), writes())
+            val skipped = result.report.checks.filter { it.status == CheckStatus.SKIPPED }
+            assertEquals(listOf(CheckNames.MOVE_EVENT, CheckNames.EVENT_LINK), skipped.map { it.name })
+            assertTrue(skipped.all { it.detail == "plan not applied" })
+        }
+
+    @Test
+    fun `AC 87 while a write for the athlete is in flight Save is Busy and sends nothing`() =
+        runTest {
+            Intervals()
+            val service = service()
+            val preview = service.ready(3002, dec(10))
+            val started = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val other =
+                async {
+                    session.writes.runOrBusy(COACHED, Unit) {
+                        started.complete(Unit)
+                        release.await()
+                    }
+                }
+            started.await()
+
+            assertEquals(MoveSaveResult.Busy, service.save(preview, false, ""))
+            release.complete(Unit)
+            other.await()
+            assertEquals(emptyList(), writes())
+        }
+
+    @Test
+    fun `AC 88 an event field changed since the preview makes Save Stale with a fresh preview, and nothing is sent`() =
+        runTest {
+            val intervals = Intervals()
+            val service = service()
+            val preview = service.ready(3002, dec(10))
+            intervals.event(3002).description = "- 6mi easy"
+
+            val stale = assertIs<MoveSaveResult.Stale>(service.save(preview, false, ""))
+
+            assertTrue(stale.refreshedPreview.snapshotFingerprint != preview.snapshotFingerprint)
+            assertEquals(emptyList(), writes())
+        }
+
+    @Test
+    fun `AC 90 a preview from 23 59 is Stale after athlete-local midnight, checked again for the new day, with nothing sent`() =
+        runTest {
+            now = dec(9).atTime(23, 59).toInstant(ZoneOffset.UTC)
+            Intervals()
+            val service = service()
+            val preview = service.ready(3002, dec(10))
+            assertEquals(emptyList(), preview.check.hardBlocks)
+            now = dec(10).atStartOfDay().toInstant(ZoneOffset.UTC)
+
+            val stale = assertIs<MoveSaveResult.Stale>(service.save(preview, false, ""))
+
+            assertEquals(listOf(MoveCheck.PAST), stale.refreshedPreview.check.hardBlocks)
+            assertEquals(emptyList(), writes())
+        }
+
+    @Test
+    fun `AC 91 a run completed today after the preview stops a move of today's workout with the ran-today block`() =
+        runTest {
+            now = dec(9).atTime(8, 0).toInstant(ZoneOffset.UTC)
+            val intervals = Intervals()
+            val service = service()
+            val preview = service.ready(3002, dec(10))
+            intervals.runToday = true
+
+            val stale = assertIs<MoveSaveResult.Stale>(service.save(preview, false, ""))
+
+            assertEquals(listOf("You've already run today; today's workout stays."), stale.refreshedPreview.check.hardBlocks)
+            assertEquals(emptyList(), writes())
+        }
+
+    @Test
+    fun `AC 156 an away period added after the preview makes Save Stale with the unavailable day in the fresh check`() =
+        runTest {
+            Intervals()
+            val service = service()
+            val preview = service.ready(3002, dec(10))
+            store.updateAthlete(COACHED) { it.copy(awayPeriods = listOf(AwayPeriodRecord("2026-12-10", "2026-12-10", note = "Trip"))) }
+
+            val stale = assertIs<MoveSaveResult.Stale>(service.save(preview, true, "fine"))
+
+            assertEquals(
+                listOf("Unavailable day"),
+                stale.refreshedPreview.check.violations
+                    .map { it.label },
+            )
+            assertEquals(emptyList(), writes())
+        }
+
+    @Test
+    fun `AC 6 and 92 a plan another connected athlete has applied is disabled, and refused at Save with nothing sent`() =
+        runTest {
+            val intervals = Intervals()
+            val service = service()
+            val preview = service.ready(3002, dec(10))
+            intervals.ownerApplied = FOLDER_ID
+            val reason = "This plan is also applied to Ada Owner; moving it would leave their calendar out of step."
+
+            assertEquals(MoveSaveResult.NotWritable(reason), service.save(preview, false, ""))
+            assertEquals(MovePreviewResult.Disabled(reason), service.preview(FOLDER_ID, 3002, dec(10)))
+            assertEquals(MoveEntryStatus.Disabled(reason), service.entryStatus(FOLDER_ID, 3002))
+            assertEquals(emptyList(), writes())
+        }
+
+    @Test
+    fun `AC 7, 8 and 10 a plan with no record, another athlete's unapplied plan or no time zone disables Move`() =
+        runTest {
+            val intervals = Intervals()
+
+            assertEquals(
+                MoveEntryStatus.Disabled("Choose this plan's method to move its workouts."),
+                service(null).entryStatus(FOLDER_ID, 3002),
+            )
+            intervals.appliedId = null
+            assertEquals(
+                MoveEntryStatus.Disabled("This plan belongs to Ada Owner; select Ada Owner to move its workouts."),
+                service(record(OWNER)).entryStatus(FOLDER_ID, 3002),
+            )
+            intervals.appliedId = FOLDER_ID
+            intervals.timezone = "Not/AZone"
+            assertEquals(
+                MoveEntryStatus.Disabled("Set your time zone in intervals.icu to move workouts."),
+                service().entryStatus(FOLDER_ID, 3002),
+            )
+            intervals.timezone = "UTC"
+            assertEquals(MoveEntryStatus.Enabled, service().entryStatus(FOLDER_ID, 3002))
+            assertEquals(emptyList(), writes())
+        }
+
+    @Test
+    fun `AC 2 and 9 a past workout, and today's once the athlete has run, has no enabled Move`() =
+        runTest {
+            now = dec(9).atTime(8, 0).toInstant(ZoneOffset.UTC)
+            val intervals = Intervals()
+            val service = service()
+
+            assertEquals(MoveEntryStatus.Disabled(MoveCheck.PAST), service.entryStatus(FOLDER_ID, 3001))
+            assertEquals(MoveEntryStatus.Enabled, service.entryStatus(FOLDER_ID, 3002))
+            intervals.runToday = true
+            assertEquals(MoveEntryStatus.Disabled(MoveCheck.RAN_TODAY), service.entryStatus(FOLDER_ID, 3002))
+        }
+
+    @Test
+    fun `AC 28 and 65 a hard block, or a violation not accepted with a reason, is never written`() =
+        runTest {
+            Intervals()
+            val service = service()
+            store.updateAthlete(COACHED) { it.copy(awayPeriods = listOf(AwayPeriodRecord("2026-12-10", "2026-12-10"))) }
+            val violating = service.ready(3002, dec(10))
+
+            assertIs<MoveSaveResult.NotWritable>(service.save(service.ready(3002, dec(5)), true, "reason"))
+            assertEquals(MoveSaveResult.NotWritable(MoveService.DEVIATION_NEEDED), service.save(violating, false, "reason"))
+            assertEquals(MoveSaveResult.NotWritable(MoveService.DEVIATION_NEEDED), service.save(violating, true, "  "))
+            assertEquals(emptyList(), writes())
+            assertIs<MoveSaveResult.Success>(service.save(violating, true, "Trip cancelled"))
+        }
+
+    @Test
+    fun `AC 93 an event PUT refused after the workout PUT restores the workout's day, and the failure names the event call`() =
+        runTest {
+            val intervals = Intervals()
+            intervals.puts["/athlete/$COACHED/events/9002"] = ArrayDeque(listOf(Put.REJECT))
+            val service = service()
+
+            val failure = assertIs<MoveSaveResult.Failure>(service.save(service.ready(3002, dec(10)), false, ""))
+
+            assertEquals("PUT /athlete/$COACHED/events/9002", failure.failedCall)
+            assertTrue("Restored workout 3002" in failure.message, failure.message)
+            assertEquals(
+                listOf("PUT /athlete/$OWNER/workouts/3002", "PUT /athlete/$COACHED/events/9002", "PUT /athlete/$OWNER/workouts/3002"),
+                writes(),
+            )
+            assertEquals(
+                2L,
+                server
+                    .writes()
+                    .last()
+                    .json()
+                    .long("day"),
+            )
+            assertEquals(2, intervals.workouts.single { it.id == 3002L }.day)
+        }
+
+    @Test
+    fun `AC 94 a refused swap PUT restores each object already written, with pre-swap values, last written first`() =
+        runTest {
+            val intervals = Intervals()
+            intervals.puts["/athlete/$COACHED/events/9002"] = ArrayDeque(listOf(Put.REJECT))
+            val service = service()
+
+            assertIs<MoveSaveResult.Failure>(service.save(service.ready(3001, dec(9)), false, ""))
+
+            assertEquals(
+                listOf(
+                    "PUT /athlete/$OWNER/workouts/3001",
+                    "PUT /athlete/$OWNER/workouts/3002",
+                    "PUT /athlete/$COACHED/events/9001",
+                    "PUT /athlete/$COACHED/events/9002",
+                    "PUT /athlete/$COACHED/events/9001",
+                    "PUT /athlete/$OWNER/workouts/3002",
+                    "PUT /athlete/$OWNER/workouts/3001",
+                ),
+                writes(),
+            )
+            assertEquals(listOf("Easy 4 mi", "Easy 5 mi"), intervals.workouts.take(2).map { it.name })
+            assertEquals(listOf("Easy 4 mi", "Easy 5 mi"), listOf(intervals.event(3001).name, intervals.event(3002).name))
+        }
+
+    @Test
+    fun `AC 95 a PUT that may have landed is read once, landed the move goes on, not landed what was written is restored`() =
+        runTest {
+            val intervals = Intervals()
+            intervals.puts["/athlete/$COACHED/events/9002"] = ArrayDeque(listOf(Put.UNREADABLE_APPLIED, Put.UNREADABLE_IGNORED))
+            val service = service()
+
+            assertIs<MoveSaveResult.Success>(service.save(service.ready(3002, dec(10)), false, ""))
+            assertEquals(2, server.writes().size)
+
+            val back = service.ready(3002, dec(11))
+            val failure = assertIs<MoveSaveResult.Failure>(service.save(back, false, ""))
+            assertTrue("Restored workout 3002" in failure.message, failure.message)
+            assertEquals(3, intervals.workouts.single { it.id == 3002L }.day)
+            assertEquals("2026-12-10T00:00:00", intervals.event(3002).start)
+        }
+
+    @Test
+    fun `AC 96 a failed restore names the workout and the event that now disagree, with both dates`() =
+        runTest {
+            val intervals = Intervals()
+            intervals.puts["/athlete/$COACHED/events/9002"] = ArrayDeque(listOf(Put.REJECT))
+            intervals.puts["/athlete/$OWNER/workouts/3002"] = ArrayDeque(listOf(Put.OK, Put.REJECT))
+            val service = service()
+
+            val failure = assertIs<MoveSaveResult.Failure>(service.save(service.ready(3002, dec(10)), false, ""))
+
+            assertTrue("workout 3002 on Thu 10 Dec 2026" in failure.message, failure.message)
+            assertTrue("event 9002 on Wed 9 Dec 2026" in failure.message, failure.message)
+        }
+
+    @Test
+    fun `AC 101 a moved event read back without its plan link is matched by id in the plan record, and the move succeeds`() =
+        runTest {
+            Intervals().link = Link.DROPPED
+            val service = service()
+
+            val result = assertIs<MoveSaveResult.Success>(service.save(service.ready(3002, dec(10)), false, ""))
+
+            val link = result.report.checks.single { it.name == CheckNames.EVENT_LINK }
+            assertEquals(CheckStatus.INFO to "plan link dropped; matched by event id", link.status to link.detail)
+            assertEquals(
+                mapOf(9002L to 3002L),
+                store
+                    .load()
+                    .plans
+                    .getValue(FOLDER_ID.toString())
+                    .movedEvents,
+            )
+        }
+
+    @Test
+    fun `AC 102 a moved event read back linked to another workout fails, maps nothing and sends nothing more`() =
+        runTest {
+            Intervals().link = Link.ELSEWHERE
+            val service = service()
+
+            val failed = assertIs<MoveSaveResult.VerificationFailed>(service.save(service.ready(3002, dec(10)), false, ""))
+
+            assertEquals(listOf(CheckNames.EVENT_LINK), failed.report.failing.map { it.name })
+            assertEquals(2, server.writes().size)
+            assertEquals(
+                emptyMap(),
+                store
+                    .load()
+                    .plans
+                    .getValue(FOLDER_ID.toString())
+                    .movedEvents,
+            )
+            assertTrue(server.requests.takeLastWhile { it.method != "PUT" }.all { it.method == "GET" })
+        }
+
+    @Test
+    fun `AC 105 a failed read-back is written but not verified, restores nothing and maps the moved event`() =
+        runTest {
+            Intervals().failReadBack = true
+            val service = service()
+
+            val failure = assertIs<MoveSaveResult.Failure>(service.save(service.ready(3002, dec(10)), false, ""))
+
+            assertEquals("GET /athlete/$OWNER/workouts", failure.failedCall)
+            assertTrue("written but not verified" in failure.message, failure.message)
+            assertEquals(2, server.writes().size)
+            assertEquals(
+                mapOf(9002L to 3002L),
+                store
+                    .load()
+                    .plans
+                    .getValue(FOLDER_ID.toString())
+                    .movedEvents,
+            )
+        }
+
+    @Test
+    fun `AC 142 and 143 a note and another plan's workout on the destination make no swap and get no request`() =
+        runTest {
+            val intervals = Intervals()
+            intervals.events += Event(7001, "NOTE", "2026-12-10T00:00:00", null, "Dentist", null, null, null)
+            intervals.events += Event(7002, "WORKOUT", "2026-12-10T00:00:00", null, "Club run", null, 999, 99901)
+            val service = service()
+            val preview = service.ready(3002, dec(10))
+
+            assertEquals(1, preview.check.changes.size)
+            assertIs<MoveSaveResult.Success>(service.save(preview, false, ""))
+            assertEquals(listOf("PUT /athlete/$OWNER/workouts/3002", "PUT /athlete/$COACHED/events/9002"), writes())
+        }
+
+    @Test
+    fun `AC 139 no move or swap body carries an availability field`() =
+        runTest {
+            Intervals()
+            val service = service()
+            service.save(service.ready(3002, dec(10)), false, "")
+            service.save(service.ready(3001, dec(10)), false, "")
+
+            val keys = server.writes().flatMap { it.json().keys }.toSet()
+            assertTrue(
+                keys.isNotEmpty() && keys.none { it in setOf("training_availability", "max_training_time", "can_train_sports") },
+                "$keys",
+            )
+        }
+
+    private companion object {
+        const val OWNER = "i900001"
+        const val COACHED = "i900002"
+        const val FOLDER_ID = 300L
+        const val EVENT_OFFSET = 6000L
+        const val OTHER_WORKOUT_ID = 4999L
+    }
+}

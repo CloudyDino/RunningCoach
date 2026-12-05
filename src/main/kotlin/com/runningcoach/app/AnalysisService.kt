@@ -206,6 +206,15 @@ internal fun revisable(
 /** The method a plan with this record is read under: the one it names, else Daniels, also with no record. */
 val PlanRecord?.trainingMethod: TrainingMethod get() = this?.methodId?.let(::methodFor) ?: DanielsMethod()
 
+/**
+ * The weekly runs [plan]'s rules judge it at: [record]'s, else its busiest week's count. An empty folder has no runs to
+ * share a week's volume between; one keeps the per-run division defined.
+ */
+internal fun runsPerWeek(
+    record: PlanRecord?,
+    plan: AnalysedPlan?,
+): Int = (record?.runsPerWeek ?: plan?.let { p -> (0 until p.weekCount).maxOfOrNull { p.week(it).size } } ?: 1).coerceAtLeast(1)
+
 /** Assembles the rules engine's input for the selected athlete from intervals.icu, with GET requests only (AC 95). */
 class AnalysisService(
     private val session: AthleteSession,
@@ -252,9 +261,7 @@ class AnalysisService(
         val storedRaceDate = record?.goalRaceDate?.let(LocalDate::parse)
         val plan = folder?.let { classify(it, workouts, record, method) }
         val raceDate = storedRaceDate ?: plan?.workouts?.filter { it.kind == WorkoutKind.RACE }?.minOfOrNull { it.date }
-        // An empty folder has no runs to share a week's volume between; one keeps the per-run division defined.
-        val runsPerWeek =
-            (record?.runsPerWeek ?: plan?.let { p -> (0 until p.weekCount).maxOfOrNull { p.week(it).size } } ?: 1).coerceAtLeast(1)
+        val runsPerWeek = runsPerWeek(record, plan)
         val unit = method.volumeUnit
         val applied = folder != null && folder.id == planDto.trainingPlanId
         val ceiling = effectiveCeiling(settings, unit, plan?.takeIf { applied }, record)
