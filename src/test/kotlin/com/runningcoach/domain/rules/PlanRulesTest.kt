@@ -55,7 +55,6 @@ import com.runningcoach.domain.ZonePoint
 import com.runningcoach.domain.formatPace
 import com.runningcoach.domain.hasLabel
 import com.runningcoach.domain.midSecPerMi
-import com.runningcoach.domain.wireText
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.withBasis
 import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
@@ -404,7 +403,7 @@ class PlanRulesTest {
                 i,
                 w,
                 ->
-                val steps = if (wirePaces) w.steps.map(::atWirePace) else w.steps
+                val steps = if (wirePaces) PlanFixtures.atWirePaces(w.steps) else w.steps
                 PlanWorkout(i + 1L, RuleFixtures.FOLDER_ID, w.day, w.name, w.description, WorkoutDoc(steps))
             }
         val folder = FolderSnapshot(RuleFixtures.FOLDER_ID, spec.name, spec.folderStart)
@@ -542,22 +541,6 @@ class PlanRulesTest {
 
         assertEquals(emptyList(), RulesEngine.analyse(analysis).filter { it.ruleId in volumeRules }.map { it.reason }, case)
     }
-
-    /** [node] with every pace at the whole seconds its workout text writes (`9:21/mi-10:24/mi`). */
-    private fun atWirePace(node: StepNode): StepNode =
-        when (node) {
-            is RepeatBlock -> node.copy(steps = node.steps.map { atWirePace(it) as LeafStep })
-            is LeafStep ->
-                node.copy(
-                    pace =
-                        node.pace?.let { band ->
-                            val (fast, slow) = band.wireText().split("-").map { parsePace(it.removeSuffix("/mi")) }
-                            PaceBand(fast, slow)
-                        },
-                )
-        }
-
-    private fun parsePace(text: String): Double = text.split(":").let { (m, s) -> m.toDouble() * 60 + s.toDouble() }
 
     @Test
     fun `QA-3 a generated plan peaking at its ceiling, read back at its written paces, gets no rule 1 cut`() {

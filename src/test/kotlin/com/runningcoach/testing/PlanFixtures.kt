@@ -14,6 +14,7 @@ import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodBands
+import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.PlanAvailability
 import com.runningcoach.domain.PlanGenerator
 import com.runningcoach.domain.PlanGoalInput
@@ -28,11 +29,13 @@ import com.runningcoach.domain.PlannedWorkout
 import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.RecoveryRace
+import com.runningcoach.domain.RepeatBlock
 import com.runningcoach.domain.RulesEngine
 import com.runningcoach.domain.SECONDS_PER_MINUTE
 import com.runningcoach.domain.SinglesMethod
 import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.StepLabels
+import com.runningcoach.domain.StepNode
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.TrainingMethod
@@ -45,6 +48,7 @@ import com.runningcoach.domain.Zone
 import com.runningcoach.domain.hasLabel
 import com.runningcoach.domain.leaves
 import com.runningcoach.domain.volume
+import com.runningcoach.domain.wireText
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -225,6 +229,26 @@ object PlanFixtures {
             availability = availability,
             limitedWeekdays = limitedWeekdays,
         )
+
+    /**
+     * [steps] with every pace at the whole seconds its workout text writes (`9:21/mi-10:24/mi`), as intervals.icu reads
+     * the workout back (QA-3).
+     */
+    fun atWirePaces(steps: List<StepNode>): List<StepNode> =
+        steps.map { node ->
+            when (node) {
+                is RepeatBlock -> node.copy(steps = atWirePaces(node.steps).map { it as LeafStep })
+                is LeafStep -> node.copy(pace = node.pace?.let(::atWirePace))
+            }
+        }
+
+    private fun atWirePace(band: PaceBand): PaceBand {
+        val (fast, slow) =
+            band.wireText().split("-").map { end ->
+                end.removeSuffix("/mi").split(":").let { (m, s) -> m.toDouble() * SECONDS_PER_MINUTE + s.toDouble() }
+            }
+        return PaceBand(fast, slow)
+    }
 
     /** [request]'s validated spec; the request must validate Ok. */
     fun spec(request: PlanRequest): PlanSpec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request), "$request").spec

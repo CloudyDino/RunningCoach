@@ -205,6 +205,11 @@ data class AnalysisInput(
     val realignInput: RealignInput? = null,
     /** The deviations [plan]'s record stores as accepted for its moved workouts (move SPEC AC 110). */
     val acceptedDeviations: List<AcceptedDeviation> = emptyList(),
+    /**
+     * Whether rule 1 leaves out each down week of [planIntent] and the week after it, as it does for the generator's own
+     * shape; false when it judges a user's move, which a down week does not excuse (QA-4).
+     */
+    val downWeeksExempt: Boolean = true,
 ) {
     /**
      * The first day an Away or Realign card's plan changes: today, or tomorrow once [activities] hold today's run

@@ -689,6 +689,76 @@ class MoveCheckTest {
         }
     }
 
+    /**
+     * QA-4's plan: a 27.6 mi a week runner's 13-week Daniels 10K on Sat 6 Mar 2027 at the default ceiling, running Tue,
+     * Wed, Thu, Sat and Sun with down weeks every 4th week, and the move of its week [from]'s long run to the Monday of
+     * week [from] + 1, judged as the calendar judges a move on the plan's first day. Its peak weeks already read back a
+     * hair over the ceiling, which once hid the move's real excess (QA-3).
+     */
+    private fun qa4Move(from: Int): Pair<MoveCheckResult, GeneratedPlan> {
+        val base =
+            PlanFixtures.request(
+                DANIELS,
+                weeks = 13,
+                runsPerWeek = 5,
+                unavailableDays = setOf(DayOfWeek.MONDAY, DayOfWeek.FRIDAY),
+                ceiling = null,
+                currentVolume = mi(27.55),
+                recentLongestRun = mi(8.0),
+                downWeekEvery = 3,
+            )
+        val generated = PlanGenerator.generate(PlanFixtures.spec(base.copy(volumeCeiling = PlanRequestValidator.defaultCeiling(base))))
+        val spec = generated.spec
+        val raceDate = checkNotNull(spec.raceDate)
+        // Read back as intervals.icu holds it, at the text's whole-second paces, so its peak weeks sit a hair over the ceiling.
+        val written = generated.written().map { it.copy(doc = WorkoutDoc(PlanFixtures.atWirePaces(checkNotNull(it.doc).steps))) }
+        val plan = WorkoutClassifier.classify(generated.previewFolder, written, DANIELS, generated.bands, raceDate, spec.startDate)
+        val long = plan.workouts.single { it.weekIndex == from && it.kind == WorkoutKind.LONG }
+        val input =
+            MoveCheckInput(
+                plan = plan,
+                sourceWorkoutId = long.workout.id,
+                destination = spec.folderStart.plusWeeks(from + 1L),
+                today = spec.folderStart,
+                timeZoneValid = true,
+                completedRunToday = false,
+                calendarSpans = emptyList(),
+                raceEvents = emptyList(),
+                raceDate = raceDate,
+                intent = generated.intent,
+                external = false,
+                runsPerWeek = spec.runsPerWeek,
+                effectiveCeiling = spec.volumeCeiling,
+                basis = spec.basis,
+            )
+        return MoveCheck.check(input) to generated
+    }
+
+    @Test
+    fun `QA-4 a peak week's long run moved onto the next peak week's Monday is flagged above the ceiling`() {
+        val (_, generated) = qa4Move(0)
+        val ceiling = checkNotNull(generated.spec.volumeCeiling)
+        val peak = (0 until generated.spec.weeks - 1).first { w -> generated.weekVolume(w) > ceiling - mi(0.5) }
+
+        val (result, _) = qa4Move(peak)
+
+        val volume = result.violations.single { it.label == Rule.R1.checkName }
+        assertEquals(generated.spec.folderStart.plusWeeks(peak + 1L), volume.weekMonday)
+        assertTrue("ceiling" in volume.problem, volume.problem)
+    }
+
+    @Test
+    fun `QA-4 a long run moved into a down week, making it bigger than the build weeks around it, is above the safe build rate`() {
+        val (_, generated) = qa4Move(0)
+        val down = generated.intent.downWeekIndexes.min()
+
+        val (result, _) = qa4Move(down - 1)
+
+        val volume = result.violations.single { it.label == Rule.R1.checkName }
+        assertEquals(generated.spec.folderStart.plusWeeks(down.toLong()), volume.weekMonday)
+        assertEquals("Weekly volume above the safe build rate", volume.problem)
+    }
+
     private companion object {
         const val RACE_WEEK = 15L
         const val UNREACHED = 1e9

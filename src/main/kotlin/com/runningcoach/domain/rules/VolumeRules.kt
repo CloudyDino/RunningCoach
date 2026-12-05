@@ -52,7 +52,8 @@ internal object VolumeRules {
      * method's shortest easy run; long runs, sessions and races are untouched. One draft per changed run, plus one
      * advisory naming what the floor leaves over (AC 46, 77). Then one advisory per run from today longer than the
      * per-run limit, which is never cut automatically (AC 79). A week the plan's intent exempts is held to no rise, and
-     * a Post-race plan, whose volume its recovery sets, to nothing (SPEC AC 180). A plan whose intent stores its week
+     * a Post-race plan, whose volume its recovery sets, to nothing (SPEC AC 180); a move ([AnalysisInput.downWeeksExempt]
+     * false) holds a down week and the week after it to their levels too (QA-4). A plan whose intent stores its week
      * levels is held to them (AC 218).
      */
     fun rule1(input: AnalysisInput): List<RuleDraft> {
@@ -63,7 +64,9 @@ internal object VolumeRules {
         val step = ProgressionRule.perSessionStep(plan.method.volumeUnit, plan.paces[Zone.E]?.fastSecPerMi)
         val planBasis = input.planBasis
         val basis = planBasis ?: input.athleteBasis
-        val exempt = exemptWeeks(input, plan, start)
+        // A user's move is held to the levels in a down week and the week after it too (QA-4).
+        val exempt =
+            if (input.downWeeksExempt) exemptWeeks(input, plan, start) else intent.heldWeekIndexes(start, plan.requestedStartDate)
         val levels = ProgressionRule.planLevels(plan, intent, planBasis, input.runsPerWeek)
         val rises =
             if (levels != null) {

@@ -94,8 +94,9 @@ athlete's past maximum, and a plan that is not applied sets none. The allowed vo
 
 Decision: a plan the app built records its intent: its down weeks and its away, limited and return-window days. Rules
 1, 2 and 5 leave out each down week, the week after it and every week holding one of those days, since the generator
-shaped them on purpose; a limited weekday of the run pattern exempts no week. A revised or realigned plan's record
-stores the levels rule 1 holds it to (see Revised folders).
+shaped them on purpose (the move check holds a down week and the week after it to rule 1, see Moving workouts); a
+limited weekday of the run pattern exempts no week. A revised or realigned plan's record stores the levels rule 1
+holds it to (see Revised folders).
 
 A week passes its allowed volume, and the ceiling, by at most the rounding tolerance below. Decision (QA report,
 2026-12-05): the ceiling used to allow nothing, and a plan the app built with its peak weeks exactly on the ceiling was
@@ -348,8 +349,8 @@ and chapter) or is marked as the app's own choice.
 - **Rounding tolerance**: the generator sizes runs in tenths of a mile (Daniels) or whole minutes (Singles) and
   floors them, so a week may land up to 2 of those units, 0.2 mi or 2 min, from the volume its level gives it. Rule 1
   lets a week pass its allowed volume and the ceiling by that much, and the safe-build warning treats a ceiling within
-  it of the safe-ramp peak as that peak. It is a fifth of a 1 mi step and under any time plan's one-step rise, so a real step
-  is never inside it. app default (no book source)
+  it of the safe-ramp peak as that peak. It is a fifth of a 1 mi step and under any time plan's one-step rise, so a
+  real step is never inside it. app default (no book source)
 - **Partial first week**: a plan that starts after a Monday is still dated from the Monday on or before its start, as
   intervals.icu requires, and opens with a lead-in week: easy runs on the scheduled run days from the start date on, a
   long run only when its day is one of them, no quality session, and full week 1's volume prorated by the runs it
@@ -706,7 +707,11 @@ move again under the athlete's write lock and stops, with a fresh preview, if an
   "above the safe build rate" or "above the ceiling and the safe build rate" for the limit the week passes, "Run above
   the safe build rate" for a run past the per-run limit, "Long run over its share of the week" and so on; a stored
   accepted deviation keeps the check's name, and its line reads as that rule's problem ("Weekly volume above its
-  limits" for rule 1). app default (no book source)
+  limits" for rule 1). Decision (QA report, 2026-12-05): a move is the user's change, not the generator's shape, so
+  rule 1 judges it without the down-week exemptions: a down week and the week after it are held to their progression
+  levels (a down week to the level of the week it replaced) and to the ceiling like any other week, and a long run moved
+  into a down week that makes it bigger than the build weeks around it is "above the safe build rate". Analysing the
+  generator's own plan keeps the exemptions. app default (no book source)
 - **Back-to-back hard days**: a moved long run or quality session may not sit the day before or after another long run or
   session, across week boundaries too; a pair of hard days the move does not touch is never reported. app default (no
   book source)

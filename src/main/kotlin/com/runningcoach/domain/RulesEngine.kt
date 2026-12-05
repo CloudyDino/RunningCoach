@@ -94,7 +94,8 @@ object RulesEngine {
     /**
      * [planFindings], each with the workouts its suggestions are about ([RuleDraft.about]), workout id to date: those a
      * move's accepted deviation of that finding covers (move SPEC AC 110, 120, 122); and the problems they name
-     * ([RuleDraft.problem]), which a move's warning shows.
+     * ([RuleDraft.problem]), which a move's warning shows. With [downWeeksExempt] false, as a user's move is judged, rule
+     * 1 holds a down week and the week after it to their levels too (QA-4).
      */
     fun planFindingTargets(
         plan: AnalysedPlan,
@@ -105,11 +106,13 @@ object RulesEngine {
         basis: ProgressionBasis,
         planBasis: ProgressionBasis?,
         intent: PlanIntent,
+        downWeeksExempt: Boolean = true,
     ): Map<PlanFinding, FindingDetail> {
         val checked = Rule.entries.filter { it.checks(plan.method.id, intent.planType) }.toSet()
         val targets = linkedMapOf<PlanFinding, MutableMap<Long, LocalDate>>()
         val problems = mutableMapOf<PlanFinding, MutableSet<String>>()
-        drafts(planInput(plan, today, runsPerWeek, ceiling, raceDate, basis, planBasis, intent))
+        val input = planInput(plan, today, runsPerWeek, ceiling, raceDate, basis, planBasis, intent).copy(downWeeksExempt = downWeeksExempt)
+        drafts(input)
             .filter { draft -> draft.target.let { it == null || it.date >= today } }
             .forEach { draft ->
                 val rule = Rule.of(draft.ruleId)?.takeIf { it in checked } ?: return@forEach

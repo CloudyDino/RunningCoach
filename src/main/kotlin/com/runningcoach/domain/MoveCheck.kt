@@ -351,9 +351,10 @@ object MoveCheck {
 
     /**
      * Each plan-check rule finding of the [moved] plan in a week where the [current] plan has none of that rule (AC 56,
-     * 57), labelled with the rule's check name; both plans judged as the plan builder's checks judge one. It concerns the
-     * moved [sessions] that land in its week, or all of them when none does or it has no week, and targets the workouts
-     * the rule's suggestions there are about, which may be other workouts of that week.
+     * 57), labelled with the rule's check name; both plans judged as the plan builder's checks judge one, but for rule 1
+     * holding the down weeks and the weeks after them to their levels, as the generator's shape excuses no move (QA-4).
+     * It concerns the moved [sessions] that land in its week, or all of them when none does or it has no week, and
+     * targets the workouts the rule's suggestions there are about, which may be other workouts of that week.
      */
     private fun ruleTable(
         input: MoveCheckInput,
@@ -373,6 +374,8 @@ object MoveCheck {
                 input.basis,
                 planBasis,
                 input.intent,
+                // A down week, planned lighter, excuses none of the user's moves into it (QA-4).
+                downWeeksExempt = false,
             )
         val before = findings(current).keys
         val after = findings(moved)
