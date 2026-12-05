@@ -57,13 +57,31 @@ internal object SinglesPlanBuilder : MethodPlanBuilder {
         return if (sessions.any { it == null }) null else sessions.filterNotNull()
     }
 
-    /** Race week with the race no higher than the peak (AC 54). */
-    override fun raceWeekBudget(
+    /**
+     * A Copeland race week ([RaceWeekShape.easyCuts]: Tables 3.3 and 3.5, the 5K's normal week of ch. 4) is the normal
+     * week with the race in the long run's place, so it is not held to the peak with its race; a marathon's race week is
+     * (AC 54).
+     */
+    override fun raceWeekBound(
         plan: PlanContext,
         peakVolume: Double,
         lastWeekVolume: Double,
         raceVolume: Double,
-    ): Double = peakVolume - raceVolume
+    ): Double = if (plan.taper.raceWeek.easyCuts != null) peakVolume else peakVolume - raceVolume
+
+    /**
+     * A Copeland race week's budget is the normal training week, the [peak], less its cuts to the last easy runs before
+     * the race, each a share of the normal easy run ([PlanContext.normalEasyUnits]); its race, in the long run's place, is
+     * not counted. A marathon's race week takes its share of the peak less the race, as Daniels' does.
+     */
+    override fun raceWeekBudget(
+        plan: PlanContext,
+        peak: Week,
+        raceVolume: Double,
+    ): Double {
+        val cuts = plan.taper.raceWeek.easyCuts ?: return super.raceWeekBudget(plan, peak, raceVolume)
+        return peak.volume - cuts.sum() * plan.normalEasyUnits(peak) * plan.unit
+    }
 
     /**
      * Copeland's sharpener (Tables 3.3, 3.5): warm-up, [sharpener]'s reps at the sub-T band of its rep distance's race

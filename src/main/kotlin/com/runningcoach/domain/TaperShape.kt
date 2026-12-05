@@ -7,7 +7,8 @@ import java.time.DayOfWeek
  * [weekShares] are the weeks between the peak week and race week, in order, each at most its share of the peak week's
  * volume; [raceWeek] is what race week runs before the race, and race week, its race counted, is at most [raceWeekShare]
  * of the peak, so its runs before the race take what the race leaves of that share, shakeouts at the method minimum when
- * it leaves none. The peak is [weeks] + 1 weeks before race week.
+ * it leaves none; a Copeland race week ([RaceWeekShape.easyCuts]) takes its own normal week less its cuts instead
+ * ([MethodPlanBuilder.raceWeekBudget]). The peak is [weeks] + 1 weeks before race week.
  */
 data class TaperShape(
     val weekShares: List<Double>,
@@ -46,9 +47,9 @@ data class TaperShape(
  * before the race and nearest it ([TrainingMethod.qualityMinDaysBeforeRace]), none the day after another; null keeps
  * every session of the schedule's week but the one the race replaces. A [sharpener] comes first, 2-3 days out, and
  * counts among the week's sessions. [easyCuts] null shares the rest of race week's budget out as easy running
- * ([TaperShape.raceWeekShare]); otherwise every easy run is as long as the peak week's, the last ones before the race
- * shortened by these shares, nearest the race first, while the week fits that budget, and shares it as for null when
- * not.
+ * ([TaperShape.raceWeekShare]); otherwise race week is a Copeland week: every easy run is as long as the peak week's
+ * normal easy run, the last ones before the race shortened by these shares, nearest the race first, none longer, within
+ * the normal week less those cuts, its race not counted, and shares that budget as for null when it does not fit.
  */
 data class RaceWeekShape(
     val sessions: Int? = 0,

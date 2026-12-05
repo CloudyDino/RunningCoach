@@ -22,7 +22,7 @@ class SinglesGeneratorTest {
 
     @ParameterizedTest(name = "runs={0} weeks={1} race={2} ceiling×{3}")
     @MethodSource("grid")
-    fun `race-week running outside the race is at most 0_6 of the peak and below the week before (AC 55)`(
+    fun `race-week running outside the race is within its budget and below the week before (AC 55)`(
         runs: Int,
         weeks: Int,
         raceDistanceM: Double,
@@ -35,7 +35,10 @@ class SinglesGeneratorTest {
         val before = plan.weekVolume(raceWeek - 1)
         val peak = plan.weekVolume(raceWeek - 3)
         assertTrue(easy < before, "race week $easy s vs previous $before s")
-        assertTrue(easy <= 0.6 * peak + SECONDS_PER_MINUTE, "race week $easy s vs peak $peak s")
+        // A 10K's Copeland race week (Table 3.3) is its normal week less its cuts, the race not counted; a marathon's at
+        // most 0.6 of the peak.
+        val budget = PlanFixtures.copelandBudget(plan) ?: (0.6 * peak + SECONDS_PER_MINUTE)
+        assertTrue(easy <= budget + 1e-6, "race week $easy s vs budget $budget s")
     }
 
     @ParameterizedTest(name = "runs={0} weeks={1} race={2} ceiling×{3}")

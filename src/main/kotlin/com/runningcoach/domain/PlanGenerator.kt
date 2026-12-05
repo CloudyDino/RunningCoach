@@ -302,15 +302,25 @@ internal interface MethodPlanBuilder {
 
     /**
      * The most race week's runs before the race may total by the method's own shape, given the plan's peak, the last
-     * training week's and the race's volume; every race week is also held to the ceiling and, its race counted, to its
-     * share of the peak ([TaperShape.raceWeekShare]).
+     * training week's and the race's volume; every race week is also held to the ceiling and to its [raceWeekBudget].
      */
-    fun raceWeekBudget(
+    fun raceWeekBound(
         plan: PlanContext,
         peakVolume: Double,
         lastWeekVolume: Double,
         raceVolume: Double,
     ): Double
+
+    /**
+     * What race week's runs before the race total at most, within [raceWeekBound], given the plan's [peak] week and the
+     * race's volume: by default (Daniels, after Pfitzinger) its share of the peak counts its race (AC 55), so its runs
+     * take what the race leaves of [TaperShape.raceWeekShare] of the peak.
+     */
+    fun raceWeekBudget(
+        plan: PlanContext,
+        peak: Week,
+        raceVolume: Double,
+    ): Double = plan.taper.raceWeekShare * peak.volume - raceVolume
 
     /** The steps of a race-week [sharpener] whose last reps run at [goalBand]; null for a method without one. */
     fun sharpener(
@@ -730,6 +740,13 @@ internal class PlanContext(
     private fun floorUnits(volume: Double): Int = VolumeMath.floorUnits(volume, unit)
 
     /**
+     * A normal training week's easy run in whole units: [week]'s longest, the method minimum when it has none. A Copeland
+     * race week (Tables 3.3 and 3.5) runs its easy runs at this length, the last ones cut, and none longer.
+     */
+    fun normalEasyUnits(week: Week): Int =
+        week.workouts.filter { it.kind == WorkoutKind.EASY }.maxOfOrNull { wholeUnits(it.volume) } ?: shakeoutUnits
+
+    /**
      * The plan's weeks: a race plan's training weeks, the taper applied to the last of them, then race week
      * ([raceLayout]); a Base plan's, its easy runs carrying its hill sprints ([withHillSprints]); a Maintenance plan's;
      * a Post-race plan's [recoveryWeeks].
@@ -744,10 +761,10 @@ internal class PlanContext(
 
     /**
      * A race plan's training [weeks], the taper applied to the last of them, then race week with the race [goal]: its
-     * runs before the race as the taper's [RaceWeekShape] plans them ([RaceWeek]), within the method's budget, the
-     * ceiling with the race where the race counts toward it, and the taper's share of the peak less the race, sessions
-     * and easy runs alike (AC 55: race week's share counts its race). A race week its time away or limited days hold is
-     * easy only, at what that race week keeps of the one planned without them.
+     * runs before the race as the taper's [RaceWeekShape] plans them ([RaceWeek]), sessions and easy runs alike within
+     * the method's bound and budget ([MethodPlanBuilder.raceWeekBudget]: a share of the peak less the race, AC 55, or a
+     * Copeland week's normal week less its cuts) and the ceiling with the race where the race counts toward it. A race
+     * week its time away or limited days hold is easy only, at what that race week keeps of the one planned without them.
      */
     private fun raceLayout(
         weeks: List<Week>,
@@ -762,13 +779,14 @@ internal class PlanContext(
         val race = draft(raceDate, WorkoutKind.RACE, listOf(raceStep), null)
         val peak = weeks[spec.peakWeekIndex].unscaled
         val counted = if (ProgressionRule.raceLeftOutOfVolume(race.volume, spec.currentVolume)) 0.0 else race.volume
-        val bound = minOf(builder.raceWeekBudget(this, peak.volume, last.volume, race.volume), spec.volumeCeiling - counted)
-        // Race week's share of the peak counts its race; its runs before the race share what the race leaves, if any.
-        val raceWeekBudget = minOf(bound, taper.raceWeekShare * peak.volume - race.volume).coerceAtLeast(0.0)
-        // No run longer than the last week's longest easy run (its longest run when it has none), so race week reaches its
-        // budget (AC 55) without lengthening one.
+        val bound = minOf(builder.raceWeekBound(this, peak.volume, last.volume, race.volume), spec.volumeCeiling - counted)
+        // The method's budget: a share of the peak less the race, or a Copeland week's own normal week less its cuts.
+        val raceWeekBudget = minOf(bound, builder.raceWeekBudget(this, peak, race.volume)).coerceAtLeast(0.0)
+        // No run longer than a Copeland week's normal easy run, or else than the last week's longest easy run (its longest
+        // run when it has none), so race week reaches its budget (AC 55) without lengthening one.
         val lastEasy = last.workouts.filter { it.kind == WorkoutKind.EASY }.ifEmpty { last.workouts }
-        val runCap = wholeUnits(lastEasy.maxOfOrNull { it.volume } ?: 0.0)
+        val runCap =
+            if (taper.raceWeek.easyCuts != null) normalEasyUnits(peak) else wholeUnits(lastEasy.maxOfOrNull { it.volume } ?: 0.0)
         val shareTrim = longRunShareExceeded(last.workouts)
 
         // Race week's easy days share [budget] as a training week's do: as many as keep the method minimum each.
@@ -800,12 +818,12 @@ internal class PlanContext(
     /**
      * Race week [index]'s runs before the race on [raceDate], as the taper's [RaceWeekShape] plans them on the schedule's
      * race-week days: its sharpener, with its last reps at [raceBand], then its sessions, then easy runs, all within
-     * [budget]. A shape with [RaceWeekShape.easyCuts] gives each easy run the [peak] week's longest easy run less its
-     * cut, its sessions sized as the peak week's, while all of it fits; otherwise, and for a shape without them, the
-     * sessions are sized for [budget] and the easy days share what they leave. A budget that holds no run leaves race
-     * week shakeouts at the method minimum on its days nearest the race, as many as [bound] holds. Every run keeps
-     * [runCap]; with [shareTrim], race week's easy runs keep the long-run share of the week, its sessions and race of
-     * [raceVolume] included ([withinShare]).
+     * [budget]. A shape with [RaceWeekShape.easyCuts] gives each easy run the [peak] week's normal easy run less its
+     * cut ([normalEasyUnits]), its sessions sized as the peak week's, while all of it fits; otherwise, and for a shape
+     * without them, the sessions are sized for [budget] and the easy days share what they leave. A budget that holds no
+     * run leaves race week shakeouts at the method minimum on its days nearest the race, as many as [bound] holds. Every
+     * run keeps [runCap]; with [shareTrim], race week's easy runs keep the long-run share of the week, its sessions and
+     * race of [raceVolume] included ([withinShare]).
      */
     private inner class RaceWeek(
         val index: Int,
@@ -875,7 +893,7 @@ internal class PlanContext(
                         ?: return null
                 }
             if (sessions.size < sessionDays.size) return null
-            val normal = peak.workouts.filter { it.kind == WorkoutKind.EASY }.maxOfOrNull { wholeUnits(it.volume) } ?: shakeoutUnits
+            val normal = normalEasyUnits(peak)
             val easy =
                 easyDays
                     .reversed()

@@ -102,7 +102,7 @@ internal object DanielsPlanBuilder : MethodPlanBuilder {
     }
 
     /** Strictly below the last training week, race week judged by its training, the race left out ([shapeVolume]). */
-    override fun raceWeekBudget(
+    override fun raceWeekBound(
         plan: PlanContext,
         peakVolume: Double,
         lastWeekVolume: Double,

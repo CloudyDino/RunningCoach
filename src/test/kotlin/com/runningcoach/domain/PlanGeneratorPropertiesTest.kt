@@ -469,10 +469,12 @@ class PlanGeneratorPropertiesTest {
     }
 
     /**
-     * Race week's budget counts its race (AC 55), for every method and race distance: its runs before the race, easy runs
-     * and sessions alike, total at most the taper's race-week share of the peak less the race, or are shakeouts at the
-     * method minimum when the race leaves none; and no race-week easy run is longer than the last training week's
-     * longest easy run.
+     * Race week's budget, for every method and race distance: a Copeland race week (Singles 5K, 10K and half; Tables 3.3
+     * and 3.5) runs at most its normal week less its cuts, the race not counted ([PlanFixtures.copelandBudget]), and no
+     * easy run longer than the normal easy run; any other race week counts its race (AC 55): its runs before the race,
+     * easy runs and sessions alike, total at most the taper's race-week share of the peak less the race, or are shakeouts
+     * at the method minimum when the race leaves none, and no easy run is longer than the last training week's longest
+     * easy run.
      */
     private fun assertRaceWeekBudget(plan: GeneratedPlan) {
         val spec = plan.spec
@@ -481,18 +483,23 @@ class PlanGeneratorPropertiesTest {
         val race = plan.workouts.single { it.kind == WorkoutKind.RACE }
         val runs = plan.workouts.filter { it.weekIndex == raceWeek && it.kind != WorkoutKind.RACE }
         val peak = PlanFixtures.weekStepVolume(plan, spec.peakWeekIndex, unit)
-        val left = checkNotNull(spec.taper).raceWeekShare * peak - PlanFixtures.stepVolume(race, unit)
+        val copeland = PlanFixtures.copelandBudget(plan)
+        val left = copeland ?: (checkNotNull(spec.taper).raceWeekShare * peak - PlanFixtures.stepVolume(race, unit))
         val running = runs.sumOf { PlanFixtures.stepVolume(it, unit) }
         assertTrue(
             running <= maxOf(left, 0.0) + 1e-6 || onlyShakeouts(plan, raceWeek),
-            "race week's $running before the race over the share less the race, $left: $runs",
+            "race week's $running before the race over its budget, $left: $runs",
         )
 
         val last = plan.workouts.filter { it.weekIndex == raceWeek - 1 && it.kind != WorkoutKind.RACE }
         val longestEasy =
-            (last.filter { it.kind == WorkoutKind.EASY }.ifEmpty { last }).maxOfOrNull { PlanFixtures.stepVolume(it, unit) } ?: 0.0
+            if (copeland != null) {
+                PlanFixtures.normalEasy(plan)
+            } else {
+                (last.filter { it.kind == WorkoutKind.EASY }.ifEmpty { last }).maxOfOrNull { PlanFixtures.stepVolume(it, unit) } ?: 0.0
+            }
         runs.filter { it.kind == WorkoutKind.EASY }.forEach {
-            assertTrue(PlanFixtures.stepVolume(it, unit) <= longestEasy + 1e-6, "race-week $it longer than the last week's $longestEasy")
+            assertTrue(PlanFixtures.stepVolume(it, unit) <= longestEasy + 1e-6, "race-week $it longer than $longestEasy")
         }
     }
 
@@ -720,12 +727,11 @@ class PlanGeneratorPropertiesTest {
                 .filter {
                     it.weekIndex == raceWeek && it.kind != WorkoutKind.RACE
                 }.sumOf { PlanFixtures.stepVolume(it, unit) }
-        // A race week of normal easy runs (Copeland's tables) is held to the peak with the race (AC 54), not to a share.
+        // A Copeland race week is its normal week less its cuts, its race in the long run's place and not counted, not a share.
         if (taper.raceWeek.easyCuts == null) {
             assertTrue(raceWeekEasy <= raceWeekShare * volumes[peak] + rounding, "AC 55 race week $raceWeekEasy")
         } else {
-            val raceVolume = PlanFixtures.stepVolume(plan.workouts.single { it.kind == WorkoutKind.RACE }, unit)
-            assertTrue(raceWeekEasy + raceVolume <= volumes[peak] + rounding, "AC 54 race week $raceWeekEasy with the race")
+            assertTrue(raceWeekEasy <= checkNotNull(PlanFixtures.copelandBudget(plan)) + rounding, "Copeland race week $raceWeekEasy")
         }
 
         assertEquals((0..raceWeek).toList(), plan.weeks.map { it.index }, "one planned week per week")
@@ -1050,7 +1056,8 @@ class PlanGeneratorPropertiesTest {
      * AC 55 on a 12-week, 5-run plan to a Saturday [raceDistanceM] race at [ceilingFactor] × the athlete's current volume,
      * [hours] a week when set: the peak before the taper weeks, each taper week but the last at its share of the peak and
      * the last, which the race's taper windows may cut, no more, and race week, its race counted, at its share: its runs
-     * before the race what the race leaves of the share (a Daniels 5K or 10K exactly), or shakeouts when it leaves none.
+     * before the race what the race leaves of the share (a Daniels 5K or 10K exactly), or shakeouts when it leaves none;
+     * a Copeland race week within its normal week less its cuts ([PlanFixtures.copelandBudget]).
      */
     private fun assertTaperShares(
         method: TrainingMethod,
@@ -1089,7 +1096,8 @@ class PlanGeneratorPropertiesTest {
         }
         val race = plan.workouts.single { it.kind == WorkoutKind.RACE }
         // Race week's share counts its race: its runs before the race, sessions included, take what the race leaves of it.
-        val left = taper.raceWeekShare * peak - PlanFixtures.stepVolume(race, unit)
+        // A Copeland race week takes its normal week less its cuts instead, the race not counted.
+        val left = PlanFixtures.copelandBudget(plan) ?: (taper.raceWeekShare * peak - PlanFixtures.stepVolume(race, unit))
         if (method is DanielsMethod && raceDistanceM <= TEN_K_M) {
             assertEquals(left, raceWeekEasy, rounding, "race week")
         } else {

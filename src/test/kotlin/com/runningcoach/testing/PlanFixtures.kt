@@ -468,6 +468,24 @@ object PlanFixtures {
         weekIndex: Int,
         unit: VolumeUnit,
     ): Double = plan.workouts.filter { it.weekIndex == weekIndex }.sumOf { stepVolume(it, unit) }
+
+    /** [plan]'s normal easy run: its peak week's longest easy run, in the method's unit, from its steps. */
+    fun normalEasy(plan: GeneratedPlan): Double {
+        val unit = plan.spec.method.volumeUnit
+        return plan.workouts
+            .filter { it.weekIndex == plan.spec.peakWeekIndex && it.kind == WorkoutKind.EASY }
+            .maxOf { stepVolume(it, unit) }
+    }
+
+    /**
+     * A Copeland race week's budget (Copeland NSM Tables 3.3 and 3.5; the 5K's normal week, ch. 4): [plan]'s normal
+     * training week, its peak, less the taper's cuts to its [normalEasy] run, the race not counted; null for a race week
+     * of another shape.
+     */
+    fun copelandBudget(plan: GeneratedPlan): Double? {
+        val cuts = checkNotNull(plan.spec.taper).raceWeek.easyCuts ?: return null
+        return weekStepVolume(plan, plan.spec.peakWeekIndex, plan.spec.method.volumeUnit) - cuts.sum() * normalEasy(plan)
+    }
 }
 
 /** This request with its progression basis changed by [change]. */
