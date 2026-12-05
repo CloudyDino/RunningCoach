@@ -70,6 +70,15 @@ class GeneratorPlanTypesTest {
         bed.store.save(AppPreferences(athletes = mapOf(OWNER to AthleteSettings(awayPeriods = periods.toList()))))
 
     @Test
+    fun `the Down weeks select names each interval by its down week's place, the stored N unchanged (user, 2026-12-05)`() {
+        assertEquals(
+            listOf("Every 4th week", "Every 5th week", "Every 6th week", "Off"),
+            (PlanRequestValidator.DOWN_WEEK_INTERVALS.sorted() + null).map(::downWeeksLabel),
+        )
+        assertEquals(setOf(3, 4, 5), PlanRequestValidator.DOWN_WEEK_INTERVALS)
+    }
+
+    @Test
     fun `AC 24 the request holds every plan date's resolved availability from prefs and future events, and earlier stretches`() =
         runTest {
             val away = bed.start.plusWeeks(3)

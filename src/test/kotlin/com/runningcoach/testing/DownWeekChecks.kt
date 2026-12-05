@@ -24,8 +24,9 @@ object DownWeekChecks {
     // Plans this long or shorter, lead-in included, have no down week (SPEC AC 90).
     private const val MAX_WEEKS_WITHOUT = 8
 
-    // The last full week a down week may fall on is B − 2 (SPEC AC 88, 89).
+    // The last full week a down week may fall on is B − 2 (SPEC AC 88, 89), B − 1 in a Base plan.
     private const val WEEKS_BEFORE_PEAK = 2
+    private const val WEEKS_BEFORE_BASE_END = 1
 
     private const val EPSILON = 1e-6
 
@@ -59,11 +60,12 @@ object DownWeekChecks {
         // AC 88-90, 97, 100: full weeks m(N + 1) through B − 2, through B − 1 in a Base plan, which has no peak to rest
         // for, less those whose week before cannot hold a long run and an easy run at the method minimum.
         val every = spec.downWeekEvery
+        val lastDownWeek = spec.buildWeeks - if (spec.goal.type == PlanType.BASE) WEEKS_BEFORE_BASE_END else WEEKS_BEFORE_PEAK
         val expected =
             if (every == null || spec.weeks <= MAX_WEEKS_WITHOUT) {
                 emptyList()
             } else {
-                (1..spec.buildWeeks - if (spec.goal.type == PlanType.BASE) 1 else WEEKS_BEFORE_PEAK).filter { it % (every + 1) == 0 }.filter { w ->
+                (1..lastDownWeek).filter { it % (every + 1) == 0 }.filter { w ->
                     val previous = spec.weekIndex(w - 1)
                     floorUnits(SHARE * volume(previous), rounding) >= 2 * floorUnits(method.easyRunMinimum, rounding) &&
                         floorUnits(SHARE * longest(previous), rounding) * rounding >= method.easyRunMinimum - EPSILON

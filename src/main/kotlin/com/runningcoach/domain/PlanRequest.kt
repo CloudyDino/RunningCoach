@@ -225,9 +225,32 @@ object PlanRequestValidator {
     /** The down-week intervals a plan may have; null is Off (SPEC AC 86). */
     val DOWN_WEEK_INTERVALS = setOf(3, 4, 5)
 
-    /** The down-week field's error, naming every one of [DOWN_WEEK_INTERVALS]: "every 3, 4 or 5 weeks, or Off". */
+    /**
+     * The down week's place in its cycle for the interval [every]: N build weeks then the down week, so N = 3 is the
+     * "4th" week, as the Down weeks select and its error name it.
+     */
+    fun downWeekOrdinal(every: Int): String {
+        val n = every + 1
+        val suffix =
+            when {
+                n % ORDINAL_HUNDRED in ORDINAL_TEENS -> "th"
+                n % ORDINAL_TEN == 1 -> "st"
+                n % ORDINAL_TEN == 2 -> "nd"
+                n % ORDINAL_TEN == 3 -> "rd"
+                else -> "th"
+            }
+        return "$n$suffix"
+    }
+
+    private const val ORDINAL_TEN = 10
+    private const val ORDINAL_HUNDRED = 100
+    private val ORDINAL_TEENS = 11..13
+
+    /** The down-week field's error, naming every one of [DOWN_WEEK_INTERVALS]: "every 4th, 5th or 6th week, or Off". */
     val DOWN_WEEKS_MESSAGE =
-        DOWN_WEEK_INTERVALS.sorted().let { "Choose down weeks every ${it.dropLast(1).joinToString(", ")} or ${it.last()} weeks, or Off." }
+        DOWN_WEEK_INTERVALS.sorted().map(::downWeekOrdinal).let {
+            "Choose down weeks every ${it.dropLast(1).joinToString(", ")} or ${it.last()} week, or Off."
+        }
 
     // The standard race distances anchors normalise to (SPEC AC 45), a mile through a marathon.
     private val RACE_DISTANCE_M = METERS_PER_MILE..MARATHON_M

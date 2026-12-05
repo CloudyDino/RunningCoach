@@ -61,8 +61,20 @@ class DownWeeksTest {
         val errors = assertIs<PlanValidation.Invalid>(PlanRequestValidator.validate(request)).errors
 
         assertEquals(
-            listOf(ValidationError(PlanRequestValidator.FIELD_DOWN_WEEKS, "Choose down weeks every 3, 4 or 5 weeks, or Off.")),
+            listOf(ValidationError(PlanRequestValidator.FIELD_DOWN_WEEKS, "Choose down weeks every 4th, 5th or 6th week, or Off.")),
             errors,
+        )
+    }
+
+    @Test
+    fun `each interval N is named by its down week's place in the cycle, N build weeks then the down week`() {
+        assertEquals(
+            listOf("4th", "5th", "6th"),
+            PlanRequestValidator.DOWN_WEEK_INTERVALS.sorted().map(PlanRequestValidator::downWeekOrdinal),
+        )
+        assertEquals(
+            listOf("2nd", "3rd", "11th", "12th", "13th", "21st"),
+            listOf(1, 2, 10, 11, 12, 20).map(PlanRequestValidator::downWeekOrdinal),
         )
     }
 

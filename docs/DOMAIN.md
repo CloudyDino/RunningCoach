@@ -438,8 +438,9 @@ Method. Every item names its book source (author, book and chapter) or is marked
 - **Down-week frequency**: a down week follows every N full build weeks: N = 3 for Daniels, the 3-on, 1-off cycle of
   Daniels DRF ch. 16 and the commonest pattern of Pfitzinger AM ch. 3, which Hudson RF ch. 7 keeps for loads near the
   athlete's limit; N = 4 for Singles, the least frequent book option (Hudson RF ch. 7 for moderate loads), since
-  Copeland NSM ch. 4 schedules none and ramps slowly instead. The Down weeks select offers every 3, 4 or 5 weeks or Off,
-  defaulting to the method's N; a plan built in the domain without that setting has none.
+  Copeland NSM ch. 4 schedules none and ramps slowly instead. The Down weeks select offers "Every 4th week", "Every
+  5th week" and "Every 6th week" (N = 3, 4 and 5 build weeks, then the down week) or Off, defaulting to the method's
+  N; a plan built in the domain without that setting has none.
 - **Down-week size**: a down week is 80% of the full week before it, and its long run at most 80% of that week's long
   run (Pfitzinger FRR ch. 2, the most a recovery week should keep; the light end of Hudson RF ch. 7's 20–30% cut). No
   down week is placed where 80% of the week before cannot hold a long run and an easy run at the method minimum; that

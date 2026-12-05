@@ -10,7 +10,7 @@ import com.runningcoach.ui.components.Field
 import com.runningcoach.ui.components.Labelled
 import com.runningcoach.ui.components.Segmented
 
-/** The Down weeks select's options, every interval then Off (SPEC AC 84). */
+/** The Down weeks select's options, every interval then Off (SPEC AC 84), each named by its down week's place ([downWeeksLabel]). */
 private val DOWN_WEEK_OPTIONS: List<Int?> = PlanRequestValidator.DOWN_WEEK_INTERVALS.sorted() + null
 
 /** The plan-type selector at the top of the form (SPEC AC 104). */
@@ -166,10 +166,9 @@ private fun DownWeeksSelect(
     holder: GeneratorHolder,
 ) {
     Labelled("Down weeks", error = state.shownErrors[PlanRequestValidator.FIELD_DOWN_WEEKS]) {
-        Dropdown(DOWN_WEEK_OPTIONS, state.downWeekEvery, {
-            it?.let { n ->
-                "Every $n weeks"
-            } ?: "Off"
-        }, holder::setDownWeeks, fillWidth = true)
+        Dropdown(DOWN_WEEK_OPTIONS, state.downWeekEvery, ::downWeeksLabel, holder::setDownWeeks, fillWidth = true)
     }
 }
+
+/** The Down weeks select's label for the interval [every]: N build weeks then a down week is "Every (N + 1)th week". */
+internal fun downWeeksLabel(every: Int?): String = every?.let { "Every ${PlanRequestValidator.downWeekOrdinal(it)} week" } ?: "Off"
