@@ -46,6 +46,10 @@ data class SportSettingsDto(
     val types: List<String> = emptyList(),
     /** Threshold pace in metres per second. */
     @SerialName("threshold_pace") val thresholdPace: Double? = null,
+    /** Each heart-rate zone's top in bpm, lowest zone first. */
+    @SerialName("hr_zones") val hrZones: List<Int>? = null,
+    /** Each heart-rate zone's name, in [hrZones]' order. */
+    @SerialName("hr_zone_names") val hrZoneNames: List<String>? = null,
 )
 
 /** Body of `PUT /athlete/{id}/sport-settings/{settingsId}`: only the fields sent are changed. */

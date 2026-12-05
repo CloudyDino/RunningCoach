@@ -205,6 +205,16 @@ default, the threshold card and the current-fitness advice of the analysis all u
 (`AnchorSelector.defaultAnchor`); the user can still pick any candidate in the plan builder. `app default (no book
 source)`.
 
+Hard-efforts list: the plan builder lists the lookback's runs to tick as hard efforts, collapsed to the likely races
+and workouts whatever their date (`AnchorSelector.likelyEffort`). A run shows when it is a race or ticked, or when its
+name holds a workout word: race, parkrun, TT, time trial, attempt, tempo, threshold, interval(s), rep(s), "6 x" or
+"6x", fartlek, hill(s), track, sub-T, VO2 or progression. Otherwise a name holding easy, recovery, long, shakeout or
+walk hides it, and so does a run under 1 mi or 10 min; any other run shows when its average pace is at or faster than
+the slow edge of the anchor's marathon-pace band, or its average heart rate is at or above the floor of the athlete's
+first intervals.icu heart-rate zone named for threshold (SubThreshold by default). Without an anchor the pace test is
+left out, and without heart rate or zones the heart-rate test. "Show all" lists every run. `app default (no book
+source)`.
+
 Source: [Anchor.kt](/src/main/kotlin/com/runningcoach/domain/Anchor.kt)
 Test: [AnchorTest.kt](/src/test/kotlin/com/runningcoach/domain/AnchorTest.kt)
 

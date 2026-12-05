@@ -6,6 +6,7 @@ import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import java.time.LocalDate
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -287,7 +288,89 @@ class AnchorTest {
         assertEquals("trail", AnchorSelector.defaultAnchor(candidates, today)?.activityId)
     }
 
+    // A 10K in 59:00: the anchor the hard-efforts list judges paces by, and the slow edge of its marathon-pace band.
+    private val tenKAnchor = AnchorCandidate(AnchorSource.RACE, today.minusDays(20), TEN_K_M, 3540.0, "10k")
+    private val marathonSlowest = Vdot.zones(AnchorSelector.anchorVdot(tenKAnchor)).m.slowSecPerMi
+
+    /** A named run of [miles] at [secPerMile] average pace, with [heartRate] when given. */
+    private fun named(
+        id: String,
+        name: String,
+        miles: Double,
+        secPerMile: Double,
+        race: Boolean = false,
+        heartRate: Double? = null,
+    ): RunActivity {
+        val time = (miles * secPerMile).toInt()
+        return RunActivity(
+            id = id,
+            startDateLocal = today.minusDays(1).atTime(7, 0),
+            type = "Run",
+            distanceM = miles * METERS_PER_MILE,
+            movingTimeSec = time,
+            elapsedTimeSec = time,
+            race = race,
+            pairedEventId = null,
+            name = name,
+            averageHeartrate = heartRate,
+        )
+    }
+
+    @Test
+    fun `the hard-efforts list keeps the attempt, the races and the named workouts of a typical list and drops its easy runs`() {
+        val easy = marathonSlowest + 120
+        val shown =
+            listOf(
+                named("attempt", "Sub 60min 10k Attempt", 6.2, 570.0),
+                named("race1", "Turkey Trot", 3.1, 560.0, race = true),
+                named("race2", "Spring 10K", 6.2, 575.0, race = true),
+                // Whole-run averages, warm-up and recoveries included, are as slow as easy running.
+                named("tempo", "Morning Tempo Run", 5.0, easy),
+                named("reps", "6 x 3min Run", 4.0, easy),
+                named("threshold", "Morning Threshold Run", 5.0, easy),
+            )
+        val hidden =
+            listOf(
+                named("treadmill", "Treadmill Running", 3.0, easy),
+                named("garlandEasy", "Garland - Easy", 3.0, easy),
+                named("garlandLong", "Garland - Long", 6.0, easy),
+                named("easy2", "Easy 2.0 mi", 2.0, easy),
+                named("long4", "Long Run 4.0 mi", 4.0, easy),
+                named("strides", "Easy 2.5 mi + 6 Strides", 2.5, easy),
+            )
+
+        (shown + hidden).forEach {
+            assertEquals(it in shown, AnchorSelector.likelyEffort(it, emptySet(), tenKAnchor, null), it.name)
+        }
+    }
+
+    @Test
+    fun `a name word, a race, a tick, marathon pace or threshold heart rate shows a run, an easy name or a short run hides it`() {
+        val effort = { run: RunActivity -> AnchorSelector.likelyEffort(run, setOf("ticked"), tenKAnchor, THRESHOLD_HR_FLOOR) }
+        val slow = marathonSlowest + 60
+
+        listOf("Parkrun", "Club TT", "Time Trial", "Hill reps", "8x400", "5X1K", "Fartlek", "Sub-T", "VO2max", "Progression")
+            .forEach { assertTrue(effort(named("n", it, 5.0, slow)), it) }
+        assertFalse(effort(named("n", "Attractive trace route", 5.0, slow)), "workout words count only whole")
+        assertTrue(effort(named("ticked", "Garland - Easy", 3.0, slow)), "a tick overrides an easy name")
+        assertTrue(effort(named("n", "Recovery shakeout", 3.0, slow, race = true)), "a race overrides an easy name")
+        assertTrue(effort(named("n", "Lunch Run", 5.0, marathonSlowest)), "at the M band's slow edge")
+        assertFalse(effort(named("n", "Lunch Run", 5.0, marathonSlowest + 1)), "just slower than marathon pace")
+        assertFalse(effort(named("n", "Easy with a fast finish", 5.0, marathonSlowest - 30)), "an easy name hides a fast pace")
+        assertTrue(effort(named("n", "Lunch Run", 5.0, slow, heartRate = THRESHOLD_HR_FLOOR)), "at the threshold-zone floor")
+        assertFalse(effort(named("n", "Lunch Run", 5.0, slow, heartRate = THRESHOLD_HR_FLOOR - 1)), "below it")
+        assertFalse(effort(named("n", "Long walk", 5.0, slow, heartRate = THRESHOLD_HR_FLOOR)), "an easy name hides a high heart rate")
+        // Under 1 mi or 10 min, fast numbers alone do not make an effort.
+        assertFalse(effort(named("n", "Lunch Run", 0.9, marathonSlowest - 60)))
+        assertFalse(effort(named("n", "Lunch Run", 1.2, 450.0)))
+        assertTrue(effort(named("n", "Lunch Run", 1.5, 450.0)))
+        // Without an anchor or a heart-rate floor only names, races and ticks count.
+        assertFalse(AnchorSelector.likelyEffort(named("n", "Lunch Run", 5.0, 400.0, heartRate = 190.0), emptySet(), null, null))
+        assertTrue(AnchorSelector.likelyEffort(named("n", "Tempo", 5.0, 700.0), emptySet(), null, null))
+    }
+
     companion object {
+        private const val THRESHOLD_HR_FLOOR = 165.0
         private val inWindow = listOf(0.951, 0.98, 1.02, 1.049)
         private val outOfWindow = listOf(0.94, 0.949, 1.051, 1.06)
 

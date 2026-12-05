@@ -69,6 +69,9 @@ object DtoMapping {
     /** The sport-settings type whose threshold pace is the athlete's running threshold. */
     private const val RUN_SPORT_TYPE = "Run"
 
+    /** The word in a heart-rate zone's name that marks it as the threshold zone. */
+    private const val THRESHOLD_ZONE_WORD = "threshold"
+
     /** A distance this close to a whole 100 m was written in km by the encoder; anything else in miles. */
     private const val KM_GRID_M = 100.0
     private const val KM_GRID_TOLERANCE_M = 0.5
@@ -193,6 +196,16 @@ object DtoMapping {
 
     /** [record]'s threshold pace in sec/mi; null when it has none. */
     fun thresholdPaceSecPerMi(record: SportSettingsDto): Double? = record.thresholdPace?.takeIf { it > 0 }?.let { METERS_PER_MILE / it }
+
+    /**
+     * The floor in bpm of the first of [record]'s heart-rate zones named for threshold (intervals.icu's `SubThreshold` by
+     * default): one above the top of the zone below it. Null without zones, names or such a zone above the lowest.
+     */
+    fun thresholdHrFloor(record: SportSettingsDto): Double? {
+        val tops = record.hrZones ?: return null
+        val zone = record.hrZoneNames?.indexOfFirst { it.contains(THRESHOLD_ZONE_WORD, ignoreCase = true) } ?: return null
+        return tops.getOrNull(zone - 1)?.let { it + 1.0 }
+    }
 
     /** A race result the user entered, as stored in the preferences. */
     fun manualRace(r: ManualRaceRecord): ManualRaceResult = ManualRaceResult(LocalDate.parse(r.date), r.distanceMeters, r.timeSeconds)

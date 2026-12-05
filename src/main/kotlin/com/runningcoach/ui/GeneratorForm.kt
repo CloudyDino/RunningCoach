@@ -333,7 +333,7 @@ private fun ManualRaceForm(holder: GeneratorHolder) {
 }
 
 /**
- * The lookback's recent and hard-looking runs with a tick box each, the rest behind "Show all" (SPEC AC 113); ticked
+ * The lookback's likely races and workouts with a tick box each, the rest behind "Show all" (SPEC AC 113); ticked
  * runs count as hard efforts for the anchor.
  */
 @Composable
@@ -372,10 +372,10 @@ private fun HardEfforts(
         },
         onRowClick = { holder.toggleHardEffort(runs[it].id) },
     )
-    // Collapsing hides runs only when some are neither recent nor hard-looking.
+    // Collapsing hides runs only when some are not likely races or workouts.
     if (rows.hidden > 0) {
         AppButton(
-            if (expanded) "Show recent and hard-looking runs" else "Show all ${state.recentRuns.size} runs",
+            if (expanded) "Show likely races and workouts" else "Show all ${state.recentRuns.size} runs",
             { expanded = !expanded },
             kind = ButtonKind.GHOST,
         )

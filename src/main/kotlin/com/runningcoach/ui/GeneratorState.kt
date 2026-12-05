@@ -81,6 +81,7 @@ internal fun goalTimeError(text: String): String? =
  * [currentVolume] stands for [computedCurrentVolume], the method's current volume from history (null without one,
  * or before a load). Neither default is ever written into its field. [warning] is the preview's
  * safe-build notice and [checks] its Checks card; [selectedWeek] is the week the preview peeks at.
+ * [thresholdHrFloor] is the floor in bpm of the athlete's running threshold heart-rate zone, null without one.
  * [calendarNote] says when calendar events could not be read. [recentRuns] are the lookback's runs, newest first, as
  * of [today], the last load's date (null until a load completes). [limitedWeekdays] are the LIMITED weekdays with their
  * caps in seconds (null: none) (AC 60), and [readinessNote] is a Race plan's non-blocking readiness note (AC 159–161).
@@ -118,6 +119,7 @@ data class GeneratorState(
     val computedCurrentVolume: Double? = null,
     val defaultCeiling: Double? = null,
     val hardEffortIds: Set<String> = emptySet(),
+    val thresholdHrFloor: Double? = null,
     val candidates: List<AnchorCandidate> = emptyList(),
     val recentRuns: List<RunActivity> = emptyList(),
     val today: LocalDate? = null,
@@ -167,17 +169,12 @@ data class GeneratorState(
     val createPressable: Boolean get() = !writing && !loading && (canWrite || fieldErrors.isNotEmpty())
 
     /**
-     * The hard-efforts list collapsed (SPEC AC 113): the runs of the last [GeneratorHolder.HARD_EFFORT_RECENT_WEEKS]
-     * weeks plus older ones that look hard ([AnchorSelector.looksHard] against the selected anchor); every run before
-     * the first load. Worked out once for this state.
+     * The hard-efforts list collapsed (SPEC AC 113): the runs that are likely races or workouts
+     * ([AnchorSelector.likelyEffort] against the selected anchor and [thresholdHrFloor]), whatever their date. Worked out
+     * once for this state.
      */
     val hardEffortRows: HardEffortRows by lazy {
-        val day = today ?: return@lazy HardEffortRows(recentRuns, 0)
-        val from = day.minusWeeks(GeneratorHolder.HARD_EFFORT_RECENT_WEEKS)
-        val shown =
-            recentRuns.filter { run ->
-                run.startDateLocal.toLocalDate() >= from || AnchorSelector.looksHard(run, hardEffortIds, selectedAnchor)
-            }
+        val shown = recentRuns.filter { AnchorSelector.likelyEffort(it, hardEffortIds, selectedAnchor, thresholdHrFloor) }
         HardEffortRows(shown, recentRuns.size - shown.size)
     }
 }

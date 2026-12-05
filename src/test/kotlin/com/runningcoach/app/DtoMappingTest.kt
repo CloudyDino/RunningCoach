@@ -155,6 +155,20 @@ class DtoMappingTest {
     }
 
     @Test
+    fun `the threshold heart-rate floor is one above the top of the zone below the first zone named for threshold`() {
+        val json =
+            """{"id":2,"types":["Run"],"hr_zones":[140,152,160,170,176,182,195],""" +
+                """"hr_zone_names":["Recovery","Aerobic","Tempo","SubThreshold","SuperThreshold","Aerobic Capacity","Anaerobic"]}"""
+        val record = IntervalsJson.decodeFromString(SportSettingsDto.serializer(), json)
+
+        assertEquals(161.0, DtoMapping.thresholdHrFloor(record))
+        assertNull(DtoMapping.thresholdHrFloor(record.copy(hrZoneNames = null)))
+        assertNull(DtoMapping.thresholdHrFloor(record.copy(hrZones = null)))
+        assertNull(DtoMapping.thresholdHrFloor(record.copy(hrZoneNames = listOf("Z1", "Z2", "Z3", "Z4", "Z5", "Z6", "Z7"))))
+        assertNull(DtoMapping.thresholdHrFloor(record.copy(hrZoneNames = listOf("Threshold", "Above"))))
+    }
+
+    @Test
     fun `the goal before a layoff keeps the layoff's last day, and a record without one stands for its first day`() {
         val moved = GoalBeforeLayoff(LocalDate.of(2027, 3, 4), 3120, LocalDate.of(2027, 3, 13))
 

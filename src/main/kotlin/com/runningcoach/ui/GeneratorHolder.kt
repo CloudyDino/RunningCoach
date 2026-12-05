@@ -270,6 +270,7 @@ class GeneratorHolder(
                         recentRuns = runs,
                         today = day,
                         hardEffortIds = stored.hardEffortActivityIds,
+                        thresholdHrFloor = profile?.let(DtoMapping::runSportSettings)?.let(DtoMapping::thresholdHrFloor),
                         candidates = candidates,
                         selectedAnchor = AnchorSelector.defaultAnchor(candidates, day),
                         ceiling = VolumeInput(ceilingFor(athleteId, it.method, stored)),
@@ -795,9 +796,6 @@ class GeneratorHolder(
 
         /** How long the preview waits after an input change, so a burst of keystrokes previews once (SPEC AC 114). */
         const val AUTO_PREVIEW_DELAY_MS = 400L
-
-        /** How many weeks back the hard-efforts list shows every run (SPEC AC 113). */
-        const val HARD_EFFORT_RECENT_WEEKS = 6L
 
         /** Shown under runs per week, the available days and the long-run day while recent runs set them. */
         const val RUN_PATTERN_HELP = "From your last ${Analytics.RUN_PATTERN_WEEKS} weeks"

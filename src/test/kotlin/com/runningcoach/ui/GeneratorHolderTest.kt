@@ -1823,43 +1823,63 @@ class GeneratorHolderTest {
         daysAgo: Long,
         secPerMile: Double,
         race: Boolean = false,
+        name: String? = null,
+        heartRate: Double? = null,
     ): RunActivity {
         val miles = 5.0
         val time = (miles * secPerMile).toInt()
-        return RunActivity(id, today.minusDays(daysAgo).atTime(7, 0), "Run", miles * METERS_PER_MILE, time, time, race, null)
+        val start = today.minusDays(daysAgo).atTime(7, 0)
+        return RunActivity(id, start, "Run", miles * METERS_PER_MILE, time, time, race, null, name = name, averageHeartrate = heartRate)
     }
 
     @Test
-    fun `AC 113 the hard-efforts list shows 6 weeks of runs plus older hard-looking ones, and Show all reveals the rest`() {
-        // A 25:00 5K: VDOT about 38, whose easy band is slower than 9:00 /mi.
+    fun `AC 113 the hard-efforts list shows the likely races and workouts of any date, and Show all reveals the rest`() {
+        // A 25:00 5K: VDOT about 38, whose marathon-pace band is faster than 9:30 /mi.
         val anchor = AnchorCandidate(AnchorSource.RACE, today.minusDays(3), FIVE_K_M, 1500.0, "race")
-        val recentEasy = run("recentEasy", daysAgo = 41, secPerMile = 660.0)
-        // Exactly 6 weeks back: the cut-off is inclusive.
-        val sixWeeksEasy = run("sixWeeksEasy", daysAgo = 42, secPerMile = 660.0)
-        val oldEasy = run("oldEasy", daysAgo = 43, secPerMile = 660.0)
+        val recentEasy = run("recentEasy", daysAgo = 2, secPerMile = 660.0, name = "Easy 5 mi")
+        val recentTempo = run("recentTempo", daysAgo = 5, secPerMile = 660.0, name = "Morning Tempo Run")
+        val hot = run("hot", daysAgo = 30, secPerMile = 660.0, heartRate = 170.0)
         val oldRace = run("oldRace", daysAgo = 60, secPerMile = 660.0, race = true)
-        val oldMarked = run("oldMarked", daysAgo = 70, secPerMile = 660.0)
+        val oldMarked = run("oldMarked", daysAgo = 70, secPerMile = 660.0, name = "Garland - Easy")
         val oldFast = run("oldFast", daysAgo = 80, secPerMile = 450.0)
         val olderEasy = run("olderEasy", daysAgo = 90, secPerMile = 700.0)
         val state =
             GeneratorState(
                 today = today,
-                recentRuns = listOf(recentEasy, sixWeeksEasy, oldEasy, oldRace, oldMarked, oldFast, olderEasy),
+                recentRuns = listOf(recentEasy, recentTempo, hot, oldRace, oldMarked, oldFast, olderEasy),
                 hardEffortIds = setOf("oldMarked"),
                 selectedAnchor = anchor,
+                thresholdHrFloor = 165.0,
             )
 
-        assertEquals(HardEffortRows(listOf(recentEasy, sixWeeksEasy, oldRace, oldMarked, oldFast), 2), state.hardEffortRows)
-        // Without an anchor there is no easy band to be faster than.
+        assertEquals(HardEffortRows(listOf(recentTempo, hot, oldRace, oldMarked, oldFast), 2), state.hardEffortRows)
+        // Without an anchor there is no marathon pace to be at, and without zones no threshold heart rate.
         assertEquals(
-            HardEffortRows(listOf(recentEasy, sixWeeksEasy, oldRace, oldMarked), 3),
-            state.copy(selectedAnchor = null).hardEffortRows,
+            HardEffortRows(listOf(recentTempo, oldRace, oldMarked), 4),
+            state.copy(selectedAnchor = null, thresholdHrFloor = null).hardEffortRows,
         )
-        // All recent: nothing to reveal, so no expander.
-        assertEquals(HardEffortRows(listOf(recentEasy), 0), state.copy(recentRuns = listOf(recentEasy)).hardEffortRows)
-        // Before the first load there is no today to count weeks back from: every run shows.
-        assertEquals(HardEffortRows(state.recentRuns, 0), state.copy(today = null).hardEffortRows)
+        // All likely efforts: nothing to reveal, so no expander.
+        assertEquals(HardEffortRows(listOf(oldRace), 0), state.copy(recentRuns = listOf(oldRace)).hardEffortRows)
     }
+
+    @Test
+    fun `AC 113 the threshold heart-rate floor the list judges by is read from the athlete's Run sport settings`() =
+        runTest {
+            ownerActivities()
+            bed.server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER",
+                body =
+                    """{"id":"$OWNER","sportSettings":[{"id":2,"types":["Run"],"hr_zones":[140,152,160,170],""" +
+                        """"hr_zone_names":["Recovery","Aerobic","Tempo","SubThreshold"]}]}""",
+            )
+            val (session, holder) = holder()
+
+            holder.load().join()
+
+            assertEquals(161.0, holder.state.value.thresholdHrFloor)
+            session.close()
+        }
 
     @Test
     fun `AC 114 a burst of edits previews once, 400 ms after the last, with the blank ceiling's default`() =
