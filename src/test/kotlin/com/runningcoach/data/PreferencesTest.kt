@@ -434,6 +434,50 @@ class PreferencesTest {
     }
 
     @Test
+    fun `a moved event is kept with its athlete and read only for that athlete among their own event ids`() {
+        val record =
+            PlanRecord(
+                folderId = 720,
+                ownerId = "i900001",
+                athleteId = "i900002",
+                method = "DANIELS",
+                movedEvents =
+                    mapOf(
+                        1L to MovedEventRecord(10, "i900002"),
+                        2L to MovedEventRecord(20, "i900003"),
+                        3L to MovedEventRecord(30, "i900002"),
+                    ),
+            )
+        PreferencesStore(file).save(AppPreferences(plans = mapOf("720" to record)))
+
+        val loaded = PreferencesStore(file).load().plans.getValue("720")
+        assertEquals(record, loaded)
+        // Event 3 is not in the athlete's read, and event 2 is on another athlete's calendar.
+        assertEquals(mapOf(1L to 10L), loaded.movedEventsOf("i900002", listOf(1L, 2L)))
+        assertEquals(mapOf(2L to 20L), loaded.movedEventsOf("i900003", listOf(1L, 2L, 3L)))
+    }
+
+    @Test
+    fun `a moved event stored with no athlete, by a development build, loads as no mapping`() {
+        Files.createDirectories(file.parent)
+        file.writeText(
+            """
+            {"plans": {"720": {"folderId": 720, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS",
+              "origin": "GENERATED", "movedEvents": {"9002": 3002, "9003": {"workoutId": 3003, "athleteId": "i900002"}}}}}
+            """.trimIndent(),
+        )
+
+        assertEquals(
+            mapOf(9003L to MovedEventRecord(3003, "i900002")),
+            PreferencesStore(file)
+                .load()
+                .plans
+                .getValue("720")
+                .movedEvents,
+        )
+    }
+
+    @Test
     fun `a stored origin is always written and read back as stored, whatever the record's other fields`() {
         val generated = PlanRecord(folderId = 710, ownerId = "i900001", athleteId = "i900002", method = "DANIELS")
         val external =

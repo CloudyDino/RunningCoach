@@ -1,6 +1,7 @@
 package com.runningcoach.app
 
 import com.runningcoach.data.AwayPeriodRecord
+import com.runningcoach.data.MovedEventRecord
 import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
@@ -100,6 +101,13 @@ class MoveServiceTest {
         var ownerApplied: Long? = null
         var timezone: String? = "UTC"
         var link = Link.KEPT
+
+        // A link kept differently for one event id than [link] says.
+        val linkOf = mutableMapOf<Long, Link>()
+
+        // What the server does to a workout or event once it applied a PUT, as a read-back sees it.
+        var afterWorkoutPut: (Workout) -> Unit = {}
+        var afterEventPut: (Event) -> Unit = {}
         var runToday = false
         var failReadBack = false
 
@@ -180,6 +188,7 @@ class MoveServiceTest {
                     body.string("name")?.let { workout.name = it }
                     if ("description" in body) workout.description = body.string("description")
                     body.string("day")?.let { workout.day = it.toInt() }
+                    afterWorkoutPut(workout)
                 }
             }
             server.on(HttpMethod.Put, "/athlete/$COACHED/events/\\d+") { request ->
@@ -191,13 +200,15 @@ class MoveServiceTest {
                     body.string("end_date_local")?.let { event.end = it }
                     body.string("name")?.let { event.name = it }
                     if ("description" in body) event.description = body.string("description")
-                    event.folderId = body.long("plan_folder_id").takeIf { link != Link.DROPPED }
+                    val kept = linkOf[event.id] ?: link
+                    event.folderId = body.long("plan_folder_id").takeIf { kept != Link.DROPPED }
                     event.workoutId =
-                        when (link) {
+                        when (kept) {
                             Link.KEPT -> body.long("plan_workout_id")
                             Link.DROPPED -> null
                             Link.ELSEWHERE -> OTHER_WORKOUT_ID
                         }
+                    afterEventPut(event)
                 }
             }
         }
@@ -711,13 +722,98 @@ class MoveServiceTest {
             val link = result.report.checks.single { it.name == CheckNames.EVENT_LINK }
             assertEquals(CheckStatus.INFO to "plan link dropped; matched by event id", link.status to link.detail)
             assertEquals(
-                mapOf(9002L to 3002L),
+                mapOf(9002L to MovedEventRecord(3002L, COACHED)),
                 store
                     .load()
                     .plans
                     .getValue(FOLDER_ID.toString())
                     .movedEvents,
             )
+        }
+
+    private fun movedEvents() =
+        store
+            .load()
+            .plans
+            .getValue(FOLDER_ID.toString())
+            .movedEvents
+
+    @Test
+    fun `AC 101 a dropped plan link is mapped even when another read-back check fails`() =
+        runTest {
+            val intervals = Intervals()
+            intervals.link = Link.DROPPED
+            intervals.afterEventPut = { it.name = "Easy 5 mi (renamed)" }
+            val service = service()
+
+            val failed = assertIs<MoveSaveResult.VerificationFailed>(service.save(service.ready(3002, dec(10)), false, ""))
+
+            assertEquals(listOf(CheckNames.MOVE_EVENT), failed.report.failing.map { it.name })
+            assertEquals(
+                CheckStatus.INFO,
+                failed.report.checks
+                    .single { it.name == CheckNames.EVENT_LINK }
+                    .status,
+            )
+            assertEquals(mapOf(9002L to MovedEventRecord(3002L, COACHED)), movedEvents())
+        }
+
+    @Test
+    fun `AC 101 and 102 a swap maps the event whose link dropped and leaves the one linked elsewhere alone`() =
+        runTest {
+            val intervals = Intervals()
+            intervals.linkOf[9001] = Link.DROPPED
+            intervals.linkOf[9002] = Link.ELSEWHERE
+            val service = service()
+
+            val failed = assertIs<MoveSaveResult.VerificationFailed>(service.save(service.ready(3001, dec(9)), false, ""))
+
+            assertEquals(listOf(CheckNames.EVENT_LINK), failed.report.failing.map { it.name })
+            assertEquals(mapOf(9001L to MovedEventRecord(3001L, COACHED)), movedEvents())
+        }
+
+    @Test
+    fun `AC 101 a workout whose event lost its plan link is found by the plan record's map, so it moves and swaps again`() =
+        runTest {
+            val intervals = Intervals()
+            intervals.link = Link.DROPPED
+            val service = service()
+            assertIs<MoveSaveResult.Success>(service.save(service.ready(3002, dec(10)), false, ""))
+            assertEquals(null to null, intervals.event(3002).let { it.folderId to it.workoutId })
+
+            assertEquals(MoveEntryStatus.Enabled, service.entryStatus(FOLDER_ID, 3002))
+            assertIs<MoveSaveResult.Success>(service.save(service.ready(3002, dec(11)), false, ""))
+            assertEquals("2026-12-11T00:00:00", intervals.event(3002).start)
+            val swap = service.ready(3001, dec(11))
+            assertEquals(2, swap.check.changes.size)
+            assertIs<MoveSaveResult.Success>(service.save(swap, false, ""))
+
+            assertEquals(listOf("Easy 5 mi", "Easy 4 mi"), listOf(intervals.event(3001).name, intervals.event(3002).name))
+            assertEquals(
+                listOf("PUT /athlete/$COACHED/events/9001", "PUT /athlete/$COACHED/events/9002"),
+                writes().takeLast(2),
+            )
+            assertEquals(setOf(9001L, 9002L), movedEvents().keys)
+        }
+
+    @Test
+    fun `a moved event is matched only by a mapping made on the selected athlete's own calendar`() =
+        runTest {
+            val intervals = Intervals()
+            intervals.event(3002).apply {
+                folderId = null
+                workoutId = null
+            }
+            val elsewhere = record().copy(movedEvents = mapOf(9002L to MovedEventRecord(3002L, OWNER)))
+
+            assertEquals(
+                MoveSaveResult.NotWritable(MoveService.NO_EVENT),
+                service(elsewhere).let { it.save(it.ready(3002, dec(10)), false, "") },
+            )
+            assertEquals(emptyList(), writes())
+            val own = record().copy(movedEvents = mapOf(9002L to MovedEventRecord(3002L, COACHED)))
+            assertIs<MoveSaveResult.Success>(service(own).let { it.save(it.ready(3002, dec(10)), false, "") })
+            assertEquals("2026-12-10T00:00:00", intervals.event(3002).start)
         }
 
     @Test
@@ -753,7 +849,7 @@ class MoveServiceTest {
             assertTrue("written but not verified" in failure.message, failure.message)
             assertEquals(2, server.writes().size)
             assertEquals(
-                mapOf(9002L to 3002L),
+                mapOf(9002L to MovedEventRecord(3002L, COACHED)),
                 store
                     .load()
                     .plans

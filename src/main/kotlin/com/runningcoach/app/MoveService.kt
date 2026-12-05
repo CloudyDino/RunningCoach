@@ -4,6 +4,7 @@ import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.EventDto
 import com.runningcoach.data.EventUpdateDto
 import com.runningcoach.data.IntervalsApiException
+import com.runningcoach.data.MovedEventRecord
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.WorkoutUpdateDto
 import com.runningcoach.domain.AnalysedPlan
@@ -288,8 +289,9 @@ class MoveService(
 
     /**
      * The GET-only read-back (AC 97–101, 104, 105): the folder's workouts and, for the applied plan, the athlete's events
-     * over the moved dates, each moved slot and event checked by id; an event whose plan link read back dropped is mapped
-     * to its workout in the plan record, as is every moved event when the read-back fails.
+     * over the moved dates, each moved slot and event checked by id; an event whose plan link read back dropped, or that
+     * did not read back, is mapped to its workout in the plan record whatever the other checks find, as is every moved
+     * event when the read-back fails.
      */
     private suspend fun readBack(
         read: PlanRead,
@@ -307,7 +309,7 @@ class MoveService(
                 call = "GET /athlete/$athleteId/events"
                 workouts to if (read.applied) session.client.getEvents(athleteId, dates.min(), dates.max()) else emptyList()
             } catch (e: IntervalsApiException) {
-                val unmapped = mapMoved(read.folder.id, events.map { (slot, event) -> event.id to slot }.toMap())
+                val unmapped = mapMoved(read.folder.id, athleteId, events.map { (slot, event) -> event.id to slot }.toMap())
                 return MoveSaveResult.Failure(
                     call,
                     "The move was written but not verified: $call failed (${e.message}).${unmapped.orEmpty()}",
@@ -352,29 +354,40 @@ class MoveService(
                 val ids = misplaced.joinToString { events.getValue(it.change.receivingWorkoutId).id.toString() }
                 CheckResult(CheckNames.MOVE_EVENT, CheckStatus.FAIL, "event $ids reads back otherwise")
             }
-        val linked = events.values.mapNotNull { sent -> eventsById[sent.id]?.let { sent to it } }
-        val relinked = linked.filter { (sent, back) -> back.planFolderId != null && back.planWorkoutId != null && !sameLink(sent, back) }
-        val dropped = linked.filter { (_, back) -> back.planFolderId == null || back.planWorkoutId == null }
+        // Each moved event read back by id, keyed by the slot it holds.
+        val linked = events.mapNotNull { (slot, sent) -> eventsById[sent.id]?.let { ReadEvent(slot, sent, it) } }
+        val relinked = linked.filter { (_, sent, back) -> back.planFolderId != null && back.planWorkoutId != null && !sameLink(sent, back) }
+        val dropped = linked.filter { (_, _, back) -> back.planFolderId == null || back.planWorkoutId == null }
+        val unread = events.filterValues { sent -> sent.id !in eventsById }
         val linkCheck =
             when {
                 relinked.isNotEmpty() ->
                     CheckResult(
                         CheckNames.EVENT_LINK,
                         CheckStatus.FAIL,
-                        "event ${relinked.joinToString { it.first.id.toString() }} links elsewhere",
+                        "event ${relinked.joinToString { it.sent.id.toString() }} links elsewhere",
                     )
                 dropped.isNotEmpty() -> CheckResult(CheckNames.EVENT_LINK, CheckStatus.INFO, LINK_DROPPED)
-                linked.size < events.size -> CheckResult(CheckNames.EVENT_LINK, CheckStatus.FAIL, "a moved event did not read back")
+                unread.isNotEmpty() -> CheckResult(CheckNames.EVENT_LINK, CheckStatus.FAIL, "a moved event did not read back")
                 else -> CheckResult(CheckNames.EVENT_LINK, CheckStatus.PASS, "every moved event keeps its plan link")
             }
         val report = VerificationReport(listOf(workoutCheck, eventCheck, linkCheck))
-        // Only a dropped link is mapped; a link to another workout is reported and left alone (AC 102).
-        if (report.passed) {
-            mapMoved(read.folder.id, dropped.associate { (sent, _) -> sent.id to checkNotNull(sent.planWorkoutId) })
-                ?.let { return MoveSaveResult.Failure(PREFERENCES_CALL, "The move was written and read back.$it") }
+        // Every event read back without its link is mapped whatever else the report finds (AC 101), as is one that did not
+        // read back (AC 105); a link to another workout is reported and left alone (AC 102).
+        val toMap = dropped.associate { it.sent.id to it.slot } + unread.map { (slot, sent) -> sent.id to slot }
+        mapMoved(read.folder.id, athleteId, toMap)?.let {
+            val verdict = if (report.passed) "read back" else "read back otherwise (${report.failing.joinToString { c -> c.name }})"
+            return MoveSaveResult.Failure(PREFERENCES_CALL, "The move was written and $verdict.$it")
         }
         return outcome(report)
     }
+
+    /** Moved event [sent], holding slot [slot]'s session, as it read [back]. */
+    private data class ReadEvent(
+        val slot: Long,
+        val sent: EventDto,
+        val back: EventDto,
+    )
 
     private fun sameLink(
         sent: EventDto,
@@ -385,20 +398,23 @@ class MoveService(
         if (report.passed) MoveSaveResult.Success(report) else MoveSaveResult.VerificationFailed(report)
 
     /**
-     * Adds [events] (event id to workout id) to folder [folderId]'s record, keeping every other field (AC 101, 105); a
-     * sentence saying it failed when the preferences file could not be written, else null.
+     * Adds [events] (event id to workout id) on [athleteId]'s calendar to folder [folderId]'s record, each with that
+     * athlete, keeping every other field (AC 101, 105); a sentence saying it failed when the preferences file could not be
+     * written, else null.
      */
     private suspend fun mapMoved(
         folderId: Long,
+        athleteId: String,
         events: Map<Long, Long>,
     ): String? {
         if (events.isEmpty()) return null
         val key = folderId.toString()
+        val moved = events.mapValues { (_, workoutId) -> MovedEventRecord(workoutId, athleteId) }
         return try {
             session.services.prefsIo("write") { store ->
                 store.update { p ->
                     val record = p.plans[key] ?: return@update p
-                    p.copy(plans = p.plans + (key to record.copy(movedEvents = record.movedEvents + events)))
+                    p.copy(plans = p.plans + (key to record.copy(movedEvents = record.movedEvents + moved)))
                 }
             }
             null
@@ -581,14 +597,25 @@ class MoveService(
     /** A move checked from [read]: its [preview], and the athlete's WORKOUT events of its plan slots as read ([slotEvent]). */
     private class Checked(
         val preview: MovePreview,
-        private val slotEvents: List<EventDto>,
+        private val slotEvents: List<SlotEvent>,
     ) {
         /** Slot [workoutId]'s one event of the plan, dated [date] as its slot is; null when there is not exactly one so. */
         fun slotEvent(
             date: LocalDate,
             workoutId: Long,
-        ): EventDto? = slotEvents.filter { it.planWorkoutId == workoutId }.singleOrNull()?.takeIf { DtoMapping.event(it).date == date }
+        ): EventDto? =
+            slotEvents
+                .filter { it.workoutId == workoutId }
+                .singleOrNull()
+                ?.event
+                ?.takeIf { DtoMapping.event(it).date == date }
     }
+
+    /** The athlete's [event] of plan slot [workoutId]: by its plan link, or for one without a link by the plan record's map. */
+    private data class SlotEvent(
+        val workoutId: Long,
+        val event: EventDto,
+    )
 
     /**
      * The move of [sourceWorkoutId] to [destination] checked from [read] (which has a record and a today) and the
@@ -618,11 +645,17 @@ class MoveService(
                 .filter { it.workout.id == sourceWorkoutId || it.date == destination }
                 .map { it.workout.id }
                 .toSet()
+        // A plan workout's event names its slot by its plan link, or, once a move dropped the link, by the plan record's
+        // map of this athlete's moved events, read on their own calendar (AC 101); an event linked elsewhere is not one.
+        val mapped = record.movedEventsOf(athleteId, raw.map { it.id })
         val slotEvents =
             raw
-                .filter {
-                    it.category == CalendarEvent.WORKOUT && it.planFolderId == read.folder.id && it.planWorkoutId in slots
-                }.sortedBy { it.id }
+                .filter { it.category == CalendarEvent.WORKOUT }
+                .mapNotNull { event ->
+                    val linked = event.planFolderId != null && event.planWorkoutId != null
+                    val slot = if (linked) event.planWorkoutId.takeIf { event.planFolderId == read.folder.id } else mapped[event.id]
+                    slot?.takeIf { it in slots }?.let { SlotEvent(it, event) }
+                }.sortedBy { it.event.id }
         val input =
             MoveCheckInput(
                 plan = plan,

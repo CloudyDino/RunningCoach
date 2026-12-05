@@ -165,7 +165,8 @@ object PlanOrigin {
  * folder a revised plan replaced, and [realignedLayoff] is a realigned plan's layoff. Every field defaults to what a record
  * from before it reads as: a Race plan with down weeks Off and nothing else (AC 187); [StoredPlanRecordSerializer] reads
  * the shapes earlier builds wrote. [movedEvents] maps each calendar event a move wrote whose plan link read back dropped,
- * or could not be read back, to the plan workout it holds (event id to workout id; move SPEC AC 101, 105).
+ * or could not be read back, to the plan workout it holds and the athlete whose calendar holds it (event id to
+ * [MovedEventRecord]; move SPEC AC 101, 105); [movedEventsOf] is the only way to read it for an athlete.
  */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
@@ -199,8 +200,20 @@ data class PlanRecord(
     val revisedFrom: Long? = null,
     val realignedLayoff: DateRangeRecord? = null,
     val postRaceVolume: Double? = null,
-    val movedEvents: Map<Long, Long> = emptyMap(),
+    val movedEvents: Map<Long, MovedEventRecord> = emptyMap(),
 ) {
+    /**
+     * [athleteId]'s [movedEvents] among [eventIds], the ids of that athlete's own event read: event id to workout id. A
+     * mapping made on another athlete's calendar, or of an id their read does not hold, is never theirs to match or remove.
+     */
+    fun movedEventsOf(
+        athleteId: String,
+        eventIds: Collection<Long>,
+    ): Map<Long, Long> {
+        val read = eventIds.toSet()
+        return movedEvents.filter { (id, moved) -> moved.athleteId == athleteId && id in read }.mapValues { it.value.workoutId }
+    }
+
     /** Whether the folder is verified as an external plan (rule differences INFO); any origin but [PlanOrigin.GENERATED] is. */
     val external: Boolean get() = origin != PlanOrigin.GENERATED
 
@@ -212,6 +225,13 @@ data class PlanRecord(
         const val RACE_PLAN_TYPE = "RACE"
     }
 }
+
+/** A moved calendar event of [PlanRecord.movedEvents]: the plan workout [workoutId] it holds, on athlete [athleteId]'s calendar. */
+@Serializable
+data class MovedEventRecord(
+    val workoutId: Long,
+    val athleteId: String,
+)
 
 /** The days [first] through [last] (`YYYY-MM-DD`), as `DateStretch` holds them. */
 @Serializable
@@ -275,7 +295,9 @@ data class ProgressionBasisRecord(
  * - the flat fields of the builds that first stored intents move to their places: `awayStretches` to `stretches`,
  *   `levelBeforeWeek1` with `weekLevels` to `levels`, `realignedLayoffFirst` with `realignedLayoffLast` to
  *   `realignedLayoff`, and a Post-race plan's `postRaceDate` and `postRaceDistanceMeters` to `raceDate` and
- *   `raceDistanceMeters`. A field already in its place wins, and a pair missing a half is dropped, as it was read then.
+ *   `raceDistanceMeters`. A field already in its place wins, and a pair missing a half is dropped, as it was read then;
+ * - a `movedEvents` entry a development build stored as a bare workout id, with no athlete, is dropped: an event id
+ *   that names no calendar is never matched or removed.
  */
 internal object StoredPlanRecordSerializer : JsonTransformingSerializer<PlanRecord>(PlanRecord.serializer()) {
     override fun transformDeserialize(element: JsonElement): JsonElement {
@@ -290,6 +312,7 @@ internal object StoredPlanRecordSerializer : JsonTransformingSerializer<PlanReco
         nested(fields, "realignedLayoff", "realignedLayoffFirst" to "first", "realignedLayoffLast" to "last")
         moved(fields, "postRaceDate", "raceDate")
         moved(fields, "postRaceDistanceMeters", "raceDistanceMeters")
+        (fields["movedEvents"] as? JsonObject)?.let { moved -> fields["movedEvents"] = JsonObject(moved.filterValues { it is JsonObject }) }
         return JsonObject(fields)
     }
 
