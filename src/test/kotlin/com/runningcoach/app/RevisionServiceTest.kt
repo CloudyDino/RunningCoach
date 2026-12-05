@@ -590,8 +590,8 @@ class RevisionServiceTest {
                     revisedFrom = OLD_ID,
                     // The larger of the past-year peak the replaced plan was built under and today's (too-hard COR-1).
                     buildPeakWeek = maxOf(checkNotNull(replacedRecord.buildPeakWeek), context.accept?.athleteBasis?.peakWeek ?: 0.0),
-                    // Revised today, not on the day the replaced plan was built (user feedback 2026-12-05).
-                    builtOn = "$today",
+                    // Kept: an Away revision changes only the away weeks, so it is not built anew after any layoff.
+                    builtOn = replacedRecord.builtOn,
                 ),
                 record,
             )

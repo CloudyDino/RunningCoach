@@ -267,8 +267,8 @@ class RevisionService(
                     levels = weeks.levels?.let(DtoMapping::weekLevelsRecord),
                     revisedFrom = replaced.folderId,
                     buildPeakWeek = buildPeakWeek(replaced, basis),
-                    // Revised from today's basis, so a layoff that ended before today is not returned from again.
-                    builtOn = today.toString(),
+                    // Only the away stretch's weeks change, so a layoff the replaced plan was not built after still returns.
+                    builtOn = replaced.builtOn,
                     // The replaced folder's moves name its own workouts and events, none of which the new folder holds.
                     movedEvents = emptyMap(),
                     movedWorkouts = emptyMap(),

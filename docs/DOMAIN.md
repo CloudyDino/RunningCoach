@@ -38,8 +38,8 @@ Nov that is 11 days; with a run every day it is 4, too few to trigger the rule. 
 HOLIDAY span and an away period add no days of their own, and neither does an away stretch the plan was built around.
 A plan realigned around a layoff, whose record stores it, already returns from it, so rule 0 then gives only its goal
 card. A plan built after a layoff ended was built from the fitness the layoff left, so it has nothing to return from:
-its record stores the day it was created, rebuilt by a Realign card or revised by an Away card (a shifted plan keeps
-its own), and a layoff whose last day is before that day gives no rule 0 card and no Realign card. A layoff running on
+its record stores the day it was created or rebuilt by a Realign card (a shifted plan and an Away card's revision,
+which change only some weeks, keep the replaced plan's), and a layoff whose last day is before that day gives no rule 0 card and no Realign card. A layoff running on
 to that day or starting after it still does, and a record from before that day was stored returns from every layoff.
 
 Decision: a plan's race goal is an optional time kept in the app's plan record only; the intervals.icu race event is
