@@ -28,6 +28,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Path
 import java.time.Clock
 import java.time.Instant
@@ -77,7 +79,7 @@ class MoveServiceTest {
 
     private class Event(
         val id: Long,
-        val category: String,
+        var category: String,
         var start: String,
         var end: String?,
         var name: String?,
@@ -401,6 +403,66 @@ class MoveServiceTest {
             assertTrue(stale.refreshedPreview.snapshotFingerprint != preview.snapshotFingerprint)
             assertEquals(emptyList(), writes())
         }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = [
+            "another folder workout's name", "another folder workout's day", "the plan record", "whether the plan is applied",
+            "the event's category", "the event's start", "the event's end", "the event's name", "the event's plan folder",
+            "the event's plan workout",
+        ],
+    )
+    fun `AC 88 any checked input or overwritten event field changed since the preview makes Save Stale, sending nothing`(change: String) =
+        runTest {
+            val intervals = Intervals()
+            val service = service()
+            val preview = service.ready(3002, dec(10))
+            val event = intervals.event(3002)
+            when (change) {
+                "another folder workout's name" -> intervals.workouts.single { it.id == 3005L }.name = "Easy 6 mi"
+                "another folder workout's day" -> intervals.workouts.single { it.id == 3006L }.day = 12
+                "the plan record" -> store.update { p -> p.copy(plans = p.plans.mapValues { it.value.copy(runsPerWeek = 4) }) }
+                "whether the plan is applied" -> intervals.appliedId = null
+                "the event's category" -> event.category = "NOTE"
+                "the event's start" -> event.start = "2026-12-09T07:00:00"
+                "the event's end" -> event.end = "2026-12-10T00:00:00"
+                "the event's name" -> event.name = "Easy 5 mi (moved by hand)"
+                "the event's plan folder" -> event.folderId = 999
+                "the event's plan workout" -> event.workoutId = 3001
+                else -> error(change)
+            }
+
+            val stale = assertIs<MoveSaveResult.Stale>(service.save(preview, false, ""))
+
+            assertTrue(stale.refreshedPreview.snapshotFingerprint != preview.snapshotFingerprint, change)
+            assertEquals(emptyList(), writes())
+        }
+
+    @Test
+    fun `Save writes the move checked again under the lock, never a preview's altered or borrowed check`() =
+        runTest {
+            Intervals()
+            val service = service()
+            store.updateAthlete(COACHED) { it.copy(awayPeriods = listOf(AwayPeriodRecord("2026-12-10", "2026-12-10"))) }
+            val past = service.ready(3002, dec(5))
+            val violating = service.ready(3002, dec(10))
+            val other = service.ready(3002, dec(11))
+
+            // A hard block or a violation cleared from the preview's check is checked again, and the preview is Stale.
+            val unblocked = past.copy(check = past.check.copy(hardBlocks = emptyList()))
+            val blocked = assertIs<MoveSaveResult.Stale>(service.save(unblocked, false, ""))
+            assertEquals(past.check.hardBlocks, blocked.refreshedPreview.check.hardBlocks)
+            assertTrue(MoveCheck.PAST in past.check.hardBlocks, "${past.check.hardBlocks}")
+            val cleared = violating.copy(check = violating.check.copy(violations = emptyList()))
+            assertEquals(listOf("Unavailable day"), assertIs<MoveSaveResult.Stale>(service.save(cleared, false, "")).labels())
+            // Another destination's check, carried by this preview's fingerprint, is not written to either day.
+            assertIs<MoveSaveResult.Stale>(service.save(other.copy(check = violating.check), true, "reason"))
+            assertIs<MoveSaveResult.Stale>(service.save(violating.copy(check = other.check), true, "reason"))
+            assertEquals(emptyList(), writes())
+            assertIs<MoveSaveResult.Success>(service.save(other, false, ""))
+        }
+
+    private fun MoveSaveResult.Stale.labels() = refreshedPreview.check.violations.map { it.label }
 
     @Test
     fun `AC 90 a preview from 23 59 is Stale after athlete-local midnight, checked again for the new day, with nothing sent`() =

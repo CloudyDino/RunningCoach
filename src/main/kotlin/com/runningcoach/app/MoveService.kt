@@ -58,8 +58,9 @@ sealed interface MovePreviewResult {
 
 /**
  * The move of folder [folderId]'s workout [sourceWorkoutId] to [destination] for [athleteId], with its [check];
- * [snapshotFingerprint] stands for every input the check read and every event field the move overwrites, so Save writes
- * only while all of them are unchanged (move SPEC AC 88).
+ * [snapshotFingerprint] stands for every input the check read, every event field the move overwrites and the check
+ * itself, so Save writes only while all of them are unchanged (move SPEC AC 88). Save never writes from [check]: it
+ * checks the move again under the lock and writes that check, once it equals this one.
  */
 data class MovePreview(
     val folderId: Long,
@@ -174,7 +175,7 @@ class MoveService(
         }
         return session.writes.runOrBusy(athleteId, MoveSaveResult.Busy) {
             try {
-                saveExclusive(preview, athleteId)
+                saveExclusive(preview, accepted, reason, athleteId)
             } catch (e: IntervalsApiException) {
                 MoveSaveResult.Failure("${e.method} ${e.path}", "${e.message} Nothing was written.")
             } catch (e: PreferencesException) {
@@ -183,15 +184,25 @@ class MoveService(
         }
     }
 
+    /**
+     * [save] under the lock: what is written comes from the move checked again now, never from [preview]'s check, which is
+     * only compared with it. A preview that is not exactly the fresh one, an input changed or its check altered, is Stale;
+     * the fresh check's hard blocks and violations are gated again.
+     */
     private suspend fun saveExclusive(
         preview: MovePreview,
+        accepted: Boolean,
+        reason: String,
         athleteId: String,
     ): MoveSaveResult {
         val read = read(preview.folderId, athleteId) ?: return MoveSaveResult.NotWritable(NOT_FOUND)
         read.refusal?.let { return MoveSaveResult.NotWritable(it) }
         val fresh = checked(read, preview.sourceWorkoutId, preview.destination, athleteId)
-        if (fresh.preview.snapshotFingerprint != preview.snapshotFingerprint) return MoveSaveResult.Stale(fresh.preview)
-        val changes = preview.check.changes
+        if (fresh.preview != preview) return MoveSaveResult.Stale(fresh.preview)
+        val check = fresh.preview.check
+        check.hardBlocks.firstOrNull()?.let { return MoveSaveResult.NotWritable(it) }
+        if (check.violations.isNotEmpty() && (!accepted || reason.isBlank())) return MoveSaveResult.NotWritable(DEVIATION_NEEDED)
+        val changes = check.changes
         val swap = changes.size > 1
         val workouts = read.workouts.associateBy { it.id }
         val dates = read.plan.workouts.associate { it.workout.id to it.date }
@@ -637,8 +648,10 @@ class MoveService(
                         record.basis?.let(DtoMapping::progressionBasis) ?: ProgressionBasis()
                     },
             )
-        val fingerprint = sha256Hex(listOf(input, record, read.applied, slotEvents).joinToString("\n"))
-        val preview = MovePreview(read.folder.id, athleteId, sourceWorkoutId, destination, MoveCheck.check(input), fingerprint)
+        val check = MoveCheck.check(input)
+        // The check is fingerprinted with its input, so a preview carrying another check is not this one's.
+        val fingerprint = sha256Hex(listOf(input, record, read.applied, slotEvents, check).joinToString("\n"))
+        val preview = MovePreview(read.folder.id, athleteId, sourceWorkoutId, destination, check, fingerprint)
         return Checked(preview, slotEvents)
     }
 
