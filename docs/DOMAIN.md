@@ -36,6 +36,14 @@ UNAVAILABLE. A counted run is a Run, TrailRun or VirtualRun with a distance. A d
 missed, and so is one holding only a Strava stub (below): it may hide a run, but nothing the API shares says so, and a
 layoff card the athlete can reject is the safer mistake.
 
+Decision (user, QA report 2026-12-05): a day the applied plan built here prescribes as rest is not missed when the
+athlete did the planned runs around it. From the plan's first day (its requested start, else its first workout), a day
+holding no workout of the plan is kept rest when the plan's workout before it, if any, has a counted run on its day,
+and so has the one after it, unless that one is due today or later. A Post-race plan's run-free first days and every
+rest day of a plan followed as written therefore never make a layoff, while a planned run not done leaves itself and
+the empty days beside it missed, so a real layoff counts in full. A plan not built here, or not applied, gets no such
+reading. SICK and INJURED days stay missed whatever the plan says. `app default (no book source)`
+
 Decision (user report, 2026-12-05): intervals.icu's API returns an activity imported from Strava as a stub: its `id`,
 `start_date_local`, `source` `STRAVA` and a `_note` that Strava activities are not available via the API, with no type,
 name or figures. An activity without a type is never a run: it is left out of Recent runs, run counts, volume, the
@@ -538,7 +546,10 @@ Method. Every item names its book source (author, book and chapter) or is marked
   the first 2 without running (Pfitzinger AM ch. 9–12), with 3, 3, 4, 4 and 5 runs in its recovery weeks (an app
   interpolation of the book's 3 to 5). Daniels plans add strides in the last week (Pfitzinger FRR ch. 9). The 50% then
   75% shares map Daniels DRF ch. 9's return onto the recovery, an app default, and so is taking the pre-race volume from
-  current volume as of race day, else the plan record's basis.
+  current volume as of race day, else the plan record's basis. The shares are per run (a share of the pre-race week
+  over the weekly runs), so a first calendar week cut short by the run-free days or a late start (a lead-in) holds only
+  the runs left: a half run on a Sunday and a plan starting the next Sunday opens with one 50% run, about a tenth of the
+  pre-race week, which is the recovery's shape, not a lower share.
 - **Post-race hand-off**: from the day after an applied race plan's race until the day before its last recovery day,
   the plan builder preselects Post-race recovery and says why. From a week before to a week after the recovery's last day
   it offers Maintenance first, or Base building toward the pre-race volume, starting the day after, as the athlete

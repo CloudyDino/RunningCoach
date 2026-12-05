@@ -7,6 +7,7 @@ import com.runningcoach.domain.GoalMove
 import com.runningcoach.domain.GradedReturn
 import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.ReturnWindow
+import com.runningcoach.domain.Revisable
 import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.TrainingMethod
@@ -102,7 +103,8 @@ internal object LayoffRule {
      * counted run or an UNAVAILABLE SICK or INJURED span covers it, run or not (AC 36, AC 18); holidays, away periods and
      * NORMAL or LIMITED illness spans cover none (AC 38), and neither does an away stretch the analysed plan was built
      * around, which its record lists (SPEC AC 74), but for the days of the layoff it was realigned around, which stay
-     * missed (AC 235). Separate stretches never add up: only one stretch can be a
+     * missed (AC 235), nor a day the applied plan prescribes as rest between planned runs that were done
+     * ([prescribedRest], QA-7). Separate stretches never add up: only one stretch can be a
      * layoff. A stretch reaching the window start has no run before
      * it on record, so it is only kept when a span covers that first day (the span began before the window).
      */
@@ -122,14 +124,42 @@ internal object LayoffRule {
         val planned = { day: LocalDate ->
             intent.awayStretches.any { day in it.first..it.last } && intent.realignedLayoff?.let { day in it.first..it.last } != true
         }
+        val rest = prescribedRest(input, runDays)
         val missed =
             generateSequence(input.activitiesFrom) { it.plusDays(1) }
                 .takeWhile { it <= yesterday }
-                .filter { (it !in runDays || it in illDays) && !planned(it) }
+                .filter { (it in illDays || (it !in runDays && it !in rest)) && !planned(it) }
                 .toList()
         return stretchesOf(missed)
             .filter { it.first != input.activitiesFrom || input.activitiesFrom in illDays }
             .reversed()
+    }
+
+    /**
+     * The days before today the applied plan built here ([Revisable.YES]) prescribes as rest and the athlete kept to
+     * (QA-7): each day from the plan's first day (its requested start, else its first workout) that holds no workout,
+     * when the planned workout before it in the plan, if any, was run (a counted run on its day, among [runDays]) and so
+     * was the one after it, unless that one is not due yet (today or later). A Post-race plan's run-free days, and any
+     * other day the plan leaves empty, are then not missed; a planned run not done leaves the empty days beside it
+     * missed, so a real layoff counts in full.
+     */
+    private fun prescribedRest(
+        input: AnalysisInput,
+        runDays: Set<LocalDate>,
+    ): Set<LocalDate> {
+        val plan = input.plan?.takeIf { input.revisable == Revisable.YES } ?: return emptySet()
+        val planned = plan.workouts.map { it.date }.toSortedSet()
+        if (planned.isEmpty()) return emptySet()
+        val first = plan.requestedStartDate ?: planned.first()
+        val yesterday = input.today.minusDays(1)
+        val done = { day: LocalDate -> day >= input.today || day in runDays }
+        return generateSequence(first) { it.plusDays(1) }
+            .takeWhile { it <= yesterday }
+            .filter { day ->
+                day !in planned &&
+                    planned.headSet(day).lastOrNull()?.let(done) != false &&
+                    planned.tailSet(day).firstOrNull()?.let(done) != false
+            }.toSet()
     }
 
     /**

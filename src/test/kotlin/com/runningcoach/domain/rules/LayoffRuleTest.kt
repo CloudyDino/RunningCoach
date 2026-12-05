@@ -4,10 +4,13 @@ import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.DateStretch
+import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.GoalBeforeLayoff
 import com.runningcoach.domain.GoalUpdate
 import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.PlanIntent
+import com.runningcoach.domain.Revisable
+import com.runningcoach.domain.RuleFixtures
 import com.runningcoach.domain.RuleFixtures.D_BANDS
 import com.runningcoach.domain.RuleFixtures.SINGLES
 import com.runningcoach.domain.RuleFixtures.afterLeaves
@@ -25,10 +28,12 @@ import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
+import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.Zone
 import org.junit.jupiter.api.Test
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -577,5 +582,60 @@ class LayoffRuleTest {
         // Realigned around another layoff, this one's runs are still capped.
         val other = DateStretch(layoffStart.minusDays(1), gapEnd(10))
         assertEquals(without, analyse(activities(10, 3), today, goal = GOAL_52_00, intent = PlanIntent(realignedLayoff = other)))
+    }
+
+    /**
+     * A plan built here and applied ([Revisable.YES]) from [requestedStart], holding an easy 4 mi run on each of [days];
+     * ids are days.
+     */
+    private fun applied(
+        requestedStart: LocalDate,
+        days: List<LocalDate>,
+    ): AnalysedPlan =
+        WorkoutClassifier.classify(
+            FolderSnapshot(RuleFixtures.FOLDER_ID, "Recovery", RuleFixtures.START),
+            days.map { day ->
+                val offset = ChronoUnit.DAYS.between(RuleFixtures.START, day).toInt()
+                workout(offset.toLong(), offset, listOf(easyMi(4.0)))
+            },
+            RuleFixtures.DANIELS,
+            null,
+            requestedStartDate = requestedStart,
+        )
+
+    private fun analyseApplied(
+        plan: AnalysedPlan,
+        activities: List<RunActivity>,
+        today: LocalDate,
+        revisable: Revisable = Revisable.YES,
+    ) = RulesEngine
+        .analyse(
+            input(plan, today).copy(activities = activities, activitiesFrom = preFrom, runsPerWeek = 4, revisable = revisable),
+        ).filter { it.ruleId == RuleIds.rule(0) }
+
+    @Test
+    fun `QA-7 a recovery plan's run-free first days and its rest days, followed by runs that were done, are not missed`() {
+        // The race was the last pre-break run, Wed 3 Mar; the recovery plan starts Thu 4 Mar, runs nothing for 6 days,
+        // then Wed 10, Fri 12 and Mon 15. Its runs so far were done, today Sat 13 Mar: 4 to 9 Mar and Thu 11 are its rest.
+        val march = { day: Int -> LocalDate.of(2027, 3, day) }
+        val plan = applied(march(4), listOf(march(10), march(12), march(15)))
+        val done = preBreak + run(march(10)) + run(march(12))
+
+        assertEquals(emptyList(), analyseApplied(plan, done, march(13)).map { it.reason })
+        // A plan not built here, or not applied, gets no such reading: 4 to 9 Mar are 6 missed days.
+        assertTrue(analyseApplied(plan, done, march(13), Revisable.NOT_BUILT_HERE).any { "Back from 6 missed days" in it.reason })
+    }
+
+    @Test
+    fun `QA-7 a planned run not done leaves the rest days beside it missed, so a real layoff counts in full`() {
+        // A plan running Wed 3, Thu 11, Sat 13 and Mon 15 Mar: 4 to 10 Mar are rest, then Thu 11's run is skipped.
+        val march = { day: Int -> LocalDate.of(2027, 3, day) }
+        val plan = applied(march(1), listOf(march(3), march(11), march(13), march(15)))
+
+        // Thu 11 done: 4 to 10 Mar and Fri 12 are kept rest, so there is no layoff.
+        assertEquals(emptyList(), analyseApplied(plan, preBreak + run(march(11)), march(13)).map { it.reason })
+        // Thu 11 skipped: 4 to 12 Mar, 9 days, all missed.
+        val layoff = analyseApplied(plan, preBreak, march(13))
+        assertTrue(layoff.targeted().isNotEmpty() && layoff.all { "Back from 9 missed days" in it.reason }, "${layoff.map { it.reason }}")
     }
 }
