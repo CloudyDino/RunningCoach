@@ -156,9 +156,24 @@ object PlanVerifier {
         val method = input.method ?: DanielsMethod()
         val plan =
             if (input.bands != null) {
-                WorkoutClassifier.classify(input.folder, workouts, method, input.bands, input.raceDate, input.requestedStartDate)
+                WorkoutClassifier.classify(
+                    input.folder,
+                    workouts,
+                    method,
+                    input.bands,
+                    input.raceDate,
+                    input.requestedStartDate,
+                    input.external,
+                )
             } else {
-                WorkoutClassifier.classify(input.folder, workouts, method, input.raceDate, requestedStartDate = input.requestedStartDate)
+                WorkoutClassifier.classify(
+                    input.folder,
+                    workouts,
+                    method,
+                    input.raceDate,
+                    requestedStartDate = input.requestedStartDate,
+                    external = input.external,
+                )
             }
         val checks =
             listOf(

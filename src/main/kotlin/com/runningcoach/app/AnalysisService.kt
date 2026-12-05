@@ -449,8 +449,8 @@ class AnalysisService(
     companion object {
         /**
          * [folder]'s [workouts] classified under [method] (by default [record]'s) with [record]'s goal race date and stored
-         * start, which marks a partial lead-in week that rule 2 and the Accept's long-run check skip (SPEC AC 134); the
-         * Dashboard reads the applied plan the same way.
+         * start, which marks a partial lead-in week that rule 2 and the Accept's long-run check skip (SPEC AC 134), as an
+         * external plan unless [record] is one RunningCoach generated; the Dashboard reads the applied plan the same way.
          */
         fun classify(
             folder: FolderSnapshot,
@@ -464,6 +464,7 @@ class AnalysisService(
                 method,
                 record?.goalRaceDate?.let(LocalDate::parse),
                 requestedStartDate = record?.requestedStartDate?.let(LocalDate::parse),
+                external = record?.external ?: true,
             )
     }
 }

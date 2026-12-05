@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
 import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlin.test.assertEquals
@@ -114,6 +115,28 @@ class WorkoutClassifierTest {
             listOf(WorkoutKind.EASY, WorkoutKind.EASY, WorkoutKind.EASY, WorkoutKind.RACE),
             plan.workouts.filter { it.weekIndex == 1 }.map { it.kind },
         )
+    }
+
+    @ParameterizedTest(name = "external={0}")
+    @ValueSource(booleans = [true, false])
+    fun `an external plan's race week keeps its largest easy run as a long run, which rule 2 judges, and a generated one's does not (RR-4)`(
+        external: Boolean,
+    ) {
+        // A label-less race week (the folder's second): easy 2, 8 and 2 mi before the race on its Saturday.
+        val run = { id: Long, day: Int, step: LeafStep -> PlanWorkout(id, FOLDER_ID, day, "Run", null, WorkoutDoc(listOf(step))) }
+        val workouts =
+            listOf(7 to 2.0, 9 to 8.0, 10 to 2.0).map { (day, miles) -> run(day.toLong(), day, easy(miles)) } +
+                run(99, 12, easy(6.2).copy(label = StepLabels.RACE))
+
+        val plan = WorkoutClassifier.classify(folder, workouts, method, start.plusDays(12), external = external)
+
+        assertEquals(external, plan.external)
+        assertEquals(
+            listOf(WorkoutKind.EASY, if (external) WorkoutKind.LONG else WorkoutKind.EASY, WorkoutKind.EASY, WorkoutKind.RACE),
+            plan.workouts.filter { it.weekIndex == 1 }.map { it.kind },
+        )
+        // Its 8 mi run is over 30% of the race week's 18.2 mi: rule 2 sees it only as an external plan's long run.
+        assertEquals(if (external) listOf(1) else emptyList(), WorkoutClassifier.longRunShareViolations(plan))
     }
 
     @ParameterizedTest(name = "{0}")

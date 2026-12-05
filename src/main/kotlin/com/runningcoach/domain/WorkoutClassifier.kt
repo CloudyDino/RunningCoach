@@ -51,6 +51,11 @@ data class AnalysedPlan(
     val bands: MethodBands? = null,
     /** The plan's stored start date, null when none is stored, so the plan starts on its folder start (SPEC AC 136). */
     val requestedStartDate: LocalDate? = null,
+    /**
+     * Whether the plan is external, not one RunningCoach generated (no [PlanIntent]): its race week keeps its fallback
+     * long run ([WorkoutClassifier.classify]).
+     */
+    val external: Boolean = false,
 ) {
     val weekCount: Int = (workouts.maxOfOrNull { it.weekIndex } ?: -1) + 1
 
@@ -126,11 +131,12 @@ object WorkoutClassifier {
      * RACE (on [raceDate], or `race` in the name or a leaf label, AC 9) wins over LONG for a name starting `Long Run`,
      * then QUALITY (any T, I, R or sub-T leaf, or `time trial` in the name or a leaf label), then LONG (`long` name or
      * leaf label), else EASY. A week of three or more runs with no LONG then
-     * takes its strictly largest EASY run as LONG, so a label-less taper week still has a long run; race week, the week
-     * of [raceDate], does not: it is the race's own taper, whose easy runs stand in for no long run (a race-week easy run
-     * judged as one would be held to the long-run taper window when moved). [paces] default to
-     * [workouts]' own; pass the whole plan's when classifying some of its workouts. [requestedStartDate] is the plan's
-     * stored start date, which marks a partial lead-in week ([AnalysedPlan.leadInWeeks]).
+     * takes its strictly largest EASY run as LONG, so a label-less taper week still has a long run. The race week, the
+     * week of [raceDate], of a plan RunningCoach generated does not: it is the race's own taper, whose easy runs and
+     * shakeouts stand in for no long run (a race-week easy run judged as one would be held to the long-run taper window
+     * when moved). An [external] plan's race week does, as its unlabelled long run may be a real one, which rules 2 and 8
+     * judge. [paces] default to [workouts]' own; pass the whole plan's when classifying some of its workouts.
+     * [requestedStartDate] is the plan's stored start date, which marks a partial lead-in week ([AnalysedPlan.leadInWeeks]).
      */
     fun classify(
         folder: FolderSnapshot,
@@ -139,7 +145,8 @@ object WorkoutClassifier {
         raceDate: LocalDate?,
         paces: Map<Zone, PaceBand> = labelledPaces(workouts),
         requestedStartDate: LocalDate? = null,
-    ): AnalysedPlan = classifyWith(folder, workouts, method, raceDate, paces, null, requestedStartDate, ::leafZone)
+        external: Boolean = false,
+    ): AnalysedPlan = classifyWith(folder, workouts, method, raceDate, paces, null, requestedStartDate, external, ::leafZone)
 
     /**
      * [workouts] classified as [classify] does, but with each paced step zoned by the [bands] band nearest its pace
@@ -153,7 +160,9 @@ object WorkoutClassifier {
         bands: MethodBands?,
         raceDate: LocalDate?,
         requestedStartDate: LocalDate? = null,
-    ): AnalysedPlan = classifyWith(folder, workouts, method, raceDate, bandPaces(bands), bands, requestedStartDate) { leafZone(it, bands) }
+        external: Boolean = false,
+    ): AnalysedPlan =
+        classifyWith(folder, workouts, method, raceDate, bandPaces(bands), bands, requestedStartDate, external) { leafZone(it, bands) }
 
     private fun classifyWith(
         folder: FolderSnapshot,
@@ -163,11 +172,12 @@ object WorkoutClassifier {
         paces: Map<Zone, PaceBand>,
         bands: MethodBands?,
         requestedStartDate: LocalDate?,
+        external: Boolean,
         zoneOf: (LeafStep) -> Zone,
     ): AnalysedPlan {
-        val start = folder.startDate ?: return AnalysedPlan(folder, method, paces, emptyList(), bands, requestedStartDate)
+        val start = folder.startDate ?: return AnalysedPlan(folder, method, paces, emptyList(), bands, requestedStartDate, external)
         val classified = workouts.map { classifyWorkout(it, start, method.volumeUnit, paces[Zone.E], raceDate, zoneOf) }
-        val raceWeek = raceDate?.let { weekIndexFrom(start, it) }
+        val raceWeek = raceDate?.takeUnless { external }?.let { weekIndexFrom(start, it) }
         val fallbackLongs =
             classified
                 .groupBy { it.weekIndex }
@@ -177,7 +187,7 @@ object WorkoutClassifier {
                 .mapNotNull { week -> strictlyLargestEasy(week) }
                 .toSet()
         val withLongs = classified.map { if (it in fallbackLongs) it.copy(kind = WorkoutKind.LONG) else it }
-        return AnalysedPlan(folder, method, paces, withLongs, bands, requestedStartDate)
+        return AnalysedPlan(folder, method, paces, withLongs, bands, requestedStartDate, external)
     }
 
     /** [bands] as a plan's paces by zone: each zone's band, sub-T at its three-minute band. */

@@ -70,6 +70,7 @@ class RevisionService(
                     ctx.method,
                     ctx.raceDate,
                     requestedStartDate = replaced.requestedStartDate?.let(LocalDate::parse),
+                    external = replaced.external,
                 )
             FolderToWrite(
                 name = folder.name,

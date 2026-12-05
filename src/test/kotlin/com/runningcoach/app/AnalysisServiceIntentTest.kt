@@ -3,10 +3,20 @@ package com.runningcoach.app
 import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
+import com.runningcoach.domain.DanielsMethod
+import com.runningcoach.domain.DistanceUnit
+import com.runningcoach.domain.FolderSnapshot
+import com.runningcoach.domain.LeafStep
+import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanType
+import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RuleIds
+import com.runningcoach.domain.StepIntensity
+import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.Suggestion
+import com.runningcoach.domain.WorkoutDoc
+import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.PlanFixtures
@@ -22,10 +32,12 @@ import java.time.DayOfWeek
 import java.time.ZoneOffset
 import java.time.temporal.TemporalAdjusters
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * AnalysisService judges a written plan by the intent its own generated record holds, and an external plan by none
- * (SPEC AC 180, 183, 187; PLAN 1.10 "An external record never yields an intent").
+ * (SPEC AC 180, 183, 187; PLAN 1.10 "An external record never yields an intent"); only a generated plan's race week
+ * is read as known easy running, without a fallback long run (taper re-review RR-4).
  */
 class AnalysisServiceIntentTest {
     @TempDir
@@ -57,6 +69,29 @@ class AnalysisServiceIntentTest {
             // An external record's intent is never read, so the week over the stored peak is cut as for any plan.
             assertEquals(listOf(1L), rule1(PlanOrigin.EXTERNAL).map { it.targetWorkoutId })
         }
+
+    @Test
+    fun `a generated record's race week takes no fallback long run, and an external record's keeps it (RR-4)`() {
+        // A label-less race week, the folder's second: easy 2, 8 and 2 mi before a 10K on its Saturday.
+        val start = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val raceDate = start.plusDays(12)
+        val easy = { miles: Double ->
+            LeafStep(StepLabels.EASY, null, miles * METERS_PER_MILE, DistanceUnit.MI, DanielsMethod().bands(50.0).e, StepIntensity.ACTIVE)
+        }
+        val workouts =
+            listOf(7 to 2.0, 9 to 8.0, 10 to 2.0).map { (day, miles) ->
+                PlanWorkout(day.toLong(), APPLIED_ID, day, "Run", null, WorkoutDoc(listOf(easy(miles))))
+            }
+        val folder = FolderSnapshot(APPLIED_ID, "Spring", start)
+        val kinds = { origin: String ->
+            val record = PlanRecord(APPLIED_ID, OWNER, OWNER, MethodId.DANIELS.name, raceDate = raceDate.toString(), origin = origin)
+            AnalysisService.classify(folder, workouts, record).workouts.map { it.kind }
+        }
+
+        assertEquals(List(3) { WorkoutKind.EASY }, kinds(PlanOrigin.GENERATED), "a generated race week's easy runs")
+        assertEquals(listOf(WorkoutKind.EASY, WorkoutKind.LONG, WorkoutKind.EASY), kinds(PlanOrigin.EXTERNAL), "an external one's")
+        assertTrue(AnalysisService.classify(folder, workouts, null).external, "a folder without a record is external")
+    }
 
     /** A Daniels record holding a Post-race intent and a 12.4 mi peak, written with [origin]. */
     private fun postRaceRecord(origin: String) =

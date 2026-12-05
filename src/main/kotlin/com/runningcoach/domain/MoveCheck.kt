@@ -102,7 +102,7 @@ object MoveCheck {
         if (!input.timeZoneValid) return blocked(NO_TIME_ZONE)
         val start = input.plan.folder.startDate ?: return blocked(NO_START)
         // Both plans are classified alike, so only the move separates their findings.
-        val current = reclassify(input.plan, input.plan.workouts.map { it.workout }, input.raceDate)
+        val current = reclassify(input.plan, input.plan.workouts.map { it.workout }, input.raceDate, input.external)
         val source = current.workouts.firstOrNull { it.workout.id == input.sourceWorkoutId } ?: return blocked(NOT_IN_PLAN)
         val destination = input.destination
         if (destination == source.date) return blocked(SAME_DAY)
@@ -113,7 +113,7 @@ object MoveCheck {
         val partner = holders.singleOrNull()
 
         val (workouts, changes) = laidOut(current, source, partner, destination)
-        val moved = reclassify(input.plan, workouts, input.raceDate)
+        val moved = reclassify(input.plan, workouts, input.raceDate, input.external)
         val sessions = changes.map { change -> moved.workouts.single { it.workout.id == change.receivingWorkoutId } }
         val violations =
             sessions.flatMap { availability(input, moved, it) + downWeek(input, start, it) + taper(moved.method, it, raceDay) } +
@@ -200,17 +200,18 @@ object MoveCheck {
     private fun PlanWorkout.holding(other: PlanWorkout): PlanWorkout =
         copy(name = other.name, description = other.description, doc = other.doc)
 
-    /** [workouts] classified as [plan] was: its method, bands or paces and requested start. */
+    /** [workouts] classified as [plan] was: its method, bands or paces and requested start, as an [external] plan or not. */
     private fun reclassify(
         plan: AnalysedPlan,
         workouts: List<PlanWorkout>,
         raceDate: LocalDate?,
+        external: Boolean,
     ): AnalysedPlan {
         val bands = plan.bands
         return if (bands != null) {
-            WorkoutClassifier.classify(plan.folder, workouts, plan.method, bands, raceDate, plan.requestedStartDate)
+            WorkoutClassifier.classify(plan.folder, workouts, plan.method, bands, raceDate, plan.requestedStartDate, external)
         } else {
-            WorkoutClassifier.classify(plan.folder, workouts, plan.method, raceDate, plan.paces, plan.requestedStartDate)
+            WorkoutClassifier.classify(plan.folder, workouts, plan.method, raceDate, plan.paces, plan.requestedStartDate, external)
         }
     }
 

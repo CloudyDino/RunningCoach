@@ -94,11 +94,15 @@ Test: [PlanRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/PlanRule
 A long run should stay within a fixed share of its week. A plan may break that limit in a couple of weeks as long as
 they are not next to each other; any other offending week has its long run shortened to the share of the rest of
 the week, or gets an advisory when easy running cannot absorb the cut. A low-volume week of too few runs is held to
-an even split instead (see Low-volume long-run share).
+an even split instead (see Low-volume long-run share). A week of three or more runs with no long run labelled takes its
+strictly largest easy run as its long run; the race week of a plan RunningCoach generated does not, as its runs are
+known easy runs and shakeouts, while an external plan's race week does, so a real unlabelled long run there is judged
+(here and by rule 8).
 
 Source: [VolumeRules.kt](/src/main/kotlin/com/runningcoach/domain/rules/VolumeRules.kt)
 Source: [WorkoutClassifier.kt](/src/main/kotlin/com/runningcoach/domain/WorkoutClassifier.kt)
-Test: [PlanRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/PlanRulesTest.kt)
+Test: [PlanRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/PlanRulesTest.kt),
+[WorkoutClassifierTest.kt](/src/test/kotlin/com/runningcoach/domain/WorkoutClassifierTest.kt)
 
 ### §6 rule 3: Per-session quality caps
 
