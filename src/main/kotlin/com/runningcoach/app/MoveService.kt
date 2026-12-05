@@ -33,6 +33,8 @@ import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.formatDisplayDate
 import com.runningcoach.domain.sha256Hex
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
@@ -250,29 +252,42 @@ class MoveService(
         val writes = moves.map { workoutWrite(read.folder.id, it, swap) } + eventWrites
 
         val written = mutableListOf<Write>()
-        for (write in writes) {
-            // Once another athlete is selected, even if [athleteId] is selected again since, no write of this move goes
-            // out: what it wrote is restored and the rest is never sent.
-            if (session.selectedAthleteId.value != athleteId || session.selectionEpoch != selection) {
-                return restored(write.call, "${write.call} was not sent: $SWITCHED", written, writes)
-            }
-            try {
-                write.send()
-            } catch (e: IntervalsApiException) {
-                // A failed PUT is read once before anything is restored: if it shows the new values, it was written (AC 95).
-                // Every failure is read, as a retried PUT may have landed on an attempt before the one whose status failed.
-                val landed = runCatchingApi { write.landed() }
-                if (landed == true) {
-                    written += write
-                    continue
+        // The PUT out now, which a cancellation may have landed.
+        var sending: Write? = null
+        try {
+            for (write in writes) {
+                // Once another athlete is selected, even if [athleteId] is selected again since, no write of this move goes
+                // out: what it wrote is restored and the rest is never sent.
+                if (session.selectedAthleteId.value != athleteId || session.selectionEpoch != selection) {
+                    return restored(write.call, "${write.call} was not sent: $SWITCHED", written, writes)
                 }
-                // Unread, it may still land, so it is restored with the rest.
-                val toRestore = if (landed == null) written + write else written
-                return restored(write.call, "${write.call} failed (${e.message}).", toRestore, writes)
+                sending = write
+                try {
+                    write.send()
+                } catch (e: IntervalsApiException) {
+                    // A failed PUT is read once before anything is restored: if it shows the new values, it was written (AC 95).
+                    // Every failure is read, as a retried PUT may have landed on an attempt before the one whose status failed.
+                    val landed = runCatchingApi { write.landed() }
+                    sending = null
+                    if (landed == true) {
+                        written += write
+                        continue
+                    }
+                    // Unread, it may still land, so it is restored with the rest.
+                    val toRestore = if (landed == null) written + write else written
+                    return restored(write.call, "${write.call} failed (${e.message}).", toRestore, writes)
+                }
+                sending = null
+                written += write
             }
-            written += write
+        } catch (e: Throwable) {
+            // Cancelled, or stopped by anything but a failed call, it restores what it wrote before the lock is released.
+            stopped(e, sending, written, writes)
+            throw e
         }
-        recordMove(read.folder.id, changes, check.violations, reason)?.let { return MoveSaveResult.Failure(PREFERENCES_CALL, it) }
+        // Every PUT landed: the move is recorded, even once cancelled, so the plan record holds what intervals.icu now does.
+        withContext(NonCancellable) { recordMove(read.folder.id, changes, check.violations, reason) }
+            ?.let { return MoveSaveResult.Failure(PREFERENCES_CALL, it) }
         val recorded = movedRecord(checkNotNull(read.record), changes, check.violations, reason)
         return readBack(read, athleteId, moves, events.mapValues { eventOf(it.key) }, swap, recorded, fresh.events)
     }
@@ -354,8 +369,8 @@ class MoveService(
         written: List<Write>,
         all: List<Write>,
     ): MoveSaveResult.Failure {
-        // Restored last written first; those whose restoring PUT failed are left as written.
-        val left = written.reversed().filter { runCatchingApi { it.restore() } == null }
+        // Restored last written first, to the end even once cancelled; those whose restoring PUT failed are left as written.
+        val left = withContext(NonCancellable) { written.reversed().filter { runCatchingApi { it.restore() } == null } }
         val restoredOnes = written.filter { it !in left }
         val message =
             when {
@@ -366,6 +381,28 @@ class MoveService(
                 else -> "$head Restored ${restoredOnes.joinToString { it.label }}."
             }
         return MoveSaveResult.Failure(failedCall, message)
+    }
+
+    /**
+     * The write sequence stopped by [cause], a cancellation or an unexpected exception, after [written] landed, while
+     * [sending] was out, if one was: under [NonCancellable], so it ends before the write lock is released, [sending] is
+     * read once and restored with [written] unless it read back unchanged, as after a failed PUT ([restored]). [cause]
+     * goes on to the caller, so the outcome is logged.
+     */
+    private suspend fun stopped(
+        cause: Throwable,
+        sending: Write?,
+        written: List<Write>,
+        all: List<Write>,
+    ) {
+        val failure =
+            withContext(NonCancellable) {
+                val mayHaveLanded = sending?.takeIf { s -> runCatchingApi { s.landed() } != false }
+                val call = sending?.call ?: written.lastOrNull()?.call ?: all.first().call
+                val head = "The move stopped${sending?.let { " during ${it.call}" }.orEmpty()} (${cause::class.simpleName})."
+                restored(call, head, written + listOfNotNull(mayHaveLanded), all)
+            }
+        session.services.logger("Move save stopped: ${failure.message}")
     }
 
     /**
@@ -387,17 +424,22 @@ class MoveService(
         val ownerId = session.ownerId
         val dates = moves.flatMap { listOf(it.change.from, it.change.to) }
         var call = "GET /athlete/$ownerId/workouts"
+        val everyMoved = events.map { (slot, event) -> event.id to slot }.toMap()
         val (workoutsBack, eventsBack) =
             try {
                 val workouts = session.folderWorkouts(read.folder.id)
                 call = "GET /athlete/$athleteId/events"
                 workouts to if (read.applied) session.client.getEvents(athleteId, dates.min(), dates.max()) else emptyList()
             } catch (e: IntervalsApiException) {
-                val unmapped = mapMoved(read.folder.id, athleteId, events.map { (slot, event) -> event.id to slot }.toMap())
+                val unmapped = mapMoved(read.folder.id, athleteId, everyMoved)
                 return MoveSaveResult.Failure(
                     call,
                     "The move was written but not verified: $call failed (${e.message}).${unmapped.orEmpty()}",
                 )
+            } catch (e: Throwable) {
+                // Cancelled or stopped unread, every moved event is mapped as when the read-back fails (AC 105).
+                withContext(NonCancellable) { mapMoved(read.folder.id, athleteId, everyMoved) }
+                throw e
             }
         val intent = recorded.takeUnless { it.external }?.let(DtoMapping::planIntent) ?: PlanIntent.NONE
         val base =

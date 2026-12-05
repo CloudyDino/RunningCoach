@@ -50,6 +50,13 @@ internal class MoveCalendar(
     var rejectEventPut = false
     var eventPutIgnored = false
 
+    // When set, an event PUT waits for it before it is answered, and completes [eventPutReached] as it does.
+    var eventPutGate: CompletableDeferred<Unit>? = null
+    val eventPutReached = CompletableDeferred<Unit>()
+
+    // When set, an event PUT throws it, as an engine fault no API failure describes would.
+    var eventPutFault: Throwable? = null
+
     class Workout(
         val id: Long,
         val folderId: Long,
@@ -184,6 +191,11 @@ internal class MoveCalendar(
                             .toLong()
                 }
             val body = lastBody()
+            eventPutGate?.let {
+                eventPutReached.complete(Unit)
+                it.await()
+            }
+            eventPutFault?.let { throw it }
             if (rejectEventPut) return@on respondJson("{}", HttpStatusCode.BadRequest)
             if (!eventPutIgnored) body["start_date_local"]?.let { event.start = it }
             body["name"]?.let { event.name = it }

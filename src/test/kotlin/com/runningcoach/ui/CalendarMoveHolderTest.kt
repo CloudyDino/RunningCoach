@@ -21,6 +21,7 @@ import com.runningcoach.ui.components.DateCommit
 import com.runningcoach.ui.components.UNAVAILABLE_DATE_MESSAGE
 import com.runningcoach.ui.components.commitDateInput
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -488,6 +489,74 @@ class CalendarMoveHolderTest {
             // Once it is done, another plan may be chosen again.
             holder.selectFolder(OTHER).join()
             assertEquals(OTHER, holder.state.value.selectedFolderId)
+        }
+
+    @Test
+    fun `move C RR-3 a save cancelled during its event PUT restores the workout it wrote, and the controls unlock`() =
+        runTest {
+            val holder = loaded()
+            holder.opened(81)
+            holder.chooseMoveDate(mar(6))!!.join()
+            val gate = CompletableDeferred<Unit>()
+            calendar.eventPutGate = gate
+            val save = holder.saveMove()!!
+            calendar.eventPutReached.await()
+            assertTrue(holder.state.value.savingMove)
+
+            save.cancelAndJoin()
+
+            assertFalse(holder.state.value.savingMove)
+            assertFalse(holder.move().saving)
+            assertTrue(
+                session.writes.inFlight.value
+                    .isEmpty(),
+            )
+            // The workout PUT landed and the event PUT was cancelled unanswered: it reads back unmoved, so only the
+            // workout is restored, and the record is left as it was.
+            val writes = calendar.server.writes()
+            assertEquals(
+                listOf("/athlete/$OWNER/workouts/81", "/athlete/$OWNER/events/${EVENT_OFFSET + 81}", "/athlete/$OWNER/workouts/81"),
+                writes.map { it.path },
+            )
+            assertTrue(""""day":3""" in writes.last().body, writes.last().body)
+            assertEquals(3, calendar.workouts.single { it.id == 81L }.day)
+            assertEquals("2027-03-04T00:00:00", calendar.event(81).start)
+            assertEquals(
+                calendar.record(),
+                calendar.store
+                    .load()
+                    .plans
+                    .getValue("8"),
+            )
+        }
+
+    @Test
+    fun `move C RR-3 an unexpected exception during a save restores what it wrote, shows an error, and the controls unlock`() =
+        runTest {
+            val holder = loaded()
+            holder.opened(81)
+            holder.chooseMoveDate(mar(6))!!.join()
+            calendar.eventPutFault = IllegalStateException("synthetic engine fault")
+
+            holder.saveMove()!!.join()
+
+            assertFalse(holder.state.value.savingMove)
+            val move = holder.move()
+            assertFalse(move.saving)
+            assertTrue(move.error.orEmpty().startsWith("Saving the move failed unexpectedly"), move.error)
+            assertTrue(
+                session.writes.inFlight.value
+                    .isEmpty(),
+            )
+            assertEquals(3, calendar.workouts.single { it.id == 81L }.day)
+            assertEquals("2027-03-04T00:00:00", calendar.event(81).start)
+            assertEquals(
+                calendar.record(),
+                calendar.store
+                    .load()
+                    .plans
+                    .getValue("8"),
+            )
         }
 
     @Test

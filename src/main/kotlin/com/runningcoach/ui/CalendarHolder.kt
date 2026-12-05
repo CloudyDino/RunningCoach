@@ -30,6 +30,7 @@ import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.VerificationReport
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -487,7 +488,9 @@ class CalendarHolder(
     /**
      * Saves the previewed move when Save is enabled (move SPEC AC 25, 65, 72, 89, 115, 117): the exact preview goes to
      * [moves], whose write then refreshes the grid. A stale preview is replaced by the fresh one, acceptance and reason
-     * cleared; a result for an athlete no longer selected is dropped.
+     * cleared; a result for an athlete no longer selected is dropped. Saving ends on every outcome, a cancelled save or
+     * an unexpected exception included, so the plan picker and the athlete switcher unlock; an exception shows as the
+     * move's error, a cancellation goes on.
      */
     fun saveMove(): Job? {
         val move = state.value.move ?: return null
@@ -496,11 +499,23 @@ class CalendarHolder(
         updateMove(move.workoutId) { it.copy(saving = true, notice = null, error = null) }
         val athleteId = session.selectedAthleteId.value
         return scope.launch {
-            val result = moves.save(preview, move.accepted, move.reason, athleteId)
-            if (session.selectedAthleteId.value != athleteId) return@launch
-            updateMove(move.workoutId) { it.saved(result) }
+            try {
+                val result = moves.save(preview, move.accepted, move.reason, athleteId)
+                if (session.selectedAthleteId.value == athleteId) updateMove(move.workoutId) { it.saved(result) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                session.services.logger("Move save failed: $e")
+                if (session.selectedAthleteId.value == athleteId) updateMove(move.workoutId) { it.copy(error = moveFailed(e)) }
+            } finally {
+                updateMove(move.workoutId) { it.copy(saving = false) }
+            }
         }
     }
+
+    /** The move's error once its save stopped on [e], which no result describes: what it wrote may need checking. */
+    private fun moveFailed(e: Exception): String =
+        "Saving the move failed unexpectedly (${e.message ?: e::class.simpleName}). Check this plan's workouts in intervals.icu."
 
     /** This move once its save returned [result]. */
     private fun MoveState.saved(result: MoveSaveResult): MoveState {

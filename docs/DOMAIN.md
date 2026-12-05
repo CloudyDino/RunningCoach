@@ -624,7 +624,9 @@ move again under the athlete's write lock and stops, with a fresh preview, if an
   it, in place, keeping its time of day; a date holding one plan workout swaps the two sessions instead: both workout
   slots and both events keep their ids and dates and take each other's name and description. A move never re-applies the
   plan, and never creates or deletes a workout or event; an unapplied plan's move writes the folder only. A failed write
-  restores what was already written, last first. app default (no book source)
+  restores what was already written, last first, as does a save cancelled or stopped by an unexpected error, which
+  finishes restoring before another write may start; the plan picker and the athlete switcher unlock however a save
+  ends. app default (no book source)
 - **Hard blocks**: no move is saved, and no deviation is offered, to a date before today ("Dates before today can't be
   changed."), before the plan's first day (its stored requested start, else its first workout) or after its last day
   (its race, else its last workout), onto the race date ("The race is fixed."), onto a RACE_A, RACE_B or RACE_C event,
