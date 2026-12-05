@@ -161,8 +161,9 @@ class MoveService(
     /**
      * Writes [preview]'s move for [athleteId] under their write lock, once every input it was checked from reads the same
      * again (AC 88–92, 156): the workout PUT(s) under the owner, then, for the applied plan, the event PUT(s) under the
-     * athlete, restoring what was written if one fails (AC 93–96), then a GET-only read-back. Never with a hard block, nor
-     * with a violation unless [accepted] with a non-blank [reason] (AC 28, 65).
+     * athlete, restoring what was written if one fails (AC 93–96) or once [athleteId] is no longer the selected athlete,
+     * then a GET-only read-back. Never with a hard block, nor with a violation unless [accepted] with a non-blank [reason]
+     * (AC 28, 65).
      */
     suspend fun save(
         preview: MovePreview,
@@ -240,6 +241,11 @@ class MoveService(
 
         val written = mutableListOf<Write>()
         for (write in writes) {
+            // Once another athlete is selected, no write of this move goes out for the previous one: what it wrote is
+            // restored and the rest is never sent.
+            if (session.selectedAthleteId.value != athleteId) {
+                return restored(write.call, "${write.call} was not sent: $SWITCHED", written, writes)
+            }
             try {
                 write.send()
             } catch (e: IntervalsApiException) {
@@ -251,7 +257,8 @@ class MoveService(
                     continue
                 }
                 // Unread, it may still land, so it is restored with the rest.
-                return restored(write, e, if (landed == null) written + write else written, writes)
+                val toRestore = if (landed == null) written + write else written
+                return restored(write.call, "${write.call} failed (${e.message}).", toRestore, writes)
             }
             written += write
         }
@@ -308,18 +315,17 @@ class MoveService(
         }
 
     /**
-     * [failed] failed with [e] after [written]: each of [written] restored in reverse order (AC 93, 94), and the objects
-     * left disagreeing named with their dates when a restoring PUT fails (AC 96).
+     * [failedCall] failed, or was not sent, as [head] says, after [written]: each of [written] restored in reverse order
+     * (AC 93, 94), and the objects left disagreeing named with their dates when a restoring PUT fails (AC 96).
      */
     private suspend fun restored(
-        failed: Write,
-        e: IntervalsApiException,
+        failedCall: String,
+        head: String,
         written: List<Write>,
         all: List<Write>,
     ): MoveSaveResult.Failure {
         // Restored last written first; those whose restoring PUT failed are left as written.
         val left = written.reversed().filter { runCatchingApi { it.restore() } == null }
-        val head = "${failed.call} failed (${e.message})."
         val restoredOnes = written.filter { it !in left }
         val message =
             when {
@@ -329,7 +335,7 @@ class MoveService(
                 restoredOnes.isEmpty() -> "$head Nothing was written."
                 else -> "$head Restored ${restoredOnes.joinToString { it.label }}."
             }
-        return MoveSaveResult.Failure(failed.call, message)
+        return MoveSaveResult.Failure(failedCall, message)
     }
 
     /**
@@ -756,6 +762,9 @@ class MoveService(
             "This workout's calendar event wasn't found on its date, so the move would leave the calendar out of step; check it " +
                 "in intervals.icu."
         const val NO_DESCRIPTION = "A workout without a description can't be swapped; give it one in intervals.icu first."
+
+        /** Why a move stopped part-way: the athlete it was for is no longer the selected one. */
+        const val SWITCHED = "another athlete was selected during the save."
 
         /** The `event-link` detail when a moved event reads back without its plan link (AC 101). */
         const val LINK_DROPPED = "plan link dropped; matched by event id"

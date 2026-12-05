@@ -310,6 +310,40 @@ class CalendarMoveHolderTest {
         }
 
     @Test
+    fun `SEC-1 another athlete selected while a save's first PUT is held sends no further move write and restores the first`() =
+        runTest {
+            val holder = loaded(COACHED)
+            holder.opened(81)
+            holder.chooseMoveDate(mar(6))!!.join()
+            val gate = CompletableDeferred<Unit>()
+            calendar.putGate = gate
+            val save = holder.saveMove()!!
+            calendar.putReached.await()
+
+            session.select(COACHED)
+            holder.state.first { it.move == null }
+            gate.complete(Unit)
+            save.join()
+
+            // The held workout PUT landed after the switch; only its restoring PUT follows it, and no event is written.
+            val writes = calendar.server.writes()
+            assertEquals(listOf("/athlete/$OWNER/workouts/81", "/athlete/$OWNER/workouts/81"), writes.map { it.path })
+            assertTrue(""""day":5""" in writes.first().body, writes.first().body)
+            assertTrue(""""day":3""" in writes.last().body, writes.last().body)
+            assertEquals(3, calendar.workouts.single { it.id == 81L }.day)
+            assertEquals("2027-03-04T00:00:00", calendar.event(81).start)
+            assertEquals(
+                calendar.record(),
+                calendar.store
+                    .load()
+                    .plans
+                    .getValue("8"),
+            )
+            // The late result is not shown under the athlete now selected.
+            assertNull(holder.state.value.move)
+        }
+
+    @Test
     fun `AC 89 and 156 a preview stale at Save is replaced by the fresh one, its acceptance cleared, with the notice`() =
         runTest {
             awayOn(mar(6))
