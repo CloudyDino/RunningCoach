@@ -1,5 +1,6 @@
 package com.runningcoach.ui
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,10 +42,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -52,17 +57,20 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.round
 import com.runningcoach.domain.AcceptedDeviation
 import com.runningcoach.domain.FolderCalendar
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.MISSING
 import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.MoveChange
 import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.formatDuration
@@ -72,6 +80,7 @@ import com.runningcoach.ui.components.AppIcons
 import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.Cap
 import com.runningcoach.ui.components.CellKind
+import com.runningcoach.ui.components.ChipShape
 import com.runningcoach.ui.components.DataTable
 import com.runningcoach.ui.components.Dropdown
 import com.runningcoach.ui.components.ErrorText
@@ -92,6 +101,7 @@ import com.runningcoach.ui.components.WorkoutProfile
 import com.runningcoach.ui.components.ZoneDot
 import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.Elevation
+import com.runningcoach.ui.theme.Motion
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.caption
 import com.runningcoach.ui.theme.detailTitle
@@ -114,6 +124,9 @@ internal const val AWAY_UNREADABLE_NOTE = "Away periods couldn't be loaded, so t
 
 /** How strongly a day cell under a dragged chip is tinted, so the day it would move to shows (move SPEC AC 18). */
 private const val DROP_TARGET_ALPHA = 0.16f
+
+/** How strongly a chip shows in its own cell while a lifted copy of it is dragged or swapped away (move SPEC AC 18, 22). */
+private const val MOVING_ALPHA = 0.35f
 
 /** How strongly a planned workout on a sick or injured day that restricts training shows (AC 28; SPEC AC 20). */
 private const val DE_EMPHASISED_ALPHA = 0.4f
@@ -199,6 +212,7 @@ fun CalendarScreen(
                     Modifier.weight(1f),
                     holder::select,
                     holder::draggable,
+                    shownSwap(state.move, state.weeks),
                 ) { entry, day ->
                     holder.drop(entry, day)
                 }
@@ -302,15 +316,10 @@ private fun Legend(
     }
 }
 
-/** A chip being dragged to move its workout: [entry], under the pointer at [point] in the window. */
-private data class ChipDrag(
-    val entry: DayEntry,
-    val point: Offset,
-)
-
 /**
- * The month grid; a chip [draggable] says may move can be dragged onto a day, whose cell is marked while it is over it,
- * and let go there it calls [onDrop] with that day, or null outside the grid (move SPEC AC 18–21).
+ * The month grid; a chip [draggable] says may move can be dragged onto a day, a lifted copy following the pointer and
+ * the day's cell marked while it is over it, and let go there it calls [onDrop] with that day, or null outside the grid
+ * (move SPEC AC 18–21). The sessions of a [swap] fly to each other's places and stay there while it shows (AC 22).
  */
 @Composable
 private fun MonthGridView(
@@ -320,69 +329,111 @@ private fun MonthGridView(
     modifier: Modifier,
     onSelect: (CalendarSelection) -> Unit,
     draggable: (DayEntry) -> Boolean,
+    swap: List<MoveChange>,
     onDrop: (DayEntry, LocalDate?) -> Unit,
 ) {
     // With [strips] the week column becomes a strip above each week; below Compact chips show their title only.
     val compact = LocalWindowWidth.current < Breakpoints.Compact
     val colors = MaterialTheme.colorScheme
     val cells = remember(weeks) { mutableStateMapOf<LocalDate, Rect>() }
+    // By date and workout, which a grid rebuilt while a swap shows keeps, so its flights stay put.
+    val chips = remember { mutableStateMapOf<Pair<LocalDate, Long>, Rect>() }
+    var origin by remember { mutableStateOf(Offset.Zero) }
     var drag by remember { mutableStateOf<ChipDrag?>(null) }
     val target = drag?.let { dropTarget(cells, it.point) }
+    val flights = swapFlights(swap, weeks, chips)
+    // One exchange per swap, however often the grid is rebuilt while it shows.
+    val flown = remember(swap) { Animatable(0f) }
+    LaunchedEffect(swap) { flown.animateTo(1f, Motion.swap()) }
+    val moving = flights.map { it.entry }.toSet() + listOfNotNull(drag?.entry)
     val chipDrag =
         ChipDragging(
             draggable,
-            onStart = { entry, point -> drag = ChipDrag(entry, point) },
-            onMove = { by -> drag = drag?.let { it.copy(point = it.point + by) } },
+            onStart = { entry, bounds, at -> drag = ChipDrag.start(entry, bounds, at) },
+            onMove = { by -> drag = drag?.movedBy(by) },
             onEnd = {
                 drag?.let { onDrop(it.entry, dropTarget(cells, it.point)) }
                 drag = null
             },
             onCancel = { drag = null },
         )
-    Column(
-        modifier
-            .clip(MaterialTheme.shapes.large)
-            .border(1.dp, ext.hairline, MaterialTheme.shapes.large)
-            .background(colors.surface),
-    ) {
-        Row(Modifier.fillMaxWidth().background(ext.sidebar)) {
-            DayOfWeek.entries.forEach { day ->
-                Cap(
-                    day.getDisplayName(TextStyle.SHORT, Locale.UK),
-                    Modifier.weight(1f).padding(horizontal = Spacing.ml, vertical = Spacing.m),
-                )
-            }
-            if (!strips) Cap("Week", Modifier.width(WeekColumnWidth).padding(horizontal = Spacing.ml, vertical = Spacing.m))
-        }
-        Hairline()
-        weeks.forEach { week ->
-            if (strips) {
-                WeekStrip(week)
-                Hairline()
-            }
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                week.days.forEach { day ->
-                    DayCell(
-                        day,
-                        selection,
-                        compact,
-                        Modifier.weight(1f).fillMaxHeight().onGloballyPositioned { cells[day.date] = it.boundsInRoot() },
-                        onSelect,
-                        dropTarget = day.date == target,
-                        chipDrag = chipDrag,
+    Box(modifier.onGloballyPositioned { origin = it.boundsInRoot().topLeft }) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(MaterialTheme.shapes.large)
+                .border(1.dp, ext.hairline, MaterialTheme.shapes.large)
+                .background(colors.surface),
+        ) {
+            Row(Modifier.fillMaxWidth().background(ext.sidebar)) {
+                DayOfWeek.entries.forEach { day ->
+                    Cap(
+                        day.getDisplayName(TextStyle.SHORT, Locale.UK),
+                        Modifier.weight(1f).padding(horizontal = Spacing.ml, vertical = Spacing.m),
                     )
                 }
-                if (!strips) WeekSummary(week, Modifier.width(WeekColumnWidth).fillMaxHeight())
+                if (!strips) Cap("Week", Modifier.width(WeekColumnWidth).padding(horizontal = Spacing.ml, vertical = Spacing.m))
             }
             Hairline()
+            weeks.forEach { week ->
+                if (strips) {
+                    WeekStrip(week)
+                    Hairline()
+                }
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                    week.days.forEach { day ->
+                        DayCell(
+                            day,
+                            selection,
+                            compact,
+                            Modifier.weight(1f).fillMaxHeight().onGloballyPositioned { cells[day.date] = it.boundsInRoot() },
+                            onSelect,
+                            dropTarget = day.date == target,
+                            chipDrag = chipDrag,
+                            moving = moving,
+                            chips = chips,
+                        )
+                    }
+                    if (!strips) WeekSummary(week, Modifier.width(WeekColumnWidth).fillMaxHeight())
+                }
+                Hairline()
+            }
         }
+        flights.forEach { LiftedChip(it.entry, it.from.size, lerp(it.from.topLeft, it.to.topLeft, flown.value) - origin, compact) }
+        drag?.let { LiftedChip(it.entry, it.bounds.size, it.topLeft - origin, compact) }
     }
 }
 
-/** What a chip's drag reports to the grid: whether it may be [draggable], its start, moves, end and cancel. */
+/**
+ * A copy of [entry]'s chip of [size] lifted over the grid at [offset] from its top-left: dragged, or on its way in a
+ * swap. It takes no pointer input, so the gesture and the chips under it keep theirs.
+ */
+@Composable
+private fun LiftedChip(
+    entry: DayEntry,
+    size: Size,
+    offset: Offset,
+    compact: Boolean,
+) {
+    val dpSize = with(LocalDensity.current) { size.toDpSize() }
+    Box(
+        Modifier
+            .offset { offset.round() }
+            .size(dpSize)
+            .shadow(Elevation.lifted, ChipShape)
+            .background(MaterialTheme.colorScheme.surface, ChipShape),
+    ) {
+        EntryChip(entry, Modifier.fillMaxWidth(), compact = compact)
+    }
+}
+
+/**
+ * What a chip's drag reports to the grid: whether it may be [draggable], its start with the chip's bounds and where in
+ * it the pointer went down, moves, end and cancel.
+ */
 private class ChipDragging(
     val draggable: (DayEntry) -> Boolean,
-    val onStart: (DayEntry, Offset) -> Unit,
+    val onStart: (DayEntry, Rect, Offset) -> Unit,
     val onMove: (Offset) -> Unit,
     val onEnd: () -> Unit,
     val onCancel: () -> Unit,
@@ -395,12 +446,12 @@ private fun Modifier.dragToMove(
     chipDrag: ChipDragging,
 ): Modifier {
     if (!chipDrag.draggable(entry)) return this
-    var origin by remember { mutableStateOf(Offset.Zero) }
+    var bounds by remember { mutableStateOf(Rect.Zero) }
     // The gesture outlives recompositions, so it reports to the grid's latest cells.
     val current by rememberUpdatedState(chipDrag)
-    return onGloballyPositioned { origin = it.boundsInRoot().topLeft }.pointerInput(entry) {
+    return onGloballyPositioned { bounds = it.boundsInRoot() }.pointerInput(entry) {
         detectDragGestures(
-            onDragStart = { at -> current.onStart(entry, origin + at) },
+            onDragStart = { at -> current.onStart(entry, bounds, at) },
             onDragEnd = { current.onEnd() },
             onDragCancel = { current.onCancel() },
             onDrag = { change, by ->
@@ -420,6 +471,8 @@ private fun DayCell(
     onSelect: (CalendarSelection) -> Unit,
     dropTarget: Boolean,
     chipDrag: ChipDragging,
+    moving: Set<DayEntry>,
+    chips: MutableMap<Pair<LocalDate, Long>, Rect>,
 ) {
     val colors = MaterialTheme.colorScheme
     val background =
@@ -477,7 +530,16 @@ private fun DayCell(
             WithTooltip(listOfNotNull(entry.kindLabel, entry.title, entry.offTargetLabel(LocalUnits.current)).joinToString(" · ")) {
                 EntryChip(
                     entry,
-                    Modifier.fillMaxWidth().alpha(if (entry.deEmphasised) DE_EMPHASISED_ALPHA else 1f).dragToMove(entry, chipDrag),
+                    Modifier
+                        .fillMaxWidth()
+                        .alpha(
+                            when {
+                                entry in moving -> MOVING_ALPHA
+                                entry.deEmphasised -> DE_EMPHASISED_ALPHA
+                                else -> 1f
+                            },
+                        ).onGloballyPositioned { bounds -> entry.workout?.let { chips[entry.date to it.id] = bounds.boundsInRoot() } }
+                        .dragToMove(entry, chipDrag),
                     compact = compact,
                     selected = entry == selectedEntry,
                     onClick = { onSelect(CalendarSelection.Entry(entry)) },

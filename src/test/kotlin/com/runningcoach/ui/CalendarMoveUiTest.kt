@@ -30,10 +30,13 @@ import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.runningcoach.app.MoveEntryStatus
+import com.runningcoach.app.MovePreview
 import com.runningcoach.data.AcceptedDeviationRecord
 import com.runningcoach.data.AwayPeriodRecord
 import com.runningcoach.domain.MoveChange
+import com.runningcoach.domain.MoveCheckResult
 import com.runningcoach.domain.MoveWeekVolume
+import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.ui.MoveCalendar.Companion.OWNER
 import com.runningcoach.ui.theme.RunningCoachTheme
@@ -89,6 +92,92 @@ class CalendarMoveUiTest {
         assertEquals(mar(1), dropTarget(cells, Offset(0f, 0f)))
         assertNull(dropTarget(cells, Offset(250f, 50f)))
     }
+
+    @Test
+    fun `a dragged chip's copy follows the pointer from where it was grabbed`() {
+        val drag = ChipDrag.start(chipOn(mar(5), 82), Rect(100f, 200f, 180f, 230f), Offset(10f, 5f))
+        assertEquals(Offset(110f, 205f), drag.point)
+        assertEquals(Offset(100f, 200f), drag.topLeft)
+
+        val moved = drag.movedBy(Offset(-40f, 75f)).movedBy(Offset(5f, 5f))
+
+        assertEquals(Offset(75f, 285f), moved.point)
+        assertEquals(Offset(65f, 280f), moved.topLeft)
+        assertEquals(drag.bounds, moved.bounds)
+    }
+
+    @Test
+    fun `a swap shows exchanged while previewed or saving, and once saved until the grid shows it, a move of one session never`() {
+        val before = weeksOf(chipOn(mar(4), 81, "Easy 4 mi"), chipOn(mar(5), 82, "Easy 5 mi"))
+        val after = weeksOf(chipOn(mar(4), 81, "Easy 5 mi"), chipOn(mar(5), 82, "Easy 4 mi"))
+        val move = MoveState(PLAN_ID, 82, mar(5), mar(3), mar(31))
+
+        assertEquals(SWAP, shownSwap(move.copy(preview = previewOf(SWAP)), before))
+        assertEquals(SWAP, shownSwap(move.copy(preview = previewOf(SWAP), saving = true), before))
+        assertEquals(SWAP, shownSwap(move.copy(landing = SWAP), before), "saved, the grid not read again yet")
+        assertEquals(emptyList(), shownSwap(move.copy(landing = SWAP), after))
+        assertEquals(emptyList(), shownSwap(move.copy(preview = previewOf(SWAP.take(1))), before))
+        assertEquals(emptyList(), shownSwap(move, before))
+        assertEquals(emptyList(), shownSwap(null, before))
+    }
+
+    @Test
+    fun `each swapped chip flies to the other's place, and none while a chip is not laid out`() {
+        val four = chipOn(mar(4), 81, "Easy 4 mi")
+        val five = chipOn(mar(5), 82, "Easy 5 mi")
+        val fourAt = Rect(0f, 40f, 90f, 60f)
+        val fiveAt = Rect(100f, 40f, 190f, 60f)
+        val chips = mapOf((mar(4) to 81L) to fourAt, (mar(5) to 82L) to fiveAt)
+
+        assertEquals(
+            listOf(SwapFlight(five, fiveAt, fourAt), SwapFlight(four, fourAt, fiveAt)),
+            swapFlights(SWAP, weeksOf(four, five), chips),
+        )
+        assertEquals(emptyList(), swapFlights(SWAP, weeksOf(four, five), chips - (mar(4) to 81L)))
+    }
+
+    /** A planned chip of workout [workoutId] on [date], titled [title]. */
+    private fun chipOn(
+        date: LocalDate,
+        workoutId: Long,
+        title: String = "Easy",
+    ) = DayEntry(
+        date,
+        title,
+        EntryState.PLANNED,
+        null,
+        false,
+        null,
+        null,
+        null,
+        PlanWorkout(workoutId, PLAN_ID, 0, title, null, null),
+        null,
+    )
+
+    /** One week holding [entries], each on its own day. */
+    private fun weeksOf(vararg entries: DayEntry) =
+        listOf(
+            CalendarWeek(
+                mar(1),
+                entries.map { CalendarDay(it.date, inMonth = true, isToday = false, entries = listOf(it)) },
+                0.0,
+                0.0,
+                0,
+                0,
+                0,
+            ),
+        )
+
+    /** A preview of [changes] with nothing against them. */
+    private fun previewOf(changes: List<MoveChange>) =
+        MovePreview(
+            PLAN_ID,
+            OWNER,
+            changes.first().workoutId,
+            changes.first().to,
+            MoveCheckResult(null, changes, emptyList(), emptyList(), emptyList()),
+            "",
+        )
 
     /** Runs [test] on [MoveCalendar]'s calendar drawn [width] wide, once its grid has loaded. */
     private fun onCalendar(
@@ -385,11 +474,84 @@ class CalendarMoveUiTest {
         }
     }
 
+    @Test
+    fun `AC 18 a dragged chip's lifted copy follows the pointer while the chip stays in its cell, and goes when let go`() =
+        onCalendar(DOCKED) { _, _ ->
+            val chip = titled("Easy 5 mi").single()
+            onNodeWithText("Easy 5 mi").performMouseInput {
+                moveTo(center)
+                press()
+                moveBy(Offset(DRAG_STEP, DRAG_STEP))
+            }
+            waitForIdle()
+            val lifted = titled("Easy 5 mi").single { it != chip }
+
+            onRoot().performMouseInput { moveBy(Offset(DRAG_STEP, 0f)) }
+            waitForIdle()
+
+            val followed = lifted.topLeft + Offset(DRAG_STEP, 0f)
+            val shown = titled("Easy 5 mi")
+            assertTrue(chip in shown, "the chip stays in its cell")
+            assertTrue(shown.any { it.topLeft.near(followed) }, "$shown")
+            // Let go on its own day, which previews nothing.
+            onRoot().performMouseInput {
+                moveBy(Offset(-2 * DRAG_STEP, -DRAG_STEP))
+                release()
+            }
+            waitForIdle()
+            assertEquals(listOf(chip), titled("Easy 5 mi"))
+        }
+
+    @Test
+    fun `AC 22 a swap's two chips fly to each other's places while it is previewed, and are gone once it is cancelled`() =
+        onCalendar(DOCKED) { holder, _ ->
+            val five = titled("Easy 5 mi").single().topLeft
+            // Thu 4 Mar's, on the first row; Mon 8 Mar's is on the next.
+            val four = titled("Easy 4 mi").minBy { it.top }.topLeft
+            val entry =
+                holder.state.value.weeks
+                    .flatMap { w -> w.days.flatMap { it.entries } }
+                    .single { it.workout?.id == 82L }
+
+            holder.drop(entry, mar(4))
+            awaitState(holder) {
+                it.move
+                    ?.preview
+                    ?.check
+                    ?.changes
+                    ?.size == 2
+            }
+
+            // Each title in its own cell, faint, and lifted onto the other's.
+            val fives = titled("Easy 5 mi").map { it.topLeft }
+            assertTrue(fives.any { it.near(five) } && fives.any { it.near(four) }, "$fives")
+            val fours = titled("Easy 4 mi").map { it.topLeft }
+            assertTrue(fours.any { it.near(four) } && fours.any { it.near(five) }, "$fours")
+            holder.cancelMove()
+            waitForIdle()
+            assertTrue(titled("Easy 5 mi").none { it.topLeft.near(four) })
+        }
+
+    /** The bounds of every text reading [title], each chip's own, not the chip's. */
+    private fun ComposeUiTest.titled(title: String): List<Rect> =
+        onAllNodesWithText(title, useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot }
+
+    /** Whether this is within a pixel of [other], as a lifted copy is placed on whole pixels. */
+    private fun Offset.near(other: Offset): Boolean = (this - other).getDistance() < 1f
+
     private companion object {
         val OVERLAID = 960.dp
         val DOCKED = 1440.dp
         const val MAX_TABS = 400
         const val TIMEOUT_MS = 30_000L
         const val DRAG_STEP = 20f
+        const val PLAN_ID = 9L
+
+        /** Thu 4 Mar's Easy 4 mi and Fri 5 Mar's Easy 5 mi swapped, the 5 mi moved first. */
+        val SWAP =
+            listOf(
+                MoveChange(82, 81, "Easy 5 mi", LocalDate.of(2027, 3, 5), LocalDate.of(2027, 3, 4)),
+                MoveChange(81, 82, "Easy 4 mi", LocalDate.of(2027, 3, 4), LocalDate.of(2027, 3, 5)),
+            )
     }
 }

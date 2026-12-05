@@ -85,6 +85,89 @@ internal fun dropTarget(
 ): LocalDate? = cells.entries.firstOrNull { point in it.value }?.key
 
 /**
+ * A chip dragged to move its workout (move SPEC AC 18): [entry]'s, at [bounds] as the drag began, grabbed at [grab]
+ * inside it, the pointer now at [point]; all in root coordinates.
+ */
+internal data class ChipDrag(
+    val entry: DayEntry,
+    val bounds: Rect,
+    val grab: Offset,
+    val point: Offset,
+) {
+    /** Where the dragged copy's top-left is: under the pointer, held where the chip was grabbed. */
+    val topLeft: Offset get() = point - grab
+
+    /** This drag once the pointer moved [by]. */
+    fun movedBy(by: Offset): ChipDrag = copy(point = point + by)
+
+    companion object {
+        /** A drag of [entry]'s chip at [bounds], grabbed at [at] inside it. */
+        fun start(
+            entry: DayEntry,
+            bounds: Rect,
+            at: Offset,
+        ): ChipDrag = ChipDrag(entry, bounds, at, bounds.topLeft + at)
+    }
+}
+
+/** A swapped session's chip on its way: [entry]'s, from its bounds [from] to those of the chip at [to]. */
+internal data class SwapFlight(
+    val entry: DayEntry,
+    val from: Rect,
+    val to: Rect,
+)
+
+/**
+ * The sessions the grid shows exchanged for [move] (move SPEC AC 22): a swap preview's while it is open or saving, then
+ * a saved swap's ([MoveState.landing]) until [weeks], read again after the save, show each in its new slot; none for a
+ * move of one session.
+ */
+internal fun shownSwap(
+    move: MoveState?,
+    weeks: List<CalendarWeek>,
+): List<MoveChange> {
+    val changes = move?.preview?.check?.changes ?: move?.landing?.takeUnless { landed -> landed.all { landedIn(it, weeks) } }
+    return changes?.takeIf { it.size > 1 }.orEmpty()
+}
+
+/** Whether [weeks] show [change]'s session in the slot it moved into. */
+private fun landedIn(
+    change: MoveChange,
+    weeks: List<CalendarWeek>,
+): Boolean = chipOf(weeks, change.to, change.receivingWorkoutId)?.title == change.title
+
+/** The chip of workout [workoutId] on [date] in [weeks]. */
+private fun chipOf(
+    weeks: List<CalendarWeek>,
+    date: LocalDate,
+    workoutId: Long,
+): DayEntry? =
+    weeks
+        .asSequence()
+        .flatMap { it.days }
+        .filter { it.date == date }
+        .flatMap { it.entries }
+        .firstOrNull { it.workout?.id == workoutId }
+
+/**
+ * The flights of [changes] on [weeks], by the chips' bounds in [chips], keyed by date and workout, which a rebuilt grid
+ * keeps: each session's chip, on its old date, flies to that of the slot it moves into; none while a chip is not laid
+ * out on the grid.
+ */
+internal fun swapFlights(
+    changes: List<MoveChange>,
+    weeks: List<CalendarWeek>,
+    chips: Map<Pair<LocalDate, Long>, Rect>,
+): List<SwapFlight> =
+    changes.map { change ->
+        val entry = chipOf(weeks, change.from, change.workoutId)
+        val from = chips[change.from to change.workoutId]
+        val to = chips[change.to to change.receivingWorkoutId]
+        if (entry == null || from == null || to == null) return emptyList()
+        SwapFlight(entry, from, to)
+    }
+
+/**
  * The drawer's move of its workout (move SPEC AC 1–29, 65–74, 115–117), as [holder] keeps it in [move]: "Move to…",
  * enabled or with why not; its date picker; the preview; then what the last preview or save said.
  */

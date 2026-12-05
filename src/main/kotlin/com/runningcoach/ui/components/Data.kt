@@ -285,7 +285,7 @@ fun ZoneDot(
 enum class ChipLook { DONE, PLANNED, MISSED }
 
 private val ChipCorner = 7.dp
-private val ChipShape = RoundedCornerShape(ChipCorner)
+internal val ChipShape = RoundedCornerShape(ChipCorner)
 private val ChipPaddingH = 7.dp
 private val ChipPaddingV = 4.dp
 private val ChipDot = 7.dp

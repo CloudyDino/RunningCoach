@@ -637,6 +637,29 @@ class CalendarMoveHolderTest {
         }
 
     @Test
+    fun `AC 22 a saved swap stays shown exchanged until the grid is read again, and the next preview forgets it`() =
+        runTest {
+            val holder = loaded()
+            holder.opened(81)
+            holder.chooseMoveDate(mar(5))!!.join()
+            val swap =
+                holder
+                    .move()
+                    .preview!!
+                    .check.changes
+            assertEquals(2, swap.size)
+
+            holder.saveMove()!!.join()
+
+            assertTrue(holder.move().verified, "${holder.move().report}")
+            assertEquals(swap, holder.move().landing)
+            val reread = holder.state.first { s -> !s.loading && shownSwap(s.move, s.weeks).isEmpty() }
+            assertEquals(swap, reread.move?.landing, "kept, but the grid shows the swap itself")
+            holder.chooseMoveDate(mar(6))!!.join()
+            assertEquals(emptyList(), holder.move().landing)
+        }
+
+    @Test
     fun `AC 126 the drawer lists a deviation while its workout is on its date, the preview warns it lapses, and the record keeps it`() =
         runTest {
             val held = AcceptedDeviationRecord(81, "2027-03-04", "Limited day", null, "Short lunch run")

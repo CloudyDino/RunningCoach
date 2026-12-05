@@ -55,9 +55,13 @@ object TriageSize {
     val dayLabel = 96.dp
 }
 
-/** Shadows: a panel laid over the page, such as the calendar's overlaid drawer, the shortcut list and the review sheet. */
+/**
+ * Shadows: a panel laid over the page, such as the calendar's overlaid drawer, the shortcut list and the review sheet;
+ * a calendar chip lifted off the grid while it is dragged or swapped.
+ */
 object Elevation {
     val overlay = 16.dp
+    val lifted = 6.dp
 }
 
 /** The app's icon sizes. */

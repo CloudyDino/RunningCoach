@@ -24,6 +24,7 @@ import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.FolderCalendar
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.MoveChange
 import com.runningcoach.domain.MoveCheck
 import com.runningcoach.domain.PlanDeviations
 import com.runningcoach.domain.PlanWorkout
@@ -108,7 +109,8 @@ sealed interface CalendarSelection {
  * [first] through [last]; the [preview] of the date chosen, while it is read ([checking]); the accepted deviation and
  * its [reason], with [reasonTooLong] set when an edit would have taken it past its length; a [saving] write; and what
  * the last preview or save said: the [notice] of a stale preview, an [error],
- * [verified], or the [report] whose checks failed.
+ * [verified], or the [report] whose checks failed. [landing] are the sessions the last save moved, which the grid shows
+ * on their new dates until it is read again ([shownSwap]).
  */
 data class MoveState(
     val folderId: Long,
@@ -128,6 +130,7 @@ data class MoveState(
     val error: String? = null,
     val verified: Boolean = false,
     val report: VerificationReport? = null,
+    val landing: List<MoveChange> = emptyList(),
 ) {
     /** Whether the picker offers [date] (AC 13). */
     fun selectable(date: LocalDate): Boolean = date in first..last
@@ -420,6 +423,7 @@ class CalendarHolder(
                 error = null,
                 verified = false,
                 report = null,
+                landing = emptyList(),
             )
         }
         return scope
@@ -524,7 +528,7 @@ class CalendarHolder(
             // A move's session is on its new date now; a swap's slot keeps its own.
             is MoveSaveResult.Success -> {
                 val moved = preview?.check?.changes?.singleOrNull()
-                done.copy(verified = true, date = moved?.to ?: date)
+                done.copy(verified = true, date = moved?.to ?: date, landing = preview?.check?.changes.orEmpty())
             }
             is MoveSaveResult.VerificationFailed -> done.copy(report = result.report)
             is MoveSaveResult.Failure -> done.copy(error = result.message)
