@@ -149,7 +149,14 @@ class TooHardPlanTest {
 
     private fun proposalOf(card: Suggestion): RealignProposal = (card.action as SuggestionAction.Realign).proposal
 
-    private fun tooHardReason(day: String) = "This plan is above your recent running. Rebuild from $day."
+    /** The too-hard card's reason: why the plan is too hard ([RISES], [PEAK] or [ran]), then from when it rebuilds (QA-12). */
+    private fun tooHardReason(
+        day: String,
+        why: String,
+    ) = "This plan is above your recent running: $why Rebuild from $day."
+
+    /** The under-completed weeks' reason, the share of their plan run in whole percent. */
+    private fun ran(percent: Int) = "you ran about $percent% of the last two weeks' plan."
 
     /** Week [i] of [plan] with its races left out, as the too-hard check reads it. */
     private fun training(
@@ -171,7 +178,7 @@ class TooHardPlanTest {
 
         val card = realignCards(input(plan, history)).single()
 
-        assertEquals(tooHardReason("today"), card.reason)
+        assertEquals(tooHardReason("today", ran(40)), card.reason)
         val proposal = proposalOf(card)
         assertEquals(listOf(RealignOption.REBUILD), proposal.options, "no layoff, no shift")
         assertEquals(RealignOption.REBUILD, proposal.option)
@@ -188,7 +195,7 @@ class TooHardPlanTest {
 
         val card = realignCards(input(plan, history)).single()
 
-        assertEquals(tooHardReason("tomorrow"), card.reason)
+        assertEquals(tooHardReason("tomorrow", ran(40)), card.reason)
         assertEquals(today.plusDays(1), assertNotNull(proposalOf(card).plan).spec.startDate)
     }
 
@@ -209,7 +216,7 @@ class TooHardPlanTest {
 
         assertEquals(emptyList(), cards(edge), "at the edge")
         assertEquals(emptyList(), cards(edge + unitVolume), "within")
-        assertEquals(tooHardReason("today"), cards(edge - unitVolume).single().reason, "a unit beyond")
+        assertEquals(tooHardReason("today", RISES), cards(edge - unitVolume).single().reason, "a unit beyond")
     }
 
     @Test
@@ -222,7 +229,7 @@ class TooHardPlanTest {
         }
 
         assertEquals(emptyList(), cards(KEPT_UP))
-        assertEquals(tooHardReason("today"), cards(KEPT_UP - 0.01).single().reason)
+        assertEquals(tooHardReason("today", RISES), cards(KEPT_UP - 0.01).single().reason)
     }
 
     @Test
@@ -242,7 +249,7 @@ class TooHardPlanTest {
         assertTrue(edge * NewTerritory.CAP_FACTOR > current, "the cap, not current volume, binds")
 
         assertEquals(emptyList(), cards(edge), "at the edge")
-        assertEquals(tooHardReason("today"), cards(edge - unitVolume / NewTerritory.CAP_FACTOR).single().reason, "a unit beyond")
+        assertEquals(tooHardReason("today", PEAK), cards(edge - unitVolume / NewTerritory.CAP_FACTOR).single().reason, "a unit beyond")
         assertEquals(emptyList(), cards(null), "no prior-year peak adds no limit")
     }
 
@@ -294,7 +301,7 @@ class TooHardPlanTest {
         val plan = plan(goal = PlanGoalInput.Base(20), history = pre, ceiling = 60 * mile)
         val history = pre + followed(analysed(plan), 1.0, today)
 
-        assertEquals(tooHardReason("today"), realignCards(input(plan, history)).single().reason)
+        assertEquals(tooHardReason("today", PEAK), realignCards(input(plan, history)).single().reason)
         assertEquals(emptyList(), realignCards(input(plan, history, record = record(plan).copy(buildPeakWeek = null))))
     }
 
@@ -351,7 +358,7 @@ class TooHardPlanTest {
         val cards = { history: List<RunActivity> -> realignCards(input(plan, pre + history, athleteBasis = basis)) }
         assertTrue(cards(followed(analysed, 1.0, today)).isEmpty())
 
-        assertEquals(tooHardReason("today"), cards(half).single().reason, "both at exactly half")
+        assertEquals(tooHardReason("today", ran(50)), cards(half).single().reason, "both at exactly half")
         // A tenth of a mile more in either week leaves it above half.
         for (week in 0..1) {
             val monday = planStart.plusWeeks(week.toLong())
@@ -408,10 +415,10 @@ class TooHardPlanTest {
         assertTrue(assertNotNull(basis(low + big).currentVolume) < assertNotNull(basis(usual + big).currentVolume))
         assertEquals(50 * mile, basis(usual + big).peakWeek)
 
-        assertEquals(tooHardReason("today"), realignCards(input(plan, low + big, day)).single().reason, "low pre-plan weeks")
+        assertEquals(tooHardReason("today", RISES), realignCards(input(plan, low + big, day)).single().reason, "low pre-plan weeks")
         assertEquals(emptyList(), realignCards(input(plan, usual + big, day)), "usual pre-plan weeks")
         // Without that big pre-plan week the past-year peak is 30 mi, whose cap the plan's later weeks pass.
-        assertEquals(tooHardReason("today"), realignCards(input(plan, usual, day)).single().reason, "no big week")
+        assertEquals(tooHardReason("today", PEAK), realignCards(input(plan, usual, day)).single().reason, "no big week")
     }
 
     @Test
@@ -422,7 +429,7 @@ class TooHardPlanTest {
 
         val card = realignCards(input(plan, history)).single()
 
-        assertEquals(tooHardReason("today"), card.reason)
+        assertEquals(tooHardReason("today", ran(20)), card.reason)
         val proposal = proposalOf(card)
         assertEquals(layoff, proposal.layoff)
         assertEquals(listOf(RealignOption.REBUILD, RealignOption.SHIFT_LATER), proposal.options)
@@ -446,7 +453,7 @@ class TooHardPlanTest {
 
         val card = realignCards(accepted).single()
 
-        assertEquals(tooHardReason("today"), card.reason)
+        assertEquals(tooHardReason("today", PEAK), card.reason)
         assertEquals(RealignOption.REBUILD, proposalOf(card).option)
     }
 
@@ -470,7 +477,7 @@ class TooHardPlanTest {
 
         val card = realignCards(accepted).single()
 
-        assertEquals(tooHardReason("today"), card.reason)
+        assertEquals(tooHardReason("today", PEAK), card.reason)
         assertEquals(listOf(RealignOption.REBUILD), proposalOf(card).options, "no second shift for the same layoff")
         assertEquals(RealignOption.REBUILD, proposalOf(card).option)
         assertEquals(found, proposalOf(card).layoff, "the rebuild still returns from it")
@@ -535,7 +542,7 @@ class TooHardPlanTest {
         assertEquals(PRE_MILES * mile, assertNotNull(basis.currentVolume), 1e-6, "current volume leaves both weeks out")
 
         assertEquals(emptyList(), realignCards(input(plan, history, athleteBasis = basis).copy(calendarSpans = spans)))
-        assertEquals(tooHardReason("today"), realignCards(input(plan, history, athleteBasis = basis)).single().reason, "no span")
+        assertEquals(tooHardReason("today", ran(40)), realignCards(input(plan, history, athleteBasis = basis)).single().reason, "no span")
     }
 
     @Test
@@ -552,7 +559,7 @@ class TooHardPlanTest {
             realignCards(input(plan, history, athleteBasis = basis, record = noBuildPeak(plan)).copy(calendarSpans = spans))
         }
 
-        assertEquals(tooHardReason("today"), cards(emptyList()).single().reason, "70 percent of the two weeks")
+        assertEquals(tooHardReason("today", RISES), cards(emptyList()).single().reason, "70 percent of the two weeks")
         assertEquals(emptyList(), cards(spans), "all of the one week the check reads")
     }
 
@@ -571,7 +578,7 @@ class TooHardPlanTest {
             realignCards(input(plan, history, day, athleteBasis = plan.spec.basis).copy(calendarSpans = spans))
         }
 
-        assertEquals(tooHardReason("today"), cards(emptyList()).single().reason, "the latest two weeks are under")
+        assertEquals(tooHardReason("today", ran(40)), cards(emptyList()).single().reason, "the latest two weeks are under")
         assertEquals(emptyList(), cards(spans), "weeks 1 and 3 are the latest the check reads")
     }
 
@@ -585,7 +592,7 @@ class TooHardPlanTest {
         val history = pre + followed(analysed, 0.4, planStart.plusWeeks(1))
         val cards = { intent: PlanIntent -> realignCards(input(plan, history, athleteBasis = plan.spec.basis, intent = intent)) }
 
-        assertEquals(tooHardReason("today"), cards(plan.intent).single().reason, "not recorded: two weeks under")
+        assertEquals(tooHardReason("today", ran(20)), cards(plan.intent).single().reason, "not recorded: two weeks under")
         assertEquals(emptyList(), cards(plan.intent.copy(awayStretches = listOf(away))), "recorded: one week left")
     }
 
@@ -626,8 +633,7 @@ class TooHardPlanTest {
         // The empty week is a week missed, so a layoff's card may show; only the too-hard reason is in question.
         val tooHard = { analysed: AnalysedPlan ->
             realignCards(input(plan, history, athleteBasis = plan.spec.basis, analysed = analysed)).filter {
-                it.reason ==
-                    tooHardReason("today")
+                it.reason.startsWith("This plan is above your recent running: you ran about")
             }
         }
 
@@ -640,7 +646,7 @@ class TooHardPlanTest {
     fun `COR-4 a rejected too-hard card still leaves a later layoff its own Realign card`() {
         val (plan, pre) = overreached()
         val rejected = realignCards(input(plan, pre + steady(12.0, planStart, today))).single()
-        assertEquals(tooHardReason("today"), rejected.reason)
+        assertEquals(tooHardReason("today", ran(40)), rejected.reason)
         // Then ten days missed.
         val later = today.plusWeeks(1)
         val layoff = DateStretch(later.minusDays(10), later.minusDays(1))
@@ -656,7 +662,7 @@ class TooHardPlanTest {
             card.reason,
         )
         assertEquals(Realigner.fingerprint(layoff), card.fingerprint)
-        assertEquals(tooHardReason("today"), realignCards(input.copy(rejectedFingerprints = emptySet())).single().reason)
+        assertEquals(tooHardReason("today", ran(20)), realignCards(input.copy(rejectedFingerprints = emptySet())).single().reason)
     }
 
     @Test
@@ -734,7 +740,7 @@ class TooHardPlanTest {
 
         val card = realignCards(input(plan, ran)).single()
 
-        assertEquals(tooHardReason("today"), card.reason)
+        assertEquals(tooHardReason("today", ran(40)), card.reason)
         val goal = assertNotNull(proposalOf(card).plan).spec.goal
         assertEquals(PlanGoal.Race(race, TEN_K_M), goal)
         assertTrue(card.writable)
@@ -743,10 +749,11 @@ class TooHardPlanTest {
         val close = race.minusWeeks(4)
         val late = history + steady(12.0, planStart, close)
         val tooClose = realignCards(input(plan, late, close)).single()
-        assertEquals(tooHardReason("today"), tooClose.reason)
+        assertEquals(tooHardReason("today", ran(30)), tooClose.reason)
         assertFalse(proposalOf(tooClose).acceptable)
         assertFalse(tooClose.writable)
-        assertEquals(listOf(Realigner.TOO_CLOSE), proposalOf(tooClose).notes)
+        // Why the plan is too hard leads the notes (QA-12).
+        assertEquals(listOf("You ran about 30% of the last two weeks' plan.", Realigner.TOO_CLOSE), proposalOf(tooClose).notes)
     }
 
     @Test
@@ -782,6 +789,9 @@ class TooHardPlanTest {
     }
 
     private companion object {
+        const val RISES = "the plan rises faster than your recent running."
+        const val PEAK = "the plan's peak is more than 1.5 times your biggest week of the past year."
+
         const val RUNS = 5
         const val BASE_WEEKS = 12
         const val PRE_WEEKS = 10L

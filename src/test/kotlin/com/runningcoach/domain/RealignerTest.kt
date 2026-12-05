@@ -460,6 +460,50 @@ class RealignerTest {
     }
 
     @Test
+    fun `QA-12 a target a hair above the safe default shows no no-op target note`() {
+        val plan = plan(PlanType.BASE)
+        val basis = ProgressionBasis(currentVolume = 30 * METERS_PER_MILE, recentLongestRun = 8 * METERS_PER_MILE)
+        val safe = assertNotNull(Realigner.propose(input(plan, basis = basis)).plan).spec.volumeCeiling
+        // Recorded 0.02 mi above it: both read the same to a tenth of a mile.
+        val base = input(plan, basis = basis)
+        val hair = base.copy(realignInput = base.realignInput?.copy(peakCeiling = safe + 0.02 * METERS_PER_MILE))
+
+        val proposal = Realigner.propose(hair)
+
+        assertEquals(safe, assertNotNull(proposal.plan).spec.volumeCeiling, 1e-6)
+        assertTrue(proposal.notes.none { it.startsWith("Target ") }, "${proposal.notes}")
+    }
+
+    @Test
+    fun `QA-12 the too-hard card never rebuilds a plan to peak above its own highest week left, and says why first`() {
+        // The card's rebuild stays at or under the plan's own highest week left, whatever target its record and today's
+        // running would allow.
+        val plan = plan(PlanType.BASE)
+        val analysed = input(plan)
+        val first = analysed.firstChangeableDay
+        val left =
+            checkNotNull(analysed.plan)
+                .workouts
+                .filter { it.date >= first && it.kind != WorkoutKind.RACE }
+                .groupBy { mondayOnOrBefore(it.date) }
+                .values
+                .maxOf { week -> week.sumOf { it.volume } }
+        // Today's running is already at that week, and the record's target 5 mi above it, as a target the plan never reached.
+        val generous = ProgressionBasis(currentVolume = left, recentLongestRun = 12 * METERS_PER_MILE)
+        val above =
+            input(plan, basis = generous).let { it.copy(realignInput = it.realignInput?.copy(peakCeiling = left + 5 * METERS_PER_MILE)) }
+        val unlowered = assertNotNull(Realigner.propose(above).plan)
+        assertTrue(unlowered.weeks.maxOf { it.volume } > left + 1e-6, "a layoff card's rebuild would peak higher")
+
+        val proposal = Realigner.propose(above, tooHard = true, tooHardReason = "You ran about 45% of it.")
+
+        val rebuilt = assertNotNull(proposal.plan, "${proposal.failingChecks}")
+        assertTrue(rebuilt.weeks.maxOf { it.volume } <= left + 1e-6, "${rebuilt.weeks.maxOf { it.volume }} vs $left")
+        assertEquals("You ran about 45% of it.", proposal.notes.first())
+        assertEquals("You ran about 45% of it.", proposal.tooHardReason)
+    }
+
+    @Test
     fun `too-hard AC 20 a Maintenance rebuild holds at the current volume it was rebuilt from`() {
         val current = 30 * METERS_PER_MILE
         val basis = ProgressionBasis(currentVolume = current, recentLongestRun = 8 * METERS_PER_MILE)

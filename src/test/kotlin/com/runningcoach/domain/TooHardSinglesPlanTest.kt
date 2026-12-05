@@ -100,7 +100,8 @@ class TooHardSinglesPlanTest {
     private fun reasons(input: AnalysisInput): List<String> =
         RulesEngine.analyse(input).filter { it.ruleId == RuleIds.REALIGN }.map { it.reason }
 
-    private val tooHard = listOf("This plan is above your recent running. Rebuild from today.")
+    /** The too-hard card's reason for [why] (QA-12). */
+    private fun tooHard(why: String) = listOf("This plan is above your recent running: $why Rebuild from today.")
 
     /** Week [i] of [plan] with its races left out. */
     private fun training(
@@ -126,7 +127,7 @@ class TooHardSinglesPlanTest {
 
         assertEquals(emptyList(), cards(edge), "at the edge")
         assertEquals(emptyList(), cards(edge + unitVolume), "within")
-        assertEquals(tooHard, cards(edge - unitVolume), "a minute beyond")
+        assertEquals(tooHard("the plan rises faster than your recent running."), cards(edge - unitVolume), "a minute beyond")
     }
 
     @Test
@@ -142,7 +143,11 @@ class TooHardSinglesPlanTest {
         val cards = { peak: Double -> reasons(input(plan, history, ProgressionBasis(currentVolume = current, peakWeek = peak), record)) }
 
         assertEquals(emptyList(), cards(edge), "at the edge")
-        assertEquals(tooHard, cards(edge - unitVolume / NewTerritory.CAP_FACTOR), "a minute beyond")
+        assertEquals(
+            tooHard("the plan's peak is more than 1.5 times your biggest week of the past year."),
+            cards(edge - unitVolume / NewTerritory.CAP_FACTOR),
+            "a minute beyond",
+        )
     }
 
     @Test
@@ -155,7 +160,7 @@ class TooHardSinglesPlanTest {
         assertNotNull(plan.spec.basis.currentVolume)
         assertEquals(emptyList(), cards(followed(analysed, 1.0, today)), "run in full")
 
-        assertEquals(tooHard, cards(half), "both at half")
+        assertEquals(tooHard("you ran about 50% of the last two weeks' plan."), cards(half), "both at half")
         for (week in 0..1) {
             val extra = run(planStart.plusWeeks(week.toLong()).plusDays(2), unitVolume, id = "extra$week")
             assertEquals(emptyList(), cards(half + extra), "week $week a minute above half")

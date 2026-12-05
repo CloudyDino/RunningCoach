@@ -169,11 +169,12 @@ class RealignHolder(
     }
 
     /** The card realigned to race on [date] instead (SPEC AC 139). */
-    fun setRaceDate(date: LocalDate): Job = again { input, proposal -> Realigner.propose(input, date, proposal.option, proposal.tooHard) }
+    fun setRaceDate(date: LocalDate): Job =
+        again { input, proposal -> Realigner.propose(input, date, proposal.option, proposal.tooHard, proposal.tooHardReason) }
 
     /** The card realigned by [option] instead (SPEC AC 141). */
     fun setOption(option: RealignOption): Job =
-        again { input, proposal -> Realigner.propose(input, proposal.raceDate, option, proposal.tooHard) }
+        again { input, proposal -> Realigner.propose(input, proposal.raceDate, option, proposal.tooHard, proposal.tooHardReason) }
 
     /**
      * Whether the card's race date field offers [date]: after the realigned plan's first day (today, or tomorrow once
@@ -296,7 +297,7 @@ class RealignHolder(
         val shown = state.value.proposal
         mutableState.update { it.copy(result = result, replaced = replaced, proposal = null) }
         if ((result as? CreateResult.Failure)?.newDay == true) {
-            reanalysed { Realigner.propose(it, shown?.raceDate, shown?.option, shown?.tooHard == true) }.join()
+            reanalysed { Realigner.propose(it, shown?.raceDate, shown?.option, shown?.tooHard == true, shown?.tooHardReason) }.join()
         }
         onChanged()
         refresh()

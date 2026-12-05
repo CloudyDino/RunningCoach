@@ -587,8 +587,13 @@ Method. Every item names its book source (author, book and chapter) or is marked
   every week follows Pfitzinger FRR ch. 8; half of the planned volume is the first level of a return after a break
   (Daniels DRF ch. 9). A too-hard plan after a layoff gets one card, with the too-hard reason, whose rebuild still
   returns from the layoff; a rejected card stays away for that plan, a layoff then getting its own Realign card unless
-  the plan was built after it, and a freshly rebuilt plan has no completed week to judge. The 4-week window, the 85% share and the two-week persistence
-  are app default (no book source).
+  the plan was built after it, and a freshly rebuilt plan has no completed week to judge. Decision (QA report,
+  2026-12-05): the card says why, first in its reason and its notes, by the first check that holds: "You ran about 45%
+  of the last two weeks' plan" (the share run of those two weeks' planned volume), "The plan rises faster than your
+  recent running", or "The plan's peak is more than 1.5 times your biggest week of the past year". Its rebuild never
+  peaks above the plan's own highest Monday–Sunday week left from the rebuild's first day, races left out, when a plan
+  held to it validates, and a lowered target is noted only when the figures shown differ. The 4-week window, the 85%
+  share and the two-week persistence are app default (no book source).
 - **New-race threshold**: time away of more than 28 days asks for a new race instead of moving the goal, on rule 0's,
   the Away card's and the Realign card's text (Hansons HHM ch. 5, where Daniels DRF ch. 9's middle return band ends).
   Pfitzinger FRR ch. 7 is stricter, about 21 days without cross-training. It is advice only and never blocks a plan or

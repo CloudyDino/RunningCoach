@@ -48,7 +48,8 @@ sealed interface RealignedPlan {
  * is the basis it was built from and judged by, which its record stores (AC 224), and [limitedSpans] the limited days
  * shifted workouts were moved around, each with its cap, as the record stores them. Without [encodable], a workout it
  * changes has no text Accept can write, so it is advisory only. [tooHard] marks one proposed for the too-hard card,
- * which the card's race date and option changes propose again as.
+ * which the card's race date and option changes propose again as, with [tooHardReason], why the plan is too hard, which
+ * the card states first among its notes (QA-12).
  */
 data class RealignProposal(
     val realigned: RealignedPlan?,
@@ -65,6 +66,7 @@ data class RealignProposal(
     val limitedSpans: List<Pair<DateStretch, Int?>> = emptyList(),
     val encodable: Boolean = true,
     val tooHard: Boolean = false,
+    val tooHardReason: String? = null,
 ) {
     /** The rebuilt plan, when [realigned] is one. */
     val plan: GeneratedPlan? get() = (realigned as? RealignedPlan.Rebuilt)?.plan
@@ -111,9 +113,10 @@ object Realigner {
     /**
      * The realigned plan for [input], an analysis whose [AnalysisInput.realignInput] is set, racing on [raceDate] when
      * given, else on the plan's own, and taking [option] when offered, else the first offered. For the [tooHard] card a
-     * Race rebuild's target is held to the safe default too (COR-2). Shift later is offered only for a layoff that began
-     * on or after the plan's first day (user feedback 2026-12-05): it moves the workouts the layoff missed, and a plan
-     * started after the layoff missed none. A plan realigned around a layoff starts after it, so the same volumes are
+     * Race rebuild's target is held to the safe default too (COR-2), and a rebuild's to the plan's own highest week left,
+     * so it never peaks higher (QA-12); [tooHardReason], why the plan is too hard, leads its notes. Shift later is offered
+     * only for a layoff that began on or after the plan's first day (user feedback 2026-12-05): it moves the workouts the
+     * layoff missed, and a plan started after the layoff missed none. A plan realigned around a layoff starts after it, so the same volumes are
      * never shifted later twice (COR-5).
      */
     fun propose(
@@ -121,6 +124,7 @@ object Realigner {
         raceDate: LocalDate? = null,
         option: RealignOption? = null,
         tooHard: Boolean = false,
+        tooHardReason: String? = null,
     ): RealignProposal {
         val realign = checkNotNull(input.realignInput) { "Only a plan that can be realigned is" }
         val plan = checkNotNull(input.plan) { "A realigned plan has one to realign" }
@@ -147,6 +151,7 @@ object Realigner {
             }
         val notes =
             listOfNotNull(
+                tooHardReason,
                 LayoffRule.NEW_RACE_ADVICE.takeIf { race != null && layoff != null && layoff.days > GoalMove.NEW_RACE_AFTER_DAYS },
                 race?.let { PlanNotes.raceDayNote(input.calendarSpans, it) },
             ) + built.notes + listOfNotNull(goal?.first) + droppedNotes(input, plan, built.realigned)
@@ -168,6 +173,7 @@ object Realigner {
             limitedSpans = built.limitedSpans,
             encodable = built.encodable,
             tooHard = tooHard,
+            tooHardReason = tooHardReason,
         )
     }
 
@@ -329,15 +335,27 @@ object Realigner {
                     (lowerRace && goal is PlanGoalInput.Race)
             }
         val recordedTarget = realign.peakCeiling
+        // A no-op change, the same figure either side once shown, is no note (QA-12).
         val targetNote =
-            if (recordedTarget != null && safe != null && recordedTarget > safe + VolumeMath.VOLUME_EPSILON) {
+            if (recordedTarget != null &&
+                safe != null &&
+                formatVolume(plan.method, recordedTarget) != formatVolume(plan.method, minOf(recordedTarget, safe))
+            ) {
                 "Target ${formatVolume(plan.method, recordedTarget)} → ${formatVolume(plan.method, safe)}: " +
                     "the safe default from your current running"
             } else {
                 null
             }
         val target = listOfNotNull(recordedTarget, safe).minOrNull()
-        return when (val validation = PlanRequestValidator.validate(request.copy(volumeCeiling = target))) {
+        // A plan too hard for the athlete is never rebuilt to peak above its own highest week left (QA-12), when that
+        // still validates.
+        val lower = remainingPeak(plan, first).takeIf { lowerRace }?.let { peak -> target?.let { minOf(it, peak) } ?: peak }
+        val validation =
+            lower
+                ?.let { PlanRequestValidator.validate(request.copy(volumeCeiling = it)) }
+                ?.takeIf { it is PlanValidation.Ok }
+                ?: PlanRequestValidator.validate(request.copy(volumeCeiling = target))
+        return when (validation) {
             is PlanValidation.Ok -> {
                 val generated = PlanGenerator.generate(validation.spec)
                 val realigned = generated.copy(intent = generated.intent.copy(realignedLayoff = realigned(layoff, today)))
@@ -355,6 +373,20 @@ object Realigner {
             is PlanValidation.Blocked -> Built(failing = listOf(validation.message))
         }
     }
+
+    /**
+     * The largest volume [plan] holds in a Monday–Sunday week from [first] on, counting only its workouts from [first],
+     * races left out, as the card's peak "now" reads it; null with none.
+     */
+    private fun remainingPeak(
+        plan: AnalysedPlan,
+        first: LocalDate,
+    ): Double? =
+        plan.workouts
+            .filter { it.date >= first && it.kind != WorkoutKind.RACE }
+            .groupBy { mondayOnOrBefore(it.date) }
+            .values
+            .maxOfOrNull { week -> week.sumOf { it.volume } }
 
     /**
      * Full weeks of a Base plan rebuilt from [start]: through the last full week of [plan] when at least 6 remain, else
