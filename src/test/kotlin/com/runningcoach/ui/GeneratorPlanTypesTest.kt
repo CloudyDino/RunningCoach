@@ -22,6 +22,8 @@ import com.runningcoach.domain.formatDuration
 import com.runningcoach.testing.respondJson
 import com.runningcoach.ui.GeneratorTestbed.Companion.COACHED
 import com.runningcoach.ui.GeneratorTestbed.Companion.OWNER
+import com.runningcoach.ui.GeneratorTestbed.Companion.TIER_LONG_RUN_MILES
+import com.runningcoach.ui.GeneratorTestbed.Companion.TIER_RUN_MILES
 import com.runningcoach.ui.GeneratorTestbed.Companion.event
 import io.ktor.http.HttpMethod
 import kotlinx.coroutines.CompletableDeferred
@@ -115,7 +117,8 @@ class GeneratorPlanTypesTest {
             val sick = DateStretch(LocalDate.of(2027, 3, 1), LocalDate.of(2027, 3, 14))
             val start = LocalDate.of(2027, 3, 10)
             awayPeriods(AwayPeriodRecord("${sick.first}", "${sick.last}"))
-            bed.athlete(OWNER)
+            // Running at the 10K's performance tier, so the goal prefills.
+            bed.athlete(OWNER, runMiles = TIER_RUN_MILES, longRunMiles = TIER_LONG_RUN_MILES)
             val (session, holder) = bed.holder(this)
 
             holder.load().join()

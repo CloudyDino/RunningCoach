@@ -483,12 +483,13 @@ object RaceReadiness {
     /**
      * The note for a [distanceM] race from [startDate] to [raceDate]. The completion check always shows: the plan's full
      * weeks against [completionWeeks], with, when they fall short, the longest of the [SUGGESTIONS] shorter than
-     * [distanceM] whose finishing plan they fit. The performance check shows once completion passes: its [failures], or,
-     * with none, the plan's weeks against [minimumWeeks], with, when they fall short, the longest shorter distance whose
-     * thresholds pass and whose minimum weeks fit. Short of completion it shows only when [goalSet] and the thresholds
-     * fail, as the base to build later; a base already there adds nothing to the completion line. A shorter race is
-     * offered only when the plan has the shortest plan's weeks. Either check's earliest race date is the first with
-     * [raceDate]'s weekday whose plan has the weeks it needs, and never fewer than the shortest plan.
+     * [distanceM] whose finishing plan they fit. With no [failures] the performance check shows once completion passes:
+     * the plan's weeks against [minimumWeeks], with, when they fall short, the longest shorter distance whose thresholds
+     * pass and whose minimum weeks fit; a base already there adds nothing to a completion line that falls short. With
+     * failures it shows only when [goalSet], a goal the user typed (user feedback 2026-12-05): the base to build first,
+     * or, short of completion, later. A shorter race is offered only when the plan has the shortest plan's weeks. Either
+     * check's earliest race date is the first with [raceDate]'s weekday whose plan has the weeks it needs, and never
+     * fewer than the shortest plan.
      */
     fun note(
         distanceM: Double,
@@ -520,8 +521,9 @@ object RaceReadiness {
         val completion = CompletionCheck(needed, instead(needed) { completionWeeks(it, signals) <= fullWeeks })
         val finishing = completion.instead == null
         val failures = failures(distanceM, signals, method)
+        val shows = if (failures.isEmpty()) finishing else goalSet
         val performance =
-            if (finishing || (goalSet && failures.isNotEmpty())) {
+            if (shows) {
                 val minimum = minimumWeeks(distanceM)
                 val short =
                     if (failures.isEmpty()) {

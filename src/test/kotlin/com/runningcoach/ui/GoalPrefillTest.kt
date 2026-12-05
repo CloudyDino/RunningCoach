@@ -20,6 +20,8 @@ import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.ui.GeneratorTestbed.Companion.COACHED
 import com.runningcoach.ui.GeneratorTestbed.Companion.OWNER
+import com.runningcoach.ui.GeneratorTestbed.Companion.TIER_LONG_RUN_MILES
+import com.runningcoach.ui.GeneratorTestbed.Companion.TIER_RUN_MILES
 import com.runningcoach.ui.GeneratorTestbed.Companion.event
 import io.ktor.http.HttpMethod
 import kotlinx.coroutines.flow.first
@@ -75,7 +77,7 @@ class GoalPrefillTest {
     @Test
     fun `AC 167 and 170 the goal is the anchor's prediction with the gain over the full weeks, marked prefilled`() =
         runTest {
-            bed.athlete(OWNER)
+            bed.athlete(OWNER, runMiles = TIER_RUN_MILES, longRunMiles = TIER_LONG_RUN_MILES)
             val (session, holder) = bed.holder(this)
             holder.load().join()
 
@@ -98,7 +100,7 @@ class GoalPrefillTest {
     @Test
     fun `AC 171 an untouched goal follows the distance, race date, start date and anchor`() =
         runTest {
-            bed.athlete(OWNER)
+            bed.athlete(OWNER, runMiles = TIER_RUN_MILES, longRunMiles = TIER_LONG_RUN_MILES)
             val (session, holder) = bed.holder(this)
             holder.load().join()
             bed.fillRace(holder)
@@ -184,7 +186,7 @@ class GoalPrefillTest {
     @Test
     fun `AC 176 Base, Maintenance and Post-race plans send no goal`() =
         runTest {
-            bed.athlete(OWNER)
+            bed.athlete(OWNER, runMiles = TIER_RUN_MILES, longRunMiles = TIER_LONG_RUN_MILES)
             val (session, holder) = bed.holder(this)
             holder.load().join()
             bed.fillRace(holder)
@@ -208,8 +210,8 @@ class GoalPrefillTest {
     @Test
     fun `AC 177 switching A to B to A restores A's typed goal and B's cleared one, and writes no goal to prefs`() =
         runTest {
-            bed.athlete(OWNER)
-            bed.athlete(COACHED)
+            bed.athlete(OWNER, runMiles = TIER_RUN_MILES, longRunMiles = TIER_LONG_RUN_MILES)
+            bed.athlete(COACHED, runMiles = TIER_RUN_MILES, longRunMiles = TIER_LONG_RUN_MILES)
             val (session, holder) = bed.holder(this)
             holder.load().join()
             val prefs = {
@@ -348,7 +350,7 @@ class GoalPrefillTest {
     @Test
     fun `AC 191 a prefilled goal builds the same request, plan and record as the same goal typed`() =
         runTest {
-            bed.athlete(OWNER)
+            bed.athlete(OWNER, runMiles = TIER_RUN_MILES, longRunMiles = TIER_LONG_RUN_MILES)
             val (session, holder) = bed.holder(this)
             holder.load().join()
             bed.fillRace(holder)
@@ -376,7 +378,7 @@ class GoalPrefillTest {
                         ),
                 ),
             )
-            bed.athlete(OWNER)
+            bed.athlete(OWNER, runMiles = TIER_RUN_MILES, longRunMiles = TIER_LONG_RUN_MILES)
             val (session, holder) = bed.holder(this)
             holder.load().join()
             bed.fillRace(holder)

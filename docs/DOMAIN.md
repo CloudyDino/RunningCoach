@@ -573,12 +573,13 @@ Method. Every item names its book source (author, book and chapter) or is marked
   images; Hudson's first and peak volumes are as his plans print them, and his other weekly volumes are estimated from
   the day cells, a timed stretch at 10 min a mile, rounded to the mile (unverified).
 - **Race readiness**: the note's second line says whether the athlete has the base to train to improve at the distance.
-  It shows once the completion line is good; short of that, only when the user typed a goal time (a prefilled goal is
-  the app's, so it does not count) and the athlete is under the tier, and then it says to focus on finishing this race
-  first and names the weekly mileage and long run to build to for racing the distance for time later. A base already
-  there adds nothing to a completion line that falls short, so the line never says the athlete is ready to train to
-  improve while that line says not yet. Before a race date is set, the note is this line's base advice alone, whenever
-  the athlete is under the tier. A 10K to marathon needs Pfitzinger's lowest tier of 25 mi a week and a recent long run
+  With the base it shows once the completion line is good. Under the tier it shows only when the user typed a goal time
+  (a prefilled goal is the app's, and none prefills under the tier), as a time to race for is what it advises on: with
+  the completion line good it says to build the base first, and short of that to focus on finishing this race first,
+  naming the weekly mileage and long run to build to for racing the distance for time later. A base already there adds
+  nothing to a completion line that falls short, so the line never says the athlete is ready to train to improve while
+  that line says not yet. Before a race date is set, the note is this line's base advice alone, when the athlete is
+  under the tier and typed a goal. A 10K to marathon needs Pfitzinger's lowest tier of 25 mi a week and a recent long run
   near the week-1 long run of his schedules, 9, 10 and 12 mi for the 10K, half and marathon (Pfitzinger FRR ch. 10 and
   ch. 12, AM ch. 9); a marathon also needs 4 runs a week (Daniels DRF ch. 16). Singles plans also need 4 h a week,
   Copeland NSM ch. 4's gateway, and 7 h for a marathon with a run in each of the last 26 weeks (Copeland NSM ch. 6).
@@ -607,6 +608,8 @@ Method. Every item names its book source (author, book and chapter) or is marked
 - **Goal-time gain**: the goal time prefills with the time the selected anchor's VDOT predicts, plus 1 VDOT per 8 full
   weeks to the race, race week included (Daniels DRF ch. 16), at most +2, rounded up to the whole second; full weeks
   away slow it 1% each (Daniels DRF ch. 9). Without an anchor there is no prefill, and a typed goal is never replaced.
+  Nor is there one for a distance whose race readiness tier the athlete does not meet for the method: a goal there is
+  theirs to type, and only then does the readiness note advise on it. An untouched goal follows the distance and method.
   The +2 cap and the rounding are app defaults.
 - **Limited days**: a LIMITED day holds one easy run, never a long run or session, capped by its time cap converted at
   the slow edge of the easy band and floored to 0.1 mi (Daniels) or a whole minute (Singles); a cap under the method

@@ -377,7 +377,7 @@ internal object GeneratorDefaults {
      * UNAVAILABLE span covering the race date (SPEC AC 26, 27, 211), and, once the race date is after the start, the
      * readiness note for its race distance, dates and the [loaded] signals (AC 159–161), whose goal is set only when the
      * user typed it ([touched]): a prefilled one is the app's, not a time the user is after. With no race date yet, the
-     * readiness base advice instead.
+     * readiness base advice instead, only for a typed goal, as the note's own base advice is (user feedback 2026-12-05).
      */
     internal fun withNotes(
         form: GeneratorState,
@@ -398,7 +398,11 @@ internal object GeneratorDefaults {
                     null
                 },
             readinessBaseNote =
-                if (signals != null && form.raceDate == null) RaceReadiness.baseNote(form.raceDistanceM, signals, form.method) else null,
+                if (signals != null && form.raceDate == null && goalSet) {
+                    RaceReadiness.baseNote(form.raceDistanceM, signals, form.method)
+                } else {
+                    null
+                },
         )
     }
 
@@ -406,7 +410,9 @@ internal object GeneratorDefaults {
      * [form] with an untouched Race goal prefilled (SPEC AC 167–175, 217): the time the anchor's VDOT plus the expected
      * gain over the full weeks to the race predicts at the race distance ([GoalPrediction.predict]), slowed 1% per full
      * week of each away stretch of 6 days or more before race day, marked prefilled; blank and unmarked without an
-     * anchor or a time the tables can give. A touched goal, and a plan without a race, keep theirs.
+     * anchor or a time the tables can give, or when the [loaded] signals fall short of the distance's performance tier
+     * (user feedback 2026-12-05): a time to race for is then the user's to set. A touched goal, and a plan without a
+     * race, keep theirs.
      */
     internal fun withGoal(
         form: GeneratorState,
@@ -418,6 +424,8 @@ internal object GeneratorDefaults {
         val start = form.startDate
         val blank = form.copy(goalTime = "").withPrefilled(Prefill.GOAL, false)
         if (anchor == null || start == null || form.today == null) return blank
+        val signals = loaded.readiness
+        if (signals != null && RaceReadiness.failures(form.raceDistanceM, signals, form.method).isNotEmpty()) return blank
         val raceDate = form.raceDate?.takeIf { it > start }
         val fullWeeks = raceDate?.let { PlanRequestValidator.fullWeeks(start, it) }
         val vdot = AnchorSelector.anchorVdot(anchor)

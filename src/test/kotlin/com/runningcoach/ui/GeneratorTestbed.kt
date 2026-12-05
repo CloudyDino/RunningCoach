@@ -176,6 +176,11 @@ internal class GeneratorTestbed(
         const val RACE_NAME = "Parkrun"
         private const val RACE_WEEKS = 12
 
+        // Three runs and a long run a week, in miles, meeting every distance's performance tier but the Singles
+        // marathon's, so the goal prefills (user feedback 2026-12-05).
+        const val TIER_RUN_MILES = 8.0
+        const val TIER_LONG_RUN_MILES = 12.0
+
         /**
          * A calendar event's JSON: [category] from [first] through [last], its exclusive end the day after, with its
          * [availability] and cap in seconds when given and any [extra] fields.

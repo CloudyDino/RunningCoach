@@ -163,8 +163,10 @@ class RaceReadinessTest {
     }
 
     @Test
-    fun `the user's 6_3 mi weeks and 7_1 mi long run are in a good spot for a 10K in 11 weeks, and told what racing it for time takes`() {
-        val note = note(TEN_K_M, USER_SIGNALS, ELEVEN_WEEKS)
+    fun `the user's 6_3 mi weeks and 7_1 mi long run are in a good spot for a 10K in 11 weeks, told with a goal what racing it takes`() {
+        // Without a typed goal the line under the tier waits for one (user feedback 2026-12-05).
+        assertEquals(1, lines(note(TEN_K_M, USER_SIGNALS, ELEVEN_WEEKS)).size)
+        val note = note(TEN_K_M, USER_SIGNALS, ELEVEN_WEEKS, goalSet = true)
 
         assertEquals(11, note.fullWeeks)
         assertEquals(
@@ -263,7 +265,7 @@ class RaceReadinessTest {
     }
 
     @Test
-    fun `short of completion a goal shows the base to build later, and without one the performance line waits for completion`() {
+    fun `short of completion a goal shows the base to build later, and without one the performance line under the tier never shows`() {
         val noGoal = note(HALF_MARATHON_M, USER_SIGNALS, ELEVEN_WEEKS)
         val goal = note(HALF_MARATHON_M, USER_SIGNALS, ELEVEN_WEEKS, goalSet = true)
 
@@ -273,7 +275,8 @@ class RaceReadinessTest {
             "Focus on finishing this one first; to race a half marathon for time later, build to 25 mi/week and a long run of 9 mi.",
             lines(goal).last().text,
         )
-        assertEquals(2, lines(note(TEN_K_M, USER_SIGNALS, ELEVEN_WEEKS)).size, "completion passes: the secondary line")
+        assertEquals(1, lines(note(TEN_K_M, USER_SIGNALS, ELEVEN_WEEKS)).size, "completion passes, still no goal")
+        assertEquals(2, lines(note(TEN_K_M, USER_SIGNALS, ELEVEN_WEEKS, goalSet = true)).size, "completion passes: the base first")
         // Every threshold missed is named, the habits too.
         assertEquals(
             "Focus on finishing this one first; to race a marathon for time later, build to 25 mi/week, a long run of 11 mi " +

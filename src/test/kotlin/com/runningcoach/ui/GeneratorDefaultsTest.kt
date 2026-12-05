@@ -226,7 +226,8 @@ class GeneratorDefaultsTest {
                 goalTime = "3:30:00",
                 prefilled = setOf(field),
             )
-        val loaded = loaded(weekdays(TUESDAY to off), upcoming = race(CALENDAR_ID, TEN_K_M))
+        // At every tier, so the goal is predicted for any distance (user feedback 2026-12-05).
+        val loaded = loaded(weekdays(TUESDAY to off), readiness = TIER_SIGNALS, upcoming = race(CALENDAR_ID, TEN_K_M))
 
         val untouched = apply(loaded, form)
         val touched = apply(loaded, form, setOf(field))
@@ -368,6 +369,9 @@ class GeneratorDefaultsTest {
 
         /** 29 mi a week over 5 runs, a 9 mi long run, 26 weeks of running: a half marathon, not a marathon. */
         val HALF_SIGNALS = ReadinessSignals(29 * METERS_PER_MILE, 9 * METERS_PER_MILE, 5, 29 * 540.0, RaceReadiness.HISTORY_WEEKS)
+
+        /** 40 mi a week over 5 runs in 8 h, a 13 mi long run, 26 weeks of running: every distance's tier, for either method. */
+        val TIER_SIGNALS = ReadinessSignals(40 * METERS_PER_MILE, 13 * METERS_PER_MILE, 5, 8 * 3600.0, RaceReadiness.HISTORY_WEEKS)
         val AC_160_START: LocalDate = LocalDate.of(2027, 3, 8)
         val AC_160_RACE: LocalDate = LocalDate.of(2027, 5, 30)
     }
