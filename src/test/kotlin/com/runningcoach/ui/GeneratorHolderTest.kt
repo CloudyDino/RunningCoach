@@ -1815,7 +1815,7 @@ class GeneratorHolderTest {
             holder.load().join()
 
             holder.setRaceDistance(TEN_K_M)
-            awaitAutoPreview()
+            waitForPreview()
 
             assertNull(holder.state.value.preview)
             assertEquals(
@@ -1827,7 +1827,7 @@ class GeneratorHolderTest {
             )
             holder.fillValidForm()
             holder.setCeilingIn("abc", 1.0)
-            awaitAutoPreview()
+            waitForPreview()
             val state = holder.state.value
             assertNull(state.preview)
             assertEquals(setOf(PlanRequestValidator.FIELD_VOLUME_CEILING), state.fieldErrors.keys)
@@ -1840,7 +1840,7 @@ class GeneratorHolderTest {
             ownerActivities()
             val (session, holder) = holder()
             holder.load().join()
-            awaitAutoPreview()
+            waitForPreview()
 
             val fresh = holder.state.value
             assertEquals(setOf(PlanRequestValidator.FIELD_RACE_DATE, GeneratorHolder.FIELD_NAME), fresh.fieldErrors.keys)
@@ -1885,7 +1885,7 @@ class GeneratorHolderTest {
             holder.load().join()
             holder.setRaceDate(PlanRequestValidator.defaultStartDate(today).plusWeeks(12))
             DayOfWeek.entries.filter { it !in holder.state.value.unavailableDays }.forEach(holder::toggleUnavailableDay)
-            awaitAutoPreview()
+            waitForPreview()
             assertNotNull(holder.state.value.shownErrors[PlanRequestValidator.FIELD_RUNS_PER_WEEK])
             session.close()
         }
@@ -2025,7 +2025,7 @@ class GeneratorHolderTest {
             holder.load().join()
             holder.fillValidForm()
             holder.setName("  ")
-            awaitAutoPreview()
+            waitForPreview()
 
             val state = holder.state.value
             assertNotNull(state.preview, "${state.fieldErrors}")
@@ -2037,7 +2037,7 @@ class GeneratorHolderTest {
             assertNull(holder.state.value.result)
 
             holder.setName("Spring 10K")
-            awaitAutoPreview()
+            waitForPreview()
             assertEquals(emptyMap(), holder.state.value.fieldErrors)
             assertTrue(holder.state.value.canWrite)
             session.close()
@@ -2083,12 +2083,6 @@ class GeneratorHolderTest {
             assertEquals(shorter.spec.weeks - 1, holder.state.value.selectedWeek)
             session.close()
         }
-
-    /** Runs the holder's work, background scope included, through the delay of a preview the last edit scheduled. */
-    private fun TestScope.awaitAutoPreview() {
-        testScheduler.advanceTimeBy(GeneratorHolder.AUTO_PREVIEW_DELAY_MS + 1)
-        testScheduler.runCurrent()
-    }
 
     /** [metres] as the domain's reasons show a distance volume. */
     private fun formatVolumeMiles(metres: Double): String = "${formatOneDecimal(metres / METERS_PER_MILE)} mi"
