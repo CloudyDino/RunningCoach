@@ -1556,7 +1556,7 @@ class RevisionServiceTest {
             val ctx = checkNotNull(before.accept)
             assertNull(checkNotNull(ctx.athleteBasis).currentVolume, "the layoff fills every week current volume counts")
             val input = checkNotNull(before.realignableInput)
-            val shift = before.realignCard().proposal
+            val shift = Realigner.propose(input, option = RealignOption.SHIFT_LATER)
             assertEquals(RealignOption.SHIFT_LATER, shift.option)
             // Judged by the basis its record stores, the graded return's first third of the pre-break weeks (COR-1, COR-4).
             assertNotNull(shift.basis.currentVolume)
@@ -1828,7 +1828,7 @@ class RevisionServiceTest {
             }
 
         @Test
-        fun `AC 141 a Base plan's card switches between Shift later and Rebuild from this week`() =
+        fun `AC 141 a Base plan's card opens on Rebuild from this week and switches to Shift later and back`() =
             runTest {
                 useBasePlan()
                 Library()
@@ -1838,12 +1838,6 @@ class RevisionServiceTest {
                 val holder = realignHolder()
                 holder.open().join()
                 testScheduler.advanceUntilIdle()
-                val shift = assertNotNull(holder.state.value.proposal)
-                assertEquals(RealignOption.SHIFT_LATER, shift.option)
-                assertNotNull(shift.shifted)
-
-                holder.setOption(RealignOption.REBUILD).join()
-                testScheduler.advanceUntilIdle()
                 val rebuild = assertNotNull(holder.state.value.proposal)
                 assertEquals(RealignOption.REBUILD, rebuild.option)
                 assertNotNull(rebuild.plan)
@@ -1851,7 +1845,13 @@ class RevisionServiceTest {
 
                 holder.setOption(RealignOption.SHIFT_LATER).join()
                 testScheduler.advanceUntilIdle()
-                assertEquals(shift, holder.state.value.proposal)
+                val shift = assertNotNull(holder.state.value.proposal)
+                assertEquals(RealignOption.SHIFT_LATER, shift.option)
+                assertNotNull(shift.shifted)
+
+                holder.setOption(RealignOption.REBUILD).join()
+                testScheduler.advanceUntilIdle()
+                assertEquals(rebuild, holder.state.value.proposal)
             }
 
         @Test

@@ -117,8 +117,9 @@ object Realigner {
         val type = input.planIntent.planType
         val layoff = LayoffRule.layoff(input)
         val race = if (type.hasRace) raceDate ?: checkNotNull(input.raceDate) { "A Race plan has a race date" } else null
+        // Rebuild comes first, so it is the option taken unless Shift later is asked for (too-hard SPEC AC 1–3).
         val options =
-            if (type.hasRace) emptyList() else listOfNotNull(RealignOption.SHIFT_LATER.takeIf { layoff != null }, RealignOption.REBUILD)
+            if (type.hasRace) emptyList() else listOfNotNull(RealignOption.REBUILD, RealignOption.SHIFT_LATER.takeIf { layoff != null })
         val taken = option?.takeIf { it in options } ?: options.firstOrNull()
         val built =
             if (taken == RealignOption.SHIFT_LATER) {
@@ -234,9 +235,9 @@ object Realigner {
     /**
      * [plan] generated again of its own type from its first day (SPEC AC 134, 135, 143; REQUEST 14): a Race plan to
      * [race], a Base plan to its last full week or 6 full weeks, whichever is longer, a Maintenance plan for its 16 weeks;
-     * with the record's request values, today's basis and anchor, and the away and limited days resolved today, returning
-     * first from [layoff] and from every away stretch whose return window reaches that day. A race closer than 6 plan weeks gives
-     * none (AC 140).
+     * with the record's request values, a Base target held to the default today's basis gives (too-hard SPEC AC 18),
+     * today's basis and anchor, and the away and limited days resolved today, returning first from [layoff] and from every
+     * away stretch whose return window reaches that day. A race closer than 6 plan weeks gives none (AC 140).
      */
     private fun rebuild(
         input: AnalysisInput,
@@ -306,7 +307,18 @@ object Realigner {
                 availability = around.copy(earlierVPre = vPre),
                 limitedWeekdays = input.planIntent.limitedWeekdays,
             )
-        return when (val validation = PlanRequestValidator.validate(request)) {
+        // A Base target is never kept above the default today's basis gives it (too-hard SPEC AC 18, 19).
+        val safe = PlanRequestValidator.defaultCeiling(request).takeIf { goal is PlanGoalInput.Base }
+        val recordedTarget = realign.peakCeiling
+        val targetNote =
+            if (recordedTarget != null && safe != null && recordedTarget > safe + VolumeMath.VOLUME_EPSILON) {
+                "Target ${formatVolume(plan.method, recordedTarget)} → ${formatVolume(plan.method, safe)}: " +
+                    "the safe default from your current running"
+            } else {
+                null
+            }
+        val target = listOfNotNull(recordedTarget, safe).minOrNull()
+        return when (val validation = PlanRequestValidator.validate(request.copy(volumeCeiling = target))) {
             is PlanValidation.Ok -> {
                 val generated = PlanGenerator.generate(validation.spec)
                 val realigned = generated.copy(intent = generated.intent.copy(realignedLayoff = realigned(layoff, today)))
@@ -316,7 +328,7 @@ object Realigner {
                     RealignedPlan.Rebuilt(realigned),
                     intent = realigned.intent,
                     failing = checks,
-                    notes = listOfNotNull(realigned.laterRaceNote?.message()),
+                    notes = listOfNotNull(realigned.laterRaceNote?.message(), targetNote),
                     away = around.awayStretches(),
                 )
             }

@@ -324,14 +324,18 @@ class RealignerTest {
     }
 
     @Test
-    fun `AC 141 a Base or Maintenance plan offers Shift later first only after a layoff, then Rebuild from this week`() {
+    fun `too-hard AC 1-3 a Base or Maintenance plan offers Rebuild first and Shift later second only after a layoff`() {
         for (type in listOf(PlanType.BASE, PlanType.MAINTENANCE)) {
             val plan = plan(type)
             val after = Realigner.propose(input(plan, history(layoff(10))))
-            assertEquals(listOf(RealignOption.SHIFT_LATER, RealignOption.REBUILD), after.options, "$type")
-            assertEquals(RealignOption.SHIFT_LATER, after.option)
-            assertNotNull(after.shifted)
-            assertNull(after.plan)
+            assertEquals(listOf(RealignOption.REBUILD, RealignOption.SHIFT_LATER), after.options, "$type")
+            assertEquals(RealignOption.REBUILD, after.option, "$type: Rebuild is taken unless Shift later is asked for")
+            assertNotNull(after.plan)
+            assertNull(after.shifted)
+            val shifted = Realigner.propose(input(plan, history(layoff(10))), option = RealignOption.SHIFT_LATER)
+            assertEquals(RealignOption.SHIFT_LATER, shifted.option)
+            assertNotNull(shifted.shifted)
+            assertNull(shifted.plan)
 
             val without = Realigner.propose(input(plan))
             assertEquals(listOf(RealignOption.REBUILD), without.options, "$type")
@@ -349,7 +353,7 @@ class RealignerTest {
         val plan = plan(PlanType.BASE)
         val input = input(plan, history(layoff))
 
-        val proposal = Realigner.propose(input)
+        val proposal = Realigner.propose(input, option = RealignOption.SHIFT_LATER)
 
         val shifted = assertNotNull(proposal.shifted, "${proposal.failingChecks}")
         val expected =
@@ -394,6 +398,73 @@ class RealignerTest {
         assertTrue(notRunPlan.workouts.all { it.date >= today })
         assertEquals(tomorrow, ranPlan.spec.startDate)
         assertTrue(ranPlan.workouts.all { it.date > today }, "today's planned workout stays once run")
+    }
+
+    @Test
+    fun `too-hard AC 18, 19 a Base rebuild lowers a target above the safe default to it and notes both`() {
+        val plan = plan(PlanType.BASE)
+        val recorded = plan.spec.volumeCeiling
+        val current = 30 * METERS_PER_MILE
+        // The new-territory cap binds, then the safe-ramp peak, then with no prior-year peak only the ramp is left.
+        val targets =
+            listOf(20 * METERS_PER_MILE, 30 * METERS_PER_MILE, null).map { peakWeek ->
+                val basis = ProgressionBasis(currentVolume = current, recentLongestRun = 8 * METERS_PER_MILE, peakWeek = peakWeek)
+
+                val proposal = Realigner.propose(input(plan, basis = basis))
+
+                val spec = assertNotNull(proposal.plan, "$peakWeek: ${proposal.failingChecks}").spec
+                val ramp = PlanGenerator.safeRampPeak(spec)
+                val expected = peakWeek?.let { minOf(ramp, maxOf(current, it * NewTerritory.CAP_FACTOR)) } ?: ramp
+                assertEquals(expected, spec.volumeCeiling, 1e-6, "$peakWeek")
+                assertTrue(expected < recorded, "$peakWeek")
+                val shown = { volume: Double -> formatVolume(method, volume) }
+                val note = "Target ${shown(recorded)} → ${shown(expected)}: the safe default from your current running"
+                assertTrue(note in proposal.notes, "$peakWeek: ${proposal.notes}")
+                assertTrue(proposal.acceptable, "$peakWeek: ${proposal.failingChecks}")
+                expected
+            }
+        assertEquals(2, targets.distinct().size, "the cap and the ramp each bind: $targets")
+    }
+
+    @Test
+    fun `too-hard AC 18 a Base target at or under the safe default is kept, with no target note`() {
+        val plan = plan(PlanType.BASE)
+
+        val proposal = Realigner.propose(input(plan))
+
+        val spec = assertNotNull(proposal.plan).spec
+        assertTrue(PlanGenerator.safeRampPeak(spec) > plan.spec.volumeCeiling, "the safe default is above the recorded target")
+        assertEquals(plan.spec.volumeCeiling, spec.volumeCeiling)
+        assertTrue(proposal.notes.none { it.startsWith("Target ") }, "${proposal.notes}")
+    }
+
+    @Test
+    fun `too-hard AC 20 a Maintenance rebuild holds at the current volume it was rebuilt from`() {
+        val current = 30 * METERS_PER_MILE
+        val basis = ProgressionBasis(currentVolume = current, recentLongestRun = 8 * METERS_PER_MILE)
+
+        val proposal = Realigner.propose(input(plan(PlanType.MAINTENANCE), basis = basis))
+
+        val realigned = assertNotNull(proposal.plan, "${proposal.failingChecks}")
+        assertEquals(current, realigned.spec.currentVolume)
+        val tolerance = ProgressionRule.roundingTolerance(VolumeUnit.DISTANCE_M)
+        val full = realigned.weeks.filter { it.fullWeek != null }
+        assertTrue(full.isNotEmpty())
+        full.forEach { assertEquals(current, it.volume, tolerance, "full week ${it.fullWeek}") }
+        assertTrue(proposal.notes.none { it.startsWith("Target ") }, "${proposal.notes}")
+    }
+
+    @Test
+    fun `too-hard AC 4 a layoff card on a Base plan says it is rebuilt from today, or tomorrow once today's run is done`() {
+        val history = history(layoff(10))
+        val plan = plan(PlanType.BASE)
+
+        val today = realignCards(input(plan, history)).single()
+        val tomorrow = realignCards(input(plan, history + run(this.today))).single()
+
+        assertTrue("it is rebuilt from today from your current fitness" in today.reason, today.reason)
+        assertTrue("it is rebuilt from tomorrow from your current fitness" in tomorrow.reason, tomorrow.reason)
+        assertEquals(RealignOption.REBUILD, (today.action as SuggestionAction.Realign).proposal.option)
     }
 
     @Test
@@ -472,7 +543,7 @@ class RealignerTest {
         val plan = plan(PlanType.BASE)
         val low = plan.intent.copy(levels = WeekLevels(10 * METERS_PER_MILE, List(BASE_WEEKS) { 10 * METERS_PER_MILE }))
 
-        val proposal = Realigner.propose(input(plan, history(layoff), intent = low))
+        val proposal = Realigner.propose(input(plan, history(layoff), intent = low), option = RealignOption.SHIFT_LATER)
 
         assertNotNull(proposal.shifted)
         assertTrue(checkNotNull(Rule.R1.checkName) in proposal.failingChecks, "${proposal.failingChecks}")
@@ -510,7 +581,7 @@ class RealignerTest {
         val input = input(plan, history(layoff), periods = listOf(period(away.first, away.last)))
         assertTrue(checkNotNull(input.plan).workouts.any { it.date in LocalDate.of(2027, 3, 18)..LocalDate.of(2027, 3, 24) })
 
-        val proposal = Realigner.propose(input)
+        val proposal = Realigner.propose(input, option = RealignOption.SHIFT_LATER)
 
         val shifted = assertNotNull(proposal.shifted)
         assertEquals(emptyList(), shifted.workouts.filter { it.date in away.first..away.last }.map { it.date })
@@ -666,7 +737,7 @@ class RealignerTest {
         val workouts = analysed.workouts.map { if (it == renamed) it.workout.copy(name = "Renamed run") else it.workout }
         val reread = WorkoutClassifier.classify(analysed.folder, workouts, method, null, requestedStartDate = analysed.requestedStartDate)
 
-        val proposal = Realigner.propose(input.copy(plan = reread))
+        val proposal = Realigner.propose(input.copy(plan = reread), option = RealignOption.SHIFT_LATER)
 
         assertNotNull(proposal.shifted)
         assertTrue(CheckNames.TITLE in proposal.failingChecks, "${proposal.failingChecks}")
@@ -705,7 +776,7 @@ class RealignerTest {
         val plan = plan(PlanType.BASE)
         val input = input(plan, history(layoff), periods = listOf(period(holiday.first, holiday.last)))
 
-        val proposal = Realigner.propose(input)
+        val proposal = Realigner.propose(input, option = RealignOption.SHIFT_LATER)
 
         val shifted = assertNotNull(proposal.shifted)
         assertTrue(holiday in proposal.intent.awayStretches, "${proposal.intent.awayStretches}")
@@ -721,7 +792,7 @@ class RealignerTest {
         val basis = todaysBasis(history)
         val input = input(plan, history, basis = basis)
 
-        val proposal = Realigner.propose(input)
+        val proposal = Realigner.propose(input, option = RealignOption.SHIFT_LATER)
 
         assertEquals(basis, proposal.basis, "today's, not the replaced record's")
         val shifted = assertNotNull(proposal.shifted)
@@ -744,7 +815,7 @@ class RealignerTest {
         val periods = listOf(period(away.first, away.last), AwayPeriodRecord("$limitedDay", "$limitedDay", "LIMITED", maxMinutes = 30))
         val input = input(plan, history(layoff), periods = periods)
 
-        val proposal = Realigner.propose(input)
+        val proposal = Realigner.propose(input, option = RealignOption.SHIFT_LATER)
 
         val shifted = assertNotNull(proposal.shifted)
         assertEquals(emptyList(), shifted.workouts.filter { it.date == away.first }.map { it.workout.name })
