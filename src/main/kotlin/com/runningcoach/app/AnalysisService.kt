@@ -12,6 +12,7 @@ import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CompletedWorkout
 import com.runningcoach.domain.DanielsMethod
+import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.InjuryReport
@@ -217,6 +218,14 @@ internal fun revisable(
 
 /** The method a plan with this record is read under: the one it names, else Daniels, also with no record. */
 val PlanRecord?.trainingMethod: TrainingMethod get() = this?.methodId?.let(::methodFor) ?: DanielsMethod()
+
+/**
+ * The unit a plan with this record is written in (QA-6): the one it names, else miles, the unit of every plan written
+ * before units were stored, of an external plan and with no record.
+ */
+val PlanRecord?.planUnit: DistanceUnit get() =
+    this?.distanceUnit?.let { u -> DistanceUnit.entries.firstOrNull { it.name == u } }
+        ?: DistanceUnit.MI
 
 /**
  * The weekly runs [plan]'s rules judge it at: [record]'s, else its busiest week's count. An empty folder has no runs to
@@ -466,7 +475,8 @@ class AnalysisService(
         /**
          * [folder]'s [workouts] classified under [method] (by default [record]'s) with [record]'s goal race date and stored
          * start, which marks a partial lead-in week that rule 2 and the Accept's long-run check skip (SPEC AC 134), as an
-         * external plan unless [record] is one RunningCoach generated; the Dashboard reads the applied plan the same way.
+         * external plan unless [record] is one RunningCoach generated, in [record]'s unit ([planUnit]); the Dashboard reads
+         * the applied plan the same way.
          */
         fun classify(
             folder: FolderSnapshot,
@@ -481,6 +491,7 @@ class AnalysisService(
                 record?.goalRaceDate?.let(LocalDate::parse),
                 requestedStartDate = record?.requestedStartDate?.let(LocalDate::parse),
                 external = record?.external ?: true,
+                distanceUnit = record.planUnit,
             )
     }
 }

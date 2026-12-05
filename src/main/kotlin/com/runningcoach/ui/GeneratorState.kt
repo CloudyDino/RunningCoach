@@ -7,6 +7,7 @@ import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.BaseReadinessNote
+import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.FIVE_K_M
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.MAX_GOAL_TIME_SEC
@@ -155,6 +156,8 @@ data class GeneratorState(
     val autoNamed: Boolean = false,
     val formErrors: FormErrors = FormErrors(),
     val raceSuggestedFor: MethodId? = null,
+    /** The unit the plan is written in: the display unit (QA-6). */
+    val distanceUnit: DistanceUnit = DistanceUnit.MI,
 ) {
     /**
      * The errors the form shows (DESIGN "Forms"): of the fields the user has left, of the prefilled ones they have not

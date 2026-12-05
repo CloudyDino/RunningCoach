@@ -108,6 +108,8 @@ data class VerificationInput(
     val movedEvents: Map<Long, Long> = emptyMap(),
     /** The deviations the plan record stores as accepted (move SPEC AC 110, 118, 127). */
     val acceptedDeviations: List<AcceptedDeviation> = emptyList(),
+    /** The unit the plan is written in (QA-6), which its titles state distances in; miles for a plan stored without one. */
+    val distanceUnit: DistanceUnit = DistanceUnit.MI,
 )
 
 /**
@@ -219,7 +221,17 @@ object PlanVerifier {
         today: LocalDate,
     ): VerificationReport {
         val spec = plan.spec
-        return preWrite(plan.previewFolder, plan.written(), spec.method, spec.startDate, spec.raceDate, today, plan.bands, plan.intent)
+        return preWrite(
+            plan.previewFolder,
+            plan.written(),
+            spec.method,
+            spec.startDate,
+            spec.raceDate,
+            today,
+            plan.bands,
+            plan.intent,
+            spec.distanceUnit,
+        )
     }
 
     /**
@@ -232,7 +244,17 @@ object PlanVerifier {
         intent: PlanIntent,
         today: LocalDate,
     ): VerificationReport =
-        preWrite(plan.folder, plan.workouts.map { it.workout }, plan.method, plan.requestedStartDate, raceDate, today, plan.bands, intent)
+        preWrite(
+            plan.folder,
+            plan.workouts.map { it.workout },
+            plan.method,
+            plan.requestedStartDate,
+            raceDate,
+            today,
+            plan.bands,
+            intent,
+            plan.distanceUnit,
+        )
 
     private fun preWrite(
         folder: FolderSnapshot,
@@ -243,6 +265,7 @@ object PlanVerifier {
         today: LocalDate,
         bands: MethodBands?,
         intent: PlanIntent,
+        distanceUnit: DistanceUnit,
     ): VerificationReport =
         verify(
             VerificationInput(
@@ -258,6 +281,7 @@ object PlanVerifier {
                 scope = VerificationScope.AfterCreate,
                 bands = bands,
                 intent = intent,
+                distanceUnit = distanceUnit,
             ),
         )
 
@@ -454,6 +478,7 @@ object PlanVerifier {
                     input.raceDate,
                     input.requestedStartDate,
                     input.external,
+                    input.distanceUnit,
                 )
             } else {
                 WorkoutClassifier.classify(
@@ -463,6 +488,7 @@ object PlanVerifier {
                     input.raceDate,
                     requestedStartDate = input.requestedStartDate,
                     external = input.external,
+                    distanceUnit = input.distanceUnit,
                 )
             }
         val steps =
@@ -570,7 +596,7 @@ object PlanVerifier {
         missingTarget(CheckNames.TITLE, targets, input)?.let { return it }
         val mismatches =
             targets.mapNotNull { w ->
-                val derived = w.doc?.let { TitleDeriver.derive(it, null, method.titleStyle) }
+                val derived = w.doc?.let { TitleDeriver.derive(it, null, method.titleStyle, input.distanceUnit) }
                 if (derived == null || derived == w.name) null else "workout ${w.id} '${w.name}' derives '$derived'"
             }
         return listResult(CheckNames.TITLE, mismatches, "${targets.size} titles match their steps")

@@ -389,7 +389,10 @@ internal object QualityRules {
         steps: List<StepNode>,
     ): ClassifiedWorkout {
         val workout = session.workout.copy(doc = WorkoutDoc(steps))
-        return WorkoutClassifier.classify(plan.folder, listOf(workout), plan.method, null, plan.paces).workouts.single()
+        return WorkoutClassifier
+            .classify(plan.folder, listOf(workout), plan.method, null, plan.paces, distanceUnit = plan.distanceUnit)
+            .workouts
+            .single()
     }
 
     private fun minutes(seconds: Double): String = formatDecimal(seconds / SECONDS_PER_MINUTE)

@@ -4,6 +4,7 @@ import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.AnalysisInput
 import com.runningcoach.domain.ClassifiedWorkout
 import com.runningcoach.domain.DAYS_PER_WEEK
+import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.ProgressionBasis
@@ -190,18 +191,23 @@ internal object VolumeRules {
     ): List<RuleDraft> {
         if (weekStart.plusDays(DAYS_PER_WEEK - 1L) < input.today) return emptyList()
         val method = plan.method
+        val distanceUnit = plan.distanceUnit
         val volume = plan.weekVolume(i)
         // Each bound with the limit it sets: the ceiling, plus any race left out of the week's volume, and the rise.
         val ceilingBound =
             input.volumeCeiling?.let { ceiling ->
                 ceiling + leftOutRaces(plan, i, currentVolume) to
-                    Bound("the ${formatVolume(method, ceiling)} ceiling", ceilingCitation(method))
+                    Bound("the ${formatVolume(method, ceiling, distanceUnit)} ceiling", ceilingCitation(method))
             }
         val riseBound =
             rise?.let {
                 it.limit to
                     Bound(
-                        "the ${formatVolume(method, it.limit)} the progression rule allows after ${formatVolume(method, it.from)}",
+                        "the ${formatVolume(
+                            method,
+                            it.limit,
+                            distanceUnit,
+                        )} the progression rule allows after ${formatVolume(method, it.from, distanceUnit)}",
                         PROGRESSION_CITATION,
                     )
             }
@@ -238,22 +244,26 @@ internal object VolumeRules {
                 RuleDraft(
                     ruleId = RuleIds.rule(1),
                     reason =
-                        "Week of ${formatShortDate(weekStart)} plans ${formatVolume(method, volume)}, " +
-                            "${formatVolume(method, volume - limit)} over ${bound.text}: the easy runs share the cut, this one " +
-                            "to ${formatVolume(method, runningVolume(plan, run, steps))}.",
+                        "Week of ${formatShortDate(weekStart)} plans ${formatVolume(method, volume, distanceUnit)}, " +
+                            "${formatVolume(
+                                method,
+                                volume - limit,
+                                distanceUnit,
+                            )} over ${bound.text}: the easy runs share the cut, this one " +
+                            "to ${formatVolume(method, runningVolume(plan, run, steps), distanceUnit)}.",
                     citation = bound.citation,
                     target = run,
                     afterSteps = steps,
                     currentValue = null,
                     proposedValue = null,
                     groupKey = weekStart.toString(),
-                    comparedValues = listOf(limit.toString(), formatVolume(method, volume)),
+                    comparedValues = listOf(limit.toString(), formatVolume(method, volume, distanceUnit)),
                     problem = problem,
                 )
             }
         val left = volume - limit - cut
         if (left <= VOLUME_EPSILON) return cuts
-        return cuts + leftoverDraft(method, weekStart, volume, limit, bound, left, problem)
+        return cuts + leftoverDraft(method, distanceUnit, weekStart, volume, limit, bound, left, problem)
     }
 
     /** The volume of week [i]'s races longer than [currentVolume], which the ceiling leaves out. */
@@ -290,6 +300,7 @@ internal object VolumeRules {
         step: Double,
     ): List<RuleDraft> {
         val method = plan.method
+        val distanceUnit = plan.distanceUnit
         val baseline =
             basis.currentVolume?.let {
                 ProgressionRule.baselineRun(
@@ -322,16 +333,27 @@ internal object VolumeRules {
                 RuleDraft(
                     ruleId = RuleIds.rule(1),
                     reason =
-                        "${run.workout.name} on ${formatShortDate(run.date)} is ${formatVolume(method, run.volume)}, longer than the " +
-                            "${formatVolume(method, limit)} a run may be: your longest recent or earlier plan run plus one step. " +
+                        "${run.workout.name} on ${formatShortDate(
+                            run.date,
+                        )} is ${formatVolume(method, run.volume, distanceUnit)}, longer than the " +
+                            "${formatVolume(
+                                method,
+                                limit,
+                                distanceUnit,
+                            )} a run may be: your longest recent or earlier plan run plus one step. " +
                             "Build up to it over more weeks, or shorten it.",
                     citation = PER_RUN_CITATION,
                     target = null,
                     afterSteps = null,
-                    currentValue = "${run.workout.name} ${formatVolume(method, run.volume)} on ${formatShortDate(run.date)}",
-                    proposedValue = "at most ${formatVolume(method, limit)}",
+                    currentValue = "${run.workout.name} ${formatVolume(method, run.volume, distanceUnit)} on ${formatShortDate(run.date)}",
+                    proposedValue = "at most ${formatVolume(method, limit, distanceUnit)}",
                     groupKey = null,
-                    comparedValues = listOf(run.workout.id.toString(), formatVolume(method, run.volume), formatVolume(method, limit)),
+                    comparedValues =
+                        listOf(
+                            run.workout.id.toString(),
+                            formatVolume(method, run.volume, distanceUnit),
+                            formatVolume(method, limit, distanceUnit),
+                        ),
                     date = run.date,
                     problem = RUN_ABOVE_RISE,
                 )
@@ -350,6 +372,7 @@ internal object VolumeRules {
         val plan = input.plan ?: return emptyList()
         if (!input.planIntent.planType.hasLongRuns) return emptyList()
         val method = plan.method
+        val distanceUnit = plan.distanceUnit
         val cap = method.longRunMaxShare
         return WorkoutClassifier.judgedLongRunWeeks(plan, input.planIntent).flatMap { i ->
             val weekVolume = plan.weekVolume(i)
@@ -362,7 +385,7 @@ internal object VolumeRules {
                 // Only top-level easy running shrinks; when it cannot cover the cut, say so rather than claim the cap.
                 val steps =
                     if (needed <= easyVolume(plan, longSteps) + VOLUME_EPSILON) shortened(plan, long, longSteps, needed) else null
-                if (steps == null) return@mapNotNull longRunAdvisory(method, long, weekVolume, target, rest)
+                if (steps == null) return@mapNotNull longRunAdvisory(method, distanceUnit, long, weekVolume, target, rest)
                 RuleDraft(
                     ruleId = RuleIds.rule(2),
                     reason =
@@ -370,14 +393,14 @@ internal object VolumeRules {
                             long.volume / weekVolume,
                         )}% of its week, above ${decimalPercent(cap)}%, in more weeks " +
                             "than the ${method.longRunExceptionAllowance} non-consecutive exceptions allow: shorten it to " +
-                            "${formatVolume(method, runningVolume(plan, long, steps))}.",
+                            "${formatVolume(method, runningVolume(plan, long, steps), distanceUnit)}.",
                     citation = longRunCitation(method),
                     target = long,
                     afterSteps = steps,
                     currentValue = null,
                     proposedValue = null,
                     groupKey = LONG_RUN_GROUP,
-                    comparedValues = listOf(formatDecimal(cap), formatVolume(method, rest)),
+                    comparedValues = listOf(formatDecimal(cap), formatVolume(method, rest, distanceUnit)),
                 )
             }
         }
@@ -385,6 +408,7 @@ internal object VolumeRules {
 
     private fun longRunAdvisory(
         method: TrainingMethod,
+        distanceUnit: DistanceUnit,
         long: ClassifiedWorkout,
         weekVolume: Double,
         target: Double,
@@ -397,15 +421,20 @@ internal object VolumeRules {
                     long.volume / weekVolume,
                 )}% of its week, above ${decimalPercent(method.longRunMaxShare)}%, " +
                     "in more weeks than the ${method.longRunExceptionAllowance} non-consecutive exceptions allow, and its easy running " +
-                    "cannot be cut to ${formatVolume(method, target)}: restructure the run or add easy volume to the week.",
+                    "cannot be cut to ${formatVolume(method, target, distanceUnit)}: restructure the run or add easy volume to the week.",
             citation = longRunCitation(method),
             target = null,
             afterSteps = null,
-            currentValue = "long run ${formatVolume(method, long.volume)} on ${formatShortDate(long.date)}",
-            proposedValue = "long run at most ${formatVolume(method, target)}",
+            currentValue = "long run ${formatVolume(method, long.volume, distanceUnit)} on ${formatShortDate(long.date)}",
+            proposedValue = "long run at most ${formatVolume(method, target, distanceUnit)}",
             groupKey = LONG_RUN_GROUP,
             comparedValues =
-                listOf(long.workout.id.toString(), long.date.toString(), formatDecimal(method.longRunMaxShare), formatVolume(method, rest)),
+                listOf(
+                    long.workout.id.toString(),
+                    long.date.toString(),
+                    formatDecimal(method.longRunMaxShare),
+                    formatVolume(method, rest, distanceUnit),
+                ),
             date = long.date,
             subject = long,
         )
@@ -438,7 +467,8 @@ internal object VolumeRules {
         val breaks = peakShapeBreaks(volumes, peak, exemptWeeks(input, plan, start), VOLUME_EPSILON)
         if (breaks.holds) return emptyList()
         val method = plan.method
-        val week = { i: Int -> "week of ${formatShortDate(weekStart(start, i))} (${formatVolume(method, volumes[i])})" }
+        val distanceUnit = plan.distanceUnit
+        val week = { i: Int -> "week of ${formatShortDate(weekStart(start, i))} (${formatVolume(method, volumes[i], distanceUnit)})" }
         val problems =
             breaks.above.map { "${week(it)} is above the peak" } +
                 breaks.flat.map { "${week(it)} does not drop below the week before" }
@@ -454,10 +484,14 @@ internal object VolumeRules {
                 target = null,
                 afterSteps = null,
                 currentValue =
-                    "peak ${formatVolume(method, volumes[highest])} in the week of ${formatShortDate(weekStart(start, highest))}",
+                    "peak ${formatVolume(
+                        method,
+                        volumes[highest],
+                        distanceUnit,
+                    )} in the week of ${formatShortDate(weekStart(start, highest))}",
                 proposedValue = "peak in the week of ${formatShortDate(weekStart(start, peak))}, then lower every week to the race",
                 groupKey = null,
-                comparedValues = volumes.map { formatVolume(method, it) },
+                comparedValues = volumes.map { formatVolume(method, it, distanceUnit) },
             ),
         )
     }
@@ -494,6 +528,7 @@ internal object VolumeRules {
 
     private fun leftoverDraft(
         method: TrainingMethod,
+        distanceUnit: DistanceUnit,
         weekStart: LocalDate,
         volume: Double,
         limit: Double,
@@ -504,17 +539,28 @@ internal object VolumeRules {
         RuleDraft(
             ruleId = RuleIds.rule(1),
             reason =
-                "Week of ${formatShortDate(weekStart)} stays ${formatVolume(method, left)} over ${bound.text} even with the easy " +
+                "Week of ${formatShortDate(
+                    weekStart,
+                )} stays ${formatVolume(method, left, distanceUnit)} over ${bound.text} even with the easy " +
                     "runs cut as far " +
-                    "as they go (none below ${formatVolume(method, method.easyRunMinimum)}): drop a run or shorten a session.",
+                    "as they go (none below ${formatVolume(
+                        method,
+                        method.easyRunMinimum,
+                        distanceUnit,
+                    )}): drop a run or shorten a session.",
             citation = bound.citation,
             target = null,
             afterSteps = null,
-            currentValue = formatVolume(method, volume),
-            proposedValue = formatVolume(method, limit),
+            currentValue = formatVolume(method, volume, distanceUnit),
+            proposedValue = formatVolume(method, limit, distanceUnit),
             groupKey = weekStart.toString(),
             comparedValues =
-                listOf(weekStart.toString(), limit.toString(), formatVolume(method, volume), formatVolume(method, left)),
+                listOf(
+                    weekStart.toString(),
+                    limit.toString(),
+                    formatVolume(method, volume, distanceUnit),
+                    formatVolume(method, left, distanceUnit),
+                ),
             date = weekStart,
             problem = problem,
         )

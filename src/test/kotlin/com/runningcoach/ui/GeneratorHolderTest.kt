@@ -17,6 +17,7 @@ import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.DanielsMethod
+import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.FIVE_K_M
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.HALF_MARATHON_M
@@ -475,6 +476,46 @@ class GeneratorHolderTest {
         waitForPreview()
         assertNotNull(state.value.preview, "${state.value.validation} ${state.value.fieldErrors}")
     }
+
+    @Test
+    fun `QA-6 a kilometre user's preview is titled and written in km, and the record keeps the unit`() =
+        runTest {
+            ownerActivities()
+            ownerWrites()
+            val (session, holder) = holder()
+            holder.setUnits(Units.KILOMETRES)
+            holder.previewValidPlan()
+            val mileText = Regex("""\d mi\b|\dmi\b|/mi\b""")
+
+            val plan = assertNotNull(holder.state.value.preview)
+            assertEquals(DistanceUnit.KM, plan.spec.distanceUnit)
+            assertTrue(plan.workouts.none { mileText.containsMatchIn(it.name) }, plan.workouts.map { it.name }.toString())
+            assertTrue(plan.workouts.any { it.name.endsWith(" km") }, plan.workouts.map { it.name }.toString())
+            holder.createOnly().join()
+
+            assertIs<CreateResult.Success>(holder.state.value.result)
+            val posted =
+                bed.server
+                    .writes()
+                    .filter { it.method == "POST" && it.path == "/athlete/$OWNER/workouts" }
+                    .map { it.body }
+            assertTrue(posted.isNotEmpty())
+            assertTrue(posted.all { "/km" in it && !mileText.containsMatchIn(it) }, posted.first())
+            assertEquals(
+                "KM",
+                bed.store
+                    .load()
+                    .plans.values
+                    .single()
+                    .distanceUnit,
+            )
+            // Back in miles, the preview is built again in miles.
+            holder.setUnits(Units.MILES)
+            waitForPreview()
+            val miles = assertNotNull(holder.state.value.preview)
+            assertTrue(miles.workouts.none { it.name.endsWith(" km") }, miles.workouts.map { it.name }.toString())
+            session.close()
+        }
 
     @Test
     fun `AC 83 create only from the generator writes the folder and workouts without an apply PUT`() =

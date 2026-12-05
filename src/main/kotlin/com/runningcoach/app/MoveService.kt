@@ -463,6 +463,7 @@ class MoveService(
                 intent = intent,
                 movedWorkoutIds = recorded.movedWorkouts.keys,
                 acceptedDeviations = DtoMapping.acceptedDeviations(recorded),
+                distanceUnit = recorded.planUnit,
             )
         val expectedEvents =
             moves.mapNotNull { m ->

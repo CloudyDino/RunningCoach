@@ -255,19 +255,17 @@ private class Shape(
 )
 
 /**
- * One method's part of plan construction: its quality sessions, race-week budget, rounding unit and easy step. The
- * volume curve, week skeleton, the taper before the race and race week are shared ([PlanContext]).
+ * One method's part of plan construction: its quality sessions, race-week budget and easy step. The volume curve, week
+ * skeleton, rounding unit ([PlanContext.unit]), the taper before the race and race week are shared ([PlanContext]).
  */
 internal interface MethodPlanBuilder {
-    /** Whole amount every run is sized in, in the method's volume unit: `ProgressionRule.roundingUnit`. */
-    val roundingUnit: Double
-
     /** Text line above every easy and long run, or null. */
     val easyNote: String?
 
+    /** An easy step of [units] whole rounding units ([PlanContext.unit]) of [plan], at its easy band. */
     fun easy(
         units: Int,
-        bands: MethodBands,
+        plan: PlanContext,
     ): LeafStep
 
     /**
@@ -360,7 +358,9 @@ internal class PlanContext(
     private val builder: MethodPlanBuilder,
 ) {
     private val volumeUnit = spec.method.volumeUnit
-    val unit = builder.roundingUnit
+
+    /** Whole amount every run is sized in: a tenth of the plan's distance unit, or a minute ([ProgressionRule.roundingUnit]). */
+    val unit = ProgressionRule.roundingUnit(volumeUnit, spec.distanceUnit)
 
     /** The race plan's taper ([PlanSpec.taper]); only a plan with a race reads it. */
     val taper: TaperShape get() = checkNotNull(spec.taper) { "A plan without a race has no taper" }
@@ -1129,7 +1129,7 @@ internal class PlanContext(
         val limitUnits = runLimit?.let(::wholeUnits)
         val shakeouts =
             roles.shakeouts.map {
-                draft(dateIn(index, it), WorkoutKind.EASY, listOf(builder.easy(shakeoutUnits, bands)), builder.easyNote)
+                draft(dateIn(index, it), WorkoutKind.EASY, listOf(builder.easy(shakeoutUnits, this)), builder.easyNote)
             }
         val shakeoutVolume = shakeouts.sumOf { it.volume }
         var t = target
@@ -1271,7 +1271,7 @@ internal class PlanContext(
                 draft(
                     dateIn(index, day),
                     WorkoutKind.LONG,
-                    listOf(builder.easy(evenSplitLong(units, others, roles), bands).copy(label = StepLabels.LONG)),
+                    listOf(builder.easy(evenSplitLong(units, others, roles), this).copy(label = StepLabels.LONG)),
                     builder.easyNote,
                 )
             }
@@ -1319,7 +1319,7 @@ internal class PlanContext(
     private fun easyRun(
         date: LocalDate,
         units: Int,
-    ): Draft = draft(date, WorkoutKind.EASY, listOf(builder.easy(units, bands)), builder.easyNote)
+    ): Draft = draft(date, WorkoutKind.EASY, listOf(builder.easy(units, this)), builder.easyNote)
 
     /**
      * An easy run of [units] on [date], the method's [extra] (strides, hill sprints) riding inside its whole units, so
@@ -1332,7 +1332,7 @@ internal class PlanContext(
     ): Draft? {
         val left = units - unitsOf(extra)
         if (left < shakeoutUnits) return null
-        return draft(date, WorkoutKind.EASY, listOf(builder.easy(left, bands), extra), builder.easyNote)
+        return draft(date, WorkoutKind.EASY, listOf(builder.easy(left, this), extra), builder.easyNote)
     }
 
     /** Whether a Base plan's full week [fullWeek] holds a session: from week ⌊N/2⌋ on, every other week (SPEC AC 116). */
@@ -1478,7 +1478,7 @@ internal class PlanContext(
                 runCap = longUnits,
             )
         // The shakeouts sit outside the target, so the bound leaves room for them.
-        val shakeouts = out.size * volumeOf(listOf(builder.easy(shakeoutUnits, bands)), volumeUnit)
+        val shakeouts = out.size * volumeOf(listOf(builder.easy(shakeoutUnits, this)), volumeUnit)
         return week(week.index, minOf(week.volume - cut, bound - shakeouts), taperRoles, week.runLimit)
     }
 
@@ -1496,14 +1496,14 @@ internal class PlanContext(
 
     /** [draft] titled, encoded and dated against the folder Monday, as intervals.icu dates it (SPEC AC 131). */
     fun planned(draft: Draft): PlannedWorkout {
-        val encoded = WorkoutEncoder.encode(draft.steps)
+        val encoded = WorkoutEncoder.encode(draft.steps, spec.distanceUnit)
         return PlannedWorkout(
             day = ChronoUnit.DAYS.between(spec.folderStart, draft.date).toInt(),
             date = draft.date,
             weekIndex = ChronoUnit.WEEKS.between(spec.folderStart, draft.date).toInt(),
             kind = draft.kind,
             steps = draft.steps,
-            name = TitleDeriver.derive(WorkoutDoc(draft.steps), null, spec.method.titleStyle),
+            name = TitleDeriver.derive(WorkoutDoc(draft.steps), null, spec.method.titleStyle, spec.distanceUnit),
             description = if (draft.note == null) encoded else "${draft.note}\n\n$encoded",
             volume = draft.volume,
         )

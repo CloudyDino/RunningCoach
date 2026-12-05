@@ -51,12 +51,18 @@ object ProgressionRule {
      */
     const val ROUNDING_LOSS_UNITS = 2
 
-    private const val TENTHS_PER_MILE = 10
+    private const val TENTHS_PER_UNIT = 10
 
-    /** Whole amount every generated run is sized in: a tenth of a mile for distance, a minute for time. */
-    fun roundingUnit(unit: VolumeUnit): Double =
+    /**
+     * Whole amount every generated run is sized in: a tenth of the plan's [distanceUnit] for distance, a tenth of a mile
+     * or of a kilometre (QA-6), a minute for time.
+     */
+    fun roundingUnit(
+        unit: VolumeUnit,
+        distanceUnit: DistanceUnit = DistanceUnit.MI,
+    ): Double =
         when (unit) {
-            VolumeUnit.DISTANCE_M -> METERS_PER_MILE / TENTHS_PER_MILE
+            VolumeUnit.DISTANCE_M -> distanceUnit.metres / TENTHS_PER_UNIT
             VolumeUnit.TIME_SEC -> SECONDS_PER_MINUTE.toDouble()
         }
 
@@ -76,20 +82,23 @@ object ProgressionRule {
     fun wholeUnits(
         volume: Double,
         unit: VolumeUnit,
-    ): Int = VolumeMath.wholeUnits(volume, roundingUnit(unit))
+        distanceUnit: DistanceUnit = DistanceUnit.MI,
+    ): Int = VolumeMath.wholeUnits(volume, roundingUnit(unit, distanceUnit))
 
     /**
      * A limited day's [capSec] as the most a run that day may be, in whole [roundingUnit]s of [unit] (SPEC AC 51):
-     * whole minutes, floored, or the distance at [eSlowSecPerMi], the slow edge of the plan's E band, floored to 0.1 mi.
+     * whole minutes, floored, or the distance at [eSlowSecPerMi], the slow edge of the plan's E band, floored to 0.1 of
+     * the plan's [distanceUnit].
      */
     fun capVolume(
         capSec: Int,
         unit: VolumeUnit,
         eSlowSecPerMi: Double,
+        distanceUnit: DistanceUnit = DistanceUnit.MI,
     ): Int =
         when (unit) {
             VolumeUnit.TIME_SEC -> wholeUnits(capSec.toDouble(), unit)
-            VolumeUnit.DISTANCE_M -> wholeUnits(capSec / eSlowSecPerMi * METERS_PER_MILE, unit)
+            VolumeUnit.DISTANCE_M -> wholeUnits(capSec / eSlowSecPerMi * METERS_PER_MILE, unit, distanceUnit)
         }
 
     /** The unit's rounding step: one mile for distance, one minute for time. */

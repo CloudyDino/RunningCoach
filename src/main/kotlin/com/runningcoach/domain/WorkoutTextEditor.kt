@@ -9,28 +9,32 @@ import kotlin.math.roundToInt
  * the author wrote, so re-encoding a read-back doc silently turns `3mi` into `1710s`. Here every unchanged step
  * line is copied verbatim, and a changed step keeps its original line's unit, plus its amount text when that
  * amount is unchanged. An inserted step (such as a split-off injury-cut marker) takes the unit of the line it is
- * placed next to.
+ * placed next to. A written step's pace is per mile or per kilometre as its line's, else as the line beside it, else as
+ * the description's first pace (QA-6).
  */
 object WorkoutTextEditor {
     private val STEP_LINE = Regex("""^\s*-\s""")
     private val REPEAT_LINE = Regex("""(?:^|\s)(\d+)x\s*$""")
     private val DISTANCE_AMOUNT = Regex("""^\d+(?:\.\d+)?(mi|km)$""")
     private val TIME_AMOUNT = Regex("""^(?:\d+(?:\.\d+)?[hms])+$""")
+    private val PACE_TARGET = Regex("""\d+:\d{2}/(mi|km)\b""")
     private val WHITESPACE = Regex("""\s+""")
     private val TOP_LEVEL_SEPARATOR = listOf("")
 
     /**
      * [description] with [before] (the doc intervals.icu parsed from it) edited into [after]; null when the
-     * description's step lines do not line up with [before], or a changed step's unit cannot be known.
+     * description's step lines do not line up with [before], or a changed step's unit cannot be known. A step written
+     * where no line says its pace unit has its pace per [paceUnit], the plan's unit.
      */
     fun edit(
         description: String,
         before: List<StepNode>,
         after: List<StepNode>,
+        paceUnit: DistanceUnit = DistanceUnit.MI,
     ): String? {
         val lines = description.split("\n")
         val located = locate(lines, before) ?: return null
-        val edits = Edits(lines)
+        val edits = Edits(lines, paceUnitOf(description) ?: paceUnit)
         return if (edits.apply(located, after, TOP_LEVEL_SEPARATOR)) edits.render() else null
     }
 
@@ -46,12 +50,13 @@ object WorkoutTextEditor {
         steps: List<StepNode>,
     ): String? {
         val lines = description.split("\n").toMutableList()
+        val paceUnit = paceUnitOf(description) ?: DistanceUnit.MI
 
         fun normalise(located: Located) {
             when (val node = located.node) {
                 is LeafStep -> {
                     val i = located.lines.single()
-                    lines[i] = encodedInPlace(node, lines[i]) ?: lines[i]
+                    lines[i] = encodedInPlace(node, lines[i], paceUnit) ?: lines[i]
                 }
                 is RepeatBlock -> located.children.forEach(::normalise)
             }
@@ -75,15 +80,19 @@ object WorkoutTextEditor {
         }
     }
 
-    /** [step] as the encoder writes it in [line]'s unit, its amount as shown; null when it cannot be written so. */
+    /**
+     * [step] as the encoder writes it in [line]'s unit and pace unit (else [paceUnit]), its amount as shown; null when it
+     * cannot be written so.
+     */
     private fun encodedInPlace(
         step: LeafStep,
         line: String,
+        paceUnit: DistanceUnit,
     ): String? {
         val amount = amountOf(line) ?: return null
         val inLineUnit = inUnit(step, amount.unit) ?: return null
         if (!WorkoutClassifier.isFullyEncodable(WorkoutDoc(listOf(inLineUnit)))) return null
-        return WorkoutEncoder.encodeLeaf(inLineUnit, WorkoutEncoder.shownAmount(inLineUnit))
+        return WorkoutEncoder.encodeLeaf(inLineUnit, WorkoutEncoder.shownAmount(inLineUnit), amount.paceUnit ?: paceUnit)
     }
 
     /** A step node of the original doc with the description line indices it was parsed from. */
@@ -93,11 +102,17 @@ object WorkoutTextEditor {
         val children: List<Located>,
     )
 
-    /** The amount token of a step line; [unit] is null for a time amount. */
+    /** The amount token of a step line; [unit] is null for a time amount. [paceUnit] is the line's pace unit, null with no pace. */
     private class Amount(
         val token: String,
         val unit: DistanceUnit?,
+        val paceUnit: DistanceUnit?,
     )
+
+    /** The unit of the first pace target in [text] (`5:49/km-6:28/km`), null with none. */
+    private fun paceUnitOf(text: String): DistanceUnit? = PACE_TARGET.find(text)?.let { unitNamed(it.groupValues[1]) }
+
+    private fun unitNamed(label: String): DistanceUnit = if (label == DistanceUnit.MI.label) DistanceUnit.MI else DistanceUnit.KM
 
     private fun isStep(line: String) = STEP_LINE.containsMatchIn(line)
 
@@ -147,29 +162,37 @@ object WorkoutTextEditor {
         return if (nextStructural() == null) located else null
     }
 
-    private fun amountOf(line: String): Amount? =
-        line
+    private fun amountOf(line: String): Amount? {
+        val paceUnit = paceUnitOf(line)
+        return line
             .trim()
             .removePrefix("-")
             .trim()
             .split(WHITESPACE)
             .firstNotNullOfOrNull { token ->
-                DISTANCE_AMOUNT.find(token)?.let { Amount(token, if (it.groupValues[1] == "mi") DistanceUnit.MI else DistanceUnit.KM) }
-                    ?: if (TIME_AMOUNT.matches(token)) Amount(token, null) else null
+                DISTANCE_AMOUNT.find(token)?.let { Amount(token, unitNamed(it.groupValues[1]), paceUnit) }
+                    ?: if (TIME_AMOUNT.matches(token)) Amount(token, null, paceUnit) else null
             }
+    }
 
-    /** A step with no original line; refused when it carries a distance without saying its unit. */
-    private fun encodeNewLeaf(step: LeafStep): String? =
-        if (step.distanceM != null && step.distanceUnit == null) null else WorkoutEncoder.encodeLeaf(step)
+    /** A step with no original line, its pace per [paceUnit]; refused when it carries a distance without saying its unit. */
+    private fun encodeNewLeaf(
+        step: LeafStep,
+        paceUnit: DistanceUnit,
+    ): String? = if (step.distanceM != null && step.distanceUnit == null) null else WorkoutEncoder.encodeLeaf(step, paceUnit = paceUnit)
 
+    /** [node] written new, beside [neighbour]'s line when it has one, its paces per that line's unit, else [paceUnit]. */
     private fun encodeNew(
         node: StepNode,
+        paceUnit: DistanceUnit,
         neighbour: Amount? = null,
-    ): List<String>? =
-        when (node) {
-            is LeafStep -> encodeNewLeaf(inUnitOf(node, neighbour))?.let(::listOf)
-            is RepeatBlock -> listOf("${node.reps}x") + node.steps.map { encodeNewLeaf(inUnitOf(it, neighbour)) ?: return null }
+    ): List<String>? {
+        val unit = neighbour?.paceUnit ?: paceUnit
+        return when (node) {
+            is LeafStep -> encodeNewLeaf(inUnitOf(node, neighbour), unit)?.let(::listOf)
+            is RepeatBlock -> listOf("${node.reps}x") + node.steps.map { encodeNewLeaf(inUnitOf(it, neighbour), unit) ?: return null }
         }
+    }
 
     /**
      * [leaf] in [neighbour]'s unit when it carries that amount: a read-back leaf has both a distance and a duration,
@@ -198,6 +221,7 @@ object WorkoutTextEditor {
         before: LeafStep,
         line: String,
         after: LeafStep,
+        paceUnit: DistanceUnit,
     ): String? {
         if (after == before) return line
         val original = amountOf(line) ?: return null
@@ -205,11 +229,17 @@ object WorkoutTextEditor {
         // A step that cannot be written in its line's unit is refused rather than switched to another unit.
         val step = inUnit(after, unit) ?: return null
         val amountUnchanged = if (unit != null) step.distanceM == before.distanceM else step.durationSec == before.durationSec
-        return WorkoutEncoder.encodeLeaf(step, if (amountUnchanged) original.token else WorkoutEncoder.amount(step))
+        return WorkoutEncoder.encodeLeaf(
+            step,
+            if (amountUnchanged) original.token else WorkoutEncoder.amount(step),
+            original.paceUnit ?: paceUnit,
+        )
     }
 
+    /** Edits of [lines]; a step written where no line beside it says its pace unit has its pace per [paceUnit]. */
     private class Edits(
         private val lines: List<String>,
+        private val paceUnit: DistanceUnit,
     ) {
         private val replaced = mutableMapOf<Int, List<String>>()
 
@@ -249,7 +279,7 @@ object WorkoutTextEditor {
             val anchorAfter = olds.lastOrNull() ?: before.getOrNull(from - 1)
             val neighbourLine = anchorAfter?.lines?.last() ?: before.getOrNull(to)?.lines?.first()
             val neighbour = neighbourLine?.let { amountOf(lines[it]) }
-            val added = inserted.map { encodeNew(it, neighbour) ?: return false }
+            val added = inserted.map { encodeNew(it, paceUnit, neighbour) ?: return false }
             if (anchorAfter != null) {
                 val last = anchorAfter.lines.last()
                 replaced[last] = current(last) + added.flatMap { separator + it }
@@ -268,7 +298,7 @@ object WorkoutTextEditor {
             when {
                 node is LeafStep && new is LeafStep -> {
                     val i = old.lines.single()
-                    replaced[i] = listOf(rewriteLeaf(node, lines[i], new) ?: return false)
+                    replaced[i] = listOf(rewriteLeaf(node, lines[i], new, paceUnit) ?: return false)
                 }
                 node is RepeatBlock && new is RepeatBlock -> {
                     val header = old.lines.first()
@@ -279,7 +309,7 @@ object WorkoutTextEditor {
                     return apply(old.children, new.steps, emptyList())
                 }
                 else -> {
-                    replaced[old.lines.first()] = encodeNew(new) ?: return false
+                    replaced[old.lines.first()] = encodeNew(new, paceUnit) ?: return false
                     old.lines.drop(1).forEach { replaced[it] = emptyList() }
                 }
             }

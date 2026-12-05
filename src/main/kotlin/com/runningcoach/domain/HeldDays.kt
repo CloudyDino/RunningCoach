@@ -71,7 +71,7 @@ internal class HeldDays(
         if (!datedLimited && weekday == null && windows.isEmpty()) return null
         val caps =
             listOfNotNull(day.capSec?.let(::capUnits), weekday?.capUnits) +
-                windows.mapNotNull { GradedReturn.cap(it, date, vPre(it), spec.runsPerWeek, volumeUnit) }
+                windows.mapNotNull { GradedReturn.cap(it, date, vPre(it), spec.runsPerWeek, volumeUnit, spec.distanceUnit) }
         return Hold(
             caps.minOrNull(),
             extra = !datedLimited && weekday == null && windows.all { GradedReturn.stridesAllowed(it, date) },
@@ -113,7 +113,7 @@ internal class HeldDays(
     }
 
     /** A limited day's [capSec] in whole units (SPEC AC 51). */
-    private fun capUnits(capSec: Int): Int = ProgressionRule.capVolume(capSec, volumeUnit, eSlowSecPerMi)
+    private fun capUnits(capSec: Int): Int = ProgressionRule.capVolume(capSec, volumeUnit, eSlowSecPerMi, spec.distanceUnit)
 
     /**
      * The volume [window]'s caps are shares of, V_pre (SPEC AC 35): that of the last full week ending before its stretch

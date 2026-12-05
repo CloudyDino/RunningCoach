@@ -57,6 +57,7 @@ class VerificationRunner(
                 movedWorkoutIds = record?.movedWorkouts?.keys.orEmpty(),
                 movedEvents = record?.movedEventsOf(athleteId, futureEvents.orEmpty().map { it.id }).orEmpty(),
                 acceptedDeviations = record?.let(DtoMapping::acceptedDeviations).orEmpty(),
+                distanceUnit = record.planUnit,
             ),
         )
     }

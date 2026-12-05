@@ -217,9 +217,9 @@ private class Away(
         // Without a V_pre or with one too small to give a whole unit there is nothing to cap to; the run keeps its volume.
         val cap =
             vPre
-                ?.let { GradedReturn.cap(window, workout.date, it, input.runsPerWeek, method.volumeUnit) }
+                ?.let { GradedReturn.cap(window, workout.date, it, input.runsPerWeek, method.volumeUnit, plan.distanceUnit) }
                 ?.takeIf { it > 0 }
-                ?.let { it * ProgressionRule.roundingUnit(method.volumeUnit) }
+                ?.let { it * ProgressionRule.roundingUnit(method.volumeUnit, plan.distanceUnit) }
         val volume = cap?.let { minOf(workout.volume, it) } ?: workout.volume
         val single = steps.singleOrNull() as? LeafStep
         if (workout.kind == WorkoutKind.EASY &&
@@ -237,7 +237,7 @@ private class Away(
         workout: ClassifiedWorkout,
         after: List<StepNode>,
     ): AwayChange {
-        val (replacement, written) = RulesEngine.editedPlanWorkout(workout, after, method)
+        val (replacement, written) = RulesEngine.editedPlanWorkout(workout, after, method, plan.distanceUnit)
         return AwayChange(workout, replacement, written)
     }
 
@@ -304,6 +304,7 @@ private class Away(
                 plan.paces,
                 plan.requestedStartDate,
                 plan.external,
+                plan.distanceUnit,
             )
         val placed = revised.workouts.single { it.workout.id == targetId }
         val share = placed.weekIndex !in WorkoutClassifier.judgedLongRunWeeks(revised, input.planIntent)
@@ -347,7 +348,9 @@ private class Away(
                 shares.isEmpty() || vPre == null -> "; runs in the ${window.stretch.days} days after are easy only"
                 else ->
                     "; runs in the ${window.stretch.days} days after are easy only, each at most " +
-                        "${shares.joinToString(" then ") { "${wholePercent(it)}%" }} of the ${formatVolume(method, vPre)} " +
+                        "${shares.joinToString(
+                            " then ",
+                        ) { "${wholePercent(it)}%" }} of the ${formatVolume(method, vPre, plan.distanceUnit)} " +
                         "pre-away week over ${input.runsPerWeek} runs"
             }
         return "Away ${stretch.first.format(DAY_MONTH)} – ${stretch.last.format(DAY_MONTH)} ($days): its workouts from " +

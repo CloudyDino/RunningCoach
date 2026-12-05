@@ -216,6 +216,8 @@ data class PlanRecord(
     val buildPeakWeek: Double? = null,
     val builtOn: String? = null,
     val pacesEstimated: Boolean = false,
+    /** The unit the plan is written in (QA-6): `KM`, or null for miles, as every plan written before units were stored is. */
+    val distanceUnit: String? = null,
 ) {
     /**
      * [athleteId]'s [movedEvents] among [eventIds], the ids of that athlete's own event read: event id to workout id. A

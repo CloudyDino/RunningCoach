@@ -227,11 +227,17 @@ private fun Shell(
     // A plan written or a move saved on another tab changes what the analysis finds; a plan the builder applied is the one
     // to analyse next, not the one it replaced (COR-1).
     val calendar = remember { CalendarHolder(session, sessionScope, onMoved = suggestions::markStale) }
+    // A plan is written in the display unit (QA-6).
+    val units = LocalUnits.current
     val generator =
         remember {
             GeneratorHolder(session, writer, sessionScope, Dispatchers.Default, suggestions::markStale, suggestions::followApplied)
-                .also { it.load() }
+                .also {
+                    it.setUnits(units)
+                    it.load()
+                }
         }
+    LaunchedEffect(generator, units) { generator.setUnits(units) }
     val awayPeriods =
         remember {
             // The plan builder's inputs, the calendar and the analysis read away periods, so each change reloads the first

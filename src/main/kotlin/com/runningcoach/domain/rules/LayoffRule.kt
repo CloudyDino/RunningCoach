@@ -56,8 +56,11 @@ internal object LayoffRule {
 
         fun shareOn(date: LocalDate) = checkNotNull(GradedReturn.share(window, date))
 
+        val distanceUnit = plan.distanceUnit
+
         fun capFor(share: Double) =
-            GradedReturn.cap(share, mean, input.runsPerWeek, method.volumeUnit) * ProgressionRule.roundingUnit(method.volumeUnit)
+            GradedReturn.cap(share, mean, input.runsPerWeek, method.volumeUnit, distanceUnit) *
+                ProgressionRule.roundingUnit(method.volumeUnit, distanceUnit)
         // A baseline too small to give even the window's first run a whole unit sizes nothing: never propose an empty run.
         if (capFor(shareOn(window.first)) <= 0.0) return noBaseline(layoff, input)
         val runs =
@@ -75,7 +78,8 @@ internal object LayoffRule {
                                 "${formatVolume(
                                     method,
                                     cap,
-                                )} (${wholePercent(share)}% of the pre-break ${formatVolume(method, mean)} week " +
+                                    distanceUnit,
+                                )} (${wholePercent(share)}% of the pre-break ${formatVolume(method, mean, distanceUnit)} week " +
                                 "over ${input.runsPerWeek} runs). Pace bands stay as they are.",
                         citation = CITATION,
                         target = workout,
@@ -83,7 +87,7 @@ internal object LayoffRule {
                         currentValue = null,
                         proposedValue = null,
                         groupKey = layoff.first.toString(),
-                        comparedValues = listOf(days.toString(), formatVolume(method, cap)),
+                        comparedValues = listOf(days.toString(), formatVolume(method, cap, distanceUnit)),
                     )
                 }
         return runs + listOfNotNull(goalDraft(layoff, input))

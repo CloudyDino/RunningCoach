@@ -39,7 +39,8 @@ internal object LimitedRule {
                     day.capSec?.let { sec ->
                         plan.paces[Zone.E]?.let { e ->
                             val unit = plan.method.volumeUnit
-                            ProgressionRule.capVolume(sec, unit, e.slowSecPerMi) * ProgressionRule.roundingUnit(unit)
+                            ProgressionRule.capVolume(sec, unit, e.slowSecPerMi, plan.distanceUnit) *
+                                ProgressionRule.roundingUnit(unit, plan.distanceUnit)
                         }
                     }
                 val limit = day.capSec?.let { " (at most ${formatMinutes(it.toDouble())})" }.orEmpty()
@@ -60,7 +61,11 @@ internal object LimitedRule {
         return draft(
             workout,
             listOf(easyLeaf(plan, volume, ownEasyPace(plan, workout))),
-            "A limited day$limit holds easy running only: this $kind becomes an easy run of ${formatVolume(plan.method, volume)}.",
+            "A limited day$limit holds easy running only: this $kind becomes an easy run of ${formatVolume(
+                plan.method,
+                volume,
+                plan.distanceUnit,
+            )}.",
             cap,
         )
     }
@@ -77,7 +82,7 @@ internal object LimitedRule {
         return draft(
             workout,
             steps,
-            "A limited day$limit: this easy run is shortened to ${formatVolume(plan.method, cap)}.",
+            "A limited day$limit: this easy run is shortened to ${formatVolume(plan.method, cap, plan.distanceUnit)}.",
             cap,
             ProposedChange.SHORTEN,
         )

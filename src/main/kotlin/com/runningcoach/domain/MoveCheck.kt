@@ -227,9 +227,27 @@ object MoveCheck {
     ): AnalysedPlan {
         val bands = plan.bands
         return if (bands != null) {
-            WorkoutClassifier.classify(plan.folder, workouts, plan.method, bands, raceDate, plan.requestedStartDate, external)
+            WorkoutClassifier.classify(
+                plan.folder,
+                workouts,
+                plan.method,
+                bands,
+                raceDate,
+                plan.requestedStartDate,
+                external,
+                plan.distanceUnit,
+            )
         } else {
-            WorkoutClassifier.classify(plan.folder, workouts, plan.method, raceDate, plan.paces, plan.requestedStartDate, external)
+            WorkoutClassifier.classify(
+                plan.folder,
+                workouts,
+                plan.method,
+                raceDate,
+                plan.paces,
+                plan.requestedStartDate,
+                external,
+                plan.distanceUnit,
+            )
         }
     }
 
@@ -267,7 +285,8 @@ object MoveCheck {
                         // A distance plan with no easy pace has no way to size the cap, so the run is not shown to fit it.
                         cap == null -> "$title on ${formatDisplayDate(date)}, a limited day whose cap it cannot be sized against"
                         session.volume > cap + VOLUME_EPSILON ->
-                            "$title on ${formatDisplayDate(date)} is over the limited day's ${formatVolume(plan.method, cap)} cap"
+                            "$title on ${formatDisplayDate(date)} is over the limited day's " +
+                                "${formatVolume(plan.method, cap, plan.distanceUnit)} cap"
                         else -> null
                     }
                 }
@@ -284,7 +303,8 @@ object MoveCheck {
         val unit = plan.method.volumeUnit
         val eSlow = (plan.bands?.e ?: plan.paces[Zone.E])?.slowSecPerMi
         if (unit == VolumeUnit.DISTANCE_M && eSlow == null) return null
-        return ProgressionRule.capVolume(capSec, unit, eSlow ?: 0.0) * ProgressionRule.roundingUnit(unit)
+        return ProgressionRule.capVolume(capSec, unit, eSlow ?: 0.0, plan.distanceUnit) *
+            ProgressionRule.roundingUnit(unit, plan.distanceUnit)
     }
 
     /** A session moved into a down week the generated plan's record names (AC 52); an external plan has none (AC 63). */

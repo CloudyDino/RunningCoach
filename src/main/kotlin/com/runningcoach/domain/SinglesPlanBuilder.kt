@@ -30,7 +30,6 @@ internal object SinglesPlanBuilder : MethodPlanBuilder {
             RepOption(repSec = 600, walkSec = 120) { it.subT10 },
         )
 
-    override val roundingUnit: Double = ProgressionRule.roundingUnit(VolumeUnit.TIME_SEC)
     override val easyNote = EASY_NOTE
 
     /**
@@ -135,6 +134,6 @@ internal object SinglesPlanBuilder : MethodPlanBuilder {
 
     override fun easy(
         units: Int,
-        bands: MethodBands,
-    ) = LeafStep(StepLabels.EASY, units * SECONDS_PER_MINUTE, null, null, bands.e, StepIntensity.ACTIVE)
+        plan: PlanContext,
+    ) = LeafStep(StepLabels.EASY, units * SECONDS_PER_MINUTE, null, null, plan.bands.e, StepIntensity.ACTIVE)
 }

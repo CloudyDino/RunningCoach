@@ -52,7 +52,14 @@ object RulesEngine {
     ): List<RuleCheck> {
         val spec = plan.spec
         val analysed =
-            WorkoutClassifier.classify(plan.previewFolder, plan.written(), spec.method, spec.raceDate, requestedStartDate = spec.startDate)
+            WorkoutClassifier.classify(
+                plan.previewFolder,
+                plan.written(),
+                spec.method,
+                spec.raceDate,
+                requestedStartDate = spec.startDate,
+                distanceUnit = spec.distanceUnit,
+            )
         return planChecks(analysed, today, spec.runsPerWeek, spec.volumeCeiling, spec.raceDate, spec.basis, plan.intent)
     }
 
@@ -219,14 +226,19 @@ object RulesEngine {
             } else {
                 null
             }
-        val edit = targeted?.let { editedWorkout(it.target, it.afterSteps, it.plan.method) }
+        val edit = targeted?.let { editedWorkout(it.target, it.afterSteps, it.plan.method, it.plan.distanceUnit) }
         val previewText = edit?.preview
         val edited = edit?.written
         // What the fingerprint hashes: the written edit, else the proposed steps with each unwritable step marked, never
         // the preview, so how an advisory edit is shown can change without bringing back a rejected card (AC 65, 66).
         val stableText = if (afterSteps != null && edit != null) edited ?: stepsText(afterSteps) else ""
         val after = edit?.let { WorkoutSnapshot(it.name, afterSteps, it.text) }
-        val panes = if (before != null && after != null) shownPanes(before, after, readBack, previewText) else null
+        val panes =
+            if (before != null && after != null && targeted != null) {
+                shownPanes(before, after, readBack, previewText, targeted.plan.distanceUnit)
+            } else {
+                null
+            }
         val action = draft.action ?: target?.let { SuggestionAction.WorkoutEdit }
         // An edit is only as sound as the zones it was built from, which only a fully labelled plan states. A goal
         // update or a threshold write touches no workout, so it needs neither. A revision is only written for the applied
@@ -304,13 +316,14 @@ object RulesEngine {
      * where the steps do (SPEC AC 118); the texts written and compared stay as they are. An edited description
      * ([previewText]) is shown with each step line as the encoder writes it in that line's unit; proposed steps that are
      * not an edit, against the read-back steps written the same way. Titles stay as they are: a new title is written.
-     * Null when the read-back steps cannot be rendered so.
+     * Null when the read-back steps cannot be rendered so. Steps that are not an edit are written with paces per [unit].
      */
     private fun shownPanes(
         before: WorkoutSnapshot,
         after: WorkoutSnapshot,
         readBack: List<StepNode>?,
         previewText: String?,
+        unit: DistanceUnit,
     ): Pair<WorkoutSnapshot, WorkoutSnapshot>? {
         val afterSteps = after.steps ?: return null
         val steps = readBack ?: return null
@@ -320,7 +333,7 @@ object RulesEngine {
                 val edited = WorkoutTextEditor.edit(shownBefore, steps, afterSteps) ?: return null
                 shownBefore to (WorkoutTextEditor.normalised(edited, afterSteps) ?: return null)
             } else {
-                stepsText(steps, WorkoutEncoder::shownAmount) to stepsText(afterSteps, WorkoutEncoder::shownAmount)
+                stepsText(steps, unit, WorkoutEncoder::shownAmount) to stepsText(afterSteps, unit, WorkoutEncoder::shownAmount)
             }
         return before.copy(shown = "${before.name}\n${texts.first}") to after.copy(shown = "${after.name}\n${texts.second}")
     }
@@ -348,23 +361,29 @@ object RulesEngine {
      * description has no text to keep. Accept writes the edit, so both the workout read and the proposed steps must
      * encode ([EditedWorkout.written], AC 62, 63); any other edit is advisory (AC 8), and the incomplete-step marker of
      * [stepsText] is only ever previewed, never written (AC 10). The workout keeps its own name (an external builder's
-     * title included) unless the edit changes its title.
+     * title included) unless the edit changes its title. A title states a distance in the plan's [unit] (QA-6), and the
+     * steps an edit inserts write their paces per it where no line beside them says otherwise.
      */
     internal fun editedWorkout(
         target: ClassifiedWorkout,
         afterSteps: List<StepNode>,
         method: TrainingMethod,
+        unit: DistanceUnit,
     ): EditedWorkout {
         val readBack = target.workout.doc?.steps
         val description = target.workout.description
         val preview =
-            if (readBack != null && !description.isNullOrBlank()) WorkoutTextEditor.edit(description, readBack, afterSteps) else null
+            if (readBack != null && !description.isNullOrBlank()) {
+                WorkoutTextEditor.edit(description, readBack, afterSteps, unit)
+            } else {
+                null
+            }
         val written = preview?.takeIf { target.fullyEncodable && WorkoutClassifier.isFullyEncodable(WorkoutDoc(afterSteps)) }
-        val derived = TitleDeriver.derive(WorkoutDoc(afterSteps), null, method.titleStyle)
-        val readBackTitle = readBack?.let { TitleDeriver.derive(WorkoutDoc(it), null, method.titleStyle) }
+        val derived = TitleDeriver.derive(WorkoutDoc(afterSteps), null, method.titleStyle, unit)
+        val readBackTitle = readBack?.let { TitleDeriver.derive(WorkoutDoc(it), null, method.titleStyle, unit) }
         val name = if (derived == readBackTitle) target.workout.name else derived
         // A description that cannot be edited still gets a preview of the proposed steps; it is never written.
-        return EditedWorkout(name, preview ?: stepsText(afterSteps), preview, written)
+        return EditedWorkout(name, preview ?: stepsText(afterSteps, unit), preview, written)
     }
 
     /**
@@ -375,8 +394,9 @@ object RulesEngine {
         target: ClassifiedWorkout,
         afterSteps: List<StepNode>,
         method: TrainingMethod,
+        unit: DistanceUnit,
     ): Pair<PlanWorkout, String?> {
-        val edit = editedWorkout(target, afterSteps, method)
+        val edit = editedWorkout(target, afterSteps, method, unit)
         return target.workout.copy(name = edit.name, description = edit.text, doc = WorkoutDoc(afterSteps)) to edit.written
     }
 
@@ -390,26 +410,28 @@ object RulesEngine {
     ): PlanWorkout? = written?.let { workout.copy(description = it) }
 
     /**
-     * [steps] as workout text, laid out as [WorkoutEncoder.encode] does with each step's [amount], marking each step it
-     * cannot write.
+     * [steps] as workout text, laid out as [WorkoutEncoder.encode] does with each step's [amount] and paces per
+     * [paceUnit], marking each step it cannot write.
      */
     private fun stepsText(
         steps: List<StepNode>,
+        paceUnit: DistanceUnit = DistanceUnit.MI,
         amount: (LeafStep) -> String = WorkoutEncoder::amount,
     ): String =
         steps.joinToString("\n\n") { node ->
             when (node) {
-                is LeafStep -> leafText(node, amount)
-                is RepeatBlock -> (listOf("${node.reps}x") + node.steps.map { leafText(it, amount) }).joinToString("\n")
+                is LeafStep -> leafText(node, amount, paceUnit)
+                is RepeatBlock -> (listOf("${node.reps}x") + node.steps.map { leafText(it, amount, paceUnit) }).joinToString("\n")
             }
         }
 
     private fun leafText(
         leaf: LeafStep,
         amount: (LeafStep) -> String,
+        paceUnit: DistanceUnit,
     ): String =
         if (WorkoutClassifier.isFullyEncodable(WorkoutDoc(listOf(leaf)))) {
-            WorkoutEncoder.encodeLeaf(leaf, amount(leaf))
+            WorkoutEncoder.encodeLeaf(leaf, amount(leaf), paceUnit)
         } else {
             "- ${leaf.label.orEmpty()} $INCOMPLETE_STEP"
         }

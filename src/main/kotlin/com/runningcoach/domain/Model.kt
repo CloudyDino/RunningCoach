@@ -49,8 +49,22 @@ enum class StepIntensity(
     COOLDOWN("cooldown"),
 }
 
-/** Unit a distance step is written in. */
-enum class DistanceUnit { MI, KM }
+/**
+ * Unit a distance step is written in; as a plan's unit, the one its titles, distance steps and paces are written in
+ * (QA-6): a plan is written in the athlete's display unit at the time, and a plan stored without one is in miles.
+ */
+enum class DistanceUnit(
+    /** Metres in one of this unit. */
+    val metres: Double,
+    /** The unit as workout text and titles write it: `mi` or `km`. */
+    val label: String,
+) {
+    MI(METERS_PER_MILE, "mi"),
+    KM(METERS_PER_KM, "km"),
+}
+
+/** Metres in a kilometre. */
+const val METERS_PER_KM = 1000.0
 
 /** One node of a workout: a single step or a repeat block. */
 sealed interface StepNode

@@ -4,6 +4,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import com.runningcoach.domain.DATE_LOCALE
 import com.runningcoach.domain.DAY_MONTH
 import com.runningcoach.domain.DAY_MONTH_YEAR
+import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MISSING
 import com.runningcoach.domain.ReadinessSignal
@@ -19,14 +20,16 @@ import com.runningcoach.domain.paceSecPerMi
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToLong
 
-/** The unit distances and paces are shown in. */
+/** The unit distances and paces are shown in, and a new plan is written in ([distanceUnit], QA-6). */
 enum class Units(
     val distanceLabel: String,
     /** Metres in one of this unit. */
     val metres: Double,
+    /** The unit a plan built while this is the display unit is written in. */
+    val distanceUnit: DistanceUnit,
 ) {
-    MILES("mi", METERS_PER_MILE),
-    KILOMETRES("km", 1000.0),
+    MILES("mi", METERS_PER_MILE, DistanceUnit.MI),
+    KILOMETRES("km", 1000.0, DistanceUnit.KM),
     ;
 
     /** [distanceM] as a number in this unit. */

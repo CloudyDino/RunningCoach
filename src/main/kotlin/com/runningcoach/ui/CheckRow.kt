@@ -32,7 +32,7 @@ fun checkRows(
     warning: SafeBuildWarning?,
     today: LocalDate,
 ): List<CheckRow> {
-    val volume = { v: Double -> formatVolume(plan.spec.method, v) }
+    val volume = { v: Double -> formatVolume(plan.spec.method, v, plan.spec.distanceUnit) }
     val safeBuild = CheckRow(SAFE_BUILD_CHECK, warning == null, warning?.message(volume).orEmpty())
     val newTerritory =
         if (NewTerritory.peakWeek(plan.spec) == null) {

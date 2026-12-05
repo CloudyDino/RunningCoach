@@ -69,6 +69,7 @@ internal object GeneratorRequest {
                 downWeekEvery = form.downWeekEvery.takeIf { goal.type.hasDownWeeks },
                 limitedWeekdays = form.limitedWeekdays,
                 availability = GeneratorDefaults.availability(goal, start, loaded),
+                distanceUnit = form.distanceUnit,
             )
         return request to errors
     }

@@ -33,6 +33,8 @@ data class PlanRequest(
     val downWeekEvery: Int? = null,
     val availability: PlanAvailability = PlanAvailability.NONE,
     val limitedWeekdays: Map<DayOfWeek, Int?> = emptyMap(),
+    /** The unit the plan is written in, the athlete's display unit (QA-6). */
+    val distanceUnit: DistanceUnit = DistanceUnit.MI,
 )
 
 /** A rejected input; [field] is one of the `FIELD_` names on [PlanRequestValidator]. */
@@ -86,6 +88,11 @@ data class PlanSpec(
     val builtOn: LocalDate? = null,
     /** Whether [anchorVdot] is estimated from the athlete's easy runs ([AnchorSource.EASY_RUNS]), not a real effort (QA-1). */
     val anchorEstimated: Boolean = false,
+    /**
+     * The unit the plan's titles, distance steps and paces are written in, the athlete's display unit when it was built
+     * (QA-6); a distance plan's runs are sized in tenths of it ([ProgressionRule.roundingUnit]).
+     */
+    val distanceUnit: DistanceUnit = DistanceUnit.MI,
 ) {
     /** The goal race's day, null for a plan without a race. */
     val raceDate: LocalDate? get() = (goal as? PlanGoal.Race)?.date
@@ -315,27 +322,28 @@ object PlanRequestValidator {
         if (PlanGenerator.fitsAt(unheld, ceiling)) return PlanValidation.Ok(spec)
         // Too low a ceiling leaves runs under the method minimum or no room to taper (a marathon on a low ceiling).
         val minimum = minimumCeiling(unheld) ?: return PlanValidation.Blocked(NO_FITTING_CEILING_MESSAGE)
-        val message = ceilingMessage(ceiling, minimum, req.runsPerWeek, req.method.volumeUnit)
+        val message = ceilingMessage(ceiling, minimum, req.runsPerWeek, req.method.volumeUnit, req.distanceUnit)
         return PlanValidation.Invalid(listOf(ValidationError(FIELD_VOLUME_CEILING, message)))
     }
 
     /**
      * Why a [ceiling] the plan does not fit is rejected, naming the [minimum] ceiling it fits at. A ceiling at or above
      * the minimum gets its own wording; no known input reaches it, as sessions and easy runs drop before a week fails,
-     * so a plan fits at every grid value from its minimum to its safe-ramp peak.
+     * so a plan fits at every grid value from its minimum to its safe-ramp peak. A distance is in [distanceUnit].
      */
     internal fun ceilingMessage(
         ceiling: Double,
         minimum: Double,
         runsPerWeek: Int,
         unit: VolumeUnit,
+        distanceUnit: DistanceUnit = DistanceUnit.MI,
     ): String {
         val forPlan = "for $runsPerWeek runs a week and this race"
         return if (minimum > ceiling) {
-            "The weekly volume ceiling must be at least ${volumeText(minimum, unit)} $forPlan."
+            "The weekly volume ceiling must be at least ${volumeText(minimum, unit, distanceUnit)} $forPlan."
         } else {
-            "This plan does not fit a weekly volume ceiling of ${volumeText(ceiling, unit)} $forPlan; it fits at " +
-                "${volumeText(minimum, unit)}."
+            "This plan does not fit a weekly volume ceiling of ${volumeText(ceiling, unit, distanceUnit)} $forPlan; it fits at " +
+                "${volumeText(minimum, unit, distanceUnit)}."
         }
     }
 
@@ -491,6 +499,7 @@ object PlanRequestValidator {
                 limitedWeekdays = req.limitedWeekdays,
                 builtOn = req.today,
                 anchorEstimated = anchor.source == AnchorSource.EASY_RUNS,
+                distanceUnit = req.distanceUnit,
             ),
         )
     }
@@ -516,9 +525,10 @@ object PlanRequestValidator {
     private fun volumeText(
         volume: Double,
         unit: VolumeUnit,
+        distanceUnit: DistanceUnit,
     ): String =
         when (unit) {
-            VolumeUnit.DISTANCE_M -> "${formatOneDecimal(ceil(volume / METERS_PER_MILE * TENTHS) / TENTHS)} mi"
+            VolumeUnit.DISTANCE_M -> "${formatOneDecimal(ceil(volume / distanceUnit.metres * TENTHS) / TENTHS)} ${distanceUnit.label}"
             VolumeUnit.TIME_SEC -> "${ceil(volume / SECONDS_PER_MINUTE).toInt()} min"
         }
 }

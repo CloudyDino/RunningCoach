@@ -34,8 +34,9 @@ internal object DanielsPlanBuilder : MethodPlanBuilder {
     private const val MIN_HILL_EASY_RUNS = 2
     private const val FIRST_HILL_REPS = 2
     private const val MAX_HILL_REPS = 6
-    private const val WARM_UP_M = METERS_PER_MILE
-    private val TENTH_MILE: Double = ProgressionRule.roundingUnit(VolumeUnit.DISTANCE_M)
+
+    // The warm-up, the cool-down and the longer threshold rep are a mile, or 1.6 km in a plan written in kilometres (QA-6).
+    private val MILE = mapOf(DistanceUnit.MI to Rep(METERS_PER_MILE, DistanceUnit.MI), DistanceUnit.KM to km(1600.0))
 
     private class Rep(
         val distanceM: Double,
@@ -58,10 +59,9 @@ internal object DanielsPlanBuilder : MethodPlanBuilder {
         mapOf(
             Phase.R to Session(Zone.R, StepLabels.R, listOf(km(400.0), km(200.0)), jogSec = 120) { it.r },
             Phase.I to Session(Zone.I, StepLabels.I, listOf(km(1000.0), km(800.0)), jogSec = 180) { it.i },
-            Phase.T to Session(Zone.T, StepLabels.T, listOf(Rep(METERS_PER_MILE, DistanceUnit.MI), km(1000.0)), jogSec = 60) { it.t },
+            Phase.T to Session(Zone.T, StepLabels.T, listOf(MILE.getValue(DistanceUnit.MI), km(1000.0)), jogSec = 60) { it.t },
         )
 
-    override val roundingUnit: Double = TENTH_MILE
     override val easyNote: String? = null
 
     override fun sessions(
@@ -142,11 +142,14 @@ internal object DanielsPlanBuilder : MethodPlanBuilder {
         val method = plan.spec.method
         val bands = plan.bands
         val band = checkNotNull(session.band(bands)) { "Daniels bands lack ${session.zone}" }
+        val mile = MILE.getValue(plan.spec.distanceUnit)
         // Against the least the week can come to, so the cap holds on the built week.
         val zoneBudget = method.sessionZoneCaps.getValue(session.zone) * (target - plan.roundingLoss)
         val thresholdSec = method.thresholdMaxSecPerSession.toDouble()
         val (rep, count) =
             session.reps
+                // A mile rep is run as 1.6 km in a plan written in kilometres.
+                .map { rep -> if (rep.unit == DistanceUnit.MI) mile else rep }
                 .map { rep ->
                     val byCap = minOf(MAX_REPS, VolumeMath.floorUnits(zoneBudget, rep.distanceM))
                     // The band's slow end gives the longest a rep can take.
@@ -156,16 +159,17 @@ internal object DanielsPlanBuilder : MethodPlanBuilder {
                 .maxByOrNull { (rep, count) -> rep.distanceM * count } ?: return null
         val work = LeafStep(session.label, null, rep.distanceM, rep.unit, band, StepIntensity.INTERVAL)
         return listOf(
-            LeafStep(StepLabels.WARM_UP, null, WARM_UP_M, DistanceUnit.MI, bands.e, StepIntensity.WARMUP),
+            LeafStep(StepLabels.WARM_UP, null, mile.distanceM, mile.unit, bands.e, StepIntensity.WARMUP),
             RepeatBlock(count, listOf(work, jog(session.jogSec, bands))),
-            LeafStep(StepLabels.COOL_DOWN, null, WARM_UP_M, DistanceUnit.MI, bands.e, StepIntensity.COOLDOWN),
+            LeafStep(StepLabels.COOL_DOWN, null, mile.distanceM, mile.unit, bands.e, StepIntensity.COOLDOWN),
         )
     }
 
+    /** [units] tenths of the plan's unit, in that unit (QA-6). */
     override fun easy(
         units: Int,
-        bands: MethodBands,
-    ) = LeafStep(StepLabels.EASY, null, units * TENTH_MILE, DistanceUnit.MI, bands.e, StepIntensity.ACTIVE)
+        plan: PlanContext,
+    ) = LeafStep(StepLabels.EASY, null, units * plan.unit, plan.spec.distanceUnit, plan.bands.e, StepIntensity.ACTIVE)
 
     private fun jog(
         seconds: Int,

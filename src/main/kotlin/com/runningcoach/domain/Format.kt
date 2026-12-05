@@ -73,13 +73,14 @@ fun countOf(
 /** [totalSec] as whole minutes, for example `45 min`. */
 fun formatMinutes(totalSec: Double): String = "${wholeMinutes(totalSec)} min"
 
-/** [volume] in [method]'s unit for a reason line: `4.2 mi` or `35 min`. */
+/** [volume] in [method]'s unit for a reason line, a distance in the plan's [unit]: `4.2 mi`, `6.8 km` or `35 min`. */
 internal fun formatVolume(
     method: TrainingMethod,
     volume: Double,
+    unit: DistanceUnit = DistanceUnit.MI,
 ): String =
     when (method.volumeUnit) {
-        VolumeUnit.DISTANCE_M -> "${formatOneDecimal(volume / METERS_PER_MILE)} mi"
+        VolumeUnit.DISTANCE_M -> "${formatOneDecimal(volume / unit.metres)} ${unit.label}"
         VolumeUnit.TIME_SEC -> formatMinutes(volume)
     }
 
@@ -87,13 +88,14 @@ internal fun formatVolume(
 fun formatPace(secPerMi: Double): String = formatDuration(secPerMi.roundToLong())
 
 /**
- * intervals.icu pace-target text `<fast>/mi-<slow>/mi`. The smaller sec/mi value is written first whichever
- * field holds it, because intervals.icu reads the first value as the fast end (AC 140).
+ * intervals.icu pace-target text `<fast>/mi-<slow>/mi`, or `<fast>/km-<slow>/km` in [unit] km (QA-6). The smaller
+ * value is written first whichever field holds it, because intervals.icu reads the first value as the fast end (AC 140).
  */
-fun PaceBand.wireText(): String {
-    val fast = minOf(fastSecPerMi, slowSecPerMi)
-    val slow = maxOf(fastSecPerMi, slowSecPerMi)
-    return "${formatPace(fast)}/mi-${formatPace(slow)}/mi"
+fun PaceBand.wireText(unit: DistanceUnit = DistanceUnit.MI): String {
+    val perUnit = unit.metres / METERS_PER_MILE
+    val fast = minOf(fastSecPerMi, slowSecPerMi) * perUnit
+    val slow = maxOf(fastSecPerMi, slowSecPerMi) * perUnit
+    return "${formatPace(fast)}/${unit.label}-${formatPace(slow)}/${unit.label}"
 }
 
 /** [value] rounded half-up to at most two decimal places, without trailing zeros (`5`, `0.4`, `2.25`). */
@@ -157,6 +159,19 @@ fun parseDisplayDate(text: String): LocalDate? {
         }
     }
 }
+
+/**
+ * [metres] in [unit] as a title states a run's distance: to one decimal place in miles (`4.0`, `4.5`); to 0.1 km in
+ * kilometres, a whole kilometre without its decimal (`7.2`, `16`), as the plan's steps write them (QA-6).
+ */
+fun distanceFigure(
+    metres: Double,
+    unit: DistanceUnit,
+): String =
+    when (unit) {
+        DistanceUnit.MI -> formatOneDecimal(metres / unit.metres)
+        DistanceUnit.KM -> formatDecimal(BigDecimal.valueOf(metres / unit.metres).setScale(1, RoundingMode.HALF_UP).toDouble())
+    }
 
 /** [value] with exactly one decimal place (`3.0`, `2.2`). */
 fun formatOneDecimal(value: Double): String = String.format(Locale.ROOT, "%.1f", value)

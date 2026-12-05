@@ -82,8 +82,8 @@ internal fun wholePercent(share: Double): Int = (share * PERCENT).roundToInt()
 internal fun decimalPercent(share: Double): String = formatDecimal(share * PERCENT)
 
 /**
- * One easy step of [volume] in [plan]'s method unit (metres for distance, seconds for time) at [pace], by default the
- * plan's easy pace.
+ * One easy step of [volume] in [plan]'s method unit (metres for distance, written in the plan's unit, seconds for time)
+ * at [pace], by default the plan's easy pace.
  */
 internal fun easyLeaf(
     plan: AnalysedPlan,
@@ -91,7 +91,7 @@ internal fun easyLeaf(
     pace: PaceBand? = plan.paces[Zone.E],
 ): LeafStep =
     when (plan.method.volumeUnit) {
-        VolumeUnit.DISTANCE_M -> LeafStep(StepLabels.EASY, null, volume, DistanceUnit.MI, pace, StepIntensity.ACTIVE)
+        VolumeUnit.DISTANCE_M -> LeafStep(StepLabels.EASY, null, volume, plan.distanceUnit, pace, StepIntensity.ACTIVE)
         VolumeUnit.TIME_SEC -> LeafStep(StepLabels.EASY, volume.roundToInt(), null, null, pace, StepIntensity.ACTIVE)
     }
 
@@ -138,15 +138,16 @@ internal fun shortened(
     if (easyVolume <= 0.0) return null
     val written = writtenForms(workout)
     val amounts = easyLeaves.mapNotNull { leaf -> WrittenAmount.of(plan, written(leaf))?.let { leaf to it } }
-    // What the easy steps keep, rounded down to a whole amount when that leaves any (the method's tenth of a mile or
-    // minute, a tenth of a kilometre for steps written in km), so a single easy step reads as the title states it and
-    // the cut is never less than [reduction].
-    val unit =
-        if (plan.method.volumeUnit == VolumeUnit.DISTANCE_M && amounts.all { it.second.unit == DistanceUnit.KM }) {
-            METERS_PER_KM / TENTHS
-        } else {
-            ProgressionRule.roundingUnit(plan.method.volumeUnit)
+    // What the easy steps keep, rounded down to a whole amount when that leaves any (a minute, or a tenth of the unit
+    // the steps are written in, else of the plan's), so a single easy step reads as the title states it and the cut is
+    // never less than [reduction].
+    val writtenUnit =
+        when {
+            amounts.all { it.second.unit == DistanceUnit.KM } -> DistanceUnit.KM
+            amounts.all { it.second.unit == DistanceUnit.MI } -> DistanceUnit.MI
+            else -> plan.distanceUnit
         }
+    val unit = ProgressionRule.roundingUnit(plan.method.volumeUnit, writtenUnit)
     val kept = (easyVolume - reduction).let { exact -> (VolumeMath.wholeUnits(exact, unit) * unit).takeIf { it > 0.0 } ?: exact }
     // A cut that takes all the easy running drops those steps rather than writing zero-length ones; with nothing
     // else in the workout there is nothing left to propose.
@@ -242,11 +243,7 @@ internal class WrittenAmount private constructor(
             }
         }
 
-        private fun hundredth(unit: DistanceUnit): Double =
-            when (unit) {
-                DistanceUnit.MI -> METERS_PER_MILE / HUNDREDTHS
-                DistanceUnit.KM -> METERS_PER_KM / HUNDREDTHS
-            }
+        private fun hundredth(unit: DistanceUnit): Double = unit.metres / HUNDREDTHS
     }
 }
 
@@ -261,8 +258,6 @@ private fun easyLeaves(
     steps: List<StepNode>,
 ): List<LeafStep> = steps.filterIsInstance<LeafStep>().filter { WorkoutClassifier.leafZone(it) == Zone.E }
 
-private const val METERS_PER_KM = 1000.0
-private const val TENTHS = 10
 private const val HUNDREDTHS = 100
 
 /** The volume, in [plan]'s unit, of [workout] with [steps]: how the analysis will measure it once edited. */
@@ -272,8 +267,14 @@ internal fun workoutVolume(
     steps: List<StepNode>,
 ): Double =
     WorkoutClassifier
-        .classify(plan.folder, listOf(workout.workout.copy(doc = WorkoutDoc(steps))), plan.method, null, plan.paces)
-        .workouts
+        .classify(
+            plan.folder,
+            listOf(workout.workout.copy(doc = WorkoutDoc(steps))),
+            plan.method,
+            null,
+            plan.paces,
+            distanceUnit = plan.distanceUnit,
+        ).workouts
         .single()
         .volume
 

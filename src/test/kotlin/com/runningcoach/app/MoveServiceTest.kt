@@ -9,6 +9,7 @@ import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.CheckNames
 import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.DanielsMethod
+import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.MoveCheck
 import com.runningcoach.domain.PlanDeviations
@@ -397,6 +398,29 @@ class MoveServiceTest {
             // Slots keep their ids and days; the calendar keeps its dates.
             assertEquals(listOf(1, 2), intervals.workouts.take(2).map { it.day })
             assertEquals("2026-12-08T00:00:00", intervals.event(3001).start)
+        }
+
+    @Test
+    fun `QA-6 a swap on a km plan writes each slot the other's km session, verifies, and the record keeps its unit`() =
+        runTest {
+            val intervals = Intervals().apply { steps = true }
+            val km = listOf("6.4" to "easy", "8" to "easy", "12.8" to "long")
+            intervals.workouts.forEachIndexed { i, w ->
+                val (amount, label) = km[i % km.size]
+                w.name = if (label == "long") "Long Run $amount km" else "Easy $amount km"
+                w.description = "- ${amount}km $label"
+                intervals.event(w.id).name = w.name
+                intervals.event(w.id).description = w.description
+            }
+            val service = service(record().copy(distanceUnit = DistanceUnit.KM.name))
+
+            assertIs<MoveSaveResult.Success>(service.save(service.ready(3001, dec(9)), true, "test"))
+
+            val (a, b) = server.writes().take(2).map { it.json() }
+            assertEquals(mapOf("name" to "Easy 8 km", "description" to "- 8km easy"), a.mapValues { it.value.jsonPrimitive.content })
+            assertEquals(mapOf("name" to "Easy 6.4 km", "description" to "- 6.4km easy"), b.mapValues { it.value.jsonPrimitive.content })
+            val stored = store.load().plans.getValue(FOLDER_ID.toString())
+            assertEquals(DistanceUnit.KM, stored.planUnit)
         }
 
     @Test
@@ -1450,8 +1474,9 @@ class MoveServiceTest {
 
         /** A workout's steps as intervals.icu parses them from the fixtures' `- 5mi easy` descriptions. */
         fun docOf(description: String?): String? {
-            val (miles, label) = Regex("""- (\d+)mi (\w+)""").find(description.orEmpty())?.destructured ?: return null
-            return """{"steps":[{"text":"$label","distance":${miles.toDouble() * METERS_PER_MILE}}]}"""
+            val (amount, unit, label) = Regex("""- (\d+(?:\.\d+)?)(mi|km) (\w+)""").find(description.orEmpty())?.destructured ?: return null
+            val metres = amount.toDouble() * if (unit == "km") 1000.0 else METERS_PER_MILE
+            return """{"steps":[{"text":"$label","distance":$metres}]}"""
         }
 
         const val OWNER = "i900001"

@@ -140,8 +140,8 @@ internal object InjuryRules {
                 if (cutSteps != null) {
                     steps = withCutMarker(plan, cutSteps, marker)
                     actions +=
-                        "the long run is cut by ${formatVolume(plan.method, cut)} to " +
-                        formatVolume(plan.method, runningVolume(plan, workout, steps))
+                        "the long run is cut by ${formatVolume(plan.method, cut, plan.distanceUnit)} to " +
+                        formatVolume(plan.method, runningVolume(plan, workout, steps), plan.distanceUnit)
                     change = ProposedChange.SHORTEN
                 } else if (cut > 0) {
                     cutAdvisory = longCutAdvisory(plan, report, workout, cut)
@@ -163,7 +163,7 @@ internal object InjuryRules {
                     currentValue = null,
                     proposedValue = null,
                     groupKey = report.startDate.toString(),
-                    comparedValues = listOf(report.startDate.toString(), formatVolume(plan.method, longCut)),
+                    comparedValues = listOf(report.startDate.toString(), formatVolume(plan.method, longCut, plan.distanceUnit)),
                     change = change,
                 )
         }
@@ -188,7 +188,7 @@ internal object InjuryRules {
                 sourced(
                     report,
                     "Injury reported from ${formatShortDate(report.startDate)}: the long run on " +
-                        "${formatShortDate(long.date)} should be ${formatVolume(method, cut)} shorter, but $why: " +
+                        "${formatShortDate(long.date)} should be ${formatVolume(method, cut, plan.distanceUnit)} shorter, but $why: " +
                         "shorten it by hand, repeats included. Do not train through symptoms.",
                 ),
             citation = SYMPTOMS_CITATION,
@@ -199,6 +199,7 @@ internal object InjuryRules {
                     "long run ${formatVolume(
                         method,
                         long.volume,
+                        plan.distanceUnit,
                     )} on ${formatShortDate(long.date)}"
                 } else {
                     "long run on ${formatShortDate(long.date)}, steps not read"
@@ -208,17 +209,18 @@ internal object InjuryRules {
                     "long run at most ${formatVolume(
                         method,
                         long.volume - cut,
+                        plan.distanceUnit,
                     )}"
                 } else {
-                    "long run ${formatVolume(method, cut)} shorter"
+                    "long run ${formatVolume(method, cut, plan.distanceUnit)} shorter"
                 },
             groupKey = report.startDate.toString(),
             comparedValues =
                 listOf(
                     report.startDate.toString(),
                     long.workout.id.toString(),
-                    formatVolume(method, long.volume),
-                    formatVolume(method, cut),
+                    formatVolume(method, long.volume, plan.distanceUnit),
+                    formatVolume(method, cut, plan.distanceUnit),
                 ),
         )
     }

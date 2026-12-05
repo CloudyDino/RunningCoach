@@ -56,6 +56,11 @@ data class AnalysedPlan(
      * long run ([WorkoutClassifier.classify]).
      */
     val external: Boolean = false,
+    /**
+     * The unit the plan is written in (QA-6): the titles, distance steps and paces its edits write, and the unit its
+     * reasons state distances in. A plan stored without one, and an external plan, is in miles.
+     */
+    val distanceUnit: DistanceUnit = DistanceUnit.MI,
 ) {
     val weekCount: Int = (workouts.maxOfOrNull { it.weekIndex } ?: -1) + 1
 
@@ -137,6 +142,7 @@ object WorkoutClassifier {
      * when moved). An [external] plan's race week does, as its unlabelled long run may be a real one, which rules 2 and 8
      * judge. [paces] default to [workouts]' own; pass the whole plan's when classifying some of its workouts.
      * [requestedStartDate] is the plan's stored start date, which marks a partial lead-in week ([AnalysedPlan.leadInWeeks]).
+     * [distanceUnit] is the unit the plan is written in ([AnalysedPlan.distanceUnit]).
      */
     fun classify(
         folder: FolderSnapshot,
@@ -146,7 +152,19 @@ object WorkoutClassifier {
         paces: Map<Zone, PaceBand> = labelledPaces(workouts),
         requestedStartDate: LocalDate? = null,
         external: Boolean = false,
-    ): AnalysedPlan = classifyWith(folder, workouts, method, raceDate, paces, null, requestedStartDate, external, ::leafZone)
+        distanceUnit: DistanceUnit = DistanceUnit.MI,
+    ): AnalysedPlan =
+        classifyWith(
+            folder,
+            workouts,
+            method,
+            raceDate,
+            paces,
+            null,
+            requestedStartDate,
+            external,
+            ::leafZone,
+        ).copy(distanceUnit = distanceUnit)
 
     /**
      * [workouts] classified as [classify] does, but with each paced step zoned by the [bands] band nearest its pace
@@ -161,8 +179,10 @@ object WorkoutClassifier {
         raceDate: LocalDate?,
         requestedStartDate: LocalDate? = null,
         external: Boolean = false,
+        distanceUnit: DistanceUnit = DistanceUnit.MI,
     ): AnalysedPlan =
         classifyWith(folder, workouts, method, raceDate, bandPaces(bands), bands, requestedStartDate, external) { leafZone(it, bands) }
+            .copy(distanceUnit = distanceUnit)
 
     private fun classifyWith(
         folder: FolderSnapshot,

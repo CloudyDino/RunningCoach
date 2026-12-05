@@ -160,8 +160,15 @@ object Realigner {
             intent = built.intent,
             diff =
                 proposed
-                    ?.let { diff(plan.method, upcoming(plan).filter { it.date >= input.firstChangeableDay }, it, input.firstChangeableDay) }
-                    .orEmpty(),
+                    ?.let {
+                        diff(
+                            plan.method,
+                            plan.distanceUnit,
+                            upcoming(plan).filter { it.date >= input.firstChangeableDay },
+                            it,
+                            input.firstChangeableDay,
+                        )
+                    }.orEmpty(),
             failingChecks = built.failing,
             options = options,
             option = taken,
@@ -326,6 +333,8 @@ object Realigner {
                 downWeekEvery = realign.downWeekEvery,
                 availability = around.copy(earlierVPre = vPre),
                 limitedWeekdays = input.planIntent.limitedWeekdays,
+                // A realigned plan keeps the unit its plan is written in (QA-6).
+                distanceUnit = plan.distanceUnit,
             )
         // A Base target is never kept above the default today's basis gives it (too-hard SPEC AC 18, 19), nor a too-hard
         // Race plan's, whose typed target would otherwise keep the rebuilt plan above the cap (COR-2).
@@ -356,8 +365,8 @@ object Realigner {
             }
         // A no-op change, the same figure either side once shown, is no note (QA-12).
         val targetNote =
-            if (recordedTarget != null && used != null && formatVolume(plan.method, recordedTarget) != formatVolume(plan.method, used)) {
-                "Target ${formatVolume(plan.method, recordedTarget)} → ${formatVolume(plan.method, used)}: $why"
+            if (recordedTarget != null && used != null && shownVolume(plan, recordedTarget) != shownVolume(plan, used)) {
+                "Target ${shownVolume(plan, recordedTarget)} → ${shownVolume(plan, used)}: $why"
             } else {
                 null
             }
@@ -426,7 +435,9 @@ object Realigner {
         val start = mondayOnOrBefore(first)
         val shift = DAYS_PER_WEEK.toLong() * Math.ceilDiv(layoff.days, DAYS_PER_WEEK)
         val folder = FolderSnapshot(GeneratedPlan.PREVIEW_FOLDER_ID, plan.folder.name, start)
-        val read = { workouts: List<PlanWorkout> -> WorkoutClassifier.classify(folder, workouts, plan.method, null, plan.paces, first) }
+        val read = { workouts: List<PlanWorkout> ->
+            WorkoutClassifier.classify(folder, workouts, plan.method, null, plan.paces, first, distanceUnit = plan.distanceUnit)
+        }
         val moved =
             read(
                 plan.workouts
@@ -524,7 +535,7 @@ object Realigner {
         val workouts =
             plan.workouts.map { workout ->
                 val (target, after) = edits[workout.workout.id] ?: return@map workout.workout
-                val (edited, written) = RulesEngine.editedPlanWorkout(target, after, plan.method)
+                val (edited, written) = RulesEngine.editedPlanWorkout(target, after, plan.method, plan.distanceUnit)
                 RulesEngine.writtenWorkout(edited, written) ?: edited.also { encodable = false }
             }
         return workouts to encodable
@@ -555,16 +566,23 @@ object Realigner {
         return line.text to update
     }
 
+    /** [volume] in [plan]'s method and unit, as a note states it. */
+    private fun shownVolume(
+        plan: AnalysedPlan,
+        volume: Double,
+    ): String = formatVolume(plan.method, volume, plan.distanceUnit)
+
     /** [plan]'s workouts as the diff reads them. */
     private fun upcoming(plan: AnalysedPlan): List<DiffWorkout> = plan.workouts.map { DiffWorkout(it.date, it.workout.name, it.volume) }
 
     /**
      * One line per Mon–Sun week from the week of [from], the realigned plan's first day, to the later of the two plans'
      * last (SPEC AC 144): its Monday, then the [current] and the [proposed] week's volume and workout titles, each in
-     * [method]'s unit.
+     * [method]'s unit, a distance in [unit].
      */
     private fun diff(
         method: TrainingMethod,
+        unit: DistanceUnit,
         current: List<DiffWorkout>,
         proposed: List<DiffWorkout>,
         from: LocalDate,
@@ -573,7 +591,7 @@ object Realigner {
         val last = mondayOnOrBefore((current + proposed).maxOfOrNull { it.date } ?: first)
         val week = { workouts: List<DiffWorkout>, monday: LocalDate ->
             val inWeek = workouts.filter { mondayOnOrBefore(it.date) == monday }
-            val volume = formatVolume(method, inWeek.sumOf { it.volume })
+            val volume = formatVolume(method, inWeek.sumOf { it.volume }, unit)
             if (inWeek.isEmpty()) NO_WORKOUTS else "$volume · ${inWeek.joinToString(", ") { it.title }}"
         }
         return generateSequence(first) { it.plusWeeks(1) }

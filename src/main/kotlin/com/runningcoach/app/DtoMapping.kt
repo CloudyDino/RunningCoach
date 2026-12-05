@@ -37,6 +37,7 @@ import com.runningcoach.domain.GoalBeforeLayoff
 import com.runningcoach.domain.GoalUpdate
 import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.LeafStep
+import com.runningcoach.domain.METERS_PER_KM
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.ManualRaceResult
 import com.runningcoach.domain.PaceBand
@@ -66,8 +67,11 @@ import kotlin.math.roundToInt
 
 /** Maps intervals.icu DTOs and stored preference records to the plain domain types the rules, classifier and verifier read. */
 object DtoMapping {
-    /** The only pace unit mapped; a step targeted in any other unit has no pace band. */
-    private const val SECS_PER_MILE_UNITS = "secs/mi"
+    /**
+     * The pace units mapped, to seconds per mile: a `/mi` target reads back in `secs/mi` and a `/km` one (QA-6) in
+     * `secs/km`; a step targeted in any other unit has no pace band.
+     */
+    private val PACE_UNITS = mapOf("secs/mi" to 1.0, "secs/km" to METERS_PER_MILE / METERS_PER_KM)
 
     /** The sport-settings type whose threshold pace is the athlete's running threshold. */
     private const val RUN_SPORT_TYPE = "Run"
@@ -277,6 +281,8 @@ object DtoMapping {
             // 0.0 for no past-year peak, so the record still says it was stored (too-hard COR-1).
             buildPeakWeek = spec.basis.peakWeek ?: 0.0,
             pacesEstimated = spec.anchorEstimated,
+            // Miles stay unstated, as in every record written before units were stored (QA-6).
+            distanceUnit = spec.distanceUnit.takeIf { it != DistanceUnit.MI }?.name,
         ).withIntent(intent, spec.availability.limitedSpans())
     }
 
@@ -425,8 +431,9 @@ object DtoMapping {
     }
 
     private fun pace(step: StepDto): PaceBand? {
-        val target = step.pace?.takeIf { it.units == SECS_PER_MILE_UNITS } ?: return null
-        val bounds = listOfNotNull(target.start, target.end)
+        val target = step.pace ?: return null
+        val perMile = PACE_UNITS[target.units] ?: return null
+        val bounds = listOfNotNull(target.start, target.end).map { it * perMile }
         return if (bounds.isEmpty()) null else PaceBand(bounds.min(), bounds.max())
     }
 

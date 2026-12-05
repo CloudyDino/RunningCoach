@@ -325,6 +325,14 @@ class GeneratorHolder(
         )
     }
 
+    /**
+     * Writes the plan in [units]' unit, the display unit (QA-6): its titles, distance steps and paces. A change is an input
+     * change, so the preview is built again in the new unit.
+     */
+    fun setUnits(units: Units) {
+        if (units.distanceUnit != state.value.distanceUnit) edit { it.copy(distanceUnit = units.distanceUnit) }
+    }
+
     /** Picks the plan type; every other type's fields stay as they are, to show again on switching back (SPEC AC 109). */
     fun setPlanType(type: PlanType) = touch(Prefill.PLAN_TYPE) { it.copy(planType = type, handOff = null) }
 
