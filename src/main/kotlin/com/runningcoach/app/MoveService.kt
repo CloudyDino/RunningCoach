@@ -240,8 +240,9 @@ class MoveService(
             try {
                 write.send()
             } catch (e: IntervalsApiException) {
-                // A PUT that may have landed is read once: if it shows the new values, it was written (AC 95).
-                val landed = if (e.mayHaveLanded) runCatchingApi { write.landed() } else false
+                // A failed PUT is read once before anything is restored: if it shows the new values, it was written (AC 95).
+                // Every failure is read, as a retried PUT may have landed on an attempt before the one whose status failed.
+                val landed = runCatchingApi { write.landed() }
                 if (landed == true) {
                     written += write
                     continue
@@ -289,7 +290,7 @@ class MoveService(
 
     /**
      * The GET-only read-back (AC 97–101, 104, 105): the folder's workouts and, for the applied plan, the athlete's events
-     * over the moved dates, each moved slot and event checked by id; an event whose plan link read back dropped, or that
+     * over the moved dates, each moved slot and event checked by id, a swapped slot's steps with it; an event whose plan link read back dropped, or that
      * did not read back, is mapped to its workout in the plan record whatever the other checks find, as is every moved
      * event when the read-back fails.
      */
@@ -321,15 +322,23 @@ class MoveService(
                 val back = byId[m.slot.id]
                 back != null && back.day == m.toDay && back.name == m.session.name && back.description == m.session.description
             }
+        // A swapped slot's steps, which the rules read it by, must follow its new description (M3 step 3).
+        val unfollowed = if (swap) moves.filter { m -> m !in wrong && byId[m.slot.id]?.doc != m.session.doc } else emptyList()
         val workoutCheck =
-            if (wrong.isEmpty()) {
-                CheckResult(CheckNames.MOVE_WORKOUT, CheckStatus.PASS, "every moved slot reads back as written")
-            } else {
-                CheckResult(
-                    CheckNames.MOVE_WORKOUT,
-                    CheckStatus.FAIL,
-                    "workout ${wrong.joinToString { it.slot.id.toString() }} reads back otherwise",
-                )
+            when {
+                wrong.isNotEmpty() ->
+                    CheckResult(
+                        CheckNames.MOVE_WORKOUT,
+                        CheckStatus.FAIL,
+                        "workout ${wrong.joinToString { it.slot.id.toString() }} reads back otherwise",
+                    )
+                unfollowed.isNotEmpty() ->
+                    CheckResult(
+                        CheckNames.MOVE_WORKOUT,
+                        CheckStatus.FAIL,
+                        "workout ${unfollowed.joinToString { it.slot.id.toString() }} $STEPS_DID_NOT_FOLLOW",
+                    )
+                else -> CheckResult(CheckNames.MOVE_WORKOUT, CheckStatus.PASS, "every moved slot reads back as written")
             }
         if (!read.applied) {
             val skipped = listOf(CheckNames.MOVE_EVENT, CheckNames.EVENT_LINK).map { CheckResult(it, CheckStatus.SKIPPED, NOT_APPLIED) }
@@ -708,6 +717,9 @@ class MoveService(
 
         /** The `event-link` detail when a moved event reads back without its plan link (AC 101). */
         const val LINK_DROPPED = "plan link dropped; matched by event id"
+
+        /** The end of the `move-workout` detail when a swapped slot's `workout_doc` did not follow its new description. */
+        const val STEPS_DID_NOT_FOLLOW = "written but steps did not follow"
 
         /** The detail of the event checks of an unapplied plan's move (AC 104). */
         const val NOT_APPLIED = "plan not applied"

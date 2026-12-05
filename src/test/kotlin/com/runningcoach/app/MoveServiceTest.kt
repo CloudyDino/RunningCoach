@@ -30,7 +30,9 @@ import kotlinx.serialization.json.longOrNull
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
+import java.io.IOException
 import java.nio.file.Path
 import java.time.Clock
 import java.time.Instant
@@ -89,8 +91,11 @@ class MoveServiceTest {
         var workoutId: Long?,
     )
 
-    /** What a PUT does: answer and apply; refuse with a 400; answer an unreadable 2xx, applying the change or not. */
-    private enum class Put { OK, REJECT, UNREADABLE_APPLIED, UNREADABLE_IGNORED }
+    /**
+     * What a PUT does: answer and apply; refuse with a 400; answer an unreadable 2xx, applying the change or not; time out
+     * after applying it or not; answer 429.
+     */
+    private enum class Put { OK, REJECT, UNREADABLE_APPLIED, UNREADABLE_IGNORED, TIMEOUT_APPLIED, TIMEOUT_IGNORED, BUSY }
 
     /** How the server keeps an event's plan link on a PUT: as sent, dropped, or pointing at another workout. */
     private enum class Link { KEPT, DROPPED, ELSEWHERE }
@@ -111,8 +116,14 @@ class MoveServiceTest {
         var runToday = false
         var failReadBack = false
 
+        // Whether the athlete's events fail to read once an event PUT was sent.
+        var failEventReadsAfterPut = false
+
         // Whether workouts are listed with their parsed steps (`workout_doc`), so the rules see their volume.
         var steps = false
+
+        // Whether a PUT's new description is parsed into new steps, or the workout keeps its old ones.
+        var stepsFollow = true
 
         // The athlete's past runs, as `GET /activities` lists them, for an external plan's progression basis.
         var history = emptyList<String>()
@@ -165,15 +176,10 @@ class MoveServiceTest {
                 )
             }
             server.on(HttpMethod.Get, "/athlete/$COACHED/events") {
-                respondJson(
-                    events.joinToString(",", "[", "]") {
-                        """{"id":${it.id},"category":"${it.category}","start_date_local":"${it.start}","end_date_local":${JsonPrimitive(
-                            it.end,
-                        )},""" +
-                            """"name":${JsonPrimitive(it.name)},"description":${JsonPrimitive(it.description)},""" +
-                            """"plan_folder_id":${it.folderId},"plan_workout_id":${it.workoutId}}"""
-                    },
-                )
+                if (failEventReadsAfterPut && server.writes().any { "/events/" in it.path }) {
+                    return@on respondJson("{}", HttpStatusCode.BadRequest)
+                }
+                respondJson(events.joinToString(",", "[", "]") { eventJson(it) })
             }
             server.on(HttpMethod.Get, "/athlete/$COACHED/activities") {
                 val today = LocalDate.ofInstant(now, ZoneOffset.UTC)
@@ -185,6 +191,8 @@ class MoveServiceTest {
                 val workout = workouts.single { it.id == path.substringAfterLast('/').toLong() }
                 val body = lastBody()
                 put(path) {
+                    // Parsed again from the new description, or kept as they were.
+                    workout.doc = if (stepsFollow) null else workout.docJson()
                     body.string("name")?.let { workout.name = it }
                     if ("description" in body) workout.description = body.string("description")
                     body.string("day")?.let { workout.day = it.toInt() }
@@ -195,7 +203,7 @@ class MoveServiceTest {
                 val path = request.url.encodedPath.substringAfter("/api/v1")
                 val event = events.single { it.id == path.substringAfterLast('/').toLong() }
                 val body = lastBody()
-                put(path) {
+                put(path, { eventJson(event) }) {
                     body.string("start_date_local")?.let { event.start = it }
                     body.string("end_date_local")?.let { event.end = it }
                     body.string("name")?.let { event.name = it }
@@ -213,14 +221,30 @@ class MoveServiceTest {
             }
         }
 
+        private fun eventJson(it: Event) =
+            """{"id":${it.id},"category":"${it.category}","start_date_local":"${it.start}","end_date_local":${JsonPrimitive(it.end)},""" +
+                """"name":${JsonPrimitive(it.name)},"description":${JsonPrimitive(it.description)},""" +
+                """"plan_folder_id":${it.folderId},"plan_workout_id":${it.workoutId}}"""
+
+        /** A PUT to [path] as queued: when it is OK, [apply] then answer [answer]'s body, as the updated object. */
         private fun io.ktor.client.engine.mock.MockRequestHandleScope.put(
             path: String,
+            answer: () -> String = { "{\"id\":1}" },
             apply: () -> Unit,
         ) = when (puts[path]?.removeFirstOrNull() ?: Put.OK) {
-            Put.OK -> respondJson("{\"id\":1}").also { apply() }
+            Put.OK -> {
+                apply()
+                respondJson(answer())
+            }
             Put.REJECT -> respondJson("{}", HttpStatusCode.BadRequest)
             Put.UNREADABLE_APPLIED -> respondJson("not json").also { apply() }
             Put.UNREADABLE_IGNORED -> respondJson("not json")
+            Put.TIMEOUT_APPLIED -> {
+                apply()
+                throw IOException("timed out")
+            }
+            Put.TIMEOUT_IGNORED -> throw IOException("timed out")
+            Put.BUSY -> respondJson("{}", HttpStatusCode.TooManyRequests)
         }
 
         fun event(workoutId: Long) = events.single { it.id == workoutId + EVENT_OFFSET }
@@ -709,6 +733,183 @@ class MoveServiceTest {
             // With no history the first week sets the level unchecked, so it would not be listed.
             intervals.history = emptyList()
             assertEquals(emptyList(), service.ready(3004, dec(10)).ceilingWeeks())
+        }
+
+    @Test
+    fun `AC 95 a PUT whose retries end in 429 after an attempt that timed out is read back before anything is restored`() =
+        runTest {
+            val intervals = Intervals()
+            val event = "/athlete/$COACHED/events/9002"
+            intervals.puts[event] = ArrayDeque(listOf(Put.TIMEOUT_APPLIED) + List(4) { Put.BUSY })
+            val service = service()
+
+            // The first attempt landed: the move goes on, and the workout and its event agree.
+            assertIs<MoveSaveResult.Success>(service.save(service.ready(3002, dec(10)), false, ""))
+            assertEquals(listOf("PUT /athlete/$OWNER/workouts/3002") + List(5) { "PUT $event" }, writes())
+            assertEquals(3, intervals.workouts.single { it.id == 3002L }.day)
+            assertEquals("2026-12-10T00:00:00", intervals.event(3002).start)
+
+            // None landed: the workout is restored, and the two still agree.
+            intervals.puts[event] = ArrayDeque(listOf(Put.TIMEOUT_IGNORED) + List(4) { Put.BUSY })
+            val restored = assertIs<MoveSaveResult.Failure>(service.save(service.ready(3002, dec(11)), false, ""))
+            assertTrue("Restored workout 3002" in restored.message, restored.message)
+            assertEquals(3, intervals.workouts.single { it.id == 3002L }.day)
+            assertEquals("2026-12-10T00:00:00", intervals.event(3002).start)
+        }
+
+    @Test
+    fun `AC 95 and 96 a PUT that may have landed but cannot be read is restored too, and a failed restore names the disagreement`() =
+        runTest {
+            val intervals = Intervals()
+            intervals.failEventReadsAfterPut = true
+            intervals.puts["/athlete/$COACHED/events/9002"] = ArrayDeque(listOf(Put.TIMEOUT_APPLIED) + List(9) { Put.BUSY })
+            val service = service()
+
+            val failure = assertIs<MoveSaveResult.Failure>(service.save(service.ready(3002, dec(10)), false, ""))
+
+            assertTrue("Restoring event 9002 failed" in failure.message, failure.message)
+            assertTrue("workout 3002 on Wed 9 Dec 2026, event 9002 on Thu 10 Dec 2026" in failure.message, failure.message)
+            assertEquals(2, intervals.workouts.single { it.id == 3002L }.day)
+            assertEquals("2026-12-10T00:00:00", intervals.event(3002).start)
+        }
+
+    @Test
+    fun `AC 93 a move whose workout PUT is refused writes nothing and sends no event PUT`() =
+        runTest {
+            val intervals = Intervals()
+            intervals.puts["/athlete/$OWNER/workouts/3002"] = ArrayDeque(listOf(Put.REJECT))
+            val service = service()
+
+            val failure = assertIs<MoveSaveResult.Failure>(service.save(service.ready(3002, dec(10)), false, ""))
+
+            assertTrue(failure.message.endsWith("Nothing was written."), failure.message)
+            assertEquals(listOf("PUT /athlete/$OWNER/workouts/3002"), writes())
+            assertEquals("2026-12-09T00:00:00", intervals.event(3002).start)
+        }
+
+    @ParameterizedTest(name = "{0} at PUT {1}")
+    @CsvSource(
+        "REJECT, 0",
+        "REJECT, 1",
+        "REJECT, 2",
+        "REJECT, 3",
+        "UNREADABLE_IGNORED, 0",
+        "UNREADABLE_IGNORED, 1",
+        "UNREADABLE_IGNORED, 2",
+        "UNREADABLE_IGNORED, 3",
+        "TIMEOUT_IGNORED, 1",
+        "TIMEOUT_IGNORED, 3",
+        "UNREADABLE_APPLIED, 0",
+        "UNREADABLE_APPLIED, 1",
+        "UNREADABLE_APPLIED, 2",
+        "UNREADABLE_APPLIED, 3",
+    )
+    fun `AC 94 and 95 a swap PUT failing at any point is read once, then goes on if it landed, else restores what was written last first`(
+        kind: String,
+        position: Int,
+    ) = runTest {
+        val intervals = Intervals()
+        val paths =
+            listOf(
+                "/athlete/$OWNER/workouts/3001",
+                "/athlete/$OWNER/workouts/3002",
+                "/athlete/$COACHED/events/9001",
+                "/athlete/$COACHED/events/9002",
+            )
+        val put = Put.valueOf(kind)
+        intervals.puts[paths[position]] = ArrayDeque(listOf(put) + List(4) { put }.takeIf { put == Put.TIMEOUT_IGNORED }.orEmpty())
+        val service = service()
+
+        val result = service.save(service.ready(3001, dec(9)), false, "")
+
+        val names = { intervals.workouts.take(2).map { it.name } + listOf(intervals.event(3001).name, intervals.event(3002).name) }
+        if (put == Put.UNREADABLE_APPLIED) {
+            assertIs<MoveSaveResult.Success>(result)
+            assertEquals(paths.map { "PUT $it" }, writes())
+            assertEquals(listOf("Easy 5 mi", "Easy 4 mi", "Easy 5 mi", "Easy 4 mi"), names())
+            return@runTest
+        }
+        val failure = assertIs<MoveSaveResult.Failure>(result)
+        assertEquals("PUT ${paths[position]}", failure.failedCall)
+        val attempts = if (put == Put.TIMEOUT_IGNORED) 5 else 1
+        val expected = paths.take(position) + List(attempts) { paths[position] } + paths.take(position).reversed()
+        assertEquals(expected.map { "PUT $it" }, writes())
+        assertEquals(listOf("Easy 4 mi", "Easy 5 mi", "Easy 4 mi", "Easy 5 mi"), names())
+        // The failed object is read once, after its last attempt and before the first restoring PUT.
+        val failedAt = server.requests.indexOfLast { it.method == "PUT" && it.path == paths[position] }
+        val read = server.requests.drop(failedAt + 1).takeWhile { it.method == "GET" }
+        assertEquals(listOf(paths[position].substringBeforeLast('/')), read.map { it.path })
+        if (position == 0) assertTrue(failure.message.endsWith("Nothing was written."), failure.message)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = [
+            "workout day", "workout name", "workout description", "event date", "event name", "event description", "event category",
+            "event id",
+        ],
+    )
+    fun `AC 98 and 99 a moved slot or event that reads back otherwise fails its check`(field: String) =
+        runTest {
+            val intervals = Intervals()
+            when (field) {
+                "workout day" -> intervals.afterWorkoutPut = { it.day = 4 }
+                "workout name" -> intervals.afterWorkoutPut = { it.name = "Easy" }
+                "workout description" -> intervals.afterWorkoutPut = { it.description = "- 5mi steady" }
+                "event date" -> intervals.afterEventPut = { it.start = "2026-12-11T00:00:00" }
+                "event name" -> intervals.afterEventPut = { it.name = "Easy" }
+                "event description" -> intervals.afterEventPut = { it.description = "- 5mi steady" }
+                "event category" -> intervals.afterEventPut = { it.category = "NOTE" }
+                "event id" ->
+                    intervals.afterEventPut = { e ->
+                        intervals.events[intervals.events.indexOf(e)] =
+                            Event(e.id + 100, e.category, e.start, e.end, e.name, e.description, e.folderId, e.workoutId)
+                    }
+                else -> error(field)
+            }
+            val service = service()
+
+            val result = service.save(service.ready(3002, dec(10)), false, "")
+            val failed = assertIs<MoveSaveResult.VerificationFailed>(result, "$result")
+
+            val expected =
+                when (field) {
+                    "event id" -> listOf(CheckNames.MOVE_EVENT, CheckNames.EVENT_LINK)
+                    else -> listOf(if (field.startsWith("workout")) CheckNames.MOVE_WORKOUT else CheckNames.MOVE_EVENT)
+                }
+            assertEquals(expected, failed.report.failing.map { it.name })
+        }
+
+    @Test
+    fun `AC 97 the read-back reads the athlete's events from the earliest to the latest moved date, for a move and a swap`() =
+        runTest {
+            Intervals()
+            val service = service()
+            val range = {
+                server.requests.last { it.method == "GET" && it.path == "/athlete/$COACHED/events" }.query.let {
+                    it["oldest"] to it["newest"]
+                }
+            }
+
+            assertIs<MoveSaveResult.Success>(service.save(service.ready(3002, dec(10)), false, ""))
+            assertEquals("2026-12-09" to "2026-12-10", range())
+            assertIs<MoveSaveResult.Success>(service.save(service.ready(3001, dec(10)), false, ""))
+            assertEquals("2026-12-08" to "2026-12-10", range())
+        }
+
+    @Test
+    fun `a swap whose steps did not follow the new description is written but not verified, never a Success`() =
+        runTest {
+            val intervals = Intervals().apply { steps = true }
+            intervals.workouts[1].description = "- 6mi easy"
+            val service = service()
+            assertIs<MoveSaveResult.Success>(service.save(service.ready(3001, dec(9)), true, "test"))
+
+            intervals.stepsFollow = false
+            val failed = assertIs<MoveSaveResult.VerificationFailed>(service.save(service.ready(3001, dec(9)), true, "test"))
+
+            val check = failed.report.checks.single { it.name == CheckNames.MOVE_WORKOUT }
+            assertEquals(CheckStatus.FAIL to "workout 3001, 3002 written but steps did not follow", check.status to check.detail)
         }
 
     @Test
