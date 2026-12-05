@@ -7,7 +7,11 @@ import com.runningcoach.app.DtoMapping
 import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.PreferencesException
 import com.runningcoach.app.ReplaceInfo
+import com.runningcoach.app.anchorCandidates
+import com.runningcoach.app.ceiling
 import com.runningcoach.app.prefsIo
+import com.runningcoach.app.windowActivities
+import com.runningcoach.app.withCeiling
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AthleteDto
 import com.runningcoach.data.AthleteSettings
@@ -18,19 +22,15 @@ import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.GeneratedPlan
-import com.runningcoach.domain.LOOKBACK_WEEKS
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanGenerator
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanValidation
-import com.runningcoach.domain.RUN_TYPES
-import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.SafeBuildWarning
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.methodFor
-import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.ui.components.firstName
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -228,12 +228,8 @@ class GeneratorHolder(
             val prefs = readPrefs()
             val stored = prefs.settings(athleteId)
             val applied = planDto.trainingPlanId?.let { prefs.plans[it.toString()] }
-            // From the Monday of the oldest lookback week, so that week is complete.
-            val from = mondayOnOrBefore(day).minusWeeks(LOOKBACK_WEEKS.toLong())
-            val listed = session.activities(from, day)
-            val history = listed + session.activitiesBefore(from, day)
-            val detailIds = listed.filter { it.race || it.id in stored.hardEffortActivityIds }.map { it.id }.toSet()
-            val activities = if (detailIds.isEmpty()) listed else session.activities(from, day, detailIds)
+            val window = session.windowActivities(athleteId, day, stored.hardEffortActivityIds)
+            val history = window.listed + session.activitiesBefore(window.from, day)
             // Through the plan's last day as the form stands, when that is past the longest plan from the default start.
             val through = GeneratorDefaults.eventsThrough(day, GeneratorRequest.lastDay(state.value, day))
             val events =
@@ -251,8 +247,8 @@ class GeneratorHolder(
                     .of(day, stored, history, events, through, applied, weekdays)
                     .copy(athleteFirstName = coached, takenNames = readFolderNames())
             loaded = inputs
-            val runs = activities.filter { it.type in RUN_TYPES }.sortedByDescending { it.startDateLocal }
-            val candidates = candidatesFor(runs, stored, day)
+            val runs = window.runs.sortedByDescending { it.startDateLocal }
+            val candidates = anchorCandidates(runs, stored, day)
             inputVersion++
             // The anchors and ceiling may have changed, so an open replace prompt for the old preview is void.
             planWrite.clear()
@@ -460,12 +456,7 @@ class GeneratorHolder(
             delay(CEILING_SAVE_DELAY_MS)
             ceilingSaves.withLock {
                 if (ceilingDrafts[athleteId to unit]?.editId != editId) return@launch
-                updateSettings(athleteId) {
-                    when (unit) {
-                        VolumeUnit.DISTANCE_M -> it.copy(volumeCeilingMeters = value)
-                        VolumeUnit.TIME_SEC -> it.copy(volumeCeilingSeconds = value)
-                    }
-                }
+                updateSettings(athleteId) { it.withCeiling(unit, value) }
             }
         }
     }
@@ -525,7 +516,7 @@ class GeneratorHolder(
             // Another athlete's anchors are on screen now; they reload their own candidates.
             if (athleteId != session.selectedAthleteId.value) return@launch
             val day = state.value.today ?: return@launch
-            val candidates = candidatesFor(state.value.recentRuns, loaded.settings, day)
+            val candidates = anchorCandidates(state.value.recentRuns, loaded.settings, day)
             val anchor = state.value.selectedAnchor ?: AnchorSelector.defaultAnchor(candidates, day)
             // A first anchor is an input change: the preview is stale and the default ceiling can now be computed.
             if (anchor != state.value.selectedAnchor) {
@@ -737,13 +728,6 @@ class GeneratorHolder(
             null
         }
 
-    private fun candidatesFor(
-        runs: List<RunActivity>,
-        stored: AthleteSettings,
-        day: LocalDate,
-    ): List<AnchorCandidate> =
-        AnchorSelector.candidates(runs, stored.hardEffortActivityIds, stored.manualRaceResults.map(DtoMapping::manualRace), day)
-
     /** The ceiling text for [method]: the draft typed for its unit, else the stored value, else blank for the default. */
     private fun ceilingFor(
         athleteId: String,
@@ -752,12 +736,7 @@ class GeneratorHolder(
     ): String {
         val unit = methodFor(method).volumeUnit
         ceilingDrafts[athleteId to unit]?.let { return it.input }
-        val storedValue =
-            when (unit) {
-                VolumeUnit.DISTANCE_M -> stored.volumeCeilingMeters
-                VolumeUnit.TIME_SEC -> stored.volumeCeilingSeconds
-            }
-        return storedValue?.let(::formatDecimal).orEmpty()
+        return stored.ceiling(unit)?.let(::formatDecimal).orEmpty()
     }
 
     /** The stored preferences; an unreadable preferences file fails the load. */

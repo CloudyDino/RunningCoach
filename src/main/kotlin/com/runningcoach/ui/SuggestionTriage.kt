@@ -11,6 +11,7 @@ import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutKind
+import com.runningcoach.domain.countOf
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.volume
 
@@ -163,7 +164,7 @@ internal fun trimBatchTitle(
     units: Units,
 ): String {
     val runs = if (batch.easyOnly) "easy runs" else "runs"
-    val weeks = "${batch.weeks} ${if (batch.weeks == 1) "week" else "weeks"}"
+    val weeks = countOf(batch.weeks, "week")
     val cut = batch.cut?.let { c -> batch.unit?.let { " (−${units.volume(it, c)})" } }.orEmpty()
     return "Trim ${batch.runs} $runs across $weeks$cut"
 }
@@ -202,14 +203,14 @@ internal fun rowTitle(
     val eased = s.planDiff.size - removed
     val parts =
         listOfNotNull(
-            removed.takeIf { it > 0 }?.let { "remove $it ${if (it == 1) "workout" else "workouts"}" },
+            removed.takeIf { it > 0 }?.let { "remove ${countOf(it, "workout")}" },
             eased.takeIf { it > 0 }?.let {
                 if (removed >
                     0
                 ) {
                     "ease the $it after"
                 } else {
-                    "ease $it ${if (it == 1) "workout" else "workouts"}"
+                    "ease ${countOf(it, "workout")}"
                 }
             },
         )

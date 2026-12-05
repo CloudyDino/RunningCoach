@@ -9,13 +9,13 @@ import com.runningcoach.domain.FIVE_K_M
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.MAX_GOAL_TIME_SEC
 import com.runningcoach.domain.MethodId
-import com.runningcoach.domain.PlanNotes
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanValidation
 import com.runningcoach.domain.ReadinessNote
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.SafeBuildWarning
+import com.runningcoach.domain.countOf
 import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.formatOneDecimal
@@ -249,10 +249,10 @@ fun GeneratorState.weeksHelp(): String? {
         val range = PlanRequestValidator.PLAN_WEEKS
         return "The race is in the start's week; plans run ${range.first} to ${range.last} weeks."
     }
-    if (start.dayOfWeek == DayOfWeek.MONDAY) return PlanNotes.countOf(weeks.toLong(), "week")
+    if (start.dayOfWeek == DayOfWeek.MONDAY) return countOf(weeks, "week")
     // The partial week runs from the start to the next Monday, where full week 1 begins.
     val leadInDays = ChronoUnit.DAYS.between(start, mondayOnOrBefore(start).plusWeeks(1))
-    return "${PlanNotes.countOf(weeks - 1L, "week")} + ${PlanNotes.countOf(leadInDays, "day")}"
+    return "${countOf(weeks - 1, "week")} + ${countOf(leadInDays, "day")}"
 }
 
 /** [text] as a positive finite number, or null. */

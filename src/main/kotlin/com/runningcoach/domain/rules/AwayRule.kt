@@ -26,6 +26,7 @@ import com.runningcoach.domain.VolumeMath.VOLUME_EPSILON
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.Zone
+import com.runningcoach.domain.countOf
 import com.runningcoach.domain.formatDisplayDate
 import com.runningcoach.domain.formatVolume
 import com.runningcoach.domain.mondayOnOrBefore
@@ -319,7 +320,7 @@ private class Away(
         vPre: Double?,
         moved: Int,
     ): String {
-        val days = "${stretch.days} ${if (stretch.days == 1) "day" else "days"}"
+        val days = countOf(stretch.days, "day")
         val moves = if (moved > 0) "; a long run or session moves to an easy day of its week" else ""
         val shares =
             window

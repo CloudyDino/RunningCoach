@@ -228,7 +228,7 @@ object Realigner {
                 input.activitiesFrom,
                 first,
                 checkNotNull(goal.goal()).lastDay(first),
-                recorded.flatMap { it.first.datesUntil(it.last.plusDays(1)).toList() },
+                recorded.flatMap { it.dates },
             )
         val held =
             input.planIntent

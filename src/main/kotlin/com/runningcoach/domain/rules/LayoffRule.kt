@@ -10,6 +10,7 @@ import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.VolumeUnit
+import com.runningcoach.domain.countOf
 import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.formatVolume
 import com.runningcoach.domain.mondayOnOrBefore
@@ -165,7 +166,7 @@ internal object LayoffRule {
     ): RuleDraft? {
         val goal = input.goalTimeSec ?: return null
         val weeks = GoalMove.weeksAway(layoff.days)
-        val weeksMissed = "$weeks full ${if (weeks == 1) "week" else "weeks"} missed"
+        val weeksMissed = "${countOf(weeks, "full week")} missed"
         val current = "Goal ${formatDuration(goal.toLong())}"
         val detail = "$weeksMissed (${layoff.days} days, ${layoff.first} to ${layoff.last})"
         if (layoff.days > GoalMove.NEW_RACE_AFTER_DAYS) {

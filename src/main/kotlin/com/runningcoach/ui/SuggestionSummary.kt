@@ -3,6 +3,7 @@ package com.runningcoach.ui
 import com.runningcoach.domain.AnalysisInput
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
+import com.runningcoach.domain.countOf
 import java.time.LocalDate
 
 /** One row of the Dashboard's suggestions summary: a kind's [title] and a one-line [detail]. */
@@ -28,7 +29,7 @@ internal fun suggestionSummary(
     val sorted = triage(suggestions)
     val information =
         sorted.information.takeIf { it.isNotEmpty() }?.let {
-            SummaryRow("For information", "${count(it.size, "suggestion")} RunningCoach won't write")
+            SummaryRow("For information", "${countOf(it.size, "suggestion")} RunningCoach won't write")
         }
     return (sorted.groups.map { summaryRow(it, input, units) } + listOfNotNull(information)).take(limit)
 }
@@ -56,7 +57,7 @@ private fun summaryRow(
                 }
             val tag = next?.let(::rowTag)
             SummaryRow(
-                count(group.suggestions.size, "away period"),
+                countOf(group.suggestions.size, "away period"),
                 if (tag == null) {
                     rowTitle(first, units)
                 } else if (single) {
@@ -70,19 +71,13 @@ private fun summaryRow(
             val batch = trimBatch(group)?.takeIf { it.runs == group.suggestions.size }
             when {
                 batch != null -> {
-                    val weeks = "over ${count(batch.weeks, "week")}"
+                    val weeks = "over ${countOf(batch.weeks, "week")}"
                     val cut = batch.cut?.let { c -> batch.unit?.let { "−${units.volume(it, c)} $weeks" } }
-                    SummaryRow("Trim ${count(batch.runs, if (batch.easyOnly) "easy run" else "run")}", cut ?: weeks)
+                    SummaryRow("Trim ${countOf(batch.runs, if (batch.easyOnly) "easy run" else "run")}", cut ?: weeks)
                 }
                 single -> SummaryRow(rowTitle(first, units), suggestionMeta(first))
-                else -> SummaryRow(count(group.suggestions.size, "${group.kind.lowercase()} change"), rowTitle(first, units))
+                else -> SummaryRow(countOf(group.suggestions.size, "${group.kind.lowercase()} change"), rowTitle(first, units))
             }
         }
     }
 }
-
-/** [n] [thing]s, as in "1 away period" or "3 away periods". */
-private fun count(
-    n: Int,
-    thing: String,
-): String = "$n $thing${if (n == 1) "" else "s"}"

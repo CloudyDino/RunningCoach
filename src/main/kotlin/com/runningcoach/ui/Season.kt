@@ -1,6 +1,7 @@
 package com.runningcoach.ui
 
 import com.runningcoach.domain.PlanPhaseName
+import com.runningcoach.domain.countOf
 import com.runningcoach.domain.formatDuration
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -68,7 +69,7 @@ data class Season(
         }
 
     /** The weeks left as the strip's figure without a race: "12 weeks left", "1 week left". */
-    val weeksLeftText: String get() = "$weeksLeft ${if (weeksLeft == 1) "week" else "weeks"} left"
+    val weeksLeftText: String get() = "${countOf(weeksLeft, "week")} left"
 
     /** The countdown's figure and unit: "102" and "days", "1" and "day", or "Race day" alone; null without a race ahead. */
     val countdown: Pair<String, String?>?

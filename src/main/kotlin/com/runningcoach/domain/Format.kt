@@ -58,6 +58,18 @@ fun parseGoalTime(text: String): Int? = parseRaceTime(text)?.takeIf { it <= MAX_
 /** [totalSec] in whole minutes, rounded half-up. */
 fun wholeMinutes(totalSec: Double): Int = (totalSec / SECONDS_PER_MINUTE).roundToInt()
 
+/** [n] [unit]s, or `1 [unit]`: "1 week", "3 weeks", "0 runs". */
+fun countOf(
+    n: Long,
+    unit: String,
+): String = if (n == 1L) "1 $unit" else "$n ${unit}s"
+
+/** [countOf] for an [Int] count. */
+fun countOf(
+    n: Int,
+    unit: String,
+): String = countOf(n.toLong(), unit)
+
 /** [totalSec] as whole minutes, for example `45 min`. */
 fun formatMinutes(totalSec: Double): String = "${wholeMinutes(totalSec)} min"
 

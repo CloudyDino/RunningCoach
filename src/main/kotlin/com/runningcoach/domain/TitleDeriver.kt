@@ -2,7 +2,6 @@ package com.runningcoach.domain
 
 import kotlin.math.abs
 import kotlin.math.round
-import kotlin.math.roundToInt
 
 /**
  * Derives a workout title from its parsed steps, ported from `R/scripts/plan_naming.py`. A title reads
@@ -44,7 +43,7 @@ object TitleDeriver {
         val leaves = doc.leaves()
         return when (style) {
             TitleStyle.DISTANCE -> "$base ${formatOneDecimal(leaves.sumOf { it.distanceM ?: 0.0 } / METERS_PER_MILE)} mi"
-            TitleStyle.MINUTES -> "$base ${(leaves.sumOf { it.durationSec ?: 0 }.toDouble() / SECONDS_PER_MINUTE).roundToInt()} min"
+            TitleStyle.MINUTES -> "$base ${wholeMinutes(leaves.sumOf { it.durationSec ?: 0 }.toDouble())} min"
         }
     }
 

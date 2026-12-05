@@ -24,6 +24,7 @@ import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.ZonePoint
+import com.runningcoach.domain.countOf
 import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatPace
 import com.runningcoach.domain.hasLabel
@@ -197,7 +198,7 @@ internal object QualityRules {
                     RuleDraft(
                         ruleId = RuleIds.rule(6),
                         reason =
-                            "More than $allowed quality ${if (allowed == 1) "session" else "sessions"} this week at " +
+                            "More than ${countOf(allowed, "quality session")} this week at " +
                                 "${input.runsPerWeek} runs a week: run this one easy for the same time.",
                         citation = qualityDaysCitation(method),
                         target = session,

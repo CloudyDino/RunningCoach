@@ -78,19 +78,7 @@ internal class ReplaceWrite<P>(
     ): Job {
         onLaunch()
         return scope.launch {
-            val result =
-                try {
-                    write(payload, athleteId, confirmed)
-                } catch (e: IntervalsApiException) {
-                    onStopped(athleteId, e)
-                    return@launch
-                } catch (e: IOException) {
-                    onStopped(athleteId, e)
-                    return@launch
-                } catch (e: SerializationException) {
-                    onStopped(athleteId, e)
-                    return@launch
-                }
+            val result = stoppable({ onStopped(athleteId, it) }) { write(payload, athleteId, confirmed) } ?: return@launch
             if (result !is CreateResult.NeedsReplaceConfirmation) {
                 onResult(athleteId, result, replacing)
             } else if (promptStands()) {
@@ -109,6 +97,27 @@ internal class ReplaceWrite<P>(
         onPrompt(null)
     }
 }
+
+/**
+ * [block]'s result, or null once [onStopped] has the intervals.icu, I/O or serialization failure that stopped it, after
+ * which what was written is unknown: every write the screens launch stops on these alike.
+ */
+internal inline fun <R : Any> stoppable(
+    onStopped: (Exception) -> Unit,
+    block: () -> R,
+): R? =
+    try {
+        block()
+    } catch (e: IntervalsApiException) {
+        onStopped(e)
+        null
+    } catch (e: IOException) {
+        onStopped(e)
+        null
+    } catch (e: SerializationException) {
+        onStopped(e)
+        null
+    }
 
 /** Whether a write for the selected athlete is in flight (SPEC AC 101). */
 internal fun AthleteSession.writingFlow(): Flow<Boolean> = combine(writes.inFlight, selectedAthleteId) { ids, id -> id in ids }

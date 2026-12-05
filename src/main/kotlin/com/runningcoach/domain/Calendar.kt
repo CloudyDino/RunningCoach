@@ -26,6 +26,9 @@ data class DateStretch(
     val last: LocalDate,
 ) {
     val days: Int get() = ChronoUnit.DAYS.between(first, last).toInt() + 1
+
+    /** Every date of the stretch, [first] to [last]. */
+    val dates: List<LocalDate> get() = first.datesUntil(last.plusDays(1)).toList()
 }
 
 /** [dates] grouped into maximal stretches of consecutive days, earliest first. */

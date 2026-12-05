@@ -197,7 +197,7 @@ object DtoMapping {
     /** A race result the user entered, as stored in the preferences. */
     fun manualRace(r: ManualRaceRecord): ManualRaceResult = ManualRaceResult(LocalDate.parse(r.date), r.distanceMeters, r.timeSeconds)
 
-    /** An injury report as stored in the preferences; it is active while `resolvedOn` is unset. */
+    /** A plan's progression basis as its record stores it. */
     fun progressionBasis(r: ProgressionBasisRecord): ProgressionBasis =
         ProgressionBasis(r.currentVolume, r.establishedVolume, r.recentInjury, r.recentLongestRun, r.currentVolumeEdited)
 
@@ -215,6 +215,7 @@ object DtoMapping {
             ProgressionBasisRecord(it, basis.establishedVolume, basis.recentInjury, basis.recentLongestRun, basis.currentVolumeEdited)
         }
 
+    /** An injury report as stored in the preferences; it is active while `resolvedOn` is unset. */
     fun injuryReport(r: InjuryReportRecord): InjuryReport =
         InjuryReport(LocalDate.parse(r.startDate), r.note, r.resolvedOn?.let(LocalDate::parse))
 
@@ -297,7 +298,7 @@ object DtoMapping {
      */
     fun planIntent(record: PlanRecord): PlanIntent {
         val (away, limited) = record.stretches.partition { Availabilities.parse(it.availability) == Availability.UNAVAILABLE }
-        val dates = { r: StretchRecord -> stretch(r).let { it.first.datesUntil(it.last.plusDays(1)).toList() } }
+        val dates = { r: StretchRecord -> stretch(r).dates }
         return PlanIntent(
             planType = PlanType.valueOf(record.planType),
             downWeekIndexes = record.downWeekIndexes.toSet(),

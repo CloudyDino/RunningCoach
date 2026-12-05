@@ -16,7 +16,6 @@ import com.runningcoach.app.prefsIo
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.InjuryReportRecord
-import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.Suggestion
@@ -28,8 +27,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.serialization.SerializationException
-import java.io.IOException
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -253,7 +250,7 @@ class SuggestionsHolder(
      * Runs [write] for [athleteId] and [show]s its result, then analyses again when [show] says the listed edits are out
      * of date; a thrown failure drops the listed edits, with [check] saying what to look at in intervals.icu.
      */
-    private fun <R> launchWrite(
+    private fun <R : Any> launchWrite(
         athleteId: String,
         check: String,
         write: suspend () -> R,
@@ -261,20 +258,9 @@ class SuggestionsHolder(
     ): Job {
         mutableState.update { it.copy(error = null, result = null, revision = null) }
         return scope.launch {
-            val failure =
-                try {
-                    val result = write()
-                    if (athleteId != session.selectedAthleteId.value) return@launch
-                    if (show(result)) analyse().join()
-                    return@launch
-                } catch (e: IntervalsApiException) {
-                    e
-                } catch (e: IOException) {
-                    e
-                } catch (e: SerializationException) {
-                    e
-                }
-            stopped(athleteId, failure, check)
+            val result = stoppable({ stopped(athleteId, it, check) }) { write() } ?: return@launch
+            if (athleteId != session.selectedAthleteId.value) return@launch
+            if (show(result)) analyse().join()
         }
     }
 
@@ -355,7 +341,7 @@ class SuggestionsHolder(
             // Until this analysis succeeds, the previous one's cards belong to another folder or to the plan before a write.
             mutableState.update { it.withoutActions() }
             val athleteId = session.selectedAthleteId.value
-            val context = prefsOrLoadException { analysis.analyse(state.value.selectedFolderId, methodOverride) }
+            val context = analysis.analyse(state.value.selectedFolderId, methodOverride)
             val at = LocalTime.now(session.services.clock)
             mutableState.update { it.copy(context = context, selectedFolderId = context.folderId, analysedAt = at) }
             countWritable(athleteId, context)
@@ -388,16 +374,6 @@ class SuggestionsHolder(
         } catch (e: PreferencesException) {
             mutableState.update { it.copy(error = e.message) }
             false
-        }
-
-    /** Runs [block], turning a preferences-file failure into a [LoadException] the load reports. */
-    private suspend fun <T> prefsOrLoadException(block: suspend () -> T): T =
-        try {
-            block()
-        } catch (e: IOException) {
-            throw LoadException("Could not read the preferences file: ${e.message}", e)
-        } catch (e: SerializationException) {
-            throw LoadException("Could not read the preferences file: ${e.message}", e)
         }
 
     /** This state without the listed edits, accept context and pending confirmation, which may rest on inputs that no longer hold. */

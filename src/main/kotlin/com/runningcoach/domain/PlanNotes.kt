@@ -46,10 +46,4 @@ object PlanNotes {
         "Predicted from VDOT ${formatOneDecimal(vdot)} ($anchorName, ${anchorDate.format(DAY_MONTH)})" +
             (if (gain > 0) " + expected gain over $fullWeeks weeks (+$gain VDOT)" else "") +
             (if (weeksAway > 0) " − ${countOf(weeksAway.toLong(), "week")} away (+$weeksAway%)" else "")
-
-    /** [n] [unit]s, or `1 [unit]`. */
-    fun countOf(
-        n: Long,
-        unit: String,
-    ): String = if (n == 1L) "1 $unit" else "$n ${unit}s"
 }

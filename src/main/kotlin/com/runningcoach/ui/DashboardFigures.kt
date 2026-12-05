@@ -18,6 +18,7 @@ import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.Zone
+import com.runningcoach.domain.countOf
 import com.runningcoach.domain.leadInWeeks
 import com.runningcoach.domain.leaves
 import com.runningcoach.domain.methodImpliedBy
@@ -185,7 +186,7 @@ fun othersFlagged(
 fun WeekProgress.sentence(units: Units): String {
     val since = activeSpan?.let { "${it.kind.displayName} since ${it.first.format(Dates.weekdayDayMonth)}. " }.orEmpty()
     if (planned == 0) {
-        return since + if (runs == 0) "No runs yet this week." else "$runs ${if (runs == 1) "run" else "runs"} so far this week."
+        return since + if (runs == 0) "No runs yet this week." else "${countOf(runs, "run")} so far this week."
     }
     val toGo = if (toGoM > 0) ", ${units.distanceWithUnit(toGoM)} to go." else "."
     val missedText = if (missed > 0) " $missed missed." else ""

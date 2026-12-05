@@ -1312,6 +1312,7 @@ internal class PlanContext(
                     .sumOf { it.volume }
         // Full-week positions of the weeks built around time away, race week included.
         val away = heldWeeks.filter { it >= spec.leadInWeeks }.map { it - spec.leadInWeeks }.toSet()
+        val recovery = !spec.goal.type.hasLongRuns
         val exceptions =
             (
                 training.drop(spec.leadInWeeks).map { it.workouts } +
@@ -1323,11 +1324,6 @@ internal class PlanContext(
                 // limited weekdays leave too few run days for one (AC 40, 58), and every recovery week (AC 126), which
                 // the analysis does not hold to the share either ([PlanType.hasLongRuns]).
                 .filterNot { (i, workouts) ->
-                    val recovery =
-                        when (spec.goal.type) {
-                            PlanType.POST_RACE -> true
-                            PlanType.RACE, PlanType.BASE, PlanType.MAINTENANCE -> false
-                        }
                     (i in away || fullWeekRoles.long == null || recovery) && workouts.none { it.kind == WorkoutKind.LONG }
                 }.filter { longRunShareExceeded(it.value) }
                 .map { it.index }

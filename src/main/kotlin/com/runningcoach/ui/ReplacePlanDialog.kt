@@ -29,6 +29,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.runningcoach.app.ReplaceInfo
 import com.runningcoach.domain.GeneratedPlan
+import com.runningcoach.domain.countOf
 import com.runningcoach.domain.formatDuration
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
@@ -63,7 +64,7 @@ internal fun replacePlanText(
 ): String {
     val from = info.deleteFrom ?: return "\"${info.currentPlanName}\" is applied. $consequence $OLD_WORKOUTS_KEPT_NO_TIMEZONE"
     val count = info.futureWorkoutEventCount
-    val workouts = "$count planned ${if (count == 1) "workout" else "workouts"}"
+    val workouts = countOf(count, "planned workout")
     return "\"${info.currentPlanName}\" is applied. $consequence $workouts from ${from.format(Dates.weekdayDayMonth)} on " +
         "will be deleted from intervals.icu."
 }
@@ -103,7 +104,7 @@ internal fun applyLabel(review: ReplaceReview): String = "Apply to ${calendarOf(
 
 /** What the write adds, as in "Adds 63 workouts from Thu 10 Dec to Sun 21 Mar." */
 internal fun addsText(adds: AddedWorkouts): String =
-    "Adds ${adds.count} ${if (adds.count == 1) "workout" else "workouts"} from ${adds.first.format(Dates.weekdayDayMonth)} to " +
+    "Adds ${countOf(adds.count, "workout")} from ${adds.first.format(Dates.weekdayDayMonth)} to " +
         "${adds.last.format(Dates.weekdayDayMonth)}."
 
 /** The goal line, as in "Goal moves from 1:45:00 to 1:46:03." */

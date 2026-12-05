@@ -33,7 +33,6 @@ import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.mondayOnOrBefore
-import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
 import java.time.LocalDate
 
@@ -121,11 +120,32 @@ internal fun currentAnchor(
     runs: List<RunActivity>,
     settings: AthleteSettings,
     today: LocalDate,
-): AnchorCandidate? =
-    AnchorSelector.defaultAnchor(
-        AnchorSelector.candidates(runs, settings.hardEffortActivityIds, settings.manualRaceResults.map(DtoMapping::manualRace), today),
-        today,
-    )
+): AnchorCandidate? = AnchorSelector.defaultAnchor(anchorCandidates(runs, settings, today), today)
+
+/** The fitness anchors as of [today] among [runs] and [settings]' marked hard efforts and hand-entered results. */
+internal fun anchorCandidates(
+    runs: List<RunActivity>,
+    settings: AthleteSettings,
+    today: LocalDate,
+): List<AnchorCandidate> =
+    AnchorSelector.candidates(runs, settings.hardEffortActivityIds, settings.manualRaceResults.map(DtoMapping::manualRace), today)
+
+/** The athlete's own volume ceiling in [unit], metres or seconds; null for the default. */
+internal fun AthleteSettings.ceiling(unit: VolumeUnit): Double? =
+    when (unit) {
+        VolumeUnit.DISTANCE_M -> volumeCeilingMeters
+        VolumeUnit.TIME_SEC -> volumeCeilingSeconds
+    }
+
+/** These settings with the volume ceiling in [unit] set to [value]; null removes it, so the default applies. */
+internal fun AthleteSettings.withCeiling(
+    unit: VolumeUnit,
+    value: Double?,
+): AthleteSettings =
+    when (unit) {
+        VolumeUnit.DISTANCE_M -> copy(volumeCeilingMeters = value)
+        VolumeUnit.TIME_SEC -> copy(volumeCeilingSeconds = value)
+    }
 
 /** The method this record names, null for a name the app does not know. */
 val PlanRecord.methodId: MethodId? get() = MethodId.entries.firstOrNull { it.name == method }
@@ -203,7 +223,7 @@ class AnalysisService(
         val today = session.today(planDto)
         val folders = session.ownerFolders()
         val folder = folders.firstOrNull { it.id == (folderId ?: planDto.trainingPlanId) }
-        val prefs = withContext(session.services.ioDispatcher) { session.services.prefs.load() }
+        val prefs = session.services.prefsIo("read") { it.load() }
         val settings = prefs.settings(athleteId)
         val record = folder?.let { f -> prefs.plans[f.id.toString()] ?: methodOverride?.let { storeMethod(f.id, athleteId, it) } }
         val methodId = record?.methodId
@@ -357,14 +377,7 @@ class AnalysisService(
         unit: VolumeUnit,
         appliedPlan: AnalysedPlan?,
         record: PlanRecord?,
-    ): Double? {
-        val override =
-            when (unit) {
-                VolumeUnit.DISTANCE_M -> settings.volumeCeilingMeters
-                VolumeUnit.TIME_SEC -> settings.volumeCeilingSeconds
-            }
-        return Analytics.effectiveCeiling(override, appliedPlan, record?.peakCeiling)
-    }
+    ): Double? = Analytics.effectiveCeiling(settings.ceiling(unit), appliedPlan, record?.peakCeiling)
 
     /** Stores [method] as folder [folderId]'s record, so later analyses and verifications use it; the folder stays external. */
     private suspend fun storeMethod(
@@ -380,9 +393,7 @@ class AnalysisService(
                 method = method.name,
                 origin = PlanOrigin.EXTERNAL,
             )
-        withContext(session.services.ioDispatcher) {
-            session.services.prefs.update { it.copy(plans = it.plans + (folderId.toString() to record)) }
-        }
+        session.services.prefsIo("use") { it.update { p -> p.copy(plans = p.plans + (folderId.toString() to record)) } }
         return record
     }
 

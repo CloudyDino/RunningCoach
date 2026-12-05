@@ -22,7 +22,7 @@ data class PlanAvailability(
     fun awayStretches(): List<DateStretch> =
         stretchesOf(
             days.filterValues { it.availability == Availability.UNAVAILABLE }.keys +
-                earlierStretches.flatMap { it.first.datesUntil(it.last.plusDays(1)).toList() },
+                earlierStretches.flatMap { it.dates },
         )
 
     /** The maximal runs of consecutive LIMITED [days]: they add no return window (AC 38), but their weeks are held (AC 96). */

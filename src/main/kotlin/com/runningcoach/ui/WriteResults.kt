@@ -15,6 +15,7 @@ import com.runningcoach.app.ReplaceInfo
 import com.runningcoach.app.WrittenObject
 import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.VerificationReport
+import com.runningcoach.domain.countOf
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.Muted
@@ -45,7 +46,7 @@ internal fun createdDetail(
             ?.takeIf { result.applied && result.deleteFailure == null && it.futureWorkoutEventCount > 0 }
             ?.deleteFrom
     return listOfNotNull(
-        "$written ${if (written == 1) "workout" else "workouts"} written",
+        "${countOf(written, "workout")} written",
         removedFrom?.let { "Old workouts from ${it.format(Dates.weekdayDayMonth)} on removed" },
         checksPassed(result.report),
     ).joinToString(" · ")
@@ -58,7 +59,7 @@ internal fun acceptedDetail(
 ): String {
     val workouts = written.count { it.type == WrittenObject.WORKOUT }
     return listOfNotNull(
-        workouts.takeIf { it > 0 }?.let { "$it ${if (it == 1) "workout" else "workouts"} written" },
+        workouts.takeIf { it > 0 }?.let { "${countOf(it, "workout")} written" },
         "plan applied again".takeIf { written.any { it.type == WrittenObject.TRAINING_PLAN } },
         "Run threshold pace changed".takeIf { written.any { it.type == WrittenObject.SPORT_SETTINGS } },
         checksPassed(report),
