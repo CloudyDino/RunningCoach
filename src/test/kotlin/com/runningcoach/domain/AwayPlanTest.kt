@@ -138,31 +138,34 @@ class AwayPlanTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("com.runningcoach.testing.PlanFixtures#methods")
     fun `an away day in the peak week leaves the taper targets at shares of the unscaled peak (AC 43, 44)`(method: TrainingMethod) {
-        val (plan, noAway) = plans(athleteRequest(method, availability = PlanFixtures.away(day(8, TUESDAY)..day(8, WEDNESDAY))))
-        val peak = plan.spec.peakWeekIndex
+        val peak = spec(athleteRequest(method)).peakWeekIndex
+        val (plan, noAway) = plans(athleteRequest(method, availability = PlanFixtures.away(day(peak, TUESDAY)..day(peak, WEDNESDAY))))
         val volumes = { p: GeneratedPlan -> (0 until p.spec.weeks).map { PlanFixtures.weekStepVolume(p, it, method.volumeUnit) } }
         val rounding = ProgressionRule.volumeStep(method.volumeUnit)
 
-        assertEquals(8, peak)
+        assertEquals(peak, plan.spec.peakWeekIndex)
         assertTrue(volumes(plan)[peak] < volumes(noAway)[peak], "the peak is scaled")
-        assertEquals(TAPER_SHARES[0] * volumes(noAway)[peak], volumes(plan)[peak + 1], rounding, "AC 44 week F-2")
-        assertEquals(volumes(noAway).subList(peak + 1, peak + 3), volumes(plan).subList(peak + 1, peak + 3), "AC 44 taper weeks")
+        checkNotNull(plan.spec.taper).weekShares.forEachIndexed { i, share ->
+            assertEquals(share * volumes(noAway)[peak], volumes(plan)[peak + 1 + i], rounding, "AC 44 taper week ${i + 1}")
+        }
+        assertEquals(volumes(noAway).drop(peak + 1), volumes(plan).drop(peak + 1), "AC 44 taper and race weeks")
         AwayChecks.assertAwayPlan(plan, noAway)
     }
 
     @Test
     fun `a Daniels 12-week plan with Tue-Thu of the first taper week away keeps its taper windows and its race (AC 45)`() {
         val method = DanielsMethod()
-        val (plan, noAway) = plans(athleteRequest(method, availability = PlanFixtures.away(day(9, TUESDAY)..day(9, THURSDAY))))
+        val (plan, noAway) = plans(athleteRequest(method, availability = PlanFixtures.away(day(10, TUESDAY)..day(10, THURSDAY))))
         val spec = plan.spec
         val week = plan.workouts.filter { it.weekIndex == spec.peakWeekIndex + 1 }
         val daysBefore = { w: PlannedWorkout -> ChronoUnit.DAYS.between(w.date, spec.raceDate) }
 
-        assertEquals(spec.peakWeekIndex + 1, 9)
+        // A 10K's one taper week, the last before race week.
+        assertEquals(spec.peakWeekIndex + 1, 10)
         assertTrue(week.none { it.date.dayOfWeek in TUESDAY..THURSDAY }, "$week")
         assertTrue(plan.workouts.filter { it.kind == WorkoutKind.QUALITY }.all { daysBefore(it) >= method.qualityMinDaysBeforeRace })
         assertTrue(plan.workouts.filter { it.kind == WorkoutKind.LONG }.all { daysBefore(it) >= method.longRunMinDaysBeforeRace })
-        assertTrue(volume(week) <= TAPER_SHARES[0] * noAway.weekVolume(spec.peakWeekIndex) + 1e-6, "${volume(week)}")
+        assertTrue(volume(week) <= checkNotNull(spec.taper).weekShares[0] * noAway.weekVolume(spec.peakWeekIndex) + 1e-6, "${volume(week)}")
         AwayChecks.assertAwayPlan(plan, noAway)
     }
 
@@ -172,7 +175,7 @@ class AwayPlanTest {
         method: TrainingMethod,
     ) {
         val noAwaySpec = spec(athleteRequest(method, raceDay = MONDAY))
-        val f1 = noAwaySpec.peakWeekIndex + 2
+        val f1 = noAwaySpec.weeks - 2
         val sessionDay = schedule(noAwaySpec).qualityDays.first()
         // The long-run day and a session day away: both move to days 1 to 5 before the race, inside their windows.
         val away = PlanFixtures.away(day(f1, SUNDAY)..day(f1, SUNDAY), day(f1, sessionDay)..day(f1, sessionDay))
@@ -294,9 +297,9 @@ class AwayPlanTest {
         // The peak (position 3) scaled under the weeks before it, and a taper week (4) no higher than the week after it.
         val volumes = listOf(10.0, 12.0, 13.0, 8.0, 11.0, 11.0, 5.0)
 
-        assertTrue(!DanielsPlanBuilder.shapeHolds(volumes, emptySet()))
-        assertTrue(DanielsPlanBuilder.shapeHolds(volumes, setOf(3, 4)))
-        assertTrue(!DanielsPlanBuilder.shapeHolds(volumes, setOf(3)))
+        assertTrue(!DanielsPlanBuilder.shapeHolds(volumes, 3, emptySet()))
+        assertTrue(DanielsPlanBuilder.shapeHolds(volumes, 3, setOf(3, 4)))
+        assertTrue(!DanielsPlanBuilder.shapeHolds(volumes, 3, setOf(3)))
     }
 
     @Test

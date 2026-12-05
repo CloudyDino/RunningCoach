@@ -5,7 +5,9 @@ import java.time.LocalDate
 
 /**
  * What a plan meant its weeks to be, so the rules and checks judge it by that rather than by its bare volumes (SPEC
- * AC 178–185): its type; its down weeks (week indexes from the folder start), each with the longest run of the week it
+ * AC 178–185): its type; a race plan's taper weeks before race week ([TaperShape.weeks]; null in a plan from before
+ * they were stored, which [peakWeeksBeforeRace] reads as [TaperShape.LEGACY_WEEKS]); its down weeks (week indexes
+ * from the folder start), each with the longest run of the week it
  * replaced, which guards the runs after it as that week did ([replacedLongestRuns], absent from records written before
  * it), and that week's volume, which stands for the down week in V_pre ([replacedVolumes], AC 35); the away stretches and dated limited stretches it was built around, and those of the latter whose days carry a
  * cap ([cappedStretches]); its limited weekdays with their caps in seconds (null: none); the cap of each day it holds
@@ -14,6 +16,7 @@ import java.time.LocalDate
  */
 data class PlanIntent(
     val planType: PlanType = PlanType.RACE,
+    val taperWeeks: Int? = null,
     val downWeekIndexes: Set<Int> = emptySet(),
     val replacedLongestRuns: Map<Int, Double> = emptyMap(),
     val replacedVolumes: Map<Int, Double> = emptyMap(),
@@ -25,6 +28,9 @@ data class PlanIntent(
     val levels: WeekLevels? = null,
     val realignedLayoff: DateStretch? = null,
 ) {
+    /** How many weeks before race week a race plan's volume peaks: its taper weeks, then race week. */
+    val peakWeeksBeforeRace: Int get() = (taperWeeks ?: TaperShape.LEGACY_WEEKS) + 1
+
     /**
      * The return window after each away stretch (SPEC AC 31–34). A stretch lying wholly in the lead-in that begins on
      * [startDate] has one only when it is 6 days long, the whole lead-in (AC 213).

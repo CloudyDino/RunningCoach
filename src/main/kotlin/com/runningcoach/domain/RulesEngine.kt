@@ -92,7 +92,7 @@ object RulesEngine {
         val byRule = analyse(input).groupBy { it.ruleId }
         return Rule.entries
             .filter { it.checks(plan.method.id, intent.planType) }
-            .map { RuleCheck(it, byRule[it.id]?.firstOrNull()) }
+            .map { RuleCheck(it, byRule[it.id]?.firstOrNull(), checkNotNull(it.checkName(intent))) }
     }
 
     private fun drafts(input: AnalysisInput): List<RuleDraft> {

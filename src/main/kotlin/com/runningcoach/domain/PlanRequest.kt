@@ -93,8 +93,18 @@ data class PlanSpec(
     /** Full weeks F, race week included. */
     val fullWeeks: Int get() = weeks - leadInWeeks
 
+    /**
+     * The race plan's taper, as its method gives it for the race distance and [currentVolume] ([TrainingMethod.taperShape])
+     * and the race's weekday ([TaperShape.forRaceOn]); null for a plan without a race.
+     */
+    val taper: TaperShape?
+        get() =
+            (goal as? PlanGoal.Race)?.let {
+                method.taperShape(it.distanceM, currentVolume).forRaceOn(it.date.dayOfWeek, method.longRunMinDaysBeforeRace)
+            }
+
     /** Build weeks B ([PlanType.buildWeeks]). */
-    val buildWeeks: Int get() = goal.type.buildWeeks(fullWeeks)
+    val buildWeeks: Int get() = goal.type.buildWeeks(fullWeeks, taper?.weeks ?: 0)
 
     /**
      * The plan's last day: race day, a Post-race plan's last recovery day (AC 128), or the Sunday of the last full week of

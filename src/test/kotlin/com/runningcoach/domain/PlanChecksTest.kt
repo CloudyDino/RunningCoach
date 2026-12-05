@@ -122,7 +122,7 @@ class PlanChecksTest {
     fun `AC 181 rule 5 leaves a taper week holding an away day out of the fall after the peak`() {
         val plan = planAtDefault(DanielsMethod(), HALF_MARATHON_M)
         val peak = plan.weekVolume(plan.spec.peakWeekIndex)
-        // Taper week F-1 lengthened above week F-2, still under the peak.
+        // Race week lengthened above the half's taper week F-1, still under the peak.
         val week = plan.spec.peakWeekIndex + 2
         val raised = lengthenedEasyRun(plan, week, plan.weekVolume(week - 1) - plan.weekVolume(week) + 0.05 * peak)
         val day = plan.spec.folderStart.plusWeeks(week.toLong())
@@ -172,20 +172,21 @@ class PlanChecksTest {
             p: GeneratedPlan,
             week: Int,
             ->
-            p.copy(intent = PlanIntent(awayStretches = listOf(DateStretch(dayIn(week), dayIn(week)))))
+            p.copy(intent = p.intent.copy(awayStretches = listOf(DateStretch(dayIn(week), dayIn(week)))))
         }
         // Cut easy running also puts the sessions over their share caps (rule 3), which is not what is judged here.
         val r5 = { p: GeneratedPlan ->
             RulesEngine.planChecks(p, PlanFixtures.TODAY).filter { it.rule == Rule.R5 && it.finding != null }.map { it.rule }
         }
-        // F-2 cut below F-1: F-1 no longer falls from the week before, unless F-2 is left out as the week compared against.
-        val lowF2 = scaledEasyRunning(plan, peak + 1, 0.5)
+        // The half's taper week F-1 cut below race week: race week no longer falls from the week before, unless F-1 is left
+        // out as the week compared against.
+        val lowF1 = scaledEasyRunning(plan, peak + 1, 0.5)
         // The peak cut below the weeks before it: none of them is above an exempt peak.
         val lowPeak = scaledEasyRunning(plan, peak, 0.5)
 
-        assertTrue(lowF2.weekVolume(peak + 1) < lowF2.weekVolume(peak + 2), "${lowF2.weekVolume(peak + 1)}")
-        assertEquals(listOf(Rule.R5), r5(lowF2))
-        assertEquals(emptyList(), r5(exempting(lowF2, peak + 1)))
+        assertTrue(lowF1.weekVolume(peak + 1) < lowF1.weekVolume(peak + 2), "${lowF1.weekVolume(peak + 1)}")
+        assertEquals(listOf(Rule.R5), r5(lowF1))
+        assertEquals(emptyList(), r5(exempting(lowF1, peak + 1)))
         assertTrue((0 until peak).any { lowPeak.weekVolume(it) > lowPeak.weekVolume(peak) }, "${lowPeak.weekVolume(peak)}")
         assertEquals(listOf(Rule.R5), r5(lowPeak))
         assertEquals(emptyList(), r5(exempting(lowPeak, peak)))

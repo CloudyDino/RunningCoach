@@ -4,7 +4,7 @@ import kotlin.math.min
 
 /**
  * Norwegian Singles time-based weeks, the template shape of `R/scripts/build_feb_singles_plan.py` (no Copeland
- * tables): weekly minutes rising along the progression rule to a peak 3 weeks before race week, then tapering;
+ * tables): weekly minutes rising along the progression rule to a peak before the race distance's taper, then tapering;
  * sub-threshold sessions rotating 3-, 6- and 10-minute reps with walk recoveries; easy runs and the long run
  * share the rest. Every step is timed except the race.
  */
@@ -15,8 +15,6 @@ internal object SinglesPlanBuilder : MethodPlanBuilder {
     // Sub-T rep time across a week's sessions, as a share of the week (about a quarter in Copeland).
     private const val SUB_T_SHARE = 0.25
 
-    // Copeland's short taper cuts easy running by 30-40%.
-    private const val RACE_WEEK_SHARE = 0.6
     private const val WARM_UP_SEC = 600
     private const val MINUTE = SECONDS_PER_MINUTE.toDouble()
 
@@ -61,13 +59,13 @@ internal object SinglesPlanBuilder : MethodPlanBuilder {
         return if (sessions.any { it == null }) null else sessions.filterNotNull()
     }
 
-    /** [RACE_WEEK_SHARE] of the peak week (SPEC AC 55), and race week with the race no higher than the peak (AC 54). */
+    /** The taper's race-week share of the peak week (SPEC AC 55), and race week with the race no higher than the peak (AC 54). */
     override fun raceWeekBudget(
         plan: PlanContext,
         peakVolume: Double,
         lastWeekVolume: Double,
         raceVolume: Double,
-    ): Double = min(RACE_WEEK_SHARE * peakVolume, peakVolume - raceVolume)
+    ): Double = min(plan.taper.raceWeekShare * peakVolume, peakVolume - raceVolume)
 
     /**
      * Warm-up, as many reps as [repBudgetSec] holds (so within [TrainingMethod.thresholdMaxSecPerSession] of sub-T,

@@ -65,7 +65,7 @@ enum class Rule(
         RuleIds.rule(5),
         "Volume",
         null,
-        "Volume peaks three weeks out, then falls every week",
+        "Volume peaks before the taper, then falls every week",
         methods = setOf(MethodId.DANIELS),
         planTypes = setOf(PlanType.RACE),
     ),
@@ -83,6 +83,16 @@ enum class Rule(
     /** Whether this rule holds for plans of [method]; a rule that does not would pass them by having nothing to judge. */
     fun appliesTo(method: MethodId): Boolean = method in methods
 
+    /**
+     * The name of this rule's check ([checkName]) on a plan of [intent]: rule 5's says how many weeks before race week the
+     * plan's taper puts its peak.
+     */
+    fun checkName(intent: PlanIntent): String? =
+        when (this) {
+            R5 -> "Volume peaks ${countOf(intent.peakWeeksBeforeRace, "week")} out, then falls every week"
+            else -> checkName
+        }
+
     /** Whether a plan of [method] and [type] is checked by this rule: it has a [checkName] and holds for both. */
     fun checks(
         method: MethodId,
@@ -97,8 +107,12 @@ enum class Rule(
     }
 }
 
-/** One plan-shape rule's verdict on a plan: [finding] is its first suggestion, null when the plan passes it. */
+/**
+ * One plan-shape rule's verdict on a plan: [finding] is its first suggestion, null when the plan passes it; [name] is
+ * the check's name on that plan ([Rule.checkName]).
+ */
 data class RuleCheck(
     val rule: Rule,
     val finding: Suggestion?,
+    val name: String,
 )

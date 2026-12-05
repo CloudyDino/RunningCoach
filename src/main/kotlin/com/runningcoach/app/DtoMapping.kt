@@ -275,7 +275,7 @@ object DtoMapping {
     }
 
     /**
-     * This record storing [intent], [planIntent]'s inverse (SPEC AC 185, 224): its plan type, down weeks, the volumes
+     * This record storing [intent], [planIntent]'s inverse (SPEC AC 185, 224): its plan type, taper weeks, down weeks, the volumes
      * and longest runs of the weeks they replaced, its away stretches and the [limitedSpans] its limited stretches are,
      * each with its cap, its limited weekdays, run caps, levels and realigned layoff.
      */
@@ -285,6 +285,7 @@ object DtoMapping {
     ): PlanRecord =
         copy(
             planType = intent.planType.name,
+            taperWeeks = intent.taperWeeks,
             downWeekIndexes = intent.downWeekIndexes.sorted(),
             replacedLongestRuns = intent.replacedLongestRuns,
             replacedVolumes = intent.replacedVolumes,
@@ -314,6 +315,7 @@ object DtoMapping {
         val dates = { r: StretchRecord -> stretch(r).dates }
         return PlanIntent(
             planType = PlanType.valueOf(record.planType),
+            taperWeeks = record.taperWeeks,
             downWeekIndexes = record.downWeekIndexes.toSet(),
             replacedLongestRuns = record.replacedLongestRuns,
             replacedVolumes = record.replacedVolumes,

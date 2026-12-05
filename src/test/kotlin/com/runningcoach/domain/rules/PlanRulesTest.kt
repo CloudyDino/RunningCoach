@@ -401,7 +401,11 @@ class PlanRulesTest {
             }
         val folder = FolderSnapshot(RuleFixtures.FOLDER_ID, spec.name, spec.folderStart)
         val plan = WorkoutClassifier.classify(folder, workouts, spec.method, spec.raceDate, requestedStartDate = spec.startDate)
-        return input(plan, today = spec.folderStart).copy(runsPerWeek = spec.runsPerWeek, volumeCeiling = spec.volumeCeiling)
+        return input(plan, today = spec.folderStart).copy(
+            runsPerWeek = spec.runsPerWeek,
+            volumeCeiling = spec.volumeCeiling,
+            planIntent = generated.intent,
+        )
     }
 
     @Test

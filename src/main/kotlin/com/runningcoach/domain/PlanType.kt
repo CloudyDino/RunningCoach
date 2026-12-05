@@ -21,14 +21,17 @@ enum class PlanType {
             }
 
     /**
-     * Build weeks B of a plan of [fullWeeks] full weeks: F − 3 for a race plan, ending at the peak week before the taper
-     * weeks and race week (SPEC AC 53, 144); every full week of a Base plan, building to its target (AC 111), and of a
-     * Maintenance plan, held at its flat level (AC 119); none in a Post-race plan, whose recovery weeks are no build
-     * (AC 126).
+     * Build weeks B of a plan of [fullWeeks] full weeks: F − 1 − [taperWeeks] for a race plan, ending at the peak week
+     * before its taper weeks and race week (SPEC AC 53, 144); every full week of a Base plan, building to its target
+     * (AC 111), and of a Maintenance plan, held at its flat level (AC 119); none in a Post-race plan, whose recovery
+     * weeks are no build (AC 126).
      */
-    fun buildWeeks(fullWeeks: Int): Int =
+    fun buildWeeks(
+        fullWeeks: Int,
+        taperWeeks: Int,
+    ): Int =
         when (this) {
-            RACE -> (fullWeeks - 1 - TAPER_SHARES.size).coerceAtLeast(0)
+            RACE -> (fullWeeks - 1 - taperWeeks).coerceAtLeast(0)
             BASE, MAINTENANCE -> fullWeeks
             POST_RACE -> 0
         }

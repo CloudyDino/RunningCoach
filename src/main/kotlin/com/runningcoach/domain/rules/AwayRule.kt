@@ -155,7 +155,9 @@ private class Away(
         // A return running into the peak or taper suggests a later race, or realigning the plan to the race (AC 77), where
         // the plan is realigned at all (the analysis sets its realign input only then).
         val laterRace =
-            input.raceDate?.takeIf { input.planIntent.planType.hasRace }?.let { LaterRaceNote.forRace(it, listOfNotNull(window)) }
+            input.raceDate?.takeIf { input.planIntent.planType.hasRace }?.let {
+                LaterRaceNote.forRace(it, input.planIntent.peakWeeksBeforeRace, listOfNotNull(window))
+            }
         return RuleDraft(
             ruleId = RuleIds.AWAY,
             reason = reason(stretch, window, revision.vPre, revision.moved),

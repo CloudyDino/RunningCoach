@@ -12,6 +12,7 @@ import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.DateStretch
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.HALF_MARATHON_M
+import com.runningcoach.domain.MARATHON_M
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.PlanAvailability
 import com.runningcoach.domain.PlanGenerator
@@ -116,6 +117,8 @@ class PlanRecordMappingTest {
                 peakCeiling = spec.volumeCeiling,
                 basis = ProgressionBasisRecord(spec.currentVolume, recentLongestRun = spec.basis.recentLongestRun),
                 planType = "RACE",
+                // A 10K tapers over one week before race week.
+                taperWeeks = 1,
                 downWeekEvery = method.defaultDownWeekEvery,
                 downWeekIndexes = downWeeks,
                 replacedLongestRuns = downWeeks.associateWith { i -> off.workouts.filter { it.weekIndex == i }.maxOf { it.volume } },
@@ -166,6 +169,28 @@ class PlanRecordMappingTest {
         val suggestions = PlanFixtures.analyse(plan, DtoMapping.planIntent(legacy))
         assertTrue(suggestions.isNotEmpty())
         assertEquals(PlanFixtures.analyse(plan, PlanIntent.NONE), suggestions)
+    }
+
+    @Test
+    fun `a race record from before taper weeks were stored judges its plan by the peak 3 weeks out every plan then had`() {
+        // A Daniels marathon still tapers as every race plan did then: the peak 3 weeks before race week.
+        val method = DanielsMethod()
+        val request =
+            PlanFixtures.request(
+                method,
+                raceDistanceM = MARATHON_M,
+                ceiling = PlanFixtures.athleteVolume(method),
+                currentVolume = PlanFixtures.athleteVolume(method),
+                recentLongestRun = PlanFixtures.athleteLongestRun(method),
+            )
+        val plan = PlanFixtures.generate(request)
+        val legacy = DtoMapping.planRecord(plan, FOLDER_ID, OWNER, ATHLETE).copy(taperWeeks = null)
+        val rule5 = { record: PlanRecord -> PlanFixtures.analyse(plan, DtoMapping.planIntent(record)).filter { it.ruleId == Rule.R5.id } }
+
+        assertEquals(2, plan.intent.taperWeeks)
+        assertEquals(3, DtoMapping.planIntent(legacy).peakWeeksBeforeRace)
+        assertEquals(emptyList(), rule5(legacy))
+        assertEquals(1, rule5(legacy.copy(taperWeeks = 1)).size, "judged by a 10K's taper, the plan peaks a week early")
     }
 
     @Test

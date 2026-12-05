@@ -440,7 +440,7 @@ object Realigner {
     }
 
     /** The check names of the findings among these. */
-    private fun List<RuleCheck>.failing(): List<String> = mapNotNull { check -> check.rule.checkName?.takeIf { check.finding != null } }
+    private fun List<RuleCheck>.failing(): List<String> = mapNotNull { check -> check.name.takeIf { check.finding != null } }
 
     /**
      * The goal line and moved goal of a Race plan racing on [race] with a goal (SPEC AC 148, 214): from [layoff] and the

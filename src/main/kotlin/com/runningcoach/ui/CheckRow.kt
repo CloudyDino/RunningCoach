@@ -50,7 +50,7 @@ fun checkRows(
         }
     val rules =
         RulesEngine.planChecks(plan, today).map {
-            CheckRow(checkNotNull(it.rule.checkName), it.finding == null, it.finding?.reason.orEmpty())
+            CheckRow(it.name, it.finding == null, it.finding?.reason.orEmpty())
         }
     return listOf(safeBuild) + newTerritory + rules
 }

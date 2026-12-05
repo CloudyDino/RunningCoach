@@ -153,8 +153,9 @@ object PlanOrigin {
  * null for external plans and records written before it existed. [goalTimeSec] is the optional race goal in seconds,
  * kept here only (never on an intervals.icu event); [goalBeforeLayoff] is set while it stands moved by a layoff card.
  *
- * A generated plan's intent (SPEC AC 185, `PlanIntent`): its [planType] (a `PlanType` name), its down-week interval and
- * down weeks (week indexes from the folder Monday), each down week's replaced longest run and volume, its away stretches and limited
+ * A generated plan's intent (SPEC AC 185, `PlanIntent`): its [planType] (a `PlanType` name), a race plan's [taperWeeks]
+ * before race week (null in a record from before they were stored, read as the 2 every race plan then had), its
+ * down-week interval and down weeks (week indexes from the folder Monday), each down week's replaced longest run and volume, its away stretches and limited
  * spans, its limited weekdays (`MONDAY`…`SUNDAY` to a cap in seconds, or null for none), each capped day's run cap in
  * its method's unit ([runCaps], `YYYY-MM-DD` keys; null in a record from before they were stored, whose capped days are
  * then judged by date alone), run days and long-run day, and
@@ -182,6 +183,7 @@ data class PlanRecord(
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
     val origin: String = PlanOrigin.GENERATED,
     val planType: String = RACE_PLAN_TYPE,
+    val taperWeeks: Int? = null,
     val downWeekEvery: Int? = null,
     val downWeekIndexes: List<Int> = emptyList(),
     val replacedLongestRuns: Map<Int, Double> = emptyMap(),

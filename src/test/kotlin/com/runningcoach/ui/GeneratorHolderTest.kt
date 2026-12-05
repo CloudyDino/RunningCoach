@@ -1087,15 +1087,15 @@ class GeneratorHolderTest {
             assertEquals(peak, warning.peak)
             assertEquals(peak, assertNotNull(state.defaultCeiling))
             assertEquals(peak, plan.weeks.maxOf { it.volume }, 1e-6)
-            // A 12-week plan from a Monday: 12 full weeks less the 2 taper weeks and race week build.
+            // A 12-week 10K plan from a Monday: 12 full weeks less its taper week and race week build.
             assertEquals(
-                "Reaching 50.0 mi from 20.0 mi in 9 weeks exceeds the safe build rate; the plan will peak at ${miles(peak)}. " +
+                "Reaching 50.0 mi from 20.0 mi in 10 weeks exceeds the safe build rate; the plan will peak at ${miles(peak)}. " +
                     "Your longest week-1 run is 6.0 mi; your longest recent run is 5.0 mi.",
                 warning.message(miles),
             )
             // In kilometres, the warning reads as the fields beside it do.
             val km = warning.message { Units.KILOMETRES.volume(VolumeUnit.DISTANCE_M, it) }
-            assertTrue(km.startsWith("Reaching 80.5 km from 32.2 km in 9 weeks"), km)
+            assertTrue(km.startsWith("Reaching 80.5 km from 32.2 km in 10 weeks"), km)
             session.close()
         }
 
@@ -2236,7 +2236,8 @@ class GeneratorHolderTest {
 
             val checks = holder.state.value.checks
             assertNotNull(holder.state.value.preview, "${holder.state.value.fieldErrors}")
-            val rules = Rule.entries.filter { it.checks(method, PlanType.RACE) }.map { checkNotNull(it.checkName) }
+            val intent = assertNotNull(holder.state.value.preview).intent
+            val rules = Rule.entries.filter { it.checks(method, PlanType.RACE) }.map { checkNotNull(it.checkName(intent)) }
             val newTerritory =
                 listOf(
                     "Plan peak within 1.5 × your biggest week of the past year",
@@ -2244,6 +2245,10 @@ class GeneratorHolderTest {
                 )
             assertEquals(listOf("Reaches the ceiling at the safe build rate") + newTerritory + rules, checks.map { it.name })
             assertEquals(if (method == MethodId.DANIELS) 9 else 7, checks.size)
+            // The form's 10K peaks before its one taper week.
+            if (method == MethodId.DANIELS) {
+                assertTrue("Volume peaks 2 weeks out, then falls every week" in checks.map { it.name }, "$checks")
+            }
             assertTrue(checks.all { it.passed && it.detail.isEmpty() }, "$checks")
             session.close()
         }

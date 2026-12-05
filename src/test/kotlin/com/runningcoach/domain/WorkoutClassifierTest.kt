@@ -156,7 +156,8 @@ class WorkoutClassifierTest {
 
     @Test
     fun `a Sunday lead-in long run takes no exception, so accepted edits verify with no rule 2 flag, as on Monday (AC 134)`() {
-        val mondayPlan = PlanFixtures.plan(PlanFixtures.request(method, longRunDay = DayOfWeek.SUNDAY), 1.2)
+        // At twice the minimum ceiling a week's easy runs are long enough that trimming them to a mile breaks the share.
+        val mondayPlan = PlanFixtures.plan(PlanFixtures.request(method, longRunDay = DayOfWeek.SUNDAY), 2.0)
         val sundayPlan = PlanGenerator.generate(mondayPlan.spec.copy(startDate = mondayPlan.spec.startDate.plusDays(6)))
         // The Sunday lead-in is its long run alone: 100 % of its week.
         assertEquals(listOf(WorkoutKind.LONG), sundayPlan.workouts.filter { it.weekIndex == 0 }.map { it.kind })

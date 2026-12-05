@@ -94,8 +94,9 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Away Accept end to end on [FakeIntervalsServer] (SPEC AC 69–73, 215, 219–221, 225): an applied 12-week Daniels plan,
- * built here with a down week (its fourth), by an athlete who ran every workout so far. By default it is analysed on
+ * Away Accept end to end on [FakeIntervalsServer] (SPEC AC 69–73, 215, 219–221, 225): an applied 11-week Daniels 10K plan,
+ * peaking in its ninth week before its taper week, built here with a down week (its fourth), by an athlete who ran every
+ * workout so far. By default it is analysed on
  * Wednesday of that down week with a 14-day away period in its weeks 6 and 7; a test may move [today] and the period.
  */
 class RevisionServiceTest {
@@ -106,7 +107,12 @@ class RevisionServiceTest {
     private val method = DanielsMethod()
     private val racePlan: GeneratedPlan =
         PlanFixtures.generate(
-            PlanFixtures.athleteRequest(method, ceilingFactor = RISING_CEILING, downWeekEvery = method.defaultDownWeekEvery),
+            PlanFixtures.athleteRequest(
+                method,
+                weeks = 11,
+                ceilingFactor = RISING_CEILING,
+                downWeekEvery = method.defaultDownWeekEvery,
+            ),
         )
 
     // The applied plan, by default the Race plan; [useBasePlan] makes it a Base plan from the same Monday.

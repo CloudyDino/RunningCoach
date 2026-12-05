@@ -62,7 +62,7 @@ class PlanIntentRulesTest {
         val peak = plain.spec.peakWeekIndex
         val volume = { p: GeneratedPlan, week: Int -> p.weekVolume(week) }
         val over = { week: Int -> volume(plain, peak) - volume(plain, week) + 3 * METERS_PER_MILE }
-        // Weeks above the peak (the first taper week, a build week) and a second taper week as high as the first.
+        // Weeks above the peak (the 10K's taper week, a build week) and race week as high as the taper week.
         val aboveThePeak = raised(plain, peak + 1, over(peak + 1))
         val buildAboveThePeak = raised(plain, peak - 2, over(peak - 2))
         val notFalling = raised(plain, peak + 2, volume(plain, peak + 1) - volume(plain, peak + 2))
@@ -84,7 +84,7 @@ class PlanIntentRulesTest {
 
         for ((kind, plan, intent) in cases) {
             assertEquals(1, rule5(plan, plain.intent).size, "$kind: a break without it")
-            assertEquals(emptyList(), rule5(plan, intent), kind)
+            assertEquals(emptyList(), rule5(plan, intent.copy(taperWeeks = plain.intent.taperWeeks)), kind)
         }
         val downWeeks = PlanFixtures.generate(request(daniels, downWeekEvery = daniels.defaultDownWeekEvery))
         assertTrue(downWeeks.weeks.any { it.downWeek && it.index < downWeeks.spec.peakWeekIndex }, "a pre-peak down week")

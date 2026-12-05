@@ -5,10 +5,10 @@ import kotlin.math.min
 
 /**
  * Daniels distance-based weeks, the structure of `R/scripts/build_feb_direct_plan.py` without its athlete numbers:
- * base, R, I and T phases in that order; volume rising along the progression rule to a peak 3 weeks before race week, then descending;
- * one quality session a week sized to the per-session caps; strides on one easy run as the second stimulus. A Base plan
- * adds hill sprints and keeps its T sessions to its later weeks; a Maintenance plan alternates T and R weeks (Daniels'
- * Running Formula ch. 13).
+ * base, R, I and T phases in that order; volume rising along the progression rule to a peak before the race distance's
+ * taper, then descending; one quality session a week sized to the per-session caps; strides on one easy run as the
+ * second stimulus. A Base plan adds hill sprints and keeps its T sessions to its later weeks; a Maintenance plan
+ * alternates T and R weeks (Daniels' Running Formula ch. 13).
  */
 internal object DanielsPlanBuilder : MethodPlanBuilder {
     /** Training phase of a Daniels week, in plan order. */
@@ -18,7 +18,6 @@ internal object DanielsPlanBuilder : MethodPlanBuilder {
     // weeks also keep I out of the last 3 weeks before race week.
     private const val MIN_T_WEEKS = 3
 
-    private const val RACE_WEEK_SHARE = 0.5
     private const val MAX_REPS = 8
     private const val STRIDE_REPS = 6
     private const val STRIDE_SEC = 20
@@ -37,9 +36,6 @@ internal object DanielsPlanBuilder : MethodPlanBuilder {
     private const val MAX_HILL_REPS = 6
     private const val WARM_UP_M = METERS_PER_MILE
     private val TENTH_MILE: Double = ProgressionRule.roundingUnit(VolumeUnit.DISTANCE_M)
-
-    // Weeks from the peak week to race week inclusive: the taper weeks, then race week (SPEC AC 53: peak 3 weeks out).
-    private val WEEKS_AFTER_PEAK = TAPER_SHARES.size + 1
 
     private class Rep(
         val distanceM: Double,
@@ -104,22 +100,26 @@ internal object DanielsPlanBuilder : MethodPlanBuilder {
         return pickSpaced(schedule.runDays - fixed, 1, fixed).single() to strides(plan.bands)
     }
 
-    /** Half the peak week (SPEC AC 55), and strictly below the last training week with the race included. */
+    /**
+     * The taper's race-week share of the peak week (SPEC AC 55), and strictly below the last training week with the race
+     * included.
+     */
     override fun raceWeekBudget(
         plan: PlanContext,
         peakVolume: Double,
         lastWeekVolume: Double,
         raceVolume: Double,
-    ): Double = min(RACE_WEEK_SHARE * peakVolume, lastWeekVolume - raceVolume - plan.unit)
+    ): Double = min(plan.taper.raceWeekShare * peakVolume, lastWeekVolume - raceVolume - plan.unit)
 
     /**
-     * SPEC AC 53: the week 3 weeks before race week is at least every other week, and each later week strictly less.
-     * An [exempt] week is neither compared nor compared against (AC 182).
+     * SPEC AC 53: the [peak] week, the one before the taper weeks, is at least every other week, and each later week
+     * strictly less. An [exempt] week is neither compared nor compared against (AC 182).
      */
     override fun shapeHolds(
         weekVolumes: List<Double>,
+        peak: Int,
         exempt: Set<Int>,
-    ): Boolean = peakShapeBreaks(weekVolumes, weekVolumes.size - 1 - WEEKS_AFTER_PEAK, exempt, epsilon = 0.0).holds
+    ): Boolean = peakShapeBreaks(weekVolumes, peak, exempt, epsilon = 0.0).holds
 
     /** Base, R, I and T weeks: T takes what quarters leave (at least [MIN_T_WEEKS]), then I, R and base shrink to fit. */
     private fun phases(trainingWeeks: Int): List<Phase> {

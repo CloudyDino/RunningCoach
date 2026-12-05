@@ -109,11 +109,26 @@ class PlanGeneratorPropertiesTest {
         override fun toString() = "${method.id} runs=$runsPerWeek weeks=$weeks $limits"
     }
 
+    /** [hours] is the athlete's current weekly running, null for the fixture athlete's. */
     data class TaperCase(
         val method: TrainingMethod,
         val ceilingFactor: Double,
+        val raceDistanceM: Double,
+        val hours: Int? = null,
     ) {
-        override fun toString() = "${method.id} ceiling ×$ceilingFactor"
+        override fun toString() = "${method.id} $raceDistanceM m ceiling ×$ceilingFactor${hours?.let { " $it h" }.orEmpty()}"
+    }
+
+    /** A race of [raceDistanceM] on [raceDay] for an athlete who runs [weeklyVolume] a week, in [method]'s unit. */
+    data class TaperShapeCase(
+        val method: TrainingMethod,
+        val raceDistanceM: Double,
+        val weeklyVolume: Double,
+        val raceDay: DayOfWeek,
+        val shares: List<Double>,
+        val raceWeekShare: Double,
+    ) {
+        override fun toString() = "${method.id} $raceDistanceM m $weeklyVolume a week $raceDay"
     }
 
     @ParameterizedTest(name = "{0}")
@@ -204,8 +219,8 @@ class PlanGeneratorPropertiesTest {
                     downWeekEvery = case.method.defaultDownWeekEvery.takeIf { case.downWeeks },
                 )
             }
-        val end = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(plain)).spec.endDate
-        val stretches = AWAY_STRETCHES.getValue(case.stretch)(case.weeks, end)
+        val plainSpec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(plain)).spec
+        val stretches = AWAY_STRETCHES.getValue(case.stretch)(plainSpec.peakWeekIndex + 1, plainSpec.endDate)
         val request = plain.copy(availability = PlanFixtures.away(*stretches.toTypedArray()))
         val base = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request), "AC 48").spec
 
@@ -226,8 +241,7 @@ class PlanGeneratorPropertiesTest {
     fun `limited days and weekdays keep every limited-day rule on every start weekday, with no check finding or FAIL (AC 197)`(
         case: LimitedCase,
     ) {
-        val (availability, limitedWeekdays) = LIMITS.getValue(case.limits)(case.weeks)
-        val request =
+        val plain =
             PlanFixtures.request(
                 case.method,
                 weeks = case.weeks,
@@ -236,9 +250,10 @@ class PlanGeneratorPropertiesTest {
                 recentLongestRun = PlanFixtures.athleteLongestRun(case.method),
                 ceiling = PlanFixtures.athleteVolume(case.method),
                 downWeekEvery = case.method.defaultDownWeekEvery,
-                availability = availability,
-                limitedWeekdays = limitedWeekdays,
             )
+        val peak = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(plain)).spec.peakWeekIndex
+        val (availability, limitedWeekdays) = LIMITS.getValue(case.limits)(peak)
+        val request = plain.copy(availability = availability, limitedWeekdays = limitedWeekdays)
         val base = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec
 
         PlanFixtures.forEachStartWeekday(base) { spec ->
@@ -659,9 +674,16 @@ class PlanGeneratorPropertiesTest {
         assertEquals(minOf(spec.volumeCeiling, safeRampPeak), volumes[peak], rounding, "AC 51 peak")
         if (spec.volumeCeiling > safeRampPeak) volumes.forEach { assertTrue(it <= safeRampPeak + 1e-6, "AC 54 $it above $safeRampPeak") }
 
-        assertEquals(TAPER_SHARES[0] * volumes[peak], volumes[peak + 1], rounding, "AC 55 week F-2")
-        assertTrue(volumes[peak + 2] <= TAPER_SHARES[1] * volumes[peak] + rounding, "AC 55 week F-1 ${volumes[peak + 2]}")
-        val raceWeekShare = if (spec.method.id == MethodId.DANIELS) DANIELS_RACE_WEEK_SHARE else SINGLES_RACE_WEEK_SHARE
+        // Each taper week is at most its share of the peak, and at it but for the last training week, which the race's
+        // taper windows may cut (COR-2).
+        val taper = checkNotNull(spec.taper)
+        assertEquals(raceWeek - 1 - taper.weeks, peak, "the peak before the taper weeks")
+        taper.weekShares.forEachIndexed { i, share ->
+            val week = peak + 1 + i
+            if (week < raceWeek - 1) assertEquals(share * volumes[peak], volumes[week], rounding, "AC 55 taper week $week")
+            assertTrue(volumes[week] <= share * volumes[peak] + rounding, "AC 55 taper week $week ${volumes[week]}")
+        }
+        val raceWeekShare = taper.raceWeekShare
         val raceWeekEasy =
             plan.workouts
                 .filter {
@@ -896,7 +918,7 @@ class PlanGeneratorPropertiesTest {
 
     @Test
     fun `race week trimmed by its budget keeps the easy days nearest the race, each at the method minimum`() {
-        // 6 mi over 5 runs to a half: race week's budget gives two of its four easy days a mile each.
+        // 6 mi over 5 runs to a half: race week's budget holds some of its four easy days, about a mile each.
         val method = DanielsMethod()
         val request = PlanFixtures.requestAtMiles(method, 6, weeks = 16, runsPerWeek = 5, raceDistanceM = HALF_MARATHON_M)
         val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec
@@ -905,7 +927,8 @@ class PlanGeneratorPropertiesTest {
         val scheduled = schedule(spec).raceWeekEasyDays
 
         assertEquals(4, scheduled.size)
-        assertEquals(scheduled.takeLast(2), easy.map { it.date.dayOfWeek }, "$easy")
+        assertTrue(easy.size in 1 until scheduled.size, "$easy")
+        assertEquals(scheduled.takeLast(easy.size), easy.map { it.date.dayOfWeek }, "$easy")
         easy.forEach { assertTrue(it.volume >= method.easyRunMinimum - 1e-6, "$it") }
     }
 
@@ -948,12 +971,22 @@ class PlanGeneratorPropertiesTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("taperCases")
     fun `taper weeks and race week are shares of the actual peak (AC 55)`(case: TaperCase) {
-        assertTaperShares(case.method, case.ceilingFactor)
+        assertTaperShares(case.method, case.ceilingFactor, case.raceDistanceM, case.hours)
     }
 
     @Test
     fun `Singles race week is 0_6 of the peak even when the ceiling sets the peak (AC 55)`() {
-        assertTaperShares(SinglesMethod(), 1.0)
+        assertTaperShares(SinglesMethod(), 1.0, TEN_K_M)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("taperShapeCases")
+    fun `each method tapers each race distance over its own weeks, and an early-week race a week more`(case: TaperShapeCase) {
+        val method = case.method
+        val shape = method.taperShape(case.raceDistanceM, case.weeklyVolume).forRaceOn(case.raceDay, method.longRunMinDaysBeforeRace)
+
+        assertEquals(case.shares, shape.weekShares)
+        assertEquals(case.raceWeekShare, shape.raceWeekShare)
     }
 
     @ParameterizedTest(name = "{0}")
@@ -975,27 +1008,52 @@ class PlanGeneratorPropertiesTest {
         expected.forEach { assertTrue(it <= safeRampPeak + 1e-6, "AC 54 $it above $safeRampPeak") }
     }
 
-    /** AC 55 on a 12-week, 5-run plan at [ceilingFactor] × the athlete's current volume. */
+    /**
+     * AC 55 on a 12-week, 5-run plan to a Saturday [raceDistanceM] race at [ceilingFactor] × the athlete's current volume,
+     * [hours] a week when set: the peak before the taper weeks, each taper week but the last at its share of the peak and
+     * the last, which the race's taper windows may cut, no more, and race week's easy running at its share, or under it
+     * where the race leaves race week less room.
+     */
     private fun assertTaperShares(
         method: TrainingMethod,
         ceilingFactor: Double,
+        raceDistanceM: Double,
+        hours: Int? = null,
     ) {
-        val current = PlanFixtures.athleteVolume(method)
+        val current = hours?.let { it * SECONDS_PER_HOUR.toDouble() } ?: PlanFixtures.athleteVolume(method)
         val ceiling = minOf(ceilingFactor * current, PlanFixtures.GENEROUS_CEILING)
-        val spec = PlanFixtures.rampSpec(current, PlanFixtures.athleteLongestRun(method), runs = 5, ceiling = ceiling, weeks = 12, method)
+        val request =
+            PlanFixtures.request(
+                method,
+                runsPerWeek = 5,
+                raceDistanceM = raceDistanceM,
+                ceiling = ceiling,
+                currentVolume = current,
+                recentLongestRun = PlanFixtures.athleteLongestRun(method),
+            )
+        val spec = PlanFixtures.spec(request)
         val plan = PlanGenerator.generate(spec)
+        val taper = checkNotNull(spec.taper)
         val unit = method.volumeUnit
         val rounding = ProgressionRule.volumeStep(unit)
         val raceWeek = spec.weeks - 1
-        val peak = PlanFixtures.weekStepVolume(plan, raceWeek - 3, unit)
+        val peakWeek = raceWeek - 1 - taper.weeks
+        val peak = PlanFixtures.weekStepVolume(plan, peakWeek, unit)
         val raceWeekEasy =
             plan.workouts.filter { it.weekIndex == raceWeek && it.kind != WorkoutKind.RACE }.sumOf { PlanFixtures.stepVolume(it, unit) }
-        val raceWeekShare = if (method.id == MethodId.DANIELS) DANIELS_RACE_WEEK_SHARE else SINGLES_RACE_WEEK_SHARE
 
+        assertEquals(spec.peakWeekIndex, peakWeek, "the peak before the taper weeks")
         assertEquals(minOf(ceiling, PlanGenerator.safeRampPeak(spec)), peak, rounding, "peak")
-        assertEquals(0.88 * peak, PlanFixtures.weekStepVolume(plan, raceWeek - 2, unit), rounding, "week F-2")
-        assertEquals(0.76 * peak, PlanFixtures.weekStepVolume(plan, raceWeek - 1, unit), rounding, "week F-1")
-        assertEquals(raceWeekShare * peak, raceWeekEasy, rounding, "race week")
+        taper.weekShares.forEachIndexed { i, share ->
+            val week = PlanFixtures.weekStepVolume(plan, peakWeek + 1 + i, unit)
+            if (peakWeek + 1 + i < raceWeek - 1) assertEquals(share * peak, week, rounding, "taper week ${i + 1}")
+            assertTrue(week <= share * peak + rounding, "taper week ${i + 1} $week")
+        }
+        if (raceDistanceM <= TEN_K_M) {
+            assertEquals(taper.raceWeekShare * peak, raceWeekEasy, rounding, "race week")
+        } else {
+            assertTrue(raceWeekEasy <= taper.raceWeekShare * peak + rounding, "race week $raceWeekEasy")
+        }
     }
 
     @Test
@@ -1029,8 +1087,9 @@ class PlanGeneratorPropertiesTest {
     @Test
     fun `the safe-ramp peak of a plan too short for a build week is its current volume, without throwing`() {
         val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(PlanFixtures.request(DanielsMethod()))).spec
-        // Race week and the two taper weeks from a Monday, and the same weeks after a Tuesday lead-in: no build week.
-        val monday = spec.copy(goal = assertIs<PlanGoal.Race>(spec.goal).copy(date = spec.startDate.plusDays(12)), weeks = 3)
+        // A marathon's race week and two taper weeks from a Monday, and the same weeks after a Tuesday lead-in: no build week.
+        val race = PlanGoal.Race(spec.startDate.plusDays(12), MARATHON_M)
+        val monday = spec.copy(goal = race, weeks = 3)
         val tuesday = monday.copy(startDate = monday.startDate.plusDays(1))
 
         for (short in listOf(monday, tuesday)) {
@@ -1079,6 +1138,9 @@ class PlanGeneratorPropertiesTest {
         private const val DANIELS_RACE_WEEK_SHARE = 0.5
         private const val SINGLES_RACE_WEEK_SHARE = 0.6
 
+        // Every race distance the grid plans for: each tapers its own way.
+        private val RACE_DISTANCES = listOf(FIVE_K_M, TEN_K_M, HALF_MARATHON_M, MARATHON_M)
+
         // Ceilings as factors of current volume: at it, well above it, and effectively none (AC 54).
         private val CEILING_FACTORS = listOf(1.0, 3.0, 1e6)
         private val AWAY_CEILING_FACTORS = listOf(1.0, 1e6)
@@ -1094,10 +1156,10 @@ class PlanGeneratorPropertiesTest {
             count: Long,
         ) = first..first.plusDays(count - 1)
 
-        // The first taper week of a [weeks]-week plan to a race in its last week, from any start weekday.
-        private fun firstTaperWeek(weeks: Int) = weeks - 3
-
-        /** The away axis's stretches (SPEC AC 195), as date ranges for a plan of the given weeks and race date. */
+        /**
+         * The away axis's stretches (SPEC AC 195), as date ranges for a plan whose first week after the peak, a taper week
+         * or race week, has the given index from a Monday start, and its race date.
+         */
         private val AWAY_STRETCHES: Map<String, (Int, LocalDate) -> List<ClosedRange<LocalDate>>> =
             mapOf(
                 "none" to { _, _ -> emptyList() },
@@ -1106,7 +1168,7 @@ class PlanGeneratorPropertiesTest {
                 "7-day build week" to { _, _ -> listOf(days(day(4, DayOfWeek.MONDAY), 7)) },
                 "back-to-back 3 + 4 days" to
                     { _, _ -> listOf(days(day(3, DayOfWeek.WEDNESDAY), 3), days(day(3, DayOfWeek.SATURDAY), 4)) },
-                "3 days in the first taper week" to { weeks, _ -> listOf(days(day(firstTaperWeek(weeks), DayOfWeek.TUESDAY), 3)) },
+                "3 days in the first taper week" to { firstTaperWeek, _ -> listOf(days(day(firstTaperWeek, DayOfWeek.TUESDAY), 3)) },
                 "7 days ending 3 days before race day" to { _, race -> listOf(race.minusDays(9)..race.minusDays(3)) },
                 "the lead-in's long-run day" to { _, _ -> listOf(days(day(0, DayOfWeek.SUNDAY), 1)) },
                 "35 days" to { _, _ -> listOf(days(day(2, DayOfWeek.MONDAY), 35)) },
@@ -1133,14 +1195,13 @@ class PlanGeneratorPropertiesTest {
         private const val THIRTY_MINUTES_SEC = 1800
         private const val FORTY_FIVE_MINUTES_SEC = 2700
 
-        /** The limited axis's limits (SPEC AC 197): dated limited days and limited weekdays for a plan of the given weeks. */
+        /** The limited axis's limits (SPEC AC 197): dated limited days and limited weekdays for a plan peaking in the given week. */
         private val LIMITS: Map<String, (Int) -> Pair<PlanAvailability, Map<DayOfWeek, Int?>>> =
             mapOf(
                 "no limited days" to { _ -> PlanAvailability.NONE to emptyMap() },
                 "Thursday limited to 30 min" to { _ -> PlanAvailability.NONE to mapOf(DayOfWeek.THURSDAY to THIRTY_MINUTES_SEC) },
                 "Thursday limited with no cap" to { _ -> PlanAvailability.NONE to mapOf(DayOfWeek.THURSDAY to null) },
-                "the peak week limited to 45 min" to { weeks ->
-                    val peak = firstTaperWeek(weeks) - 1
+                "the peak week limited to 45 min" to { peak ->
                     PlanFixtures.away(
                         days(day(peak, DayOfWeek.MONDAY), 7),
                         availability = Availability.LIMITED,
@@ -1259,10 +1320,51 @@ class PlanGeneratorPropertiesTest {
         @JvmStatic
         fun rampBackCases(): List<Arguments> = listOf(Arguments.of(MethodId.DANIELS, 5), Arguments.of(MethodId.SINGLES, 8))
 
-        /** The ceiling setting the peak (1×) and the safe-ramp peak setting it (unbounded); Singles 1× is disabled. */
+        /**
+         * Every race distance with the ceiling setting the peak (1×) and the safe-ramp peak setting it (unbounded); Singles
+         * 1× is disabled. A Singles marathon also at 10 h a week, where it tapers a week before race week.
+         */
         @JvmStatic
         fun taperCases(): List<TaperCase> =
-            listOf(TaperCase(DanielsMethod(), 1.0), TaperCase(DanielsMethod(), 1e6), TaperCase(SinglesMethod(), 1e6))
+            RACE_DISTANCES.flatMap { listOf(TaperCase(DanielsMethod(), 1.0, it), TaperCase(DanielsMethod(), 1e6, it)) } +
+                RACE_DISTANCES.map { TaperCase(SinglesMethod(), 1e6, it) } +
+                TaperCase(SinglesMethod(), 1e6, MARATHON_M, hours = 10)
+
+        /**
+         * The taper of each method and race distance (docs/DOMAIN.md "Taper by race distance"): Daniels' by distance,
+         * Singles' in race week but for a marathon on 8 h a week or more; a race before Saturday adds the week its taper
+         * windows reach back into to a taper in race week alone.
+         */
+        @JvmStatic
+        fun taperShapeCases(): List<TaperShapeCase> {
+            val daniels = DanielsMethod()
+            val singles = SinglesMethod()
+            val miles = PlanFixtures.athleteVolume(daniels)
+            val hours = { h: Double -> h * SECONDS_PER_HOUR }
+            val saturday = DayOfWeek.SATURDAY
+            return listOf(
+                TaperShapeCase(daniels, METERS_PER_MILE, miles, saturday, emptyList(), DANIELS_RACE_WEEK_SHARE),
+                TaperShapeCase(daniels, FIVE_K_M, miles, saturday, emptyList(), DANIELS_RACE_WEEK_SHARE),
+                TaperShapeCase(daniels, FIVE_K_M, miles, DayOfWeek.SUNDAY, emptyList(), DANIELS_RACE_WEEK_SHARE),
+                TaperShapeCase(daniels, FIVE_K_M, miles, DayOfWeek.FRIDAY, listOf(1.0), DANIELS_RACE_WEEK_SHARE),
+                TaperShapeCase(daniels, FIVE_K_M, miles, DayOfWeek.MONDAY, listOf(1.0), DANIELS_RACE_WEEK_SHARE),
+                TaperShapeCase(daniels, TEN_K_M, miles, saturday, listOf(0.8), DANIELS_RACE_WEEK_SHARE),
+                TaperShapeCase(daniels, TEN_K_M, miles, DayOfWeek.MONDAY, listOf(0.8), DANIELS_RACE_WEEK_SHARE),
+                TaperShapeCase(daniels, FIFTEEN_K_M, miles, saturday, listOf(0.7), DANIELS_RACE_WEEK_SHARE),
+                TaperShapeCase(daniels, HALF_MARATHON_M, miles, saturday, listOf(0.7), DANIELS_RACE_WEEK_SHARE),
+                TaperShapeCase(daniels, MARATHON_M, miles, saturday, listOf(0.88, 0.76), DANIELS_RACE_WEEK_SHARE),
+                TaperShapeCase(singles, FIVE_K_M, hours(7.0), saturday, emptyList(), SINGLES_RACE_WEEK_SHARE),
+                TaperShapeCase(singles, TEN_K_M, hours(7.0), DayOfWeek.SUNDAY, emptyList(), SINGLES_RACE_WEEK_SHARE),
+                TaperShapeCase(singles, HALF_MARATHON_M, hours(12.0), saturday, emptyList(), SINGLES_RACE_WEEK_SHARE),
+                TaperShapeCase(singles, HALF_MARATHON_M, hours(7.0), DayOfWeek.TUESDAY, listOf(1.0), SINGLES_RACE_WEEK_SHARE),
+                TaperShapeCase(singles, MARATHON_M, hours(4.0), saturday, emptyList(), SINGLES_RACE_WEEK_SHARE),
+                TaperShapeCase(singles, MARATHON_M, hours(6.0), saturday, emptyList(), SINGLES_RACE_WEEK_SHARE),
+                TaperShapeCase(singles, MARATHON_M, hours(7.9), saturday, emptyList(), SINGLES_RACE_WEEK_SHARE),
+                TaperShapeCase(singles, MARATHON_M, hours(8.0), saturday, listOf(0.7), SINGLES_RACE_WEEK_SHARE),
+                TaperShapeCase(singles, MARATHON_M, hours(10.0), saturday, listOf(0.7), SINGLES_RACE_WEEK_SHARE),
+                TaperShapeCase(singles, MARATHON_M, hours(14.0), DayOfWeek.MONDAY, listOf(0.7), SINGLES_RACE_WEEK_SHARE),
+            )
+        }
 
         /** The full product over the other axes; long-run and race weekdays rotate across it by case index. */
         @JvmStatic
@@ -1272,7 +1374,7 @@ class PlanGeneratorPropertiesTest {
                 OFF_DAYS.flatMap { off ->
                     (3..7).filter { it <= DayOfWeek.entries.size - off.size }.flatMap { runs ->
                         listOf(6, 7, 12, 18, 30).flatMap { weeks ->
-                            listOf(TEN_K_M, MARATHON_M).flatMap { race ->
+                            RACE_DISTANCES.flatMap { race ->
                                 CEILING_FACTORS.map { ceiling ->
                                     val i = index++
                                     val longRunDay = (LONG_RUN_DAYS - off).let { it[i % it.size] }

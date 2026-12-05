@@ -123,7 +123,7 @@ class DanielsGeneratorTest {
 
     @ParameterizedTest(name = "runs={0} weeks={1} race={2} ceiling×{3}")
     @MethodSource("grid")
-    fun `the week 3 weeks before race week peaks and later weeks strictly descend (AC 69)`(
+    fun `the week before the race distance's taper peaks and later weeks strictly descend (AC 69)`(
         runs: Int,
         weeks: Int,
         raceDistanceM: Double,
@@ -131,7 +131,7 @@ class DanielsGeneratorTest {
     ) {
         val plan = plan(runs, weeks, raceDistanceM, ceilingFactor)
         val volumes = (0 until weeks).map(plan::weekVolume)
-        val peak = weeks - 4
+        val peak = weeks - 2 - checkNotNull(plan.spec.taper).weeks
 
         volumes.forEachIndexed { week, v -> assertTrue(v <= volumes[peak], "week $week $v above peak ${volumes[peak]}") }
         for (week in peak + 1 until weeks) {
@@ -197,14 +197,15 @@ class DanielsGeneratorTest {
                 established = miles(40),
             )
         val plan = PlanGenerator.generate(spec)
-        // Tiers 1/2 → 3/4 → 1 of 40 mi, then rises of 5 runs × 1 mi from the first week at 40 mi; week B = 13 peaks.
-        val levels = List(2) { 20 } + List(2) { 30 } + List(4) { 40 } + List(4) { 45 } + 50
+        // Tiers 1/2 → 3/4 → 1 of 40 mi, then rises of 5 runs × 1 mi from the first week at 40 mi; week B = 14 of the
+        // 10K's taper peaks, held at the level week 13 rose to.
+        val levels = List(2) { 20 } + List(2) { 30 } + List(4) { 40 } + List(4) { 45 } + List(2) { 50 }
 
         levels.forEachIndexed { week, level ->
             assertEquals(miles(level), PlanFixtures.weekStepVolume(plan, week, VolumeUnit.DISTANCE_M), HALF_MILE, "full week ${week + 1}")
         }
-        val phases = List(2) { PlanPhaseName.BASE } + List(10) { PlanPhaseName.BUILD } + PlanPhaseName.PEAK
-        assertEquals(phases + List(3) { PlanPhaseName.TAPER }, plan.weeks.map { it.phase })
+        val phases = List(2) { PlanPhaseName.BASE } + List(11) { PlanPhaseName.BUILD } + PlanPhaseName.PEAK
+        assertEquals(phases + List(2) { PlanPhaseName.TAPER }, plan.weeks.map { it.phase })
         assertEquals((1..16).toList(), plan.weeks.map { it.fullWeek })
     }
 
@@ -217,16 +218,16 @@ class DanielsGeneratorTest {
     }
 
     @Test
-    fun `a 20 mi athlete holds 4 weeks at each level and peaks at 26 mi in week 9 (AC 145)`() {
+    fun `a 20 mi athlete holds 4 weeks at each level and peaks at 26 mi in week 10 before a 10K's taper (AC 145)`() {
         val spec = PlanFixtures.rampSpec(miles(20), miles(8), runs = 3, ceiling = PlanFixtures.GENEROUS_CEILING, weeks = 12)
         val plan = PlanGenerator.generate(spec)
-        val levels = List(4) { 20 } + List(4) { 23 } + 26
+        val levels = List(4) { 20 } + List(4) { 23 } + List(2) { 26 }
 
         levels.forEachIndexed { week, level ->
             assertEquals(miles(level), PlanFixtures.weekStepVolume(plan, week, VolumeUnit.DISTANCE_M), HALF_MILE, "full week ${week + 1}")
         }
         assertEquals(miles(26), PlanGenerator.safeRampPeak(spec), HALF_MILE)
-        val phases = List(4) { PlanPhaseName.BASE } + List(4) { PlanPhaseName.BUILD } + PlanPhaseName.PEAK + List(3) { PlanPhaseName.TAPER }
+        val phases = List(4) { PlanPhaseName.BASE } + List(5) { PlanPhaseName.BUILD } + PlanPhaseName.PEAK + List(2) { PlanPhaseName.TAPER }
         assertEquals(phases, plan.weeks.map { it.phase })
     }
 
@@ -254,13 +255,17 @@ class DanielsGeneratorTest {
         // Week volumes land within strides and tenth-of-a-mile rounding of their level.
         private const val HALF_MILE = METERS_PER_MILE / 2
 
-        private val CEILING_FACTORS = listOf(1.0, 1.6, 3.0)
+        private const val MINIMUM = 1.0
+        private val CEILING_FACTORS = listOf(MINIMUM, 1.6, 3.0)
 
         private fun cases(weeks: List<Int>): List<Arguments> =
             (3..7).flatMap { runs ->
                 weeks.flatMap { w ->
-                    // The marathon is where race week can outweigh the last training week (AC 69).
-                    listOf(TEN_K_M, MARATHON_M).flatMap { race -> CEILING_FACTORS.map { Arguments.of(runs, w, race, it) } }
+                    // The marathon is where race week can outweigh the last training week (AC 69); each distance tapers
+                    // its own way. A 5K's minimum ceiling, 4 mi, holds no session, so its cases start above it.
+                    listOf(FIVE_K_M, TEN_K_M, HALF_MARATHON_M, MARATHON_M).flatMap { race ->
+                        CEILING_FACTORS.filterNot { race == FIVE_K_M && it == MINIMUM }.map { Arguments.of(runs, w, race, it) }
+                    }
                 }
             }
 

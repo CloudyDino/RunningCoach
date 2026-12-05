@@ -112,6 +112,7 @@ object PlanGenerator {
         val intent =
             layout.plan.intent.copy(
                 planType = spec.goal.type,
+                taperWeeks = spec.taper?.weeks,
                 downWeekIndexes = downWeeks,
                 replacedLongestRuns = layout.plan.builtLongestRuns.filterKeys { it in downWeeks },
                 replacedVolumes = layout.plan.builtVolumes.filterKeys { it in downWeeks },
@@ -300,20 +301,19 @@ internal interface MethodPlanBuilder {
     ): Double
 
     /**
-     * Whether the method's own weekly-volume shape holds; [weekVolumes] ends with race week, and the weeks at the
-     * [exempt] positions, which are built around time away, are left out of it (SPEC AC 182).
+     * Whether the method's own weekly-volume shape holds; [weekVolumes] ends with race week, [peak] is the peak week's
+     * position in it, and the weeks at the [exempt] positions, which are built around time away, are left out of it
+     * (SPEC AC 182).
      */
     fun shapeHolds(
         weekVolumes: List<Double>,
+        peak: Int,
         exempt: Set<Int>,
     ): Boolean = true
 }
 
 /** Every method's long run starts at this share of its week's target and grows only to fit the easy runs under it. */
 internal const val LONG_RUN_SHARE = 0.30
-
-// Taper weeks F-2 and F-1 as shares of the peak week's volume (SPEC AC 55).
-internal val TAPER_SHARES = listOf(0.88, 0.76)
 
 // The long run plus at least one easy run, so quality days never fill a week.
 private const val MIN_NON_QUALITY_RUNS = 2
@@ -330,6 +330,9 @@ internal class PlanContext(
 ) {
     private val volumeUnit = spec.method.volumeUnit
     val unit = builder.roundingUnit
+
+    /** The race plan's taper ([PlanSpec.taper]); only a plan with a race reads it. */
+    val taper: TaperShape get() = checkNotNull(spec.taper) { "A plan without a race has no taper" }
 
     /** How far a week's floored runs may fall short of its target, the tolerance rule 1 allows too. */
     val roundingLoss = ProgressionRule.roundingTolerance(volumeUnit)
@@ -418,7 +421,7 @@ internal class PlanContext(
 
     /**
      * The [leadIn] week, if any, then full weeks 1..B at their [target]s, so week B peaks (SPEC AC 51, 53), then, in a
-     * plan with a race, the taper weeks at [TAPER_SHARES] of that peak (AC 55), each also a unit under the week before.
+     * plan with a race, the weeks of its [taper] at their shares of that peak (AC 55), each also a unit under the week before.
      * Every full week's runs keep [perRunLimit] of the full weeks before it. Build weeks whose rounding lands them above
      * what the plan's shape lets them be ([aboveShape]) are built again under it, in another pass from week 1, until none
      * is: every later week is then guarded by the runs the weeks before it end with (AC 56), and V_pre reads the weeks as
@@ -492,12 +495,12 @@ internal class PlanContext(
                 spec.fullWeekOf(week.index)?.let(downWeeks::get)?.let { downWeek(week.index, week.runLimit, it) } ?: week
             }
         if (!spec.goal.type.hasRace) return listOfNotNull(leadIn(build.first())) + ramp
-        val taper =
-            TAPER_SHARES
+        val taperWeeks =
+            taper.weekShares
                 .runningFold(peak) { previous, share ->
                     next(previous.index + 1, spec.volumeCeiling, minOf(share * peak.unscaled.volume, previous.unscaled.volume - unit))
                 }.drop(1)
-        return listOfNotNull(leadIn(build.first())) + ramp + taper
+        return listOfNotNull(leadIn(build.first())) + ramp + taperWeeks
     }
 
     /**
@@ -1337,7 +1340,7 @@ internal class PlanContext(
             exceptions.size <= method.longRunExceptionAllowance &&
             exceptions.zipWithNext().none { (a, b) -> b == a + 1 } &&
             when (spec.goal.type) {
-                PlanType.RACE -> builder.shapeHolds(volumes.drop(spec.leadInWeeks), away)
+                PlanType.RACE -> builder.shapeHolds(volumes.drop(spec.leadInWeeks), spec.buildWeeks - 1, away)
                 PlanType.BASE -> baseShapeHolds(training)
                 PlanType.MAINTENANCE, PlanType.POST_RACE -> true
             }

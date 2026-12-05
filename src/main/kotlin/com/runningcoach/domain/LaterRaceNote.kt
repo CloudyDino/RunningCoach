@@ -27,13 +27,15 @@ data class LaterRaceNote(
         }
 
         /**
-         * The note for a Race plan racing on [raceDate], whose peak week is the one before its taper weeks (SPEC AC 53),
-         * when any of [windows] overlaps that week, a taper week or race week (AC 46): an Away card's (AC 77).
+         * The note for a Race plan racing on [raceDate], whose peak week, the one before its taper weeks, is
+         * [peakWeeksBeforeRace] weeks before race week (SPEC AC 53), when any of [windows] overlaps that week, a taper week
+         * or race week (AC 46): an Away card's (AC 77).
          */
         fun forRace(
             raceDate: LocalDate,
+            peakWeeksBeforeRace: Int,
             windows: List<ReturnWindow>,
-        ): LaterRaceNote? = of(raceDate, mondayOnOrBefore(raceDate).minusWeeks(TAPER_SHARES.size + 1L), windows)
+        ): LaterRaceNote? = of(raceDate, mondayOnOrBefore(raceDate).minusWeeks(peakWeeksBeforeRace.toLong()), windows)
 
         private fun of(
             raceDate: LocalDate,

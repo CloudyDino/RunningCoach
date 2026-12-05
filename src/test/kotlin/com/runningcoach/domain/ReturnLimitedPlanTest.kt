@@ -217,7 +217,7 @@ class ReturnLimitedPlanTest {
     }
 
     @Test
-    fun `a 35-day stretch ending 2 May before a 5 Jun race gives the later-race note for 3 Jul (AC 46, 47)`() {
+    fun `a 35-day stretch ending 2 May before a 5 Jun 10K gives the later-race note for 26 Jun (AC 46, 47)`() {
         val away = PlanFixtures.away(LocalDate.of(2027, 3, 29)..LocalDate.of(2027, 5, 2))
         val request = athleteRequest(DanielsMethod(), weeks = 13, availability = away)
         val (plan, plain) = plans(request)
@@ -230,9 +230,10 @@ class ReturnLimitedPlanTest {
                 .single()
                 .last,
         )
-        assertEquals(LaterRaceNote(LocalDate.of(2027, 7, 3)), plan.laterRaceNote)
+        // The 10K peaks 2 weeks before race week, so the peak week of 7 Jun, after the window, races on 26 Jun.
+        assertEquals(LaterRaceNote(LocalDate.of(2027, 6, 26)), plan.laterRaceNote)
         assertEquals(
-            "Your return from time away runs into the peak and taper; consider a later race, on or after Sat 3 Jul 2027.",
+            "Your return from time away runs into the peak and taper; consider a later race, on or after Sat 26 Jun 2027.",
             plan.laterRaceNote?.message(),
         )
         assertNull(plain.laterRaceNote)

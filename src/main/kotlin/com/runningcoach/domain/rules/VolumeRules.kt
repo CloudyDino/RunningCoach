@@ -16,17 +16,15 @@ import com.runningcoach.domain.WeekLevels
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.Zone
+import com.runningcoach.domain.countOf
 import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatVolume
 import com.runningcoach.domain.peakShapeBreaks
 import com.runningcoach.domain.weekIndexFrom
 import java.time.LocalDate
 
-/** `R/AGENTS.md` §6 rules 1 (weekly volume ceiling and progression), 2 (long-run share) and 5 (peak three weeks out). */
+/** `R/AGENTS.md` §6 rules 1 (weekly volume ceiling and progression), 2 (long-run share) and 5 (peak before the taper). */
 internal object VolumeRules {
-    // Daniels peaks volume this many weeks before race week.
-    private const val PEAK_WEEKS_BEFORE_RACE = 3
-
     private const val LONG_RUN_GROUP = "long-run share"
 
     private const val PROGRESSION_CITATION =
@@ -35,7 +33,8 @@ internal object VolumeRules {
     private const val PER_RUN_CITATION = "App default (no book source): no run beyond the longest recent or earlier plan run plus one step"
 
     private const val PEAK_CITATION =
-        "Daniels' Running Formula ch. 13 (peak about three weeks before the race, then cut volume each week and keep the intensity)"
+        "Daniels' Running Formula ch. 13 (peak, then cut volume each week and keep the intensity); Pfitzinger, Faster Road " +
+            "Racing ch. 6 and Advanced Marathoning ch. 6 (a taper as long as the race distance needs)"
 
     /**
      * Rule 1: each week ending today or later is held to the effective ceiling (AC 78, 80), less any race longer than
@@ -377,9 +376,9 @@ internal object VolumeRules {
         )
 
     /**
-     * Rule 5 (Daniels, with a race date): one advisory when a week out-builds the week three weeks before race week or
-     * a later week fails to drop below the one before it; a week merely equal to the peak is fine (AC 57). A race longer
-     * than the current week of the plan's basis ([ProgressionRule.raceLeftOutOfVolume]) is left out of its week. A week
+     * Rule 5 (Daniels, with a race date): one advisory when a week out-builds the peak week, the plan's intent's
+     * [PlanIntent.peakWeeksBeforeRace] weeks before race week, or a later week fails to drop below the one before it; a
+     * week merely equal to the peak is fine (AC 57). A race longer than the current week of the plan's basis ([ProgressionRule.raceLeftOutOfVolume]) is left out of its week. A week
      * the plan's intent exempts is neither compared nor compared against (SPEC AC 181), and a plan without a race, even one
      * holding a workout named a race, has no peak to judge (AC 183).
      */
@@ -390,7 +389,8 @@ internal object VolumeRules {
         val start = plan.folder.startDate ?: return emptyList()
         if (!Rule.R5.appliesTo(plan.method.id)) return emptyList()
         val raceWeek = weekIndexFrom(start, raceDate)
-        val peak = raceWeek - PEAK_WEEKS_BEFORE_RACE
+        val weeksOut = input.planIntent.peakWeeksBeforeRace
+        val peak = raceWeek - weeksOut
         val last = minOf(raceWeek, plan.weekCount - 1)
         if (peak < 0 || peak > last) return emptyList()
         val currentVolume = (input.planBasis ?: input.athleteBasis).currentVolume
@@ -407,8 +407,8 @@ internal object VolumeRules {
             RuleDraft(
                 ruleId = RuleIds.rule(5),
                 reason =
-                    "Volume should peak in the week of ${weekStart(start, peak)}, three weeks before race week, then fall every " +
-                        "week: ${problems.joinToString("; ")}.",
+                    "Volume should peak in the week of ${weekStart(start, peak)}, ${countOf(weeksOut, "week")} before race week, " +
+                        "then fall every week: ${problems.joinToString("; ")}.",
                 citation = PEAK_CITATION,
                 target = null,
                 afterSteps = null,

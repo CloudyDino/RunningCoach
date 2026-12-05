@@ -218,9 +218,10 @@ class DownWeeksTest {
         @JvmStatic
         fun placements(): List<Arguments> =
             listOf(
+                // 10K plans: Daniels peaks 2 weeks before race week, Singles the week before.
                 Arguments.of(MethodId.DANIELS, 3, 18, listOf(4, 8, 12)),
-                Arguments.of(MethodId.SINGLES, 4, 18, listOf(5, 10)),
-                Arguments.of(MethodId.DANIELS, 3, 12, listOf(4)),
+                Arguments.of(MethodId.SINGLES, 4, 18, listOf(5, 10, 15)),
+                Arguments.of(MethodId.DANIELS, 3, 12, listOf(4, 8)),
                 Arguments.of(MethodId.DANIELS, 5, 18, listOf(6, 12)),
                 Arguments.of(MethodId.DANIELS, 3, 9, listOf(4)),
             )
