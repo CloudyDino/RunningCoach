@@ -376,9 +376,9 @@ class WriteSafetyTest {
             val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services())
             val writer = PlanWriter(session, VerificationRunner(session))
 
-            assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = false))
+            val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY))
             assertTrue(server.writes().isEmpty(), "${server.writes()}")
-            assertIs<CreateResult.Success>(writer.create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = true))
+            assertIs<CreateResult.Success>(writer.create(plan, CreateMode.CREATE_AND_APPLY, token = prompt.token))
 
             val writes = server.writes()
             val apply = writes.indexOfFirst { it.method == "PUT" && it.path == "/athlete/$OWNER/training-plan" }
@@ -567,7 +567,7 @@ class WriteSafetyTest {
                 PlanWriter(
                     session,
                     VerificationRunner(session),
-                ).create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = false)
+                ).create(plan, CreateMode.CREATE_AND_APPLY)
             assertIs<CreateResult.Success>(result, "$result")
             val first = plan.workouts.minBy { it.day }
             // As an analysis of the created folder would read it: the created workout carries no steps or description.
@@ -602,7 +602,7 @@ class WriteSafetyTest {
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"timezone":"UTC"}""")
             val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services(clockAt(plan.spec.startDate.plusDays(1))))
 
-            val result = PlanWriter(session, VerificationRunner(session)).create(plan, CreateMode.CREATE_ONLY, replaceConfirmed = false)
+            val result = PlanWriter(session, VerificationRunner(session)).create(plan, CreateMode.CREATE_ONLY)
 
             assertEquals(PlanWriter.PREFLIGHT_CALL, assertIs<CreateResult.Failure>(result).failedCall)
             assertTrue(server.writes().isEmpty(), "${server.writes()}")

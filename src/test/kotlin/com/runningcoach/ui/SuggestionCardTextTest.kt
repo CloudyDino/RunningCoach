@@ -117,7 +117,7 @@ class SuggestionCardTextTest {
         assertEquals(
             "\"Spring 10K\" is applied. The realigned plan is applied in its place. 12 planned workouts from " +
                 "Thu 11 Mar on will be deleted from intervals.icu.",
-            replacePlanText(ReplaceInfo(7, "Spring 10K", 12, LocalDate.of(2027, 3, 11)), REALIGN_REPLACES),
+            replacePlanText(ReplaceInfo("Spring 10K", 12, LocalDate.of(2027, 3, 11)), REALIGN_REPLACES),
         )
         assertEquals(listOf("Shift later", "Rebuild from this week"), RealignOption.entries.map(::realignOptionLabel))
     }
@@ -138,18 +138,18 @@ class SuggestionCardTextTest {
         assertEquals(
             "\"Spring 10K\" is applied. The revised plan is applied in its place. 1 planned workout from " +
                 "Thu 11 Mar on will be deleted from intervals.icu.",
-            replacePlanText(ReplaceInfo(7, "Spring 10K", 1, LocalDate.of(2027, 3, 11)), REVISION_REPLACES),
+            replacePlanText(ReplaceInfo("Spring 10K", 1, LocalDate.of(2027, 3, 11)), REVISION_REPLACES),
         )
         assertEquals(
             "\"Spring 10K\" is applied. Applying the new plan replaces it. 0 planned workouts from Thu 11 Mar on will be " +
                 "deleted from intervals.icu.",
-            replacePlanText(ReplaceInfo(7, "Spring 10K", 0, LocalDate.of(2027, 3, 11)), NEW_PLAN_REPLACES),
+            replacePlanText(ReplaceInfo("Spring 10K", 0, LocalDate.of(2027, 3, 11)), NEW_PLAN_REPLACES),
         )
         // SEC-1: without the athlete's time zone nothing is counted, so the prompt says the old workouts stay.
         assertEquals(
             "\"Spring 10K\" is applied. Applying the new plan replaces it. Old workouts won't be deleted because the " +
                 "athlete's time zone is unknown; remove them in intervals.icu.",
-            replacePlanText(ReplaceInfo(7, "Spring 10K", 0, null), NEW_PLAN_REPLACES),
+            replacePlanText(ReplaceInfo("Spring 10K", 0, null), NEW_PLAN_REPLACES),
         )
     }
 

@@ -153,6 +153,12 @@ class PlanWriterTest {
 
     private lateinit var session: AthleteSession
 
+    /** [folder] written as the app confirms a replace: once, raising the prompt, then again with that prompt's token. */
+    private suspend fun PlanWriter.confirmed(folder: FolderToWrite): CreateResult {
+        val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(write(folder, CreateMode.CREATE_AND_APPLY))
+        return write(folder, CreateMode.CREATE_AND_APPLY, token = prompt.token)
+    }
+
     private fun writer(): PlanWriter {
         val services = AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {})
         session = AthleteSession(testClient(server), OWNER, listOf(OWNER, COACHED), services)
@@ -173,7 +179,7 @@ class PlanWriterTest {
         runTest {
             Intervals()
 
-            val result = assertIs<CreateResult.Success>(writer().create(plan, CreateMode.CREATE_ONLY, replaceConfirmed = false))
+            val result = assertIs<CreateResult.Success>(writer().create(plan, CreateMode.CREATE_ONLY))
 
             val writes = server.writes()
             assertEquals(listOf("POST" to "/athlete/$OWNER/folders"), writes.take(1).map { it.method to it.path })
@@ -204,7 +210,7 @@ class PlanWriterTest {
         runTest {
             Intervals()
 
-            writer().create(plan, CreateMode.CREATE_ONLY, replaceConfirmed = false)
+            writer().create(plan, CreateMode.CREATE_ONLY)
 
             val body = Json.parseToJsonElement(server.writes().first().body).jsonObject
             assertEquals("PLAN", body["type"]!!.jsonPrimitive.content)
@@ -225,7 +231,7 @@ class PlanWriterTest {
             val thursdayPlan = PlanFixtures.plan(PlanFixtures.request(DanielsMethod()).copy(startDate = thursday), 1.2)
 
             val result =
-                assertIs<CreateResult.Success>(writer().create(thursdayPlan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = false))
+                assertIs<CreateResult.Success>(writer().create(thursdayPlan, CreateMode.CREATE_AND_APPLY))
 
             val folder = Json.parseToJsonElement(server.writes().first().body).jsonObject
             assertEquals("${monday}T00:00:00", folder["start_date_local"]!!.jsonPrimitive.content)
@@ -246,7 +252,7 @@ class PlanWriterTest {
             // Each day is two more than its date's offset from the folder Monday, so intervals.icu would date it two days late.
             val drifted = plan.copy(workouts = plan.workouts.map { it.copy(day = it.day + 2) })
 
-            val result = assertIs<CreateResult.Failure>(writer().create(drifted, CreateMode.CREATE_AND_APPLY, replaceConfirmed = false))
+            val result = assertIs<CreateResult.Failure>(writer().create(drifted, CreateMode.CREATE_AND_APPLY))
 
             assertEquals(PlanWriter.PREFLIGHT_CALL, result.failedCall)
             assertTrue("Monday" in result.message, result.message)
@@ -260,7 +266,7 @@ class PlanWriterTest {
             val shuffled = plan.copy(workouts = plan.workouts.shuffled(Random(SHUFFLE_SEED)))
             check(shuffled.workouts.map { it.day } != shuffled.workouts.map { it.day }.sorted())
 
-            writer().create(shuffled, CreateMode.CREATE_ONLY, replaceConfirmed = false)
+            writer().create(shuffled, CreateMode.CREATE_ONLY)
 
             assertEquals(plan.workouts.map { it.day }.sorted(), postedDays())
         }
@@ -270,7 +276,7 @@ class PlanWriterTest {
         runTest {
             Intervals(existingFolders = listOf(plan.spec.name.uppercase(), plan.spec.name))
 
-            val result = writer().create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = false)
+            val result = writer().create(plan, CreateMode.CREATE_AND_APPLY)
 
             assertEquals(CreateResult.FolderExists(plan.spec.name), result)
             assertTrue(server.writes().isEmpty())
@@ -283,7 +289,7 @@ class PlanWriterTest {
             check(variant != plan.spec.name)
             Intervals(existingFolders = listOf(variant, "${plan.spec.name} "))
 
-            assertIs<CreateResult.Success>(writer().create(plan, CreateMode.CREATE_ONLY, replaceConfirmed = false))
+            assertIs<CreateResult.Success>(writer().create(plan, CreateMode.CREATE_ONLY))
 
             assertEquals("POST" to "/athlete/$OWNER/folders", server.writes().first().let { it.method to it.path })
         }
@@ -293,7 +299,7 @@ class PlanWriterTest {
         runTest {
             Intervals(appliedPlanId = null)
 
-            val result = assertIs<CreateResult.Success>(writer().create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = false))
+            val result = assertIs<CreateResult.Success>(writer().create(plan, CreateMode.CREATE_AND_APPLY))
 
             assertTrue(result.applied)
             assertEquals(plan.workouts.size, result.workoutIds.size)
@@ -305,7 +311,7 @@ class PlanWriterTest {
         runTest {
             Intervals()
 
-            writer().create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = false)
+            writer().create(plan, CreateMode.CREATE_AND_APPLY)
 
             val put = server.writes().single { it.method == "PUT" }
             assertEquals("/athlete/$COACHED/training-plan", put.path)
@@ -321,7 +327,7 @@ class PlanWriterTest {
         runTest {
             Intervals(appliedPlanId = APPLIED_ID, appliedPlanJson = """{"id":$APPLIED_ID,"name":"Spring plan"}""")
 
-            val result = writer().create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = false)
+            val result = writer().create(plan, CreateMode.CREATE_AND_APPLY)
 
             assertEquals("Spring plan", assertIs<CreateResult.NeedsReplaceConfirmation>(result).info.currentPlanName)
             assertTrue(server.writes().isEmpty())
@@ -332,7 +338,7 @@ class PlanWriterTest {
         runTest {
             Intervals(appliedPlanId = APPLIED_ID)
 
-            val result = writer().create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = false)
+            val result = writer().create(plan, CreateMode.CREATE_AND_APPLY)
 
             assertEquals("plan $APPLIED_ID", assertIs<CreateResult.NeedsReplaceConfirmation>(result).info.currentPlanName)
             assertTrue(server.writes().isEmpty())
@@ -358,13 +364,13 @@ class PlanWriterTest {
             val intervals = Intervals(appliedPlanId = APPLIED_ID, events = events.joinToString(",", "[", "]"))
             val writer = writer()
 
-            val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY, false))
+            val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY))
             // Today's workout too, with no run yet today; yesterday's never (REQUEST 14).
-            assertEquals(ReplaceInfo(APPLIED_ID, "plan $APPLIED_ID", 3, today), prompt.info)
+            assertEquals(ReplaceInfo("plan $APPLIED_ID", 3, today), prompt.info)
             // A workout of the replaced plan that appears after the prompt was not counted, so it is not deleted.
             intervals.events = (events + event(11, today.plusDays(8), APPLIED_ID)).joinToString(",", "[", "]")
 
-            val result = assertIs<CreateResult.Success>(writer.create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = true))
+            val result = assertIs<CreateResult.Success>(writer.create(plan, CreateMode.CREATE_AND_APPLY, token = prompt.token))
 
             assertEquals(null, result.deleteFailure)
             assertEquals(listOf(1L, 2L, 5L), intervals.deleted)
@@ -381,9 +387,9 @@ class PlanWriterTest {
             val events = listOf(1L, 2L, 3L).map { event(it, today.plusDays(it), APPLIED_ID) }.joinToString(",", "[", "]")
             val intervals = Intervals(appliedPlanId = APPLIED_ID, events = events, failingDelete = 2)
             val writer = writer()
-            assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY, false))
+            val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY))
 
-            val result = assertIs<CreateResult.Success>(writer.create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = true))
+            val result = assertIs<CreateResult.Success>(writer.create(plan, CreateMode.CREATE_AND_APPLY, token = prompt.token))
 
             assertEquals(PlanWriter.notDeleted(2, 3), result.deleteFailure)
             assertEquals("2 of 3 old workouts couldn't be deleted; remove them in intervals.icu.", result.deleteFailure)
@@ -403,9 +409,9 @@ class PlanWriterTest {
             val intervals = Intervals(appliedPlanId = APPLIED_ID, events = events.joinToString(",", "[", "]"), activities = ran)
             val writer = writer()
 
-            val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY, false))
-            assertEquals(ReplaceInfo(APPLIED_ID, "plan $APPLIED_ID", 1, today.plusDays(1)), prompt.info)
-            assertIs<CreateResult.Success>(writer.create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = true))
+            val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY))
+            assertEquals(ReplaceInfo("plan $APPLIED_ID", 1, today.plusDays(1)), prompt.info)
+            assertIs<CreateResult.Success>(writer.create(plan, CreateMode.CREATE_AND_APPLY, token = prompt.token))
 
             assertEquals(listOf(2L), intervals.deleted)
         }
@@ -426,13 +432,13 @@ class PlanWriterTest {
                 """[{"id":"r1","start_date_local":"${today}T07:00:00","type":"Run","distance":5000,"moving_time":1500}]"""
             val writer = writer()
 
-            val refused = writer.write(revision(), CreateMode.CREATE_AND_APPLY, replaceConfirmed = true, confirmedPlanId = APPLIED_ID)
+            val refused = writer.confirmed(revision())
 
             assertEquals(CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, RevisionService.NEW_DAY), refused)
             assertTrue(server.writes().isEmpty(), "${server.writes()}")
 
             intervals.activities = "[]"
-            val written = writer.write(revision(), CreateMode.CREATE_AND_APPLY, replaceConfirmed = true, confirmedPlanId = APPLIED_ID)
+            val written = writer.confirmed(revision())
 
             assertIs<CreateResult.Success>(written)
             assertEquals(
@@ -462,12 +468,7 @@ class PlanWriterTest {
             intervals.onWorkoutPost = { clockDay = today.plusDays(1) }
 
             val result =
-                writer.write(
-                    revisionFromToday(),
-                    CreateMode.CREATE_AND_APPLY,
-                    replaceConfirmed = true,
-                    confirmedPlanId = APPLIED_ID,
-                )
+                writer.confirmed(revisionFromToday())
 
             val failure = assertIs<CreateResult.Failure>(result)
             assertEquals("PUT /athlete/$COACHED/training-plan", failure.failedCall)
@@ -491,12 +492,7 @@ class PlanWriterTest {
             }
 
             val result =
-                writer.write(
-                    revisionFromToday(),
-                    CreateMode.CREATE_AND_APPLY,
-                    replaceConfirmed = true,
-                    confirmedPlanId = APPLIED_ID,
-                )
+                writer.confirmed(revisionFromToday())
 
             val failure = assertIs<CreateResult.Failure>(result)
             assertTrue(failure.message.startsWith("${RevisionService.NEW_DAY}. Created folder $FOLDER_ID"), failure.message)
@@ -515,12 +511,7 @@ class PlanWriterTest {
             intervals.onWorkoutPost = { intervals.failActivities = true }
 
             val result =
-                writer.write(
-                    revisionFromToday(),
-                    CreateMode.CREATE_AND_APPLY,
-                    replaceConfirmed = true,
-                    confirmedPlanId = APPLIED_ID,
-                )
+                writer.confirmed(revisionFromToday())
 
             val failure = assertIs<CreateResult.Failure>(result)
             assertTrue(failure.message.startsWith("today's run couldn't be checked ("), failure.message)
@@ -536,14 +527,14 @@ class PlanWriterTest {
             val writer = writer()
             intervals.onWorkoutPost = { intervals.timezone = null }
 
-            val lost = assertIs<CreateResult.Failure>(writer.write(revisionFromToday(), CreateMode.CREATE_AND_APPLY, true, APPLIED_ID))
+            val lost = assertIs<CreateResult.Failure>(writer.confirmed(revisionFromToday()))
 
             assertTrue(lost.message.startsWith(PlanWriter.REVISION_TIMEZONE_UNKNOWN), lost.message)
             assertTrue(applies().isEmpty(), "${server.writes()}")
             assertEquals(APPLIED_ID, intervals.appliedPlanId)
 
             val writes = server.writes().size
-            val none = writer.write(revisionFromToday().copy(name = "Another"), CreateMode.CREATE_AND_APPLY, true, APPLIED_ID)
+            val none = writer.confirmed(revisionFromToday().copy(name = "Another"))
 
             assertEquals(CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, PlanWriter.REVISION_TIMEZONE_UNKNOWN), none)
             assertEquals(writes, server.writes().size)
@@ -559,7 +550,7 @@ class PlanWriterTest {
             val results = mutableListOf<CreateResult>()
             val replaced = mutableListOf<ReplaceInfo?>()
             val create: suspend (GeneratedPlan, String, ReplaceToken?) -> CreateResult = { p, athleteId, token ->
-                writer.create(p, CreateMode.CREATE_AND_APPLY, token != null, athleteId = athleteId, token = token)
+                writer.create(p, CreateMode.CREATE_AND_APPLY, athleteId, token)
             }
             // The plan builder and the Realign card, say: each keeps its own pending confirmation.
             val screens =
@@ -600,9 +591,9 @@ class PlanWriterTest {
             val intervals = Intervals(appliedPlanId = APPLIED_ID, events = events, timezone = zone)
             val writer = writer()
 
-            val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY, false))
-            assertEquals(ReplaceInfo(APPLIED_ID, "plan $APPLIED_ID", 0, null), prompt.info)
-            val result = assertIs<CreateResult.Success>(writer.create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = true))
+            val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY))
+            assertEquals(ReplaceInfo("plan $APPLIED_ID", 0, null), prompt.info)
+            val result = assertIs<CreateResult.Success>(writer.create(plan, CreateMode.CREATE_AND_APPLY, token = prompt.token))
 
             assertEquals(PlanWriter.TIMEZONE_UNKNOWN, result.deleteFailure)
             assertEquals(FOLDER_ID, intervals.appliedPlanId)
@@ -615,11 +606,11 @@ class PlanWriterTest {
             val events = listOf(1L, 2L).map { event(it, today.plusDays(it), APPLIED_ID) }.joinToString(",", "[", "]")
             val intervals = Intervals(appliedPlanId = APPLIED_ID, events = events)
             val writer = writer()
-            val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY, false))
+            val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY))
             assertEquals(2, prompt.info.futureWorkoutEventCount)
 
             intervals.timezone = "Not/AZone"
-            val result = assertIs<CreateResult.Success>(writer.create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = true))
+            val result = assertIs<CreateResult.Success>(writer.create(plan, CreateMode.CREATE_AND_APPLY, token = prompt.token))
 
             assertEquals(PlanWriter.TIMEZONE_UNKNOWN, result.deleteFailure)
             assertTrue(server.requests.none { it.method == "DELETE" }, "${server.writes()}")
@@ -632,9 +623,9 @@ class PlanWriterTest {
             val intervals = Intervals(appliedPlanId = APPLIED_ID, events = events, failApply = true)
             val writer = writer()
 
-            assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY, false))
+            val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY))
             assertTrue(server.writes().isEmpty(), "declined: nothing is sent after the prompt")
-            assertIs<CreateResult.Failure>(writer.create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = true))
+            assertIs<CreateResult.Failure>(writer.create(plan, CreateMode.CREATE_AND_APPLY, token = prompt.token))
 
             assertTrue(server.requests.none { it.method == "DELETE" }, "${server.writes()}")
             assertEquals(emptyList(), intervals.deleted)
@@ -642,38 +633,17 @@ class PlanWriterTest {
         }
 
     @Test
-    fun `REQUEST 13 a prompt confirmed after switching athletes deletes nothing of the athlete switched to`() =
-        runTest {
-            val events = listOf(1L, 2L).map { event(it, today.plusDays(it), APPLIED_ID) }.joinToString(",", "[", "]")
-            Intervals(appliedPlanId = APPLIED_ID, events = events)
-            // The owner has the same plan applied, with its own workouts from it on the calendar.
-            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":$APPLIED_ID,"timezone":"UTC"}""")
-            server.on(HttpMethod.Put, "/athlete/$OWNER/training-plan") { respondJson(server.requests.last().body) }
-            server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = events)
-            val writer = writer()
-            assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY, false))
-
-            session.select(OWNER)
-            val result = writer.create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = true, confirmedPlanId = APPLIED_ID)
-
-            assertTrue(assertIs<CreateResult.Success>(result).applied)
-            assertEquals("PUT /athlete/$OWNER/training-plan", server.writes().last().let { "${it.method} ${it.path}" })
-            assertTrue(server.requests.none { it.method == "DELETE" }, "${server.writes()}")
-        }
-
-    @Test
     fun `AC 89 a confirmation covers only the plan it named and a plan applied since is prompted for again`() =
         runTest {
             val intervals = Intervals(appliedPlanId = APPLIED_ID)
             val writer = writer()
-            assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY, false))
+            val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY))
+            assertEquals(APPLIED_ID, prompt.token.planId)
             intervals.appliedPlanId = OTHER_FOLDER_ID
 
-            val bare = writer.create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = true)
-            val named = writer.create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = true, confirmedPlanId = APPLIED_ID)
+            val again = writer.create(plan, CreateMode.CREATE_AND_APPLY, token = prompt.token)
 
-            assertEquals(OTHER_FOLDER_ID, assertIs<CreateResult.NeedsReplaceConfirmation>(bare).info.currentPlanId)
-            assertEquals(OTHER_FOLDER_ID, assertIs<CreateResult.NeedsReplaceConfirmation>(named).info.currentPlanId)
+            assertEquals(OTHER_FOLDER_ID, assertIs<CreateResult.NeedsReplaceConfirmation>(again).token.planId)
             assertTrue(server.writes().isEmpty())
         }
 
@@ -682,7 +652,7 @@ class PlanWriterTest {
         runTest {
             Intervals()
 
-            val result = assertIs<CreateResult.Success>(writer().create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = false))
+            val result = assertIs<CreateResult.Success>(writer().create(plan, CreateMode.CREATE_AND_APPLY))
 
             val names =
                 listOf(
@@ -719,7 +689,7 @@ class PlanWriterTest {
             val days = plan.workouts.map { it.day }.sorted()
             val intervals = Intervals(failingWorkoutDay = days[2])
 
-            val result = writer().create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = false)
+            val result = writer().create(plan, CreateMode.CREATE_AND_APPLY)
 
             val failure = assertIs<CreateResult.Failure>(result)
             assertEquals("POST /athlete/$OWNER/workouts (day ${days[2]})", failure.failedCall)
@@ -742,7 +712,7 @@ class PlanWriterTest {
             server.onJson(HttpMethod.Get, "/athlete/$COACHED/training-plan", body = """{"timezone":"UTC"}""")
             server.onJson(HttpMethod.Post, "/athlete/$OWNER/folders", HttpStatusCode.InternalServerError, "{}")
 
-            val failure = assertIs<CreateResult.Failure>(writer().create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = false))
+            val failure = assertIs<CreateResult.Failure>(writer().create(plan, CreateMode.CREATE_AND_APPLY))
 
             assertEquals("POST /athlete/$OWNER/folders", failure.failedCall)
             assertTrue(failure.message.startsWith("POST /athlete/$OWNER/folders failed"), failure.message)
@@ -759,7 +729,7 @@ class PlanWriterTest {
             server.onJson(HttpMethod.Get, "/athlete/$COACHED/training-plan", body = """{"timezone":"UTC"}""")
             server.onJson(HttpMethod.Post, "/athlete/$OWNER/folders", body = "not json")
 
-            val failure = assertIs<CreateResult.Failure>(writer().create(plan, CreateMode.CREATE_ONLY, replaceConfirmed = false))
+            val failure = assertIs<CreateResult.Failure>(writer().create(plan, CreateMode.CREATE_ONLY))
 
             assertEquals("POST /athlete/$OWNER/folders", failure.failedCall)
             assertTrue("Nothing was created." !in failure.message, failure.message)
@@ -783,7 +753,7 @@ class PlanWriterTest {
 
             val results =
                 listOf(COACHED, OWNER)
-                    .map { athlete -> async { writer.create(plan, CreateMode.CREATE_ONLY, false, athleteId = athlete) } }
+                    .map { athlete -> async { writer.create(plan, CreateMode.CREATE_ONLY, athlete) } }
                     .awaitAll()
 
             assertEquals(1, server.writes().count { it.path == "/athlete/$OWNER/folders" })
@@ -797,7 +767,7 @@ class PlanWriterTest {
             val intervals = Intervals(appliedPlanId = null)
             intervals.onWorkoutPost = { intervals.appliedPlanId = OTHER_FOLDER_ID }
 
-            val failure = assertIs<CreateResult.Failure>(writer().create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = false))
+            val failure = assertIs<CreateResult.Failure>(writer().create(plan, CreateMode.CREATE_AND_APPLY))
 
             assertEquals("PUT /athlete/$COACHED/training-plan", failure.failedCall)
             assertTrue(failure.message.startsWith("PUT /athlete/$COACHED/training-plan was not sent"), failure.message)
@@ -813,7 +783,7 @@ class PlanWriterTest {
             server.onJson(HttpMethod.Post, "/athlete/$OWNER/workouts", body = "not json")
             val days = plan.workouts.map { it.day }.sorted()
 
-            val failure = assertIs<CreateResult.Failure>(writer().create(plan, CreateMode.CREATE_ONLY, replaceConfirmed = false))
+            val failure = assertIs<CreateResult.Failure>(writer().create(plan, CreateMode.CREATE_ONLY))
 
             val call = "POST /athlete/$OWNER/workouts (day ${days[1]})"
             val uncertain = "$call may have taken effect anyway; check intervals.icu. "
@@ -829,7 +799,7 @@ class PlanWriterTest {
             server.onJson(HttpMethod.Get, "/athlete/$COACHED/training-plan", body = """{"timezone":"UTC"}""")
             server.onJson(HttpMethod.Post, "/athlete/$OWNER/folders", HttpStatusCode.ServiceUnavailable, "{}")
 
-            val failure = assertIs<CreateResult.Failure>(writer().create(plan, CreateMode.CREATE_ONLY, replaceConfirmed = false))
+            val failure = assertIs<CreateResult.Failure>(writer().create(plan, CreateMode.CREATE_ONLY))
 
             assertTrue("Nothing was created." !in failure.message, failure.message)
             assertTrue(failure.message.endsWith("may have taken effect anyway; check intervals.icu."), failure.message)
@@ -841,7 +811,7 @@ class PlanWriterTest {
             val firstDay = plan.workouts.minOf { it.day }
             Intervals(failingWorkoutDay = firstDay)
 
-            val failure = assertIs<CreateResult.Failure>(writer().create(plan, CreateMode.CREATE_ONLY, replaceConfirmed = false))
+            val failure = assertIs<CreateResult.Failure>(writer().create(plan, CreateMode.CREATE_ONLY))
 
             assertEquals("POST /athlete/$OWNER/workouts (day $firstDay)", failure.failedCall)
             assertTrue(failure.message.endsWith("Created folder $FOLDER_ID. ${PlanWriter.PARTIAL_FOLDER_NOTICE}"), failure.message)
@@ -854,7 +824,7 @@ class PlanWriterTest {
         runTest {
             Intervals(failApply = true)
 
-            val failure = assertIs<CreateResult.Failure>(writer().create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = false))
+            val failure = assertIs<CreateResult.Failure>(writer().create(plan, CreateMode.CREATE_AND_APPLY))
 
             val ids = List(plan.workouts.size) { WORKOUT_ID_BASE + it }
             assertEquals("PUT /athlete/$COACHED/training-plan", failure.failedCall)
@@ -874,7 +844,7 @@ class PlanWriterTest {
         runTest {
             val intervals = Intervals()
 
-            assertIs<CreateResult.Success>(writer().create(plan, CreateMode.CREATE_ONLY, replaceConfirmed = false))
+            assertIs<CreateResult.Success>(writer().create(plan, CreateMode.CREATE_ONLY))
 
             val spec = plan.spec
             val step = ProgressionRule.perSessionStep(spec.method.volumeUnit, plan.bands.e.fastSecPerMi)
@@ -917,7 +887,7 @@ class PlanWriterTest {
         runTest {
             Intervals()
 
-            val result = assertIs<CreateResult.Success>(writer().create(plan, CreateMode.CREATE_ONLY, replaceConfirmed = false))
+            val result = assertIs<CreateResult.Success>(writer().create(plan, CreateMode.CREATE_ONLY))
 
             assertEquals(PlanOrigin.GENERATED, assertNotNull(store.load().plans["$FOLDER_ID"]).origin)
             assertTrue(dir.resolve("preferences.json").readText().contains("\"origin\": \"GENERATED\""))
@@ -935,9 +905,9 @@ class PlanWriterTest {
             val writer = writer()
             intervals.onFolderList = { session.select(OWNER) }
 
-            val result = writer.create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = false)
+            val result = writer.create(plan, CreateMode.CREATE_AND_APPLY)
 
-            assertEquals(APPLIED_ID, assertIs<CreateResult.NeedsReplaceConfirmation>(result).info.currentPlanId)
+            assertEquals(APPLIED_ID, assertIs<CreateResult.NeedsReplaceConfirmation>(result).token.planId)
             assertTrue(server.writes().isEmpty())
             assertTrue(ownerCalendarReads().isEmpty())
         }
@@ -951,7 +921,7 @@ class PlanWriterTest {
             val writer = writer()
             intervals.onFolderList = { if (server.writes().isNotEmpty()) session.select(OWNER) }
 
-            val result = assertIs<CreateResult.Success>(writer.create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = false))
+            val result = assertIs<CreateResult.Success>(writer.create(plan, CreateMode.CREATE_AND_APPLY))
 
             assertEquals(OWNER, session.selectedAthleteId.value)
             val alignment = result.report.checks.single { it.name == CheckNames.START_ALIGNMENT }

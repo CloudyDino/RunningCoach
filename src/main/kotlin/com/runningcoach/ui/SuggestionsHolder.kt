@@ -95,7 +95,7 @@ class SuggestionsHolder(
         ReplaceWrite<Revision>(
             scope,
             session,
-            { r, athleteId, token -> revisions.acceptAway(r.suggestion, r.ctx, athleteId, token != null, token = token) },
+            { r, athleteId, token -> revisions.acceptAway(r.suggestion, r.ctx, athleteId, token) },
             { info -> mutableState.update { it.copy(replacePrompt = info) } },
             ::showRevision,
             { athleteId, failure -> stopped(athleteId, failure, CHECK_INTERVALS_MESSAGE) },

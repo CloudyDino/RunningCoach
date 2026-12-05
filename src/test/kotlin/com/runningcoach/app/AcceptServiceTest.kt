@@ -425,13 +425,13 @@ class AcceptServiceTest {
             val sentBefore = server.requests.size
 
             assertEquals(AcceptResult.Busy, accept.accept(suggestion(), context))
-            assertEquals(CreateResult.Busy, writer.create(plan, CreateMode.CREATE_AND_APPLY, replaceConfirmed = false))
+            assertEquals(CreateResult.Busy, writer.create(plan, CreateMode.CREATE_AND_APPLY))
             assertEquals(sentBefore, server.requests.size)
             assertTrue(COACHED in session.writes.inFlight.value)
             holder.state.first { it.writing }
 
             // The owner's own write runs; its folder POST reaches the server (unrouted, so it fails there).
-            val ownerResult = writer.create(plan, CreateMode.CREATE_ONLY, replaceConfirmed = false, athleteId = OWNER)
+            val ownerResult = writer.create(plan, CreateMode.CREATE_ONLY, athleteId = OWNER)
             assertIs<CreateResult.Failure>(ownerResult)
             assertTrue(server.writes().any { it.method == "POST" && it.path == "/athlete/$OWNER/folders" })
 
@@ -469,7 +469,7 @@ class AcceptServiceTest {
             val generator = GeneratorHolder(session, writer, backgroundScope, StandardTestDispatcher(testScheduler))
             val plan = PlanFixtures.plan(PlanFixtures.request(method), 1.2)
 
-            val create = async { writer.create(plan, CreateMode.CREATE_ONLY, replaceConfirmed = false) }
+            val create = async { writer.create(plan, CreateMode.CREATE_ONLY) }
             folderPostStarted.await()
             val sentBefore = server.requests.size
 

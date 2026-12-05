@@ -123,7 +123,7 @@ class GeneratorHolder(
         ReplaceWrite<Draft>(
             scope,
             session,
-            { draft, athleteId, token -> writer.create(draft.plan, draft.mode, token != null, athleteId = athleteId, token = token) },
+            { draft, athleteId, token -> writer.create(draft.plan, draft.mode, athleteId, token) },
             { info -> mutableState.update { it.copy(replacePrompt = info) } },
             { athleteId, result, replaced ->
                 written(result)?.let { name -> loaded = loaded.copy(takenNames = loaded.takenNames + name) }

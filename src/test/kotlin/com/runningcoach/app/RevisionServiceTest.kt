@@ -382,21 +382,26 @@ class RevisionServiceTest {
     /** The date of the replaced folder's workout [id]. */
     private fun oldDate(id: Long): LocalDate = start.plusDays(checkNotNull(oldWorkouts.single { it.id == id }.day).toLong())
 
+    /**
+     * A confirmed replace of the plan [planId], counting no workouts, for the refusals that come before any prompt is
+     * raised: such a confirmation must not get a write past them.
+     */
+    private fun confirmedFor(planId: Long) = ReplaceToken(planId, emptySet())
+
     /** Analyses, then accepts the Away card: the replace prompt, then the confirmed write. */
     private suspend fun accepted(revisions: RevisionService): Triple<AnalysisContext, CreateResult.NeedsReplaceConfirmation, CreateResult> {
         val context = analyse()
         val ctx = checkNotNull(context.accept)
         val prompt =
             assertIs<CreateResult.NeedsReplaceConfirmation>(
-                revisions.acceptAway(context.away(), ctx, OWNER, replaceConfirmed = false),
+                revisions.acceptAway(context.away(), ctx, OWNER),
             )
         val result =
             revisions.acceptAway(
                 context.away(),
                 ctx,
                 OWNER,
-                replaceConfirmed = true,
-                confirmedPlanId = prompt.info.currentPlanId,
+                prompt.token,
             )
         return Triple(context, prompt, result)
     }
@@ -411,9 +416,9 @@ class RevisionServiceTest {
             val card = context.away()
             assertTrue(card.writable, "$card")
 
-            val prompt = revisions.acceptAway(card, checkNotNull(context.accept), OWNER, replaceConfirmed = false)
+            val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(revisions.acceptAway(card, checkNotNull(context.accept), OWNER))
 
-            assertEquals(OLD_ID, assertIs<CreateResult.NeedsReplaceConfirmation>(prompt).info.currentPlanId)
+            assertEquals(OLD_ID, prompt.token.planId)
             assertTrue(server.writes().isEmpty(), "nothing before the prompt is confirmed: ${server.writes()}")
 
             val result =
@@ -421,8 +426,7 @@ class RevisionServiceTest {
                     card,
                     checkNotNull(context.accept),
                     OWNER,
-                    replaceConfirmed = true,
-                    confirmedPlanId = OLD_ID,
+                    prompt.token,
                 )
 
             val success = assertIs<CreateResult.Success>(result)
@@ -765,8 +769,8 @@ class RevisionServiceTest {
                 val context = analyse()
                 val card = context.suggestions.single { it.ruleId == RuleIds.AWAY && it.revise.stretch == trip }
                 val ctx = checkNotNull(context.accept)
-                val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(revisions.acceptAway(card, ctx, OWNER, false))
-                val result = revisions.acceptAway(card, ctx, OWNER, true, prompt.info.currentPlanId)
+                val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(revisions.acceptAway(card, ctx, OWNER))
+                val result = revisions.acceptAway(card, ctx, OWNER, prompt.token)
 
                 val success = assertIs<CreateResult.Success>(result, "trip $i")
                 assertTrue(success.report.passed, "trip $i: ${success.report}")
@@ -788,16 +792,15 @@ class RevisionServiceTest {
             // An advisory card is never written, whatever its context (AC 75).
             assertEquals(
                 CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, RevisionService.ADVISORY),
-                revisions.acceptAway(context.away().copy(writable = false), ctx, OWNER, replaceConfirmed = true, confirmedPlanId = OLD_ID),
+                revisions.acceptAway(context.away().copy(writable = false), ctx, OWNER, confirmedFor(OLD_ID)),
             )
             // A write in flight for the athlete: Busy, nothing sent.
-            val busy = session.writes.runOrBusy(OWNER, null) { revisions.acceptAway(context.away(), ctx, OWNER, true, OLD_ID) }
+            val busy = session.writes.runOrBusy(OWNER, null) { revisions.acceptAway(context.away(), ctx, OWNER, confirmedFor(OLD_ID)) }
             assertEquals(CreateResult.Busy, busy)
             assertTrue(server.writes().isEmpty(), "${server.writes()}")
 
-            assertIs<CreateResult.Success>(
-                revisions.acceptAway(context.away(), ctx, OWNER, replaceConfirmed = true, confirmedPlanId = OLD_ID),
-            )
+            val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(revisions.acceptAway(context.away(), ctx, OWNER))
+            assertIs<CreateResult.Success>(revisions.acceptAway(context.away(), ctx, OWNER, prompt.token))
             assertEquals("$NAME (revised $today) 3", library.folders.last().name)
         }
 
@@ -812,6 +815,8 @@ class RevisionServiceTest {
             storePrefs()
             val revisions = revisions()
             val context = analyse()
+            val prompt =
+                assertIs<CreateResult.NeedsReplaceConfirmation>(revisions.acceptAway(context.away(), checkNotNull(context.accept), OWNER))
 
             when (change) {
                 StaleChange.WORKOUT_RENAMED -> library.workouts[0] = library.workouts[0].copy(name = "Renamed")
@@ -836,8 +841,7 @@ class RevisionServiceTest {
                     context.away(),
                     checkNotNull(context.accept),
                     OWNER,
-                    replaceConfirmed = true,
-                    confirmedPlanId = OLD_ID,
+                    prompt.token,
                 ),
             )
             assertTrue(server.writes().isEmpty(), "${server.writes()}")
@@ -854,10 +858,11 @@ class RevisionServiceTest {
             val context = analyse()
             val ctx = checkNotNull(context.accept)
             val cut = context.suggestions.first { it.ruleId == RuleIds.rule(1) && it.writable }
+            val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(revisions.acceptAway(context.away(), ctx, OWNER))
             val hold = Hold()
             heldTrainingPlan = hold
 
-            val revision = async { revisions.acceptAway(context.away(), ctx, OWNER, replaceConfirmed = true, confirmedPlanId = OLD_ID) }
+            val revision = async { revisions.acceptAway(context.away(), ctx, OWNER, prompt.token) }
             hold.reached.await()
             val edit = AcceptService(session, VerificationRunner(session)).accept(cut, ctx, OWNER)
             assertTrue(edit is AcceptResult.Success || edit is AcceptResult.VerificationFailed, "$edit")
@@ -884,11 +889,11 @@ class RevisionServiceTest {
             val forced = card.copy(writable = true)
             val ctx = checkNotNull(context.accept)
             val refused = CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, PlanWriter.NOT_APPLIED)
-            assertEquals(refused, revisions.acceptAway(forced, ctx, OWNER, replaceConfirmed = false))
-            assertEquals(refused, revisions.acceptAway(forced, ctx, OWNER, replaceConfirmed = true, confirmedPlanId = SPARE_ID))
+            assertEquals(refused, revisions.acceptAway(forced, ctx, OWNER))
+            assertEquals(refused, revisions.acceptAway(forced, ctx, OWNER, confirmedFor(SPARE_ID)))
             // With no plan applied at all, there is nothing to replace, so no prompt and nothing written either.
             library.applied = null
-            assertEquals(refused, revisions.acceptAway(forced, ctx, OWNER, replaceConfirmed = false))
+            assertEquals(refused, revisions.acceptAway(forced, ctx, OWNER))
             assertTrue(server.writes().isEmpty(), "${server.writes()}")
         }
 
@@ -906,7 +911,7 @@ class RevisionServiceTest {
                 assertEquals(Revisable.OTHER_ATHLETE.reason, card.advisoryReason)
                 assertEquals(
                     CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, RevisionService.OTHER_ATHLETE),
-                    revisions.acceptAway(card.copy(writable = true), checkNotNull(context.accept), OWNER, true, OLD_ID),
+                    revisions.acceptAway(card.copy(writable = true), checkNotNull(context.accept), OWNER, confirmedFor(OLD_ID)),
                 )
             }
             assertTrue(server.writes().isEmpty(), "${server.writes()}")
@@ -930,7 +935,7 @@ class RevisionServiceTest {
             assertEquals(before.away().revise.copy(realignOffered = false), card.revise)
             assertEquals(
                 CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, PlanWriter.NOT_APPLIED),
-                revisions.acceptAway(card.copy(writable = true), checkNotNull(old.accept), OWNER, true, REVISED_ID),
+                revisions.acceptAway(card.copy(writable = true), checkNotNull(old.accept), OWNER, confirmedFor(REVISED_ID)),
             )
             assertEquals(written, server.writes().size)
             val record = store.load().plans.getValue("$REVISED_ID")
@@ -990,9 +995,9 @@ class RevisionServiceTest {
 
             holder.accept(card).join()
             assertEquals(
-                OLD_ID,
+                NAME,
                 holder.state.value.replacePrompt
-                    ?.currentPlanId,
+                    ?.currentPlanName,
             )
             holder.declineReplace()
             assertNull(holder.state.value.replacePrompt)
@@ -1091,9 +1096,9 @@ class RevisionServiceTest {
                         .away(),
                 ).join()
             assertEquals(
-                OLD_ID,
+                NAME,
                 holder.state.value.replacePrompt
-                    ?.currentPlanId,
+                    ?.currentPlanName,
             )
             testScheduler.runCurrent()
 
@@ -1173,8 +1178,8 @@ class RevisionServiceTest {
     ): Pair<CreateResult.NeedsReplaceConfirmation, CreateResult> {
         val ctx = checkNotNull(context.accept)
         known(proposal)
-        val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(revisions.acceptRealign(proposal, ctx, OWNER, false))
-        return prompt to revisions.acceptRealign(proposal, ctx, OWNER, true, prompt.info.currentPlanId)
+        val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(revisions.acceptRealign(proposal, ctx, OWNER))
+        return prompt to revisions.acceptRealign(proposal, ctx, OWNER, prompt.token)
     }
 
     @Test
@@ -1190,8 +1195,8 @@ class RevisionServiceTest {
             assertTrue(card.writable, "${card.proposal.failingChecks} ${card.proposal.notes}")
             val proposed = checkNotNull(card.proposal.plan)
 
-            val prompt = revisions.acceptRealign(card.proposal, checkNotNull(context.accept), OWNER, replaceConfirmed = false)
-            assertEquals(OLD_ID, assertIs<CreateResult.NeedsReplaceConfirmation>(prompt).info.currentPlanId)
+            val prompt = revisions.acceptRealign(card.proposal, checkNotNull(context.accept), OWNER)
+            assertEquals(OLD_ID, assertIs<CreateResult.NeedsReplaceConfirmation>(prompt).token.planId)
             assertTrue(server.writes().isEmpty(), "nothing before the prompt is confirmed: ${server.writes()}")
 
             val success = assertIs<CreateResult.Success>(realigned(revisions, context).second)
@@ -1233,7 +1238,7 @@ class RevisionServiceTest {
 
             assertEquals(
                 CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, RevisionService.FAILS_CHECKS),
-                revisions.acceptRealign(failing, checkNotNull(context.accept), OWNER, replaceConfirmed = true, confirmedPlanId = OLD_ID),
+                revisions.acceptRealign(failing, checkNotNull(context.accept), OWNER, confirmedFor(OLD_ID)),
             )
             assertTrue(server.writes().isEmpty(), "${server.writes()}")
 
@@ -1343,7 +1348,7 @@ class RevisionServiceTest {
             if (!shift.acceptable) {
                 assertEquals(
                     CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, RevisionService.FAILS_CHECKS),
-                    revisions.acceptRealign(shift, ctx, OWNER, replaceConfirmed = true, confirmedPlanId = OLD_ID),
+                    revisions.acceptRealign(shift, ctx, OWNER, confirmedFor(OLD_ID)),
                 )
                 assertTrue(server.writes().isEmpty(), "${server.writes()}")
             }
@@ -1419,8 +1424,8 @@ class RevisionServiceTest {
             assertTrue(notApplied.suggestions.none { it.ruleId == RuleIds.REALIGN })
             assertNull(notApplied.realignableInput)
             val refused = CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, PlanWriter.NOT_APPLIED)
-            assertEquals(refused, revisions.acceptRealign(proposal, checkNotNull(notApplied.accept), OWNER, false))
-            assertEquals(refused, revisions.acceptRealign(proposal, checkNotNull(notApplied.accept), OWNER, true, SPARE_ID))
+            assertEquals(refused, revisions.acceptRealign(proposal, checkNotNull(notApplied.accept), OWNER))
+            assertEquals(refused, revisions.acceptRealign(proposal, checkNotNull(notApplied.accept), OWNER, confirmedFor(SPARE_ID)))
 
             library.applied = OLD_ID
             for (record in listOf(replacedRecord.copy(athleteId = "i900072"), replacedRecord.copy(ownerId = "i900072"))) {
@@ -1430,7 +1435,7 @@ class RevisionServiceTest {
                 assertNull(other.realignableInput)
                 assertEquals(
                     CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, RevisionService.OTHER_ATHLETE),
-                    revisions.acceptRealign(proposal, checkNotNull(other.accept), OWNER, true, OLD_ID),
+                    revisions.acceptRealign(proposal, checkNotNull(other.accept), OWNER, confirmedFor(OLD_ID)),
                 )
             }
             assertTrue(server.writes().isEmpty(), "${server.writes()}")
@@ -1517,7 +1522,7 @@ class RevisionServiceTest {
                 known(proposal)
                 holder.accept().join()
                 val prompt = assertNotNull(holder.state.value.replacePrompt)
-                assertEquals(OLD_ID, prompt.currentPlanId)
+                assertEquals(NAME, prompt.currentPlanName)
                 assertTrue(server.writes().isEmpty())
                 testScheduler.runCurrent()
                 holder.confirmReplace().join()

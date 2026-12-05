@@ -400,9 +400,9 @@ class GeneratorHolderTest {
 
             holder.createAndApply().join()
             assertEquals(
-                APPLIED_ID,
+                "plan $APPLIED_ID",
                 holder.state.value.replacePrompt
-                    ?.currentPlanId,
+                    ?.currentPlanName,
             )
             val requestsAtPrompt = bed.server.requests.size
             holder.declineReplace()
