@@ -166,7 +166,8 @@ class GoalPrefillTest {
     @Test
     fun `AC 174 and 175 without an anchor, or past the tables, the goal is blank, unmarked, and nothing throws`() =
         runTest {
-            bed.athlete(OWNER, race = false)
+            // No runs at all: with easy runs the paces would be estimated from them (QA-1).
+            bed.athlete(OWNER, race = false, weeks = 0)
             val (session, holder) = bed.holder(this)
             holder.load().join()
             bed.fillRace(holder)

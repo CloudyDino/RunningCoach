@@ -84,6 +84,8 @@ data class PlanSpec(
     val taperLoad: Double? = null,
     /** The day the request was validated ([PlanRequest.today]), which the plan's intent keeps as [PlanIntent.builtOn]. */
     val builtOn: LocalDate? = null,
+    /** Whether [anchorVdot] is estimated from the athlete's easy runs ([AnchorSource.EASY_RUNS]), not a real effort (QA-1). */
+    val anchorEstimated: Boolean = false,
 ) {
     /** The goal race's day, null for a plan without a race. */
     val raceDate: LocalDate? get() = (goal as? PlanGoal.Race)?.date
@@ -488,6 +490,7 @@ object PlanRequestValidator {
                 availability = req.availability,
                 limitedWeekdays = req.limitedWeekdays,
                 builtOn = req.today,
+                anchorEstimated = anchor.source == AnchorSource.EASY_RUNS,
             ),
         )
     }

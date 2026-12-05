@@ -20,6 +20,7 @@ import com.runningcoach.data.ManualRaceRecord
 import com.runningcoach.data.RaceDistanceChoiceRecord
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSelector
+import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanGenerator
@@ -281,7 +282,10 @@ class GeneratorHolder(
                         hardEffortIds = stored.hardEffortActivityIds,
                         thresholdHrFloor = profile?.let(DtoMapping::runSportSettings)?.let(DtoMapping::thresholdHrFloor),
                         candidates = candidates,
-                        selectedAnchor = AnchorSelector.defaultAnchor(candidates, day),
+                        // With no race, effort or result, paces are estimated from the easy runs (QA-1).
+                        selectedAnchor =
+                            AnchorSelector.defaultAnchor(candidates, day)
+                                ?: AnchorSelector.easyRunEstimate(runs, stored.hardEffortActivityIds, day),
                         ceiling = VolumeInput(ceilingFor(athleteId, it.method, stored)),
                     )
                 withNameErrors(GeneratorDefaults.apply(form, inputs, touched))
@@ -535,7 +539,9 @@ class GeneratorHolder(
             if (athleteId != session.selectedAthleteId.value) return@launch
             val day = state.value.today ?: return@launch
             val candidates = anchorCandidates(state.value.recentRuns, loaded.settings, day)
-            val anchor = state.value.selectedAnchor ?: AnchorSelector.defaultAnchor(candidates, day)
+            // A first real anchor replaces an estimate from the easy runs (QA-1).
+            val chosen = state.value.selectedAnchor?.takeUnless { it.source == AnchorSource.EASY_RUNS }
+            val anchor = chosen ?: AnchorSelector.defaultAnchor(candidates, day) ?: state.value.selectedAnchor
             // A first anchor is an input change: the preview is stale and the default ceiling can now be computed.
             if (anchor != state.value.selectedAnchor) {
                 edit { it.copy(candidates = candidates, selectedAnchor = anchor) }

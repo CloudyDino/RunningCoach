@@ -202,8 +202,10 @@ internal fun PlanPreview(
         MiniFigure("Weeks", "${plan.spec.weeks}")
         MiniFigure("Runs", "${plan.workouts.size}")
         MiniFigure("Peak week", volume(weeks.maxOrNull() ?: 0.0), volumeUnit)
-        MiniFigure("VDOT", formatOneDecimal(plan.spec.anchorVdot))
+        MiniFigure("VDOT", formatOneDecimal(plan.spec.anchorVdot), "estimated".takeIf { plan.spec.anchorEstimated })
     }
+    // Paces with no race or hard effort behind them say so (QA-1).
+    if (plan.spec.anchorEstimated) Notice(ESTIMATED_PACES_TEXT)
     val phases = phasesFor(plan)
     val colors = ext
     BarChart(
@@ -361,3 +363,8 @@ internal fun emptyLeadInLabel(plan: GeneratedPlan): String? {
     val firstMonday = spec.folderStart.plusWeeks(spec.weekIndex(1).toLong())
     return "Lead-in: rest, plan starts Monday ${firstMonday.format(Dates.dayMonth)}"
 }
+
+/** What the preview and the Dashboard's paces say of paces estimated from the easy runs (QA-1). */
+internal const val ESTIMATED_PACES_TEXT =
+    "Paces are estimated from your easy runs. Enter a race result or tick a hard effort on the Plan page to set them from a " +
+        "real effort."

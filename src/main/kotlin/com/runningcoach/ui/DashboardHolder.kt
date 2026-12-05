@@ -51,7 +51,8 @@ const val UPCOMING_DAYS = 7
  * [activeSpan] the INJURED or SICK span covering today, INJURED first, and [planWeek] today's "week n of N" of the plan.
  * Only planned workouts count as planned runs; notes and other calendar events never do. [season] is the plan's season
  * strip, null without a start date or workouts, and [weekSplits] the easy and harder running, by week's Monday, of the
- * runs paired with the plan's workouts.
+ * runs paired with the plan's workouts. [pacesEstimated] marks a plan whose record says its paces were estimated from the
+ * easy runs (QA-1).
  */
 data class PlanContext(
     val planId: Long?,
@@ -64,6 +65,7 @@ data class PlanContext(
     val planWeek: String? = null,
     val season: Season? = null,
     val weekSplits: Map<LocalDate, WeekSplit> = emptyMap(),
+    val pacesEstimated: Boolean = false,
 ) {
     val plannedDistanceThisWeekM: Double get() = thisWeek.sumOf { it.plannedDistanceM ?: 0.0 }
 }
@@ -240,6 +242,7 @@ class DashboardHolder(
                 },
             season = analysed?.let { seasonOf(it, trainingPlan.trainingPlan?.name, record, today) },
             weekSplits = weekSplits(activities) { a -> a.pairedEventId?.let(workoutByEvent::get) },
+            pacesEstimated = record?.pacesEstimated == true,
         )
     }
 

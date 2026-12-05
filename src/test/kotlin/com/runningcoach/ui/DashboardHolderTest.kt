@@ -251,6 +251,34 @@ class DashboardHolderTest {
         }
 
     @Test
+    fun `QA-1 a plan whose record says its paces were estimated from the easy runs marks its paces so`() =
+        runTest {
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/training-plan",
+                body =
+                    """{"training_plan_id":7,"training_plan_start_date":"2027-03-01",""" +
+                        """"training_plan":{"id":7,"name":"Synthetic plan"}}""",
+            )
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", body = "[${workoutJson(71, 1, 8000)}]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
+            val record = PlanRecord(folderId = 7, ownerId = OWNER, athleteId = OWNER, method = MethodId.DANIELS.name)
+            val prefs = PreferencesStore(dir.resolve("preferences.json"))
+            val session = session()
+            val holder = DashboardHolder(session, backgroundScope)
+
+            prefs.save(AppPreferences(plans = mapOf("7" to record)))
+            holder.refresh().join()
+            assertEquals(false, assertNotNull(holder.state.value.plan).pacesEstimated)
+            prefs.save(AppPreferences(plans = mapOf("7" to record.copy(pacesEstimated = true))))
+            holder.refresh().join()
+            assertEquals(true, assertNotNull(holder.state.value.plan).pacesEstimated)
+            session.close()
+        }
+
+    @Test
     fun `a plan that cannot be read leaves the plan context empty without failing the dashboard`() =
         runTest {
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":7}""")

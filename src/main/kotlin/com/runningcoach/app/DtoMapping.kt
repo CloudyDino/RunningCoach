@@ -276,6 +276,7 @@ object DtoMapping {
             postRaceVolume = spec.currentVolume.takeIf { spec.goal is PlanGoal.PostRace },
             // 0.0 for no past-year peak, so the record still says it was stored (too-hard COR-1).
             buildPeakWeek = spec.basis.peakWeek ?: 0.0,
+            pacesEstimated = spec.anchorEstimated,
         ).withIntent(intent, spec.availability.limitedSpans())
     }
 

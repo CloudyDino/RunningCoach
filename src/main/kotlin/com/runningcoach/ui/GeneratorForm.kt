@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.FIFTEEN_K_M
 import com.runningcoach.domain.FIVE_K_M
@@ -59,9 +60,11 @@ import com.runningcoach.ui.components.Field
 import com.runningcoach.ui.components.Hairline
 import com.runningcoach.ui.components.Labelled
 import com.runningcoach.ui.components.Muted
+import com.runningcoach.ui.components.Notice
 import com.runningcoach.ui.components.OptionCard
 import com.runningcoach.ui.components.Panel
 import com.runningcoach.ui.components.TableColumn
+import com.runningcoach.ui.components.Tone
 import com.runningcoach.ui.components.WithTooltip
 import com.runningcoach.ui.components.withCurrentDate
 import com.runningcoach.ui.theme.DataStyles
@@ -129,7 +132,12 @@ internal fun FormCard(
         VolumeFields(state, holder)
         Hairline()
         Text("Fitness anchor", style = MaterialTheme.typography.titleSmall)
-        if (state.candidates.isEmpty()) Muted(PlanRequestValidator.NO_ANCHOR_MESSAGE)
+        val estimate = state.selectedAnchor?.takeIf { state.anchorEstimated }
+        when {
+            state.candidates.isNotEmpty() -> Unit
+            estimate != null -> Notice(estimatedAnchorText(estimate, state.typicalEasyPace, units))
+            else -> Muted(PlanRequestValidator.NO_ANCHOR_MESSAGE)
+        }
         state.candidates.forEach { c ->
             OptionCard(
                 "${distanceLabel(c.distanceM, units)} · ${formatDuration(c.timeSec.roundToLong())}",
@@ -138,6 +146,8 @@ internal fun FormCard(
                 detail = "${c.source.label} · ${c.date.format(Dates.dayMonthYear)}",
                 trailing = "VDOT ${formatOneDecimal(AnchorSelector.anchorVdot(c))}",
             )
+            // A ticked run as slow as the athlete's easy running would set every pace too slow (QA-1).
+            if (AnchorSelector.looksEasy(c, state.typicalEasyPace)) Notice(AnchorSelector.LOOKS_EASY_WARNING, tone = Tone.ATTENTION)
         }
         ManualRaceForm(holder)
         Hairline()
@@ -147,6 +157,21 @@ internal fun FormCard(
         }
         HardEfforts(state, holder::toggleHardEffort)
     }
+}
+
+/**
+ * The fitness anchor section's line while paces are [estimate]d from the easy runs (QA-1): the typical [easyPace] it
+ * reads and the VDOT it gives, and how to set them from a real effort instead.
+ */
+internal fun estimatedAnchorText(
+    estimate: AnchorCandidate,
+    easyPace: Double?,
+    units: Units,
+): String {
+    val from = easyPace?.let { " (typical ${units.pace(it)})" }.orEmpty()
+    return "No race or hard effort yet, so paces are estimated from your easy runs$from: VDOT " +
+        "${formatOneDecimal(AnchorSelector.anchorVdot(estimate))}. Enter a race result or tick a hard effort to set them " +
+        "from a real effort."
 }
 
 @Composable

@@ -175,7 +175,8 @@ object PlanOrigin {
  * shifted plan keeps the larger of its replaced plan's and the one on the day it was revised. It is null in a record
  * from before it was stored, whose plan the too-hard check does not hold to a past-year peak. [builtOn] is the day
  * (`YYYY-MM-DD`) the plan was created, rebuilt by a Realign card or revised by an Away card, which a shifted plan keeps;
- * null in a record from before it was stored, whose plan returns from every layoff.
+ * null in a record from before it was stored, whose plan returns from every layoff. [pacesEstimated] marks a plan
+ * whose paces were estimated from the athlete's easy runs, with no race or hard effort to set them (QA-1).
  */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
@@ -214,6 +215,7 @@ data class PlanRecord(
     val acceptedDeviations: List<AcceptedDeviationRecord> = emptyList(),
     val buildPeakWeek: Double? = null,
     val builtOn: String? = null,
+    val pacesEstimated: Boolean = false,
 ) {
     /**
      * [athleteId]'s [movedEvents] among [eventIds], the ids of that athlete's own event read: event id to workout id. A

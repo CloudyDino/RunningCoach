@@ -6,6 +6,7 @@ import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.AnchorSelector
+import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CalendarSpan
@@ -415,9 +416,9 @@ internal object GeneratorDefaults {
      * [form] with an untouched Race goal prefilled (SPEC AC 167–175, 217): the time the anchor's VDOT plus the expected
      * gain over the full weeks to the race predicts at the race distance ([GoalPrediction.predict]), slowed 1% per full
      * week of each away stretch of 6 days or more before race day, marked prefilled; blank and unmarked without an
-     * anchor or a time the tables can give, or when the [loaded] signals fall short of the distance's performance tier
-     * (user feedback 2026-12-05): a time to race for is then the user's to set. A touched goal, and a plan without a
-     * race, keep theirs.
+     * anchor, with one estimated from the easy runs (QA-1), or without a time the tables can give, or when the [loaded]
+     * signals fall short of the distance's performance tier (user feedback 2026-12-05): a time to race for is then the
+     * user's to set. A touched goal, and a plan without a race, keep theirs.
      */
     internal fun withGoal(
         form: GeneratorState,
@@ -428,7 +429,8 @@ internal object GeneratorDefaults {
         val anchor = form.selectedAnchor
         val start = form.startDate
         val blank = form.copy(goalTime = "").withPrefilled(Prefill.GOAL, false)
-        if (anchor == null || start == null || form.today == null) return blank
+        // A time to race for needs a real effort behind it, never an estimate from the easy runs (QA-1).
+        if (anchor == null || anchor.source == AnchorSource.EASY_RUNS || start == null || form.today == null) return blank
         val signals = loaded.readiness
         if (signals != null && RaceReadiness.failures(form.raceDistanceM, signals, form.method).isNotEmpty()) return blank
         val raceDate = form.raceDate?.takeIf { it > start }

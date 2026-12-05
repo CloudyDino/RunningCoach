@@ -8,6 +8,7 @@ import org.junit.jupiter.params.provider.ValueSource
 import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -465,5 +466,63 @@ class AnchorTest {
             listOf(METERS_PER_MILE, 5000.0, 10000.0, 15000.0, 21097.5, 42195.0).flatMap { standard ->
                 inWindow.map { Arguments.of(standard, it, true) } + outOfWindow.map { Arguments.of(standard, it, false) }
             }
+    }
+
+    /** A [miles]-mile run [daysAgo] before today at [secPerMile] moving pace, named [name]. */
+    private fun easy(
+        id: String,
+        daysAgo: Long,
+        miles: Double,
+        secPerMile: Int,
+        name: String? = "Morning Run",
+        race: Boolean = false,
+    ) = run(id, today.minusDays(daysAgo), miles * METERS_PER_MILE, (miles * secPerMile).toInt(), race).copy(name = name)
+
+    // QA-1's runner: about 6 mi a week on 3 runs at 10:00/mi, the long run at 10:20/mi.
+    private val sixMileWeeks =
+        (0 until 8).flatMap { w ->
+            val d = 7L * w
+            listOf(easy("t$w", d + 5, 1.5, 600), easy("h$w", d + 3, 1.5, 600), easy("l$w", d + 1, 3.0, 620, "Long Run"))
+        }
+
+    @Test
+    fun `QA-1 the typical easy pace is the median of the last 8 weeks' easy runs, efforts and short runs left out`() {
+        val noise =
+            listOf(
+                easy("race", 2, 3.1, 420, "Turkey Trot", race = true),
+                easy("tempo", 4, 4.0, 450, "Tempo"),
+                easy("ticked", 6, 3.0, 480),
+                easy("short", 2, 0.5, 300),
+                easy("old", 60, 5.0, 300),
+            )
+
+        assertEquals(600.0, AnchorSelector.typicalEasyPace(sixMileWeeks + noise, setOf("ticked"), today))
+        assertNull(AnchorSelector.typicalEasyPace(sixMileWeeks.take(2), emptySet(), today), "fewer than 3 easy runs")
+    }
+
+    @Test
+    fun `QA-1 with no effort the estimate is the lowest VDOT whose easy band holds the typical easy pace`() {
+        val estimate = assertNotNull(AnchorSelector.easyRunEstimate(sixMileWeeks, emptySet(), today))
+
+        assertEquals(AnchorSource.EASY_RUNS, estimate.source)
+        assertNull(estimate.activityId)
+        val vdot = AnchorSelector.anchorVdot(estimate)
+        // The typical 10:00/mi is the fast edge of its easy band: any lower VDOT's band starts slower than the runner runs.
+        assertEquals(600.0, Vdot.paceSecPerMi(vdot, ZonePoint.E_FAST), 0.5)
+        assertTrue(Vdot.zones(vdot - 0.5).e.fastSecPerMi > 600.0)
+        assertNull(AnchorSelector.easyRunEstimate(emptyList(), emptySet(), today), "no runs, no estimate")
+    }
+
+    @Test
+    fun `QA-1 a ticked effort about as slow as the easy runs looks easy, a real effort does not`() {
+        val pace = AnchorSelector.typicalEasyPace(sixMileWeeks, emptySet(), today)
+        val longRun = assertNotNull(AnchorSelector.stripRecoveries(easy("l0", 1, 3.0, 620, "Long Run")))
+        val fiveK = assertNotNull(AnchorSelector.stripRecoveries(easy("5k", 1, 3.1, 510)))
+
+        // VDOT 27.9: its easy band starts at 12:36/mi, against 10:00/mi easy running.
+        assertTrue(AnchorSelector.looksEasy(longRun, pace))
+        assertFalse(AnchorSelector.looksEasy(fiveK, pace))
+        assertFalse(AnchorSelector.looksEasy(longRun, null), "no easy pace to compare")
+        assertFalse(AnchorSelector.looksEasy(longRun.copy(source = AnchorSource.MANUAL, activityId = null), pace), "a typed result")
     }
 }
