@@ -47,7 +47,8 @@ sealed interface RealignedPlan {
  * says besides, [goal] the moved goal its record stores, and [layoff] rule 0's layoff it returns from, if any. [basis]
  * is the basis it was built from and judged by, which its record stores (AC 224), and [limitedSpans] the limited days
  * shifted workouts were moved around, each with its cap, as the record stores them. Without [encodable], a workout it
- * changes has no text Accept can write, so it is advisory only.
+ * changes has no text Accept can write, so it is advisory only. [tooHard] marks one proposed for the too-hard card,
+ * which the card's race date and option changes propose again as.
  */
 data class RealignProposal(
     val realigned: RealignedPlan?,
@@ -63,6 +64,7 @@ data class RealignProposal(
     val basis: ProgressionBasis = (realigned as? RealignedPlan.Rebuilt)?.plan?.spec?.basis ?: ProgressionBasis(),
     val limitedSpans: List<Pair<DateStretch, Int?>> = emptyList(),
     val encodable: Boolean = true,
+    val tooHard: Boolean = false,
 ) {
     /** The rebuilt plan, when [realigned] is one. */
     val plan: GeneratedPlan? get() = (realigned as? RealignedPlan.Rebuilt)?.plan
@@ -108,12 +110,15 @@ object Realigner {
 
     /**
      * The realigned plan for [input], an analysis whose [AnalysisInput.realignInput] is set, racing on [raceDate] when
-     * given, else on the plan's own, and taking [option] when offered, else the first offered.
+     * given, else on the plan's own, and taking [option] when offered, else the first offered. For the [tooHard] card a
+     * Race rebuild's target is held to the safe default too (COR-2), and Shift later is offered only for a layoff the
+     * plan was not already realigned around (COR-5): shifting again would move the same volumes later once more.
      */
     fun propose(
         input: AnalysisInput,
         raceDate: LocalDate? = null,
         option: RealignOption? = null,
+        tooHard: Boolean = false,
     ): RealignProposal {
         val realign = checkNotNull(input.realignInput) { "Only a plan that can be realigned is" }
         val plan = checkNotNull(input.plan) { "A realigned plan has one to realign" }
@@ -121,14 +126,15 @@ object Realigner {
         val layoff = LayoffRule.layoff(input)
         val race = if (type.hasRace) raceDate ?: checkNotNull(input.raceDate) { "A Race plan has a race date" } else null
         // Rebuild comes first, so it is the option taken unless Shift later is asked for (too-hard SPEC AC 1–3).
+        val shiftable = layoff != null && !(tooHard && input.planIntent.realignedAround(layoff))
         val options =
-            if (type.hasRace) emptyList() else listOfNotNull(RealignOption.REBUILD, RealignOption.SHIFT_LATER.takeIf { layoff != null })
+            if (type.hasRace) emptyList() else listOfNotNull(RealignOption.REBUILD, RealignOption.SHIFT_LATER.takeIf { shiftable })
         val taken = option?.takeIf { it in options } ?: options.firstOrNull()
         val built =
             if (taken == RealignOption.SHIFT_LATER) {
                 shiftLater(input, realign, plan, checkNotNull(layoff))
             } else {
-                rebuild(input, realign, plan, race, layoff)
+                rebuild(input, realign, plan, race, layoff, tooHard)
             }
         val goal = race?.let { goal(input, built.away, layoff, it) }
         val proposed =
@@ -159,6 +165,7 @@ object Realigner {
             basis = built.basis,
             limitedSpans = built.limitedSpans,
             encodable = built.encodable,
+            tooHard = tooHard,
         )
     }
 
@@ -238,7 +245,8 @@ object Realigner {
     /**
      * [plan] generated again of its own type from its first day (SPEC AC 134, 135, 143; REQUEST 14): a Race plan to
      * [race], a Base plan to its last full week or 6 full weeks, whichever is longer, a Maintenance plan for its 16 weeks;
-     * with the record's request values, a Base target held to the default today's basis gives (too-hard SPEC AC 18),
+     * with the record's request values, a Base target, or for the too-hard card ([lowerRace]) a Race target too, held to the
+     * default today's basis gives (too-hard SPEC AC 18, COR-2),
      * today's basis and anchor, and the away and limited days resolved today, returning first from [layoff] and from every
      * away stretch whose return window reaches that day. A race closer than 6 plan weeks gives none (AC 140).
      */
@@ -248,6 +256,7 @@ object Realigner {
         plan: AnalysedPlan,
         race: LocalDate?,
         layoff: DateStretch?,
+        lowerRace: Boolean,
     ): Built {
         val today = input.today
         val first = input.firstChangeableDay
@@ -310,8 +319,13 @@ object Realigner {
                 availability = around.copy(earlierVPre = vPre),
                 limitedWeekdays = input.planIntent.limitedWeekdays,
             )
-        // A Base target is never kept above the default today's basis gives it (too-hard SPEC AC 18, 19).
-        val safe = PlanRequestValidator.defaultCeiling(request).takeIf { goal is PlanGoalInput.Base }
+        // A Base target is never kept above the default today's basis gives it (too-hard SPEC AC 18, 19), nor a too-hard
+        // Race plan's, whose typed target would otherwise keep the rebuilt plan above the cap (COR-2).
+        val safe =
+            PlanRequestValidator.defaultCeiling(request).takeIf {
+                goal is PlanGoalInput.Base ||
+                    (lowerRace && goal is PlanGoalInput.Race)
+            }
         val recordedTarget = realign.peakCeiling
         val targetNote =
             if (recordedTarget != null && safe != null && recordedTarget > safe + VolumeMath.VOLUME_EPSILON) {

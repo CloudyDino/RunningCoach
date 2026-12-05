@@ -1804,6 +1804,29 @@ class RevisionServiceTest {
             }
 
         @Test
+        fun `too-hard COR-2 a too-hard card's moved race date is proposed again as the too-hard card's`() =
+            runTest {
+                Library()
+                layoff()
+                storePrefs()
+                storeAnchor()
+                val holder = realignHolder()
+                val analysed = analyse()
+                val input = assertNotNull(analysed.realignableInput)
+                val card = analysed.suggestions.first { it.ruleId == RuleIds.REALIGN }
+                val tooHard = card.copy(action = SuggestionAction.Realign(Realigner.propose(input, tooHard = true)))
+                holder.show(analysed, tooHard).join()
+                testScheduler.advanceUntilIdle()
+                val race = checkNotNull(plan.spec.raceDate).plusWeeks(2)
+
+                holder.setRaceDate(race).join()
+                testScheduler.advanceUntilIdle()
+
+                assertEquals(Realigner.propose(input, race, tooHard = true), holder.state.value.proposal)
+                assertTrue(server.writes().isEmpty())
+            }
+
+        @Test
         fun `AC 139 a moved race date regenerates the card, and Accept stores it once the prompt is confirmed`() =
             runTest {
                 Library()

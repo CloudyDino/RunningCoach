@@ -5,6 +5,7 @@ import com.runningcoach.app.realignInput
 import com.runningcoach.app.revisable
 import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
+import com.runningcoach.domain.rules.LayoffRule
 import com.runningcoach.testing.PlanFixtures
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -448,6 +449,75 @@ class TooHardPlanTest {
 
         assertEquals(tooHardReason("today"), card.reason)
         assertEquals(RealignOption.REBUILD, proposalOf(card).option)
+    }
+
+    @Test
+    fun `COR-5 a plan shifted later for a layoff, then too hard, offers only Rebuild while that layoff's return lasts`() {
+        val (plan, pre) = overreached()
+        // Two weeks missed, so the shift is exactly two weeks and the shifted plan runs again from today.
+        val layoff = DateStretch(today.minusDays(14), today.minusDays(1))
+        val history =
+            (pre + steady(12.0, planStart, today)).filterNot { it.startDateLocal.toLocalDate() in layoff.first..layoff.last } +
+                run(layoff.first.minusDays(1), 2 * mile)
+        val shift = Realigner.propose(input(plan, history), option = RealignOption.SHIFT_LATER)
+        val shifted = assertNotNull(shift.shifted)
+        // Run short of it until the Tuesday after its first full week, inside the layoff's 14-day return window.
+        val later = mondayOnOrBefore(today).plusWeeks(2).plusDays(1)
+        val ran = history + followed(shifted, BEHIND, later, from = today)
+        val accepted = input(plan, ran, later, analysed = shifted, intent = shift.intent, basis = shift.basis)
+        val found = assertNotNull(LayoffRule.layoff(accepted), "the layoff's return window reaches the day")
+        assertEquals(layoff.first, found.first)
+        assertTrue(shift.intent.realignedAround(found), "the shifted plan was realigned around it: $found")
+
+        val card = realignCards(accepted).single()
+
+        assertEquals(tooHardReason("today"), card.reason)
+        assertEquals(listOf(RealignOption.REBUILD), proposalOf(card).options, "no second shift for the same layoff")
+        assertEquals(RealignOption.REBUILD, proposalOf(card).option)
+        assertEquals(found, proposalOf(card).layoff, "the rebuild still returns from it")
+        // Asked for on request, outside the too-hard card, the options are as before.
+        assertEquals(listOf(RealignOption.REBUILD, RealignOption.SHIFT_LATER), Realigner.propose(accepted).options)
+    }
+
+    @Test
+    fun `COR-2 a too-hard Race plan's rebuild lowers its typed target, keeps its race, and its rebuilt plan run in full gets no card`() {
+        // A 10K 24 weeks out typed to 45 mi over a steady 20 mi year, and run in full: its build passes 1.5x the athlete's
+        // biggest week, so only the peak cap fires. Rebuilt at the typed target, it would still build past the cap.
+        val pre = prePlan(20.0)
+        val longRaceDay = planStart.plusWeeks(23).with(DayOfWeek.SATURDAY)
+        val plan = plan(goal = PlanGoalInput.Race(longRaceDay, TEN_K_M), history = pre, ceiling = 45 * mile)
+        val history = pre + followed(analysed(plan), 1.0, today)
+        val card = realignCards(input(plan, history)).single()
+        val proposal = proposalOf(card)
+        assertTrue(proposal.tooHard)
+        val rebuilt = assertNotNull(proposal.plan, "${proposal.failingChecks}")
+        val spec = rebuilt.spec
+
+        assertEquals(PlanGoal.Race(longRaceDay, TEN_K_M), spec.goal, "the race distance and date stay")
+        val safe = NewTerritory.defaultCeiling(spec, PlanGenerator.safeRampPeak(spec))
+        assertEquals(safe, spec.volumeCeiling, 1e-6)
+        assertTrue(safe < 45 * mile, "${safe / mile}")
+        assertTrue(
+            "Target 45.0 mi → ${formatVolume(method, safe)}: the safe default from your current running" in proposal.notes,
+            "${proposal.notes}",
+        )
+        assertTrue(card.writable, "${proposal.failingChecks}")
+        // The same race date asked for again on the card keeps the lowered target.
+        val again = Realigner.propose(input(plan, history), longRaceDay, tooHard = true)
+        assertEquals(safe, assertNotNull(again.plan).spec.volumeCeiling, 1e-6)
+        // Realigned outside the too-hard card, the typed target stays.
+        assertEquals(45 * mile, assertNotNull(Realigner.propose(input(plan, history)).plan).spec.volumeCeiling, 1e-6)
+
+        // Accepted, then run in full: after its first full week and the ones after, no card returns.
+        val record = record(rebuilt)
+        val analysedRebuilt = analysed(rebuilt)
+        assertEquals(1, analysedRebuilt.leadInWeeks, "today is a Thursday")
+        for (weeks in 2L..8L) {
+            val day = today.plusWeeks(weeks)
+            val ran = history + followed(analysedRebuilt, 1.0, day, from = today)
+
+            assertEquals(emptyList(), realignCards(input(rebuilt, ran, day, record = record)).map { it.reason }, "$weeks weeks on")
+        }
     }
 
     @Test

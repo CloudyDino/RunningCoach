@@ -46,7 +46,7 @@ internal object RealignRule {
         val tooHard = input.plan?.takeIf { tooHard(input, it) }
         val layoff = LayoffRule.layoff(input)?.takeUnless { input.planIntent.realignedAround(it) }
         if (tooHard == null && layoff == null) return emptyList()
-        val proposal = Realigner.propose(input)
+        val proposal = Realigner.propose(input, tooHard = tooHard != null)
         val from = if (input.firstChangeableDay == input.today) "today" else "tomorrow"
         val (reason, compared) =
             if (tooHard != null) {
