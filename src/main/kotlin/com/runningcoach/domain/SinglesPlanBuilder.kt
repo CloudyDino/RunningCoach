@@ -1,7 +1,5 @@
 package com.runningcoach.domain
 
-import kotlin.math.min
-
 /**
  * Norwegian Singles time-based weeks, the template shape of `R/scripts/build_feb_singles_plan.py` (no Copeland
  * tables): weekly minutes rising along the progression rule to a peak before the race distance's taper, then tapering;
@@ -59,13 +57,42 @@ internal object SinglesPlanBuilder : MethodPlanBuilder {
         return if (sessions.any { it == null }) null else sessions.filterNotNull()
     }
 
-    /** The taper's race-week share of the peak week (SPEC AC 55), and race week with the race no higher than the peak (AC 54). */
+    /** Race week with the race no higher than the peak (AC 54). */
     override fun raceWeekBudget(
         plan: PlanContext,
         peakVolume: Double,
         lastWeekVolume: Double,
         raceVolume: Double,
-    ): Double = min(plan.taper.raceWeekShare * peakVolume, peakVolume - raceVolume)
+    ): Double = peakVolume - raceVolume
+
+    /**
+     * Copeland's sharpener (Tables 3.3, 3.5): warm-up, [sharpener]'s reps at the sub-T band of its rep distance's race
+     * pace, the last of them at [goalBand], the goal race's pace, each with its walk, then cool-down. Every rep is
+     * labelled sub-T, the method's quality work, so the week counts it among its sessions.
+     */
+    override fun sharpener(
+        plan: PlanContext,
+        sharpener: Sharpener,
+        goalBand: PaceBand,
+    ): List<StepNode> {
+        val bands = plan.bands
+        val subT = listOf(bands.subT3, bands.subT6, bands.subT10)
+        val repBand =
+            checkNotNull(
+                subT[
+                    plan.spec.method.bandRaceDistancesM
+                        .indexOf(sharpener.repPaceDistanceM),
+                ],
+            ) { "No sub-T band" }
+        val walk = LeafStep(StepLabels.WALK, sharpener.walkSec, null, null, bands.rest, StepIntensity.REST)
+        val rep = { band: PaceBand -> LeafStep(StepLabels.SUB_T, sharpener.repSec, null, null, band, StepIntensity.INTERVAL) }
+        return listOf(
+            LeafStep(StepLabels.WARM_UP, WARM_UP_SEC, null, null, bands.e, StepIntensity.WARMUP),
+            RepeatBlock(sharpener.reps - sharpener.goalPaceReps, listOf(rep(repBand), walk)),
+            RepeatBlock(sharpener.goalPaceReps, listOf(rep(goalBand), walk)),
+            LeafStep(StepLabels.COOL_DOWN, WARM_UP_SEC, null, null, bands.e, StepIntensity.COOLDOWN),
+        )
+    }
 
     /**
      * Warm-up, as many reps as [repBudgetSec] holds (so within [TrainingMethod.thresholdMaxSecPerSession] of sub-T,

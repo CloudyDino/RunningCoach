@@ -3,7 +3,9 @@ package com.runningcoach.domain.rules
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.DateStretch
 import com.runningcoach.domain.GeneratedPlan
+import com.runningcoach.domain.HALF_MARATHON_M
 import com.runningcoach.domain.LeafStep
+import com.runningcoach.domain.MARATHON_M
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.PlanGenerator
 import com.runningcoach.domain.PlanIntent
@@ -15,6 +17,7 @@ import com.runningcoach.domain.Rule
 import com.runningcoach.domain.SinglesMethod
 import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.Suggestion
+import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.formatVolume
@@ -59,17 +62,24 @@ class PlanIntentRulesTest {
 
     @Test
     fun `rule 5 compares no week holding an away, return-window or limited day, nor any week against it (AC 181)`() {
+        // A half, whose taper week comes before race week (a 10K tapers in race week alone).
+        val plain = PlanFixtures.generate(request(daniels, raceDistanceM = HALF_MARATHON_M))
         val peak = plain.spec.peakWeekIndex
-        val volume = { p: GeneratedPlan, week: Int -> p.weekVolume(week) }
+
+        // Race week is judged by its training, the race left out.
+        fun volume(
+            p: GeneratedPlan,
+            week: Int,
+        ) = p.workouts.filter { it.weekIndex == week && it.kind != WorkoutKind.RACE }.sumOf { it.volume }
         val over = { week: Int -> volume(plain, peak) - volume(plain, week) + 3 * METERS_PER_MILE }
-        // Weeks above the peak (the 10K's taper week, a build week) and race week as high as the taper week.
+        // Weeks above the peak (the half's taper week, a build week) and race week as high as the taper week.
         val aboveThePeak = raised(plain, peak + 1, over(peak + 1))
         val buildAboveThePeak = raised(plain, peak - 2, over(peak - 2))
         val notFalling = raised(plain, peak + 2, volume(plain, peak + 1) - volume(plain, peak + 2))
-        val firstTaperDay = monday(peak + 1).plusDays(2)
+        val firstTaperDay = monday(peak + 1, plain).plusDays(2)
         val oneDay = listOf(DateStretch(firstTaperDay, firstTaperDay))
         // A 3-day stretch Friday to Sunday: its easy-only return window holds Monday to Wednesday of the week after.
-        val endingSundayBefore = { week: Int -> listOf(DateStretch(monday(week).minusDays(3), monday(week).minusDays(1))) }
+        val endingSundayBefore = { week: Int -> listOf(DateStretch(monday(week, plain).minusDays(3), monday(week, plain).minusDays(1))) }
         // Each kind of day, exempting the week compared and then the week compared against, each a break without it.
         val cases =
             listOf(
@@ -89,6 +99,23 @@ class PlanIntentRulesTest {
         val downWeeks = PlanFixtures.generate(request(daniels, downWeekEvery = daniels.defaultDownWeekEvery))
         assertTrue(downWeeks.weeks.any { it.downWeek && it.index < downWeeks.spec.peakWeekIndex }, "a pre-peak down week")
         assertEquals(emptyList(), rule5(downWeeks, downWeeks.intent))
+    }
+
+    @Test
+    fun `rule 5 compares neither a down week after the peak nor the week after it, which rebounds from it (AC 180, TEST-2)`() {
+        // A marathon's two taper weeks; the first cut to a down week's size, so the second rebounds above it.
+        val marathon = PlanFixtures.generate(request(daniels, raceDistanceM = MARATHON_M))
+        val down = marathon.spec.peakWeekIndex + 1
+        val long = marathon.workouts.single { it.weekIndex == down && it.kind == WorkoutKind.LONG }
+        val cut = marathon.weekVolume(down) - marathon.weekVolume(down + 1) + 2 * METERS_PER_MILE
+        val rebound = PlanFixtures.withRun(marathon, long.date, long.volume - cut)
+        val intent = marathon.intent
+
+        assertTrue(rebound.weekVolume(down + 1) > rebound.weekVolume(down), "the week after the down week rebounds")
+        assertEquals(1, rule5(rebound, intent).size, "a rebound without the down week recorded")
+        assertEquals(emptyList(), rule5(rebound, intent.copy(downWeekIndexes = setOf(down))), "the down week and the week after it")
+        // Recorded a week earlier, the down week's following week is the cut one, and the rebound is still judged.
+        assertEquals(1, rule5(rebound, intent.copy(downWeekIndexes = setOf(down - 2))).size, "a down week elsewhere")
     }
 
     @Test
@@ -311,11 +338,13 @@ class PlanIntentRulesTest {
         method: TrainingMethod,
         downWeekEvery: Int? = null,
         planType: PlanType = PlanType.RACE,
+        raceDistanceM: Double = TEN_K_M,
     ): PlanRequest =
         PlanFixtures.request(
             method,
             weeks = 12,
             runsPerWeek = 5,
+            raceDistanceM = raceDistanceM,
             currentVolume = RAISE_BASE_MILES * if (method.volumeUnit == daniels.volumeUnit) METERS_PER_MILE else 600.0,
             downWeekEvery = downWeekEvery,
             planType = planType,

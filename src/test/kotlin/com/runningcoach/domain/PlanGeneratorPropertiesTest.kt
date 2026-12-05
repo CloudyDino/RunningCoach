@@ -689,7 +689,13 @@ class PlanGeneratorPropertiesTest {
                 .filter {
                     it.weekIndex == raceWeek && it.kind != WorkoutKind.RACE
                 }.sumOf { PlanFixtures.stepVolume(it, unit) }
-        assertTrue(raceWeekEasy <= raceWeekShare * volumes[peak] + rounding, "AC 55 race week $raceWeekEasy")
+        // A race week of normal easy runs (Copeland's tables) is held to the peak with the race (AC 54), not to a share.
+        if (taper.raceWeek.easyCuts == null) {
+            assertTrue(raceWeekEasy <= raceWeekShare * volumes[peak] + rounding, "AC 55 race week $raceWeekEasy")
+        } else {
+            val raceVolume = PlanFixtures.stepVolume(plan.workouts.single { it.kind == WorkoutKind.RACE }, unit)
+            assertTrue(raceWeekEasy + raceVolume <= volumes[peak] + rounding, "AC 54 race week $raceWeekEasy with the race")
+        }
 
         assertEquals((0..raceWeek).toList(), plan.weeks.map { it.index }, "one planned week per week")
         assertEquals(List(lead) { null } + (1..raceWeek + 1 - lead).toList(), plan.weeks.map { it.fullWeek }, "AC 144 full weeks")
@@ -918,9 +924,10 @@ class PlanGeneratorPropertiesTest {
 
     @Test
     fun `race week trimmed by its budget keeps the easy days nearest the race, each at the method minimum`() {
-        // 6 mi over 5 runs to a half: race week's budget holds some of its four easy days, about a mile each.
+        // 6 mi over 5 runs to a half in 6 weeks: race week's budget, half the low peak, holds some of its four easy days,
+        // about a mile each.
         val method = DanielsMethod()
-        val request = PlanFixtures.requestAtMiles(method, 6, weeks = 16, runsPerWeek = 5, raceDistanceM = HALF_MARATHON_M)
+        val request = PlanFixtures.requestAtMiles(method, 6, weeks = 6, runsPerWeek = 5, raceDistanceM = HALF_MARATHON_M)
         val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec
         val plan = PlanGenerator.generate(spec)
         val easy = plan.workouts.filter { it.weekIndex == spec.weeks - 1 && it.kind == WorkoutKind.EASY }
@@ -975,8 +982,8 @@ class PlanGeneratorPropertiesTest {
     }
 
     @Test
-    fun `Singles race week is 0_6 of the peak even when the ceiling sets the peak (AC 55)`() {
-        assertTaperShares(SinglesMethod(), 1.0, TEN_K_M)
+    fun `an easy-only Singles race week is at most 0_6 of the peak even when the ceiling sets the peak (AC 55)`() {
+        assertTaperShares(SinglesMethod(), 1.0, MARATHON_M)
     }
 
     @ParameterizedTest(name = "{0}")
@@ -1049,10 +1056,13 @@ class PlanGeneratorPropertiesTest {
             if (peakWeek + 1 + i < raceWeek - 1) assertEquals(share * peak, week, rounding, "taper week ${i + 1}")
             assertTrue(week <= share * peak + rounding, "taper week ${i + 1} $week")
         }
-        if (raceDistanceM <= TEN_K_M) {
-            assertEquals(taper.raceWeekShare * peak, raceWeekEasy, rounding, "race week")
-        } else {
-            assertTrue(raceWeekEasy <= taper.raceWeekShare * peak + rounding, "race week $raceWeekEasy")
+        val race = plan.workouts.single { it.kind == WorkoutKind.RACE }
+        when {
+            // Copeland's race weeks run normal easy runs, held to the peak with the race (AC 54), not to a share.
+            taper.raceWeek.easyCuts != null ->
+                assertTrue(raceWeekEasy + PlanFixtures.stepVolume(race, unit) <= peak + rounding, "race week $raceWeekEasy")
+            raceDistanceM <= TEN_K_M -> assertEquals(taper.raceWeekShare * peak, raceWeekEasy, rounding, "race week")
+            else -> assertTrue(raceWeekEasy <= taper.raceWeekShare * peak + rounding, "race week $raceWeekEasy")
         }
     }
 
@@ -1121,7 +1131,9 @@ class PlanGeneratorPropertiesTest {
                 )
                 val raceWeek = plan.spec.weeks - 1
                 if (method.id == MethodId.DANIELS) {
-                    assertTrue(plan.weekVolume(raceWeek) < plan.weekVolume(raceWeek - 1), "${method.id} runs=$runs AC 69 race week")
+                    // Race week is judged by its training, the race left out.
+                    val training = plan.weekVolume(raceWeek) - plan.workouts.single { it.kind == WorkoutKind.RACE }.volume
+                    assertTrue(training < plan.weekVolume(raceWeek - 1), "${method.id} runs=$runs AC 69 race week")
                 }
             }
         }
@@ -1331,9 +1343,9 @@ class PlanGeneratorPropertiesTest {
                 TaperCase(SinglesMethod(), 1e6, MARATHON_M, hours = 10)
 
         /**
-         * The taper of each method and race distance (docs/DOMAIN.md "Taper by race distance"): Daniels' by distance,
-         * Singles' in race week but for a marathon on 8 h a week or more; a race before Saturday adds the week its taper
-         * windows reach back into to a taper in race week alone.
+         * The taper of each method and race distance (docs/DOMAIN.md "Taper by race distance"): Daniels' by distance, a 10K
+         * or shorter in race week; Singles' in race week but for a marathon tapering from 8 h a week or more; a race before
+         * Saturday adds the week its taper windows reach back into to a taper in race week alone.
          */
         @JvmStatic
         fun taperShapeCases(): List<TaperShapeCase> {
@@ -1348,8 +1360,8 @@ class PlanGeneratorPropertiesTest {
                 TaperShapeCase(daniels, FIVE_K_M, miles, DayOfWeek.SUNDAY, emptyList(), DANIELS_RACE_WEEK_SHARE),
                 TaperShapeCase(daniels, FIVE_K_M, miles, DayOfWeek.FRIDAY, listOf(1.0), DANIELS_RACE_WEEK_SHARE),
                 TaperShapeCase(daniels, FIVE_K_M, miles, DayOfWeek.MONDAY, listOf(1.0), DANIELS_RACE_WEEK_SHARE),
-                TaperShapeCase(daniels, TEN_K_M, miles, saturday, listOf(0.8), DANIELS_RACE_WEEK_SHARE),
-                TaperShapeCase(daniels, TEN_K_M, miles, DayOfWeek.MONDAY, listOf(0.8), DANIELS_RACE_WEEK_SHARE),
+                TaperShapeCase(daniels, TEN_K_M, miles, saturday, emptyList(), DANIELS_RACE_WEEK_SHARE),
+                TaperShapeCase(daniels, TEN_K_M, miles, DayOfWeek.MONDAY, listOf(1.0), DANIELS_RACE_WEEK_SHARE),
                 TaperShapeCase(daniels, FIFTEEN_K_M, miles, saturday, listOf(0.7), DANIELS_RACE_WEEK_SHARE),
                 TaperShapeCase(daniels, HALF_MARATHON_M, miles, saturday, listOf(0.7), DANIELS_RACE_WEEK_SHARE),
                 TaperShapeCase(daniels, MARATHON_M, miles, saturday, listOf(0.88, 0.76), DANIELS_RACE_WEEK_SHARE),

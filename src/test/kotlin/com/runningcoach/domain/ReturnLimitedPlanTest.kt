@@ -217,7 +217,7 @@ class ReturnLimitedPlanTest {
     }
 
     @Test
-    fun `a 35-day stretch ending 2 May before a 5 Jun 10K gives the later-race note for 26 Jun (AC 46, 47)`() {
+    fun `a 35-day stretch ending 2 May before a 5 Jun 10K gives the later-race note for 19 Jun (AC 46, 47)`() {
         val away = PlanFixtures.away(LocalDate.of(2027, 3, 29)..LocalDate.of(2027, 5, 2))
         val request = athleteRequest(DanielsMethod(), weeks = 13, availability = away)
         val (plan, plain) = plans(request)
@@ -230,10 +230,10 @@ class ReturnLimitedPlanTest {
                 .single()
                 .last,
         )
-        // The 10K peaks 2 weeks before race week, so the peak week of 7 Jun, after the window, races on 26 Jun.
-        assertEquals(LaterRaceNote(LocalDate.of(2027, 6, 26)), plan.laterRaceNote)
+        // The 10K peaks the week before race week, so the peak week of 7 Jun, after the window, races on 19 Jun.
+        assertEquals(LaterRaceNote(LocalDate.of(2027, 6, 19)), plan.laterRaceNote)
         assertEquals(
-            "Your return from time away runs into the peak and taper; consider a later race, on or after Sat 26 Jun 2027.",
+            "Your return from time away runs into the peak and taper; consider a later race, on or after Sat 19 Jun 2027.",
             plan.laterRaceNote?.message(),
         )
         assertNull(plain.laterRaceNote)
@@ -270,20 +270,23 @@ class ReturnLimitedPlanTest {
 
     @Test
     fun `validation judges the ceiling without the time away, which neither blocks nor rescues a plan (AC 48)`() {
-        val ceiling = 7.5 * METERS_PER_MILE
-        val away = PlanFixtures.away(LocalDate.of(2027, 6, 20)..LocalDate.of(2027, 6, 21))
+        // 50 min a week over 3 runs to a 5K, under a 35 min ceiling, away its first 4 weeks.
+        val ceiling = 35.0 * SECONDS_PER_MINUTE
+        val away = PlanFixtures.away(LocalDate.of(2027, 3, 8)..LocalDate.of(2027, 4, 4))
         val request =
             PlanFixtures.request(
-                DanielsMethod(),
-                weeks = 15,
+                SinglesMethod(),
+                weeks = 8,
                 runsPerWeek = 3,
-                currentVolume = 7 * METERS_PER_MILE,
+                raceDistanceM = FIVE_K_M,
+                currentVolume = 50.0 * SECONDS_PER_MINUTE,
                 ceiling = ceiling,
                 availability = away,
             )
         val spec = spec(request.copy(volumeCeiling = PlanFixtures.GENEROUS_CEILING)).copy(volumeCeiling = ceiling)
 
-        // The guard decides: built around its away days the plan fits the ceiling, without them it does not.
+        // The weeks away decide: built around them, which keep runs at the minimum under any ceiling, the plan fits the
+        // ceiling; without them it does not.
         assertTrue(PlanGenerator.fitsAt(spec, ceiling), "fits with its away days")
         assertTrue(!PlanGenerator.fitsAt(spec.copy(availability = PlanAvailability.NONE), ceiling), "does not fit without them")
         assertIs<PlanValidation.Invalid>(PlanRequestValidator.validate(request))

@@ -117,8 +117,8 @@ class PlanRecordMappingTest {
                 peakCeiling = spec.volumeCeiling,
                 basis = ProgressionBasisRecord(spec.currentVolume, recentLongestRun = spec.basis.recentLongestRun),
                 planType = "RACE",
-                // A 10K tapers over one week before race week.
-                taperWeeks = 1,
+                // A 10K tapers in race week alone.
+                taperWeeks = 0,
                 downWeekEvery = method.defaultDownWeekEvery,
                 downWeekIndexes = downWeeks,
                 replacedLongestRuns = downWeeks.associateWith { i -> off.workouts.filter { it.weekIndex == i }.maxOf { it.volume } },

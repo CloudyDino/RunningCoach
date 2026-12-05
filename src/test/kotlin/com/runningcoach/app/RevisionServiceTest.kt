@@ -94,8 +94,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Away Accept end to end on [FakeIntervalsServer] (SPEC AC 69–73, 215, 219–221, 225): an applied 11-week Daniels 10K plan,
- * peaking in its ninth week before its taper week, built here with a down week (its fourth), by an athlete who ran every
+ * Away Accept end to end on [FakeIntervalsServer] (SPEC AC 69–73, 215, 219–221, 225): an applied 10-week Daniels 10K plan,
+ * peaking in its ninth week before race week, its whole taper, built here with a down week (its fourth), by an athlete who ran every
  * workout so far. By default it is analysed on
  * Wednesday of that down week with a 14-day away period in its weeks 6 and 7; a test may move [today] and the period.
  */
@@ -109,7 +109,7 @@ class RevisionServiceTest {
         PlanFixtures.generate(
             PlanFixtures.athleteRequest(
                 method,
-                weeks = 11,
+                weeks = 10,
                 ceilingFactor = RISING_CEILING,
                 downWeekEvery = method.defaultDownWeekEvery,
             ),
@@ -731,8 +731,8 @@ class RevisionServiceTest {
             shortTrip(WEDNESDAY_OF_WEEK_6)
             Library()
             storePrefs()
-            // Under the first taper week, after the card's stretch and window, and under the weeks before them.
-            val ceiling = plan.weeks[FIRST_TAPER_WEEK].volume - 2 * METERS_PER_MILE
+            // Under four fifths of the peak, after the card's stretch and window, and under the weeks before them.
+            val ceiling = plan.weeks[PEAK_WEEK].volume * 0.8 - 2 * METERS_PER_MILE
             store.update { p -> p.withAthlete(OWNER) { it.copy(volumeCeilingMeters = ceiling) } }
             val (before, _, result) = accepted(revisions())
             assertIs<CreateResult.Success>(result)
@@ -1949,6 +1949,7 @@ class RevisionServiceTest {
 
         // A ceiling over the athlete's volume, so the plan's weeks rise with its levels.
         const val RISING_CEILING = 1.4
+        const val PEAK_WEEK = 8
         const val FIRST_TAPER_WEEK = 9
         const val WEDNESDAY_OF_WEEK_6 = 37
         const val EASY_PACE_SEC = 540.0

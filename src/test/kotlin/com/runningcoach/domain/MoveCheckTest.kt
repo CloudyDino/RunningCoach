@@ -281,7 +281,8 @@ class MoveCheckTest {
 
     @Test
     fun `AC 51 and 56 a session into a week at its quality maximum lists the rule-table violation for that week`() {
-        val violation = check(input(racePlan(), dec(22), dec(17))).violations.single()
+        // The 10K peaks the week before race week, so the moved session also lifts its week above the peak (rule 5).
+        val violation = check(input(racePlan(), dec(22), dec(17))).violations.filterNot { it.label.startsWith("Volume peaks") }.single()
 
         assertEquals("No more quality sessions than the week allows", violation.label)
         assertEquals(dec(14), violation.weekMonday)
@@ -432,20 +433,20 @@ class MoveCheckTest {
 
     @Test
     fun `the peak check reads the plan's stored taper by race distance, not a fixed number of weeks`() {
-        // A 10K on Sun 10 Jan 2027 tapers one week before race week (DanielsMethod.taperShape), so it peaks in week 2.
-        val tenK = jan(10)
-        val raceStep = LeafStep(StepLabels.RACE, null, TEN_K_M, DistanceUnit.KM, D_BANDS.t, StepIntensity.INTERVAL)
+        // A half on Sun 10 Jan 2027 tapers one week before race week (DanielsMethod.taperShape), so it peaks in week 2.
+        val half = jan(10)
+        val raceStep = LeafStep(StepLabels.RACE, null, HALF_MARATHON_M, DistanceUnit.KM, D_BANDS.t, StepIntensity.INTERVAL)
         val build = weeks(listOf(5.0, 5.0, 4.0, 6.0), listOf(6.0, 5.0, 4.0, 7.0), listOf(6.0, 6.0, 4.0, 8.0), listOf(5.0, 5.0, 4.0, 6.0))
         val plan =
             classify(
-                build.workouts.map { it.workout } + on(tenK.minusDays(5), listOf(easyMi(4.0)), "Easy") +
-                    on(tenK, listOf(raceStep), "Race 10K"),
-                raceDate = tenK,
+                build.workouts.map { it.workout } + on(half.minusDays(5), listOf(easyMi(4.0)), "Easy") +
+                    on(half, listOf(raceStep), "Race half"),
+                raceDate = half,
             )
-        val taper = DANIELS.taperShape(TEN_K_M, mi(24.0))
+        val taper = DANIELS.taperShape(HALF_MARATHON_M, mi(24.0))
         val stored = PlanIntent(taperWeeks = taper.weeks, levels = noRise)
         // Wed 23 Dec's 6 mi run into Thu 31 Dec's week, after the peak.
-        val move = input(plan, dec(23), dec(31)).copy(raceDate = tenK, intent = stored)
+        val move = input(plan, dec(23), dec(31)).copy(raceDate = half, intent = stored)
 
         val peak = check(move).violations.filter { it.label.startsWith("Volume peaks") }
 

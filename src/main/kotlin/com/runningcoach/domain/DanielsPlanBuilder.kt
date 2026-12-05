@@ -72,7 +72,8 @@ internal object DanielsPlanBuilder : MethodPlanBuilder {
     ): List<List<StepNode>>? {
         val session =
             when (plan.spec.goal.type) {
-                PlanType.RACE -> SESSIONS[phases(plan.spec.fullWeeks - 1)[fullWeek - 1]]
+                // Race week keeps a T session (Daniels' Running Formula ch. 13's race weeks), the last phase's.
+                PlanType.RACE -> SESSIONS[phases(plan.spec.fullWeeks - 1).getOrNull(fullWeek - 1) ?: Phase.T]
                 PlanType.BASE -> SESSIONS[Phase.T]?.takeIf { plan.baseQualityWeek(fullWeek) }
                 // T in weeks 1 and 3 of each 4-week block, R in weeks 2 and 4 (SPEC AC 120).
                 PlanType.MAINTENANCE -> SESSIONS[if (fullWeek % 2 == 1) Phase.T else Phase.R]
@@ -100,16 +101,13 @@ internal object DanielsPlanBuilder : MethodPlanBuilder {
         return pickSpaced(schedule.runDays - fixed, 1, fixed).single() to strides(plan.bands)
     }
 
-    /**
-     * The taper's race-week share of the peak week (SPEC AC 55), and strictly below the last training week with the race
-     * included.
-     */
+    /** Strictly below the last training week, race week judged by its training, the race left out ([shapeVolume]). */
     override fun raceWeekBudget(
         plan: PlanContext,
         peakVolume: Double,
         lastWeekVolume: Double,
         raceVolume: Double,
-    ): Double = min(plan.taper.raceWeekShare * peakVolume, lastWeekVolume - raceVolume - plan.unit)
+    ): Double = lastWeekVolume - plan.unit
 
     /**
      * SPEC AC 53: the [peak] week, the one before the taper weeks, is at least every other week, and each later week
@@ -212,6 +210,19 @@ internal class PeakShapeBreaks(
 ) {
     val holds: Boolean get() = above.isEmpty() && flat.isEmpty()
 }
+
+/**
+ * A week's volume of [volume] as the peak-then-fall shape judges it, the generator's check and rule 5 alike: less the
+ * [races] it leaves out, each a race's volume and whether it is the plan's goal race. The goal race is always left out,
+ * so race week is judged by its training, as Faster Road Racing Table 6.1 and Advanced Marathoning ch. 6 cut training
+ * volume; another race only when it is longer than the athlete's [currentVolume] week
+ * ([ProgressionRule.raceLeftOutOfVolume]).
+ */
+internal fun shapeVolume(
+    volume: Double,
+    races: List<Pair<Double, Boolean>>,
+    currentVolume: Double?,
+): Double = volume - races.filter { (race, goal) -> goal || ProgressionRule.raceLeftOutOfVolume(race, currentVolume) }.sumOf { it.first }
 
 /**
  * Daniels' peak-then-fall shape (Daniels' Running Formula ch. 13; SPEC AC 53, 57, 181, 182) over [volumes]: the weeks

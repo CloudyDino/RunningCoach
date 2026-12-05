@@ -225,19 +225,19 @@ class RealignerTest {
     }
 
     /**
-     * Each Daniels 10K plan realigned to a race [weeks] plan weeks out: peak before its taper week, at full week F − 2,
-     * and I work cut before T work (SPEC AC 136).
+     * Each Daniels 10K plan realigned to a race [weeks] plan weeks out: peak before race week, its whole taper, at full
+     * week F − 1, and I work cut before T work (SPEC AC 136).
      */
     @ParameterizedTest
     @ValueSource(ints = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18])
-    fun `AC 136 the realigned 10K peaks at F - 2 and any I week comes with at least three T weeks`(weeks: Int) {
+    fun `AC 136 the realigned 10K peaks at F - 1 and any I week comes with at least three T weeks`(weeks: Int) {
         val race = mondayOnOrBefore(tomorrow).plusWeeks(weeks - 1L).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
 
         val proposal = Realigner.propose(input(plan()), raceDate = race)
 
         val realigned = assertNotNull(proposal.plan, "$weeks: ${proposal.failingChecks} ${proposal.notes}")
         val spec = realigned.spec
-        val peak = spec.fullWeeks - 2
+        val peak = spec.fullWeeks - 1
         assertEquals(weeks, spec.weeks)
         assertEquals(listOf(peak), realigned.weeks.filter { it.phase == PlanPhaseName.PEAK }.map { it.fullWeek })
         val zones = { zone: Zone ->
@@ -251,9 +251,9 @@ class RealignerTest {
         if (zones(Zone.I).isNotEmpty()) assertTrue(zones(Zone.T).size >= 3, "$weeks weeks: I ${zones(Zone.I)}, T ${zones(Zone.T)}")
         // From 10 weeks the plan has I work, so the I-before-T check runs (TEST-12).
         if (weeks >= 10) assertTrue(zones(Zone.I).isNotEmpty(), "$weeks weeks: no I week")
-        // After the peak, the taper week and race week, the plan's last.
+        // After the peak, race week, the plan's last.
         assertEquals(
-            listOf(PlanPhaseName.TAPER, PlanPhaseName.TAPER),
+            listOf(PlanPhaseName.TAPER),
             realigned.weeks.filter { (it.fullWeek ?: 0) > peak }.map { it.phase },
             "$weeks weeks",
         )
@@ -270,7 +270,8 @@ class RealignerTest {
     @Test
     fun `AC 137, 138 a layoff over 28 days advises a new race and the later-race note, and still previews`() {
         val layoff = layoff(30)
-        val race = LocalDate.of(2027, 5, 1)
+        // The 10K peaks the week before race week, the week of 12 Apr, which the 30-day window reaches.
+        val race = LocalDate.of(2027, 4, 24)
         val history = history(layoff)
         // Every week current volume counts is in the layoff, so today's basis has none (COR-1).
         val basis = todaysBasis(history)

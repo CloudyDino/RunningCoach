@@ -498,7 +498,7 @@ class PlanRulesTest {
     }
 
     @Test
-    fun `a race longer than the basis's current week is left out of rule 1's ceiling and rule 5's taper, a shorter one is not`() {
+    fun `a race longer than the current week is left out of rule 1's ceiling, a shorter one is not, and rule 5 always leaves it out`() {
         val marathon = LeafStep(StepLabels.RACE, null, MARATHON_M, DistanceUnit.KM, D_BANDS.t, StepIntensity.INTERVAL)
         // A 24 mi peak three weeks before race week, then 22 and 20 mi; race week is a 2 mi shakeout and the marathon.
         val weeks = listOf(20.0, 24.0, 22.0, 20.0)
@@ -519,7 +519,8 @@ class PlanRulesTest {
         }
 
         assertEquals(emptyList(), flags(current = 20.0))
-        assertEquals(listOf(RuleIds.rule(1), RuleIds.rule(5)), flags(current = 30.0))
+        // Rule 5 judges race week by its training, the 2 mi shakeout, whatever the race (COR-1).
+        assertEquals(listOf(RuleIds.rule(1)), flags(current = 30.0))
     }
 
     /** Rules 1, 2 and 5 on [request]'s generated plan, judged by the basis it was built from, find nothing. */

@@ -205,10 +205,11 @@ object ProgressionRule {
     }
 
     /**
-     * Whether a race of [raceVolume] is left out of its week's volume where the ceiling and the Daniels taper are
-     * checked (the generator, rules 1 and 5): it is longer than the athlete's [currentVolume] week, so the plan builds
-     * toward the race rather than around it. Leaving it out only changes a check the race itself would fail: race
-     * week's easy running is held to both either way. False without a current volume.
+     * Whether a race of [raceVolume] is left out of its week's volume where the ceiling is checked (the generator and
+     * rule 1), and a race other than the goal race where the Daniels taper is (`shapeVolume`, which always leaves the
+     * goal race out): it is longer than the athlete's [currentVolume] week, so the plan builds toward the race rather
+     * than around it. Leaving it out only changes a check the race itself would fail: race week's running is held to
+     * the ceiling either way. False without a current volume.
      */
     fun raceLeftOutOfVolume(
         raceVolume: Double,

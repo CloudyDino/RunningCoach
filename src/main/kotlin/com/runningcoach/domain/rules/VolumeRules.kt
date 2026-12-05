@@ -20,6 +20,7 @@ import com.runningcoach.domain.countOf
 import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatVolume
 import com.runningcoach.domain.peakShapeBreaks
+import com.runningcoach.domain.shapeVolume
 import com.runningcoach.domain.weekIndexFrom
 import java.time.LocalDate
 
@@ -233,7 +234,7 @@ internal object VolumeRules {
         return cuts + leftoverDraft(method, weekStart, volume, limit, bound, left)
     }
 
-    /** The volume of week [i]'s races longer than [currentVolume], which the ceiling and the taper leave out. */
+    /** The volume of week [i]'s races longer than [currentVolume], which the ceiling leaves out. */
     private fun leftOutRaces(
         plan: AnalysedPlan,
         i: Int,
@@ -380,7 +381,8 @@ internal object VolumeRules {
     /**
      * Rule 5 (Daniels, with a race date): one advisory when a week out-builds the peak week, the plan's intent's
      * [PlanIntent.peakWeeksBeforeRace] weeks before race week, or a later week fails to drop below the one before it; a
-     * week merely equal to the peak is fine (AC 57). A race longer than the current week of the plan's basis ([ProgressionRule.raceLeftOutOfVolume]) is left out of its week. A week
+     * week merely equal to the peak is fine (AC 57). Race week is judged by its training, the race left out, and another
+     * race only when longer than the current week of the plan's basis, as the generator judges them ([shapeVolume]). A week
      * the plan's intent exempts is neither compared nor compared against (SPEC AC 181), and a plan without a race, even one
      * holding a workout named a race, has no peak to judge (AC 183).
      */
@@ -396,7 +398,11 @@ internal object VolumeRules {
         val last = minOf(raceWeek, plan.weekCount - 1)
         if (peak < 0 || peak > last) return emptyList()
         val currentVolume = (input.planBasis ?: input.athleteBasis).currentVolume
-        val volumes = (0..last).map { plan.weekVolume(it) - leftOutRaces(plan, it, currentVolume) }
+        val volumes =
+            (0..last).map { i ->
+                val races = plan.week(i).filter { it.kind == WorkoutKind.RACE }.map { it.volume to (it.date == raceDate) }
+                shapeVolume(plan.weekVolume(i), races, currentVolume)
+            }
         val breaks = peakShapeBreaks(volumes, peak, exemptWeeks(input, plan, start), VOLUME_EPSILON)
         if (breaks.holds) return emptyList()
         val method = plan.method

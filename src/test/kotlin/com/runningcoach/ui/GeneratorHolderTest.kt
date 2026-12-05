@@ -1087,15 +1087,15 @@ class GeneratorHolderTest {
             assertEquals(peak, warning.peak)
             assertEquals(peak, assertNotNull(state.defaultCeiling))
             assertEquals(peak, plan.weeks.maxOf { it.volume }, 1e-6)
-            // A 12-week 10K plan from a Monday: 12 full weeks less its taper week and race week build.
+            // A 12-week 10K plan from a Monday: 12 full weeks less race week, its whole taper, build.
             assertEquals(
-                "Reaching 50.0 mi from 20.0 mi in 10 weeks exceeds the safe build rate; the plan will peak at ${miles(peak)}. " +
+                "Reaching 50.0 mi from 20.0 mi in 11 weeks exceeds the safe build rate; the plan will peak at ${miles(peak)}. " +
                     "Your longest week-1 run is 6.0 mi; your longest recent run is 5.0 mi.",
                 warning.message(miles),
             )
             // In kilometres, the warning reads as the fields beside it do.
             val km = warning.message { Units.KILOMETRES.volume(VolumeUnit.DISTANCE_M, it) }
-            assertTrue(km.startsWith("Reaching 80.5 km from 32.2 km in 10 weeks"), km)
+            assertTrue(km.startsWith("Reaching 80.5 km from 32.2 km in 11 weeks"), km)
             session.close()
         }
 
@@ -2245,9 +2245,9 @@ class GeneratorHolderTest {
                 )
             assertEquals(listOf("Reaches the ceiling at the safe build rate") + newTerritory + rules, checks.map { it.name })
             assertEquals(if (method == MethodId.DANIELS) 9 else 7, checks.size)
-            // The form's 10K peaks before its one taper week.
+            // The form's 10K tapers in race week alone, so it peaks the week before.
             if (method == MethodId.DANIELS) {
-                assertTrue("Volume peaks 2 weeks out, then falls every week" in checks.map { it.name }, "$checks")
+                assertTrue("Volume peaks 1 week out, then falls every week" in checks.map { it.name }, "$checks")
             }
             assertTrue(checks.all { it.passed && it.detail.isEmpty() }, "$checks")
             session.close()

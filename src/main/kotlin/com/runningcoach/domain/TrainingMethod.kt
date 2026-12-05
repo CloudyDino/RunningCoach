@@ -120,13 +120,19 @@ interface TrainingMethod {
     val defaultDownWeekEvery: Int
 
     /**
-     * The taper of a race plan to a [raceDistanceM] race for an athlete who runs [weeklyVolume] a week, in [volumeUnit],
-     * when the plan is built (docs/DOMAIN.md "Taper by race distance").
+     * The taper of a race plan to a [raceDistanceM] race tapering from a peak week of [weeklyVolume], in [volumeUnit]
+     * (docs/DOMAIN.md "Taper by race distance").
      */
     fun taperShape(
         raceDistanceM: Double,
         weeklyVolume: Double,
     ): TaperShape
+
+    /**
+     * Whether [taperShape] for a [raceDistanceM] race follows the weekly volume, so a plan sizes it from the peak it
+     * builds (`PlanSpec.taper`).
+     */
+    fun taperFollowsLoad(raceDistanceM: Double): Boolean = false
 
     fun bands(vdot: Double): MethodBands
 
@@ -183,23 +189,19 @@ data class DanielsMethod(
     // `R/AGENTS.md` §6 rule 6: the second quality day is the first thing that breaks these runners.
     override fun maxQualitySessionsPerWeek(runsPerWeek: Int): Int = 1
 
-    // A 5K or shorter tapers in race week alone, easy days before the race (Daniels' Running Formula ch. 13); a 10K, 15K
-    // or half over the week before race week and race week, the 15K and half cut more (Pfitzinger, Faster Road Racing
-    // ch. 6, Table 6.1); a marathon over the two weeks before race week and race week (Advanced Marathoning ch. 6).
+    // A 10K or shorter tapers in race week alone, which keeps one T session about 4 days out and easy days before the
+    // race (Daniels' Running Formula ch. 13, phase IV race weeks); a 15K or half over the week before race week and race
+    // week (Pfitzinger, Faster Road Racing ch. 6, Table 6.1); a marathon over the two weeks before race week and race
+    // week (Advanced Marathoning ch. 6, at the app's gentler shares).
     override fun taperShape(
         raceDistanceM: Double,
         weeklyVolume: Double,
     ): TaperShape =
-        TaperShape(
-            weekShares =
-                when {
-                    raceDistanceM <= FIVE_K_M -> emptyList()
-                    raceDistanceM < FIFTEEN_K_M -> listOf(TEN_K_TAPER_SHARE)
-                    raceDistanceM <= HALF_MARATHON_M -> listOf(HALF_TAPER_SHARE)
-                    else -> MARATHON_TAPER_SHARES
-                },
-            raceWeekShare = RACE_WEEK_SHARE,
-        )
+        when {
+            raceDistanceM < FIFTEEN_K_M -> TaperShape(emptyList(), RACE_WEEK_SHARE, RaceWeekShape(sessions = 1))
+            raceDistanceM <= HALF_MARATHON_M -> TaperShape(listOf(HALF_TAPER_SHARE), RACE_WEEK_SHARE)
+            else -> TaperShape(MARATHON_TAPER_SHARES, RACE_WEEK_SHARE)
+        }
 
     override fun bands(vdot: Double): MethodBands {
         val z = Vdot.zones(vdot)
@@ -212,12 +214,12 @@ data class DanielsMethod(
             ?: paces[Zone.I]?.let { Vdot.fromPace(it.midSecPerMi, ZonePoint.I) }
 
     private companion object {
-        // Faster Road Racing Table 6.1's second week before the race: 20-30% less for 5K-10K, 30-40% for 15K-half; the
-        // smaller cut of each keeps the most fitness, and room for the race under the week before it.
-        const val TEN_K_TAPER_SHARE = 0.8
+        // Faster Road Racing Table 6.1's second week before a 15K or half: 30-40% less; the smaller cut keeps the most
+        // fitness.
         const val HALF_TAPER_SHARE = 0.7
 
-        // SPEC AC 55's marathon taper weeks F-2 and F-1; Advanced Marathoning ch. 6 cuts more (20-30%, then 40%).
+        // SPEC AC 55's marathon taper weeks F-2 and F-1, an app default gentler than Advanced Marathoning ch. 6, which
+        // cuts 20-30%, then 40%, then 60% in race week.
         val MARATHON_TAPER_SHARES = listOf(0.88, 0.76)
 
         // SPEC AC 55: race week's easy running is half the peak (Faster Road Racing Table 6.1: 40-60% less in race week).
@@ -254,21 +256,25 @@ data class SinglesMethod(
     // Three sub-T days need six or more run days (`R/docs/BOOK_FINDINGS.md` §5.9).
     override fun maxQualitySessionsPerWeek(runsPerWeek: Int): Int = if (runsPerWeek <= TWO_SESSION_MAX_RUNS) 2 else 3
 
-    // Copeland's tapers are short and sharp, as his training carries little fatigue to shed (ch. 5): a 10K or half
-    // tapers in race week alone (Tables 3.3, 3.5), and so does a 5K raced as a goal, as he tapers a key 5K like a 10K
-    // (ch. 5); a marathon, sharp too (ch. 6), takes longer the more hours a week it builds on ([marathonTaperWeeks]).
+    // Copeland's tapers are short and sharp, as his training carries little fatigue to shed (ch. 5). A 5K is a workout
+    // day: the race takes one sub-T day of an otherwise normal week (ch. 4). A 10K or half tapers in race week alone, by
+    // Tables 3.3 and 3.5: a normal session early in the week, a sharpener 2-3 days out and only the last easy runs cut.
+    // A marathon, sharp too (ch. 6), takes longer the higher the weekly hours it tapers from ([marathonTaperWeeks]).
     override fun taperShape(
         raceDistanceM: Double,
         weeklyVolume: Double,
     ): TaperShape =
-        TaperShape(
-            weekShares =
-                if (raceDistanceM <= HALF_MARATHON_M) emptyList() else List(marathonTaperWeeks(weeklyVolume)) { MARATHON_TAPER_SHARE },
-            raceWeekShare = RACE_WEEK_SHARE,
-        )
+        when {
+            raceDistanceM <= FIVE_K_M -> TaperShape(emptyList(), RACE_WEEK_SHARE, FIVE_K_RACE_WEEK)
+            raceDistanceM < FIFTEEN_K_M -> TaperShape(emptyList(), RACE_WEEK_SHARE, TEN_K_RACE_WEEK)
+            raceDistanceM <= HALF_MARATHON_M -> TaperShape(emptyList(), RACE_WEEK_SHARE, HALF_RACE_WEEK)
+            else -> TaperShape(List(marathonTaperWeeks(weeklyVolume)) { MARATHON_TAPER_SHARE }, RACE_WEEK_SHARE)
+        }
+
+    override fun taperFollowsLoad(raceDistanceM: Double): Boolean = raceDistanceM > HALF_MARATHON_M
 
     /**
-     * The taper weeks before race week of a marathon for an athlete who runs [weeklySec] a week: Copeland ch. 5, after
+     * The taper weeks before race week of a marathon tapering from a peak week of [weeklySec]: Copeland ch. 5, after
      * Morton (1994) and Busso (2005), tapers about 7 days at [SHORT_TAPER_HOURS] a week or less and about 14 at
      * [LONG_TAPER_HOURS] or more; the days between follow the hours linearly (app default). Race week holds the first 7
      * days, and the rest round to whole weeks before it.
@@ -311,13 +317,43 @@ data class SinglesMethod(
         // SPEC "Rule 8 action amounts": an injury takes 20 minutes off the long run.
         const val INJURY_LONG_RUN_CUT_SEC = 1200.0
         const val TWO_SESSION_MAX_RUNS = 5
+
+        // The sharpener's reps (Tables 3.3, 3.5: 6-8 x 3 min; the fewest, in a taper; app default walk as the 3-minute
+        // sub-T reps'), 2-3 days before the race.
+        const val SHARPENER_REPS = 6
+        const val SHARPENER_REP_SEC = 180
+        const val SHARPENER_WALK_SEC = 60
+        val SHARPENER_DAYS = 2..3
         const val SUB_T_SLOW_FACTOR = 1.02
 
         // The 10-minute rep's race-pace equivalent.
         const val SUB_T10_RACE_M = 30000.0
 
-        // Copeland's short taper cuts easy running by 30-40% (SPEC AC 55).
+        // An easy-only race week's running (a marathon's, or one around time away): 60% of the peak (SPEC AC 55; app
+        // default).
         const val RACE_WEEK_SHARE = 0.6
+
+        // Copeland ch. 4: a 5K counts as one of the week's sub-T days, the rest of the week as normal.
+        val FIVE_K_RACE_WEEK = RaceWeekShape(sessions = null, easyCuts = emptyList())
+
+        // Table 3.3: a normal Tuesday workout; Thursday 6-8 x 3 min around half-marathon pace, the last 2 at goal 10K
+        // pace; Friday and Saturday's easy runs 30% and 40% shorter.
+        val TEN_K_RACE_WEEK =
+            RaceWeekShape(
+                sessions = 1,
+                sharpener = Sharpener(SHARPENER_REPS, SHARPENER_REP_SEC, SHARPENER_WALK_SEC, HALF_MARATHON_M, 2, SHARPENER_DAYS),
+                easyCuts = listOf(0.4, 0.3),
+            )
+
+        // Table 3.5: a Tuesday workout; Wednesday's easy run 20% shorter; Thursday 6-8 x 3 min around marathon pace, the
+        // last 2-3 at goal half pace; Friday and Saturday's easy runs 40% shorter. The method has no marathon-pace band, so
+        // the reps run at its slowest, the 10-minute reps' 30K pace, a little quicker (app choice).
+        val HALF_RACE_WEEK =
+            RaceWeekShape(
+                sessions = 1,
+                sharpener = Sharpener(SHARPENER_REPS, SHARPENER_REP_SEC, SHARPENER_WALK_SEC, SUB_T10_RACE_M, 2, SHARPENER_DAYS),
+                easyCuts = listOf(0.4, 0.4, 0.2),
+            )
 
         // A marathon's week before race week, cut at once as Copeland's sharp taper is (ch. 6; app default amount).
         const val MARATHON_TAPER_SHARE = 0.7

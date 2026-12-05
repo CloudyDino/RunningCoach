@@ -130,7 +130,11 @@ class DanielsGeneratorTest {
         ceilingFactor: Double,
     ) {
         val plan = plan(runs, weeks, raceDistanceM, ceilingFactor)
-        val volumes = (0 until weeks).map(plan::weekVolume)
+        // Race week is judged by its training, the race left out.
+        val volumes =
+            (0 until weeks).map { w ->
+                plan.workouts.filter { it.weekIndex == w && it.kind != WorkoutKind.RACE }.sumOf { it.volume }
+            }
         val peak = weeks - 2 - checkNotNull(plan.spec.taper).weeks
 
         volumes.forEachIndexed { week, v -> assertTrue(v <= volumes[peak], "week $week $v above peak ${volumes[peak]}") }
@@ -197,15 +201,15 @@ class DanielsGeneratorTest {
                 established = miles(40),
             )
         val plan = PlanGenerator.generate(spec)
-        // Tiers 1/2 → 3/4 → 1 of 40 mi, then rises of 5 runs × 1 mi from the first week at 40 mi; week B = 14 of the
-        // 10K's taper peaks, held at the level week 13 rose to.
-        val levels = List(2) { 20 } + List(2) { 30 } + List(4) { 40 } + List(4) { 45 } + List(2) { 50 }
+        // Tiers 1/2 → 3/4 → 1 of 40 mi, then rises of 5 runs × 1 mi from the first week at 40 mi; week B = 15 of the
+        // 10K's race-week taper peaks, held at the level week 13 rose to.
+        val levels = List(2) { 20 } + List(2) { 30 } + List(4) { 40 } + List(4) { 45 } + List(3) { 50 }
 
         levels.forEachIndexed { week, level ->
             assertEquals(miles(level), PlanFixtures.weekStepVolume(plan, week, VolumeUnit.DISTANCE_M), HALF_MILE, "full week ${week + 1}")
         }
-        val phases = List(2) { PlanPhaseName.BASE } + List(11) { PlanPhaseName.BUILD } + PlanPhaseName.PEAK
-        assertEquals(phases + List(2) { PlanPhaseName.TAPER }, plan.weeks.map { it.phase })
+        val phases = List(2) { PlanPhaseName.BASE } + List(12) { PlanPhaseName.BUILD } + PlanPhaseName.PEAK
+        assertEquals(phases + PlanPhaseName.TAPER, plan.weeks.map { it.phase })
         assertEquals((1..16).toList(), plan.weeks.map { it.fullWeek })
     }
 
@@ -218,16 +222,16 @@ class DanielsGeneratorTest {
     }
 
     @Test
-    fun `a 20 mi athlete holds 4 weeks at each level and peaks at 26 mi in week 10 before a 10K's taper (AC 145)`() {
+    fun `a 20 mi athlete holds 4 weeks at each level and peaks at 26 mi in week 11 before a 10K's race week (AC 145)`() {
         val spec = PlanFixtures.rampSpec(miles(20), miles(8), runs = 3, ceiling = PlanFixtures.GENEROUS_CEILING, weeks = 12)
         val plan = PlanGenerator.generate(spec)
-        val levels = List(4) { 20 } + List(4) { 23 } + List(2) { 26 }
+        val levels = List(4) { 20 } + List(4) { 23 } + List(3) { 26 }
 
         levels.forEachIndexed { week, level ->
             assertEquals(miles(level), PlanFixtures.weekStepVolume(plan, week, VolumeUnit.DISTANCE_M), HALF_MILE, "full week ${week + 1}")
         }
         assertEquals(miles(26), PlanGenerator.safeRampPeak(spec), HALF_MILE)
-        val phases = List(4) { PlanPhaseName.BASE } + List(5) { PlanPhaseName.BUILD } + PlanPhaseName.PEAK + List(2) { PlanPhaseName.TAPER }
+        val phases = List(4) { PlanPhaseName.BASE } + List(6) { PlanPhaseName.BUILD } + PlanPhaseName.PEAK + PlanPhaseName.TAPER
         assertEquals(phases, plan.weeks.map { it.phase })
     }
 

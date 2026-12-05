@@ -262,7 +262,7 @@ class PlanRequestValidatorTest {
             val minimum = PlanFixtures.minimumCeiling(request)
             val step = ProgressionRule.volumeStep(method.volumeUnit)
 
-            assertEquals(0.0, minimum % step, 1e-6, "${method.id} minimum $minimum on the grid")
+            assertEquals(0.0, Math.IEEEremainder(minimum, step), 1e-6, "${method.id} minimum $minimum on the grid")
             assertEquals(
                 listOf(PlanRequestValidator.FIELD_VOLUME_CEILING),
                 errors(request.copy(volumeCeiling = minimum - step)).map { it.field },
@@ -310,7 +310,9 @@ class PlanRequestValidatorTest {
     @Test
     fun `when only the safe-ramp peak fits, it is the minimum and the plan validates at it (AC 12)`() {
         val mile = ProgressionRule.volumeStep(daniels.volumeUnit)
-        val request = PlanFixtures.request(daniels, runsPerWeek = 3, raceDistanceM = MARATHON_M, currentVolume = 29 * mile)
+        // A 6-week marathon from 26.4 mi over 3 runs peaks just above the marathon, which counts toward the ceiling as it
+        // is no longer than the athlete's week: no grid value under the peak holds race week.
+        val request = PlanFixtures.request(daniels, weeks = 6, runsPerWeek = 3, raceDistanceM = MARATHON_M, currentVolume = 26.4 * mile)
         val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec
         val peak = PlanGenerator.safeRampPeak(spec)
         // The case this guards: the peak is off the grid and no grid value below it fits, one step under it included.

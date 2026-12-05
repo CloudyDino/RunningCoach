@@ -153,14 +153,16 @@ class AwayPlanTest {
     }
 
     @Test
-    fun `a Daniels 12-week plan with Tue-Thu of the first taper week away keeps its taper windows and its race (AC 45)`() {
+    fun `a Daniels 12-week half with Tue-Thu of the first taper week away keeps its taper windows and its race (AC 45)`() {
         val method = DanielsMethod()
-        val (plan, noAway) = plans(athleteRequest(method, availability = PlanFixtures.away(day(10, TUESDAY)..day(10, THURSDAY))))
+        val request = athleteRequest(method, availability = PlanFixtures.away(day(10, TUESDAY)..day(10, THURSDAY)))
+        val half = request.copy(goal = assertIs<PlanGoalInput.Race>(request.goal).copy(distanceM = HALF_MARATHON_M))
+        val (plan, noAway) = plans(half)
         val spec = plan.spec
         val week = plan.workouts.filter { it.weekIndex == spec.peakWeekIndex + 1 }
         val daysBefore = { w: PlannedWorkout -> ChronoUnit.DAYS.between(w.date, spec.raceDate) }
 
-        // A 10K's one taper week, the last before race week.
+        // A half's one taper week, the last before race week (a 10K tapers in race week alone).
         assertEquals(spec.peakWeekIndex + 1, 10)
         assertTrue(week.none { it.date.dayOfWeek in TUESDAY..THURSDAY }, "$week")
         assertTrue(plan.workouts.filter { it.kind == WorkoutKind.QUALITY }.all { daysBefore(it) >= method.qualityMinDaysBeforeRace })

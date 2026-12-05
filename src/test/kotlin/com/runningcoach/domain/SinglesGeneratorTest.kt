@@ -122,8 +122,20 @@ class SinglesGeneratorTest {
     ) {
         val plan = plan(runs, weeks, raceDistanceM, ceilingFactor)
         val bandByRep = mapOf(180 to plan.bands.subT3, 360 to plan.bands.subT6, 600 to plan.bands.subT10)
+        // Race week's sharpener, 2-3 days out, runs its reps at its own paces (Copeland Table 3.3).
+        val raceDate = checkNotNull(plan.spec.raceDate)
+        val sharpener = { w: PlannedWorkout ->
+            w.kind == WorkoutKind.QUALITY &&
+                w.weekIndex == plan.spec.weeks - 1 &&
+                java.time.temporal.ChronoUnit.DAYS
+                    .between(w.date, raceDate) in 2..3
+        }
 
-        val reps = plan.workouts.flatMap(PlanFixtures::leaves).filter { it.hasLabel(StepLabels.SUB_T) }
+        val reps =
+            plan.workouts
+                .filterNot(sharpener)
+                .flatMap(PlanFixtures::leaves)
+                .filter { it.hasLabel(StepLabels.SUB_T) }
         reps.forEach { assertEquals(bandByRep.getValue(checkNotNull(it.durationSec)), it.pace, "AC 74 $it") }
     }
 

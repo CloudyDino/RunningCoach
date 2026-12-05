@@ -80,6 +80,8 @@ data class PlanSpec(
     val downWeekEvery: Int? = null,
     val availability: PlanAvailability = PlanAvailability.NONE,
     val limitedWeekdays: Map<DayOfWeek, Int?> = emptyMap(),
+    /** The weekly volume a load-following taper is sized from instead of the plan's peak (0: the shortest taper); null for the peak. */
+    val taperLoad: Double? = null,
 ) {
     /** The goal race's day, null for a plan without a race. */
     val raceDate: LocalDate? get() = (goal as? PlanGoal.Race)?.date
@@ -94,14 +96,34 @@ data class PlanSpec(
     val fullWeeks: Int get() = weeks - leadInWeeks
 
     /**
-     * The race plan's taper, as its method gives it for the race distance and [currentVolume] ([TrainingMethod.taperShape])
-     * and the race's weekday ([TaperShape.forRaceOn]); null for a plan without a race.
+     * The race plan's taper, as its method gives it for the race distance and the peak it tapers from
+     * ([TrainingMethod.taperShape]) and the race's weekday ([TaperShape.forRaceOn]); null for a plan without a race. A
+     * taper that follows the load ([TrainingMethod.taperFollowsLoad]) is sized from the peak week of this plan built with
+     * the shortest taper, race week alone, once: a longer taper takes a build week, so its own peak is a little lower.
      */
-    val taper: TaperShape?
-        get() =
-            (goal as? PlanGoal.Race)?.let {
-                method.taperShape(it.distanceM, currentVolume).forRaceOn(it.date.dayOfWeek, method.longRunMinDaysBeforeRace)
-            }
+    val taper: TaperShape? by lazy {
+        (goal as? PlanGoal.Race)?.let { race ->
+            method.taperShape(race.distanceM, taperBasis).forRaceOn(race.date.dayOfWeek, method.longRunMinDaysBeforeRace)
+        }
+    }
+
+    /** The weekly volume [taper] is sized from: [taperLoad] when set, else as [taper] says. */
+    private val taperBasis: Double by lazy {
+        val race = goal as? PlanGoal.Race
+        when {
+            taperLoad != null -> taperLoad
+            race != null && method.taperFollowsLoad(race.distanceM) -> PlanGenerator.peakVolume(copy(taperLoad = 0.0))
+            else -> currentVolume
+        }
+    }
+
+    /** This spec with its [taper] kept whatever else a copy of it changes, as its ceiling: the plan it builds keeps its shape. */
+    fun withTaperKept(): PlanSpec =
+        if (taperLoad == null && (goal as? PlanGoal.Race)?.let { method.taperFollowsLoad(it.distanceM) } == true) {
+            copy(taperLoad = taperBasis)
+        } else {
+            this
+        }
 
     /** Build weeks B ([PlanType.buildWeeks]). */
     val buildWeeks: Int get() = goal.type.buildWeeks(fullWeeks, taper?.weeks ?: 0)

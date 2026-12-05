@@ -120,19 +120,28 @@ class PlanChecksTest {
 
     @Test
     fun `AC 181 rule 5 leaves a taper week holding an away day out of the fall after the peak`() {
-        val plan = planAtDefault(DanielsMethod(), HALF_MARATHON_M)
+        // Under no effective ceiling, so race week's lengthened training with the half stays clear of rule 1.
+        val request = PlanFixtures.requestAtMiles(DanielsMethod(), miles = 30, weeks = 16, runsPerWeek = 5, raceDistanceM = HALF_MARATHON_M)
+        val plan = PlanFixtures.planAt(request, PlanFixtures.GENEROUS_CEILING)
         val peak = plan.weekVolume(plan.spec.peakWeekIndex)
-        // Race week lengthened above the half's taper week F-1, still under the peak.
+
+        // Race week is judged by its training, the race left out.
+        fun training(
+            p: GeneratedPlan,
+            w: Int,
+        ) = p.workouts.filter { it.weekIndex == w && it.kind != WorkoutKind.RACE }.sumOf { it.volume }
+        // Race week's training raised above the half's taper week F-1, still under the peak, by a run on a free day.
         val week = plan.spec.peakWeekIndex + 2
-        val raised = lengthenedEasyRun(plan, week, plan.weekVolume(week - 1) - plan.weekVolume(week) + 0.05 * peak)
         val day = plan.spec.folderStart.plusWeeks(week.toLong())
+        val free = (0L until 7L).map { day.plusDays(it) }.first { d -> plan.workouts.none { it.date == d } }
+        val raised = PlanFixtures.withRun(plan, free, training(plan, week - 1) - training(plan, week) + 0.05 * peak)
         val away = DateStretch(day, day)
 
         val flagged = RulesEngine.planChecks(raised, PlanFixtures.TODAY).filter { it.finding != null }.map { it.rule }
         val intended = raised.copy(intent = raised.intent.copy(awayStretches = listOf(away)))
         val exempt = RulesEngine.planChecks(intended, PlanFixtures.TODAY).filter { it.finding != null }.map { it.rule }
 
-        assertTrue(raised.weekVolume(week) < peak, "${raised.weekVolume(week)} under $peak")
+        assertTrue(training(raised, week) < peak, "${training(raised, week)} under $peak")
         assertEquals(listOf(Rule.R5), flagged)
         assertEquals(emptyList(), exempt)
     }

@@ -37,20 +37,23 @@ class GenerateNeverThrowsTest {
     @Test
     fun `a limited weekday that leaves no ceiling fitting the plan is a validation result, not a throw (AC 48, 233)`() {
         // Tuesday's and Thursday's 36 min caps leave a 3-run week one uncapped run, the long run, which the long-run share
-        // holds to about 10 mi a week with them, under the marathon itself. (One capped day no longer does: a week of two
-        // uncapped runs splits evenly, per the batch D share ruling.)
+        // holds to about 10 mi a week with them, under the marathon itself, which counts toward the ceiling as it is no
+        // longer than the athlete's 53 mi week: no ceiling up to that safe-ramp peak holds race week, nor does the 25 mi
+        // asked for. Without the caps a ceiling a little above the marathon fits. (One capped day no longer does: a week
+        // of two uncapped runs splits evenly, per the batch D share ruling.)
         val request =
             PlanFixtures
                 .request(
                     DanielsMethod(),
                     runsPerWeek = 3,
                     raceDistanceM = MARATHON_M,
+                    ceiling = 25 * METERS_PER_MILE,
                     currentVolume = 53 * METERS_PER_MILE,
                     downWeekEvery = 3,
                     limitedWeekdays = mapOf(DayOfWeek.TUESDAY to 36 * SECONDS_PER_MINUTE, DayOfWeek.THURSDAY to 36 * SECONDS_PER_MINUTE),
                 ).copy(goal = PlanGoalInput.Race(LocalDate.of(2027, 6, 19), MARATHON_M), startDate = LocalDate.of(2027, 3, 14))
 
-        assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request.copy(limitedWeekdays = emptyMap())))
+        assertIs<PlanValidation.Invalid>(PlanRequestValidator.validate(request.copy(limitedWeekdays = emptyMap())))
         assertEquals(PlanValidation.Blocked(PlanRequestValidator.NO_FITTING_CEILING_MESSAGE), PlanRequestValidator.validate(request))
     }
 

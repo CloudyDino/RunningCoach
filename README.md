@@ -11,9 +11,10 @@ plan adjustments that you can accept or reject.
   your normal range, and a month calendar of the applied plan with each workout's steps. Away periods are shaded hatched, Limited days name their cap, and sick, injured or
   holiday events you can still train through are shaded lighter.
 - **Plan types**: the **Plan** screen builds four kinds of plan with the Daniels or Norwegian Singles method:
-  - **Race**: builds to a peak, then tapers to race day over a taper set by the race distance: Daniels plans about a
-    week for a 5K, two weeks for a 10K to a half and three for a marathon; Singles plans within race week, and a
-    marathon a week more from 8 hours a week.
+  - **Race**: builds to a peak, then tapers to race day over a taper set by the race distance: Daniels tapers a 5K or
+    10K in race week, keeping one threshold session, a 15K or half over two weeks and a marathon over three; Singles
+    runs Copeland's race weeks (a 5K as one of the week's sub-threshold days, a 10K or half with its sharpener), and a
+    marathon peaking at 8 hours a week or more tapers a week more.
   - **Base building**: 10 weeks by default (6–30), building to a target weekly volume with mostly easy running.
   - **Maintenance**: 16 weeks in 4-week blocks, held at your current weekly volume.
   - **Post-race recovery**: easy running sized by the race you ran. After an applied race plan's race it is
