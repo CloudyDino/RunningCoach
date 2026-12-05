@@ -61,9 +61,9 @@ object AnchorSelector {
     /**
      * Whether [run] is likely a race or workout, so the plan builder's collapsed hard-efforts list offers it as an anchor
      * (SPEC AC 113, DOMAIN "Pace: Anchor normalisation"): an [isEffort], or a name that hints at a workout
-     * ([WORKOUT_NAME]); else, unless its name says it was easy ([EASY_NAME]) or it is shorter than
-     * [MIN_EFFORT_DISTANCE_M] or [MIN_EFFORT_TIME_SEC], an average pace at or faster than the slow edge of [anchor]'s M
-     * band, or an average heart rate at or above [thresholdHrFloor]. Without an anchor or a floor that check is left out.
+     * ([WORKOUT_NAME_HINTS]); else, unless it is an easy-sounding name ([EASY_NAME]), an average pace at or faster than
+     * the slow edge of [anchor]'s M band, or an average heart rate at or above [thresholdHrFloor]. Numeric effort evidence
+     * overrides easy names and short runs. Without an anchor or a floor that check is left out.
      */
     fun likelyEffort(
         run: RunActivity,
@@ -73,34 +73,34 @@ object AnchorSelector {
     ): Boolean {
         if (isEffort(run, hardEffortIds)) return true
         val name = run.name.orEmpty()
-        if (WORKOUT_NAME.containsMatchIn(name)) return true
-        if (EASY_NAME.containsMatchIn(name)) return false
-        // A run without a distance or a time is judged by the one it has.
-        val distance = run.distanceM ?: MIN_EFFORT_DISTANCE_M
-        val time = run.movingTimeSec ?: MIN_EFFORT_TIME_SEC
-        if (distance < MIN_EFFORT_DISTANCE_M || time < MIN_EFFORT_TIME_SEC) return false
+        val easyName = EASY_NAME.containsMatchIn(name)
+        if (!easyName && RACE_NAME.containsMatchIn(name)) return true
+        if (WORKOUT_NAME_HINTS.any { it.containsMatchIn(name) }) return true
         val pace = run.paceSecPerMi
         val marathonSlowest = anchor?.let { Vdot.zones(anchorVdot(it)).m.slowSecPerMi }
         if (pace != null && marathonSlowest != null && pace <= marathonSlowest) return true
         val heartRate = run.averageHeartrate
-        return heartRate != null && thresholdHrFloor != null && heartRate >= thresholdHrFloor
+        if (heartRate != null && thresholdHrFloor != null && heartRate >= thresholdHrFloor) return true
+        // All other runs, including short or easy-named ones, need one of the positive cues above.
+        return false
     }
 
-    // Name words that mark a run as a race or workout, case-insensitive whole words; "6 x" and "6x" count too: app default
-    // (no book source).
-    private val WORKOUT_NAME =
-        Regex(
-            """\b(race|parkrun|tt|time trial|attempt|tempo|threshold|intervals?|reps?|fartlek|hills?|track|sub-t|vo2\w*|progression)\b""" +
-                """|\b\d+\s?x(?=\d|\b)""",
-            RegexOption.IGNORE_CASE,
+    // Name hints that suggest a race or workout, case-insensitive whole words: app default (no book source).
+    private val RACE_NAME = Regex("""\brace\b""", RegexOption.IGNORE_CASE)
+    private val WORKOUT_NAME_HINTS =
+        listOf(
+            Regex(
+                """\b(parkrun|tt|time trial|attempt|tempo|threshold|intervals?|reps?|fartlek|track|sub-t|vo2\w*|progression)\b""",
+                RegexOption.IGNORE_CASE,
+            ),
+            Regex("""\b\d+\s?x(?=\d|\b)""", RegexOption.IGNORE_CASE),
+            Regex("""\bhill\s+(repeats?|sprints?|workout)\b""", RegexOption.IGNORE_CASE),
+            Regex("""\b\d+\s?x\b.*\bhills?\b""", RegexOption.IGNORE_CASE),
+            Regex("""^hills$""", RegexOption.IGNORE_CASE),
         )
 
     // Name words that mark a run as easy: app default (no book source).
-    private val EASY_NAME = Regex("""\b(easy|recovery|long|shake-?out|walk)\b""", RegexOption.IGNORE_CASE)
-
-    // A run under 1 mi or 10 min is no likely effort by its numbers: app default (no book source).
-    private const val MIN_EFFORT_DISTANCE_M = METERS_PER_MILE
-    private const val MIN_EFFORT_TIME_SEC = 600
+    private val EASY_NAME = Regex("""\b(easy|recovery|long\s+run|shake-?out|walk)\b""", RegexOption.IGNORE_CASE)
 
     /** Weeks back from today in which [defaultAnchor] looks first. */
     const val RECENT_ANCHOR_WEEKS = 12

@@ -147,7 +147,7 @@ internal fun FormCard(
             Text("Hard efforts", style = MaterialTheme.typography.titleSmall)
             Muted("Tick runs that were races or workouts")
         }
-        HardEfforts(state, holder)
+        HardEfforts(state, holder::toggleHardEffort)
     }
 }
 
@@ -337,17 +337,22 @@ private fun ManualRaceForm(holder: GeneratorHolder) {
  * runs count as hard efforts for the anchor.
  */
 @Composable
-private fun HardEfforts(
+internal fun HardEfforts(
     state: GeneratorState,
-    holder: GeneratorHolder,
+    onToggleHardEffort: (String) -> Unit,
 ) {
     val units = LocalUnits.current
-    var expanded by remember { mutableStateOf(false) }
     val rows = state.hardEffortRows
+    var expanded by remember(rows.shown.isEmpty(), state.selectedAnchor == null) {
+        mutableStateOf(rows.shown.isEmpty() && state.selectedAnchor == null)
+    }
     val runs = if (expanded) state.recentRuns else rows.shown
     if (state.recentRuns.isEmpty()) {
         Muted("No recent runs.")
         return
+    }
+    if (rows.shown.isEmpty() && !expanded) {
+        Muted("No races or workouts found — Show all ${state.recentRuns.size} runs to pick one")
     }
     DataTable(
         listOf(
@@ -366,11 +371,11 @@ private fun HardEfforts(
         leading = { i ->
             Checkbox(
                 checked = runs[i].id in state.hardEffortIds,
-                onCheckedChange = { holder.toggleHardEffort(runs[i].id) },
+                onCheckedChange = { onToggleHardEffort(runs[i].id) },
                 colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary),
             )
         },
-        onRowClick = { holder.toggleHardEffort(runs[it].id) },
+        onRowClick = { onToggleHardEffort(runs[it].id) },
     )
     // Collapsing hides runs only when some are not likely races or workouts.
     if (rows.hidden > 0) {

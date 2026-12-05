@@ -206,14 +206,16 @@ default, the threshold card and the current-fitness advice of the analysis all u
 source)`.
 
 Hard-efforts list: the plan builder lists the lookback's runs to tick as hard efforts, collapsed to the likely races
-and workouts whatever their date (`AnchorSelector.likelyEffort`). A run shows when it is a race or ticked, or when its
-name holds a workout word: race, parkrun, TT, time trial, attempt, tempo, threshold, interval(s), rep(s), "6 x" or
-"6x", fartlek, hill(s), track, sub-T, VO2 or progression. Otherwise a name holding easy, recovery, long, shakeout or
-walk hides it, and so does a run under 1 mi or 10 min; any other run shows when its average pace is at or faster than
-the slow edge of the anchor's marathon-pace band, or its average heart rate is at or above the floor of the athlete's
-first intervals.icu heart-rate zone named for threshold (SubThreshold by default). Without an anchor the pace test is
-left out, and without heart rate or zones the heart-rate test. "Show all" lists every run. `app default (no book
-source)`.
+and workouts whatever their date (`AnchorSelector.likelyEffort`). A flagged race or tick always shows. Otherwise a run
+shows for a workout-name hint (parkrun, TT, time trial, attempt, tempo, threshold, interval(s), rep(s), "N x",
+fartlek, track, sub-T, VO2, progression, hill repeats/sprints, a counted hill workout, or the standalone name "Hills"),
+unless its only race hint is in an easy-sounding name; a flagged race still shows. Easy-name hints are easy, recovery,
+"long run" (not bare "long"), shakeout and walk. Those names do not veto hard pace or heart-rate evidence: the run also
+shows when its average pace is at or faster than the slow edge of the anchor's marathon-pace band, or its average heart
+rate is at or above the floor of the athlete's first intervals.icu heart-rate zone named for threshold (SubThreshold by
+default). Runs under 1 mi or 10 min are also hidden without a positive cue; without an anchor the pace test is left out, and
+without heart rate or zones the heart-rate test.
+"Show all" lists every run. Thresholds and name hints are app defaults (no book source).
 
 Source: [Anchor.kt](/src/main/kotlin/com/runningcoach/domain/Anchor.kt)
 Test: [AnchorTest.kt](/src/test/kotlin/com/runningcoach/domain/AnchorTest.kt)
@@ -296,12 +298,14 @@ and chapter) or is marked as the app's own choice.
   runs only; sick, injured and away weeks count like the rest, since time away only lowers a week. A Race or Base
   plan's default target stops at 1.5 × that week, as a training cycle's peak should rise no more than half over the
   last one's (Hudson RF ch. 6; Hudson RF ch. 7), but never below current volume; with no run in those weeks it is the
-  safe-ramp peak alone, and a Maintenance plan's stays current volume. A typed target above the cap still builds, with
-  a non-blocking notice in the form and a failing row in the Checks card. Each level above the biggest week is held
-  4 weeks before the next rise, the build hold above: hold a new load about a month before raising it (Daniels ch. 4;
-  Copeland NSM ch. 4), and step into new territory, then hold there (Pfitzinger AM ch. 1). The Checks card confirms
-  it on the plan's levels, capped by its target. The biggest week changes only the default target, never a plan
-  built for a given target.
+  safe-ramp peak alone, and a Maintenance plan stays at current volume. A notice and failing Checks row appear only when
+  the plan's actually reached peak week rises above both 1.5 × the past-year peak and current volume, beyond rounding
+  tolerance. A typed target above the cap alone does not warn if the plan cannot reach it; current volume already above
+  the cap does not warn unless the plan rises above current volume. Each level above the biggest week is held 4 weeks
+  before the next rise, the build hold above: hold a new load about a month before raising it (Daniels ch. 4; Copeland
+  NSM ch. 4), and step into new territory, then hold there (Pfitzinger AM ch. 1). The Checks card confirms it on the
+  plan's built levels, capped by the ceiling. The biggest week changes only the default target, never a plan built for
+  a given target.
 - **Per-run step**: no run is longer than the larger of the athlete's longest run of the last 4 completed weeks and
   the longest run in earlier plan weeks, plus one per-session step: 1 mi for Daniels, the Singles time step below
   for Singles. app default (no book source)

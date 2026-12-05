@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
 import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -345,28 +346,83 @@ class AnchorTest {
     }
 
     @Test
-    fun `a name word, a race, a tick, marathon pace or threshold heart rate shows a run, an easy name or a short run hides it`() {
+    fun `name, race, tick, pace and heart-rate rules choose likely efforts`() {
         val effort = { run: RunActivity -> AnchorSelector.likelyEffort(run, setOf("ticked"), tenKAnchor, THRESHOLD_HR_FLOOR) }
         val slow = marathonSlowest + 60
 
-        listOf("Parkrun", "Club TT", "Time Trial", "Hill reps", "8x400", "5X1K", "Fartlek", "Sub-T", "VO2max", "Progression")
-            .forEach { assertTrue(effort(named("n", it, 5.0, slow)), it) }
         assertFalse(effort(named("n", "Attractive trace route", 5.0, slow)), "workout words count only whole")
+        assertFalse(effort(named("n", "Chapel Hill Running", 5.0, slow)), "a place name is not a hill workout")
+        assertFalse(effort(named("n", "Beverly Hills", 5.0, slow)), "a place name is not a hill workout")
+        assertFalse(effort(named("n", "Long Beach Running", 5.0, slow)), "bare long is not an easy-name hint")
+        assertFalse(effort(named("n", "Pre-race shakeout", 5.0, slow)), "an easy word beats a race name hint")
         assertTrue(effort(named("ticked", "Garland - Easy", 3.0, slow)), "a tick overrides an easy name")
         assertTrue(effort(named("n", "Recovery shakeout", 3.0, slow, race = true)), "a race overrides an easy name")
         assertTrue(effort(named("n", "Lunch Run", 5.0, marathonSlowest)), "at the M band's slow edge")
         assertFalse(effort(named("n", "Lunch Run", 5.0, marathonSlowest + 1)), "just slower than marathon pace")
-        assertFalse(effort(named("n", "Easy with a fast finish", 5.0, marathonSlowest - 30)), "an easy name hides a fast pace")
+        assertTrue(effort(named("n", "Easy with a fast finish", 5.0, marathonSlowest - 30)), "hard pace overrides an easy name")
+        assertTrue(effort(named("n", "Long Beach Running", 5.0, marathonSlowest)), "place names are judged by pace")
         assertTrue(effort(named("n", "Lunch Run", 5.0, slow, heartRate = THRESHOLD_HR_FLOOR)), "at the threshold-zone floor")
         assertFalse(effort(named("n", "Lunch Run", 5.0, slow, heartRate = THRESHOLD_HR_FLOOR - 1)), "below it")
-        assertFalse(effort(named("n", "Long walk", 5.0, slow, heartRate = THRESHOLD_HR_FLOOR)), "an easy name hides a high heart rate")
-        // Under 1 mi or 10 min, fast numbers alone do not make an effort.
-        assertFalse(effort(named("n", "Lunch Run", 0.9, marathonSlowest - 60)))
-        assertFalse(effort(named("n", "Lunch Run", 1.2, 450.0)))
+        assertTrue(effort(named("n", "Long walk", 5.0, slow, heartRate = THRESHOLD_HR_FLOOR)), "hard heart rate overrides an easy name")
+        assertTrue(effort(named("n", "Chapel Hill Running", 5.0, marathonSlowest)), "place names are judged by pace")
+        assertTrue(
+            effort(named("n", "Chapel Hill Running", 5.0, slow, heartRate = THRESHOLD_HR_FLOOR)),
+            "place names are judged by heart rate",
+        )
+        assertTrue(
+            effort(named("n", "Long Beach Running", 5.0, slow, heartRate = THRESHOLD_HR_FLOOR)),
+            "place names are judged by heart rate",
+        )
+        // Short runs without positive evidence are hidden, but a genuinely hard pace or heart rate is still evidence.
+        assertTrue(effort(named("n", "Lunch Run", 0.9, marathonSlowest - 60)))
+        assertTrue(effort(named("n", "Lunch Run", 1.2, 450.0)))
         assertTrue(effort(named("n", "Lunch Run", 1.5, 450.0)))
+        assertFalse(effort(named("n", "Lunch Run", 0.9, slow)))
         // Without an anchor or a heart-rate floor only names, races and ticks count.
         assertFalse(AnchorSelector.likelyEffort(named("n", "Lunch Run", 5.0, 400.0, heartRate = 190.0), emptySet(), null, null))
         assertTrue(AnchorSelector.likelyEffort(named("n", "Tempo", 5.0, 700.0), emptySet(), null, null))
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "race",
+            "Parkrun",
+            "Club TT",
+            "Time Trial",
+            "attempt",
+            "tempo",
+            "threshold",
+            "interval",
+            "intervals",
+            "rep",
+            "reps",
+            "6 x 3min",
+            "8x400",
+            "Fartlek",
+            "Hill repeats",
+            "Hill sprints",
+            "Hills",
+            "6 x 30s hill",
+            "track",
+            "Sub-T",
+            "VO2max",
+            "Progression",
+        ],
+    )
+    fun `each configured workout-name hint independently shows a slow unticked non-race run`(name: String) {
+        assertTrue(
+            AnchorSelector.likelyEffort(named("n", name, 5.0, marathonSlowest + 60), emptySet(), tenKAnchor, null),
+            name,
+        )
+    }
+
+    @Test
+    fun `race name hints do not turn easy-sounding names into workouts unless the activity is flagged`() {
+        val easy = named("n", "Pre-race shakeout", 5.0, marathonSlowest + 60)
+
+        assertFalse(AnchorSelector.likelyEffort(easy, emptySet(), tenKAnchor, null))
+        assertTrue(AnchorSelector.likelyEffort(easy.copy(race = true), emptySet(), tenKAnchor, null))
     }
 
     companion object {

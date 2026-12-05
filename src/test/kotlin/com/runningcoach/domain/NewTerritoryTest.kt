@@ -21,16 +21,17 @@ class NewTerritoryTest {
         ceilingMiles: Double? = null,
         peakWeekMiles: Double? = PEAK_WEEK_MILES,
         type: PlanType = PlanType.BASE,
+        weeks: Int = BASE_WEEKS,
     ): PlanRequest =
         PlanFixtures
             .request(
                 method,
-                weeks = BASE_WEEKS,
+                weeks = weeks,
                 ceiling = ceilingMiles?.times(mile),
                 currentVolume = CURRENT_MILES * mile,
                 recentLongestRun = LONGEST_RUN_MILES * mile,
                 planType = type,
-                baseWeeks = BASE_WEEKS,
+                baseWeeks = weeks,
             ).withBasis { copy(peakWeek = peakWeekMiles?.times(mile)) }
 
     private fun planAt(request: PlanRequest): GeneratedPlan {
@@ -74,20 +75,55 @@ class NewTerritoryTest {
 
     @Test
     fun `a target the user raises past the cap builds, with a non-blocking warning naming the cap`() {
-        val atDefault = planAt(base())
-        val raised = planAt(base(ceilingMiles = 34.2))
+        val atDefault = planAt(base(weeks = 30))
+        val raised = planAt(base(ceilingMiles = 34.2, weeks = 30))
         val withinRounding = planAt(base(ceilingMiles = 27.1))
 
         assertNull(NewTerritory.warning(atDefault))
         assertNull(NewTerritory.warning(withinRounding))
         val warning = assertNotNull(NewTerritory.warning(raised))
+        assertEquals(raised.weeks.maxOf { it.volume }, warning.reachedPeak)
         assertEquals(
-            "This target (34.2 mi) is above 1.5 × your biggest week in the past year (18.0 mi → cap 27.0 mi). Going well " +
-                "beyond your usual weekly distance adds injury risk even on a gradual ramp; the plan holds each new level 4 weeks.",
+            "This plan peaks at ${formatVolume(method, warning.reachedPeak)}, above 1.5 × your biggest week in the past year " +
+                "(18.0 mi → cap 27.0 mi) and your current volume (15.0 mi). Going well beyond your usual weekly distance adds " +
+                "injury risk even on a gradual ramp; the plan holds each new level 4 weeks.",
             warning.message { formatVolume(method, it) },
         )
         assertNull(NewTerritory.warning(planAt(base(ceilingMiles = 34.2, type = PlanType.MAINTENANCE))))
         assertNull(NewTerritory.warning(planAt(base(ceilingMiles = 34.2, peakWeekMiles = null))))
+    }
+
+    @Test
+    fun `a target above the cap does not warn when the generated plan peaks below the cap`() {
+        val request =
+            PlanFixtures
+                .request(
+                    method,
+                    weeks = 8,
+                    runsPerWeek = 4,
+                    ceiling = 30.0 * mile,
+                    currentVolume = 15.0 * mile,
+                    recentLongestRun = 6.0 * mile,
+                ).withBasis { copy(peakWeek = 18.0 * mile) }
+        val plan = planAt(request)
+
+        assertTrue(plan.spec.volumeCeiling > 1.5 * 18.0 * mile)
+        assertTrue(PlanGenerator.safeRampPeak(plan.spec) < 1.5 * 18.0 * mile)
+        assertTrue(plan.weeks.maxOf { it.volume } <= 1.5 * 18.0 * mile)
+        assertNull(NewTerritory.warning(plan))
+    }
+
+    @Test
+    fun `a default held to current volume above the cap does not warn`() {
+        val plan = planAt(base(peakWeekMiles = 8.0))
+        val raised = planAt(base(ceilingMiles = 22.0, peakWeekMiles = 8.0, weeks = 30))
+
+        assertEquals(15.0 * mile, plan.spec.volumeCeiling, 1e-6)
+        assertTrue(plan.spec.currentVolume > 1.5 * 8.0 * mile)
+        assertTrue(plan.weeks.maxOf { it.volume } <= plan.spec.currentVolume)
+        assertNull(NewTerritory.warning(plan))
+        assertTrue(raised.weeks.maxOf { it.volume } > raised.spec.currentVolume)
+        assertNotNull(NewTerritory.warning(raised))
     }
 
     @Test

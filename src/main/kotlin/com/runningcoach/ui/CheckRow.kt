@@ -17,7 +17,7 @@ data class CheckRow(
 )
 
 private const val SAFE_BUILD_CHECK = "Reaches the ceiling at the safe build rate"
-private val NEW_TERRITORY_CAP_CHECK = "Target within ${formatDecimal(NewTerritory.CAP_FACTOR)} × your biggest week of the past year"
+private val NEW_TERRITORY_CAP_CHECK = "Plan peak within ${formatDecimal(NewTerritory.CAP_FACTOR)} × your biggest week of the past year"
 private val NEW_TERRITORY_HOLD_CHECK =
     "Each level above your biggest week of the past year held ${ProgressionRule.BUILD_HOLD_WEEKS} weeks"
 

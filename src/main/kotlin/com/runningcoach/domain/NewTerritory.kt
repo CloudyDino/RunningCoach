@@ -1,19 +1,22 @@
 package com.runningcoach.domain
 
 /**
- * The plan builder's non-blocking notice for a [target] ceiling above [cap], [NewTerritory.CAP_FACTOR] × the athlete's
- * biggest week of the past year, [peakWeek]. Volumes are in the method's unit; [message] shows them in the user's.
+ * The plan builder's non-blocking notice when [reachedPeak] is above both [cap], [NewTerritory.CAP_FACTOR] × the
+ * athlete's biggest week of the past year, [peakWeek], and [currentVolume]. Volumes are in the method's unit;
+ * [message] shows them in the user's.
  */
 data class NewTerritoryWarning(
-    val target: Double,
+    val reachedPeak: Double,
     val peakWeek: Double,
     val cap: Double,
+    val currentVolume: Double,
 ) {
     /** The notice, each volume shown by [volume]. */
     fun message(volume: (Double) -> String): String =
-        "This target (${volume(target)}) is above ${formatDecimal(NewTerritory.CAP_FACTOR)} × your biggest week in the past " +
-            "year (${volume(peakWeek)} → cap ${volume(cap)}). Going well beyond your usual weekly distance adds injury risk " +
-            "even on a gradual ramp; the plan holds each new level ${ProgressionRule.BUILD_HOLD_WEEKS} weeks."
+        "This plan peaks at ${volume(reachedPeak)}, above ${formatDecimal(NewTerritory.CAP_FACTOR)} × your biggest week in the " +
+            "past year (${volume(peakWeek)} → cap ${volume(cap)}) and your current volume (${volume(currentVolume)}). Going well " +
+            "beyond your usual weekly distance adds injury risk even on a gradual ramp; the plan holds each new level " +
+            "${ProgressionRule.BUILD_HOLD_WEEKS} weeks."
 }
 
 /**
@@ -39,15 +42,17 @@ object NewTerritory {
     ): Double = peakWeek(spec)?.let { minOf(safeRampPeak, maxOf(it * CAP_FACTOR, spec.currentVolume)) } ?: safeRampPeak
 
     /**
-     * The notice for [plan] when its ceiling passes [CAP_FACTOR] × its [peakWeek] by more than
-     * [ProgressionRule.roundingTolerance]; else null.
+     * The notice for [plan] when its actually reached peak is above both [CAP_FACTOR] × its [peakWeek] and its current
+     * volume by more than [ProgressionRule.roundingTolerance]; else null. A typed ceiling alone does not raise one.
      */
     fun warning(plan: GeneratedPlan): NewTerritoryWarning? {
         val spec = plan.spec
         val peakWeek = peakWeek(spec) ?: return null
         val cap = peakWeek * CAP_FACTOR
-        if (spec.volumeCeiling <= cap + ProgressionRule.roundingTolerance(spec.method.volumeUnit)) return null
-        return NewTerritoryWarning(spec.volumeCeiling, peakWeek, cap)
+        val reachedPeak = plan.weeks.maxOfOrNull { it.volume } ?: return null
+        val threshold = maxOf(cap, spec.currentVolume)
+        if (reachedPeak <= threshold + ProgressionRule.roundingTolerance(spec.method.volumeUnit)) return null
+        return NewTerritoryWarning(reachedPeak, peakWeek, cap, spec.currentVolume)
     }
 
     /**

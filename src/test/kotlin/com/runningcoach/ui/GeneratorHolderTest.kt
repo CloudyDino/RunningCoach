@@ -11,6 +11,7 @@ import com.runningcoach.data.PlanRecord
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.Availability
+import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.FIVE_K_M
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.HALF_MARATHON_M
@@ -21,16 +22,19 @@ import com.runningcoach.domain.NewTerritory
 import com.runningcoach.domain.PlanGenerator
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanType
+import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.Rule
 import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.SECONDS_PER_MINUTE
 import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.VolumeUnit
+import com.runningcoach.domain.WeekLevels
 import com.runningcoach.domain.formatOneDecimal
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.respondJson
+import com.runningcoach.testing.withBasis
 import com.runningcoach.ui.GeneratorTestbed.Companion.COACHED
 import com.runningcoach.ui.GeneratorTestbed.Companion.OWNER
 import com.runningcoach.ui.components.DateInputState
@@ -1833,7 +1837,7 @@ class GeneratorHolderTest {
     }
 
     @Test
-    fun `AC 113 the hard-efforts list shows the likely races and workouts of any date, and Show all reveals the rest`() {
+    fun `AC 113 the collapsed hard-efforts rows show likely races and workouts of any date`() {
         // A 25:00 5K: VDOT about 38, whose marathon-pace band is faster than 9:30 /mi.
         val anchor = AnchorCandidate(AnchorSource.RACE, today.minusDays(3), FIVE_K_M, 1500.0, "race")
         val recentEasy = run("recentEasy", daysAgo = 2, secPerMile = 660.0, name = "Easy 5 mi")
@@ -2121,13 +2125,77 @@ class GeneratorHolderTest {
             val (safeBuild, cap) = above.checks
             assertFalse(safeBuild.passed)
             assertEquals(above.warning?.message { formatVolumeMiles(it) }, safeBuild.detail)
-            // 40 mi is also past 1.5 × the biggest week of the 23 km the owner ran (NewTerritory).
-            assertFalse(cap.passed)
-            assertEquals(NewTerritory.warning(assertNotNull(above.preview))?.message { formatVolumeMiles(it) }, cap.detail)
+            // The typed ceiling is above 1.5 × history, but this short plan cannot reach that cap; only the safe-build
+            // notice applies, and the Checks row agrees with the plan's actual peak.
+            assertTrue(cap.passed, cap.detail)
+            assertEquals("", cap.detail)
+            assertNull(NewTerritory.warning(assertNotNull(above.preview)))
             assertTrue(above.checks.drop(2).all { it.passed }, "${above.checks}")
             assertEquals(3, above.selectedWeek)
             session.close()
         }
+
+    @Test
+    fun `AC 115 the new-territory hold check fails on its first short-held level`() =
+        runTest {
+            ownerActivities()
+            val (session, holder) = holder()
+            holder.load().join()
+            holder.fillValidForm()
+            waitForPreview()
+
+            val valid = holder.state.value
+            assertTrue(valid.checks[2].passed, "${valid.checks}")
+            val plan = assertNotNull(valid.preview)
+            val peakWeek = assertNotNull(NewTerritory.peakWeek(plan.spec))
+            val firstAbove = peakWeek + ProgressionRule.volumeStep(plan.spec.method.volumeUnit)
+            val nextAbove = firstAbove + ProgressionRule.volumeStep(plan.spec.method.volumeUnit)
+            val shortHeld =
+                plan.copy(
+                    intent =
+                        plan.intent.copy(
+                            levels =
+                                WeekLevels(
+                                    plan.spec.currentVolume,
+                                    List(plan.spec.fullWeeks) { week -> if (week < 2) firstAbove else nextAbove },
+                                ),
+                        ),
+                )
+
+            val hold = checkRows(shortHeld, valid.warning, today)[2]
+
+            assertFalse(hold.passed)
+            assertEquals(
+                "Week 3 rises before its level above your biggest week is held ${ProgressionRule.BUILD_HOLD_WEEKS} weeks.",
+                hold.detail,
+            )
+            session.close()
+        }
+
+    @Test
+    fun `the cap check passes when a typed ceiling is above the cap but the built peak is below it`() {
+        val mile = METERS_PER_MILE
+        val request =
+            PlanFixtures
+                .request(
+                    DanielsMethod(),
+                    weeks = 8,
+                    runsPerWeek = 4,
+                    ceiling = 30.0 * mile,
+                    currentVolume = 15.0 * mile,
+                    recentLongestRun = 6.0 * mile,
+                ).withBasis { copy(peakWeek = 18.0 * mile) }
+        val plan = PlanFixtures.generate(request)
+        val safePeak = PlanGenerator.safeRampPeak(plan.spec)
+        val warning = PlanRequestValidator.safeBuildWarning(plan, safePeak)
+        val capRow = checkRows(plan, warning, PlanFixtures.TODAY)[1]
+
+        assertTrue(plan.spec.volumeCeiling > 1.5 * 18.0 * mile)
+        assertTrue(safePeak < 1.5 * 18.0 * mile)
+        assertNotNull(warning, "This ceiling also exceeds the safe-ramp peak.")
+        assertTrue(capRow.passed, capRow.detail)
+        assertEquals("", capRow.detail)
+    }
 
     @Test
     fun `AC 114 a blank plan name still previews on its own, says so under the field and blocks only Create`() =
@@ -2171,7 +2239,7 @@ class GeneratorHolderTest {
             val rules = Rule.entries.filter { it.checks(method, PlanType.RACE) }.map { checkNotNull(it.checkName) }
             val newTerritory =
                 listOf(
-                    "Target within 1.5 × your biggest week of the past year",
+                    "Plan peak within 1.5 × your biggest week of the past year",
                     "Each level above your biggest week of the past year held 4 weeks",
                 )
             assertEquals(listOf("Reaches the ceiling at the safe build rate") + newTerritory + rules, checks.map { it.name })
