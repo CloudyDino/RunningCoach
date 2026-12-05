@@ -97,7 +97,11 @@ How the app reasons, and the book or app default behind each rule, is in [docs/D
   (Unavailable, Limited with an optional cap of up to 600 minutes a day, or Available) and an optional note. Plans
   built after a change take it into account, the calendar shades it, and an applied plan gets Away or Limited cards in
   **Suggestions**.
-- **Display**: units (miles or kilometres) and theme (match system, light or dark).
+- **Display**: units (miles or kilometres) and theme (match system, light or dark). A plan is written to intervals.icu
+  in the units shown when it is created: in kilometres its titles read `Easy 7.2 km` or `Long Run 16 km` and its steps
+  `- easy 7.2km 5:49/km-6:28/km Pace`, so your watch shows kilometres and min/km (a Singles plan keeps its minutes and
+  writes its paces per km). Moves, accepted suggestions and revisions keep the plan's own units, so a plan created in
+  miles stays in miles.
 
 ## Build
 

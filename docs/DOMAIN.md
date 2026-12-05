@@ -375,8 +375,9 @@ and chapter) or is marked as the app's own choice.
   that recent run. Decision (user, QA report 2026-12-05): that conservative start stays, and a Race or Base plan whose
   week-1 longest run is more than the rounding tolerance below the recent longest run says so in the preview: "Long
   runs start below your recent 3.0 mi and build up." app default (no book source)
-- **Rounding tolerance**: the generator sizes runs in tenths of a mile (Daniels) or whole minutes (Singles) and
-  floors them, so a week may land up to 2 of those units, 0.2 mi or 2 min, from the volume its level gives it. Rule 1
+- **Rounding tolerance**: the generator sizes runs in tenths of the plan's unit (Daniels: 0.1 mi, or 0.1 km in a
+  plan written in kilometres) or whole minutes (Singles) and floors them, so a week may land up to 2 of those units
+  from the volume its level gives it; the tolerance is 0.2 mi or 2 min in either unit. Rule 1
   lets a week pass its allowed volume and the ceiling by that much, and the safe-build warning treats a ceiling within
   it of the safe-ramp peak as that peak. It is a fifth of a 1 mi step and under any time plan's one-step rise, so a
   real step is never inside it. app default (no book source)
@@ -394,7 +395,7 @@ and chapter) or is marked as the app's own choice.
   too short to carry strides beside the minimum goes without them. A current volume too small for a long run and an
   easy run at the minimum gets no plan. A partial lead-in week keeps as many runs as its prorated volume holds at the
   method minimum each, so at least one whenever one run's share of full week 1 (full week 1 over the weekly runs, in
-  whole 0.1 mi or minute units) reaches the minimum: Daniels 5 mi over 5 runs keeps 1 mi runs from any start weekday.
+  whole 0.1 mi, 0.1 km or minute units) reaches the minimum: Daniels 5 mi over 5 runs keeps 1 mi runs from any start weekday.
   One run sits on the long-run day, as the lead-in's long run, when that day is on or after the start, else on the
   earliest run day left. Below that share the lead-in is rest: rule 1 holds a lead-in to that share per run it keeps,
   and a minimum run would pass it (Singles 80 min over 5 runs: 16 min a run, under 20 min). The plan preview then
@@ -685,7 +686,8 @@ Method. Every item names its book source (author, book and chapter) or is marked
   theirs to type, and only then does the readiness note advise on it. An untouched goal follows the distance and method.
   The +2 cap and the rounding are app defaults.
 - **Limited days**: a LIMITED day holds one easy run, never a long run or session, capped by its time cap converted at
-  the slow edge of the easy band and floored to 0.1 mi (Daniels) or a whole minute (Singles); a cap under the method
+  the slow edge of the easy band and floored to 0.1 of the plan's unit, mile or kilometre (Daniels), or a whole minute
+  (Singles); a cap under the method
   minimum holds no run, and a limited day adds no return window. A limited weekday of the run pattern caps that
   weekday's run in every week but is not a dated limited day: it never moves a down week or exempts a week from the
   rules. On an existing plan the Limited card turns a long run or session on a limited day into an easy run of at most
@@ -731,7 +733,8 @@ move again under the athlete's write lock and stops, with a fresh preview, if an
 
 - **Move and swap**: a move changes the folder workout's `day` and the date of the athlete's existing calendar event for
   it, in place, keeping its time of day; a date holding one plan workout swaps the two sessions instead: both workout
-  slots and both events keep their ids and dates and take each other's name and description. A move never re-applies the
+  slots and both events keep their ids and dates and take each other's name and description, as written, so a plan in
+  kilometres stays in kilometres. A move never re-applies the
   plan, and never creates or deletes a workout or event; an unapplied plan's move writes the folder only. A failed write
   restores what was already written, last first, as does a save cancelled or stopped by an unexpected error, which
   finishes restoring before another write may start; the plan picker and the athlete switcher unlock however a save
@@ -879,8 +882,22 @@ Test: [WorkoutEncoderTest.kt](/src/test/kotlin/com/runningcoach/domain/WorkoutEn
 Metric distances are written with the `km` unit attached to the number; other spellings are taken for a different
 unit or ignored.
 
-Source: [WorkoutEncoder.kt](/src/main/kotlin/com/runningcoach/domain/WorkoutEncoder.kt)
-Test: [WorkoutEncoderTest.kt](/src/test/kotlin/com/runningcoach/domain/WorkoutEncoderTest.kt)
+A plan is written in the athlete's display unit when it is built (QA-6), which its record stores (`distanceUnit`:
+`KM`, or none for miles, as every plan written before units were stored is). In kilometres its titles state a distance
+to 0.1 km, a whole kilometre without its decimal (`Easy 7.2 km`, `Long Run 16 km`, `Easy 5.8 km + 6 Strides`), its
+runs are sized in tenths of a kilometre, a Daniels warm-up, cool-down and mile threshold rep is 1.6 km, and every
+step writes its distance in km and its pace per km: `- easy 7.2km 5:49/km-6:28/km Pace intensity=active`. A Singles
+plan's titles and timed steps are the same in either unit; only its paces are per km. intervals.icu reads a `/km`
+target back in `secs/km` and a `/mi` one in `secs/mi`; the app reads both, as seconds per mile inside. Titles are
+verified, edits titled, rule reasons worded and revisions built in the plan's own unit, never the display unit of the
+day, so a mile plan stays in miles for a runner who has since switched to kilometres.
+
+Source: [WorkoutEncoder.kt](/src/main/kotlin/com/runningcoach/domain/WorkoutEncoder.kt),
+[TitleDeriver.kt](/src/main/kotlin/com/runningcoach/domain/TitleDeriver.kt),
+[DtoMapping.kt](/src/main/kotlin/com/runningcoach/app/DtoMapping.kt)
+Test: [WorkoutEncoderTest.kt](/src/test/kotlin/com/runningcoach/domain/WorkoutEncoderTest.kt),
+[KilometrePlanTest.kt](/src/test/kotlin/com/runningcoach/domain/KilometrePlanTest.kt),
+[PlanUnitRecordTest.kt](/src/test/kotlin/com/runningcoach/app/PlanUnitRecordTest.kt)
 
 ### Trap: `workout_doc.distance` is not the run's distance
 
@@ -894,8 +911,9 @@ Test: [TitleDeriverTest.kt](/src/test/kotlin/com/runningcoach/domain/TitleDerive
 
 `workout_doc` gives every paced step both a distance and a duration, with nothing saying which one the description
 wrote, so re-encoding read-back steps turns `3mi` into `1710s`. An edit to an existing workout rewrites its own
-description, copying every untouched line byte for byte and writing a changed step in its line's unit; a description
-that cannot be edited that way makes the suggestion advisory.
+description, copying every untouched line byte for byte and writing a changed step in its line's unit and pace unit
+(an inserted step in its neighbour's, else the description's, else the plan's); a description that cannot be edited
+that way makes the suggestion advisory.
 
 Source: [WorkoutTextEditor.kt](/src/main/kotlin/com/runningcoach/domain/WorkoutTextEditor.kt)
 Test: [WorkoutTextEditorTest.kt](/src/test/kotlin/com/runningcoach/domain/WorkoutTextEditorTest.kt)

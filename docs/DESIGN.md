@@ -87,6 +87,12 @@ before them, why they cannot write yet (`createBlockedReason`) or, when they can
 the athlete's calendar: at the card's foot while it is empty, and right under its header once a built preview makes the
 card tall, so they stay in reach without scrolling. Creating over an applied plan still goes through the review sheet.
 
+The plan is built and written in the display units (QA-6): with Kilometres its titles in the preview, on calendar chips,
+in the drawer and in the Dashboard's Next 7 days read `Easy 7.2 km`, `Long Run 16 km` or `Easy 5.8 km + 6 Strides` over
+steps of `7.2 km easy`, never a mile title over a kilometre figure, and the Checks card states volumes in km. Its runs
+are sized in tenths of a kilometre, so step lists read whole or 0.1 km; a title states a distance to 0.1 km, a whole
+kilometre without its decimal. A plan created in miles keeps its mile titles, which are what intervals.icu holds.
+
 ## Keyboard shortcuts
 
 The window passes every key to the shell (`ShortcutRouter`), and `shortcutFor` (Shortcuts.kt) maps it to an action;
