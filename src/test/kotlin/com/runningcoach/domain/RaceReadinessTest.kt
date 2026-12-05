@@ -20,19 +20,37 @@ class RaceReadinessTest {
     ) = ReadinessSignals(weeklyMiles?.let(::miles), longestMiles?.let(::miles), runs, hours?.times(HOUR_SEC), weeksWithRuns)
 
     @Test
-    fun `the suggestion is the longest distance whose finishing plan the athlete has joined and fits 12 weeks, else a 5K`() {
+    fun `the suggestion is the longest distance whose performance tier the athlete meets, else whose finishing plan fits 12 weeks`() {
         val fixtures =
             listOf(
-                signals(6.3, 7.1, 3) to FIVE_K_M,
-                signals(15.0, 6.0, 4) to FIVE_K_M,
-                signals(16.0, 4.0, 4) to TEN_K_M,
+                // Pfitzinger's tier met: 25 mi and long runs of 8, 9 and 11 mi, the marathon with 4 runs a week.
+                signals(40.0, 13.0, 5) to MARATHON_M,
+                signals(44.0, 20.0, 5) to MARATHON_M,
+                signals(40.0, 13.0, 3) to HALF_MARATHON_M,
                 signals(29.0, 9.0, 5) to HALF_MARATHON_M,
-                signals(40.0, 13.0, 5) to HALF_MARATHON_M,
-                // Joining the marathon plan at week 9 leaves 12 weeks; a hair under its long run leaves 13.
-                signals(45.0, 10.0, 5) to MARATHON_M,
-                signals(45.0, 10.0 - TICK_MILES, 5) to HALF_MARATHON_M,
+                // The half's finishing plan would take 10 weeks, but the 10K's tier is met and the half's is not.
+                signals(26.0, 8.0, 4) to TEN_K_M,
+                // The marathon's finishing plan fits 12 weeks from week 9, but its tier wants an 11 mi long run.
+                signals(45.0, 10.0, 5) to HALF_MARATHON_M,
+                // Under every tier: joining the half's plan at week 7 leaves 12 weeks, a hair under its volume 13.
+                signals(23.0, 7.0, 4) to HALF_MARATHON_M,
+                signals(23.0 - TICK_MILES, 7.0, 4) to TEN_K_M,
+                signals(16.0, 4.0, 4) to TEN_K_M,
+                signals(15.0, 6.0, 4) to FIVE_K_M,
+                signals(6.3, 7.1, 3) to FIVE_K_M,
             )
         fixtures.forEach { (signals, expected) -> assertEquals(expected, RaceReadiness.suggest(signals), "$signals") }
+    }
+
+    @Test
+    fun `Singles' suggestion also needs Copeland's 4 h a week for a tier, and 7 h with 26 weeks of history for the marathon (AC 158)`() {
+        // Under 4 h every tier misses: the half's finishing plan, joined at its last week, fits.
+        assertEquals(HALF_MARATHON_M, RaceReadiness.suggest(signals(40.0, 13.0, 5, hours = 3.5), MethodId.SINGLES))
+        assertEquals(MARATHON_M, RaceReadiness.suggest(signals(40.0, 13.0, 5, hours = 3.5), MethodId.DANIELS), "Daniels reads no hours")
+        assertEquals(MARATHON_M, RaceReadiness.suggest(signals(45.0, 14.0, 6, hours = 7.5), MethodId.SINGLES))
+        assertEquals(HALF_MARATHON_M, RaceReadiness.suggest(signals(45.0, 14.0, 6, hours = 7.5, weeksWithRuns = 20), MethodId.SINGLES))
+        assertEquals(HALF_MARATHON_M, RaceReadiness.suggest(signals(45.0, 14.0, 6, hours = 6.5), MethodId.SINGLES))
+        assertEquals(TEN_K_M, RaceReadiness.suggest(signals(26.0, 8.0, 4, hours = 4.0), MethodId.SINGLES))
     }
 
     @Test
@@ -373,6 +391,14 @@ class RaceReadinessTest {
         )
         val enough = RaceReadiness.note(TEN_K_M, underHours.copy(weeklyTimeSec = 4 * HOUR_SEC), MethodId.SINGLES, START, ELEVEN_WEEKS, true)
         assertEquals("You're ready to train to improve your 10K time.", enough.lines(::value, ::threshold, ::raceName).last().text)
+    }
+
+    @Test
+    fun `a novice's marathon is a good spot to finish from 18 weeks out (AC 160)`() {
+        val novice = signals(15.0, 6.0, 4)
+
+        assertNotNull(note(MARATHON_M, novice, LocalDate.of(2027, 7, 4), goalSet = true).completion.instead, "17 weeks")
+        assertNull(note(MARATHON_M, novice, LocalDate.of(2027, 7, 11), goalSet = true).completion.instead, "18 weeks")
     }
 
     @Test

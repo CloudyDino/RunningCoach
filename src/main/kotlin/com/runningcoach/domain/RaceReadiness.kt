@@ -226,8 +226,11 @@ private val RAISED = setOf(ReadinessSignal.WEEKLY_DISTANCE, ReadinessSignal.LONG
  * history (Copeland, The Norwegian Singles Method ch. 4, 6). The minimum weeks are Advanced Marathoning ch. 9's 12 for
  * the marathon, Faster Road Racing ch. 9–12's 8 for the 10K to the half, and the shortest plan for shorter races.
  *
+ * The default distance is the longest whose performance tier the athlete meets, else the longest whose finishing plan fits
+ * 12 weeks.
+ *
  * App defaults (no book source): the 1 mi tolerance, the 15K taking the half's rows, "consistent" as a counted run in
- * each of the last 26 weeks, the 8-week longest-run window and the suggestion's 12-week horizon.
+ * each of the last 26 weeks, the 8-week longest-run window and the suggestion's order and 12-week horizon.
  */
 object RaceReadiness {
     /** The completed weeks of history a Singles marathon needs a counted run in each of (SPEC AC 155). */
@@ -440,13 +443,18 @@ object RaceReadiness {
         }
 
     /**
-     * The longest of the marathon, half, 10K and 5K whose finishing plan [signals] already join and whose
-     * [completionWeeks] fit [SUGGESTION_WEEKS]; the 5K when none does (AC 156, 157).
+     * The longest of the marathon, half and 10K whose performance tier [signals] already meet for [method], Daniels unless
+     * given (the [failures] are none); else the longest of the marathon, half, 10K and 5K whose finishing plan they already join and whose
+     * [completionWeeks] fit [SUGGESTION_WEEKS]; the 5K when none does, as with no recent running (AC 156–158).
      */
-    fun suggest(signals: ReadinessSignals): Double =
-        SUGGESTIONS.firstOrNull {
-            joinWeek(finishingPlan(DistanceBand.of(it)), signals) > 0 && completionWeeks(it, signals) <= SUGGESTION_WEEKS
-        } ?: FIVE_K_M
+    fun suggest(
+        signals: ReadinessSignals,
+        method: MethodId = MethodId.DANIELS,
+    ): Double =
+        SUGGESTIONS.firstOrNull { it > FIVE_K_M && failures(it, signals, method).isEmpty() }
+            ?: SUGGESTIONS.firstOrNull {
+                joinWeek(finishingPlan(DistanceBand.of(it)), signals) > 0 && completionWeeks(it, signals) <= SUGGESTION_WEEKS
+            } ?: FIVE_K_M
 
     /** Each threshold of a [distanceM] race that [signals] miss, in signal order; a signal with no value misses (AC 154, 155). */
     fun failures(

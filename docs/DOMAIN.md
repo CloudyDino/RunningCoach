@@ -504,9 +504,12 @@ Method. Every item names its book source (author, book and chapter) or is marked
 - **Race distance default**: the race distance prefills from the athlete's next goal race on the intervals.icu
   calendar, a run or untyped RACE_A event, else RACE_B, never RACE_C, whose date gives a 6 to 30 week plan, using its
   distance, else its target distance, snapped to a standard distance within 5%. A distance the user picked is
-  remembered with that calendar race, and wins until a different race appears. Without either, the completion
-  readiness suggestion applies: the longest of the marathon, half, 10K and 5K whose finishing plan the athlete already
-  joins and whose weeks needed are at most 12, the length of Pfitzinger FRR ch. 9–12's schedules, else the 5K. app
+  remembered with that calendar race, and wins until a different race appears. Without either, the readiness
+  suggestion applies: the longest of the marathon, half and 10K whose race readiness tier (Pfitzinger's lowest, with
+  the marathon's 4 runs a week and, for Singles, Copeland's hours and history) the athlete already meets; else the
+  longest of the marathon, half, 10K and 5K whose finishing plan the athlete already joins and whose weeks needed are
+  at most 12, the length of Pfitzinger FRR ch. 9–12's schedules; else, as with no recent running, the 5K. So 40 mi a
+  week with a 13 mi long run and 44 mi with a 20 mi one suggest the marathon, and 26 mi with an 8 mi one the 10K. app
   default (no book source)
 - **Goal-time gain**: the goal time prefills with the time the selected anchor's VDOT predicts, plus 1 VDOT per 8 full
   weeks to the race, race week included (Daniels DRF ch. 16), at most +2, rounded up to the whole second; full weeks

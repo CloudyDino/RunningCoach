@@ -302,7 +302,7 @@ internal object GeneratorDefaults {
             val calendar = upcoming?.takeIf { choice == null || it.id != choice.eventId }?.let(UpcomingRace::distanceM)
             next =
                 next
-                    .copy(raceDistanceM = calendar ?: choice?.distanceMeters ?: RaceReadiness.suggest(signals))
+                    .copy(raceDistanceM = calendar ?: choice?.distanceMeters ?: RaceReadiness.suggest(signals, form.method))
                     .withHelp(Prefill.RACE_DISTANCE, GeneratorHolder.CALENDAR_HELP.takeIf { calendar != null })
         }
         if (upcoming != null && Prefill.RACE_DATE !in touched) {
