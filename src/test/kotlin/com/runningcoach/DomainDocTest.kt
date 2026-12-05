@@ -140,6 +140,7 @@ class DomainDocTest {
                 "Low-volume per-run baseline",
                 "Low-volume race week",
                 "Singles time conversion",
+                "Taper by race distance",
                 "Taper windows",
                 "Race-pace band",
                 "Elapsed-time anchor",

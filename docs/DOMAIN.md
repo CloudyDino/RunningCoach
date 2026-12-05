@@ -120,10 +120,12 @@ Test: [PlanRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/PlanRule
 
 ### §6 rule 5: Peak then taper
 
-Volume should peak about three weeks before race week and fall every week after that, while intensity stays. A week
-that builds past the peak, or a taper week that does not drop, gives one advisory; matching the peak is fine
-(Daniels ch. 13). A race longer than the athlete's current week is left out of its week (see Low-volume race week).
-Only a Race plan's Checks card shows this check.
+Volume should peak in the week before the plan's taper weeks and fall every week after that, while intensity stays;
+how many weeks out that is follows the race distance (see Taper by race distance), and the Checks card names it, as in
+"Volume peaks 2 weeks out". A week that builds past the peak, or a taper week that does not drop, gives one advisory;
+matching the peak is fine (Daniels ch. 13). A race longer than the athlete's current week is left out of its week
+(see Low-volume race week). The plan's record stores its taper weeks; a record written before tapers followed the race
+distance is judged by the peak 3 weeks out that every plan then had. Only a Race plan's Checks card shows this check.
 
 Source: [VolumeRules.kt](/src/main/kotlin/com/runningcoach/domain/rules/VolumeRules.kt)
 Test: [PlanRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/PlanRulesTest.kt)
@@ -351,6 +353,26 @@ and chapter) or is marked as the app's own choice.
 - **Singles time conversion**: the Singles per-session step is the time to run 1 mi at the fast edge of the easy band,
   rounded to the nearest whole minute and at least one minute; with no easy band a 10:00/mi pace stands in.
   app default (no book source)
+- **Taper by race distance**: a race plan peaks the week before its taper weeks, which come before race week, and
+  each method sets them by race distance. Daniels: a 5K or shorter tapers in race week alone, easy days before the
+  race, as Daniels DRF ch. 13's phase IV race weeks do; a 10K over the week before race week at 80% of the peak, and a
+  15K or half at 70%, the lighter cut of each row of Pfitzinger FRR ch. 6's two-week taper (Table 6.1: 20-30% and
+  30-40% off in the second week before the race), keeping the sessions; a marathon over the two weeks before race week
+  at 88% and 76% of the peak (Pfitzinger AM ch. 6's 3-week taper; Daniels DRF ch. 16's marathon plans also ease the
+  last 3 weeks). AM ch. 6 cuts the marathon more (20-30%, 40%, then 60% in race week); the app keeps its softer shares.
+  Daniels DRF ch. 13 tapers a 10K in race week too; the app follows FRR there. Race week's easy running is half the
+  peak, inside FRR's 40-60% race-week cut. Singles: Copeland NSM ch. 5 tapers a 10K and a half within race week, sharply
+  (Tables 3.3 and 3.5), since his training carries little fatigue to shed, and a key 5K like a 10K, so a 5K goal race
+  does too; race week's easy running is 60% of the peak, his 30-40% cut. A marathon's taper grows with training load
+  (Copeland NSM ch. 5, after Morton and Busso: about a week for moderate loads, about 14 days at 12-14 h a week; NSM
+  ch. 6 cuts the marathon sharply rather than gradually): 7 days at 6 h a week or less, 14 at 10 h or more, linear
+  between, from the athlete's current weekly hours; whole weeks past race week's 7 days come before it at 70% of the
+  peak, so a marathon on 8 h a week or more tapers a week before race week. A taper in race week alone gains the week
+  before it for a race on Monday to Friday, which the 6-day taper windows reach into: that week stays a unit under the
+  peak and only the windows cut it. Race week holds easy runs only, so Copeland's sharpener 2-3 days out is not
+  planned. A plan record written before tapers followed the race distance reads as the 3-week taper. app default (no
+  book source) for the shares chosen within the books' ranges, the hours interpolation and its 70% week, and the
+  early-week race's added week.
 - **Taper windows**: Daniels turns a long run fewer than 6 days before the race and a quality session fewer than 4 days
   before it into a shakeout, in the spirit of Pfitzinger's progressive two-week taper; Singles keeps the 6-day long-run
   window and allows quality up to 2 days out, as Copeland's sharpener does, so only a session 1 day out is cut.
@@ -428,7 +450,8 @@ Method. Every item names its book source (author, book and chapter) or is marked
   thirds for layoffs that long. The book's longer schedule for breaks past eight weeks is not used.
 - **Later-race note**: when a return window reaches a race plan's peak week, a taper week or race week, the plan
   builder and the Away card add a note suggesting a later race and the earliest date whose peak week starts after the
-  return. It never blocks (Hansons HHM ch. 5; Pfitzinger FRR ch. 7).
+  return, the peak as many weeks before race week as the plan's taper puts it (see Taper by race distance). It never
+  blocks (Hansons HHM ch. 5; Pfitzinger FRR ch. 7).
 - **Base building**: 10 full weeks by default, 6 to 30 (Pfitzinger FRR ch. 8), building along the progression rule to
   a target weekly volume that defaults to the safe-ramp peak (app default). Daniels plans add strides from week 2
   (Daniels DRF ch. 10). One quality session runs every other week from week ⌊N/2⌋ on (Pfitzinger FRR ch. 8 brings
@@ -455,8 +478,9 @@ Method. Every item names its book source (author, book and chapter) or is marked
   returns to normal running before structured training (Hansons HHM ch. 11). The offer windows are app defaults.
 - **Realignment**: a race plan is generated again from today to the same race date, which the card lets the user
   move, from today's basis and anchor, returning first from rule 0's layoff and from every recent away stretch of 3 days
-  or more. It keeps the usual shape, peaking about three weeks before race week (Daniels DRF ch. 13), and a short block
-  gives up interval weeks before threshold weeks, keeping at least three threshold weeks (Daniels DRF ch. 10). Fewer
+  or more. It keeps the usual shape, peaking before the race distance's taper (see Taper by race distance), and a
+  short block gives up interval weeks before threshold weeks, keeping at least three threshold weeks (Daniels DRF
+  ch. 10). Fewer
   than 6 weeks to the race gives no rebuild until the race moves. A Base or Maintenance plan is rebuilt from today,
   or after a layoff has its workouts moved later by whole weeks; moved workouts follow the away and limited rules. A
   race inside an away stretch stays. Post-race plans are not realigned. Once the athlete has a run dated today, the
