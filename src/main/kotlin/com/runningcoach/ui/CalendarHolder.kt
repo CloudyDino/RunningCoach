@@ -106,11 +106,13 @@ sealed interface CalendarSelection {
 /**
  * The move of the selected plan's workout [workoutId], dated [date], in folder [folderId] (move SPEC AC 1–29, 65–74,
  * 115–117): whether "Move to…" is offered ([status], null while it is checked); the open date picker ([picking]) offering
- * [first] through [last]; the [preview] of the date chosen, while it is read ([checking]); the accepted deviation and
- * its [reason], with [reasonTooLong] set when an edit would have taken it past its length; a [saving] write; and what
+ * [first] through [last]; the [preview] of the date chosen, [to], while it is read ([checking]); the accepted deviation
+ * and its [reason], with [reasonTooLong] set when an edit would have taken it past its length; a [saving] write; and what
  * the last preview or save said: the [notice] of a stale preview, an [error],
  * [verified], or the [report] whose checks failed. [landing] are the sessions the last save moved, which the grid shows
- * on their new dates until it is read again ([shownSwap]).
+ * on their new dates until it is read again after the save, or that read fails ([shownMove]). [overlaid] is whether the
+ * grid shows the sessions on their new dates at all: a month change or a save stopped by an exception ends it, a new
+ * date or Save shows them again.
  */
 data class MoveState(
     val folderId: Long,
@@ -131,6 +133,8 @@ data class MoveState(
     val verified: Boolean = false,
     val report: VerificationReport? = null,
     val landing: List<MoveChange> = emptyList(),
+    val to: LocalDate? = null,
+    val overlaid: Boolean = true,
 ) {
     /** Whether the picker offers [date] (AC 13). */
     fun selectable(date: LocalDate): Boolean = date in first..last
@@ -150,7 +154,8 @@ data class MoveState(
  * Loads the calendar for the selected athlete, and again, back on the applied plan, whenever another athlete is
  * selected, or after any write for the session finishes. Folder and plan reloads, folder choice and month navigation run
  * independently, so none cancels another; every one that builds the grid first makes sure today is known. The move of a
- * workout is checked and written by [moves] (move SPEC C21); [onMoved] runs after a save that may have written.
+ * workout is checked and written by [moves] (move SPEC C21); [onMoved] runs after a save that may have written, one
+ * stopped by an exception or cancelled included.
  */
 class CalendarHolder(
     private val session: AthleteSession,
@@ -176,6 +181,14 @@ class CalendarHolder(
 
     // The selected plan's events on the grid that its record maps to its workouts, event id to workout id.
     private var movedEvents: Map<Long, Long> = emptyMap()
+
+    // How many writes had finished as the latest finished or failed reread of the grid began, and how many a reread must
+    // have seen begin to show the last saved move ([MoveState.landing]): one that began after the save's writes.
+    @Volatile
+    private var rereadSeen = -1L
+
+    @Volatile
+    private var landingAfter = Long.MAX_VALUE
     private var statusJob: Job? = null
     private var previewJob: Job? = null
 
@@ -205,33 +218,63 @@ class CalendarHolder(
 
     /**
      * Reloads folders and the applied plan, the plan records and the athlete's away periods, the selected folder's
-     * workouts and the month on the grid; keeps the selected folder while it exists, else selects the applied plan.
+     * workouts and the month on the grid, which is built once from all of them; keeps the selected folder while it
+     * exists, else selects the applied plan. Once it ends, or fails, a saved move whose writes finished before it began
+     * stops showing its sessions over the grid ([MoveState.landing]): the grid shows them as read, or the error.
      */
-    fun refresh(): Job =
-        refreshes.launch {
-            val plan = session.trainingPlan()
-            val folders = session.ownerFolders()
-            val athleteId = session.selectedAthleteId.value
-            val prefs = readPrefs()
-            val records = prefs?.plans?.values.orEmpty()
-            this@CalendarHolder.records = records.associateBy { it.folderId }
-            applyAway(prefs?.settings(athleteId)?.awayPeriods)
-            val appliedPlanId = plan.trainingPlanId
-            val selected = state.value.selectedFolderId?.takeIf { id -> folders.any { it.id == id } } ?: appliedPlanId
-            val today = session.today(plan)
-            mutableState.update {
-                it.copy(
-                    folders = folders,
-                    methods = records.mapNotNull { r -> r.methodId?.let { r.folderId to it } }.toMap(),
-                    appliedPlanId = appliedPlanId,
-                    selectedFolderId = selected,
-                    today = today,
-                    month = it.month ?: YearMonth.from(today),
-                )
-            }
-            loadCalendar(selected)
-            monthLoads.launch { loadMonth() }.join()
+    fun refresh(): Job {
+        val writes = session.writes.finishedWrites.value
+        return refreshes.launch { rereading(writes) { reload(writes) } }
+    }
+
+    /** [refresh]'s reads, the grid rebuilt from them as a reread begun once [writes] writes had finished. */
+    private suspend fun reload(writes: Long) {
+        val plan = session.trainingPlan()
+        val folders = session.ownerFolders()
+        val athleteId = session.selectedAthleteId.value
+        val prefs = readPrefs()
+        val records = prefs?.plans?.values.orEmpty()
+        this@CalendarHolder.records = records.associateBy { it.folderId }
+        applyAway(prefs?.settings(athleteId)?.awayPeriods)
+        val appliedPlanId = plan.trainingPlanId
+        val selected = state.value.selectedFolderId?.takeIf { id -> folders.any { it.id == id } } ?: appliedPlanId
+        val today = session.today(plan)
+        mutableState.update {
+            it.copy(
+                folders = folders,
+                methods = records.mapNotNull { r -> r.methodId?.let { r.folderId to it } }.toMap(),
+                appliedPlanId = appliedPlanId,
+                selectedFolderId = selected,
+                today = today,
+                month = it.month ?: YearMonth.from(today),
+            )
         }
+        loadCalendar(selected, rebuild = false)
+        monthLoads.launch { rereading(writes) { loadMonth(writes) } }.join()
+    }
+
+    /**
+     * Runs [read], a reread of the grid begun once [writes] writes had finished; when it fails, the saved move it was to
+     * show is shown as read, without its sessions over the grid, while the error says why (COR-2).
+     */
+    private suspend fun rereading(
+        writes: Long,
+        read: suspend () -> Unit,
+    ) {
+        try {
+            read()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            rereadSeen = maxOf(rereadSeen, writes)
+            mutableState.update { it.reread(writes) }
+            throw e
+        }
+    }
+
+    /** This state once a reread begun after [writes] finished writes ended: a saved move it covers has landed. */
+    private fun CalendarState.reread(writes: Long): CalendarState =
+        if (writes >= landingAfter) copy(move = move?.copy(landing = emptyList())) else this
 
     /**
      * Reads the selected athlete's away periods again and rebuilds the grid with them, after a change in Settings; the
@@ -261,9 +304,15 @@ class CalendarHolder(
         mutableState.update { it.copy(awayUnreadable = periods == null) }
     }
 
-    /** Shows [month] on the grid, reading its events and runs. */
+    /**
+     * Shows [month] on the grid, reading its events and runs. Another month stops showing a move's sessions on their new
+     * dates, a saved move's for good ([MoveState.overlaid], COR-4).
+     */
     fun showMonth(month: YearMonth): Job {
-        mutableState.update { it.copy(month = month, dismissed = false) }
+        mutableState.update { st ->
+            val move = st.move?.takeIf { month != st.month }?.copy(landing = emptyList(), overlaid = false) ?: st.move
+            st.copy(month = month, dismissed = false, move = move)
+        }
         return monthLoads.launch { loadMonth() }
     }
 
@@ -425,6 +474,8 @@ class CalendarHolder(
                 verified = false,
                 report = null,
                 landing = emptyList(),
+                to = date,
+                overlaid = true,
             )
         }
         return scope
@@ -501,7 +552,7 @@ class CalendarHolder(
         val move = state.value.move ?: return null
         val preview = move.preview
         if (preview == null || !move.canSave) return null
-        updateMove(move.workoutId) { it.copy(saving = true, notice = null, error = null) }
+        updateMove(move.workoutId) { it.copy(saving = true, notice = null, error = null, overlaid = true) }
         val athleteId = session.selectedAthleteId.value
         return scope.launch {
             try {
@@ -509,12 +560,20 @@ class CalendarHolder(
                 if (result is MoveSaveResult.Success || result is MoveSaveResult.VerificationFailed || result is MoveSaveResult.Failure) {
                     onMoved()
                 }
+                // Only a reread begun after these writes shows the move.
+                if (result is MoveSaveResult.Success) landingAfter = session.writes.finishedWrites.value
                 if (session.selectedAthleteId.value == athleteId) updateMove(move.workoutId) { it.saved(result) }
             } catch (e: CancellationException) {
+                // Cancelled, it may have written before it restored (move-C RR-3), so the analysis is told (COR-3).
+                onMoved()
                 throw e
             } catch (e: Exception) {
                 session.services.logger("Move save failed: $e")
-                if (session.selectedAthleteId.value == athleteId) updateMove(move.workoutId) { it.copy(error = moveFailed(e)) }
+                // What it wrote is unknown (COR-3); its sessions no longer show on their new dates.
+                onMoved()
+                if (session.selectedAthleteId.value == athleteId) {
+                    updateMove(move.workoutId) { it.copy(error = moveFailed(e), overlaid = false) }
+                }
             } finally {
                 updateMove(move.workoutId) { it.copy(saving = false) }
             }
@@ -532,7 +591,15 @@ class CalendarHolder(
             // A move's session is on its new date now; a swap's slot keeps its own.
             is MoveSaveResult.Success -> {
                 val moved = preview?.check?.changes?.singleOrNull()
-                done.copy(verified = true, date = moved?.to ?: date, landing = preview?.check?.changes.orEmpty())
+                // Shown on their new dates until the grid is read again, unless a reread since the writes already did.
+                val landing =
+                    preview
+                        ?.check
+                        ?.changes
+                        .orEmpty()
+                        .takeIf { rereadSeen < landingAfter }
+                        .orEmpty()
+                done.copy(verified = true, date = moved?.to ?: date, landing = landing)
             }
             is MoveSaveResult.VerificationFailed -> done.copy(report = result.report)
             is MoveSaveResult.Failure -> done.copy(error = result.message)
@@ -546,8 +613,11 @@ class CalendarHolder(
     private suspend fun today(): LocalDate =
         state.value.today ?: session.today().also { today -> mutableState.update { it.copy(today = it.today ?: today) } }
 
-    /** Reads the events and runs around the month on the grid now and builds it, with the away periods last read. */
-    private suspend fun loadMonth() {
+    /**
+     * Reads the events and runs around the month on the grid now and builds it, with the away periods last read; as a
+     * reread begun once [writes] writes had finished, when [refresh] reads it.
+     */
+    private suspend fun loadMonth(writes: Long? = null) {
         val month = state.value.month ?: return
         val today = today()
         val (from, to) = MonthGrid.readSpan(month)
@@ -560,7 +630,7 @@ class CalendarHolder(
         if (state.value.month != month) return
         monthEvents = events
         monthActivities = activities
-        rebuildGrid()
+        rebuildGrid(writes)
     }
 
     /**
@@ -580,8 +650,14 @@ class CalendarHolder(
         }
     }
 
-    /** Reads [folderId]'s workouts for zones and volumes and dates them; dropped when another folder was chosen meanwhile. */
-    private suspend fun loadCalendar(folderId: Long?) {
+    /**
+     * Reads [folderId]'s workouts for zones and volumes and dates them, then, with [rebuild], rebuilds the grid; dropped
+     * when another folder was chosen meanwhile.
+     */
+    private suspend fun loadCalendar(
+        folderId: Long?,
+        rebuild: Boolean = true,
+    ) {
         val folder = state.value.folders.firstOrNull { it.id == folderId }
         val workouts = folder?.let { session.folderWorkouts(it.id) }.orEmpty()
         if (state.value.selectedFolderId != folderId) return
@@ -595,14 +671,16 @@ class CalendarHolder(
                 .live(folderId?.let(records::get)?.let(DtoMapping::acceptedDeviations).orEmpty(), dates)
                 .groupBy { it.workoutId }
         mutableState.update { it.copy(calendar = calendar, deviations = deviations) }
-        rebuildGrid()
+        if (rebuild) rebuildGrid()
     }
 
     /**
      * Builds the grid from the reads so far and re-points the open detail at its rebuilt chip or span, if still shown.
-     * An away period's detail follows the period by its stable id, off the grid too, and closes once it is deleted.
+     * An away period's detail follows the period by its stable id, off the grid too, and closes once it is deleted. Built
+     * by a reread begun once [writes] writes had finished, it shows a saved move those writes made as read, in the same
+     * update, so its sessions never show twice or in their old places (COR-2).
      */
-    private fun rebuildGrid() {
+    private fun rebuildGrid(writes: Long? = null) {
         val st = state.value
         val month = st.month ?: return
         val today = st.today ?: return
@@ -616,7 +694,9 @@ class CalendarHolder(
                 ?.let { UnappliedPlan(checkNotNull(folderId), it.dated, st.appliedPlanId, movedOf(st.appliedPlanId).keys) }
         movedEvents = movedOf(folderId)
         val weeks = MonthGrid.build(month, monthEvents, monthActivities, folderWorkouts, today, awaySpans, unapplied, movedEvents)
-        mutableState.update { s ->
+        writes?.let { rereadSeen = maxOf(rereadSeen, it) }
+        mutableState.update { s0 ->
+            val s = writes?.let { s0.reread(it) } ?: s0
             val days = weeks.flatMap { it.days }
             val selection =
                 when (val sel = s.selection) {

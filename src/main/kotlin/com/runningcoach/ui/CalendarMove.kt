@@ -110,31 +110,102 @@ internal data class ChipDrag(
     }
 }
 
-/** A swapped session's chip on its way: [entry]'s, from its bounds [from] to those of the chip at [to]. */
+/** A chip on the grid, by its date and its workout's id: the key of its lifted copy. */
+internal typealias ChipKey = Pair<LocalDate, Long?>
+
+/** The key of [entry]'s chip. */
+internal fun chipKey(entry: DayEntry): ChipKey = entry.date to entry.workout?.id
+
+/**
+ * A moved session's chip on its way: a copy of [entry]'s, lifted from its bounds [from] to [to], those of the chip whose
+ * slot it takes in a swap, else of the place a chip moved into the day would take.
+ */
 internal data class SwapFlight(
     val entry: DayEntry,
     val from: Rect,
     val to: Rect,
-)
+) {
+    /** The key of the chip it is a copy of. */
+    val key: ChipKey get() = chipKey(entry)
 
-/**
- * The sessions the grid shows exchanged for [move] (move SPEC AC 22): a swap preview's while it is open or saving, then
- * a saved swap's ([MoveState.landing]) until [weeks], read again after the save, show each in its new slot; none for a
- * move of one session.
- */
-internal fun shownSwap(
-    move: MoveState?,
-    weeks: List<CalendarWeek>,
-): List<MoveChange> {
-    val changes = move?.preview?.check?.changes ?: move?.landing?.takeUnless { landed -> landed.all { landedIn(it, weeks) } }
-    return changes?.takeIf { it.size > 1 }.orEmpty()
+    /** This copy flying back to its own chip, as it does once a drag leaves its day. */
+    fun home(): SwapFlight = copy(to = from)
 }
 
-/** Whether [weeks] show [change]'s session in the slot it moved into. */
-private fun landedIn(
-    change: MoveChange,
+/**
+ * The sessions the grid shows on their new dates for [move] (move SPEC AC 22; user feedback 2026-12-05), a move of one
+ * session's as a swap's: while a date is checked, those a move there would move ([guessedMove], by [movable]); then the
+ * preview's while it is open or saving; then a saved move's ([MoveState.landing]) until the grid is read again; none
+ * once [MoveState.overlaid] ended.
+ */
+internal fun shownMove(
+    move: MoveState?,
     weeks: List<CalendarWeek>,
-): Boolean = chipOf(weeks, change.to, change.receivingWorkoutId)?.title == change.title
+    movable: (DayEntry) -> Boolean,
+): List<MoveChange> {
+    if (move == null || !move.overlaid) return emptyList()
+    move.preview?.let { return it.check.changes }
+    val to = move.to
+    if (move.checking && to != null) return guessedMove(weeks, move.date, move.workoutId, to, movable)
+    return move.landing
+}
+
+/**
+ * What the move of workout [workoutId] from [from] to [to] on [weeks] would move, before its check says: a swap with the
+ * chip there that a move swaps with ([swapPartner]), else the one session; none when its chip is not on the grid.
+ */
+internal fun guessedMove(
+    weeks: List<CalendarWeek>,
+    from: LocalDate,
+    workoutId: Long,
+    to: LocalDate,
+    movable: (DayEntry) -> Boolean,
+): List<MoveChange> {
+    val entry = chipOf(weeks, from, workoutId) ?: return emptyList()
+    val partner = swapPartner(weeks, to, entry, movable)
+    val partnerId = partner?.workout?.id ?: return listOf(MoveChange(workoutId, workoutId, entry.title, from, to))
+    return listOf(MoveChange(workoutId, partnerId, entry.title, from, to), MoveChange(partnerId, workoutId, partner.title, to, from))
+}
+
+/**
+ * The chip on [day] that a move of [moved]'s chip there swaps with (move SPEC AC 22): the day's one workout, when it
+ * may move ([movable]); none on [moved]'s own day or a day holding no workout, or more than one, which the move check
+ * blocks.
+ */
+internal fun swapPartner(
+    weeks: List<CalendarWeek>,
+    day: LocalDate,
+    moved: DayEntry,
+    movable: (DayEntry) -> Boolean,
+): DayEntry? {
+    if (day == moved.date) return null
+    val workouts =
+        weeks
+            .asSequence()
+            .flatMap { it.days }
+            .filter { it.date == day }
+            .flatMap { it.entries }
+            .filter { it.workout != null }
+            .toList()
+    return workouts.singleOrNull()?.takeIf(movable)
+}
+
+/**
+ * The flight of the chip [drag] hovers to swap with, its pointer over [day] (user feedback 2026-12-05): that chip, by
+ * its bounds in [chips], flies to the dragged chip's place at once, during the drag; none over a day with no chip to
+ * swap with ([swapPartner]) or while that chip is not laid out.
+ */
+internal fun hoverFlight(
+    drag: ChipDrag,
+    day: LocalDate?,
+    weeks: List<CalendarWeek>,
+    chips: Map<Pair<LocalDate, Long>, Rect>,
+    movable: (DayEntry) -> Boolean,
+): SwapFlight? {
+    val partner = day?.let { swapPartner(weeks, it, drag.entry, movable) } ?: return null
+    val from = partner.workout?.let { chips[partner.date to it.id] } ?: return null
+    return SwapFlight(partner, from, drag.bounds)
+}
 
 /** The chip of workout [workoutId] on [date] in [weeks]. */
 private fun chipOf(
@@ -150,19 +221,26 @@ private fun chipOf(
         .firstOrNull { it.workout?.id == workoutId }
 
 /**
- * The flights of [changes] on [weeks], by the chips' bounds in [chips], keyed by date and workout, which a rebuilt grid
- * keeps: each session's chip, on its old date, flies to that of the slot it moves into; none while a chip is not laid
- * out on the grid.
+ * The flights of [changes] on [weeks], by the chips' bounds in [chips], keyed by date and workout, which a grid rebuilt
+ * for the same month keeps: each session's chip, on its old date, flies to that of the slot it moves into in a swap; a
+ * move of one session's, to where a chip moved into its new day would sit, by [slots]. None while a chip or place is
+ * not laid out on the grid.
  */
 internal fun swapFlights(
     changes: List<MoveChange>,
     weeks: List<CalendarWeek>,
     chips: Map<Pair<LocalDate, Long>, Rect>,
+    slots: Map<LocalDate, Offset> = emptyMap(),
 ): List<SwapFlight> =
     changes.map { change ->
         val entry = chipOf(weeks, change.from, change.workoutId)
         val from = chips[change.from to change.workoutId]
-        val to = chips[change.to to change.receivingWorkoutId]
+        val to =
+            if (changes.size > 1) {
+                chips[change.to to change.receivingWorkoutId]
+            } else {
+                slots[change.to]?.let { at -> from?.let { Rect(at, it.size) } }
+            }
         if (entry == null || from == null || to == null) return emptyList()
         SwapFlight(entry, from, to)
     }

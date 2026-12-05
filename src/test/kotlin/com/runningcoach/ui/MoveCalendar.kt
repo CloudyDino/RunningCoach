@@ -57,6 +57,9 @@ internal class MoveCalendar(
     // When set, an event PUT throws it, as an engine fault no API failure describes would.
     var eventPutFault: Throwable? = null
 
+    // Whether the folders read is refused with a 400 once anything was written, as the calendar's reread after a save.
+    var failFolderReadsAfterWrites = false
+
     class Workout(
         val id: Long,
         val folderId: Long,
@@ -155,6 +158,7 @@ internal class MoveCalendar(
             }
         }
         server.on(HttpMethod.Get, "/athlete/$OWNER/folders") {
+            if (failFolderReadsAfterWrites && server.writes().isNotEmpty()) return@on respondJson("{}", HttpStatusCode.BadRequest)
             respondJson(
                 """[{"id":$PLAN,"name":"Spring plan","start_date_local":"${START}T00:00:00"},""" +
                     """{"id":$OTHER,"name":"Other plan","start_date_local":"${START}T00:00:00"}]""",

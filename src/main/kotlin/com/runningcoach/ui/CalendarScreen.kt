@@ -1,6 +1,7 @@
 package com.runningcoach.ui
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,7 +50,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -57,9 +58,12 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -125,8 +129,12 @@ internal const val AWAY_UNREADABLE_NOTE = "Away periods couldn't be loaded, so t
 /** How strongly a day cell under a dragged chip is tinted, so the day it would move to shows (move SPEC AC 18). */
 private const val DROP_TARGET_ALPHA = 0.16f
 
-/** How strongly a chip shows in its own cell while a lifted copy of it is dragged or swapped away (move SPEC AC 18, 22). */
-private const val MOVING_ALPHA = 0.35f
+/** How strongly a chip shows in its own cell while a lifted copy of it is dragged or moved away (move SPEC AC 18, 22). */
+internal const val MOVING_ALPHA = 0.35f
+
+/** How strongly a chip on the grid shows, [MOVING_ALPHA] while a lifted copy of it is away; for tests. */
+internal val ChipAlpha = SemanticsPropertyKey<Float>("ChipAlpha")
+private var SemanticsPropertyReceiver.chipAlpha by ChipAlpha
 
 /** How strongly a planned workout on a sick or injured day that restricts training shows (AC 28; SPEC AC 20). */
 private const val DE_EMPHASISED_ALPHA = 0.4f
@@ -212,7 +220,7 @@ fun CalendarScreen(
                     Modifier.weight(1f),
                     holder::select,
                     holder::draggable,
-                    shownSwap(state.move, state.weeks),
+                    shownMove(state.move, state.weeks, holder::draggable),
                 ) { entry, day ->
                     holder.drop(entry, day)
                 }
@@ -319,7 +327,9 @@ private fun Legend(
 /**
  * The month grid; a chip [draggable] says may move can be dragged onto a day, a lifted copy following the pointer and
  * the day's cell marked while it is over it, and let go there it calls [onDrop] with that day, or null outside the grid
- * (move SPEC AC 18–21). The sessions of a [swap] fly to each other's places and stay there while it shows (AC 22).
+ * (move SPEC AC 18–21). Over a day holding a chip it would swap with, that chip flies to the dragged chip's place at
+ * once, and back once the pointer leaves the day (user feedback 2026-12-05). The [shown] sessions of a move fly to their
+ * new places and stay there while it shows: a swap's to each other's, a move's into its new day (AC 22).
  */
 @Composable
 private fun MonthGridView(
@@ -329,33 +339,64 @@ private fun MonthGridView(
     modifier: Modifier,
     onSelect: (CalendarSelection) -> Unit,
     draggable: (DayEntry) -> Boolean,
-    swap: List<MoveChange>,
+    shown: List<MoveChange>,
     onDrop: (DayEntry, LocalDate?) -> Unit,
 ) {
     // With [strips] the week column becomes a strip above each week; below Compact chips show their title only.
     val compact = LocalWindowWidth.current < Breakpoints.Compact
     val colors = MaterialTheme.colorScheme
     val cells = remember(weeks) { mutableStateMapOf<LocalDate, Rect>() }
-    // By date and workout, which a grid rebuilt while a swap shows keeps, so its flights stay put.
-    val chips = remember { mutableStateMapOf<Pair<LocalDate, Long>, Rect>() }
+    // The chips' bounds by date and workout, and where a chip moved into each day would sit, for this month's grid: a
+    // grid rebuilt for the month keeps them, so a shown move's copies stay put; another month's starts afresh (COR-4).
+    val month = weeks.firstOrNull()?.monday
+    val chips = remember(month) { mutableStateMapOf<Pair<LocalDate, Long>, Rect>() }
+    val slots = remember(month) { mutableStateMapOf<LocalDate, Offset>() }
     var origin by remember { mutableStateOf(Offset.Zero) }
-    var drag by remember { mutableStateOf<ChipDrag?>(null) }
+    // A drag, the chip it hovers to swap with, and those flying home after it left them, all end once the grid is
+    // rebuilt or the month changes under them, the lifted copies with them (COR-4).
+    var drag by remember(weeks) { mutableStateOf<ChipDrag?>(null) }
+    var hover by remember(weeks) { mutableStateOf<SwapFlight?>(null) }
+    val homing = remember(weeks) { mutableStateMapOf<ChipKey, SwapFlight>() }
+    // Where the dragged chip's copy was let go, so its flight into the day starts under the pointer.
+    var released by remember(weeks) { mutableStateOf<Pair<ChipKey, Offset>?>(null) }
     val target = drag?.let { dropTarget(cells, it.point) }
-    val flights = swapFlights(swap, weeks, chips)
-    // One exchange per swap, however often the grid is rebuilt while it shows.
-    val flown = remember(swap) { Animatable(0f) }
-    LaunchedEffect(swap) { flown.animateTo(1f, Motion.swap()) }
-    val moving = flights.map { it.entry }.toSet() + listOfNotNull(drag?.entry)
+    val flights = if (drag != null) listOfNotNull(hover) else swapFlights(shown, weeks, chips, slots)
+    val copies = flights + homing.values.filter { h -> flights.none { it.key == h.key } }
+    val moving = copies.map { it.entry }.toSet() + listOfNotNull(drag?.entry)
+
+    // The chip [next] hovers to swap with flies over; the one it hovered before, if another, flies home.
+    fun hovering(next: ChipDrag?) {
+        val flight = next?.let { hoverFlight(it, dropTarget(cells, it.point), weeks, chips, draggable) }
+        hover?.takeIf { it.key != flight?.key }?.let { homing[it.key] = it.home() }
+        flight?.let { homing.remove(it.key) }
+        hover = flight
+    }
     val chipDrag =
         ChipDragging(
             draggable,
-            onStart = { entry, bounds, at -> drag = ChipDrag.start(entry, bounds, at) },
-            onMove = { by -> drag = drag?.movedBy(by) },
+            onStart = { entry, bounds, at ->
+                drag = ChipDrag.start(entry, bounds, at)
+                released = null
+            },
+            onMove = { by ->
+                drag = drag?.movedBy(by)
+                hovering(drag)
+            },
             onEnd = {
-                drag?.let { onDrop(it.entry, dropTarget(cells, it.point)) }
+                drag?.let { dragged ->
+                    val day = dropTarget(cells, dragged.point)
+                    // Let go over the hovered chip's day, it stays in the dragged chip's place while the move is checked.
+                    hover?.takeIf { it.entry.date != day }?.let { homing[it.key] = it.home() }
+                    hover = null
+                    if (day != null && day != dragged.entry.date) released = chipKey(dragged.entry) to dragged.topLeft
+                    onDrop(dragged.entry, day)
+                }
                 drag = null
             },
-            onCancel = { drag = null },
+            onCancel = {
+                hovering(null)
+                drag = null
+            },
         )
     Box(modifier.onGloballyPositioned { origin = it.boundsInRoot().topLeft }) {
         Column(
@@ -392,6 +433,7 @@ private fun MonthGridView(
                             chipDrag = chipDrag,
                             moving = moving,
                             chips = chips,
+                            slots = slots,
                         )
                     }
                     if (!strips) WeekSummary(week, Modifier.width(WeekColumnWidth).fillMaxHeight())
@@ -399,9 +441,39 @@ private fun MonthGridView(
                 Hairline()
             }
         }
-        flights.forEach { LiftedChip(it.entry, it.from.size, lerp(it.from.topLeft, it.to.topLeft, flown.value) - origin, compact) }
+        copies.forEach { copy ->
+            key(copy.key) {
+                val start = released?.takeIf { it.first == copy.key }?.second ?: copy.from.topLeft
+                FlyingChip(copy, start, origin, compact) {
+                    if (released?.first == copy.key) released = null
+                    // Home again after the pointer left its day, the copy goes and the chip shows in full.
+                    if (homing[copy.key] == copy) homing.remove(copy.key)
+                }
+            }
+        }
         drag?.let { LiftedChip(it.entry, it.bounds.size, it.topLeft - origin, compact) }
     }
+}
+
+/**
+ * A copy of [flight]'s chip lifted over the grid, whose top-left is at [origin] in the root: it starts at [start] and
+ * flies over [Motion.swap] to [SwapFlight.to], and again whenever that changes, then calls [onArrived].
+ */
+@Composable
+private fun FlyingChip(
+    flight: SwapFlight,
+    start: Offset,
+    origin: Offset,
+    compact: Boolean,
+    onArrived: () -> Unit,
+) {
+    val at = remember { Animatable(start, Offset.VectorConverter) }
+    val arrived by rememberUpdatedState(onArrived)
+    LaunchedEffect(flight.to.topLeft) {
+        at.animateTo(flight.to.topLeft, Motion.swap())
+        arrived()
+    }
+    LiftedChip(flight.entry, flight.from.size, at.value - origin, compact)
 }
 
 /**
@@ -473,6 +545,7 @@ private fun DayCell(
     chipDrag: ChipDragging,
     moving: Set<DayEntry>,
     chips: MutableMap<Pair<LocalDate, Long>, Rect>,
+    slots: MutableMap<LocalDate, Offset>,
 ) {
     val colors = MaterialTheme.colorScheme
     val background =
@@ -528,17 +601,19 @@ private fun DayCell(
         val selectedEntry = (selection as? CalendarSelection.Entry)?.entry
         day.entries.forEach { entry ->
             WithTooltip(listOfNotNull(entry.kindLabel, entry.title, entry.offTargetLabel(LocalUnits.current)).joinToString(" · ")) {
+                val alpha =
+                    when {
+                        entry in moving -> MOVING_ALPHA
+                        entry.deEmphasised -> DE_EMPHASISED_ALPHA
+                        else -> 1f
+                    }
                 EntryChip(
                     entry,
                     Modifier
                         .fillMaxWidth()
-                        .alpha(
-                            when {
-                                entry in moving -> MOVING_ALPHA
-                                entry.deEmphasised -> DE_EMPHASISED_ALPHA
-                                else -> 1f
-                            },
-                        ).onGloballyPositioned { bounds -> entry.workout?.let { chips[entry.date to it.id] = bounds.boundsInRoot() } }
+                        .alpha(alpha)
+                        .semantics { chipAlpha = alpha }
+                        .onGloballyPositioned { bounds -> entry.workout?.let { chips[entry.date to it.id] = bounds.boundsInRoot() } }
                         .dragToMove(entry, chipDrag),
                     compact = compact,
                     selected = entry == selectedEntry,
@@ -546,6 +621,9 @@ private fun DayCell(
                 )
             }
         }
+        // Where a chip moved into this day shows while its move does, below the day's own.
+        // Its position, unclipped: an empty box's bounds in the root clip to nothing.
+        Box(Modifier.fillMaxWidth().onGloballyPositioned { slots[day.date] = it.positionInRoot() })
     }
 }
 

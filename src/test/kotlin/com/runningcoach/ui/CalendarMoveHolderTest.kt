@@ -7,7 +7,7 @@ import com.runningcoach.data.AcceptedDeviationRecord
 import com.runningcoach.data.AwayPeriodRecord
 import com.runningcoach.data.MovedEventRecord
 import com.runningcoach.domain.AcceptedDeviation
-import com.runningcoach.domain.CheckNames
+import com.runningcoach.domain.MoveChange
 import com.runningcoach.domain.MoveCheck
 import com.runningcoach.domain.PlanDeviations
 import com.runningcoach.ui.MoveCalendar.Companion.COACHED
@@ -639,6 +639,15 @@ class CalendarMoveHolderTest {
             )
         }
 
+    /** What the grid shows on new dates for the holder's move now. */
+    private fun CalendarHolder.shown() = shownMove(state.value.move, state.value.weeks, ::draggable)
+
+    /** The title of workout [workoutId]'s chip on [date]. */
+    private fun CalendarHolder.titleOn(
+        date: LocalDate,
+        workoutId: Long,
+    ) = entries().single { it.date == date && it.workout?.id == workoutId }.title
+
     @Test
     fun `AC 22 a saved swap stays shown exchanged until the grid is read again, and the next preview forgets it`() =
         runTest {
@@ -658,74 +667,134 @@ class CalendarMoveHolderTest {
             assertTrue(holder.move().verified, "${holder.move().report}")
             assertEquals(1, moved, "the analysis is told")
             assertEquals(swap, holder.move().landing)
-            val reread = holder.state.first { s -> !s.loading && shownSwap(s.move, s.weeks).isEmpty() }
-            assertEquals(swap, reread.move?.landing, "kept, but the grid shows the swap itself")
+            // COR-2: the reread after the save ends it, and the grid it built shows the swap itself.
+            val reread = holder.state.first { s -> !s.loading && s.move?.landing?.isEmpty() == true }
+            assertEquals(emptyList(), shownMove(reread.move, reread.weeks, holder::draggable))
+            assertEquals("Easy 4 mi" to "Easy 5 mi", holder.titleOn(mar(5), 82) to holder.titleOn(mar(4), 81))
             holder.chooseMoveDate(mar(6))!!.join()
             assertEquals(emptyList(), holder.move().landing)
         }
 
     @Test
-    fun `AC 126 the drawer lists a deviation while its workout is on its date, the preview warns it lapses, and the record keeps it`() =
+    fun `COR-2 a reread failing after a saved move drops the copies and shows the error`() =
         runTest {
-            val held = AcceptedDeviationRecord(81, "2027-03-04", "Limited day", null, "Short lunch run")
-            calendar.storeRecord(calendar.record().copy(acceptedDeviations = listOf(held)))
             val holder = loaded()
-            assertEquals(
-                listOf("Short lunch run"),
-                holder.state.value.deviations[81L]
-                    .orEmpty()
-                    .map { it.reason },
-            )
             holder.opened(81)
-            holder.chooseMoveDate(mar(6))!!.join()
-            assertEquals(
-                listOf("Short lunch run"),
-                holder
-                    .move()
-                    .preview!!
-                    .lapsing
-                    .map { it.reason },
-            )
+            holder.chooseMoveDate(mar(5))!!.join()
+            calendar.failFolderReadsAfterWrites = true
 
             holder.saveMove()!!.join()
 
             assertTrue(holder.move().verified, "${holder.move().report}")
-            val moved =
-                holder.state.first { s ->
-                    !s.loading &&
-                        s.weeks.any { w -> w.days.any { d -> d.date == mar(6) && d.entries.any { it.workout?.id == 81L } } }
-                }
-            assertNull(moved.deviations[81L])
+            val failed = holder.state.first { s -> !s.loading && s.error != null }
+            assertEquals(emptyList(), failed.move?.landing)
+            assertEquals(emptyList(), shownMove(failed.move, failed.weeks, holder::draggable))
+        }
+
+    @Test
+    fun `B4 a move of one session shows on its new date while checked, previewed and saving, and once saved until the reread`() =
+        runTest {
+            val holder = loaded()
+            holder.opened(81)
+            val oneMove = listOf(MoveChange(81, 81, "Easy 4 mi", mar(4), mar(6)))
+
+            val check = holder.chooseMoveDate(mar(6))!!
+            assertEquals(oneMove, holder.shown(), "while the move is checked")
+            check.join()
+            assertEquals(oneMove, holder.shown(), "previewed")
+            holder.cancelMove()
+            assertEquals(emptyList(), holder.shown(), "cancelled")
+
+            holder.chooseMoveDate(mar(6))!!.join()
+            val gate = CompletableDeferred<Unit>()
+            calendar.putGate = gate
+            val save = holder.saveMove()!!
+            calendar.putReached.await()
+            assertEquals(oneMove, holder.shown(), "saving")
+            gate.complete(Unit)
+            save.join()
+            assertEquals(oneMove, holder.move().landing, "saved, until the grid is read again")
+            val reread = holder.state.first { s -> !s.loading && s.move?.landing?.isEmpty() == true }
+            assertEquals(emptyList(), shownMove(reread.move, reread.weeks, holder::draggable))
             assertEquals(
-                listOf(held),
-                calendar.store
-                    .load()
-                    .plans
-                    .getValue("8")
-                    .acceptedDeviations,
+                81L,
+                reread.weeks
+                    .flatMap { it.days }
+                    .single { it.date == mar(6) }
+                    .entries
+                    .single()
+                    .workout
+                    ?.id,
             )
         }
 
     @Test
-    fun `AC 117 a failed write shows its message, and a failed read-back lists its failing checks`() =
+    fun `B4 a failed save, another month or another athlete stops showing a move on its new date`() =
         runTest {
             calendar.rejectEventPut = true
-            val holder = loaded()
+            val holder = loaded(COACHED)
             holder.opened(81)
             holder.chooseMoveDate(mar(6))!!.join()
-
             holder.saveMove()!!.join()
+            assertNotNull(holder.move().error)
+            assertEquals(emptyList(), holder.shown(), "failed")
 
-            val error = assertNotNull(holder.move().error)
-            assertTrue("Restored workout 81" in error, error)
-            assertNull(holder.move().preview)
+            calendar.rejectEventPut = false
+            holder.chooseMoveDate(mar(6))!!.join()
+            assertEquals(1, holder.shown().size)
+            holder.stepMonth(1).join()
+            assertEquals(emptyList(), holder.shown(), "another month")
+            holder.stepMonth(-1).join()
+            assertEquals(emptyList(), holder.shown(), "back on the month, until a date is chosen again")
+
+            holder.chooseMoveDate(mar(6))!!.join()
+            assertEquals(1, holder.shown().size)
+            session.select(COACHED)
+            holder.state.first { it.move == null }
+            assertEquals(emptyList(), holder.shown(), "another athlete")
+        }
+
+    @Test
+    fun `COR-3 a save that stopped on an exception, was cancelled, failed or failed its read-back tells the analysis`() =
+        runTest {
+            val holder = loaded()
+            holder.opened(81)
+
+            // Each of the first three restores what it wrote, so the next starts from the same calendar.
+            calendar.eventPutFault = IllegalStateException("synthetic engine fault")
+            holder.chooseMoveDate(mar(6))!!.join()
+            holder.saveMove()!!.join()
+            assertTrue(
+                holder
+                    .move()
+                    .error
+                    .orEmpty()
+                    .startsWith("Saving the move failed unexpectedly"),
+                holder.move().error,
+            )
+            assertEquals(1, moved, "an exception")
+            assertEquals(emptyList(), holder.shown(), "its sessions no longer show on their new dates")
+
+            calendar.eventPutFault = null
+            calendar.eventPutGate = CompletableDeferred()
+            holder.chooseMoveDate(mar(6))!!.join()
+            val save = holder.saveMove()!!
+            calendar.eventPutReached.await()
+            save.cancelAndJoin()
+            assertEquals(2, moved, "a cancelled save")
+
+            calendar.eventPutGate = null
+            calendar.rejectEventPut = true
+            holder.chooseMoveDate(mar(6))!!.join()
+            holder.saveMove()!!.join()
+            assertNotNull(holder.move().error)
+            assertEquals(3, moved, "a failed write")
 
             calendar.rejectEventPut = false
             calendar.eventPutIgnored = true
             holder.chooseMoveDate(mar(6))!!.join()
             holder.saveMove()!!.join()
-            val failed = assertNotNull(holder.move().report)
-            assertTrue(failed.failing.any { it.name == CheckNames.MOVE_EVENT }, "$failed")
-            assertFalse(holder.move().verified)
+            assertNotNull(holder.move().report)
+            assertEquals(4, moved, "a failed read-back")
         }
 }

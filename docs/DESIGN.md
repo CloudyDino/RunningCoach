@@ -42,8 +42,8 @@ literals: `Spacing` for every padding and gap, `IconSize.inline` for an icon set
 (check marks, chevrons, arrows, button icons), `IconSize.small` for one the height of a tag's or chip's small text,
 `IconSize.notice` for a notice's icon, `AvatarSize` for an athlete's avatar and its attention dot, and
 `Elevation.overlay` for the shadow of a panel laid over the page (the calendar's drawer, the shortcut list, the review
-sheet), `Elevation.lifted` for a calendar chip lifted off the grid while it is dragged or swapped, which moves in
-`Motion.swap`. `Strokes.hairline` is every hairline: the border of panels, insets, notices, receipts, pills and group cards, and
+sheet), `Elevation.lifted` for a calendar chip lifted off the grid while it is dragged or moved (the chip a drag hovers to swap
+with, a swap's two chips, a moved chip on its new day), which moves in `Motion.swap`. `Strokes.hairline` is every hairline: the border of panels, insets, notices, receipts, pills and group cards, and
 the divider. `Hatch.stub` is the height of a hatched chart bar with no volume, `TriageSize` the fixed sizes of the
 suggestions list and its review sheet (the keyboard hint's corner, the sheet's width, the week and day label columns), and `StripSize` the Dashboard's strips
 (the workout profile, the season ribbon and its marker, a readiness range bar and its columns, the verdict badge). The
