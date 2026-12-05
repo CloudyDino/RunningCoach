@@ -37,8 +37,11 @@ import com.runningcoach.domain.mondayOnOrBefore
 import java.time.DayOfWeek
 import java.time.LocalDate
 
-/** Days of calendar events read before today, so recently completed plan workouts are matched to their activities. */
-private const val ANALYSIS_EVENTS_BACK_DAYS = 28L
+/**
+ * Days of calendar events read before today, so recently completed plan workouts are matched to their activities; a
+ * move's external-plan basis reads from as far back, so it sees the spans the analysis's basis sees.
+ */
+internal const val ANALYSIS_EVENTS_BACK_DAYS = 28L
 
 /** Days of calendar events read after today. */
 private const val ANALYSIS_EVENTS_AHEAD_DAYS = 366L

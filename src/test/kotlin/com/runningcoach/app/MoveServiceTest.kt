@@ -175,11 +175,14 @@ class MoveServiceTest {
                     },
                 )
             }
-            server.on(HttpMethod.Get, "/athlete/$COACHED/events") {
+            server.on(HttpMethod.Get, "/athlete/$COACHED/events") { request ->
                 if (failEventReadsAfterPut && server.writes().any { "/events/" in it.path }) {
                     return@on respondJson("{}", HttpStatusCode.BadRequest)
                 }
-                respondJson(events.joinToString(",", "[", "]") { eventJson(it) })
+                // Listed from `oldest` on, as intervals.icu lists them, so a read's window decides what it sees.
+                val oldest = request.url.parameters["oldest"]
+                val listed = events.filter { oldest == null || it.start.substringBefore('T') >= oldest }
+                respondJson(listed.joinToString(",", "[", "]") { eventJson(it) })
             }
             server.on(HttpMethod.Get, "/athlete/$COACHED/activities") {
                 val today = LocalDate.ofInstant(now, ZoneOffset.UTC)
@@ -733,6 +736,26 @@ class MoveServiceTest {
             // With no history the first week sets the level unchecked, so it would not be listed.
             intervals.history = emptyList()
             assertEquals(emptyList(), service.ready(3004, dec(10)).ceilingWeeks())
+        }
+
+    @Test
+    fun `AC 64 an external plan's basis sees a restricted span that began as long before as the analysis reads`() =
+        runTest {
+            // An injury from 380 days before Mon 7 Dec 2026 to its eve leaves every recent week out of the current volume.
+            val intervals = Intervals().apply { steps = true }
+            intervals.appliedId = null
+            intervals.history = history(8, 4.0, 5.0, 8.0)
+            val service = service(record().copy(origin = PlanOrigin.EXTERNAL, requestedStartDate = null))
+            val unhurt = service.ready(3004, dec(10)).ceilingWeeks()
+            intervals.events +=
+                Event(8000, "INJURED", "${start.minusDays(380)}T00:00:00", "${start}T00:00:00", "Knee", null, null, null)
+
+            val hurt = service.ready(3004, dec(10)).ceilingWeeks()
+
+            assertEquals(listOf(dec(7)), unhurt)
+            assertEquals(emptyList(), hurt)
+            val read = server.requests.last { it.path == "/athlete/$COACHED/events" }
+            assertEquals(start.minusDays(28 + 365).toString(), read.query["oldest"])
         }
 
     @Test

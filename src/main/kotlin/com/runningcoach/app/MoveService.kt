@@ -643,7 +643,8 @@ class MoveService(
         val unit = plan.method.volumeUnit
         val sourceDate = plan.workouts.firstOrNull { it.workout.id == sourceWorkoutId }?.date ?: destination
         val dates = setOf(sourceDate, destination)
-        val first = minOf(today, sourceDate, destination)
+        // As far back as the analysis reads, so an external plan's history basis sees the same spans (AC 64).
+        val first = minOf(today.minusDays(ANALYSIS_EVENTS_BACK_DAYS), sourceDate, destination)
         val raw = session.client.getEvents(athleteId, first.minusDays(EventSpans.READ_LOOKBACK_DAYS), maxOf(sourceDate, destination))
         val events = raw.map(DtoMapping::event)
         // Only the moved sessions' dates are judged for availability, and only the destination for a race.
