@@ -1,5 +1,6 @@
 package com.runningcoach.ui
 
+import com.runningcoach.app.ReplaceInfo
 import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.AnalysisInput
 import com.runningcoach.domain.Availability
@@ -23,6 +24,7 @@ import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.Zone
+import com.runningcoach.domain.formatDisplayDate
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.syntheticSuggestion
@@ -290,6 +292,37 @@ class RealignWeeksTest {
         assertNull(awayReview(card(moved.copy(goalSec = GOAL_SEC)), GOAL_SEC, null).goal, "a goal moved to itself does not move")
         assertNull(awayReview(card(moved), null, null).goal)
         assertEquals(emptyList(), awayReview(null, GOAL_SEC, null).days)
+    }
+
+    @Test
+    fun `QA-5 a revision's review says what it changes and that the plan is rewritten, counting the workouts it replaces`() {
+        val stretch = DateStretch(thursday, thursday.plusDays(6))
+        val removed = (12..16).map { PlanDiffLine(formatDisplayDate(LocalDate.of(2027, 1, it)), "Easy 6.5 mi", null) }
+        val eased = (19..23).map { PlanDiffLine(formatDisplayDate(LocalDate.of(2027, 1, it)), "Easy 6.3 mi", "Easy 3.4 mi") }
+        val card = syntheticSuggestion(RuleIds.AWAY, action = SuggestionAction.ReviseForAway(stretch, emptyList(), null))
+        val info = ReplaceInfo("Half marathon · Mar 2027", 80, LocalDate.of(2026, 12, 5))
+
+        val review = awayReview(card.copy(planDiff = removed + eased), null, "Alex Rivera")
+
+        assertEquals(
+            "Removes 5 workouts and eases 5; the plan is rewritten in intervals.icu from Sat 5 Dec (80 planned workouts replaced).",
+            reviewDeletionText(info, REVISION_REPLACES, review),
+        )
+        assertEquals("Removes 1 workout", awayChanges(removed.take(1)))
+        assertEquals("Eases 2 workouts", awayChanges(eased.take(2)))
+        assertNull(awayChanges(emptyList()))
+        assertEquals(
+            "The plan is rewritten in intervals.icu from Sat 5 Dec (1 planned workout replaced).",
+            reviewDeletionText(info.copy(futureWorkoutEventCount = 1), REALIGN_REPLACES, realignReview(null, null)),
+        )
+        assertEquals(
+            "Removes 1 workout; the plan is rewritten in intervals.icu. $OLD_WORKOUTS_KEPT_NO_TIMEZONE",
+            revisionReplaceText(info.copy(deleteFrom = null), "Removes 1 workout"),
+        )
+        // A new plan keeps the replace wording.
+        assertEquals(replacePlanText(info, NEW_PLAN_REPLACES), reviewDeletionText(info, NEW_PLAN_REPLACES, ReplaceReview()))
+        // QA-28: the days read in the short form the realigned plan's days use, which fits the sheet's day column.
+        assertEquals("Tue 12 Jan", review.days.first().label)
     }
 
     private companion object {

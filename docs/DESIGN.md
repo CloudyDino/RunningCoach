@@ -143,9 +143,12 @@ Away card's Realign action shows To review, where the Realign card sits.
 
 Every write that replaces the applied plan (a new, revised or realigned plan) first shows `ReplaceReviewSheet`: a caption
 ("Realign · review before applying"), "Apply the realigned plan to Alex Rivera's calendar?", then its facts, `+` what it
-adds, the warning triangle with the deletion sentence (`replacePlanText`, never reworded), `i` the goal it moves, and,
-when the days are known, the replaced days as struck-through chips → new chips (`WorkoutChange`), the first four, then
-Show all. Its primary button names the athlete ("Apply to Alex's calendar"); Cancel is ghost. A successful write shows a
+adds, the warning triangle with the deletion sentence, `i` the goal it moves, and,
+when the days are known, the replaced days as struck-through chips → new chips (`WorkoutChange`), dated `Tue 12 Jan`, the first four, then
+Show all. A new plan's deletion sentence is the replace's (`replacePlanText`: "… 80 planned workouts from Sat 5 Dec on will
+be deleted from intervals.icu."). A revision of the applied plan, an Away or Realign card's, says what it changes and that
+the plan is rewritten, with the exact count the write deletes (`revisionReplaceText`, QA-5): "Removes 5 workouts and eases
+5; the plan is rewritten in intervals.icu from Sat 5 Dec (80 planned workouts replaced)." Its primary button names the athlete ("Apply to Alex's calendar"); Cancel is ghost. A successful write shows a
 `Receipt`, a `Notice` frame in the success tone ("Applied to Alex Rivera's calendar.", what was written, "Old workouts
 from Thu 10 Dec on removed" without a count, since the write reports none, and View in Calendar), the same for a new,
 revised or realigned plan; a failure, a verification failure and old workouts left behind stay listed in full, as they

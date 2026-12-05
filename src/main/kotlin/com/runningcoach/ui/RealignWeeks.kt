@@ -4,6 +4,7 @@ import com.runningcoach.domain.AnalysisInput
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.ClassifiedWorkout
 import com.runningcoach.domain.DateStretch
+import com.runningcoach.domain.PlanDiffLine
 import com.runningcoach.domain.PlanPhaseName
 import com.runningcoach.domain.PlannedWorkout
 import com.runningcoach.domain.RealignProposal
@@ -14,8 +15,11 @@ import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.Zone
+import com.runningcoach.domain.countOf
 import com.runningcoach.domain.formatDuration
+import com.runningcoach.domain.formatShortDate
 import com.runningcoach.domain.mondayOnOrBefore
+import com.runningcoach.domain.parseDisplayDate
 import com.runningcoach.domain.wholeMinutes
 import java.time.LocalDate
 import kotlin.math.abs
@@ -266,10 +270,14 @@ internal fun realignReview(
         adds = chart?.weeks?.let(::addedWorkouts),
         goal = goal,
         days = chart?.weeks?.let(::replacedDays).orEmpty(),
+        revision = true,
     )
 }
 
-/** The review sheet of the Away card [s]'s revised plan for [athleteName]: the goal it moves from [goalSec] and the days it changes. */
+/**
+ * The review sheet of the Away card [s]'s revised plan for [athleteName]: what it changes ([awayChanges]), the goal it
+ * moves from [goalSec] and the days it changes, each dated in the short form the realigned plan's days use (QA-28).
+ */
 internal fun awayReview(
     s: Suggestion?,
     goalSec: Int?,
@@ -281,15 +289,32 @@ internal fun awayReview(
         adjective = "revised",
         athleteName = athleteName,
         goal = goalSec?.let { before -> moved?.takeIf { it != before }?.let { before to it } },
+        revision = true,
+        changes = awayChanges(s?.planDiff.orEmpty()),
         days =
             s?.planDiff.orEmpty().map {
                 DayChange(
-                    it.label,
+                    parseDisplayDate(it.label)?.let(::formatShortDate) ?: it.label,
                     listOf(ChipWorkout(it.now)),
                     listOfNotNull(it.proposed?.let(::ChipWorkout)),
                 )
             },
     )
+}
+
+/**
+ * What an Away card's [diff] does to the plan, as its review states it (QA-5): "Removes 5 workouts and eases 5",
+ * "Removes 1 workout" or "Eases 3 workouts"; null for an empty diff.
+ */
+internal fun awayChanges(diff: List<PlanDiffLine>): String? {
+    val removed = diff.count { it.proposed == null }
+    val eased = diff.size - removed
+    return when {
+        removed > 0 && eased > 0 -> "Removes ${countOf(removed, "workout")} and eases $eased"
+        removed > 0 -> "Removes ${countOf(removed, "workout")}"
+        eased > 0 -> "Eases ${countOf(eased, "workout")}"
+        else -> null
+    }
 }
 
 /** A volume in the method's [unit] as the chart's figures show it in [units]: distance without its label, time in minutes. */
