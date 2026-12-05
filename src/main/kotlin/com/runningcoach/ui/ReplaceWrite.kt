@@ -2,6 +2,7 @@ package com.runningcoach.ui
 
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.CreateResult
+import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.ReplaceInfo
 import com.runningcoach.app.ReplaceToken
 import com.runningcoach.app.prefsIo
@@ -23,7 +24,8 @@ import java.io.IOException
  * never shows, so a prompt dropped while its write was still running cannot arrive late. [onLaunch] runs as each write
  * starts. Any other result goes to [onResult], with the prompt the user confirmed for that write (null for a write that replaced
  * nothing, or wrote without a prompt), which the receipt names; a thrown intervals.icu, I/O or serialization failure,
- * after which what was written is unknown, to [onStopped].
+ * after which what was written is unknown, to [onStopped]. Before either, [onApplied] hears of a write that may have
+ * changed which plan is applied ([appliedBy]): only one whose payload [applies] a plan, never a Create-only one (RR-1).
  */
 internal class ReplaceWrite<P>(
     private val scope: CoroutineScope,
@@ -33,6 +35,8 @@ internal class ReplaceWrite<P>(
     private val onResult: suspend (athleteId: String, result: CreateResult, replaced: ReplaceInfo?) -> Unit,
     private val onStopped: (athleteId: String, failure: Exception) -> Unit,
     private val onLaunch: () -> Unit = {},
+    private val applies: (payload: P) -> Boolean = { true },
+    private val onApplied: (athleteId: String, folderId: Long?) -> Unit = { _, _ -> },
 ) {
     /** A [payload] awaiting the go-ahead for the replace prompt [info] and its [token], raised for [athleteId]. */
     private class Pending<P>(
@@ -83,8 +87,15 @@ internal class ReplaceWrite<P>(
         onLaunch()
         val launched = generation
         return scope.launch {
-            val result = stoppable({ onStopped(athleteId, it) }) { write(payload, athleteId, confirmed) } ?: return@launch
+            val applying = applies(payload)
+            val stopped = { e: Exception ->
+                // What was written, and whether the plan was applied, is unknown.
+                if (applying) onApplied(athleteId, null)
+                onStopped(athleteId, e)
+            }
+            val result = stoppable(stopped) { write(payload, athleteId, confirmed) } ?: return@launch
             if (result !is CreateResult.NeedsReplaceConfirmation) {
+                appliedBy(result, applying)?.let { onApplied(athleteId, it.folderId) }
                 onResult(athleteId, result, replacing)
             } else if (launched == generation && promptStands()) {
                 pending = Pending(athleteId, payload, result.token, result.info)
@@ -131,13 +142,17 @@ internal class AppliedChange(
 )
 
 /**
- * What [result] did to the applied plan: the folder a write applied; after a failure, which may have stopped after its
- * apply landed, an unknown plan; null when the applied plan stayed as it was (nothing written, or a folder created only).
+ * What [result] of a write that was [applying] a plan, or not, did to the applied plan: the folder it applied; after a
+ * failure of an applying write past its preflight, which may have stopped after its apply landed, an unknown plan; null
+ * when the applied plan stayed as it was: nothing written, a failure before any write, or a Create-only write (RR-1).
  */
-internal fun appliedBy(result: CreateResult): AppliedChange? =
+internal fun appliedBy(
+    result: CreateResult,
+    applying: Boolean = true,
+): AppliedChange? =
     when (result) {
         is CreateResult.Success -> AppliedChange(result.folderId).takeIf { result.applied }
-        is CreateResult.Failure -> AppliedChange(null)
+        is CreateResult.Failure -> AppliedChange(null).takeIf { applying && result.failedCall != PlanWriter.PREFLIGHT_CALL }
         is CreateResult.NeedsReplaceConfirmation, is CreateResult.FolderExists, CreateResult.Busy -> null
     }
 

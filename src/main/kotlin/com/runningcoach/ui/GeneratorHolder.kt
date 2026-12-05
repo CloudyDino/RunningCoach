@@ -136,21 +136,22 @@ class GeneratorHolder(
             { athleteId, result, replaced ->
                 written(result)?.let { name -> loaded = loaded.copy(takenNames = loaded.takenNames + name) }
                 if (result is CreateResult.Success || result is CreateResult.Failure) onWritten()
-                appliedBy(result)?.let { onApplied(athleteId, it.folderId) }
                 if (result !is CreateResult.Busy || athleteId == session.selectedAthleteId.value) {
                     deliver(WriteOutcome(athleteId, result, null, replaced))
                 }
             },
             { athleteId, failure ->
-                // What was written, and whether the plan was applied, is unknown.
+                // What was written is unknown.
                 onWritten()
-                onApplied(athleteId, null)
                 deliver(WriteOutcome(athleteId, null, "Creating the plan stopped: ${failure.message}. $CHECK_INTERVALS_MESSAGE"))
             },
             {
                 shownWrite = null
                 mutableState.update { it.copy(error = null, result = null) }
             },
+            // Only Create and apply can change which plan is applied (RR-1).
+            applies = { it.mode == CreateMode.CREATE_AND_APPLY },
+            onApplied = onApplied,
         )
 
     /**

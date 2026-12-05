@@ -75,7 +75,7 @@ fun AthleteSettings.forAccept(): AthleteSettings = copy(rejectedFingerprints = e
  * folder's stored record, whose goal the plan view shows and edits; null for a folder the app has none for, which
  * therefore has nowhere to keep a goal. [today] is the athlete's today the analysis ran on. [realignableInput] is what
  * the analysis read, from which the Realign card realigns the plan (SPEC AC 133, 139), set only when the plan can be
- * realigned ([Realigner.realignable]).
+ * realigned ([Realigner.realignable]). [appliedFolderId] is the athlete's applied plan as the analysis read it, null for none.
  */
 data class AnalysisContext(
     val folders: List<FolderSnapshot>,
@@ -88,6 +88,7 @@ data class AnalysisContext(
     val record: PlanRecord? = null,
     val today: LocalDate,
     val realignableInput: AnalysisInput? = null,
+    val appliedFolderId: Long? = null,
 )
 
 /**
@@ -407,6 +408,7 @@ class AnalysisService(
             record = record,
             today = today,
             realignableInput = input.takeIf { it.realignInput != null },
+            appliedFolderId = planDto.trainingPlanId,
         )
     }
 

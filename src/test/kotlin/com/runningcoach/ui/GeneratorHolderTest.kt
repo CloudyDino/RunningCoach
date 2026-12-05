@@ -34,6 +34,7 @@ import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.SECONDS_PER_MINUTE
 import com.runningcoach.domain.TEN_K_M
+import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WeekLevels
 import com.runningcoach.domain.formatOneDecimal
@@ -626,6 +627,106 @@ class GeneratorHolderTest {
         )
     }
 
+    /**
+     * The applied plan [APPLIED_ID] and another folder [OTHER_ID] in the library, a Create and apply over the former that
+     * applies [FOLDER_ID] once confirmed, and Suggestions told of it; returns the session, the builder and Suggestions.
+     */
+    private suspend fun TestScope.applyingOverPick(): Triple<AthleteSession, GeneratorHolder, SuggestionsHolder> {
+        var applied: Long? = APPLIED_ID
+        ownerActivities { applied }
+        ownerWrites(listOf("""{"id":$APPLIED_ID,"name":"Winter base"}""", """{"id":$OTHER_ID,"name":"Old plan"}""")) {
+            applied = FOLDER_ID
+        }
+        bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
+        bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER", body = """{"id":"$OWNER"}""")
+        lateinit var suggestions: SuggestionsHolder
+        val (session, holder) =
+            bed.holder(this, onWritten = { suggestions.markStale() }, onApplied = { a, f -> suggestions.followApplied(a, f) })
+        suggestions = suggestionsFor(session)
+        holder.previewValidPlan()
+        suggestions.analyse().join()
+        return Triple(session, holder, suggestions)
+    }
+
+    @Test
+    fun `RR-1 a create and apply keeps a Suggestions folder the user picked that was not the applied plan`() =
+        runTest {
+            val (session, holder, suggestions) = applyingOverPick()
+            suggestions.selectFolder(OTHER_ID).join()
+            assertEquals(
+                OTHER_ID,
+                suggestions.state.value.context
+                    ?.folderId,
+            )
+
+            holder.createAndApply().join()
+            advanceUntilIdle()
+            holder.confirmReplace().join()
+            advanceUntilIdle()
+
+            assertTrue(assertIs<CreateResult.Success>(holder.state.value.result).applied)
+            assertTrue(suggestions.state.value.stale)
+            assertEquals(OTHER_ID, suggestions.state.value.selectedFolderId, "their pick")
+            suggestions.analyseIfStale().join()
+            assertEquals(
+                OTHER_ID,
+                suggestions.state.value.context
+                    ?.folderId,
+            )
+            session.close()
+        }
+
+    @Test
+    fun `RR-1 a create and apply follows from a Suggestions folder the user picked that was the plan it replaced`() =
+        runTest {
+            val (session, holder, suggestions) = applyingOverPick()
+            suggestions.selectFolder(OTHER_ID).join()
+            suggestions.selectFolder(APPLIED_ID).join()
+
+            holder.createAndApply().join()
+            advanceUntilIdle()
+            holder.confirmReplace().join()
+            advanceUntilIdle()
+
+            assertEquals(FOLDER_ID, suggestions.state.value.selectedFolderId, "the plan the write applied")
+            suggestions.analyseIfStale().join()
+            assertEquals(
+                FOLDER_ID,
+                suggestions.state.value.context
+                    ?.folderId,
+            )
+            session.close()
+        }
+
+    @Test
+    fun `RR-1 a create-only write never moves the Suggestions folder`() =
+        runTest {
+            val (session, holder, suggestions) = applyingOverPick()
+            assertEquals(APPLIED_ID, suggestions.state.value.selectedFolderId)
+
+            holder.createOnly().join()
+            advanceUntilIdle()
+
+            assertFalse(assertIs<CreateResult.Success>(holder.state.value.result).applied)
+            assertEquals(APPLIED_ID, suggestions.state.value.selectedFolderId)
+            session.close()
+        }
+
+    @Test
+    fun `RR-1 a write follows the plan it applied, a null plan only when an applying write's outcome is unknown`() {
+        val report = VerificationReport(emptyList())
+        val success = { applied: Boolean -> CreateResult.Success(FOLDER_ID, emptyList(), applied, report, folderName = "Spring 10K") }
+        val after = CreateResult.Failure("POST /workouts", "POST /workouts failed. Created folder")
+        val preflight = CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, "workout days do not match their dates")
+
+        assertEquals(FOLDER_ID, appliedBy(success(true))?.folderId)
+        assertNull(appliedBy(success(false)), "created only")
+        assertNotNull(appliedBy(after)).also { assertNull(it.folderId, "unknown: whichever plan is applied") }
+        assertNull(appliedBy(after, applying = false), "a Create-only write")
+        assertNull(appliedBy(preflight), "failed before any write")
+        assertNull(appliedBy(CreateResult.Busy))
+    }
+
     @Test
     fun `COR-1 after a create and apply over the applied plan, the next analysis reads the new plan, not the one it replaced`() =
         runTest {
@@ -741,7 +842,8 @@ class GeneratorHolderTest {
             assertIs<CreateResult.Failure>(holder.state.value.result)
             reloaded.await()
             assertEquals(1, staled, "a failure after the folder POST")
-            assertEquals(listOf<Pair<String, Long?>>(OWNER to null), applied, "whichever plan is applied is analysed next")
+            // A Create-only write never applies a plan, so the analysis keeps its folder (RR-1).
+            assertEquals(emptyList(), applied, "a Create-only failure")
 
             folders.clear()
             reloaded = CompletableDeferred<Unit>().also { wellnessRead = it }
@@ -755,7 +857,7 @@ class GeneratorHolderTest {
             )
             reloaded.await()
             assertEquals(2, staled, "a write stopped on an exception")
-            assertEquals(listOf<Pair<String, Long?>>(OWNER to null, OWNER to null), applied)
+            assertEquals(emptyList(), applied, "a Create-only write stopped")
             session.close()
         }
 
@@ -2531,6 +2633,7 @@ class GeneratorHolderTest {
     private companion object {
         const val APPLIED_ID = 55L
         const val FOLDER_ID = 4200L
+        const val OTHER_ID = 56L
         const val WORKOUT_ID_BASE = 9000L
         const val COMPLETED_WEEKS = 4
         const val RECORD_PEAK_M = 20000.0

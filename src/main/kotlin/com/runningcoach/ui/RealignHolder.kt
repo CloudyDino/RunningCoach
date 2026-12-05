@@ -97,6 +97,7 @@ class RealignHolder(
             ::written,
             ::stopped,
             { mutableState.update { it.copy(result = null, error = null) } },
+            onApplied = onApplied,
         )
 
     init {
@@ -297,7 +298,6 @@ class RealignHolder(
         if ((result as? CreateResult.Failure)?.newDay == true) {
             reanalysed { Realigner.propose(it, shown?.raceDate, shown?.option, shown?.tooHard == true) }.join()
         }
-        appliedBy(result)?.let { onApplied(athleteId, it.folderId) }
         onChanged()
         refresh()
     }
@@ -309,7 +309,6 @@ class RealignHolder(
     ) {
         if (athleteId != session.selectedAthleteId.value) return
         mutableState.update { it.copy(proposal = null, error = "Realigning stopped: ${failure.message}. $CHECK_INTERVALS") }
-        onApplied(athleteId, null)
         onChanged()
     }
 

@@ -101,6 +101,9 @@ class SuggestionsHolder(
     @Volatile
     private var appliedWrites = 0L
 
+    // The folder the user chose with [selectFolder] since the analysis last followed the applied plan, if any (RR-1).
+    private var picked: Long? = null
+
     /** Each analysed athlete's writable suggestions in their last analysis, kept across athlete switches (SPEC AC 102). */
     val pendingWritable: StateFlow<Map<String, Int>> = writable.asStateFlow()
 
@@ -109,6 +112,7 @@ class SuggestionsHolder(
         session.onAthleteChange(scope) {
             // Never show the previous athlete's suggestions or result; the new athlete starts on its applied plan.
             mutableState.update { SuggestionsState(writing = it.writing) }
+            picked = null
             revisionWrite.clear()
             analyse()
         }
@@ -125,16 +129,24 @@ class SuggestionsHolder(
     fun markStale() = mutableState.update { it.copy(stale = true) }
 
     /**
-     * After a plan write for [athleteId] that may have changed which plan is applied (the plan builder's or a Realign
-     * write): the analysis is out of date, and the next one reads [folderId], the plan the write applied, or, when null,
-     * whichever plan is applied then, never the folder the last analysis read, which may be the plan it replaced. Nothing
-     * for an athlete no longer selected, whose analysis starts on its applied plan when selected again.
+     * After an applying plan write for [athleteId] (the plan builder's or a Realign write, [appliedBy]): the analysis is
+     * out of date, and the next one reads [folderId], the plan the write applied, or, when null, its outcome unknown,
+     * whichever plan is applied then, never the folder the last analysis read, which may be the plan it replaced. A folder
+     * the user picked that was not the applied plan the last analysis read, so not the plan replaced, stays theirs (RR-1).
+     * Nothing for an athlete no longer selected, whose analysis starts on its applied plan when selected again.
      */
     fun followApplied(
         athleteId: String,
         folderId: Long?,
     ) {
         if (athleteId != session.selectedAthleteId.value) return
+        val pick = picked
+        val applied = state.value.context?.appliedFolderId
+        if (pick != null && state.value.context != null && pick != applied) {
+            mutableState.update { it.copy(stale = true) }
+            return
+        }
+        picked = null
         appliedWrites++
         mutableState.update { it.copy(selectedFolderId = folderId, stale = true) }
     }
@@ -144,6 +156,7 @@ class SuggestionsHolder(
 
     /** Analyses folder [id] instead. */
     fun selectFolder(id: Long): Job {
+        picked = id
         mutableState.update { it.copy(selectedFolderId = id, result = null) }
         return analyse()
     }
@@ -240,6 +253,7 @@ class SuggestionsHolder(
         if (athleteId != session.selectedAthleteId.value) return
         // A written revision is the applied plan now, and the one to analyse.
         val written = (result as? CreateResult.Success)?.folderId
+        if (written != null) picked = null
         mutableState.update { it.copy(revision = result, replaced = replaced, selectedFolderId = written ?: it.selectedFolderId) }
         if (result !is CreateResult.Busy) analyse().join()
     }
