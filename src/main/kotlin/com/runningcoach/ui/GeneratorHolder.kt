@@ -275,7 +275,7 @@ class GeneratorHolder(
                         selectedAnchor = AnchorSelector.defaultAnchor(candidates, day),
                         ceiling = VolumeInput(ceilingFor(athleteId, it.method, stored)),
                     )
-                GeneratorDefaults.apply(form, inputs, touched)
+                withNameErrors(GeneratorDefaults.apply(form, inputs, touched))
             }
             // A distance picked while this load read the calendar was picked under the race it found (SPEC AC 162).
             pendingChoice?.takeIf { it.first == athleteId }?.let { (_, distanceM) ->
@@ -602,6 +602,13 @@ class GeneratorHolder(
     private fun nameErrors(name: String): Map<String, String> =
         if (name.isBlank()) mapOf(FIELD_NAME to NAME_MISSING_MESSAGE) else emptyMap()
 
+    /**
+     * [form] with the plan name's error for its name as it stands, as a name a load or edit just filled in is prefilled
+     * and shows its stale blank-name error until the next preview otherwise.
+     */
+    private fun withNameErrors(form: GeneratorState): GeneratorState =
+        form.copy(fieldErrors = form.fieldErrors - FIELD_NAME + nameErrors(form.name))
+
     /** Selects the preview week the peek shows (SPEC AC 115). */
     fun selectWeek(index: Int) = mutableState.update { it.copy(selectedWeek = index) }
 
@@ -683,7 +690,7 @@ class GeneratorHolder(
         inputVersion++
         shownWrite = null
         mutableState.update {
-            val next = GeneratorDefaults.refresh(transform(it), loaded, touched)
+            val next = withNameErrors(GeneratorDefaults.refresh(transform(it), loaded, touched))
             next.copy(
                 preview = null,
                 validation = null,

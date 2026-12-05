@@ -2061,6 +2061,29 @@ class GeneratorHolderTest {
         }
 
     @Test
+    fun `switching to a plan type that names itself never shows the blank name's error, and a cleared left name shows it at once`() =
+        runTest {
+            ownerActivities()
+            val (session, holder) = holder()
+            holder.load().join()
+            waitForPreview()
+            assertEquals("", holder.state.value.name)
+            assertNotNull(holder.state.value.fieldErrors[GeneratorHolder.FIELD_NAME], "a Race plan with no race date has no name")
+
+            holder.setPlanType(PlanType.BASE)
+            assertTrue(
+                holder.state.value.name
+                    .isNotBlank(),
+            )
+            assertNull(holder.state.value.shownErrors[GeneratorHolder.FIELD_NAME], "no error between the switch and the next preview")
+
+            holder.setName("")
+            holder.leave(GeneratorHolder.FIELD_NAME)
+            assertNotNull(holder.state.value.shownErrors[GeneratorHolder.FIELD_NAME])
+            session.close()
+        }
+
+    @Test
     fun `an auto name is withdrawn when its date is, and an upcoming calendar race's name replaces it`() =
         runTest {
             ownerActivities()
