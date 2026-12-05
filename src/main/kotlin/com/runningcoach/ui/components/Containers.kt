@@ -183,7 +183,8 @@ private fun Tone.fill(): Color =
 
 /**
  * A small rounded label, for example a state or a rule category; an [icon] in [iconTone] leads it, such as a warning
- * triangle on a neutral tag, so its meaning never rests on colour alone.
+ * triangle on a neutral tag, so its meaning never rests on colour alone. With [wrap] a text too long for one line takes
+ * more, where the whole label matters, as a move's violation does; else it ends in an ellipsis.
  */
 @Composable
 fun Tag(
@@ -191,18 +192,26 @@ fun Tag(
     tone: Tone = Tone.NEUTRAL,
     icon: ImageVector? = null,
     iconTone: Tone = tone,
+    wrap: Boolean = false,
 ) {
     val c = tone.color()
     Row(
         Modifier
-            .clip(CircleShape)
+            // A pill's ends would clip the corners of a wrapped label's lines.
+            .clip(if (wrap) MaterialTheme.shapes.small else CircleShape)
             .background(if (tone == Tone.NEUTRAL) MaterialTheme.colorScheme.surfaceVariant else tone.fill().copy(alpha = 0.15f))
             .padding(horizontal = Spacing.m, vertical = Spacing.xxs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
         icon?.let { Icon(it, null, Modifier.size(IconSize.small), tint = iconTone.color()) }
-        Text(text, style = MaterialTheme.typography.caption, color = c, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            text,
+            style = MaterialTheme.typography.caption,
+            color = c,
+            maxLines = if (wrap) Int.MAX_VALUE else 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

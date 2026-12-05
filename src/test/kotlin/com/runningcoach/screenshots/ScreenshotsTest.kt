@@ -63,6 +63,7 @@ import com.runningcoach.domain.HALF_MARATHON_M
 import com.runningcoach.domain.MARATHON_M
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.PlanRequestValidator
+import com.runningcoach.domain.Rule
 import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.Zone
@@ -750,12 +751,14 @@ class ScreenshotsTest {
     /**
      * The drawer's move of a workout (move SPEC AC 22–29, 65, 114): a move with no rule conflict; Sunday's long run swapped
      * with Thursday's easy run, beside Wednesday's session and onto the injury, with its two violations; the same with
-     * "Accept deviation" checked and a reason; and a moved workout's accepted deviation line.
+     * "Accept deviation" checked and a reason; the next Sunday's long run moved into this week, whose long volume rule
+     * label wraps (user feedback 2026-12-05); and a moved workout's accepted deviation line.
      */
     @Test
     fun `render the calendar's move preview, its violations, the accepted deviation and its line`() {
         val thursday = workouts.single { dateOf(it) == today.plusDays(1) }
         val sunday = workouts.single { dateOf(it) == today.plusDays(4) }
+        val nextSunday = workouts.single { dateOf(it) == today.plusDays(11) }
         val record = PlanRecord(FOLDER, OWNER, OWNER, "DANIELS", requestedStartDate = PLAN_START.toString())
         val shots =
             listOf<Pair<String, suspend (CalendarHolder) -> Unit>>(
@@ -783,6 +786,21 @@ class ScreenshotsTest {
                     name,
                 )
             }
+        }
+        // Built under a 40 mi ceiling, which this week passes once the next Sunday's long run joins it.
+        renderCalendar(
+            "dark-1440-calendar-move-wrapped-tag",
+            mapOf("$FOLDER" to record.copy(peakCeiling = 40 * METERS_PER_MILE)),
+        ) { holder ->
+            holder.select(holder.entryOf(nextSunday.id))
+            holder.chooseMoveDate(today.plusDays(2))?.join()
+            val violations =
+                holder.state.value.move
+                    ?.preview
+                    ?.check
+                    ?.violations
+                    .orEmpty()
+            assertTrue(violations.any { it.label == Rule.R1.checkName }, "${violations.map { it.label }}")
         }
         val accepted = AcceptedDeviationRecord(thursday.id, "${dateOf(thursday)}", "Back-to-back hard days", null, "Club run moved")
         renderCalendar("dark-1440-calendar-move-deviation-line", mapOf("$FOLDER" to record.copy(acceptedDeviations = listOf(accepted)))) {

@@ -309,7 +309,7 @@ private fun MovePreviewView(
     check.hardBlocks.forEach { Notice(it, tone = Tone.DANGER, icon = AppIcons.Warning) }
     check.violations.forEach { violation ->
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            Tag(violation.label, icon = AppIcons.Warning, iconTone = Tone.ATTENTION)
+            Tag(violation.label, icon = AppIcons.Warning, iconTone = Tone.ATTENTION, wrap = true)
             Muted(violation.reason)
         }
     }
