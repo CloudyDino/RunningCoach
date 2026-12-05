@@ -824,7 +824,10 @@ internal class PlanContext(
      * run leaves race week shakeouts at the method minimum on its days nearest the race, as many as [bound] holds. Every
      * run keeps [runCap], sessions included: a session is shortened to it, or dropped when not one rep fits, its day then
      * easy, and a sharpener longer is dropped; with [shareTrim], race week's easy runs keep the long-run share of the
-     * week, its sessions and race of [raceVolume] included ([withinShare]).
+     * week, its sessions and race of [raceVolume] included ([withinShare]). A shape with [RaceWeekShape.longRunDaysBefore]
+     * keeps the [peak] week's long run as it was built, on its day when that is far enough before the race ([keptLongRun]),
+     * in place of a race-week day: its own, else the nearest; it and the race, then in a session's place, count against
+     * [budget], and it keeps sessions off the days beside it.
      */
     private inner class RaceWeek(
         val index: Int,
@@ -838,9 +841,27 @@ internal class PlanContext(
         val shareTrim: Boolean,
     ) {
         private val planned = taper.raceWeek
-        private val days = schedule.raceWeekEasyDays
+        private val long = keptLongRun()
+        private val days =
+            schedule.raceWeekEasyDays.let { all ->
+                val day = long?.date?.dayOfWeek ?: return@let all
+                all - (if (day in all) day else all.minWith(compareBy({ abs(it.value - day.value) }, { it.value })))
+            }
 
         private fun daysBefore(day: DayOfWeek): Int = raceDate.dayOfWeek.value - day.value
+
+        /**
+         * The [peak] week's long run as it was built, on its weekday of race week when that is at least
+         * [RaceWeekShape.longRunDaysBefore] days before the race; null without one, or for a day nearer the race or after
+         * it, or a race week with no run before the race.
+         */
+        private fun keptLongRun(): Draft? {
+            val window = planned.longRunDaysBefore ?: return null
+            val run = peak.workouts.firstOrNull { it.kind == WorkoutKind.LONG } ?: return null
+            val day = run.date.dayOfWeek
+            if (schedule.raceWeekEasyDays.isEmpty() || daysBefore(day) < window) return null
+            return draft(dateIn(index, day), WorkoutKind.LONG, run.steps, run.note)
+        }
 
         fun runs(): List<Draft> {
             val sharpener =
@@ -852,14 +873,15 @@ internal class PlanContext(
             val allowed = schedule.qualityDays.size
             val count = minOf(planned.sessions ?: (allowed - 1), allowed - if (sharpener == null) 0 else 1).coerceAtLeast(0)
             val sessionDays = mutableListOf<DayOfWeek>()
-            val taken = listOfNotNull(sharpener?.date?.dayOfWeek)
+            val taken = listOfNotNull(sharpener?.date?.dayOfWeek, long?.date?.dayOfWeek)
             for (day in days.filter { it !in taken && daysBefore(it) >= spec.method.qualityMinDaysBeforeRace }.sortedBy(::daysBefore)) {
                 if (sessionDays.size == count) break
                 if ((taken + sessionDays).all { abs(it.value - day.value) > 1 }) sessionDays += day
             }
-            val fixed = listOfNotNull(sharpener)
+            val fixed = listOfNotNull(sharpener, long)
             val easyDays = days - taken.toSet() - sessionDays.toSet()
-            val left = budget - fixed.sumOf { it.volume }
+            // Keeping its long run, the week runs its race in a session's place, so the race counts against its budget.
+            val left = budget - fixed.sumOf { it.volume } - (if (long == null) 0.0 else raceVolume)
             val rest =
                 (planned.easyCuts?.let { normalWeek(it, sessionDays.sorted(), easyDays, left) })
                     ?: sharedWeek(sessionDays.sorted(), easyDays, left)

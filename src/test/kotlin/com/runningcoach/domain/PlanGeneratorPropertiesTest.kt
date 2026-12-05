@@ -484,7 +484,11 @@ class PlanGeneratorPropertiesTest {
         val runs = plan.workouts.filter { it.weekIndex == raceWeek && it.kind != WorkoutKind.RACE }
         val peak = PlanFixtures.weekStepVolume(plan, spec.peakWeekIndex, unit)
         val copeland = PlanFixtures.copelandBudget(plan)
-        val left = copeland ?: (checkNotNull(spec.taper).raceWeekShare * peak - PlanFixtures.stepVolume(race, unit))
+        // A race week that keeps its long run (Copeland's 5K week) runs its race in a session's place, so counts it.
+        val long = runs.singleOrNull { it.kind == WorkoutKind.LONG }
+        val raceCounted = copeland == null || long != null
+        val left =
+            (copeland ?: (checkNotNull(spec.taper).raceWeekShare * peak)) - if (raceCounted) PlanFixtures.stepVolume(race, unit) else 0.0
         val running = runs.sumOf { PlanFixtures.stepVolume(it, unit) }
         assertTrue(
             running <= maxOf(left, 0.0) + 1e-6 || onlyShakeouts(plan, raceWeek),
@@ -498,9 +502,15 @@ class PlanGeneratorPropertiesTest {
             } else {
                 (last.filter { it.kind == WorkoutKind.EASY }.ifEmpty { last }).maxOfOrNull { PlanFixtures.stepVolume(it, unit) } ?: 0.0
             }
-        // Sessions included (taper re-review RR-3): a sharpener or session past the cap is shortened or dropped.
-        runs.forEach {
+        // Sessions included (taper re-review RR-3): a sharpener or session past the cap is shortened or dropped. A long run
+        // race week keeps is the peak week's, as built (Singles race-week re-review RR-1).
+        runs.filter { it !== long }.forEach {
             assertTrue(PlanFixtures.stepVolume(it, unit) <= longestEasy + 1e-6, "race-week $it longer than $longestEasy")
+        }
+        long?.let { run ->
+            val peakLong = plan.workouts.single { it.weekIndex == spec.peakWeekIndex && it.kind == WorkoutKind.LONG }
+            assertEquals(peakLong.steps, run.steps, "race week's long run is the peak week's")
+            assertTrue(ChronoUnit.DAYS.between(run.date, race.date) >= checkNotNull(spec.taper?.raceWeek?.longRunDaysBefore), "$run")
         }
     }
 
@@ -549,10 +559,17 @@ class PlanGeneratorPropertiesTest {
         }
         plan.workouts.filter { it.kind == WorkoutKind.LONG }.forEach { assertEquals(case.longRunDay, it.date.dayOfWeek, "AC 59 $it") }
 
-        // AC 18: the taper keeps the long run and quality sessions clear of the days before the race.
+        // AC 18: the taper keeps the long run and quality sessions clear of the days before the race; a race week that keeps
+        // its long run (Copeland's 5K week) keeps it its own number of days clear.
+        val raceWeekLongWindow =
+            spec.taper
+                ?.raceWeek
+                ?.longRunDaysBefore
+                ?.toLong()
         for (workout in nonRace) {
             val daysBefore = ChronoUnit.DAYS.between(workout.date, spec.raceDate)
-            if (workout.kind == WorkoutKind.LONG) assertTrue(daysBefore >= LONG_RUN_TAPER_DAYS, "long run $daysBefore days before the race")
+            val longWindow = raceWeekLongWindow?.takeIf { workout.weekIndex == raceWeek } ?: LONG_RUN_TAPER_DAYS
+            if (workout.kind == WorkoutKind.LONG) assertTrue(daysBefore >= longWindow, "long run $daysBefore days before the race")
             if (workout.kind ==
                 WorkoutKind.QUALITY
             ) {

@@ -372,7 +372,7 @@ and chapter) or is marked as the app's own choice.
   | Daniels, 10K or shorter | none | one T session about 4 days out, on the run day nearest it at least 4 days out, then easy days; with the race, at most half the peak | Daniels DRF ch. 13 (phase IV race weeks keep a single quality session about 4 days before the race) |
   | Daniels, 15K or half | one at 70% of the peak, sessions kept | easy runs; with the race, at most half the peak | Pfitzinger FRR ch. 6 (Table 6.1: 30-40% off the second week before the race, 40-60% off race week) |
   | Daniels, marathon | two, at 88% and 76% of the peak | easy runs; with the race, at most half the peak, so mostly shakeouts | Pfitzinger AM ch. 6's 3-week taper, at gentler shares |
-  | Singles, 5K | none | a normal week: the race takes one of its sub-T days, the other sessions and normal easy runs stay, within the normal week, the race not counted | Copeland NSM ch. 4 (a 5K counts as one of the week's sub-T days) |
+  | Singles, 5K | none | a normal week: the race takes one of its sub-T days, the other sessions and normal easy runs stay; the normal long run stays as built when its day is 2 or more days before the race, the race then counted within the normal week, else it is dropped, the race not counted | Copeland NSM ch. 4 (a 5K counts as one of the week's sub-T days, the long run as usual) |
   | Singles, 10K | none | Table 3.3: a normal sub-T session early in the week; a sharpener 2-3 days out, 6 x 3 min around half-marathon pace with the last 2 at goal 10K pace; normal easy runs, the last two 40% and 30% shorter, nearest the race first; all of it within the normal week less those cuts, the race, in the long run's place, not counted | Copeland NSM ch. 5 (Table 3.3) |
   | Singles, 15K or half | none | Table 3.5: as the 10K, its sharpener around marathon pace with the last 2 at goal race pace, the last three easy runs 40%, 40% and 20% shorter | Copeland NSM ch. 5 (Table 3.5) |
   | Singles, marathon | by the peak's weekly hours, at 70% of the peak | easy runs; with the race, at most 60% of the peak, so mostly shakeouts | Copeland NSM ch. 5 (load-scaled taper after Morton and Busso), ch. 6 (a sharp marathon taper) |
@@ -388,7 +388,11 @@ and chapter) or is marked as the app's own choice.
   budget is the normal training week, the peak, less those cuts, each a share of the normal easy run (the peak week's
   longest), the race not counted. It runs normal easy runs otherwise, its normal session sized as the peak week's, and
   no run longer than the normal easy run; where it does not fit, the session and sharpener stay and the easy days share
-  what they leave. Pfitzinger AM ch. 6 cuts the marathon harder
+  what they leave. A Singles 5K race week is the exception (ch. 4 keeps the long run as usual): its race is in a
+  sub-T day's place, so when the long run's day is 2 or more days before the race (an app default, the day before kept
+  clear as for a session) it keeps the peak week's long run as built, labelled long so rules 2 and 8 judge it, on one
+  of race week's run days, no session beside it, and its budget counts the race; a long run due the day before the race
+  or after it is dropped, the race in its place as above. Pfitzinger AM ch. 6 cuts the marathon harder
   (20-30%, 40%, then 60% in race week): the app's 88% and 76% are gentler than those ranges, a deliberate app choice. A Singles marathon tapers about 7 days at 6 h a week or less
   and 14 at 10 h or more, linear between, from the peak weekly hours of the plan as built with race week its only taper
   week (Copeland NSM ch. 5 scales the taper with the load being shed: about 5 days at 4-6 h, 14 at 12-14 h); whole weeks

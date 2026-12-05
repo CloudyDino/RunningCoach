@@ -333,8 +333,10 @@ data class SinglesMethod(
         // default).
         const val RACE_WEEK_SHARE = 0.6
 
-        // Copeland ch. 4: a 5K counts as one of the week's sub-T days, the rest of the week as normal.
-        val FIVE_K_RACE_WEEK = RaceWeekShape(sessions = null, easyCuts = emptyList())
+        // Copeland ch. 4: a 5K counts as one of the week's sub-T days, the rest of the week as normal, the long run kept as
+        // usual; app default: when its day is at least 2 days before the race, the day before staying clear as for a session.
+        const val FIVE_K_LONG_RUN_DAYS_BEFORE = 2
+        val FIVE_K_RACE_WEEK = RaceWeekShape(sessions = null, easyCuts = emptyList(), longRunDaysBefore = FIVE_K_LONG_RUN_DAYS_BEFORE)
 
         // Table 3.3: a normal Tuesday workout; Thursday 6-8 x 3 min around half-marathon pace, the last 2 at goal 10K
         // pace; Friday and Saturday's easy runs 30% and 40% shorter.

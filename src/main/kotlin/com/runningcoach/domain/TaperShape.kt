@@ -50,11 +50,14 @@ data class TaperShape(
  * ([TaperShape.raceWeekShare]); otherwise race week is a Copeland week: every easy run is as long as the peak week's
  * normal easy run, the last ones before the race shortened by these shares, nearest the race first, none longer, within
  * the normal week less those cuts, its race not counted, and shares that budget as for null when it does not fit.
+ * [longRunDaysBefore] set keeps the normal week's long run, as built for it, on its day when that is at least so many
+ * days before the race (Copeland's 5K week, ch. 4); null, or a day nearer the race or after it, drops it.
  */
 data class RaceWeekShape(
     val sessions: Int? = 0,
     val sharpener: Sharpener? = null,
     val easyCuts: List<Double>? = null,
+    val longRunDaysBefore: Int? = null,
 ) {
     companion object {
         /** Easy runs only, sharing race week's budget. */

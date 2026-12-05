@@ -188,6 +188,54 @@ class TaperByDistanceTest {
         PlanFixtures.assertIntentHolds(plan)
     }
 
+    @ParameterizedTest(name = "{0} runs")
+    @ValueSource(ints = [5, 6, 7])
+    fun `a Singles 5K race week keeps the normal long run, as built, on its day 2 or more days before the race (RR-1)`(runs: Int) {
+        val plan = athletePlan(singles, FIVE_K_M, DayOfWeek.SUNDAY, runs = runs, longRunDay = DayOfWeek.FRIDAY)
+        val week = raceWeek(plan)
+        val long = week.single { it.kind == WorkoutKind.LONG }
+        val peakLong = plan.workouts.single { it.weekIndex == plan.spec.peakWeekIndex && it.kind == WorkoutKind.LONG }
+        val sessions = week.filter { it.kind == WorkoutKind.QUALITY }
+
+        assertEquals(DayOfWeek.FRIDAY to 2L, long.date.dayOfWeek to daysBefore(plan, long))
+        // Built as in a normal week, not capped as an easy run.
+        assertEquals(peakLong.steps, long.steps)
+        assertTrue(long.volume > longestEasy(plan, plan.spec.peakWeekIndex), "$long")
+        assertEquals(runs, week.size, "the week's runs, the race in a session's place: $week")
+        assertTrue(sessions.isNotEmpty() && sessions.size < schedule(plan.spec).qualityDays.size, "$week")
+        sessions.forEach { s -> assertTrue(ChronoUnit.DAYS.between(s.date, long.date) !in -1L..1L, "a session beside the long run: $s") }
+        // The race in a session's place counts: race week is no bigger than the normal week.
+        assertTrue(week.sumOf { it.volume } <= plan.weekVolume(plan.spec.peakWeekIndex) + 1e-6, "$week")
+        // The plan as the analysis reads it holds the run as its long run, so rules 2 and 8 judge it.
+        val analysed =
+            WorkoutClassifier.classify(
+                plan.previewFolder,
+                plan.written(),
+                singles,
+                plan.spec.raceDate,
+                requestedStartDate = plan.spec.startDate,
+            )
+        assertEquals(WorkoutKind.LONG, analysed.workouts.single { it.date == long.date }.kind)
+        PlanFixtures.assertIntentHolds(plan)
+    }
+
+    @ParameterizedTest(name = "long run {0}, race {1}")
+    @CsvSource("SATURDAY, SUNDAY", "SUNDAY, SATURDAY")
+    fun `a Singles 5K race week drops a long run due the day before the race or after it (RR-1)`(
+        longRunDay: DayOfWeek,
+        raceDay: DayOfWeek,
+    ) {
+        val plan = athletePlan(singles, FIVE_K_M, raceDay, longRunDay = longRunDay)
+        val week = raceWeek(plan)
+        val normal = longestEasy(plan, plan.spec.peakWeekIndex)
+
+        assertTrue(plan.workouts.any { it.kind == WorkoutKind.LONG && it.date.dayOfWeek == longRunDay })
+        assertTrue(week.none { it.kind == WorkoutKind.LONG }, "$week")
+        week.filter { it.kind == WorkoutKind.EASY }.forEach { assertEquals(normal, it.volume, 1e-6, "an easy run as normal: $it") }
+        assertWithinCopelandBudget(plan, week)
+        PlanFixtures.assertIntentHolds(plan)
+    }
+
     @ParameterizedTest(name = "{0}")
     @CsvSource("5000.0", "10000.0")
     fun `a Daniels 5K or 10K tapers in race week alone, which keeps one T session about 4 days out (COR-4, COR-5)`(raceDistanceM: Double) {
@@ -314,6 +362,7 @@ class TaperByDistanceTest {
         raceDay: DayOfWeek,
         hours: Double? = null,
         runs: Int = 5,
+        longRunDay: DayOfWeek = DayOfWeek.SUNDAY,
     ): GeneratedPlan =
         PlanFixtures.planAt(
             PlanFixtures.request(
@@ -321,6 +370,7 @@ class TaperByDistanceTest {
                 runsPerWeek = runs,
                 raceDistanceM = raceDistanceM,
                 raceDay = raceDay,
+                longRunDay = longRunDay,
                 currentVolume = hours?.let { it * SECONDS_PER_HOUR } ?: PlanFixtures.athleteVolume(method),
                 recentLongestRun = PlanFixtures.athleteLongestRun(method),
             ),
