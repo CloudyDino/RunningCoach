@@ -244,11 +244,10 @@ class WriteSafetyTest {
     @Test
     fun `REQUEST 13 the one removal the client sends deletes one event by id, called once, from PlanWriter's deleteReplaced`() {
         val client = sources("data").getValue("data/IntervalsClient.kt")
-        val delete = "deleteEvent"
 
-        assertEquals(setOf(delete), clientWriteMethods(client, removal))
+        assertEquals(setOf("deleteEvent"), clientWriteMethods(client, removal))
         // No query, so none of the endpoint's options that also delete the events added with it.
-        assertTrue("\"/athlete/\${segment(athleteId)}/events/\$eventId\", emptyMap(), null" in clientBodies(client).getValue(delete))
+        assertTrue("\"/athlete/\${segment(athleteId)}/events/\$eventId\", emptyMap(), null" in clientBodies(client).getValue("deleteEvent"))
         val all = sources()
         val writer = all.getValue("app/PlanWriter.kt")
         val call =
@@ -263,18 +262,17 @@ class WriteSafetyTest {
     @Test
     fun `REQUEST 13 nothing in src main names a removal but deleteEvent's definition and PlanWriter's one call`() {
         val client = sources("data").getValue("data/IntervalsClient.kt")
-        val delete = "deleteEvent"
         val sent =
             clientBodies(client)
-                .getValue(delete)
+                .getValue("deleteEvent")
                 .lines()
                 .single { "HttpMethod." in it }
                 .trim()
 
         assertEquals(
             listOf(
-                "app/PlanWriter.kt: session.client.$delete(athleteId, id)",
-                "data/IntervalsClient.kt: suspend fun $delete(",
+                "app/PlanWriter.kt: session.client.deleteEvent(athleteId, id)",
+                "data/IntervalsClient.kt: suspend fun deleteEvent(",
                 "data/IntervalsClient.kt: $sent",
             ).sorted(),
             codeLines(sources(), removalReference).sorted(),
@@ -284,16 +282,15 @@ class WriteSafetyTest {
     @Test
     fun `H RR-3 every request in src main, private helpers included, is sent by the client's one sender, send`() {
         val client = sources("data").getValue("data/IntervalsClient.kt")
-        val ktor = "io.ktor.client"
 
         assertEquals(
             listOf(
-                "import $ktor.HttpClient",
-                "import $ktor.request.accept",
-                "import $ktor.request.header",
-                "import $ktor.request.parameter",
-                "import $ktor.request.request",
-                "import $ktor.request.setBody",
+                "import io.ktor.client.HttpClient",
+                "import io.ktor.client.request.accept",
+                "import io.ktor.client.request.header",
+                "import io.ktor.client.request.parameter",
+                "import io.ktor.client.request.request",
+                "import io.ktor.client.request.setBody",
                 "private val http = HttpClient(engine)",
                 "http.request(baseUrl + path) {",
                 "override fun close() = http.close()",
@@ -414,7 +411,7 @@ class WriteSafetyTest {
 
     @Test
     fun `the scan patterns catch what they guard against`() {
-        assertTrue(writeCall.containsMatchIn("client.${writeCalls[2]}(owner, id, body)"))
+        assertTrue(writeCall.containsMatchIn("client.updateWorkout(owner, id, body)"))
         assertTrue(writeCall.containsMatchIn("session.client.updateSportSettings(athleteId, id, mps)"))
         // A new client method writing through a private helper under any name is found, a read is not.
         val newWrite = "    suspend fun updateAthlete(id: String, body: Any) = put<AthleteDto>(\"/athlete/\$id\", body)\n"

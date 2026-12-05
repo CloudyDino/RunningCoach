@@ -32,32 +32,37 @@ class ThemeTokenScanTest {
     }
 
     @Test
-    fun `no UI file this run changed holds a literal colour, dp or sp beyond its pinned baseline (AC 23, AC 205)`() {
+    fun `no UI file outside the theme holds more literal colours, dp or sp than its baseline, which may only fall (AC 23, AC 205)`() {
         val baseline =
             RepoFiles
                 .read(BASELINE)
                 .lines()
                 .filter { it.isNotBlank() && !it.startsWith("#") }
-                .map { it.substringBefore('\t') to it.substringAfter('\t') }
-        assertEquals(emptyList(), baseline.map { it.first }.filterNot { it in SCANNED_UI_FILES }, "baseline files")
-        val allowed = baseline.groupingBy { it }.eachCount()
+                .associate { it.substringBefore('\t') to it.substringAfter('\t').toInt() }
+        val uiDir = RepoFiles.file(ui)
+        val counts =
+            uiDir
+                .walkTopDown()
+                .onEnter { it.name != "theme" }
+                .filter { it.isFile && it.extension == "kt" }
+                .associate { file ->
+                    file.relativeTo(uiDir).invariantSeparatorsPath to
+                        file.readLines().map { it.trim() }.count { LITERAL.containsMatchIn(it) && !NAMED_CONSTANT.containsMatchIn(it) }
+                }
+        assertTrue("App.kt" in counts && "components/Inputs.kt" in counts, "the scan reaches the UI sources: ${counts.keys}")
 
-        val added =
-            SCANNED_UI_FILES.flatMap { file ->
-                val literals =
-                    RepoFiles
-                        .read("$ui/$file")
-                        .lines()
-                        .map { it.trim() }
-                        .filter { LITERAL.containsMatchIn(it) }
-                literals
-                    .groupingBy { it }
-                    .eachCount()
-                    .filter { (line, count) -> count > (allowed[file to line] ?: 0) }
-                    .map { (line, _) -> "$file: $line" }
-            }
+        val risen = counts.filter { (file, count) -> count > (baseline[file] ?: 0) }.map { (file, count) -> "$file: $count" }
+        assertEquals(emptyList(), risen, "use a theme role or token, or a named constant, instead (DESIGN.md)")
+        val fallen = baseline.filter { (file, count) -> (counts[file] ?: 0) < count }.map { (file, _) -> "$file: ${counts[file] ?: 0}" }
+        assertEquals(emptyList(), fallen, "lower these counts in $BASELINE")
+    }
 
-        assertEquals(emptyList(), added)
+    @Test
+    fun `a named constant declaration is no literal for the scan, and any other line holding one is`() {
+        listOf("val Compact = 640.dp", "private val SidebarWidth = 236.dp", "internal val Gap: Dp = 4.dp")
+            .forEach { assertTrue(NAMED_CONSTANT.containsMatchIn(it), it) }
+        listOf("Modifier.width(160.dp)", "val width = 12.dp", "private val gap = 2.dp", "padding = Pad(8.dp)")
+            .forEach { assertFalse(NAMED_CONSTANT.containsMatchIn(it), it) }
     }
 
     @Test
@@ -95,7 +100,7 @@ class ThemeTokenScanTest {
     }
 
     private companion object {
-        /** The literal lines the scanned files held before this run, one per occurrence. */
+        /** How many literal lines each UI file outside the theme may hold: `<file>\t<count>`, a count that may only fall. */
         const val BASELINE = "src/test/resources/ui-literal-baseline.txt"
 
         /**
@@ -120,49 +125,6 @@ class ThemeTokenScanTest {
                 "GeneratorState.kt",
             )
 
-        /**
-         * Every UI file the availability run (feat 1.1 onwards) changed, and the shared containers the redesign's
-         * components live in, scanned whole; the theme's own files, which hold the values, are not among them.
-         */
-        val SCANNED_UI_FILES =
-            NEW_UI_FILES +
-                listOf(
-                    "App.kt",
-                    "AwayPeriodsHolder.kt",
-                    "CalendarHolder.kt",
-                    "CalendarMonth.kt",
-                    "CalendarScreen.kt",
-                    "DashboardCards.kt",
-                    "DashboardHolder.kt",
-                    "DashboardScreen.kt",
-                    "FieldRow.kt",
-                    "Format.kt",
-                    "GeneratorDefaults.kt",
-                    "GeneratorForm.kt",
-                    "GeneratorHolder.kt",
-                    "GeneratorRequest.kt",
-                    "GeneratorScreen.kt",
-                    "Labels.kt",
-                    "LoadRunner.kt",
-                    "PlanDiff.kt",
-                    "PlanPhase.kt",
-                    "PlanPreview.kt",
-                    "RealignChartView.kt",
-                    "RealignHolder.kt",
-                    "ReplacePlanDialog.kt",
-                    "ReplaceWrite.kt",
-                    "SettingsScreen.kt",
-                    "SuggestionCardText.kt",
-                    "SuggestionsHolder.kt",
-                    "SuggestionsScreen.kt",
-                    "WriteResults.kt",
-                    "Shortcuts.kt",
-                    "ShortcutViews.kt",
-                    "components/Containers.kt",
-                    "components/Data.kt",
-                    "components/Strips.kt",
-                )
-
         /** Layout, state, alignment and modifiers, the type scale and colour roles through `MaterialTheme`, and plain text. */
         val ALLOWED_IMPORT =
             Regex(
@@ -174,5 +136,8 @@ class ThemeTokenScanTest {
          * number; a word before `Color(` (a helper such as `athleteColor(`) is not one.
          */
         val LITERAL = Regex("""\bColor(\(|\.[A-Z])|\bDp\(|\bTextUnit\(|\b\d+(\.\d+)?f?\.(dp|sp|em)\b""")
+
+        /** A trimmed line declaring a named constant, `val Compact = 640.dp`: the named form a literal should take. */
+        val NAMED_CONSTANT = Regex("""^((private|internal) )?val [A-Z]\w*(: [\w<>]+)? = """)
     }
 }

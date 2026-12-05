@@ -8,9 +8,8 @@ import kotlin.test.assertTrue
 
 /** Guards that tests can never reach the live intervals.icu API. */
 class RepoSafetyTest {
-    // Assembled from fragments so this file's own source never matches.
-    private val engines = listOf("C" + "IO", "Ok" + "Http", "Apa" + "che5?", "Dar" + "win", "Ja" + "va")
-    private val enginePackage = Regex("""io\.ktor\.client\.engine\.""" + "(cio|okhttp|java|apache5?|darwin)" + """\b""")
+    private val engines = listOf("CIO", "OkHttp", "Apache5?", "Darwin", "Java")
+    private val enginePackage = Regex("""io\.ktor\.client\.engine\.(cio|okhttp|java|apache5?|darwin)\b""")
     private val engineFactory =
         Regex(
             """\b(""" + engines.joinToString("|") + """)\s*\.\s*(create|config)\b|""" +
@@ -19,18 +18,19 @@ class RepoSafetyTest {
 
     // A client built with no argument, only a config block, or a named block names no engine, so Ktor loads the
     // real one from the classpath (ktor-client-cio is a runtime dependency).
-    private val engineLessClient = Regex("""\bHttp""" + """Client\s*(\(\s*\)|\{|\(\s*block\s*=)""")
+    private val engineLessClient = Regex("""\bHttpClient\s*(\(\s*\)|\{|\(\s*block\s*=)""")
     private val forbidden = listOf(enginePackage, engineFactory, engineLessClient)
 
     @Test
     fun `no test source references a real Ktor engine`() {
+        // This file is left out: it names the engines plainly to test its own patterns, and builds no client.
         val sources =
             RepoFiles
                 .file("src/test/kotlin")
                 .walkTopDown()
-                .filter { it.isFile && it.extension == "kt" }
+                .filter { it.isFile && it.extension == "kt" && it.name != "RepoSafetyTest.kt" }
                 .toList()
-        assertTrue(sources.any { it.name == "RepoSafetyTest.kt" }, "scan did not reach the test sources")
+        assertTrue(sources.any { it.name == "IntervalsClientTest.kt" }, "scan did not reach the test sources")
 
         val offenders =
             sources.flatMap { file ->
@@ -46,27 +46,19 @@ class RepoSafetyTest {
 
     @Test
     fun `the engine patterns catch real engine usage`() {
-        val engineImport = "import io.ktor.client.engine." + "cio." + "C" + "IO"
-        val factoryCalls =
-            listOf(
-                "C" + "IO.create()",
-                "HttpClient(" + "Ok" + "Http)",
-                "Dar" + "win.create { }",
-                "HttpClient(" + "Ja" + "va) {",
-            )
-
-        val client = "Http" + "Client"
+        val engineImport = "import io.ktor.client.engine.cio.CIO"
+        val factoryCalls = listOf("CIO.create()", "HttpClient(OkHttp)", "Darwin.create { }", "HttpClient(Java) {")
         val engineLessCalls =
             listOf(
-                "$client()",
-                "$client {",
-                "$client{ expectSuccess = true }",
-                "$client(\n)",
-                "$client( ) {",
-                "$client(block = {",
+                "HttpClient()",
+                "HttpClient {",
+                "HttpClient{ expectSuccess = true }",
+                "HttpClient(\n)",
+                "HttpClient( ) {",
+                "HttpClient(block = {",
             )
         val engineBackedCalls =
-            listOf("$client(engine)", "$client(server.engine)", "$client(MockEngine { respondOk() })", "IntervalsClient(engine,")
+            listOf("HttpClient(engine)", "HttpClient(server.engine)", "HttpClient(MockEngine { respondOk() })", "IntervalsClient(engine,")
 
         assertTrue(enginePackage.containsMatchIn(engineImport), engineImport)
         factoryCalls.forEach { assertTrue(engineFactory.containsMatchIn(it), it) }
