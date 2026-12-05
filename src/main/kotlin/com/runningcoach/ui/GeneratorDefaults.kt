@@ -298,8 +298,10 @@ internal object GeneratorDefaults {
 
     /**
      * [form] with an untouched race distance set (SPEC AC 152, 156): from the upcoming calendar race when it is not the one
-     * the remembered choice was made under, else the choice, else the readiness suggestion for the form's method, so a
-     * method switch suggests again. The calendar's is marked prefilled.
+     * the remembered choice was made under, else the choice, else the readiness suggestion. The suggestion is made for
+     * the method it was first made for ([GeneratorState.raceSuggestedFor]), else the form's: the race the runner aims at
+     * does not depend on the method, so a method switch, and a reload after it, keeps it (QA-2). The calendar's is marked
+     * prefilled.
      */
     internal fun withRaceDistance(
         form: GeneratorState,
@@ -310,9 +312,12 @@ internal object GeneratorDefaults {
         if (Prefill.RACE_DISTANCE in touched) return form
         val choice = loaded.settings.raceDistanceChoice
         val calendar = loaded.upcomingRace?.takeIf { choice == null || it.id != choice.eventId }?.let(UpcomingRace::distanceM)
+        val known = calendar ?: choice?.distanceMeters
+        if (known != null) return form.copy(raceDistanceM = known).withPrefilled(Prefill.RACE_DISTANCE, calendar != null)
+        val method = form.raceSuggestedFor ?: form.method
         return form
-            .copy(raceDistanceM = calendar ?: choice?.distanceMeters ?: RaceReadiness.suggest(signals, form.method))
-            .withPrefilled(Prefill.RACE_DISTANCE, calendar != null)
+            .copy(raceDistanceM = RaceReadiness.suggest(signals, method), raceSuggestedFor = method)
+            .withPrefilled(Prefill.RACE_DISTANCE, false)
     }
 
     /**

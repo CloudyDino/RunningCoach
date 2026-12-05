@@ -303,10 +303,11 @@ class GeneratorHolder(
     /**
      * Switches the method. The ceiling becomes the new unit's draft or stored value, else blank for that method's
      * default (AC 74); a typed current volume is kept only while the unit stays the same. Down weeks follow the method's
-     * default until the user picks one (SPEC AC 85, [GeneratorDefaults.refresh]), and an untouched race distance the
-     * readiness suggestion set is suggested again for the new method ([GeneratorDefaults.withRaceDistance]).
+     * default until the user picks one (SPEC AC 85, [GeneratorDefaults.refresh]). The race distance and date stay as they
+     * are, suggested or chosen: the race the runner aims at does not depend on the method (QA-2); the goal and the notes
+     * follow the new method.
      */
-    fun setMethod(method: MethodId) = edit { GeneratorDefaults.withRaceDistance(withMethod(it, method), loaded, touched) }
+    fun setMethod(method: MethodId) = edit { withMethod(it, method) }
 
     private fun withMethod(
         form: GeneratorState,

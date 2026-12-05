@@ -975,19 +975,20 @@ class GeneratorHolderTest {
         }
 
     @Test
-    fun `a method switch suggests the untouched race distance again for the new method, and a picked distance stays (RR-1)`() =
+    fun `QA-2 a method switch keeps the suggested race distance, through a reload too, and a picked one`() =
         runTest {
             // 52 mi a week over 4 runs of 13 mi, 7.8 h, but only weeks of history: Daniels' marathon tier is met, while
-            // Copeland's also needs 26 weeks of history, so Singles' longest tier met is the half's.
+            // Copeland's also needs 26 weeks of history, so Singles alone would suggest the half.
             steadyAthlete(OWNER, weeklyRuns = 4, runMiles = 13.0)
             val (session, holder) = holder()
             holder.load().join()
             val distance = { holder.state.value.raceDistanceM }
-
-            holder.setMethod(MethodId.DANIELS)
             assertEquals(MARATHON_M, distance())
+
             holder.setMethod(MethodId.SINGLES)
-            assertEquals(HALF_MARATHON_M, distance())
+            assertEquals(MARATHON_M, distance(), "the race the runner aims at does not depend on the method")
+            holder.load().join()
+            assertEquals(MARATHON_M, distance(), "a reload keeps it")
             holder.setMethod(MethodId.DANIELS)
             assertEquals(MARATHON_M, distance())
 

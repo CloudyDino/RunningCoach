@@ -624,8 +624,11 @@ Method. Every item names its book source (author, book and chapter) or is marked
   Daniels, 40 mi a week with a 13 mi long run and 44 mi with a 20 mi one suggest the marathon, and 26 mi with an 8 mi
   one the 10K. The finishing plans read no hours, so a Singles athlete under Copeland's 4 h a week, who meets no tier,
   is still suggested the marathon when they already join its finishing plan: 45 mi with a 10 mi long run on 3.5 h a week
-  suggests the marathon to Singles and the half to Daniels. A method switch suggests again while the distance is
-  untouched. app default (no book source)
+  suggests the marathon to Singles and the half to Daniels. Decision (user, 2026-12-05, replacing the earlier
+  re-suggestion on a method switch): a method switch never changes the race, suggested or chosen, distance or date, as
+  the race the runner aims at does not depend on the method; the suggestion stays the one made for the method it was
+  first made for, through later reloads, and only the goal and the method's defaults (Down weeks, ceiling) follow the
+  switch. Both methods plan every standard distance, so no switch has to change it. app default (no book source)
 - **Goal-time gain**: the goal time prefills with the time the selected anchor's VDOT predicts, plus 1 VDOT per 8 full
   weeks to the race, race week included (Daniels DRF ch. 16), at most +2, rounded up to the whole second; full weeks
   away slow it 1% each (Daniels DRF ch. 9). Without an anchor there is no prefill, and a typed goal is never replaced.

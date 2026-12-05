@@ -103,6 +103,9 @@ internal fun goalTimeError(text: String): String? =
  *
  * [replaced] is the applied plan the shown [result] was written in the place of, as the confirmed replace prompt named
  * it (null: it replaced none), for the receipt.
+ *
+ * [raceSuggestedFor] is the method an untouched race distance's readiness suggestion was made for (null: none made yet),
+ * so a method switch, and a reload after it, keeps the race the runner is aiming at (QA-2).
  */
 data class GeneratorState(
     val loading: Boolean = false,
@@ -150,6 +153,7 @@ data class GeneratorState(
     val prefilled: Set<Prefill> = emptySet(),
     val autoNamed: Boolean = false,
     val formErrors: FormErrors = FormErrors(),
+    val raceSuggestedFor: MethodId? = null,
 ) {
     /**
      * The errors the form shows (DESIGN "Forms"): of the fields the user has left, of the prefilled ones they have not
