@@ -526,7 +526,7 @@ class SuggestionsHolderTest {
 
             val context = assertNotNull(holder.state.value.context, "${holder.state.value}")
             val rule0 = context.suggestions.filter { it.ruleId == RuleIds.rule(0) }
-            assertTrue(rule0.any { "(36 days, 2026-12-28 to 2027-02-01)" in it.reason }, "$rule0")
+            assertTrue(rule0.any { "(36 days, Mon 28 Dec to Mon 1 Feb)" in it.reason }, "$rule0")
         }
 
     /** A run every day for 150 days but none in the [LAYOFF_DAYS] days ending 4 days ago, so rule 0 covers today. */
