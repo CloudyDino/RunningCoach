@@ -45,8 +45,9 @@ class ReplaceToken internal constructor(
 
 sealed interface CreateResult {
     /**
-     * Every write succeeded; [report] verifies the folder read back afterwards (AC 92). [deleteFailure] says how many of
-     * the replaced plan's workouts were left on the calendar when deleting them failed.
+     * Every write succeeded: the folder [folderId], named [folderName], and its workouts; [report] verifies the folder
+     * read back afterwards (AC 92). [deleteFailure] says how many of the replaced plan's workouts were left on the
+     * calendar when deleting them failed.
      */
     data class Success(
         val folderId: Long,
@@ -54,6 +55,7 @@ sealed interface CreateResult {
         val applied: Boolean,
         val report: VerificationReport,
         val deleteFailure: String? = null,
+        val folderName: String,
     ) : CreateResult
 
     /**
@@ -324,7 +326,7 @@ class PlanWriter(
                 VerificationScope.AfterCreate,
                 athleteId,
             )
-        return CreateResult.Success(folderId, workoutIds.toList(), applying, report, deleteFailure)
+        return CreateResult.Success(folderId, workoutIds.toList(), applying, report, deleteFailure, folder.name)
     }
 
     /** A stopped write sequence: [call] then [reason]; the message lists what was created before it (AC 93). */

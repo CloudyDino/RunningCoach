@@ -34,7 +34,9 @@ import com.runningcoach.domain.methodFor
 import com.runningcoach.ui.components.firstName
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -97,16 +99,19 @@ class GeneratorHolder(
     private var defaultJob: Job? = null
     private var defaultGeneration = 0L
 
+    /** The owner's folder names read alongside the latest load ([takeNames]); null when unread. A newer load cancels it. */
+    private var folderNames: Deferred<Set<String>?>? = null
+
     /** The preview scheduled by the last input change ([schedulePreview]); a newer change cancels it. */
     private var autoPreview: Job? = null
 
-    /** The name of the folder the last write sent, which a created folder or a refused one now holds. */
-    private var writingName: String? = null
-
-    /** The folder name [result] took in the owner's library, so later default names avoid it; null when none did. */
+    /**
+     * The folder name [result] took in the owner's library, so later default names avoid it; null when none did. Each
+     * result names its own folder, so overlapping writes for different athletes each record theirs.
+     */
     private fun written(result: CreateResult): String? =
         when (result) {
-            is CreateResult.Success -> writingName
+            is CreateResult.Success -> result.folderName
             is CreateResult.FolderExists -> result.name
             else -> null
         }
@@ -213,7 +218,8 @@ class GeneratorHolder(
      * else blank for the default) and applies [GeneratorDefaults] to every untouched field. Calendar events that cannot be
      * read leave the spans out, with a note. The preview and any replace prompt are dropped as the load starts, as they
      * were built from the inputs it replaces, and none is built again until a load succeeds; then the preview rebuilds on
-     * its own ([schedulePreview]).
+     * its own ([schedulePreview]). The owner's folder names, which only number the default plan name, are read alongside
+     * and never hold the load up, its retries included ([takeNames]).
      */
     fun load(): Job {
         inputVersion++
@@ -221,6 +227,8 @@ class GeneratorHolder(
         planWrite.clear()
         autoPreview?.cancel()
         mutableState.update { it.copy(preview = null, validation = null, warning = null, checks = emptyList(), replacePrompt = null) }
+        folderNames?.cancel()
+        val names = scope.async { readFolderNames() }.also { folderNames = it }
         return loads.launch {
             val athleteId = session.selectedAthleteId.value
             val planDto = session.trainingPlan()
@@ -240,12 +248,9 @@ class GeneratorHolder(
                 }
             val profile = readAthlete()
             val weekdays = profile?.let { DtoMapping.weekdayAvailability(it, session.services.logger) }
-            // A coached athlete's default plan name carries their first name, and every default avoids the names taken.
+            // A coached athlete's default plan name carries their first name.
             val coached = profile?.name?.let(::firstName)?.takeIf { it.isNotBlank() && athleteId != session.ownerId }
-            val inputs =
-                LoadedInputs
-                    .of(day, stored, history, events, through, applied, weekdays)
-                    .copy(athleteFirstName = coached, takenNames = readFolderNames())
+            val inputs = LoadedInputs.of(day, stored, history, events, through, applied, weekdays).copy(athleteFirstName = coached)
             loaded = inputs
             val runs = window.runs.sortedByDescending { it.startDateLocal }
             val candidates = anchorCandidates(runs, stored, day)
@@ -279,6 +284,7 @@ class GeneratorHolder(
             inputsCurrent = true
             refreshDefaultCeiling()
             schedulePreview()
+            scope.launch { names.await()?.let { takeNames(names, it) } }
             // The form moved past the calendar read while this load ran: read it again.
             if (readsPastEvents(state.value)) scope.launch { load() }
         }
@@ -646,7 +652,6 @@ class GeneratorHolder(
         }
         val athleteId = session.selectedAthleteId.value
         val version = inputVersion
-        writingName = currentPlan.spec.name
         // A prompt wrote nothing; it is only valid for the exact inputs and athlete still on screen.
         return planWrite.launch(athleteId, Draft(currentPlan, mode, version)) {
             version == inputVersion && athleteId == session.selectedAthleteId.value
@@ -713,12 +718,26 @@ class GeneratorHolder(
      * The names of the owner's folders, where every athlete's plans are written, so a default plan name avoids them; none
      * when they cannot be read, as the write checks the name again.
      */
-    private suspend fun readFolderNames(): Set<String> =
+    private suspend fun readFolderNames(): Set<String>? =
         try {
             session.ownerFolders().map { it.name }.toSet()
         } catch (e: IntervalsApiException) {
-            emptySet()
+            null
         }
+
+    /**
+     * Adds the owner's folder [names], as [read] for the latest load, to those the default plan name avoids. An untouched
+     * default name they now take is numbered anew, rebuilding the preview with it as a name edit does. Unread, nothing is
+     * claimed free: Create's folder check refuses a name the library has ([CreateResult.FolderExists]).
+     */
+    private fun takeNames(
+        read: Deferred<Set<String>?>,
+        names: Set<String>,
+    ) {
+        if (folderNames !== read) return
+        loaded = loaded.copy(takenNames = loaded.takenNames + names)
+        if (GeneratorDefaults.withDefaultName(state.value, touched, loaded).name != state.value.name) edit(keepDefault = true) { it }
+    }
 
     /** The selected athlete's profile, or null when it cannot be read: their weekday availability is then missing (AC 57). */
     private suspend fun readAthlete(): AthleteDto? =

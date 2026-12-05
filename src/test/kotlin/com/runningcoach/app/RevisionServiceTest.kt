@@ -1084,6 +1084,33 @@ class RevisionServiceTest {
         }
 
     @Test
+    fun `RR-1 rejecting an Away card while its first write is in flight leaves no late prompt and nothing to confirm`() =
+        runTest {
+            Library()
+            storePrefs()
+            val holder = holder()
+            holder.analyse().join()
+            val card =
+                holder.state.value.context!!
+                    .away()
+            val hold = Hold()
+            heldTrainingPlan = hold
+
+            // The first write, which would raise the replace prompt, is held at its training-plan read.
+            val first = holder.accept(card)
+            hold.reached.await()
+            holder.reject(card).join()
+            hold.release.complete(Unit)
+            first.join()
+
+            assertNull(holder.state.value.replacePrompt, "the rejected card's prompt arrived late")
+            holder.confirmReplace().join()
+            testScheduler.runCurrent()
+            assertNull(holder.state.value.revision)
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+        }
+
+    @Test
     fun `an athlete switch between the replace prompt and its confirmation writes nothing and drops the prompt`() =
         runTest {
             Library()

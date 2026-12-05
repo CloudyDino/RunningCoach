@@ -607,7 +607,8 @@ class ScreenshotsTest {
                 days,
             )
         val report = VerificationReport(listOf(CheckResult("Weekly volume within the ceiling", CheckStatus.PASS, "")))
-        val created = CreateResult.Success(FOLDER + 1, List(ADDED_COUNT) { it.toLong() }, applied = true, report = report)
+        val created =
+            CreateResult.Success(FOLDER + 1, List(ADDED_COUNT) { it.toLong() }, applied = true, report = report, folderName = PLAN_NAME)
         val accepted =
             AcceptResult.Success(
                 listOf(WrittenObject(WrittenObject.WORKOUT, "1001"), WrittenObject(WrittenObject.TRAINING_PLAN, OWNER)),

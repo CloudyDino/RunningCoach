@@ -30,7 +30,14 @@ class ReplaceWriteTest {
     lateinit var dir: Path
 
     private val prompt = ReplaceInfo("Spring Half", 12, LocalDate.of(2026, 12, 10))
-    private val success = CreateResult.Success(8, listOf(1L), applied = true, report = VerificationReport(emptyList()))
+    private val success =
+        CreateResult.Success(
+            8,
+            listOf(1L),
+            applied = true,
+            report = VerificationReport(emptyList()),
+            folderName = "Spring Half",
+        )
 
     /** What the write lambda saw and what the callbacks got. */
     private class Seen {

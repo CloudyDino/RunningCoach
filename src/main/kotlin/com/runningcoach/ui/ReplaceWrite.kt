@@ -19,8 +19,9 @@ import java.io.IOException
  * card write theirs: [launch] runs [write] for an athlete and a payload [P]. A write that needs the go-ahead to replace
  * the applied plan wrote nothing: its payload waits, for that athlete and that prompt only, and [onPrompt] shows the
  * prompt; [confirm] writes it again with that prompt's [ReplaceToken], in the place of the plan it named and deleting
- * only what it counted, [decline] drops it. [onLaunch] runs as each write starts. Any
- * other result goes to [onResult], with the prompt the user confirmed for that write (null for a write that replaced
+ * only what it counted, [decline] drops it. [decline] and [clear] also void every write in flight, whose prompt then
+ * never shows, so a prompt dropped while its write was still running cannot arrive late. [onLaunch] runs as each write
+ * starts. Any other result goes to [onResult], with the prompt the user confirmed for that write (null for a write that replaced
  * nothing, or wrote without a prompt), which the receipt names; a thrown intervals.icu, I/O or serialization failure,
  * after which what was written is unknown, to [onStopped].
  */
@@ -42,6 +43,9 @@ internal class ReplaceWrite<P>(
     )
 
     private var pending: Pending<P>? = null
+
+    // Bumped by [clear]: a write launched before the last clear may not raise a prompt.
+    private var generation = 0L
 
     /**
      * Writes [payload] for [athleteId], as the confirmed prompt [confirmed] allows when set; without it, the plan it
@@ -77,11 +81,12 @@ internal class ReplaceWrite<P>(
         promptStands: () -> Boolean,
     ): Job {
         onLaunch()
+        val launched = generation
         return scope.launch {
             val result = stoppable({ onStopped(athleteId, it) }) { write(payload, athleteId, confirmed) } ?: return@launch
             if (result !is CreateResult.NeedsReplaceConfirmation) {
                 onResult(athleteId, result, replacing)
-            } else if (promptStands()) {
+            } else if (launched == generation && promptStands()) {
                 pending = Pending(athleteId, payload, result.token, result.info)
                 onPrompt(result.info)
             }
@@ -91,8 +96,9 @@ internal class ReplaceWrite<P>(
     /** Dismisses the prompt without sending anything. */
     fun decline() = clear()
 
-    /** Drops the pending payload, whose inputs no longer hold, and the prompt with it. */
+    /** Drops the pending payload, whose inputs no longer hold, and the prompt with it, voiding any write in flight's. */
     fun clear() {
+        generation++
         pending = null
         onPrompt(null)
     }

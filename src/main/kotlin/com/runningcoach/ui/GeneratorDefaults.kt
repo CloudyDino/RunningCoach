@@ -199,8 +199,8 @@ internal object GeneratorDefaults {
      * The plan name the form fills in: a Race plan's distance and race month, `Half marathon · Mar 2027`; another plan's
      * type and start month, `Base building · Dec 2026`; null while that date is unset. A coached athlete's leads with their
      * first name, `Sam · Half marathon · Mar 2027`, as every athlete's plans share the owner's library, and a name one of
-     * its folders already has ([LoadedInputs.takenNames]) gets the first free number, `… (2)`, so Create never meets a
-     * folder of that name.
+     * its folders already has ([LoadedInputs.takenNames]) gets the first free number, `… (2)`. Only names read from the
+     * library are avoided: while they are unread, Create's folder check says when a name is taken.
      */
     fun defaultName(
         form: GeneratorState,

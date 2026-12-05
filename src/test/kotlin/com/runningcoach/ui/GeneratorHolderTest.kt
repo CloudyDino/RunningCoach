@@ -60,6 +60,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -637,6 +638,90 @@ class GeneratorHolderTest {
 
             assertNull(holder.state.value.preview)
             assertNull(holder.state.value.validation)
+            session.close()
+        }
+
+    @Test
+    fun `RR-2 overlapping writes for two athletes each mark their own plan's name taken in the library`() =
+        runTest {
+            ownerActivities()
+            bed.athlete(COACHED)
+            // The owner's first workout POST is held, after its folder POST has released the name lock.
+            val reached = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            bed.server.on(HttpMethod.Post, "/athlete/$OWNER/workouts") {
+                reached.complete(Unit)
+                release.await()
+                respondJson("""{"id":$WORKOUT_ID_BASE}""")
+            }
+            ownerWrites()
+            val race = PlanRequestValidator.defaultStartDate(today).plusWeeks(11).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
+            val (session, holder) = holder()
+            holder.load().join()
+            holder.setRaceDistance(TEN_K_M)
+            holder.setRaceDate(race)
+            holder.setCeilingIn("${PlanFixtures.GENEROUS_CEILING}", 1.0).join()
+            waitForPreview()
+            val ownerName = holder.state.value.name
+            val ownerWrite = holder.createOnly()
+            reached.await()
+
+            // The coached athlete's plan is written in full while the owner's write is held.
+            session.select(COACHED)
+            testScheduler.runCurrent()
+            holder.load().join()
+            holder.setRaceDistance(HALF_MARATHON_M)
+            holder.setRaceDate(race)
+            holder.setCeilingIn("${PlanFixtures.GENEROUS_CEILING}", 1.0).join()
+            waitForPreview()
+            val coachedName = holder.state.value.name
+            assertNotEquals(ownerName, coachedName)
+            holder.createOnly().join()
+            assertIs<CreateResult.Success>(holder.state.value.result, "${holder.state.value}")
+            release.complete(Unit)
+            ownerWrite.join()
+
+            // The owner's folder took the owner's name, so the same race now defaults to the next free one.
+            holder.setRaceDistance(TEN_K_M)
+            assertEquals("$ownerName (2)", holder.state.value.name)
+            holder.setRaceDistance(HALF_MARATHON_M)
+            assertEquals("$coachedName (2)", holder.state.value.name)
+            session.close()
+        }
+
+    @Test
+    fun `RR-3 the library's names never hold up the load or the preview, and when unread Create says to choose another name`() =
+        runTest {
+            ownerActivities()
+            val race = PlanRequestValidator.defaultStartDate(today).plusWeeks(11).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
+            val name = "10K · ${race.format(Dates.shortMonthYear)}"
+            // The load's read of the library is held, then refused.
+            val reached = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            bed.server.on(HttpMethod.Get, "/athlete/$OWNER/folders") {
+                reached.complete(Unit)
+                release.await()
+                respondJson("{}", HttpStatusCode.Forbidden)
+            }
+            // By the time Create checks the name, the library holds a folder of it.
+            bed.server.onJson(HttpMethod.Get, "/athlete/$OWNER/folders", body = """[{"id":1,"name":"$name"}]""")
+            val (session, holder) = holder()
+
+            holder.load().join()
+            reached.await()
+            holder.setRaceDistance(TEN_K_M)
+            holder.setRaceDate(race)
+            holder.setCeilingIn("${PlanFixtures.GENEROUS_CEILING}", 1.0).join()
+            waitForPreview()
+            assertNotNull(holder.state.value.preview, "the preview builds while the library is still being read")
+            assertEquals(name, holder.state.value.name)
+
+            release.complete(Unit)
+            holder.createOnly().join()
+
+            assertEquals(CreateResult.FolderExists(name), holder.state.value.result)
+            assertEquals("A folder named \"$name\" already exists; choose another plan name.", folderExistsMessage(name))
+            assertTrue(bed.server.writes().isEmpty(), "${bed.server.writes()}")
             session.close()
         }
 

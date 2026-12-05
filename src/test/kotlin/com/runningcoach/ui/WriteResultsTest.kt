@@ -21,7 +21,7 @@ class WriteResultsTest {
     fun `the receipt counts what was written and says from which day the old workouts went, never how many`() {
         val report = VerificationReport(listOf(CheckResult("Volume", CheckStatus.PASS, ""), CheckResult("Paces", CheckStatus.PASS, "")))
         val info = ReplaceInfo("Spring Half", 68, thursday)
-        val applied = CreateResult.Success(8, listOf(1L, 2L, 3L), applied = true, report = report)
+        val applied = CreateResult.Success(8, listOf(1L, 2L, 3L), applied = true, report = report, folderName = "Spring 10K")
 
         // The prompt counted 68, but the write may have skipped some (run or moved since), so the receipt gives no count.
         assertEquals("3 workouts written · Old workouts from Thu 10 Dec on removed · 2 of 2 checks pass", createdDetail(applied, info))

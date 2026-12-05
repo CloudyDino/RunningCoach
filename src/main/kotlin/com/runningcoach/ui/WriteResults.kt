@@ -96,17 +96,19 @@ fun CreateResultView(
                 if (!result.report.passed) Panel(Modifier.fillMaxWidth()) { VerificationReportView(result.report) }
             }
         }
-        is CreateResult.FolderExists ->
-            Notice(
-                "A folder named \"${result.name}\" already exists; choose another plan name.",
-                tone = Tone.DANGER,
-            )
+        is CreateResult.FolderExists -> Notice(folderExistsMessage(result.name), tone = Tone.DANGER)
         is CreateResult.Failure -> Notice(result.message, tone = Tone.DANGER)
         CreateResult.Busy -> Notice("Another write for this athlete is still running.", tone = Tone.ATTENTION)
         // The holder turns this into the replace dialog and never stores it as a result.
         is CreateResult.NeedsReplaceConfirmation -> Unit
     }
 }
+
+/**
+ * Why Create wrote nothing: the owner's library has a folder named [name] already (AC 86). The default plan name avoids
+ * the library's names only when they could be read, so this is what says to pick another.
+ */
+internal fun folderExistsMessage(name: String): String = "A folder named \"$name\" already exists; choose another plan name."
 
 /**
  * What an Accept did: once written and verified, a receipt naming [athleteName]'s calendar and [onViewCalendar] when set;
