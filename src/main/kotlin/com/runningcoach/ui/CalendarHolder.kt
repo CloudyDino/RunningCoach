@@ -98,7 +98,8 @@ sealed interface CalendarSelection {
  * The move of the selected plan's workout [workoutId], dated [date], in folder [folderId] (move SPEC AC 1–29, 65–74,
  * 115–117): whether "Move to…" is offered ([status], null while it is checked); the open date picker ([picking]) offering
  * [first] through [last]; the [preview] of the date chosen, while it is read ([checking]); the accepted deviation and
- * its [reason]; a [saving] write; and what the last preview or save said: the [notice] of a stale preview, an [error],
+ * its [reason], with [reasonTooLong] set when an edit would have taken it past its length; a [saving] write; and what
+ * the last preview or save said: the [notice] of a stale preview, an [error],
  * [verified], or the [report] whose checks failed.
  */
 data class MoveState(
@@ -113,6 +114,7 @@ data class MoveState(
     val preview: MovePreview? = null,
     val accepted: Boolean = false,
     val reason: String = "",
+    val reasonTooLong: Boolean = false,
     val saving: Boolean = false,
     val notice: String? = null,
     val error: String? = null,
@@ -262,8 +264,15 @@ class CalendarHolder(
                 loadMonth()
             }
 
-    /** Shows folder [id] on the calendar. */
+    /**
+     * Shows folder [id] on the calendar. Another plan closes the previous one's date picker and preview, and its Save
+     * goes with them (move SPEC AC 73).
+     */
     fun selectFolder(id: Long): Job {
+        if (id != state.value.selectedFolderId) {
+            listOfNotNull(statusJob, previewJob).forEach(Job::cancel)
+            mutableState.update { it.copy(move = null) }
+        }
         mutableState.update { it.copy(selectedFolderId = id, dismissed = false) }
         return folderLoads.launch { loadCalendar(id) }
     }
@@ -276,6 +285,15 @@ class CalendarHolder(
 
     /** Opens [entry]'s detail. */
     fun select(entry: DayEntry) = select(CalendarSelection.Entry(entry))
+
+    /**
+     * The drawer shows [shown], the docked default entry while none is chosen (CA-12): its move then follows it as a
+     * chosen chip's does (move SPEC AC 1–10).
+     */
+    fun showDefault(shown: CalendarSelection?) {
+        if (state.value.selection != null) return
+        startMove((shown as? CalendarSelection.Entry)?.entry)
+    }
 
     /**
      * Closes the detail, the docked default included, until a chip or span is chosen or the month or plan changes; Esc
@@ -385,6 +403,7 @@ class CalendarHolder(
                 preview = null,
                 accepted = false,
                 reason = "",
+                reasonTooLong = false,
                 notice = null,
                 error = null,
                 verified = false,
@@ -424,7 +443,16 @@ class CalendarHolder(
         if (move.saving) return
         previewJob?.cancel()
         updateMove(move.workoutId) {
-            it.copy(picking = false, checking = false, preview = null, accepted = false, reason = "", notice = null, error = null)
+            it.copy(
+                picking = false,
+                checking = false,
+                preview = null,
+                accepted = false,
+                reason = "",
+                reasonTooLong = false,
+                notice = null,
+                error = null,
+            )
         }
     }
 
@@ -434,10 +462,15 @@ class CalendarHolder(
         updateMove(move.workoutId) { it.copy(accepted = accepted) }
     }
 
-    /** The deviation's reason as typed, at most [PlanDeviations.MAX_REASON_LENGTH] characters of it (move SPEC AC 66). */
+    /**
+     * The deviation's reason as typed (move SPEC AC 66): an edit that would take it past
+     * [PlanDeviations.MAX_REASON_LENGTH] characters, a paste among them, is not taken, the reason kept as it was, and
+     * [MoveState.reasonTooLong] says why.
+     */
     fun setDeviationReason(reason: String) {
         val move = state.value.move?.takeUnless { it.saving } ?: return
-        updateMove(move.workoutId) { it.copy(reason = reason.take(PlanDeviations.MAX_REASON_LENGTH)) }
+        val tooLong = reason.length > PlanDeviations.MAX_REASON_LENGTH
+        updateMove(move.workoutId) { if (tooLong) it.copy(reasonTooLong = true) else it.copy(reason = reason, reasonTooLong = false) }
     }
 
     /**
@@ -460,7 +493,7 @@ class CalendarHolder(
 
     /** This move once its save returned [result]. */
     private fun MoveState.saved(result: MoveSaveResult): MoveState {
-        val done = copy(saving = false, preview = null, accepted = false, reason = "")
+        val done = copy(saving = false, preview = null, accepted = false, reason = "", reasonTooLong = false)
         return when (result) {
             // A move's session is on its new date now; a swap's slot keeps its own.
             is MoveSaveResult.Success -> {

@@ -137,6 +137,8 @@ fun CalendarScreen(
     // the drawer leaves each week's summary in view.
     val docked = width >= Breakpoints.Wide
     val selection = state.shownSelection(docked)
+    // The docked default entry offers its move as a chosen chip does.
+    LaunchedEffect(selection, state.selection == null) { holder.showDefault(selection) }
     val detail: (@Composable () -> Unit)? =
         when (selection) {
             is CalendarSelection.Entry -> {

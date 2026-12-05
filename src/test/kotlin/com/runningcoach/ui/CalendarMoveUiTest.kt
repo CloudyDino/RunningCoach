@@ -7,11 +7,13 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextInput
@@ -19,6 +21,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.runningcoach.app.MoveEntryStatus
 import com.runningcoach.data.AcceptedDeviationRecord
 import com.runningcoach.data.AwayPeriodRecord
 import com.runningcoach.domain.MoveChange
@@ -248,7 +251,12 @@ class CalendarMoveUiTest {
     fun `AC 18 to 20 a movable chip dragged onto a day previews that move, and a done chip or one let go on its day none`() =
         onCalendar(DOCKED) { holder, calendar ->
             drag("Easy 3 mi", "8")
-            assertNull(holder.state.value.move)
+            // The docked drawer still shows today's workout, with its move.
+            assertNull(holder.state.value.selection)
+            assertNull(
+                holder.state.value.move
+                    ?.preview,
+            )
             drag("Easy 5 mi", "5")
             assertNull(
                 holder.state.value.move
@@ -274,6 +282,17 @@ class CalendarMoveUiTest {
                 ),
             ).assertExists()
             assertTrue(calendar.server.writes().isEmpty())
+        }
+
+    @Test
+    fun `CA-12 the docked drawer's default entry shows Move to, enabled, before any chip is chosen`() =
+        onCalendar(DOCKED) { holder, _ ->
+            awaitState(holder) { it.move?.workoutId == 85L && it.move?.status == MoveEntryStatus.Enabled }
+
+            assertNull(holder.state.value.selection)
+            onNodeWithText(MOVE_TO).assertIsEnabled()
+            onNodeWithText(MOVE_TO).performClick()
+            awaitState(holder) { it.move?.picking == true }
         }
 
     @Test

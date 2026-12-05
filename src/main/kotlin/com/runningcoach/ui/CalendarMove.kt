@@ -55,6 +55,9 @@ internal const val ACCEPT_DEVIATION = "Accept deviation"
 /** The deviation's reason field. */
 internal const val DEVIATION_REASON = "Reason"
 
+/** The reason field's hint when an edit, a paste among them, would take it past its length, so it was not taken (AC 66). */
+internal const val REASON_TOO_LONG = "That would make the reason longer than ${PlanDeviations.MAX_REASON_LENGTH} characters."
+
 /** What the drawer says once a move was written and read back as written (move SPEC AC 115). */
 internal const val MOVED_AND_VERIFIED = "Moved and verified."
 
@@ -171,6 +174,7 @@ private fun MovePreviewView(
             move.reason,
             holder::setDeviationReason,
             help = "Why this move is right for you (${move.reason.length} of ${PlanDeviations.MAX_REASON_LENGTH})",
+            error = REASON_TOO_LONG.takeIf { move.reasonTooLong },
         )
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.m), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {

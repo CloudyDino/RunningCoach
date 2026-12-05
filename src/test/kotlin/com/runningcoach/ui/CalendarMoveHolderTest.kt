@@ -230,7 +230,16 @@ class CalendarMoveHolderTest {
             holder.setDeviationAccepted(true)
             holder.setDeviationReason("   ")
             assertFalse(holder.move().canSave)
+            // An edit that would take the reason past 200 characters, as a paste at its start does, is not taken.
+            val typed = "y".repeat(195)
+            holder.setDeviationReason(typed)
+            holder.setDeviationReason("pasted in" + typed)
+            assertEquals(typed, holder.move().reason)
+            assertTrue(holder.move().reasonTooLong)
             holder.setDeviationReason("x".repeat(250))
+            assertEquals(typed, holder.move().reason)
+            holder.setDeviationReason("x".repeat(PlanDeviations.MAX_REASON_LENGTH))
+            assertFalse(holder.move().reasonTooLong)
             assertEquals(PlanDeviations.MAX_REASON_LENGTH, holder.move().reason.length)
             assertTrue(holder.move().canSave)
             holder.setDeviationAccepted(false)
@@ -344,6 +353,50 @@ class CalendarMoveHolderTest {
             )
             // The late result is not shown under the athlete now selected.
             assertNull(holder.state.value.move)
+        }
+
+    @Test
+    fun `AC 73 another plan chosen closes the picker and the preview, and leaves nothing to save`() =
+        runTest {
+            calendar.store.update { it.copy(plans = it.plans + ("$OTHER" to calendar.record().copy(folderId = OTHER))) }
+            val holder = loaded()
+            holder.opened(81)
+            holder.openMovePicker()
+            assertTrue(holder.move().picking)
+
+            holder.selectFolder(OTHER).join()
+
+            assertNull(holder.state.value.move)
+            holder.selectFolder(MoveCalendar.PLAN).join()
+            holder.opened(81)
+            holder.chooseMoveDate(mar(6))!!.join()
+            assertTrue(holder.move().canSave)
+
+            holder.selectFolder(OTHER).join()
+
+            assertNull(holder.state.value.move)
+            assertNull(holder.saveMove())
+            holder.escape()
+            assertTrue(calendar.server.writes().isEmpty())
+        }
+
+    @Test
+    fun `CA-12 the docked drawer's default entry offers Move to as a chosen chip does`() =
+        runTest {
+            val holder = loaded()
+            val shown = holder.state.value.shownSelection(docked = true)
+            assertEquals(85L, (shown as CalendarSelection.Entry).entry.workout?.id)
+
+            holder.showDefault(shown)
+
+            val move = holder.state.first { it.move?.status != null }.move!!
+            assertEquals(85L to MoveEntryStatus.Enabled, move.workoutId to move.status)
+            holder.openMovePicker()
+            assertTrue(holder.move().picking)
+            // A chip chosen after it is the drawer's, whatever the default shows.
+            holder.opened(81)
+            holder.showDefault(shown)
+            assertEquals(81L, holder.move().workoutId)
         }
 
     @Test
