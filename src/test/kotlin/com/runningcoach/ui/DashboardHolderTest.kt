@@ -84,6 +84,41 @@ class DashboardHolderTest {
         }
 
     @Test
+    fun `recent runs and weekly volume leave out Strava stubs and typed activities that are not runs (user report 2026-12-05)`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = "{}")
+            // intervals.icu shares a Strava import as a stub: its id, start, source and a note, no type, name or figures.
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/activities",
+                body =
+                    """
+                    [{"id":"s2","start_date_local":"2027-03-01T18:00:00","source":"STRAVA","_note":"STRAVA activities are not available via the API"},
+                     {"id":"y1","start_date_local":"2027-03-01T07:00:00","type":"Yoga","name":"Yoga","moving_time":1800},
+                     {"id":"s1","start_date_local":"2027-02-28T18:00:00","source":"STRAVA","_note":"STRAVA activities are not available via the API"},
+                     {"id":"w1","start_date_local":"2027-02-27T09:00:00","type":"Walk","name":"Walking","distance":3000,"moving_time":2100},
+                     {"id":"g1","start_date_local":"2027-02-26T18:00:00","type":"WeightTraining","name":"Back & Shoulders","moving_time":2700},
+                     {"id":"t1","start_date_local":"2027-02-25T07:00:00","type":"TrailRun","distance":9000,"moving_time":3600},
+                     {"id":"v1","start_date_local":"2027-02-24T07:00:00","type":"VirtualRun","distance":5000,"moving_time":1500},
+                     {"id":"r1","start_date_local":"2027-02-23T07:00:00","type":"Run","distance":8000,"moving_time":2400}]
+                    """.trimIndent(),
+            )
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
+            val session = session()
+            val holder = DashboardHolder(session, backgroundScope)
+
+            holder.refresh().join()
+
+            val state = holder.state.value
+            assertNull(state.error)
+            assertEquals(listOf("t1", "v1", "r1"), state.recent.map { it.id })
+            val week = state.weeks.single { it.weekStart == LocalDate.of(2027, 2, 22) }
+            assertEquals(Pair(22000.0, 3), week.distanceM to week.runCount)
+            assertEquals(0, state.weeks.single { it.weekStart == LocalDate.of(2027, 3, 1) }.runCount)
+            session.close()
+        }
+
+    @Test
     fun `a failed reload after an athlete switch shows none of the previous athlete's data`() =
         runTest {
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = "{}")

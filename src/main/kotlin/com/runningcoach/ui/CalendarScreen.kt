@@ -600,7 +600,9 @@ private fun DayCell(
         }
         val selectedEntry = (selection as? CalendarSelection.Entry)?.entry
         day.entries.forEach { entry ->
-            WithTooltip(listOfNotNull(entry.kindLabel, entry.title, entry.offTargetLabel(LocalUnits.current)).joinToString(" · ")) {
+            val unshared = UNSHARED_DETAIL.takeIf { entry.state == EntryState.UNSHARED }
+            val tooltip = listOfNotNull(entry.kindLabel, entry.title, entry.offTargetLabel(LocalUnits.current), unshared)
+            WithTooltip(tooltip.joinToString(" · ")) {
                 val alpha =
                     when {
                         entry in moving -> MOVING_ALPHA
@@ -723,6 +725,7 @@ private fun WorkoutDetail(
                 EntryState.PLANNED -> Tag(if (entry.notApplied) NOT_APPLIED else "Planned")
                 EntryState.UNPLANNED -> Tag("Not in the plan")
                 EntryState.NOTE -> Tag("Calendar note")
+                EntryState.UNSHARED -> Tag("Not a run")
             }
             if (entry.fromAppliedPlan) Tag(FROM_APPLIED_PLAN)
             // Off target is a neutral tag led by a warning triangle, never a colour alone.
@@ -750,6 +753,7 @@ private fun WorkoutDetail(
             )
         }
         if (entry.state == EntryState.MISSED) Muted("Not completed by the end of its day.")
+        if (entry.state == EntryState.UNSHARED) Muted(UNSHARED_DETAIL)
         CalendarHolder.activityUrl(entry)?.let { url ->
             AppButton("Open in intervals.icu", { uriHandler.openUri(url) }, kind = ButtonKind.GHOST)
         }

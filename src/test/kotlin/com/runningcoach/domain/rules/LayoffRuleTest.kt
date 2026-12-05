@@ -388,6 +388,19 @@ class LayoffRuleTest {
         assertTrue(analyse(withEmptyRuns, today).isNotEmpty())
     }
 
+    @Test
+    fun `a Strava stub or a typed activity that is not a run inside the gap does not end it (user report 2026-12-05)`() {
+        val today = LocalDate.of(2027, 3, 17)
+        val inGap = LocalDate.of(2027, 3, 8)
+        // intervals.icu shares a Strava import as a stub: no type, name or figures.
+        val stub = RunActivity("stub", inGap.atTime(18, 0), null, null, null, null, false, null)
+        val walk = RunActivity("walk", inGap.plusDays(1).atTime(9, 0), "Walk", mi(2.0), 2400, 2400, false, null)
+        val withNonRuns = activities(10, 3) + stub + walk
+
+        assertEquals(analyse(activities(10, 3), today), analyse(withNonRuns, today))
+        assertTrue(analyse(withNonRuns, today).isNotEmpty())
+    }
+
     private fun span(
         kind: SpanKind,
         first: LocalDate,

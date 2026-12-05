@@ -1,5 +1,6 @@
 package com.runningcoach.ui
 
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -18,7 +19,7 @@ val DayEntry.look: ChipLook
         when (state) {
             EntryState.COMPLETED, EntryState.UNPLANNED -> ChipLook.DONE
             EntryState.MISSED -> ChipLook.MISSED
-            EntryState.PLANNED, EntryState.NOTE -> ChipLook.PLANNED
+            EntryState.PLANNED, EntryState.NOTE, EntryState.UNSHARED -> ChipLook.PLANNED
         }
 
 /**
@@ -41,13 +42,19 @@ fun DayEntry.chipMeta(
     return if (notApplied) listOfNotNull(figure, NOT_APPLIED).joinToString(" · ") else figure
 }
 
+/** The title of an activity the intervals.icu API shares without its type: a Strava import. */
+const val UNSHARED_TITLE = "Strava activity"
+
+/** What the drawer says of an [EntryState.UNSHARED] activity. */
+const val UNSHARED_DETAIL = "Details aren't shared through the intervals.icu API."
+
 /** How a chip and the drawer mark a workout of a plan that is not applied (move SPEC AC 11). */
 const val NOT_APPLIED = "Not applied"
 
 /** How the drawer marks a run of the applied plan's workout while another plan is shown (move SPEC AC 12). */
 const val FROM_APPLIED_PLAN = "From your applied plan"
 
-/** What kind of entry [this] is in words: Race, its zone, Run, Note or Workout. */
+/** What kind of entry [this] is in words: Race, its zone, Run, Note, Activity or Workout. */
 val DayEntry.kindLabel: String
     get() =
         when {
@@ -55,6 +62,7 @@ val DayEntry.kindLabel: String
             zone != null -> zone.displayName
             state == EntryState.UNPLANNED -> "Run"
             state == EntryState.NOTE -> "Note"
+            state == EntryState.UNSHARED -> "Activity"
             else -> "Workout"
         }
 
@@ -65,13 +73,17 @@ fun DayEntry.offTargetLabel(units: Units): String? =
         "$seconds s/${units.distanceLabel} ${if (miss < 0) "fast" else "slow"}"
     }
 
-/** The colour of [entry]'s chip: race, zone, easy for an unplanned run, neutral for an unknown workout or a note. */
+/**
+ * The colour of [entry]'s chip: race, zone, easy for an unplanned run, the theme outline for an activity that is not a
+ * run, neutral for an unknown workout or a note.
+ */
 @Composable
 fun entryColor(entry: DayEntry): Color =
     when {
         entry.race -> ext.race
         entry.zone != null -> ext.zone(entry.zone)
         entry.state == EntryState.UNPLANNED -> ext.zone(Zone.E)
+        entry.state == EntryState.UNSHARED -> MaterialTheme.colorScheme.outline
         else -> ext.zoneRest
     }
 

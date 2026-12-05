@@ -32,7 +32,17 @@ only advice is given (Daniels' Running Formula, ch. 9).
 
 Decision: a past day is missed when it has no counted run, or when an UNAVAILABLE SICK or INJURED span of the
 intervals.icu calendar covers it, whether or not runs were recorded on it; a span without an availability field is
-UNAVAILABLE. The layoff is the latest stretch of six or more consecutive missed days, so a span counts together with
+UNAVAILABLE. A counted run is a Run, TrailRun or VirtualRun with a distance. A day holding only another activity is
+missed, and so is one holding only a Strava stub (below): it may hide a run, but nothing the API shares says so, and a
+layoff card the athlete can reject is the safer mistake.
+
+Decision (user report, 2026-12-05): intervals.icu's API returns an activity imported from Strava as a stub: its `id`,
+`start_date_local`, `source` `STRAVA` and a `_note` that Strava activities are not available via the API, with no type,
+name or figures. An activity without a type is never a run: it is left out of Recent runs, run counts, volume, the
+hard-efforts list, anchors and the analysis, and pairs with no planned workout (a stub has no `paired_event_id`). The
+calendar shows it as a neutral "Strava activity" chip that says its details aren't shared through the API. Recent
+runs lists runs only (Run, TrailRun, VirtualRun), never a typed walk, yoga or strength session. `app default (no book
+source)`. The layoff is the latest stretch of six or more consecutive missed days, so a span counts together with
 the run gap it lies in or touches, and separate stretches never add up. With no runs from 20 to 30 Nov and SICK 24–27
 Nov that is 11 days; with a run every day it is 4, too few to trigger the rule. A NORMAL or LIMITED illness span, a
 HOLIDAY span and an away period add no days of their own, and neither does an away stretch the plan was built around.
@@ -52,8 +62,12 @@ later, a run arriving late) never moves the goal twice for the same days. Past f
 instead. With no goal set there is no goal card: the rule's other cards say nothing of a goal, and a goal can be set
 or changed at any time from the plan view on the Suggestions page. A goal is at most 24 hours.
 
-Source: [LayoffRule.kt](/src/main/kotlin/com/runningcoach/domain/rules/LayoffRule.kt)
-Test: [LayoffRuleTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/LayoffRuleTest.kt)
+Source: [LayoffRule.kt](/src/main/kotlin/com/runningcoach/domain/rules/LayoffRule.kt),
+[CalendarMonth.kt](/src/main/kotlin/com/runningcoach/ui/CalendarMonth.kt),
+[DashboardHolder.kt](/src/main/kotlin/com/runningcoach/ui/DashboardHolder.kt)
+Test: [LayoffRuleTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/LayoffRuleTest.kt),
+[MonthGridTest.kt](/src/test/kotlin/com/runningcoach/ui/MonthGridTest.kt),
+[DashboardHolderTest.kt](/src/test/kotlin/com/runningcoach/ui/DashboardHolderTest.kt)
 
 ### §6 rule 1: Weekly volume ceiling and progression
 

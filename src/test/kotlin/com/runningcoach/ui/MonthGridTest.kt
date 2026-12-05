@@ -1,7 +1,9 @@
 package com.runningcoach.ui
 
 import com.runningcoach.app.DtoMapping
+import com.runningcoach.data.ActivityDto
 import com.runningcoach.data.AwayPeriodRecord
+import com.runningcoach.data.IntervalsJson
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CalendarSpan
@@ -20,6 +22,7 @@ import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.Zone
 import com.runningcoach.testing.RepoFiles
+import com.runningcoach.ui.components.ChipLook
 import com.runningcoach.ui.theme.DarkExtended
 import com.runningcoach.ui.theme.LightExtended
 import org.junit.jupiter.api.Test
@@ -224,6 +227,37 @@ class MonthGridTest {
         val unplanned = entries.single { it.state == EntryState.UNPLANNED }
         assertEquals("a9", unplanned.activity?.id)
         assertEquals(LocalDate.of(2026, 12, 4), unplanned.date)
+    }
+
+    @Test
+    fun `a Strava stub is a neutral activity chip, never a run, and leaves its day's workout missed (user report 2026-12-05)`() {
+        // intervals.icu shares a Strava import as a stub: its id, start, source and a note, no type, name or figures.
+        val stub =
+            DtoMapping.activity(
+                IntervalsJson.decodeFromString(
+                    ActivityDto.serializer(),
+                    """{"id":"i700001","start_date_local":"2026-12-01T18:00:00","source":"STRAVA",""" +
+                        """"_note":"STRAVA activities are not available via the API"}""",
+                ),
+                null,
+            )
+        val day = stub.startDateLocal.toLocalDate()
+        val workout = event(10, day, easy.id)
+
+        val weeks = MonthGrid.build(YearMonth.of(2026, 12), listOf(workout), listOf(stub), mapOf(easy.id to easy), today)
+
+        val entries =
+            weeks
+                .first()
+                .days
+                .single { it.date == day }
+                .entries
+        assertEquals(EntryState.MISSED, entries.single { it.event?.id == 10L }.state)
+        val chip = entries.single { it.event == null }
+        assertEquals(Triple(EntryState.UNSHARED, UNSHARED_TITLE, "i700001"), Triple(chip.state, chip.title, chip.activity?.id))
+        assertEquals(Triple("Activity", ChipLook.PLANNED, null), Triple(chip.kindLabel, chip.look, chip.chipMeta(Units.MILES)))
+        assertEquals(listOf(1, 0, 1), weeks.first().let { listOf(it.planned, it.done, it.missed) })
+        assertEquals(0.0, weeks.first().doneDistanceM)
     }
 
     @Test

@@ -27,8 +27,9 @@ import java.time.temporal.TemporalAdjusters
 import kotlin.math.abs
 
 /**
- * What one calendar chip shows: a planned workout and its outcome, a run with no planned workout, or a calendar event
- * that is neither a workout nor a span (a note or race marker). Only [planned] states count as planned runs.
+ * What one calendar chip shows: a planned workout and its outcome, a run with no planned workout, a calendar event
+ * that is neither a workout nor a span (a note or race marker), or an activity the intervals.icu API shares without
+ * its type ([UNSHARED], a Strava import), which is never a run. Only [planned] states count as planned runs.
  */
 enum class EntryState(
     val planned: Boolean,
@@ -38,6 +39,7 @@ enum class EntryState(
     MISSED(true),
     UNPLANNED(false),
     NOTE(false),
+    UNSHARED(false),
 }
 
 /**
@@ -260,8 +262,8 @@ object MonthGrid {
     /**
      * One chip per event that is not a span: a WORKOUT in its [CalendarMapper.eventStatuses] state, any other category
      * as a NOTE on its start date, a race marker among them (AC 27); plus one UNPLANNED chip per run paired with none of
-     * [events]. A chip's workout is the one its event's plan link names, or for an event without one, the one [moved]
-     * maps it to (move SPEC AC 132).
+     * [events], and one UNSHARED chip per activity without a type. A chip's workout is the one its event's plan link
+     * names, or for an event without one, the one [moved] maps it to (move SPEC AC 132).
      */
     fun entries(
         events: List<CalendarEvent>,
@@ -308,7 +310,24 @@ object MonthGrid {
                         activity = run,
                     )
                 }
-        return (planned + unplanned).sortedBy { it.date }
+        val unshared =
+            activities
+                .filter { it.type == null }
+                .map { activity ->
+                    DayEntry(
+                        date = activity.startDateLocal.toLocalDate(),
+                        title = UNSHARED_TITLE,
+                        state = EntryState.UNSHARED,
+                        zone = null,
+                        race = false,
+                        plannedDistanceM = null,
+                        plannedTimeSec = null,
+                        event = null,
+                        workout = null,
+                        activity = activity,
+                    )
+                }
+        return (planned + unplanned + unshared).sortedBy { it.date }
     }
 
     /** A chip of [workout] on [date] in [state]: its zone, race mark and volumes from the workout, [event] and [activity] as given. */

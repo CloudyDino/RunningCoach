@@ -18,6 +18,7 @@ import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.PlanWorkout
+import com.runningcoach.domain.RUN_TYPES
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WeekVolume
@@ -68,9 +69,9 @@ data class PlanContext(
 }
 
 /**
- * The selected athlete's last [DASHBOARD_WEEKS] weeks; [recent] is newest first. [plan] is null until it is read, and
- * stays null with [planUnavailable] set when it could not be read. [ceilingM] is the effective ceiling the weekly chart
- * marks, null for none; [loadedAt] is when the last load finished.
+ * The selected athlete's last [DASHBOARD_WEEKS] weeks; [recent] is their runs, newest first. [plan] is null until it is
+ * read, and stays null with [planUnavailable] set when it could not be read. [ceilingM] is the effective ceiling the
+ * weekly chart marks, null for none; [loadedAt] is when the last load finished.
  */
 data class DashboardState(
     val loading: Boolean = false,
@@ -130,7 +131,7 @@ class DashboardHolder(
             mutableState.update {
                 it.copy(
                     today = today,
-                    recent = activities.sortedByDescending { a -> a.startDateLocal },
+                    recent = activities.filter { a -> a.type in RUN_TYPES }.sortedByDescending { a -> a.startDateLocal },
                     weeks = Analytics.weeklyVolumes(activities, from, today),
                     wellness = Analytics.wellnessSeries(wellness),
                 )

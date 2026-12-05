@@ -195,6 +195,9 @@ the Medium width every card stacks.
   its main-zone steps (`paceMissSecPerMi`, CalendarMonth.kt) is off target: its chip shows a small warning triangle in
   `attentionText` after its check, the chip's tooltip adds the miss ("12 s/mi fast"), and the drawer adds a neutral tag
   led by the triangle beside "Done".
+- An activity the intervals.icu API shares without its type (a Strava import) is a "Strava activity" chip, outlined in
+  the theme's `outline` with no figure or check, so it never reads as a run; its tooltip and the drawer say its details
+  aren't shared through the API.
 
 ## Narrow windows
 
