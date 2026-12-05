@@ -98,6 +98,18 @@ class RealignActionsUiTest {
 
     @OptIn(ExperimentalTestApi::class)
     @Test
+    fun `the card says a Race plan rebuilds its taper for the race, which realignment recomputes (COR-7)`() =
+        withHolder { holder ->
+            runComposeUiTest {
+                setContent { RunningCoachTheme(ThemeMode.DARK) { RealignCard(holder) } }
+
+                onNodeWithText("a Race plan keeps its race and rebuilds its taper for the race", substring = true).assertExists()
+                onNodeWithText("keeps its race and taper", substring = true).assertDoesNotExist()
+            }
+        }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
     fun `AC 77 an Away card offering Realign shows the action, which opens the card, and one that does not shows none`() {
         var opened = false
         val offered = away(realignOffered = true)
