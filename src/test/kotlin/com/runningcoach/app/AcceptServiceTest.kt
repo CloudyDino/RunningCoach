@@ -419,6 +419,94 @@ class AcceptServiceTest {
         }
 
     @Test
+    fun `move AC 149 and 152 an accepted Rule 4 edit drops its workout's deviations and keeps every other under its own id`() =
+        runTest {
+            // A Rule 4 Accept rewrites its workout in place, under the same id: no session gets a new id, so every other
+            // workout's deviation, lapsed ones too, is carried through untouched, and the rewritten one's are dropped.
+            Intervals()
+            val edited = AcceptedDeviationRecord(WORKOUT_ID, workoutDate.toString(), "Race taper", null, "Tune-up race")
+            val editedLapsed = AcceptedDeviationRecord(WORKOUT_ID, "${workoutDate.minusDays(1)}", "Limited day", null, "Moved since")
+            val other = AcceptedDeviationRecord(OTHER_WORKOUT_ID, "${workoutDate.plusDays(2)}", "Race taper", null, "Club relay")
+            val otherLapsed = AcceptedDeviationRecord(OTHER_WORKOUT_ID, "${workoutDate.plusDays(1)}", "Limited day", null, "Short day")
+            val record =
+                PlanRecord(
+                    FOLDER_ID,
+                    OWNER,
+                    COACHED,
+                    MethodId.DANIELS.name,
+                    acceptedDeviations = listOf(edited, other, editedLapsed, otherLapsed),
+                )
+            val store = PreferencesStore(dir.resolve("preferences.json"))
+            store.update { it.copy(plans = mapOf(FOLDER_ID.toString() to record)) }
+            val rule4 =
+                syntheticSuggestion(
+                    ruleId = RuleIds.rule(4),
+                    reason = "Interval (I) work within three weeks of race week peaks VO2max too late: run these reps at T pace instead.",
+                    citation = "Daniels' Running Formula ch. 4",
+                    targetWorkoutId = WORKOUT_ID,
+                    targetDate = workoutDate,
+                    before = RulesEngine.snapshot(analysed().single()),
+                    after = WorkoutSnapshot(derivedTitle, null, "- Easy 30m 9:00/mi-10:00/mi Pace"),
+                    fingerprint = "rule-4-accept",
+                )
+
+            val result = assertIs<AcceptResult.Success>(service().accept(rule4, context.copy(analysedRecord = record)))
+
+            assertEquals(null, result.warning)
+            assertEquals(
+                listOf("PUT /athlete/$OWNER/workouts/$WORKOUT_ID", "PUT /athlete/$COACHED/training-plan"),
+                server.writes().map { "${it.method} ${it.path}" },
+            )
+            assertEquals(
+                listOf(other, otherLapsed),
+                store
+                    .load()
+                    .plans
+                    .getValue(FOLDER_ID.toString())
+                    .acceptedDeviations,
+            )
+        }
+
+    @Test
+    fun `move AC 152 a preferences failure dropping the edited workout's deviations still re-applies and verifies, and says so`() =
+        runTest {
+            Intervals()
+            val edited = AcceptedDeviationRecord(WORKOUT_ID, workoutDate.toString(), "Back-to-back hard days", null, "Club night")
+            val record = PlanRecord(FOLDER_ID, OWNER, COACHED, MethodId.DANIELS.name, acceptedDeviations = listOf(edited))
+            val store = PreferencesStore(dir.resolve("preferences.json"))
+            store.update { it.copy(plans = mapOf(FOLDER_ID.toString() to record)) }
+            val service = service()
+            // The preferences file still reads, but nothing can be written beside it.
+            assertTrue(dir.toFile().setWritable(false))
+            val result =
+                try {
+                    service.accept(suggestion(), context.copy(analysedRecord = record))
+                } finally {
+                    dir.toFile().setWritable(true)
+                }
+
+            val success = assertIs<AcceptResult.Success>(result)
+            assertEquals(AcceptService.DEVIATIONS_NOT_DROPPED, success.warning)
+            assertEquals(
+                listOf("PUT /athlete/$OWNER/workouts/$WORKOUT_ID", "PUT /athlete/$COACHED/training-plan"),
+                server.writes().map { "${it.method} ${it.path}" },
+            )
+            assertTrue(success.report.checks.isNotEmpty())
+            assertEquals(
+                listOf(WrittenObject(WrittenObject.WORKOUT, "$WORKOUT_ID"), WrittenObject(WrittenObject.TRAINING_PLAN, COACHED)),
+                success.written,
+            )
+            assertEquals(
+                listOf(edited),
+                store
+                    .load()
+                    .plans
+                    .getValue(FOLDER_ID.toString())
+                    .acceptedDeviations,
+            )
+        }
+
+    @Test
     fun `AC 100 a workout PUT failing after all retries is a failure naming the call and no training-plan PUT`() =
         runTest {
             Intervals(failWorkoutPut = true)

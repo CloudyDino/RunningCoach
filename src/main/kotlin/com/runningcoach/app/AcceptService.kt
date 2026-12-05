@@ -12,16 +12,21 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 
 sealed interface AcceptResult {
-    /** The edit was written and the folder read back passed every check; [written] lists each changed object (AC 102). */
+    /**
+     * The edit was written and the folder read back passed every check; [written] lists each changed object (AC 102).
+     * [warning] says what of the app's own record could not be updated after it.
+     */
     data class Success(
         val written: List<WrittenObject>,
         val report: VerificationReport,
+        val warning: String? = null,
     ) : AcceptResult
 
     /** The edit was written but the folder read back failed [failingChecks]; nothing was written after (AC 103). */
     data class VerificationFailed(
         val written: List<WrittenObject>,
         val report: VerificationReport,
+        val warning: String? = null,
     ) : AcceptResult {
         val failingChecks: List<String> get() = report.failing.map { it.name }
     }
@@ -114,16 +119,32 @@ class AcceptService(
         }
         val written = mutableListOf(workout)
         // Once the workout is written, every later failure is reported with it rather than thrown past it.
+        val result =
+            try {
+                afterWorkoutPut(ctx, workoutId, athleteId, pre, appliedStart, written)
+            } catch (e: IntervalsApiException) {
+                val call = "${e.method} ${e.path}"
+                AcceptResult.Failure(call, written.toList(), "$call failed after the workout was written (${e.message}).")
+            }
+        // The record follows the written workout last, whatever the re-apply and read-back found; failing, it never
+        // undoes or hides them.
         return try {
             dropDeviations(ctx, workoutId)
-            afterWorkoutPut(ctx, workoutId, athleteId, pre, appliedStart, written)
-        } catch (e: IntervalsApiException) {
-            val call = "${e.method} ${e.path}"
-            AcceptResult.Failure(call, written.toList(), "$call failed after the workout was written (${e.message}).")
+            result
         } catch (e: PreferencesException) {
-            AcceptResult.Failure(PREFERENCES_CALL, written.toList(), "${e.message} The workout was written; its accepted deviations stand.")
+            session.services.logger("Accepted deviations of workout $workoutId not dropped: ${e.message}")
+            result.withDeviationsUnstored()
         }
     }
+
+    /** This result once the edited workout's accepted deviations could not be dropped from its plan record. */
+    private fun AcceptResult.withDeviationsUnstored(): AcceptResult =
+        when (this) {
+            is AcceptResult.Success -> copy(warning = DEVIATIONS_NOT_DROPPED)
+            is AcceptResult.VerificationFailed -> copy(warning = DEVIATIONS_NOT_DROPPED)
+            is AcceptResult.Failure -> copy(message = "$message $DEVIATIONS_NOT_DROPPED")
+            else -> this
+        }
 
     /**
      * Removes from [ctx]'s plan record the deviations accepted for workout [workoutId], whose session the edit just
@@ -193,6 +214,9 @@ class AcceptService(
     companion object {
         /** [AcceptResult.NotWritable.reason] for a workout dated before today, or undated (AC 104). */
         const val PAST_WORKOUT_REASON = "workout is dated before today"
+
+        /** What an Accept says when the workout was written but its accepted deviations could not be dropped (move SPEC AC 152). */
+        const val DEVIATIONS_NOT_DROPPED = "Change applied; couldn't update its accepted deviations in the preferences file."
 
         /** [AcceptResult.NotWritable.reason] for the applied plan when its applied start, [applied], is missing or not a Monday. */
         fun noMondayAppliedStartReason(applied: String?): String {

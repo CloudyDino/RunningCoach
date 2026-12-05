@@ -138,11 +138,13 @@ fun AcceptResultView(
             Receipt(headline, acceptedDetail(result.written, result.report)) {
                 if (!settings && onViewCalendar != null) AppButton("View in Calendar", onViewCalendar, kind = ButtonKind.PRIMARY)
             }
+            result.warning?.let { Notice(it, tone = Tone.ATTENTION) }
             if (!result.report.passed) Panel(Modifier.fillMaxWidth()) { VerificationReportView(result.report) }
         }
         is AcceptResult.VerificationFailed ->
             Panel(Modifier.fillMaxWidth()) {
                 Notice("Written, but verification failed: ${result.failingChecks.joinToString(", ")}", tone = Tone.DANGER)
+                result.warning?.let { Notice(it, tone = Tone.ATTENTION) }
                 result.written.forEach { Muted("${it.type} ${it.id}") }
                 VerificationReportView(result.report)
             }
