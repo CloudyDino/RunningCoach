@@ -150,12 +150,13 @@ data class MoveState(
  * Loads the calendar for the selected athlete, and again, back on the applied plan, whenever another athlete is
  * selected, or after any write for the session finishes. Folder and plan reloads, folder choice and month navigation run
  * independently, so none cancels another; every one that builds the grid first makes sure today is known. The move of a
- * workout is checked and written by [moves] (move SPEC C21).
+ * workout is checked and written by [moves] (move SPEC C21); [onMoved] runs after a save that may have written.
  */
 class CalendarHolder(
     private val session: AthleteSession,
     private val scope: CoroutineScope,
     private val moves: MoveService = MoveService(session),
+    private val onMoved: () -> Unit = {},
 ) {
     private val mutableState = MutableStateFlow(CalendarState())
     val state: StateFlow<CalendarState> = mutableState.asStateFlow()
@@ -505,6 +506,9 @@ class CalendarHolder(
         return scope.launch {
             try {
                 val result = moves.save(preview, move.accepted, move.reason, athleteId)
+                if (result is MoveSaveResult.Success || result is MoveSaveResult.VerificationFailed || result is MoveSaveResult.Failure) {
+                    onMoved()
+                }
                 if (session.selectedAthleteId.value == athleteId) updateMove(move.workoutId) { it.saved(result) }
             } catch (e: CancellationException) {
                 throw e

@@ -100,14 +100,8 @@ class SuggestionsHolder(
     /** Each analysed athlete's writable suggestions in their last analysis, kept across athlete switches (SPEC AC 102). */
     val pendingWritable: StateFlow<Map<String, Int>> = writable.asStateFlow()
 
-    /** How many writes had finished when the latest analysis began: those it reads the outcome of. */
-    private var analysedWrites = session.writes.finishedWrites.value
-
     init {
         scope.launch { session.writingFlow().collect { writing -> mutableState.update { it.copy(writing = writing) } } }
-        // A write elsewhere (a plan created or applied, a move saved) changes what the analysis finds; one this holder
-        // analyses again after is already covered.
-        scope.launch { session.writes.finishedWrites.collect { if (it > analysedWrites) markStale() } }
         session.onAthleteChange(scope) {
             // Never show the previous athlete's suggestions or result; the new athlete starts on its applied plan.
             mutableState.update { SuggestionsState(writing = it.writing) }
@@ -120,8 +114,9 @@ class SuggestionsHolder(
     fun analyse(): Job = analyseWith(methodOverride = null)
 
     /**
-     * Marks the analysis out of date after its inputs changed on another tab (an away period saved or deleted, a write
-     * finished), so a screen showing it analyses again at once, and one shown later when it opens ([analyseIfStale]).
+     * Marks the analysis out of date after its inputs changed on another tab (an away period saved or deleted, a plan
+     * written, a move saved), so a screen showing it analyses again at once, and one shown later when it opens
+     * ([analyseIfStale]).
      */
     fun markStale() = mutableState.update { it.copy(stale = true) }
 
@@ -342,7 +337,6 @@ class SuggestionsHolder(
 
     private fun analyseWith(methodOverride: MethodId?): Job {
         // This analysis reads the inputs as they are now, so a change marked before it is covered.
-        analysedWrites = session.writes.finishedWrites.value
         mutableState.update { it.copy(stale = false) }
         return loads.launch {
             // Until this analysis succeeds, the previous one's cards belong to another folder or to the plan before a write.

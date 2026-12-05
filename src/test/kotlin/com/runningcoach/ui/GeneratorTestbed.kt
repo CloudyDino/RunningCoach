@@ -52,18 +52,20 @@ internal class GeneratorTestbed(
 
     /**
      * A holder whose coroutines and preference I/O run on [scope]'s scheduler, and generation there too unless on
-     * [compute]; its own coroutines in [holderScope], by default [scope]'s background scope.
+     * [compute]; its own coroutines in [holderScope], by default [scope]'s background scope; [onWritten] runs after each
+     * write that may have created anything.
      */
     fun holder(
         scope: TestScope,
         compute: CoroutineDispatcher? = null,
         holderScope: CoroutineScope = scope.backgroundScope,
+        onWritten: () -> Unit = {},
     ): Pair<AthleteSession, GeneratorHolder> {
         val dispatcher = StandardTestDispatcher(scope.testScheduler)
         val services = AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, dispatcher)
         val session = AthleteSession(testClient(server), OWNER, listOf(OWNER, COACHED), services)
         val holder =
-            GeneratorHolder(session, PlanWriter(session, VerificationRunner(session)), holderScope, compute ?: dispatcher)
+            GeneratorHolder(session, PlanWriter(session, VerificationRunner(session)), holderScope, compute ?: dispatcher, onWritten)
         // Starts the athlete-change and write-lock collectors before the test acts.
         scope.testScheduler.runCurrent()
         return session to holder

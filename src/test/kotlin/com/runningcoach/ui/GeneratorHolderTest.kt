@@ -560,9 +560,9 @@ class GeneratorHolderTest {
         }
 
     @Test
-    fun `a create and apply reloads the Dashboard and marks the analysis stale, which the Suggestions screen then runs`() =
+    fun `a create and apply over the applied plan reloads the Dashboard and stales the analysis once written, not at its prompt`() =
         runTest {
-            ownerActivities()
+            ownerActivities(appliedPlanId = APPLIED_ID)
             ownerWrites()
             // Only the Dashboard and the analysis read wellness, and the analysis only once it runs again.
             var wellnessRead: CompletableDeferred<Unit>? = null
@@ -570,8 +570,9 @@ class GeneratorHolderTest {
                 wellnessRead?.complete(Unit)
                 respondJson("[]")
             }
-            val (session, holder) = holder()
+            var markStale: () -> Unit = {}
             // Wired as the app wires them, on the same session.
+            val (session, holder) = bed.holder(this, onWritten = { markStale() })
             val dashboard = DashboardHolder(session, backgroundScope)
             val verify = VerificationRunner(session)
             val suggestions =
@@ -583,13 +584,17 @@ class GeneratorHolderTest {
                     ThresholdWriter(session),
                     RevisionService(session, PlanWriter(session, verify)),
                 )
+            markStale = suggestions::markStale
             holder.previewValidPlan()
             dashboard.refresh().join()
             suggestions.analyse().join()
-            assertFalse(suggestions.state.value.stale)
+            holder.createAndApply().join()
+            advanceUntilIdle()
+            assertNotNull(holder.state.value.replacePrompt)
+            assertFalse(suggestions.state.value.stale, "the prompt wrote nothing")
             val reloaded = CompletableDeferred<Unit>().also { wellnessRead = it }
 
-            holder.createAndApply().join()
+            holder.confirmReplace().join()
             advanceUntilIdle()
 
             assertTrue(assertIs<CreateResult.Success>(holder.state.value.result).applied)

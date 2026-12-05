@@ -49,9 +49,12 @@ class CalendarMoveHolderTest {
 
     private lateinit var session: AthleteSession
 
+    /** How many times the holder said a save may have written. */
+    private var moved = 0
+
     private suspend fun TestScope.loaded(vararg coached: String): CalendarHolder {
         session = calendar.session(*coached)
-        val holder = CalendarHolder(session, backgroundScope)
+        val holder = CalendarHolder(session, backgroundScope) { moved++ }
         holder.refresh().join()
         return holder
     }
@@ -649,9 +652,11 @@ class CalendarMoveHolderTest {
                     .check.changes
             assertEquals(2, swap.size)
 
+            assertEquals(0, moved)
             holder.saveMove()!!.join()
 
             assertTrue(holder.move().verified, "${holder.move().report}")
+            assertEquals(1, moved, "the analysis is told")
             assertEquals(swap, holder.move().landing)
             val reread = holder.state.first { s -> !s.loading && shownSwap(s.move, s.weeks).isEmpty() }
             assertEquals(swap, reread.move?.landing, "kept, but the grid shows the swap itself")

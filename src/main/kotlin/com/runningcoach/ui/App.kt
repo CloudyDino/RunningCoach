@@ -212,9 +212,10 @@ private fun Shell(
     val realign = remember { RealignHolder(session, analysis, revisions, sessionScope, Dispatchers.Default) { suggestions.analyse() } }
     val dashboard = remember { DashboardHolder(session, sessionScope, analysis) }
     val summaries = remember { AthleteSummariesHolder(session, sessionScope, suggestions.pendingWritable) }
-    val calendar = remember { CalendarHolder(session, sessionScope) }
+    // A plan written or a move saved on another tab changes what the analysis finds.
+    val calendar = remember { CalendarHolder(session, sessionScope, onMoved = suggestions::markStale) }
     val generator =
-        remember { GeneratorHolder(session, writer, sessionScope, Dispatchers.Default).also { it.load() } }
+        remember { GeneratorHolder(session, writer, sessionScope, Dispatchers.Default, suggestions::markStale).also { it.load() } }
     val awayPeriods =
         remember {
             // The plan builder's inputs, the calendar and the analysis read away periods, so each change reloads the first

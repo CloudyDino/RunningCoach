@@ -50,13 +50,15 @@ import java.time.LocalDate
 
 /**
  * Builds a plan for the selected athlete from the form, anchors and volume ceiling. Loading and previewing only read
- * from intervals.icu (AC 81); plan validation and generation run on [compute], never on the UI thread.
+ * from intervals.icu (AC 81); plan validation and generation run on [compute], never on the UI thread. [onWritten] runs
+ * after a write that may have created anything in intervals.icu.
  */
 class GeneratorHolder(
     private val session: AthleteSession,
     private val writer: PlanWriter,
     private val scope: CoroutineScope,
     private val compute: CoroutineDispatcher,
+    private val onWritten: () -> Unit = {},
 ) {
     private val mutableState = MutableStateFlow(GeneratorState())
     val state: StateFlow<GeneratorState> = mutableState.asStateFlow()
@@ -131,6 +133,7 @@ class GeneratorHolder(
             { info -> mutableState.update { it.copy(replacePrompt = info) } },
             { athleteId, result, replaced ->
                 written(result)?.let { name -> loaded = loaded.copy(takenNames = loaded.takenNames + name) }
+                if (result is CreateResult.Success || result is CreateResult.Failure) onWritten()
                 if (result !is CreateResult.Busy || athleteId == session.selectedAthleteId.value) {
                     deliver(WriteOutcome(athleteId, result, null, replaced))
                 }
