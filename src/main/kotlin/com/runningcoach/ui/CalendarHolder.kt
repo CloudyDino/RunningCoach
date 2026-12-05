@@ -218,8 +218,9 @@ class CalendarHolder(
 
     /**
      * Reloads folders and the applied plan, the plan records and the athlete's away periods, the selected folder's
-     * workouts and the month on the grid, which is built once from all of them; keeps the selected folder while it
-     * exists, else selects the applied plan. Once it ends, or fails, a saved move whose writes finished before it began
+     * workouts and the month on the grid, which is built once from all of them; follows the applied plan when it was the
+     * one selected, so a plan a write applied shows at once, else keeps the selected folder while it exists, else selects
+     * the applied plan. Once it ends, or fails, a saved move whose writes finished before it began
      * stops showing its sessions over the grid ([MoveState.landing]): the grid shows them as read, or the error.
      */
     fun refresh(): Job {
@@ -237,9 +238,17 @@ class CalendarHolder(
         this@CalendarHolder.records = records.associateBy { it.folderId }
         applyAway(prefs?.settings(athleteId)?.awayPeriods)
         val appliedPlanId = plan.trainingPlanId
-        val selected = state.value.selectedFolderId?.takeIf { id -> folders.any { it.id == id } } ?: appliedPlanId
         val today = session.today(plan)
+        var selected: Long? = null
+        var switched = false
         mutableState.update {
+            // The applied plan stays selected when a write applies another; a plan the user picked that was not applied
+            // stays theirs while it exists.
+            val onApplied = it.selectedFolderId == null || it.selectedFolderId == it.appliedPlanId
+            val kept = it.selectedFolderId?.takeIf { id -> folders.any { f -> f.id == id } }
+            selected = appliedPlanId.takeIf { onApplied } ?: kept ?: appliedPlanId
+            // Another plan closes the previous one's move, as choosing it in the picker does (move SPEC AC 73).
+            switched = it.selectedFolderId != null && selected != it.selectedFolderId && !it.savingMove
             it.copy(
                 folders = folders,
                 methods = records.mapNotNull { r -> r.methodId?.let { r.folderId to it } }.toMap(),
@@ -247,8 +256,10 @@ class CalendarHolder(
                 selectedFolderId = selected,
                 today = today,
                 month = it.month ?: YearMonth.from(today),
+                move = it.move.takeUnless { switched },
             )
         }
+        if (switched) listOfNotNull(statusJob, previewJob).forEach(Job::cancel)
         loadCalendar(selected, rebuild = false)
         monthLoads.launch { rereading(writes) { loadMonth(writes) } }.join()
     }
@@ -717,14 +728,20 @@ class CalendarHolder(
         }
     }
 
+    /**
+     * A load of [kind] reporting its status. A failed read of the grid's plan or month leaves rows built for another plan
+     * or month, so they and the open detail go, and only the error shows until a read succeeds (RR-2).
+     */
     private fun runner(kind: Kind) =
         LoadRunner(scope) { loading, error ->
             statuses[kind] = loading to error
             mutableState.update {
-                it.copy(
-                    loading = statuses.values.any { s -> s.first },
-                    error = Kind.entries.firstNotNullOfOrNull { k -> statuses[k]?.second },
-                )
+                val status =
+                    it.copy(
+                        loading = statuses.values.any { s -> s.first },
+                        error = Kind.entries.firstNotNullOfOrNull { k -> statuses[k]?.second },
+                    )
+                if (error != null && kind != Kind.AWAY) status.copy(weeks = emptyList(), selection = null) else status
             }
         }
 

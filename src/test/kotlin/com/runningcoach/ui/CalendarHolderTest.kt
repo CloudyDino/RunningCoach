@@ -494,6 +494,133 @@ class CalendarHolderTest {
             session.close()
         }
 
+    /**
+     * A calendar whose applied plan is [applied]'s, folders 7 to 10 in the library (10 a new Monday plan), and whose
+     * event reads fail while [eventsFail] says so.
+     */
+    private fun switchingPlans(
+        applied: () -> Long,
+        eventsFail: () -> Boolean = { false },
+    ) {
+        server.on(HttpMethod.Get, "/athlete/$OWNER/training-plan") { respondJson("""{"training_plan_id":${applied()}}""") }
+        server.onJson(
+            HttpMethod.Get,
+            "/athlete/$OWNER/folders",
+            body =
+                """
+                [{"id":7,"name":"Wednesday plan","start_date_local":"2027-03-03T00:00:00"},
+                 {"id":8,"name":"Monday plan","start_date_local":"2027-03-01T00:00:00"},
+                 {"id":10,"name":"New plan","start_date_local":"2027-03-01T00:00:00"}]
+                """.trimIndent(),
+        )
+        server.onJson(
+            HttpMethod.Get,
+            "/athlete/$OWNER/workouts",
+            body = """[{"id":81,"folder_id":8,"day":0,"name":"Easy"},{"id":101,"folder_id":10,"day":1,"name":"Long"}]""",
+        )
+        server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
+        server.on(HttpMethod.Get, "/athlete/$OWNER/events") {
+            if (eventsFail()) respondJson("{}", HttpStatusCode.InternalServerError) else respondJson("[]")
+        }
+    }
+
+    @Test
+    fun `a write that applies another plan moves the calendar from the applied plan to it`() =
+        runTest {
+            var applied = 7L
+            switchingPlans({ applied })
+            val session = session()
+            val holder = CalendarHolder(session, backgroundScope)
+            val before = holder.state.first { it.appliedPlanId == 7L && !it.loading && it.weeks.isNotEmpty() }
+            assertEquals(7L, before.selectedFolderId)
+
+            applied = 10L
+            session.writes.runOrBusy(OWNER, "busy") { "wrote" }
+
+            val after = holder.state.first { it.appliedPlanId == 10L && !it.loading }
+            assertEquals(10L, after.selectedFolderId, "the plan the write applied")
+            val aligned = assertIs<FolderCalendar.Aligned>(after.calendar)
+            assertEquals(listOf(101L), aligned.dated.map { it.first.id }, "its workouts")
+            assertTrue(server.writes().isEmpty())
+            session.close()
+        }
+
+    @Test
+    fun `a write that applies another plan keeps a plan the user picked that was not applied`() =
+        runTest {
+            var applied = 7L
+            switchingPlans({ applied })
+            val session = session()
+            val holder = CalendarHolder(session, backgroundScope)
+            holder.state.first { it.appliedPlanId == 7L && !it.loading }
+            holder.selectFolder(8).join()
+
+            applied = 10L
+            session.writes.runOrBusy(OWNER, "busy") { "wrote" }
+
+            val after = holder.state.first { it.appliedPlanId == 10L && !it.loading }
+            assertEquals(8L, after.selectedFolderId, "their pick")
+            assertEquals(listOf(81L), assertIs<FolderCalendar.Aligned>(after.calendar).dated.map { it.first.id })
+            session.close()
+        }
+
+    @Test
+    fun `RR-2 a month read failing after the plan changed clears the grid and its detail and shows the error`() =
+        runTest {
+            var applied = 8L
+            var eventsFail = false
+            switchingPlans({ applied }, { eventsFail })
+            val session = session()
+            val holder = CalendarHolder(session, backgroundScope)
+            holder.state.first { it.appliedPlanId == 8L && !it.loading && it.weeks.isNotEmpty() }
+            // The new plan, not applied yet, shows its workout as a chip, whose detail is open.
+            holder.selectFolder(10).join()
+            val chip =
+                holder.state.value.weeks
+                    .flatMap { it.days }
+                    .flatMap { it.entries }
+                    .single()
+            holder.select(chip)
+            assertNotNull(holder.state.value.selected)
+
+            applied = 10L
+            eventsFail = true
+            session.writes.runOrBusy(OWNER, "busy") { "wrote" }
+
+            val failed = holder.state.first { it.appliedPlanId == 10L && !it.loading && it.error != null }
+            assertEquals(10L, failed.selectedFolderId)
+            assertEquals(emptyList(), failed.weeks, "no grid built for the previous plan")
+            assertNull(failed.selection)
+            assertNull(failed.shownSelection(docked = true))
+
+            // Read again once the events read, the grid is the new plan's.
+            eventsFail = false
+            holder.refresh().join()
+            val reread = holder.state.value
+            assertNull(reread.error)
+            assertTrue(reread.weeks.isNotEmpty())
+            session.close()
+        }
+
+    @Test
+    fun `RR-2 a month read failing after another month is chosen clears the grid and shows the error`() =
+        runTest {
+            var eventsFail = false
+            switchingPlans({ 8L }, { eventsFail })
+            val session = session()
+            val holder = CalendarHolder(session, backgroundScope)
+            holder.state.first { !it.loading && it.weeks.isNotEmpty() }
+
+            eventsFail = true
+            holder.stepMonth(1).join()
+
+            val failed = holder.state.value
+            assertEquals(YearMonth.of(2027, 4), failed.month)
+            assertNotNull(failed.error)
+            assertEquals(emptyList(), failed.weeks, "no March grid under April")
+            session.close()
+        }
+
     @Test
     fun `the open workout follows the rebuilt grid and closes on an athlete switch`() =
         runTest {
