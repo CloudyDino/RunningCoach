@@ -281,14 +281,16 @@ object PlanRequestValidator {
 
     /**
      * The ceiling a blank ceiling field stands for: the safe-ramp peak of [req]'s plan, whatever [req]'s own ceiling
-     * (SPEC AC 59). Null while [req] lacks an anchor or a current volume or has an invalid field, so its plan cannot
-     * be built.
+     * (SPEC AC 59), held to the new-territory cap ([NewTerritory.defaultCeiling]). Null while [req] lacks an anchor or
+     * a current volume or has an invalid field, so its plan cannot be built.
      */
     fun defaultCeiling(req: PlanRequest): Double? =
-        (check(req.copy(volumeCeiling = null)) as? PlanValidation.Ok)?.spec?.let(PlanGenerator::safeRampPeak)
+        (check(req.copy(volumeCeiling = null)) as? PlanValidation.Ok)?.spec?.let {
+            NewTerritory.defaultCeiling(it, PlanGenerator.safeRampPeak(it))
+        }
 
     /**
-     * The notice for a [plan] whose ceiling is above [peak], its spec's safe-ramp peak (`defaultCeiling`) (SPEC
+     * The notice for a [plan] whose ceiling is above [peak], its spec's safe-ramp peak (`PlanGenerator.safeRampPeak`) (SPEC
      * AC 60, 61, 150). Null for a ceiling at or below the peak, or within [ProgressionRule.roundingTolerance] of it,
      * where the plan peaks at the ceiling as far as the generator's rounding can tell (AC 62), and for a plan that builds
      * to no ceiling ([PlanType.buildsToCeiling]): a Maintenance plan holds at the current volume whatever its ceiling.

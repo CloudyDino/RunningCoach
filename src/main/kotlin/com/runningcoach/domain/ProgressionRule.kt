@@ -6,8 +6,9 @@ import kotlin.math.roundToInt
  * The athlete volumes a plan's progression is built from, in the method's unit (SPEC AC 40, 43, 56, 65, 150):
  * [currentVolume] (null without recent runs), [establishedVolume], [recentInjury] (an injury in the last
  * `Analytics.RECENT_INJURY_WEEKS` weeks, which turns regain off), [recentLongestRun] and [currentVolumeEdited] (a
- * current volume the user typed, which floors the per-run baseline). `Analytics.volumeBasis` computes it from history;
- * a generated plan's record stores the one it was built from.
+ * current volume the user typed, which floors the per-run baseline) and [peakWeek], the biggest week of the past year
+ * (`Analytics.peakWeek12`, null without one). `Analytics.volumeBasis` computes it from history; a generated plan's
+ * record stores the one it was built from, all but [peakWeek], which only caps the default target ([NewTerritory]).
  */
 data class ProgressionBasis(
     val currentVolume: Double? = null,
@@ -15,6 +16,7 @@ data class ProgressionBasis(
     val recentInjury: Boolean = false,
     val recentLongestRun: Double? = null,
     val currentVolumeEdited: Boolean = false,
+    val peakWeek: Double? = null,
 ) {
     /** The prior volume the ramp may regain toward: [establishedVolume], but none after a recent injury (AC 150). */
     val regainVolume: Double? get() = establishedVolume.takeUnless { recentInjury }

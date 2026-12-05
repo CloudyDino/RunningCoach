@@ -42,9 +42,9 @@ object RulesEngine {
             )
 
     /**
-     * Each plan-shape rule ([Rule.checkName]) that holds for [plan]'s method, with its first finding on [plan] as the
-     * analysis will read it once written, as of [today] (SPEC AC 115). Only the plan is judged: there is no history, so
-     * it is held to its own ceiling and the basis it was built from.
+     * Each plan-shape rule ([Rule.checkName]) that holds for [plan]'s method and type ([Rule.checks]), with its first
+     * finding on [plan] as the analysis will read it once written, as of [today] (SPEC AC 115). Only the plan is judged:
+     * there is no history, so it is held to its own ceiling and the basis it was built from.
      */
     fun planChecks(
         plan: GeneratedPlan,
@@ -91,7 +91,7 @@ object RulesEngine {
             )
         val byRule = analyse(input).groupBy { it.ruleId }
         return Rule.entries
-            .filter { it.checkName != null && it.appliesTo(plan.method.id) }
+            .filter { it.checks(plan.method.id, intent.planType) }
             .map { RuleCheck(it, byRule[it.id]?.firstOrNull()) }
     }
 

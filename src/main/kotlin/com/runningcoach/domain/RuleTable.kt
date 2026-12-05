@@ -31,8 +31,8 @@ const val WORKOUT_ADVISORY_NOTICE = "Advisory only: RunningCoach will not write 
  * Every rule a suggestion can come from, in display order (AC 29), with what each one means to the screens: its
  * category tag (SPEC AC 120), the [change] its targeted suggestions propose unless the rule names another on the draft,
  * the plan-preview check it answers for when it judges a plan's own shape ([checkName], SPEC AC 115), the methods it
- * holds for, the notice on its advisory cards and the [label] a card's meta line names it by. A new rule, or a method
- * a rule holds for, is one entry here.
+ * holds for, the plan types whose checks show it ([planTypes]), the notice on its advisory cards and the [label] a
+ * card's meta line names it by. A new rule, or a method or plan type a rule holds for, is one entry here.
  */
 enum class Rule(
     val id: String,
@@ -40,6 +40,7 @@ enum class Rule(
     val change: ProposedChange?,
     val checkName: String? = null,
     val methods: Set<MethodId> = MethodId.entries.toSet(),
+    val planTypes: Set<PlanType> = PlanType.entries.toSet(),
     val advisoryNotice: String = WORKOUT_ADVISORY_NOTICE,
     val label: String = id,
 ) {
@@ -58,8 +59,16 @@ enum class Rule(
         ProposedChange.RUN_AT_T,
         "No interval work in the three weeks before race week",
         methods = setOf(MethodId.DANIELS),
+        planTypes = setOf(PlanType.RACE),
     ),
-    R5(RuleIds.rule(5), "Volume", null, "Volume peaks three weeks out, then falls every week", methods = setOf(MethodId.DANIELS)),
+    R5(
+        RuleIds.rule(5),
+        "Volume",
+        null,
+        "Volume peaks three weeks out, then falls every week",
+        methods = setOf(MethodId.DANIELS),
+        planTypes = setOf(PlanType.RACE),
+    ),
     R6(RuleIds.rule(6), "Quality", ProposedChange.RUN_EASY, "No more quality sessions than the week allows"),
     R7(RuleIds.rule(7), "Injury", ProposedChange.DROP_HILLS),
     THRESHOLD(
@@ -73,6 +82,12 @@ enum class Rule(
 
     /** Whether this rule holds for plans of [method]; a rule that does not would pass them by having nothing to judge. */
     fun appliesTo(method: MethodId): Boolean = method in methods
+
+    /** Whether a plan of [method] and [type] is checked by this rule: it has a [checkName] and holds for both. */
+    fun checks(
+        method: MethodId,
+        type: PlanType,
+    ): Boolean = checkName != null && appliesTo(method) && type in planTypes
 
     companion object {
         private val byId = entries.associateBy { it.id }

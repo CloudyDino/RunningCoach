@@ -17,6 +17,7 @@ import com.runningcoach.domain.HALF_MARATHON_M
 import com.runningcoach.domain.LOOKBACK_WEEKS
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.NewTerritory
 import com.runningcoach.domain.PlanGenerator
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanType
@@ -1313,7 +1314,9 @@ class GeneratorHolderTest {
             assertNotNull(holder.state.value.selectedAnchor)
             assertEquals(entryText(default, METERS_PER_MILE), holder.state.value.ceilingHint(METERS_PER_MILE))
             waitForPreview()
-            assertEquals(PlanGenerator.safeRampPeak(assertNotNull(holder.state.value.preview).spec), default)
+            // The one 12 km run caps the default (NewTerritory) at the typed 20 mi, below the safe-ramp peak.
+            val spec = assertNotNull(holder.state.value.preview).spec
+            assertEquals(NewTerritory.defaultCeiling(spec, PlanGenerator.safeRampPeak(spec)), default)
             session.close()
         }
 
@@ -1598,7 +1601,8 @@ class GeneratorHolderTest {
     @Test
     fun `AC 59 AC 68 a blank ceiling's default follows the inputs, so a later preview builds with the new default`() =
         runTest {
-            steadyAthlete(OWNER, weeklyRuns = 4, runMiles = 5.0)
+            // A 40 mi week half a year back keeps the new-territory cap (60 mi) above every default here.
+            steadyAthlete(OWNER, weeklyRuns = 4, runMiles = 5.0, olderWeeks = mapOf(26L to 40.0))
             val (session, holder) = holder()
             val first = holder.previewThreeRuns("")
             val default = assertNotNull(first.defaultCeiling)
@@ -2094,10 +2098,13 @@ class GeneratorHolderTest {
             holder.setCeilingIn("40", METERS_PER_MILE).join()
             waitForPreview()
             val above = holder.state.value
-            val safeBuild = above.checks.first()
+            val (safeBuild, cap) = above.checks
             assertFalse(safeBuild.passed)
             assertEquals(above.warning?.message { formatVolumeMiles(it) }, safeBuild.detail)
-            assertTrue(above.checks.drop(1).all { it.passed }, "${above.checks}")
+            // 40 mi is also past 1.5 × the biggest week of the 23 km the owner ran (NewTerritory).
+            assertFalse(cap.passed)
+            assertEquals(NewTerritory.warning(assertNotNull(above.preview))?.message { formatVolumeMiles(it) }, cap.detail)
+            assertTrue(above.checks.drop(2).all { it.passed }, "${above.checks}")
             assertEquals(3, above.selectedWeek)
             session.close()
         }
@@ -2141,9 +2148,14 @@ class GeneratorHolderTest {
 
             val checks = holder.state.value.checks
             assertNotNull(holder.state.value.preview, "${holder.state.value.fieldErrors}")
-            val rules = Rule.entries.filter { it.checkName != null && it.appliesTo(method) }.map { checkNotNull(it.checkName) }
-            assertEquals(listOf("Reaches the ceiling at the safe build rate") + rules, checks.map { it.name })
-            assertEquals(if (method == MethodId.DANIELS) 7 else 5, checks.size)
+            val rules = Rule.entries.filter { it.checks(method, PlanType.RACE) }.map { checkNotNull(it.checkName) }
+            val newTerritory =
+                listOf(
+                    "Target within 1.5 × your biggest week of the past year",
+                    "Each level above your biggest week of the past year held 4 weeks",
+                )
+            assertEquals(listOf("Reaches the ceiling at the safe build rate") + newTerritory + rules, checks.map { it.name })
+            assertEquals(if (method == MethodId.DANIELS) 9 else 7, checks.size)
             assertTrue(checks.all { it.passed && it.detail.isEmpty() }, "$checks")
             session.close()
         }

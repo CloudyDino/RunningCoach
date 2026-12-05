@@ -131,6 +131,7 @@ class DomainDocTest {
                 "Injury-prone regime",
                 "Build step",
                 "Build hold",
+                "New territory",
                 "Per-run step",
                 "Rounding tolerance",
                 "Partial first week",

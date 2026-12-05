@@ -577,8 +577,8 @@ class GeneratorHolder(
             withContext(compute) {
                 val validation = PlanRequestValidator.validate(request.copy(volumeCeiling = request.volumeCeiling ?: default))
                 val plan = (validation as? PlanValidation.Ok)?.let { PlanGenerator.generate(it.spec) }
-                // The default is the plan's safe-ramp peak, so the warning and the help text name the same peak.
-                val warning = if (plan != null && default != null) PlanRequestValidator.safeBuildWarning(plan, default) else null
+                // The safe-build notice names the safe-ramp peak, which the default may stop short of (NewTerritory).
+                val warning = plan?.let { PlanRequestValidator.safeBuildWarning(it, PlanGenerator.safeRampPeak(it.spec)) }
                 PreviewOutcome(validation, plan, warning, plan?.let { checkRows(it, warning, day) }.orEmpty())
             }
         // The form or the athlete changed while generating: this preview no longer matches them.

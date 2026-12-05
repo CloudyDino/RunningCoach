@@ -3,6 +3,7 @@ package com.runningcoach.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
+import com.runningcoach.domain.NewTerritory
 import com.runningcoach.domain.PlanNotes
 import com.runningcoach.domain.PlanType
 import com.runningcoach.ui.components.AppButton
@@ -14,7 +15,8 @@ import com.runningcoach.ui.theme.Spacing
 /**
  * The plan builder's non-blocking notes under the plan type's fields: the hand-off after a recovery with its two
  * actions (SPEC AC 130), the race-day note (AC 211), the readiness note in the display unit (AC 160, 161) and the
- * preview's later-race note (AC 46). None blocks the preview or Create.
+ * preview's later-race note (AC 46) and its new-territory notice ([NewTerritory.warning]). None blocks the preview or
+ * Create.
  */
 @Composable
 internal fun PlanNoticeRows(
@@ -40,4 +42,7 @@ internal fun PlanNoticeRows(
         Notice(text, tone = Tone.ATTENTION)
     }
     state.preview?.laterRaceNote?.let { Notice(it.message(), tone = Tone.ATTENTION) }
+    state.preview?.let { plan ->
+        NewTerritory.warning(plan)?.let { Notice(it.message { v -> units.volume(plan.spec.method.volumeUnit, v) }, tone = Tone.ATTENTION) }
+    }
 }

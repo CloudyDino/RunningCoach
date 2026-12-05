@@ -112,7 +112,8 @@ Test: [PlanRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/PlanRule
 
 The training block moves from fast repetitions through intervals to threshold and race-pace work. Interval work
 planned in the last few weeks before race week is re-paced to the plan's own threshold pace, so there is no VO2max
-peak right before the taper (Daniels ch. 13).
+peak right before the taper (Daniels ch. 13). Only a Race plan's Checks card shows this check, as no other plan type
+has a race week.
 
 Source: [QualityRules.kt](/src/main/kotlin/com/runningcoach/domain/rules/QualityRules.kt)
 Test: [PlanRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/PlanRulesTest.kt)
@@ -122,6 +123,7 @@ Test: [PlanRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/PlanRule
 Volume should peak about three weeks before race week and fall every week after that, while intensity stays. A week
 that builds past the peak, or a taper week that does not drop, gives one advisory; matching the peak is fine
 (Daniels ch. 13). A race longer than the athlete's current week is left out of its week (see Low-volume race week).
+Only a Race plan's Checks card shows this check.
 
 Source: [VolumeRules.kt](/src/main/kotlin/com/runningcoach/domain/rules/VolumeRules.kt)
 Test: [PlanRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/PlanRulesTest.kt)
@@ -280,6 +282,16 @@ and chapter) or is marked as the app's own choice.
   per-session step per weekly run, and never more than 10 steps (Daniels ch. 13).
 - **Build hold**: each build level is held 4 weeks from the week it was first reached, the longer end of the book's
   range (Daniels ch. 4; Daniels ch. 13).
+- **New territory**: the biggest week of the past year is the largest completed Monday–Sunday week of the last 52,
+  runs only; sick, injured and away weeks count like the rest, since time away only lowers a week. A Race or Base
+  plan's default target stops at 1.5 × that week, as a training cycle's peak should rise no more than half over the
+  last one's (Hudson RF ch. 6; Hudson RF ch. 7), but never below current volume; with no run in those weeks it is the
+  safe-ramp peak alone, and a Maintenance plan's stays current volume. A typed target above the cap still builds, with
+  a non-blocking notice in the form and a failing row in the Checks card. Each level above the biggest week is held
+  4 weeks before the next rise, the build hold above: hold a new load about a month before raising it (Daniels ch. 4;
+  Copeland NSM ch. 4), and step into new territory, then hold there (Pfitzinger AM ch. 1). The Checks card confirms
+  it on the plan's levels, capped by its target. The biggest week changes only the default target, never a plan
+  built for a given target.
 - **Per-run step**: no run is longer than the larger of the athlete's longest run of the last 4 completed weeks and
   the longest run in earlier plan weeks, plus one per-session step: 1 mi for Daniels, the Singles time step below
   for Singles. app default (no book source)
@@ -335,10 +347,12 @@ and chapter) or is marked as the app's own choice.
   app default (no book source)
 
 Source: [ProgressionRule.kt](/src/main/kotlin/com/runningcoach/domain/ProgressionRule.kt),
+[NewTerritory.kt](/src/main/kotlin/com/runningcoach/domain/NewTerritory.kt),
 [Analytics.kt](/src/main/kotlin/com/runningcoach/domain/Analytics.kt),
 [PlanGenerator.kt](/src/main/kotlin/com/runningcoach/domain/PlanGenerator.kt),
 [TrainingMethod.kt](/src/main/kotlin/com/runningcoach/domain/TrainingMethod.kt)
 Test: [ProgressionTest.kt](/src/test/kotlin/com/runningcoach/domain/ProgressionTest.kt),
+[NewTerritoryTest.kt](/src/test/kotlin/com/runningcoach/domain/NewTerritoryTest.kt),
 [AnalyticsTest.kt](/src/test/kotlin/com/runningcoach/domain/AnalyticsTest.kt),
 [PlanGeneratorPropertiesTest.kt](/src/test/kotlin/com/runningcoach/domain/PlanGeneratorPropertiesTest.kt),
 [PlanRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/PlanRulesTest.kt)

@@ -240,7 +240,7 @@ class AnalyticsTest {
         val healthy = Analytics.volumeBasis(history, volumeToday, VolumeUnit.DISTANCE_M, emptyList(), sick)
         val injured = Analytics.volumeBasis(history, volumeToday, VolumeUnit.DISTANCE_M, calf, sick)
 
-        assertEquals(ProgressionBasis(10000.0, 30000.0, recentInjury = false, recentLongestRun = 10000.0), healthy)
+        assertEquals(ProgressionBasis(10000.0, 30000.0, recentInjury = false, recentLongestRun = 10000.0, peakWeek = 30000.0), healthy)
         assertEquals(30000.0, healthy.regainVolume)
         assertTrue(injured.recentInjury)
         assertNull(injured.regainVolume)
@@ -291,6 +291,22 @@ class AnalyticsTest {
         val runs = (0L..2L).map { activity(currentWeek.minusWeeks(it), 20000.0) }
 
         assertNull(Analytics.establishedVolume(runs, currentWeek.plusDays(3), VolumeUnit.DISTANCE_M))
+    }
+
+    @Test
+    fun `the biggest week of the past year is the largest completed week of the last 52, runs only, spans or not`() {
+        val currentWeek = monday.plusWeeks(60)
+        val run = { weeks: Long, distanceM: Double -> activity(currentWeek.minusWeeks(weeks), distanceM, (distanceM / 4).toInt()) }
+        val history =
+            listOf(run(52, 24000.0), run(53, 90000.0), run(10, 20000.0), run(10, 9000.0), run(3, 12000.0)) +
+                activity(currentWeek.minusWeeks(2), 80000.0, 9000, "Ride") +
+                activity(currentWeek, 50000.0)
+        val sick = listOf(span(SpanKind.SICK, currentWeek.minusWeeks(10), currentWeek.minusWeeks(10).plusDays(6)))
+
+        assertEquals(29000.0, Analytics.peakWeek12(history, currentWeek.plusDays(3), VolumeUnit.DISTANCE_M))
+        assertEquals(7250.0, Analytics.peakWeek12(history, currentWeek.plusDays(3), VolumeUnit.TIME_SEC))
+        assertEquals(29000.0, Analytics.volumeBasis(history, currentWeek.plusDays(3), VolumeUnit.DISTANCE_M, emptyList(), sick).peakWeek)
+        assertNull(Analytics.peakWeek12(listOf(run(53, 90000.0), activity(currentWeek, 50000.0)), currentWeek, VolumeUnit.DISTANCE_M))
     }
 
     @Test

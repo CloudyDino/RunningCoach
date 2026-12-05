@@ -94,8 +94,8 @@ object Analytics {
     /**
      * The athlete's progression basis in [unit] as of [today], from [activities] covering at least the
      * [ESTABLISHED_LOOKBACK_WEEKS] weeks before it, the in-app injury [reports] and the calendar [spans]: current
-     * volume, established volume, the longest recent run and whether an injury is recent (AC 40, 43, 56, 150). The
-     * plan builder and the analysis both take it from here.
+     * volume, established volume, the longest recent run, whether an injury is recent (AC 40, 43, 56, 150) and the
+     * biggest week of the past year ([peakWeek12]). The plan builder and the analysis both take it from here.
      */
     fun volumeBasis(
         activities: List<RunActivity>,
@@ -109,6 +109,7 @@ object Analytics {
             establishedVolume = establishedVolume(activities, today, unit),
             recentInjury = recentInjury(reports, spans, today),
             recentLongestRun = recentLongestRun(activities, today, unit),
+            peakWeek = peakWeek12(activities, today, unit),
         )
 
     /**
@@ -151,6 +152,22 @@ object Analytics {
         return weeklyVolumes(activities, currentWeek.minusWeeks(ESTABLISHED_LOOKBACK_WEEKS), currentWeek.minusWeeks(1))
             .windowed(ESTABLISHED_RUN_WEEKS)
             .maxOfOrNull { window -> window.minOf { it.volume(unit) } }
+            ?.takeIf { it > 0.0 }
+    }
+
+    /**
+     * The athlete's biggest week in [unit]: the largest volume of the [ESTABLISHED_LOOKBACK_WEEKS] completed weeks
+     * before [today]'s week; null when none holds a run. Weeks under any span count like the rest, as time away only
+     * lowers a week (DOMAIN "New territory").
+     */
+    fun peakWeek12(
+        activities: List<RunActivity>,
+        today: LocalDate,
+        unit: VolumeUnit,
+    ): Double? {
+        val currentWeek = mondayOnOrBefore(today)
+        return weeklyVolumes(activities, currentWeek.minusWeeks(ESTABLISHED_LOOKBACK_WEEKS), currentWeek.minusWeeks(1))
+            .maxOfOrNull { it.volume(unit) }
             ?.takeIf { it > 0.0 }
     }
 
