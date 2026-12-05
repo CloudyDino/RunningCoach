@@ -233,5 +233,11 @@ object ProgressionRule {
         established: Double?,
         runsPerWeek: Int,
         perSessionStep: Double,
-    ): Double = nextTier(previous, established) ?: (previous + minOf(runsPerWeek, MAX_BUILD_RISE_STEPS) * perSessionStep)
+    ): Double = nextTier(previous, established) ?: (previous + buildRise(runsPerWeek, perSessionStep))
+
+    /** One build rise: a [perSessionStep] per weekly run, at most [MAX_BUILD_RISE_STEPS] of them (AC 47). */
+    fun buildRise(
+        runsPerWeek: Int,
+        perSessionStep: Double,
+    ): Double = minOf(runsPerWeek, MAX_BUILD_RISE_STEPS) * perSessionStep
 }

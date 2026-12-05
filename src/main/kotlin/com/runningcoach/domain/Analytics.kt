@@ -10,7 +10,14 @@ data class WeekVolume(
     val distanceM: Double,
     val movingTimeSec: Long,
     val runCount: Int,
-)
+) {
+    /** The week's volume in [unit]: its distance or its moving time. */
+    fun volume(unit: VolumeUnit): Double =
+        when (unit) {
+            VolumeUnit.DISTANCE_M -> distanceM
+            VolumeUnit.TIME_SEC -> movingTimeSec.toDouble()
+        }
+}
 
 /** How the athlete has been running: [runsPerWeek], the weekdays run on, [runDays], and the usual [longRunDay], one of them. */
 data class RunPattern(
@@ -285,10 +292,4 @@ object Analytics {
         last: LocalDate,
         weekStart: LocalDate,
     ): Boolean = first < weekStart.plusWeeks(1) && last >= weekStart
-
-    private fun WeekVolume.volume(unit: VolumeUnit): Double =
-        when (unit) {
-            VolumeUnit.DISTANCE_M -> distanceM
-            VolumeUnit.TIME_SEC -> movingTimeSec.toDouble()
-        }
 }

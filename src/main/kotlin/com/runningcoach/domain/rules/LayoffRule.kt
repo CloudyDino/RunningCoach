@@ -10,7 +10,6 @@ import com.runningcoach.domain.ReturnWindow
 import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.TrainingMethod
-import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.countOf
 import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.formatVolume
@@ -147,12 +146,7 @@ internal object LayoffRule {
                 .weeklyVolumes(input.activities, lastWeek.minusWeeks(PRE_BREAK_WEEKS - 1), lastWeek)
                 .filter { it.weekStart >= input.activitiesFrom }
         if (weeks.isEmpty()) return null
-        return weeks.sumOf {
-            when (method.volumeUnit) {
-                VolumeUnit.DISTANCE_M -> it.distanceM
-                VolumeUnit.TIME_SEC -> it.movingTimeSec.toDouble()
-            }
-        } / weeks.size
+        return weeks.sumOf { it.volume(method.volumeUnit) } / weeks.size
     }
 
     /**

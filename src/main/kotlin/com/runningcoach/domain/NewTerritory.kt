@@ -39,7 +39,13 @@ object NewTerritory {
     fun defaultCeiling(
         spec: PlanSpec,
         safeRampPeak: Double,
-    ): Double = peakWeek(spec)?.let { minOf(safeRampPeak, maxOf(it * CAP_FACTOR, spec.currentVolume)) } ?: safeRampPeak
+    ): Double = peakWeek(spec)?.let { minOf(safeRampPeak, cap(it, spec.currentVolume)) } ?: safeRampPeak
+
+    /** The most new territory allows: [CAP_FACTOR] × [peakWeek], but never below [currentVolume]. */
+    fun cap(
+        peakWeek: Double,
+        currentVolume: Double,
+    ): Double = maxOf(peakWeek * CAP_FACTOR, currentVolume)
 
     /**
      * The notice for [plan] when its actually reached peak is above both [CAP_FACTOR] × its [peakWeek] and its current
@@ -48,11 +54,9 @@ object NewTerritory {
     fun warning(plan: GeneratedPlan): NewTerritoryWarning? {
         val spec = plan.spec
         val peakWeek = peakWeek(spec) ?: return null
-        val cap = peakWeek * CAP_FACTOR
         val reachedPeak = plan.weeks.maxOfOrNull { it.volume } ?: return null
-        val threshold = maxOf(cap, spec.currentVolume)
-        if (reachedPeak <= threshold + ProgressionRule.roundingTolerance(spec.method.volumeUnit)) return null
-        return NewTerritoryWarning(reachedPeak, peakWeek, cap, spec.currentVolume)
+        if (reachedPeak <= cap(peakWeek, spec.currentVolume) + ProgressionRule.roundingTolerance(spec.method.volumeUnit)) return null
+        return NewTerritoryWarning(reachedPeak, peakWeek, peakWeek * CAP_FACTOR, spec.currentVolume)
     }
 
     /**
