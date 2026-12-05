@@ -673,11 +673,31 @@ class MonthGridTest {
         assertEquals("5.0 mi · Not applied", chips.first().chipMeta(Units.MILES))
         assertTrue(entries.none { it.event?.id == 32L })
         assertEquals(listOf(30L, 31L), entries.mapNotNull { it.event?.id }.sorted())
-        // The run paired with the left-out event shows as a run.
-        assertEquals(EntryState.UNPLANNED, entries.single { it.activity?.id == "r1" }.state)
+        // The run paired with the left-out event shows as that workout done, on its own date, not as a run off the plan.
+        val done = entries.single { it.activity?.id == "r1" }
+        assertEquals(EntryState.COMPLETED to "Event 32", done.state to done.title)
+        assertFalse(done.fromAppliedPlan)
         // A rebuilt chip is the same chip, by its workout.
         assertTrue(chips.first().sameAs(chips.first().copy(title = "Renamed")))
         assertFalse(chips.first().sameAs(chips.last()))
+    }
+
+    @Test
+    fun `move AC 12 a run of the applied plan's left-out event is done from the applied plan, and its week's done count stays`() {
+        val applied = event(40, today.minusDays(1), 1)
+        val runs = listOf(run("r1", today.minusDays(1), 40))
+        val month = YearMonth.of(2026, 12)
+        val appliedView = MonthGrid.build(month, listOf(applied), runs, mapOf(1L to easy), today)
+        val unapplied = UnappliedPlan(8, listOf(tempo.copy(folderId = 8) to today.plusDays(3)), appliedFolderId = 7)
+
+        val unappliedView = MonthGrid.build(month, listOf(applied), runs, emptyMap(), today, unapplied = unapplied)
+
+        val done = unappliedView.flatMap { w -> w.days.flatMap { it.entries } }.single { it.activity?.id == "r1" }
+        assertEquals(EntryState.COMPLETED to "Event 40", done.state to done.title)
+        assertTrue(done.fromAppliedPlan)
+        assertNull(done.event)
+        assertEquals(1, appliedView.sumOf { it.done })
+        assertEquals(appliedView.map { it.done }, unappliedView.map { it.done })
     }
 
     @Test

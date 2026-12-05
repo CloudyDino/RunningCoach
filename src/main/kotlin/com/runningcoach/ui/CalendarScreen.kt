@@ -579,6 +579,7 @@ private fun WorkoutDetail(
                 EntryState.UNPLANNED -> Tag("Not in the plan")
                 EntryState.NOTE -> Tag("Calendar note")
             }
+            if (entry.fromAppliedPlan) Tag(FROM_APPLIED_PLAN)
             // Off target is a neutral tag led by a warning triangle, never a colour alone.
             entry.offTargetLabel(units)?.let { Tag(it, icon = AppIcons.Warning, iconTone = Tone.ATTENTION) }
         }

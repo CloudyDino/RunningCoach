@@ -45,7 +45,8 @@ enum class EntryState(
  * [plannedDistanceM] / [plannedTimeSec] are the workout's volume as the domain estimates it, each present only when
  * the workout states that kind of volume; [activity] is the run that completed it. A planned workout on a day a LIMITED
  * or UNAVAILABLE SICK or INJURED span covers is [deEmphasised] (AC 28, 29; SPEC AC 20). A workout of the selected plan
- * that is not applied has no event and is [notApplied] (move SPEC AC 11).
+ * that is not applied has no event and is [notApplied] (move SPEC AC 11); with it shown, a run that completed a workout
+ * event of the athlete's applied plan, which is left out, is [fromAppliedPlan] (AC 12).
  */
 data class DayEntry(
     val date: LocalDate,
@@ -60,6 +61,7 @@ data class DayEntry(
     val activity: RunActivity?,
     val deEmphasised: Boolean = false,
     val notApplied: Boolean = false,
+    val fromAppliedPlan: Boolean = false,
 ) {
     /** Whether [other] is the same workout or run, possibly rebuilt from newer reads. */
     fun sameAs(other: DayEntry): Boolean =
@@ -70,10 +72,14 @@ data class DayEntry(
         }
 }
 
-/** The selected plan [folderId] when it is not the athlete's applied plan, with its workouts and their dates (move SPEC AC 11). */
+/**
+ * The selected plan [folderId] when it is not the athlete's applied plan, [appliedFolderId], with its workouts and their
+ * dates (move SPEC AC 11).
+ */
 data class UnappliedPlan(
     val folderId: Long,
     val dated: List<Pair<PlanWorkout, LocalDate>>,
+    val appliedFolderId: Long? = null,
 )
 
 /**
@@ -170,7 +176,8 @@ object MonthGrid {
      * [awaySpans] among them, shows on every grid day it covers, however long before the grid it started (AC 21, 24, 26);
      * a planned workout is dimmed only under an illness span that restricts training (AC 20). With an [unapplied] plan
      * selected, its workouts show as Not applied chips on their dates in place of every plan's workout events; a run
-     * paired with one of those shows as a run (move SPEC AC 11, 12).
+     * paired with one of those still counts as done, a completed chip on its own date titled as the event, from the
+     * applied plan when it is that plan's (move SPEC AC 11, 12).
      */
     fun build(
         month: YearMonth,
@@ -182,12 +189,34 @@ object MonthGrid {
         unapplied: UnappliedPlan? = null,
     ): List<CalendarWeek> {
         val (first, last) = span(month)
-        val shown = if (unapplied == null) events else events.filterNot { it.category == CalendarEvent.WORKOUT && it.planFolderId != null }
+        val hidden =
+            if (unapplied ==
+                null
+            ) {
+                emptyMap()
+            } else {
+                events.filter { it.category == CalendarEvent.WORKOUT && it.planFolderId != null }.associateBy { it.id }
+            }
+        val shown = events.filterNot { it.id in hidden }
         val notApplied =
             unapplied?.dated.orEmpty().map { (workout, date) ->
                 workoutEntry(date, workout.name, EntryState.PLANNED, workout).copy(notApplied = true)
             }
-        val byDate = (entries(shown, activities, workouts, today) + notApplied).groupBy { it.date }
+        // A run of a left-out workout event is still that workout done, not a run off the plan.
+        val runs =
+            entries(shown, activities, workouts, today).map { entry ->
+                val event = entry.activity?.pairedEventId?.let(hidden::get)
+                if (entry.state != EntryState.UNPLANNED || event == null) {
+                    entry
+                } else {
+                    entry.copy(
+                        title = event.name.ifBlank { entry.title },
+                        state = EntryState.COMPLETED,
+                        fromAppliedPlan = event.planFolderId == unapplied?.appliedFolderId,
+                    )
+                }
+            }
+        val byDate = (runs + notApplied).groupBy { it.date }
         val spans = EventSpans.spans(events) + awaySpans
         val runDistance =
             activities

@@ -545,7 +545,7 @@ class CalendarHolder(
         val unapplied =
             (st.calendar as? FolderCalendar.Aligned)
                 ?.takeIf { folderId != null && folderId != st.appliedPlanId }
-                ?.let { UnappliedPlan(checkNotNull(folderId), it.dated) }
+                ?.let { UnappliedPlan(checkNotNull(folderId), it.dated, st.appliedPlanId) }
         val weeks = MonthGrid.build(month, monthEvents, monthActivities, folderWorkouts, today, awaySpans, unapplied)
         mutableState.update { s ->
             val days = weeks.flatMap { it.days }

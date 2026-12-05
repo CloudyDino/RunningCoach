@@ -119,10 +119,13 @@ class CalendarMoveHolderTest {
             val notApplied = entries.filter { it.notApplied }
             assertEquals(listOf(91L to mar(3), 92L to mar(10)), notApplied.map { it.workout?.id to it.date })
             assertTrue(notApplied.all { it.state == EntryState.PLANNED && it.event == null })
-            // Neither the applied plan's nor an old plan's workout events; the note, and the done run, as a run.
+            // Neither the applied plan's nor an old plan's workout events; the note, and the done run.
             assertTrue(entries.none { it.event?.category == "WORKOUT" }, "$entries")
             assertTrue(entries.any { it.event?.id == NOTE_ID })
-            assertEquals(EntryState.UNPLANNED, entries.single { it.activity?.id == "r1" }.state)
+            // The run done for the applied plan's left-out workout is still done, and from that plan.
+            val done = entries.single { it.activity?.id == "r1" }
+            assertEquals(EntryState.COMPLETED, done.state)
+            assertTrue(done.fromAppliedPlan)
             assertEquals(MoveEntryStatus.Enabled, holder.opened(92).status)
         }
 

@@ -44,6 +44,9 @@ fun DayEntry.chipMeta(
 /** How a chip and the drawer mark a workout of a plan that is not applied (move SPEC AC 11). */
 const val NOT_APPLIED = "Not applied"
 
+/** How the drawer marks a run of the applied plan's workout while another plan is shown (move SPEC AC 12). */
+const val FROM_APPLIED_PLAN = "From your applied plan"
+
 /** What kind of entry [this] is in words: Race, its zone, Run, Note or Workout. */
 val DayEntry.kindLabel: String
     get() =
