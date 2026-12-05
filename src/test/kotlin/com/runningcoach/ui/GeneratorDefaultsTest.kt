@@ -144,7 +144,7 @@ class GeneratorDefaultsTest {
 
     @Test
     fun `AC 149 to 152 with no calendar race or choice the suggestion applies, with no help`() {
-        assertEquals(HALF_MARATHON_M, RaceReadiness.suggest(HALF_SIGNALS, MethodId.DANIELS), "the fixture")
+        assertEquals(HALF_MARATHON_M, RaceReadiness.suggest(HALF_SIGNALS), "the fixture")
 
         for ((signals, suggested) in listOf(FIVE_K_SIGNALS to FIVE_K_M, HALF_SIGNALS to HALF_MARATHON_M)) {
             val state = apply(loaded(readiness = signals), GeneratorState(today = today, raceDistanceM = MARATHON_M))
@@ -334,19 +334,22 @@ class GeneratorDefaultsTest {
     @Test
     fun `AC 160 the note's figures read in the display unit, one decimal for the athlete and whole thresholds`() {
         val signals = ReadinessSignals(15 * METERS_PER_MILE, 6 * METERS_PER_MILE, 4, null, RaceReadiness.HISTORY_WEEKS)
-        val note: ReadinessNote = assertNotNull(RaceReadiness.note(MARATHON_M, signals, MethodId.DANIELS, AC_160_START, AC_160_RACE))
+        val note: ReadinessNote = RaceReadiness.note(MARATHON_M, signals, MethodId.DANIELS, AC_160_START, AC_160_RACE, goalSet = true)
         val units = Units.MILES
 
-        val message = note.message(units::readinessValue, units::readinessThreshold) { distanceLabel(it, units).lowercase() }
+        val message =
+            note.lines(units::readinessValue, units::readinessThreshold) { distanceLabel(it, units).lowercase() }.joinToString(" ") {
+                it.text
+            }
 
         listOf(
             "6.0 mi",
             "15.0 mi",
             "25 mi",
             "11 mi",
-            "12 weeks",
-            "5k",
-            "8 Aug 2027",
+            "18 weeks and you have 12",
+            "10k",
+            "11 Jul 2027",
         ).forEach { assertTrue(it in message, "'$it' in '$message'") }
     }
 

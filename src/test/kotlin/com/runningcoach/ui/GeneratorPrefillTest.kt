@@ -223,9 +223,10 @@ class GeneratorPrefillTest {
             assertNotNull(state.preview)
             assertTrue(state.canWrite)
             assertEquals(emptyMap(), state.fieldErrors)
-            // A 5K needs no more than the athlete has: no note; and none for a plan without a race.
+            assertNotNull(note.completion.instead, "20 mi weeks are short of a marathon in 12 weeks")
+            // A 5K fits the weeks: the completion check passes; and no note for a plan without a race.
             holder.setRaceDistance(FIVE_K_M)
-            assertNull(holder.state.value.readinessNote)
+            assertNull(assertNotNull(holder.state.value.readinessNote).completion.instead)
             holder.setRaceDistance(MARATHON_M)
             holder.setPlanType(PlanType.BASE)
             assertNull(holder.state.value.readinessNote)

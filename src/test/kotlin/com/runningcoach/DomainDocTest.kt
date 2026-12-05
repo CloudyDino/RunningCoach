@@ -163,6 +163,7 @@ class DomainDocTest {
                 "Post-race hand-off",
                 "Realignment",
                 "New-race threshold",
+                "Completion readiness",
                 "Race readiness",
                 "Readiness tolerance",
                 "Race distance default",

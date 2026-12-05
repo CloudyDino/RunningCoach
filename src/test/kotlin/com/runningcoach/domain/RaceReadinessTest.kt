@@ -3,11 +3,10 @@ package com.runningcoach.domain
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Race readiness (SPEC AC 153–160, 165), called directly with plain values. */
+/** Race readiness, its completion and performance tiers (SPEC AC 153–160, 165), called directly with plain values. */
 class RaceReadinessTest {
     private fun miles(value: Double) = value * METERS_PER_MILE
 
@@ -20,31 +19,24 @@ class RaceReadinessTest {
     ) = ReadinessSignals(weeklyMiles?.let(::miles), longestMiles?.let(::miles), runs, hours?.times(HOUR_SEC), weeksWithRuns)
 
     @Test
-    fun `Daniels suggests the longest distance whose thresholds pass, else a 5K (AC 156)`() {
+    fun `the suggestion is the longest distance whose finishing plan the athlete has joined and fits 12 weeks, else a 5K`() {
         val fixtures =
             listOf(
+                signals(6.3, 7.1, 3) to FIVE_K_M,
                 signals(15.0, 6.0, 4) to FIVE_K_M,
-                signals(26.0, 8.0, 4) to TEN_K_M,
-                signals(28.0, 9.5, 5) to HALF_MARATHON_M,
-                signals(40.0, 13.0, 5) to MARATHON_M,
-                signals(40.0, 13.0, 3) to HALF_MARATHON_M,
-                signals(40.0, 7.0, 5) to FIVE_K_M,
+                signals(16.0, 4.0, 4) to TEN_K_M,
+                signals(29.0, 9.0, 5) to HALF_MARATHON_M,
+                signals(40.0, 13.0, 5) to HALF_MARATHON_M,
+                // Joining the marathon plan at week 9 leaves 12 weeks; a hair under its long run leaves 13.
+                signals(45.0, 10.0, 5) to MARATHON_M,
+                signals(45.0, 10.0 - TICK_MILES, 5) to HALF_MARATHON_M,
             )
-        fixtures.forEach { (signals, expected) -> assertEquals(expected, RaceReadiness.suggest(signals, MethodId.DANIELS), "$signals") }
+        fixtures.forEach { (signals, expected) -> assertEquals(expected, RaceReadiness.suggest(signals), "$signals") }
     }
 
     @Test
-    fun `Singles also needs 4 h a week, and 7 h with 26 weeks of history for a marathon (AC 158)`() {
-        assertEquals(FIVE_K_M, RaceReadiness.suggest(signals(40.0, 13.0, 5, hours = 3.5), MethodId.SINGLES))
-        assertEquals(MARATHON_M, RaceReadiness.suggest(signals(45.0, 14.0, 6, hours = 7.5), MethodId.SINGLES))
-        assertEquals(HALF_MARATHON_M, RaceReadiness.suggest(signals(45.0, 14.0, 6, hours = 7.5, weeksWithRuns = 20), MethodId.SINGLES))
-    }
-
-    @Test
-    fun `no recent running suggests a 5K for either method (AC 157)`() {
-        val none = ReadinessSignals(null, null, null, null, 0)
-        assertEquals(FIVE_K_M, RaceReadiness.suggest(none, MethodId.DANIELS))
-        assertEquals(FIVE_K_M, RaceReadiness.suggest(none, MethodId.SINGLES))
+    fun `no recent running suggests a 5K (AC 157)`() {
+        assertEquals(FIVE_K_M, RaceReadiness.suggest(ReadinessSignals(null, null, null, null, 0)))
     }
 
     @Test
@@ -91,112 +83,221 @@ class RaceReadinessTest {
     }
 
     @Test
-    fun `an unready marathon in 12 weeks names each failing signal, the weeks, a 5K and the earliest date (AC 160)`() {
-        val note = assertNotNull(note(MARATHON_M, AC_160_SIGNALS, LocalDate.of(2027, 5, 30)))
-        val message = note.message(::value, ::threshold, ::raceName)
-
-        assertEquals(12, note.fullWeeks)
-        assertEquals(LocalDate.of(2027, 8, 8), note.earliestRaceDate)
-        listOf("6.0 mi", "15.0 mi", "25 mi", "11 mi", "12 weeks", "5K", "8 Aug 2027").forEach {
-            assertTrue(it in message, "'$it' in '$message'")
-        }
-        assertEquals(
-            "You run 15.0 mi a week and your longest recent run is 6.0 mi; a marathon needs 25 mi a week and a long run of " +
-                "11 mi. In 12 weeks that needs a faster build than the books allow. Consider a 5K, or a race on or after 8 Aug 2027.",
-            message,
-        )
-        // F = 21 still shows the note; F = 22, the minimum plus the base weeks, does not.
-        assertEquals(21, note(MARATHON_M, AC_160_SIGNALS, LocalDate.of(2027, 8, 1))?.fullWeeks)
-        assertNull(note(MARATHON_M, AC_160_SIGNALS, LocalDate.of(2027, 8, 8)))
-    }
-
-    @Test
-    fun `a ready runner gets a note only when the plan is shorter than the distance's minimum weeks (AC 159)`() {
-        val ready = signals(40.0, 13.0, 5)
-        // From Monday 8 Mar: Sunday 16 May is in full week 10, Sunday 23 May in week 11, Sunday 30 May in week 12.
-        val short = assertNotNull(note(MARATHON_M, ready, LocalDate.of(2027, 5, 23)))
-
-        assertEquals(emptyList(), short.failures)
-        assertEquals(LocalDate.of(2027, 5, 30), short.earliestRaceDate)
-        // A ready runner short of a marathon's weeks is offered the half, which 11 weeks fit (COR-1 ruling).
-        assertEquals(HALF_MARATHON_M, short.suggestedM)
-        assertEquals(
-            "In 11 weeks a marathon needs a faster build than the books allow. Consider a half marathon, or a race on or " +
-                "after 30 May 2027.",
-            short.message(::value, ::threshold, ::raceName),
-        )
-        assertNull(note(MARATHON_M, ready, LocalDate.of(2027, 5, 30)))
-        assertNull(note(MARATHON_M, ready, null), "no race date and thresholds pass")
-        // A 5K has no Daniels thresholds: a note only under 6 weeks.
-        assertNotNull(note(FIVE_K_M, AC_160_SIGNALS, LocalDate.of(2027, 4, 11)))
-        assertNull(note(FIVE_K_M, AC_160_SIGNALS, LocalDate.of(2027, 4, 18)))
-    }
-
-    @Test
-    fun `a ready runner short on weeks is offered only a shorter race the weeks fit, never a longer one (AC 160)`() {
-        val ready = signals(40.0, 13.0, 5)
-        val distances = listOf(METERS_PER_MILE, FIVE_K_M, TEN_K_M, FIFTEEN_K_M, HALF_MARATHON_M, MARATHON_M)
-        // From Monday 8 Mar, Sunday 11 Apr is in full week 5: no distance's minimum weeks fit, so only a later race is offered.
-        for (distance in distances) {
-            val note = assertNotNull(note(distance, ready, LocalDate.of(2027, 4, 11)), "$distance")
-            val message = note.message(::value, ::threshold, ::raceName)
-
-            assertEquals(5, note.fullWeeks)
-            assertNull(note.suggestedM, "$distance: $message")
-            assertEquals(
-                "In 5 weeks a ${raceName(distance)} needs a faster build than the books allow. Consider a race on or after " +
-                    "${note.earliestRaceDate?.format(DAY_MONTH_YEAR)}.",
-                message,
+    fun `the join point is the last week whose volume and long run, and every earlier week's, the athlete runs`() {
+        // Each distance's (weekly, longest) in miles to the weeks its finishing plan takes, at and just under each boundary.
+        val fixtures =
+            mapOf(
+                FIVE_K_M to
+                    listOf(
+                        signals(0.0, 0.0, null) to 9,
+                        signals(12.0, 4.0, 4) to 9,
+                        signals(18.0 - TICK_MILES, 6.0, 4) to 9,
+                        signals(18.0, 6.0, 4) to 8,
+                        signals(26.0, 6.0, 4) to 1,
+                    ),
+                TEN_K_M to
+                    listOf(
+                        signals(16.0, 4.0, 4) to 9,
+                        signals(24.0, 7.0 - TICK_MILES, 4) to 9,
+                        signals(24.0, 7.0, 4) to 8,
+                        signals(29.0, 8.0, 4) to 1,
+                    ),
+                HALF_MARATHON_M to
+                    listOf(
+                        signals(7.0 - TICK_MILES, 3.0, 4) to 18,
+                        signals(7.0, 3.0, 4) to 18,
+                        signals(9.0, 3.0, 4) to 17,
+                        signals(28.0, 8.0, 4) to 8,
+                        // Week 13's 31 mi follows week 12's 32: joining past week 11 needs the 32.
+                        signals(31.0, 10.0, 4) to 8,
+                        signals(32.0, 10.0, 4) to 1,
+                    ),
+                MARATHON_M to
+                    listOf(
+                        signals(15.0, 3.0, 4) to 18,
+                        signals(23.0, 6.0, 4) to 17,
+                        signals(45.0, 18.0 - TICK_MILES, 4) to 7,
+                        signals(45.0, 18.0, 4) to 5,
+                        signals(50.0, 23.0, 4) to 1,
+                    ),
             )
+        for ((distance, cases) in fixtures) {
+            cases.forEach { (signals, weeks) ->
+                assertEquals(weeks, RaceReadiness.completionWeeks(distance, signals), "$distance $signals")
+            }
         }
-        // In 7 weeks only the 5K fits (6 weeks; the 10K needs 8): it is offered for the 10K to the marathon.
-        val seven = LocalDate.of(2027, 4, 25)
-        for (distance in listOf(TEN_K_M, FIFTEEN_K_M, HALF_MARATHON_M, MARATHON_M)) {
-            assertEquals(FIVE_K_M, note(distance, ready, seven)?.suggestedM, "$distance")
-        }
-        assertNull(note(FIVE_K_M, ready, seven), "a 5K fits 7 weeks")
-        // In 8 to 11 weeks a marathon is offered the half, the longest shorter race the weeks fit.
-        assertEquals(HALF_MARATHON_M, note(MARATHON_M, ready, LocalDate.of(2027, 5, 2))?.suggestedM)
-        // A shorter race whose thresholds fail is never offered: with 3 runs a week the half is the longest that passes.
-        assertEquals(HALF_MARATHON_M, note(MARATHON_M, signals(40.0, 13.0, 3), LocalDate.of(2027, 5, 2))?.suggestedM)
-        assertEquals(TEN_K_M, note(MARATHON_M, signals(26.0, 8.0, 5), LocalDate.of(2027, 5, 2))?.suggestedM)
+        // The mile reads the 5K's plan and the 15K the half's.
+        assertEquals(8, RaceReadiness.completionWeeks(METERS_PER_MILE, signals(18.0, 6.0, 4)))
+        assertEquals(8, RaceReadiness.completionWeeks(FIFTEEN_K_M, signals(28.0, 8.0, 4)))
     }
 
     @Test
-    fun `an unready runner is offered no longer race either, so a Singles mile under 4 h a week gets only a later date (AC 160)`() {
-        val underHours = signals(40.0, 13.0, 5, hours = 3.5)
-        val note =
-            assertNotNull(RaceReadiness.note(METERS_PER_MILE, underHours, MethodId.SINGLES, START, LocalDate.of(2027, 5, 30)))
+    fun `the user's 6_3 mi weeks and 7_1 mi long run are in a good spot for a 10K in 11 weeks, and told what racing it for time takes`() {
+        val note = note(TEN_K_M, USER_SIGNALS, ELEVEN_WEEKS)
 
-        assertEquals(listOf(ReadinessSignal.WEEKLY_TIME), note.failures.map { it.signal })
-        assertNull(note.suggestedM)
-        assertTrue("Consider a race on or after" in note.message(::value, ::threshold, ::raceName))
-    }
-
-    @Test
-    fun `a lead-in leaves the weeks to the race at full weeks, and no race date leaves the note undated (AC 159, 160)`() {
-        // From Wednesday 10 Mar the lead-in is no full week, so Sunday 30 May is 11 full weeks out and 22 end on 15 Aug.
-        val leadIn =
-            assertNotNull(RaceReadiness.note(MARATHON_M, AC_160_SIGNALS, MethodId.DANIELS, START.plusDays(2), LocalDate.of(2027, 5, 30)))
-        assertEquals(11, leadIn.fullWeeks)
-        assertEquals(LocalDate.of(2027, 8, 15), leadIn.earliestRaceDate)
-
-        val undated = assertNotNull(note(MARATHON_M, AC_160_SIGNALS, null))
-        assertNull(undated.fullWeeks)
-        assertNull(undated.earliestRaceDate)
+        assertEquals(11, note.fullWeeks)
         assertEquals(
-            "You run 15.0 mi a week and your longest recent run is 6.0 mi; a marathon needs 25 mi a week and a long run of 11 mi.",
-            undated.message(::value, ::threshold, ::raceName),
+            listOf(
+                ReadinessLine(
+                    "You're in a good spot to finish a 10K: from 6.3 mi a week and a longest recent run of 7.1 mi, a " +
+                        "beginner's plan takes 9 weeks and you have 11.",
+                    true,
+                ),
+                ReadinessLine(
+                    "To race a 10K for time, build your base first: raise your weekly mileage to 25 mi and your long run to 8 mi " +
+                        "before focusing on improving this distance.",
+                    false,
+                ),
+            ),
+            lines(note),
         )
+    }
+
+    @Test
+    fun `A both checks pass`() {
+        val note = note(HALF_MARATHON_M, READY, ELEVEN_WEEKS, goalSet = true)
+
+        assertEquals(
+            listOf(
+                ReadinessLine(
+                    "You're in a good spot to finish a half marathon: from 40.0 mi a week and a longest recent run of 13.0 mi, " +
+                        "a beginner's plan takes 1 week and you have 11.",
+                    true,
+                ),
+                ReadinessLine("You're ready to train to improve your half marathon time.", true),
+            ),
+            lines(note),
+        )
+    }
+
+    @Test
+    fun `B completion passes but the base is short of the performance tier`() {
+        val note = note(HALF_MARATHON_M, signals(20.0, 9.0, 4), LocalDate.of(2027, 6, 20), goalSet = true)
+
+        assertEquals(15, note.fullWeeks)
+        assertEquals(13, note.completion.weeksNeeded)
+        assertNull(note.completion.instead)
+        assertEquals(listOf(ReadinessSignal.WEEKLY_DISTANCE), note.performance?.failures?.map { it.signal })
+        assertEquals(
+            "To race a half marathon for time, build your base first: raise your weekly mileage to 25 mi before focusing on " +
+                "improving this distance.",
+            lines(note).last().text,
+        )
+    }
+
+    @Test
+    fun `C completion falls short, offering a shorter race or the earliest date, and with no goal shows no performance line`() {
+        val note = note(HALF_MARATHON_M, USER_SIGNALS, ELEVEN_WEEKS)
+
+        assertEquals(CompletionCheck(18, RaceAlternative(TEN_K_M, LocalDate.of(2027, 7, 11))), note.completion)
+        assertNull(note.performance)
+        assertEquals(
+            listOf(
+                ReadinessLine(
+                    "Not yet in a good spot to finish a half marathon: from 6.3 mi a week and a longest recent run of 7.1 mi, " +
+                        "a beginner's plan takes 18 weeks and you have 11. Focus on finishing: consider a 10K, or a race on or " +
+                        "after 11 Jul 2027.",
+                    false,
+                ),
+            ),
+            lines(note),
+        )
+        // The earliest date is the first race on the same weekday whose plan has the 18 weeks; no shorter race fits 5 weeks.
+        assertEquals(18, note(HALF_MARATHON_M, USER_SIGNALS, LocalDate.of(2027, 7, 11)).fullWeeks)
+        assertNull(note(HALF_MARATHON_M, USER_SIGNALS, LocalDate.of(2027, 7, 11)).completion.instead)
+        assertEquals(
+            RaceAlternative(null, LocalDate.of(2027, 7, 11)),
+            note(HALF_MARATHON_M, USER_SIGNALS, LocalDate.of(2027, 4, 11)).completion.instead,
+        )
+        // A 5K needing 4 weeks in a 3-week plan: the earliest date still gives the shortest plan, 6 weeks.
+        val close = note(FIVE_K_M, signals(21.0, 6.0, 4), LocalDate.of(2027, 3, 28))
+        assertEquals(CompletionCheck(4, RaceAlternative(null, LocalDate.of(2027, 4, 18))), close.completion)
+    }
+
+    @Test
+    fun `D the base is there but the weeks are short of a performance plan, offering a shorter race or a later date`() {
+        // From Monday 8 Mar, Sunday 25 Apr is in full week 7: a 10K needs 8, a 5K 6.
+        val note = note(TEN_K_M, READY, LocalDate.of(2027, 4, 25), goalSet = true)
+
+        assertNull(note.completion.instead)
+        assertEquals(PerformanceCheck(emptyList(), 8, RaceAlternative(FIVE_K_M, LocalDate.of(2027, 5, 2))), note.performance)
+        assertEquals(
+            ReadinessLine(
+                "You have the base to race a 10K for time, but 7 weeks is short of the 8 a performance plan needs: consider a " +
+                    "5K, or a race on or after 2 May 2027.",
+                false,
+            ),
+            lines(note).last(),
+        )
+    }
+
+    @Test
+    fun `the performance line shows with a goal whatever completion says, and without one only once completion passes`() {
+        val noGoal = note(HALF_MARATHON_M, USER_SIGNALS, ELEVEN_WEEKS)
+        val goal = note(HALF_MARATHON_M, USER_SIGNALS, ELEVEN_WEEKS, goalSet = true)
+
+        assertEquals(1, lines(noGoal).size)
+        assertEquals(listOf(false, false), lines(goal).map { it.good })
+        assertTrue(lines(goal).last().text.startsWith("To race a half marathon for time, build your base first"))
+        assertEquals(2, lines(note(TEN_K_M, USER_SIGNALS, ELEVEN_WEEKS)).size, "completion passes: the secondary line")
+    }
+
+    @Test
+    fun `a first race at a distance with a goal set shows both checks, completion first`() {
+        // A novice's first marathon, with no running yet and a goal typed.
+        val note = note(MARATHON_M, ReadinessSignals(null, null, null, null, 0), LocalDate.of(2027, 7, 11), goalSet = true)
+
+        assertEquals(
+            listOf(
+                ReadinessLine(
+                    "You're in a good spot to finish a marathon: with no recent running, a beginner's plan takes 18 weeks and " +
+                        "you have 18.",
+                    true,
+                ),
+                ReadinessLine(
+                    "To race a marathon for time, build your base first: raise your weekly mileage to 25 mi, your long run to " +
+                        "11 mi and run 4 times a week before focusing on improving this distance.",
+                    false,
+                ),
+            ),
+            lines(note),
+        )
+    }
+
+    @Test
+    fun `Singles reads the same finishing plans, and its performance tier needs Copeland's 4 h a week`() {
+        val underHours = signals(40.0, 13.0, 5, hours = 3.5)
+        val singles = RaceReadiness.note(TEN_K_M, underHours, MethodId.SINGLES, START, ELEVEN_WEEKS, goalSet = true)
+
+        assertEquals(note(TEN_K_M, underHours, ELEVEN_WEEKS).completion, singles.completion)
+        assertEquals(
+            "To race a 10K for time, build your base first: raise your weekly running to 4 h before focusing on improving " +
+                "this distance.",
+            singles.lines(::value, ::threshold, ::raceName).last().text,
+        )
+        val enough = RaceReadiness.note(TEN_K_M, underHours.copy(weeklyTimeSec = 4 * HOUR_SEC), MethodId.SINGLES, START, ELEVEN_WEEKS, true)
+        assertEquals("You're ready to train to improve your 10K time.", enough.lines(::value, ::threshold, ::raceName).last().text)
+    }
+
+    @Test
+    fun `a lead-in leaves the weeks to the race at full weeks and moves the earliest date with them`() {
+        // From Wednesday 10 Mar the lead-in is no full week, so Sunday 23 May is 10 full weeks out and 18 end on 18 Jul.
+        val leadIn = RaceReadiness.note(HALF_MARATHON_M, USER_SIGNALS, MethodId.DANIELS, START.plusDays(2), ELEVEN_WEEKS, false)
+
+        assertEquals(10, leadIn.fullWeeks)
+        assertEquals(LocalDate.of(2027, 7, 18), leadIn.completion.instead?.earliestRaceDate)
     }
 
     private fun note(
         distanceM: Double,
         signals: ReadinessSignals,
-        raceDate: LocalDate?,
-    ) = RaceReadiness.note(distanceM, signals, MethodId.DANIELS, START, raceDate)
+        raceDate: LocalDate,
+        goalSet: Boolean = false,
+    ) = RaceReadiness.note(distanceM, signals, MethodId.DANIELS, START, raceDate, goalSet)
 
-    // Figures the athlete has to one decimal, thresholds whole, as the plan builder shows them in miles.
+    private fun lines(note: ReadinessNote) = note.lines(::value, ::threshold, ::raceName)
+
+    // Figures the athlete has to one decimal, thresholds whole, as the plan builder shows them in miles and hours.
     private fun value(
         signal: ReadinessSignal,
         v: Double,
@@ -205,7 +306,12 @@ class RaceReadinessTest {
     private fun threshold(
         signal: ReadinessSignal,
         v: Double,
-    ): String = if (signal in DISTANCES) "${Math.round(v / METERS_PER_MILE)} mi" else formatDecimal(v)
+    ): String =
+        when (signal) {
+            in DISTANCES -> "${Math.round(v / METERS_PER_MILE)} mi"
+            ReadinessSignal.WEEKLY_TIME -> "${Math.round(v / HOUR_SEC)} h"
+            else -> formatDecimal(v)
+        }
 
     private fun raceName(distanceM: Double): String =
         mapOf(
@@ -220,7 +326,12 @@ class RaceReadinessTest {
     companion object {
         private const val HOUR_SEC = 3600.0
         private val DISTANCES = setOf(ReadinessSignal.WEEKLY_DISTANCE, ReadinessSignal.LONGEST_RUN)
+        private const val TICK_MILES = 1e-6
         private val START: LocalDate = LocalDate.of(2027, 3, 8)
-        private val AC_160_SIGNALS = ReadinessSignals(15 * METERS_PER_MILE, 6 * METERS_PER_MILE, 4, null, 26)
+
+        // From Monday 8 Mar, Sunday 23 May is in full week 11.
+        private val ELEVEN_WEEKS: LocalDate = LocalDate.of(2027, 5, 23)
+        private val USER_SIGNALS = ReadinessSignals(6.3 * METERS_PER_MILE, 7.1 * METERS_PER_MILE, 3, null, 26)
+        private val READY = ReadinessSignals(40 * METERS_PER_MILE, 13 * METERS_PER_MILE, 5, null, 26)
     }
 }

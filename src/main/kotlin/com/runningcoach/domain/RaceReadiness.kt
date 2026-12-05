@@ -27,87 +27,164 @@ data class ReadinessFailure(
     val threshold: Double,
 )
 
+/** A race the athlete could run instead: the shorter [suggestedM] distance (null: none) or a race on or after [earliestRaceDate]. */
+data class RaceAlternative(
+    val suggestedM: Double?,
+    val earliestRaceDate: LocalDate,
+)
+
+/** Whether the athlete can be ready to finish the race: the [weeksNeeded] a finishing plan takes, and [instead] when the plan has fewer. */
+data class CompletionCheck(
+    val weeksNeeded: Int,
+    val instead: RaceAlternative?,
+)
+
 /**
- * The plan builder's non-blocking readiness note for a [distanceM] race (SPEC AC 159, 160): its [failures], the plan's
- * [fullWeeks] to the race (null without a race date), the shorter [suggestedM] distance the athlete could race in those
- * weeks instead (null: none), and, with a race date, the [earliestRaceDate] the books allow.
+ * Whether the athlete has the base to train to improve at the race: the thresholds it misses ([failures]); with none, the
+ * [minimumWeeks] a performance plan needs and [instead] when the plan has fewer.
+ */
+data class PerformanceCheck(
+    val failures: List<ReadinessFailure>,
+    val minimumWeeks: Int,
+    val instead: RaceAlternative?,
+)
+
+/** One line of a readiness note: its [text], and whether it is [good] news. */
+data class ReadinessLine(
+    val text: String,
+    val good: Boolean,
+)
+
+/**
+ * The plan builder's non-blocking readiness note for a [distanceM] race the plan has [fullWeeks] to reach, from the
+ * athlete's [weeklyDistanceM] and [longestRunM] (null: none): the [completion] check, always, then the [performance]
+ * check when it shows (null: it does not).
  */
 data class ReadinessNote(
     val distanceM: Double,
-    val failures: List<ReadinessFailure>,
-    val fullWeeks: Int?,
-    val suggestedM: Double?,
-    val earliestRaceDate: LocalDate?,
+    val weeklyDistanceM: Double?,
+    val longestRunM: Double?,
+    val fullWeeks: Int,
+    val completion: CompletionCheck,
+    val performance: PerformanceCheck?,
 ) {
     /**
-     * The note: each failing signal with the athlete's figure ([value]) and the threshold ([threshold]); then, with a race
-     * date, the weeks to the race, the [suggestedM] distance when there is one, and [earliestRaceDate]. A race distance is
-     * named by [raceName].
+     * The note's lines, completion first: the athlete's figures read by [value], the thresholds by [threshold] and a race
+     * distance's name by [raceName].
      */
-    fun message(
+    fun lines(
         value: (ReadinessSignal, Double) -> String,
         threshold: (ReadinessSignal, Double) -> String,
         raceName: (Double) -> String,
-    ): String {
+    ): List<ReadinessLine> {
         val race = raceName(distanceM)
-        val sentences = mutableListOf<String>()
-        if (failures.isNotEmpty()) {
-            val athlete = phrases(failures.map { has(it, value) }).replaceFirstChar(Char::uppercase)
-            sentences += "$athlete; a $race needs ${phrases(failures.map { needs(it, threshold) })}."
-        }
-        val earliest = earliestRaceDate
-        if (fullWeeks != null && earliest != null) {
-            val what = if (failures.isEmpty()) "a $race" else "that"
-            sentences += "In $fullWeeks weeks $what needs a faster build than the books allow."
-            val instead = listOfNotNull(suggestedM?.let { "a ${raceName(it)}" })
-            sentences += "Consider ${(instead + "a race on or after ${earliest.format(DAY_MONTH_YEAR)}").joinToString(", or ")}."
-        }
-        return sentences.joinToString(" ")
+        return listOfNotNull(completionLine(race, value, raceName), performance?.let { performanceLine(it, race, threshold, raceName) })
     }
 
-    private fun has(
-        failure: ReadinessFailure,
+    private fun completionLine(
+        race: String,
         value: (ReadinessSignal, Double) -> String,
-    ): String {
-        val shown = failure.value?.let { value(failure.signal, it) }
-        return when (failure.signal) {
-            ReadinessSignal.WEEKLY_DISTANCE -> shown?.let { "you run $it a week" } ?: "you have no recent weekly running"
-            ReadinessSignal.LONGEST_RUN -> shown?.let { "your longest recent run is $it" } ?: "you have no recent long run"
-            ReadinessSignal.RUNS_PER_WEEK -> shown?.let { "you run $it times a week" } ?: "you have no regular weekly runs"
-            ReadinessSignal.WEEKLY_TIME -> shown?.let { "you train $it a week" } ?: "you have no recent weekly training time"
-            ReadinessSignal.HISTORY_WEEKS -> "you ran in ${shown ?: "none"} of the last ${RaceReadiness.HISTORY_WEEKS} weeks"
-        }
+        raceName: (Double) -> String,
+    ): ReadinessLine {
+        val weekly = weeklyDistanceM ?: 0.0
+        val longest = longestRunM ?: 0.0
+        val from =
+            if (weekly <= 0.0 && longest <= 0.0) {
+                "with no recent running"
+            } else {
+                "from ${value(ReadinessSignal.WEEKLY_DISTANCE, weekly)} a week and a longest recent run of " +
+                    value(ReadinessSignal.LONGEST_RUN, longest)
+            }
+        val plan = "$from, a beginner's plan takes ${countOf(completion.weeksNeeded, "week")} and you have $fullWeeks."
+        val instead = completion.instead ?: return ReadinessLine("You're in a good spot to finish a $race: $plan", true)
+        return ReadinessLine(
+            "Not yet in a good spot to finish a $race: $plan Focus on finishing: consider ${consider(instead, raceName)}.",
+            false,
+        )
     }
 
-    private fun needs(
-        failure: ReadinessFailure,
+    private fun performanceLine(
+        check: PerformanceCheck,
+        race: String,
+        threshold: (ReadinessSignal, Double) -> String,
+        raceName: (Double) -> String,
+    ): ReadinessLine {
+        if (check.failures.isNotEmpty()) {
+            return ReadinessLine(
+                "To race a $race for time, build your base first: ${targets(check.failures, threshold)} before focusing on " +
+                    "improving this distance.",
+                false,
+            )
+        }
+        val instead = check.instead ?: return ReadinessLine("You're ready to train to improve your $race time.", true)
+        return ReadinessLine(
+            "You have the base to race a $race for time, but $fullWeeks weeks is short of the ${check.minimumWeeks} a " +
+                "performance plan needs: consider ${consider(instead, raceName)}.",
+            false,
+        )
+    }
+
+    /** What reaching each of [failures]' thresholds takes: the volumes to raise first, then the habits. */
+    private fun targets(
+        failures: List<ReadinessFailure>,
         threshold: (ReadinessSignal, Double) -> String,
     ): String {
-        val shown = threshold(failure.signal, failure.threshold)
-        return when (failure.signal) {
-            ReadinessSignal.WEEKLY_DISTANCE -> "$shown a week"
-            ReadinessSignal.LONGEST_RUN -> "a long run of $shown"
-            ReadinessSignal.RUNS_PER_WEEK -> "$shown runs a week"
-            ReadinessSignal.WEEKLY_TIME -> "$shown of running a week"
-            ReadinessSignal.HISTORY_WEEKS -> "a run in each of the last $shown weeks"
-        }
+        val (raised, habits) = failures.partition { it.signal in RAISED }
+        val raises =
+            raised.mapIndexed { i, f ->
+                val shown = threshold(f.signal, f.threshold)
+                val target =
+                    when (f.signal) {
+                        ReadinessSignal.WEEKLY_DISTANCE -> "your weekly mileage to $shown"
+                        ReadinessSignal.LONGEST_RUN -> "your long run to $shown"
+                        else -> "your weekly running to $shown"
+                    }
+                if (i == 0) "raise $target" else target
+            }
+        val runs =
+            habits.map { f ->
+                val shown = threshold(f.signal, f.threshold)
+                if (f.signal == ReadinessSignal.RUNS_PER_WEEK) "run $shown times a week" else "run every week for $shown weeks"
+            }
+        return phrases(raises + runs)
+    }
+
+    /** [instead] as the races to consider: "a 10K, or a race on or after 3 Jun 2027". */
+    private fun consider(
+        instead: RaceAlternative,
+        raceName: (Double) -> String,
+    ): String {
+        val shorter = listOfNotNull(instead.suggestedM?.let { "a ${raceName(it)}" })
+        return (shorter + "a race on or after ${instead.earliestRaceDate.format(DAY_MONTH_YEAR)}").joinToString(", or ")
     }
 
     /** [parts] as one phrase: "a", "a and b", "a, b and c". */
     private fun phrases(parts: List<String>): String =
         if (parts.size == 1) parts.single() else "${parts.dropLast(1).joinToString(", ")} and ${parts.last()}"
+
+    private companion object {
+        // The signals a base is built by raising; the rest are habits.
+        val RAISED = setOf(ReadinessSignal.WEEKLY_DISTANCE, ReadinessSignal.LONGEST_RUN, ReadinessSignal.WEEKLY_TIME)
+    }
 }
 
 /**
- * Whether the athlete is ready to train for a race distance (SPEC AC 153–160). The distance thresholds are
- * Pfitzinger's lowest tier, 25 mi a week with week-1 long runs of 9, 10 and 12 mi for the 10K, half and marathon
- * (Faster Road Racing ch. 9–12; Advanced Marathoning ch. 9), each less a 1 mi tolerance; the marathon also needs 4 runs a
- * week (Daniels' Running Formula ch. 16). Singles also needs 4 h a week, and the marathon 7 h with consistent history
- * (Copeland, The Norwegian Singles Method ch. 4, 6). The minimum weeks are Advanced Marathoning ch. 9's 12 for the
- * marathon, Faster Road Racing ch. 9–12's 8 for the 10K to the half, and the shortest plan for shorter races; under the
- * thresholds, 10 more for Faster Road Racing ch. 8's base schedule. App defaults (no book source): the 1 mi tolerance,
- * the 15K taking the half's thresholds, "consistent" as a counted run in each of the last 26 weeks, and the 8-week
- * longest-run window.
+ * Whether the athlete is ready for a race distance, in two tiers.
+ *
+ * Completion: the weeks a book's finishing plan takes from where the athlete is, joining it at the last week whose
+ * volume and long run, and every earlier week's, the athlete already runs: Humphrey's Hansons Half-Marathon Method ch. 4
+ * Just Finish plan for the half and the 15K, and Hudson's Run Faster ch. 12 level-1 plans for the other distances; or,
+ * where fewer, the weeks Daniels' Running Formula ch. 16's novice plan takes from run-walking (a steady 10K in its 9th
+ * week, which a 5K or mile takes too; the marathon in 18). It reads distance whatever the method.
+ *
+ * Performance: Pfitzinger's lowest tier, 25 mi a week with week-1 long runs of 9, 10 and 12 mi for the 10K, half and
+ * marathon (Faster Road Racing ch. 9–12; Advanced Marathoning ch. 9), each less a 1 mi tolerance; the marathon also needs
+ * 4 runs a week (Daniels' Running Formula ch. 16). Singles also needs 4 h a week, and the marathon 7 h with consistent
+ * history (Copeland, The Norwegian Singles Method ch. 4, 6). The minimum weeks are Advanced Marathoning ch. 9's 12 for
+ * the marathon, Faster Road Racing ch. 9–12's 8 for the 10K to the half, and the shortest plan for shorter races.
+ *
+ * App defaults (no book source): the 1 mi tolerance, the 15K taking the half's rows, "consistent" as a counted run in
+ * each of the last 26 weeks, the 8-week longest-run window and the suggestion's 12-week horizon.
  */
 object RaceReadiness {
     /** The completed weeks of history a Singles marathon needs a counted run in each of (SPEC AC 155). */
@@ -136,11 +213,143 @@ object RaceReadiness {
     private const val MIDDLE_MIN_WEEKS = 8
     private val SHORT_MIN_WEEKS = PlanRequestValidator.PLAN_WEEKS.first
 
-    // The base-building weeks a runner under the thresholds needs first (Faster Road Racing ch. 8).
-    private const val BASE_WEEKS = 10
+    // App default (no book source): the plan a suggestion, made before a race date is set, must fit, the length of
+    // Faster Road Racing ch. 9–12's schedules.
+    private const val SUGGESTION_WEEKS = 12
+
+    // Daniels' Running Formula ch. 16, Table 16.2: from run-walking, a steady 10K in the novice plan's 9th week and the
+    // marathon after its 18.
+    private const val NOVICE_TEN_K_WEEKS = 9
+    private const val NOVICE_MARATHON_WEEKS = 18
 
     // The distances a suggestion picks from, longest first (SPEC AC 156).
     private val SUGGESTIONS = listOf(MARATHON_M, HALF_MARATHON_M, TEN_K_M, FIVE_K_M)
+
+    /**
+     * A book's finishing plan: each week's volume and long run in miles, in plan order, and the [fromScratchWeeks] a plan
+     * taking a runner with no base to the distance has.
+     */
+    private class FinishingPlan(
+        val weeks: List<Pair<Int, Int>>,
+        val fromScratchWeeks: Int,
+    )
+
+    // Each week as volume to long run: the Sunday run, else race week's longest before the race, whose volume leaves the
+    // race out. Hudson's printed first and peak volumes are used as given; his other weeks sum the day cells, a timed
+    // stretch at 10 min a mile, rounded half up.
+
+    // Hudson, Run Faster ch. 12, 5K level 1.
+    private val FINISH_5K =
+        FinishingPlan(
+            listOf(12 to 4, 15 to 5, 16 to 6, 17 to 6, 18 to 6, 19 to 6, 17 to 6, 20 to 6, 21 to 6, 26 to 6, 21 to 6, 17 to 6),
+            NOVICE_TEN_K_WEEKS,
+        )
+
+    // Hudson, Run Faster ch. 12, 10K level 1.
+    private val FINISH_10K =
+        FinishingPlan(
+            listOf(
+                16 to 4,
+                18 to 5,
+                20 to 6,
+                20 to 6,
+                22 to 7,
+                23 to 7,
+                24 to 7,
+                27 to 7,
+                23 to 4,
+                29 to 8,
+                28 to 8,
+                29 to 8,
+                27 to 7,
+                21 to 7,
+            ),
+            NOVICE_TEN_K_WEEKS,
+        )
+
+    // Humphrey, Hansons Half-Marathon Method ch. 4, Table 4.4 (Just Finish): a plan for the absolute novice, so one with
+    // no base starts at its week 1.
+    private val FINISH_HALF =
+        listOf(
+            7 to 3,
+            9 to 3,
+            13 to 4,
+            16 to 5,
+            18 to 6,
+            20 to 6,
+            23 to 7,
+            25 to 8,
+            26 to 6,
+            28 to 8,
+            28 to 6,
+            32 to 10,
+            31 to 8,
+            32 to 10,
+            31 to 8,
+            32 to 10,
+            24 to 6,
+            16 to 4,
+        ).let { FinishingPlan(it, it.size) }
+
+    // Hudson, Run Faster ch. 12, marathon level 1.
+    private val FINISH_MARATHON =
+        FinishingPlan(
+            listOf(
+                15 to 3,
+                18 to 4,
+                20 to 5,
+                23 to 6,
+                27 to 7,
+                35 to 7,
+                35 to 8,
+                38 to 9,
+                45 to 10,
+                42 to 11,
+                42 to 12,
+                44 to 14,
+                42 to 16,
+                43 to 14,
+                45 to 18,
+                41 to 14,
+                50 to 22,
+                50 to 23,
+                46 to 18,
+                25 to 10,
+            ),
+            NOVICE_MARATHON_WEEKS,
+        )
+
+    /** [band]'s finishing plan; the 15K takes the half's. */
+    private fun finishingPlan(band: DistanceBand): FinishingPlan =
+        when (band) {
+            DistanceBand.UP_TO_5K -> FINISH_5K
+            DistanceBand.TEN_K -> FINISH_10K
+            DistanceBand.FIFTEEN_K, DistanceBand.HALF_MARATHON -> FINISH_HALF
+            DistanceBand.MARATHON -> FINISH_MARATHON
+        }
+
+    /** The last week of [plan] the athlete joins at: every week to it within [signals]' volume and longest run; 0 for none. */
+    private fun joinWeek(
+        plan: FinishingPlan,
+        signals: ReadinessSignals,
+    ): Int {
+        val volume = signals.weeklyDistanceM ?: 0.0
+        val longest = signals.longestRunM ?: 0.0
+        return plan.weeks
+            .runningReduce { reached, week -> maxOf(reached.first, week.first) to maxOf(reached.second, week.second) }
+            .takeWhile { (miles, longMiles) -> miles * METERS_PER_MILE <= volume && longMiles * METERS_PER_MILE <= longest }
+            .size
+    }
+
+    /** The full weeks, race week included, a finishing plan for a [distanceM] race takes from where [signals] are. */
+    fun completionWeeks(
+        distanceM: Double,
+        signals: ReadinessSignals,
+    ): Int {
+        val plan = finishingPlan(DistanceBand.of(distanceM))
+        val joined = joinWeek(plan, signals)
+        return if (joined == 0) plan.fromScratchWeeks else minOf(plan.fromScratchWeeks, plan.weeks.size - joined + 1)
+    }
 
     /** A distance band's fewest full weeks (SPEC AC 159) and the signals it needs at their thresholds, whatever the method (AC 154). */
     private class Entry(
@@ -187,11 +396,14 @@ object RaceReadiness {
             MethodId.SINGLES -> if (band == DistanceBand.MARATHON) SINGLES_MARATHON else SINGLES
         }
 
-    /** The longest of the marathon, half, 10K and 5K whose thresholds [signals] pass; the 5K when none does (AC 156, 157). */
-    fun suggest(
-        signals: ReadinessSignals,
-        method: MethodId,
-    ): Double = SUGGESTIONS.firstOrNull { failures(it, signals, method).isEmpty() } ?: FIVE_K_M
+    /**
+     * The longest of the marathon, half, 10K and 5K whose finishing plan [signals] already join and whose
+     * [completionWeeks] fit [SUGGESTION_WEEKS]; the 5K when none does (AC 156, 157).
+     */
+    fun suggest(signals: ReadinessSignals): Double =
+        SUGGESTIONS.firstOrNull {
+            joinWeek(finishingPlan(DistanceBand.of(it)), signals) > 0 && completionWeeks(it, signals) <= SUGGESTION_WEEKS
+        } ?: FIVE_K_M
 
     /** Each threshold of a [distanceM] race that [signals] miss, in signal order; a signal with no value misses (AC 154, 155). */
     fun failures(
@@ -218,34 +430,53 @@ object RaceReadiness {
     fun minimumWeeks(distanceM: Double): Int = entry(DistanceBand.of(distanceM)).minimumWeeks
 
     /**
-     * The note for a [distanceM] race from [startDate] to [raceDate] (null: not set), or null when none shows (SPEC AC
-     * 159, 160): with failing thresholds, unless the plan has at least the minimum weeks plus the base weeks; with
-     * passing ones, when it has fewer than the minimum weeks. The earliest race date is the first with [raceDate]'s
-     * weekday whose plan has exactly those weeks. The distance it suggests instead is the longest of the [SUGGESTIONS]
-     * shorter than [distanceM] whose thresholds [signals] pass and whose minimum weeks the plan has: never a longer race,
-     * nor one the weeks to the race do not fit either; none when no such distance is left.
+     * The note for a [distanceM] race from [startDate] to [raceDate]. The completion check always shows: the plan's full
+     * weeks against [completionWeeks], with, when they fall short, the longest of the [SUGGESTIONS] shorter than
+     * [distanceM] whose finishing plan they fit. The performance check shows when [goalSet], or else once completion
+     * passes: its [failures], or, with none, the plan's weeks against [minimumWeeks], with, when they fall short, the
+     * longest shorter distance whose thresholds pass and whose minimum weeks fit. Either check's earliest race date is the
+     * first with [raceDate]'s weekday whose plan has the weeks it needs, and never fewer than the shortest plan.
      */
     fun note(
         distanceM: Double,
         signals: ReadinessSignals,
         method: MethodId,
         startDate: LocalDate,
-        raceDate: LocalDate?,
-    ): ReadinessNote? {
-        val failures = failures(distanceM, signals, method)
-        val fullWeeks = raceDate?.let { PlanRequestValidator.fullWeeks(startDate, it) }
-        val required = minimumWeeks(distanceM) + if (failures.isEmpty()) 0 else BASE_WEEKS
-        val shows = if (failures.isEmpty()) fullWeeks != null && fullWeeks < required else fullWeeks == null || fullWeeks < required
-        if (!shows) return null
-        val folderStart = mondayOnOrBefore(startDate)
-        val earliest =
-            raceDate?.let {
-                folderStart.plusWeeks(leadInWeeks(folderStart, startDate) + required - 1L).with(TemporalAdjusters.nextOrSame(it.dayOfWeek))
+        raceDate: LocalDate,
+        goalSet: Boolean,
+    ): ReadinessNote {
+        val fullWeeks = PlanRequestValidator.fullWeeks(startDate, raceDate)
+
+        fun instead(
+            weeks: Int,
+            fits: (Double) -> Boolean,
+        ): RaceAlternative? {
+            if (fullWeeks >= weeks) return null
+            val folderStart = mondayOnOrBefore(startDate)
+            val planWeeks = maxOf(weeks, PlanRequestValidator.PLAN_WEEKS.first)
+            val earliest =
+                folderStart
+                    .plusWeeks(leadInWeeks(folderStart, startDate) + planWeeks - 1L)
+                    .with(TemporalAdjusters.nextOrSame(raceDate.dayOfWeek))
+            return RaceAlternative(SUGGESTIONS.firstOrNull { it < distanceM && fits(it) }, earliest)
+        }
+
+        val needed = completionWeeks(distanceM, signals)
+        val completion = CompletionCheck(needed, instead(needed) { completionWeeks(it, signals) <= fullWeeks })
+        val performance =
+            if (goalSet || completion.instead == null) {
+                val failures = failures(distanceM, signals, method)
+                val minimum = minimumWeeks(distanceM)
+                val short =
+                    if (failures.isEmpty()) {
+                        instead(minimum) { failures(it, signals, method).isEmpty() && minimumWeeks(it) <= fullWeeks }
+                    } else {
+                        null
+                    }
+                PerformanceCheck(failures, minimum, short)
+            } else {
+                null
             }
-        val instead =
-            SUGGESTIONS.firstOrNull { d ->
-                d < distanceM && failures(d, signals, method).isEmpty() && (fullWeeks == null || minimumWeeks(d) <= fullWeeks)
-            }
-        return ReadinessNote(distanceM, failures, fullWeeks, instead, earliest)
+        return ReadinessNote(distanceM, signals.weeklyDistanceM, signals.longestRunM, fullWeeks, completion, performance)
     }
 }

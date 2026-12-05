@@ -36,6 +36,7 @@ import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.label
 import com.runningcoach.domain.methodFor
+import com.runningcoach.domain.parseGoalTime
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -173,7 +174,8 @@ internal object GeneratorDefaults {
                 downWeekEvery = if (Prefill.DOWN_WEEKS in touched) form.downWeekEvery else method.defaultDownWeekEvery,
                 computedCurrentVolume = loaded.bases[method.volumeUnit]?.currentVolume,
             )
-        return withDefaultName(withGoal(withNotes(next, loaded), loaded, touched), touched, loaded)
+        // The notes read the goal, so it is prefilled first.
+        return withDefaultName(withNotes(withGoal(next, loaded, touched), loaded), touched, loaded)
     }
 
     /**
@@ -300,7 +302,7 @@ internal object GeneratorDefaults {
             val calendar = upcoming?.takeIf { choice == null || it.id != choice.eventId }?.let(UpcomingRace::distanceM)
             next =
                 next
-                    .copy(raceDistanceM = calendar ?: choice?.distanceMeters ?: RaceReadiness.suggest(signals, form.method))
+                    .copy(raceDistanceM = calendar ?: choice?.distanceMeters ?: RaceReadiness.suggest(signals))
                     .withHelp(Prefill.RACE_DISTANCE, GeneratorHolder.CALENDAR_HELP.takeIf { calendar != null })
         }
         if (upcoming != null && Prefill.RACE_DATE !in touched) {
@@ -371,8 +373,8 @@ internal object GeneratorDefaults {
 
     /**
      * [form] with a Race plan's notes, neither of which blocks the preview or Create: the race-day note, from the first
-     * UNAVAILABLE span covering the race date (SPEC AC 26, 27, 211), and the readiness note for its race distance, dates
-     * and the [loaded] signals (AC 159–161).
+     * UNAVAILABLE span covering the race date (SPEC AC 26, 27, 211), and, once the race date is after the start, the
+     * readiness note for its race distance, dates, goal and the [loaded] signals (AC 159–161).
      */
     internal fun withNotes(
         form: GeneratorState,
@@ -381,11 +383,12 @@ internal object GeneratorDefaults {
         if (form.planType != PlanType.RACE) return form.copy(raceDayNote = null, readinessNote = null)
         val signals = loaded.readiness
         val start = form.startDate
+        val raceDate = start?.let { form.raceDate?.takeIf { it > start } }
         return form.copy(
             raceDayNote = form.raceDate?.let { PlanNotes.raceDayNote(loaded.spans, it) },
             readinessNote =
-                if (signals != null && start != null) {
-                    RaceReadiness.note(form.raceDistanceM, signals, form.method, start, form.raceDate)
+                if (signals != null && start != null && raceDate != null) {
+                    RaceReadiness.note(form.raceDistanceM, signals, form.method, start, raceDate, parseGoalTime(form.goalTime) != null)
                 } else {
                     null
                 },

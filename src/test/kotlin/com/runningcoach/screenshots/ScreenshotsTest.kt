@@ -654,7 +654,7 @@ class ScreenshotsTest {
 
     /**
      * A Race plan prefilled from a marathon on the calendar seven weeks out, with the readiness note that the weeks are
-     * too few and when the race could be instead (SPEC AC 159, 160, 204).
+     * too few to be ready to finish it and when the race could be instead (SPEC AC 159, 160, 204).
      */
     @Test
     fun `render a race plan with its readiness note`() {
@@ -1201,7 +1201,7 @@ class ScreenshotsTest {
 
         // A marathon seven full weeks after the default start, too soon for its 12 weeks, and the note's sentence on it.
         val READINESS_RACE: LocalDate = LocalDate.of(2027, 1, 31)
-        const val READINESS_TEXT = "needs a faster build than the books allow"
+        const val READINESS_TEXT = "Not yet in a good spot to finish a marathon"
 
         // Away ten days from the Monday the half's peak week follows, so the return runs into its peak and taper.
         val TAPER_AWAY_FIRST: LocalDate = LocalDate.of(2027, 2, 15)

@@ -462,22 +462,45 @@ Method. Every item names its book source (author, book and chapter) or is marked
   the Away card's and the Realign card's text (Hansons HHM ch. 5, where Daniels DRF ch. 9's middle return band ends).
   Pfitzinger FRR ch. 7 is stricter, about 21 days without cross-training. It is advice only and never blocks a plan or
   an Accept.
-- **Race readiness**: a non-blocking note in the plan builder. A 10K to marathon needs Pfitzinger's lowest tier of 25 mi
-  a week and a recent long run near the week-1 long run of his schedules, 9, 10 and 12 mi for the 10K, half and marathon
-  (Pfitzinger FRR ch. 10 and ch. 12, AM ch. 9); a marathon also needs 4 runs a week (Daniels DRF ch. 16). Singles plans
-  also need 4 h a week, and 7 h for a marathon with a run in each of the last 26 weeks (Copeland NSM ch. 4 and ch. 6). A
-  plan needs at least 12 weeks for a marathon (Pfitzinger AM ch. 9), 8 for a 10K to a half (Pfitzinger FRR ch. 9–12),
-  and 6 for shorter races, plus 10 base weeks when a threshold is missed (Pfitzinger FRR ch. 8). The note names the
-  figures, a shorter distance that passes and fits the weeks, and the earliest race date on the same weekday.
+- **Completion readiness**: the plan builder's readiness note always opens with whether the athlete is in a good spot to
+  finish the race, never blocking. It joins a book's finishing plan at the last week whose volume and long run, and
+  every earlier week's, the athlete already runs (the current weekly distance and the longest run of the last 8
+  weeks), as Pfitzinger FRR ch. 8 tells runners to join his base schedules where their mileage is; the weeks needed
+  are the plan's length less that week, plus one. The plans are Humphrey HHM ch. 4's Just Finish plan (Table 4.4, 7 mi
+  a week and a 3 mi long run up to 32 mi and 10 mi over 18 weeks, for the absolute novice) for the half and the 15K,
+  and Hudson RF ch. 12's level-1 plans for the 5K and the mile (12 mi and 4 mi up to 26 mi and 6 mi over 12 weeks), the
+  10K (16 mi and 4 mi up to 29 mi and 8 mi over 14 weeks) and the marathon (15 mi and 3 mi up to 50 mi and 23 mi over
+  20 weeks). Where fewer, the weeks Daniels DRF ch. 16's novice plan (Table 16.2) takes from run-walking apply: a
+  steady 10K in its 9th week, which the 5K and the mile take too, and the marathon in 18. The race is a good spot when
+  the full weeks to it, race week included, are at least the weeks needed; else the note names the longest shorter
+  race whose plan fits and the first race date on the same weekday that gives the weeks, and says to focus on
+  finishing. It reads distance whatever the method, since the signals carry distance for Singles too. Hansons Table 4.4
+  and every long run were checked against the book's table images; Hudson's first and peak volumes are as his plans
+  print them, and his other weekly volumes are estimated from the day cells, a timed stretch at 10 min a mile, rounded
+  to the mile (unverified).
+- **Race readiness**: the note's second line says whether the athlete has the base to train to improve at the
+  distance, and shows when a goal time is set (typed or prefilled), else only once the completion line is good; a
+  goal at a first race at the distance shows both, completion first. A 10K to marathon needs Pfitzinger's lowest
+  tier of 25 mi a week and a recent long run near the week-1 long run of his schedules, 9, 10 and 12 mi for the 10K,
+  half and marathon (Pfitzinger FRR ch. 10 and ch. 12, AM ch. 9); a marathon also needs 4 runs a week (Daniels DRF
+  ch. 16). Singles plans also need 4 h a week, Copeland NSM ch. 4's gateway, and 7 h for a marathon with a run in each
+  of the last 26 weeks (Copeland NSM ch. 6). Under the tier the line says to build the base first, naming the weekly
+  mileage and long run to reach before focusing on improving the distance. With the base, a plan needs at least 12
+  weeks for a marathon (Pfitzinger AM ch. 9), 8 for a 10K to a half (Pfitzinger FRR ch. 9–12), and 6 for shorter
+  races; fewer, and the line names a shorter distance that passes and fits the weeks, and the earliest race date on
+  the same weekday.
 - **Readiness tolerance**: the long-run thresholds are the books' week-1 long runs less 1 mi, so 8, 9 and 11 mi; the
-  15K takes the half's thresholds; "consistent" history is a counted run in each of the last 26 weeks; and the longest
-  run is read from the last 8 completed weeks. app default (no book source)
+  15K takes the half's plans and thresholds; "consistent" history is a counted run in each of the last 26 weeks; the
+  longest run is read from the last 8 completed weeks; and a finishing plan is joined only once every week to the join
+  point is within reach, so a lighter week after a bigger one never lets the athlete skip it. app default (no book
+  source)
 - **Race distance default**: the race distance prefills from the athlete's next goal race on the intervals.icu
   calendar, a run or untyped RACE_A event, else RACE_B, never RACE_C, whose date gives a 6 to 30 week plan, using its
   distance, else its target distance, snapped to a standard distance within 5%. A distance the user picked is
-  remembered with that calendar race, and wins until a different race appears. Without either, the readiness
-  suggestion applies: the longest of the marathon, half, 10K and 5K whose thresholds pass, else the 5K. app default
-  (no book source)
+  remembered with that calendar race, and wins until a different race appears. Without either, the completion
+  readiness suggestion applies: the longest of the marathon, half, 10K and 5K whose finishing plan the athlete already
+  joins and whose weeks needed are at most 12, the length of Pfitzinger FRR ch. 9–12's schedules, else the 5K. app
+  default (no book source)
 - **Goal-time gain**: the goal time prefills with the time the selected anchor's VDOT predicts, plus 1 VDOT per 8 full
   weeks to the race, race week included (Daniels DRF ch. 16), at most +2, rounded up to the whole second; full weeks
   away slow it 1% each (Daniels DRF ch. 9). Without an anchor there is no prefill, and a typed goal is never replaced.
