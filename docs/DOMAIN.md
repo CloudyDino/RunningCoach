@@ -522,9 +522,10 @@ Method. Every item names its book source (author, book and chapter) or is marked
   more. It keeps the usual shape, peaking before the race distance's taper (see Taper by race distance), and a short
   block gives up interval weeks before threshold weeks, keeping at least three threshold weeks (Daniels DRF ch. 10).
   Fewer than 6 weeks to the race gives no rebuild until the race moves. A Base or Maintenance plan is rebuilt from
-  today by default; after a layoff it may instead have its workouts moved later by whole weeks, the second option, and
-  moved workouts follow the away and limited rules. On the too-hard card, Shift later is offered only for a layoff the
-  plan was not already realigned around, as a second shift for it would only move the same volumes later again. A Base
+  today by default; after a layoff that began on or after the plan's first day it may instead have its workouts moved
+  later by whole weeks, the second option, and moved workouts follow the away and limited rules. A plan that started
+  after the layoff began, a realigned one among them, missed none of its workouts, so it is only rebuilt, and the same
+  volumes are never shifted later twice. A Base
   rebuild lowers a target above the default today's basis gives (the safe-ramp peak held to the new-territory cap) to
   that default, and the card shows both; a lower target stays. On the too-hard card a Race rebuild lowers its target
   the same way, keeping its race distance and date; elsewhere a Race target stays as typed. A race inside an away

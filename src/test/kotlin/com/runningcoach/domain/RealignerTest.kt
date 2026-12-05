@@ -350,6 +350,25 @@ class RealignerTest {
     }
 
     @Test
+    fun `user feedback 2026-12-05 Shift later is offered only for a layoff that began on or after the plan's first day`() {
+        // Eleven days missed through the day before yesterday, so still missed on the day a plan built during it is.
+        val layoff = layoff(11)
+        val during = plan(PlanType.BASE, built = layoff.first.plusDays(4), start = layoff.first.plusDays(4))
+        val proposal = Realigner.propose(input(during, history(layoff)), option = RealignOption.SHIFT_LATER)
+        assertEquals(layoff, proposal.layoff, "the plan was not built after it")
+        assertEquals(listOf(RealignOption.REBUILD), proposal.options)
+        assertEquals(RealignOption.REBUILD, proposal.option)
+        assertNotNull(proposal.plan)
+
+        val onFirstDay = plan(PlanType.BASE, built = layoff.first.minusDays(5), start = layoff.first)
+        assertEquals(
+            listOf(RealignOption.REBUILD, RealignOption.SHIFT_LATER),
+            Realigner.propose(input(onFirstDay, history(layoff))).options,
+            "a layoff from the plan's first day",
+        )
+    }
+
+    @Test
     fun `AC 142 Shift later moves each workout from the layoff's first day by 14 days for a 10-day layoff, and caps the return`() {
         val layoff = layoff(10)
         val plan = plan(PlanType.BASE)

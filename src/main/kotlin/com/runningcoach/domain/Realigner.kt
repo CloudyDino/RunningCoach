@@ -111,8 +111,10 @@ object Realigner {
     /**
      * The realigned plan for [input], an analysis whose [AnalysisInput.realignInput] is set, racing on [raceDate] when
      * given, else on the plan's own, and taking [option] when offered, else the first offered. For the [tooHard] card a
-     * Race rebuild's target is held to the safe default too (COR-2), and Shift later is offered only for a layoff the
-     * plan was not already realigned around (COR-5): shifting again would move the same volumes later once more.
+     * Race rebuild's target is held to the safe default too (COR-2). Shift later is offered only for a layoff that began
+     * on or after the plan's first day (user feedback 2026-12-05): it moves the workouts the layoff missed, and a plan
+     * started after the layoff missed none. A plan realigned around a layoff starts after it, so the same volumes are
+     * never shifted later twice (COR-5).
      */
     fun propose(
         input: AnalysisInput,
@@ -126,7 +128,7 @@ object Realigner {
         val layoff = LayoffRule.layoff(input)
         val race = if (type.hasRace) raceDate ?: checkNotNull(input.raceDate) { "A Race plan has a race date" } else null
         // Rebuild comes first, so it is the option taken unless Shift later is asked for (too-hard SPEC AC 1–3).
-        val shiftable = layoff != null && !(tooHard && input.planIntent.realignedAround(layoff))
+        val shiftable = layoff != null && layoff.first >= (plan.requestedStartDate ?: checkNotNull(plan.folder.startDate))
         val options =
             if (type.hasRace) emptyList() else listOfNotNull(RealignOption.REBUILD, RealignOption.SHIFT_LATER.takeIf { shiftable })
         val taken = option?.takeIf { it in options } ?: options.firstOrNull()

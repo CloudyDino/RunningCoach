@@ -474,8 +474,8 @@ class TooHardPlanTest {
         assertEquals(listOf(RealignOption.REBUILD), proposalOf(card).options, "no second shift for the same layoff")
         assertEquals(RealignOption.REBUILD, proposalOf(card).option)
         assertEquals(found, proposalOf(card).layoff, "the rebuild still returns from it")
-        // Asked for on request, outside the too-hard card, the options are as before.
-        assertEquals(listOf(RealignOption.REBUILD, RealignOption.SHIFT_LATER), Realigner.propose(accepted).options)
+        // Asked for on request too: the shifted plan starts after the layoff began (user feedback 2026-12-05).
+        assertEquals(listOf(RealignOption.REBUILD), Realigner.propose(accepted).options)
     }
 
     @Test
