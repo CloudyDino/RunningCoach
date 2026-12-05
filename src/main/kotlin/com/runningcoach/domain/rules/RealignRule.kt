@@ -117,7 +117,14 @@ internal object RealignRule {
                 safeLevels(current, basis.regainVolume, input.runsPerWeek, step).zip(upcoming).any { (safe, volume) ->
                     volume > safe + rise + tolerance
                 }
-        val abovePeak = basis.peakWeek?.let { upcoming.max() > NewTerritory.cap(it, current ?: 0.0) + tolerance } == true
+        // The plan's default target was held to the peak it was built under, which today's 52 weeks may have dropped since
+        // (COR-1); a record from before that peak was stored is not held to one at all.
+        val peak =
+            input.realignInput
+                ?.buildPeakWeek
+                ?.let { maxOf(it, basis.peakWeek ?: 0.0) }
+                ?.takeIf { it > 0.0 }
+        val abovePeak = peak != null && upcoming.max() > NewTerritory.cap(peak, current ?: 0.0) + tolerance
         val underCompleted =
             weeks.size >= UNDER_COMPLETED_WEEKS &&
                 // A week the plan leaves empty, as around time away, asks nothing of the athlete.

@@ -1055,6 +1055,7 @@ class PlanWriterTest {
                                     spec.fullWeeks,
                                 ),
                         ),
+                    buildPeakWeek = spec.basis.peakWeek ?: 0.0,
                 )
             assertEquals(expected, store.load().plans["$FOLDER_ID"])
             assertEquals(expected, assertNotNull(intervals.plansAtFirstVerification)["$FOLDER_ID"])

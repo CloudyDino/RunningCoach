@@ -170,7 +170,10 @@ object PlanOrigin {
  * or could not be read back, to the plan workout it holds and the athlete whose calendar holds it (event id to
  * [MovedEventRecord]; move SPEC AC 101, 105); [movedEventsOf] is the only way to read it for an athlete. [movedWorkouts]
  * maps each plan slot a move or swap wrote to its resulting date (`YYYY-MM-DD`, AC 109), and [acceptedDeviations] holds
- * the violations accepted for them (AC 110).
+ * the violations accepted for them (AC 110). [buildPeakWeek] is the athlete's biggest week of the 52 completed weeks
+ * before the plan was built, in its method's unit, 0.0 when there was none (`Analytics.peakWeek12`); a revised or
+ * shifted plan keeps the larger of its replaced plan's and the one on the day it was revised. It is null in a record
+ * from before it was stored, whose plan the too-hard check does not hold to a past-year peak.
  */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
@@ -207,6 +210,7 @@ data class PlanRecord(
     val movedEvents: Map<Long, MovedEventRecord> = emptyMap(),
     val movedWorkouts: Map<Long, String> = emptyMap(),
     val acceptedDeviations: List<AcceptedDeviationRecord> = emptyList(),
+    val buildPeakWeek: Double? = null,
 ) {
     /**
      * [athleteId]'s [movedEvents] among [eventIds], the ids of that athlete's own event read: event id to workout id. A

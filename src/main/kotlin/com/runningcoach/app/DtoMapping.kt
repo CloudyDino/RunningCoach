@@ -237,7 +237,7 @@ object DtoMapping {
 
     /**
      * The record of [plan] written to folder [folderId] for [athleteId] under [ownerId] (SPEC AC 131, 185): its spec's
-     * request values, basis and goal, and its intent. A Race plan stores its goal race and a Post-race plan the race it
+     * request values, basis, past-year peak and goal, and its intent. A Race plan stores its goal race and a Post-race plan the race it
      * recovers from, with its V_race; a Base or Maintenance plan stores no race. [revisedFrom] names the folder a revised
      * plan replaces.
      */
@@ -274,6 +274,8 @@ object DtoMapping {
             longRunDay = spec.longRunDay.name,
             revisedFrom = revisedFrom,
             postRaceVolume = spec.currentVolume.takeIf { spec.goal is PlanGoal.PostRace },
+            // 0.0 for no past-year peak, so the record still says it was stored (too-hard COR-1).
+            buildPeakWeek = spec.basis.peakWeek ?: 0.0,
         ).withIntent(intent, spec.availability.limitedSpans())
     }
 

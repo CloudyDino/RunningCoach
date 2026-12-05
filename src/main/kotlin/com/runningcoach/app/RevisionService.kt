@@ -264,6 +264,7 @@ class RevisionService(
                     runCaps = null,
                     levels = weeks.levels?.let(DtoMapping::weekLevelsRecord),
                     revisedFrom = replaced.folderId,
+                    buildPeakWeek = buildPeakWeek(replaced, basis),
                     // The replaced folder's moves name its own workouts and events, none of which the new folder holds.
                     movedEvents = emptyMap(),
                     movedWorkouts = emptyMap(),
@@ -294,11 +295,21 @@ class RevisionService(
                     requestedStartDate = checkNotNull(proposal.shifted?.requestedStartDate).toString(),
                     basis = DtoMapping.progressionBasisRecord(proposal.basis),
                     revisedFrom = replaced.folderId,
+                    buildPeakWeek = buildPeakWeek(replaced, proposal.basis),
                     movedEvents = emptyMap(),
                     movedWorkouts = emptyMap(),
                     acceptedDeviations = emptyList(),
                 ).withIntent(proposal.intent, proposal.limitedSpans)
                 .withGoal(proposal.goal)
+
+        /**
+         * The past-year peak a plan revised from [replaced] on [basis] keeps (too-hard COR-1): its workouts were built under
+         * [replaced]'s, so the larger of that and [basis]'s; none for a record from before it was stored, as [replaced] has.
+         */
+        private fun buildPeakWeek(
+            replaced: PlanRecord,
+            basis: ProgressionBasis?,
+        ): Double? = replaced.buildPeakWeek?.let { maxOf(it, basis?.peakWeek ?: 0.0) }
 
         /** Whether [stretch], or an away stretch's return window, shares a day with [first] through [last]. */
         private fun touches(

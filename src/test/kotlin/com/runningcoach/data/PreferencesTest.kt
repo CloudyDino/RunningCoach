@@ -509,6 +509,26 @@ class PreferencesTest {
     }
 
     @Test
+    fun `too-hard COR-1 a record's build peak, none included, loads back as saved, and one from before it loads without it`() {
+        val records =
+            listOf(0.0, 64_373.76).associate { peak ->
+                "${peak.toInt()}" to
+                    PlanRecord(folderId = 730, ownerId = "i900001", athleteId = "i900002", method = "DANIELS", buildPeakWeek = peak)
+            }
+        PreferencesStore(file).save(AppPreferences(plans = records))
+        assertEquals(records, PreferencesStore(file).load().plans)
+
+        file.writeText("""{"plans": {"700": {"folderId": 700, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS"}}}""")
+        assertNull(
+            PreferencesStore(file)
+                .load()
+                .plans
+                .getValue("700")
+                .buildPeakWeek,
+        )
+    }
+
+    @Test
     fun `move AC 109 and 110 a record's moved workouts and accepted deviations load back as saved`() {
         val record =
             PlanRecord(

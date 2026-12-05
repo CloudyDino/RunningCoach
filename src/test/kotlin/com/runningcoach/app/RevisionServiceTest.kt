@@ -40,6 +40,7 @@ import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.RealignOption
 import com.runningcoach.domain.RealignProposal
+import com.runningcoach.domain.RealignedPlan
 import com.runningcoach.domain.Realigner
 import com.runningcoach.domain.RepeatBlock
 import com.runningcoach.domain.Revisable
@@ -587,6 +588,8 @@ class RevisionServiceTest {
                             beforeLeadIn = replacedLevels.weeks[shift - 1],
                         ),
                     revisedFrom = OLD_ID,
+                    // The larger of the past-year peak the replaced plan was built under and today's (too-hard COR-1).
+                    buildPeakWeek = maxOf(checkNotNull(replacedRecord.buildPeakWeek), context.accept?.athleteBasis?.peakWeek ?: 0.0),
                 ),
                 record,
             )
@@ -697,6 +700,50 @@ class RevisionServiceTest {
             RevisionService.revisedRecord(replaced, analysed, REVISED_ID, first, tomorrow, lastRun, accepted, null, 5, OWNER, OWNER)
 
         assertEquals(listOf(windowIn, onStart, later, StretchRecord("$awayFirst", "$awayLast", "UNAVAILABLE")), record.stretches)
+    }
+
+    @Test
+    fun `too-hard COR-1 an Away revision and a shift keep the larger of the replaced build peak and today's, a legacy record none`() {
+        val analysed =
+            WorkoutClassifier.classify(
+                FolderSnapshot(OLD_ID, NAME, start),
+                oldWorkouts.map(DtoMapping::workout),
+                method,
+                plan.spec.raceDate,
+                requestedStartDate = plan.spec.startDate,
+            )
+        val accepted = SuggestionAction.ReviseForAway(DateStretch(awayFirst, awayLast), emptyList(), null)
+        val lastRun = listOf(FolderWorkout(7, revisedStart.plusWeeks(1), "Easy", "- E 3mi"))
+        val today = { peak: Double? -> ProgressionBasis(currentVolume = 20_000.0, peakWeek = peak) }
+        val revised = { replaced: PlanRecord, basis: ProgressionBasis ->
+            RevisionService
+                .revisedRecord(replaced, analysed, REVISED_ID, revisedStart, tomorrow, lastRun, accepted, basis, 5, OWNER, OWNER)
+                .buildPeakWeek
+        }
+        val shifted = { replaced: PlanRecord, basis: ProgressionBasis ->
+            val proposal =
+                RealignProposal(
+                    realigned = RealignedPlan.Shifted(analysed),
+                    intent = DtoMapping.planIntent(replaced),
+                    diff = emptyList(),
+                    failingChecks = emptyList(),
+                    options = listOf(RealignOption.REBUILD, RealignOption.SHIFT_LATER),
+                    option = RealignOption.SHIFT_LATER,
+                    raceDate = null,
+                    notes = emptyList(),
+                    goal = null,
+                    layoff = null,
+                    basis = basis,
+                )
+            RevisionService.shiftedRecord(replaced, proposal, REVISED_ID, OWNER, OWNER).buildPeakWeek
+        }
+
+        for (record in listOf(revised, shifted)) {
+            assertEquals(60_000.0, record(replacedRecord.copy(buildPeakWeek = 60_000.0), today(40_000.0)), "the replaced plan's")
+            assertEquals(70_000.0, record(replacedRecord.copy(buildPeakWeek = 60_000.0), today(70_000.0)), "today's")
+            assertEquals(60_000.0, record(replacedRecord.copy(buildPeakWeek = 60_000.0), today(null)), "no peak today")
+            assertNull(record(replacedRecord.copy(buildPeakWeek = null), today(70_000.0)), "a legacy record stays one")
+        }
     }
 
     @Test

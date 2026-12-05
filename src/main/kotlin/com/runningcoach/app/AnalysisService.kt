@@ -166,7 +166,14 @@ val PlanRecord.realignInput: RealignInput?
         val longRun = longRunDay ?: return null
         val race = raceDistanceMeters.takeIf { goalRaceDate != null }
         if (planType == PlanType.RACE.name && race == null) return null
-        return RealignInput(race, days.map(DayOfWeek::valueOf).toSet(), DayOfWeek.valueOf(longRun), peakCeiling, downWeekEvery)
+        return RealignInput(
+            race,
+            days.map(DayOfWeek::valueOf).toSet(),
+            DayOfWeek.valueOf(longRun),
+            peakCeiling,
+            downWeekEvery,
+            buildPeakWeek,
+        )
     }
 
 /**

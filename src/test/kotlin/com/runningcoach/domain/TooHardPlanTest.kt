@@ -101,6 +101,9 @@ class TooHardPlanTest {
 
     private fun record(plan: GeneratedPlan): PlanRecord = DtoMapping.planRecord(plan, FOLDER_ID, OWNER, OWNER)
 
+    /** [plan]'s record as one built with no past-year peak, so only today's 52 weeks set the cap (COR-1). */
+    private fun noBuildPeak(plan: GeneratedPlan): PlanRecord = record(plan).copy(buildPeakWeek = 0.0)
+
     /**
      * The analysis on [day] of [plan], judged by [intent] and the [basis] it was built from, with the [history] run
      * before it, the athlete's basis from that history unless [athleteBasis] is given; for [athlete], whose applied plan
@@ -200,7 +203,8 @@ class TooHardPlanTest {
         // With nothing to regain, current volume may rise once and hold four weeks; R1 allows one rise more.
         val edge = highest - 2 * rise - tolerance
         val cards = { current: Double ->
-            realignCards(input(plan, history, athleteBasis = ProgressionBasis(currentVolume = current, recentLongestRun = 6 * mile)))
+            val basis = ProgressionBasis(currentVolume = current, recentLongestRun = 6 * mile)
+            realignCards(input(plan, history, athleteBasis = basis, record = noBuildPeak(plan)))
         }
 
         assertEquals(emptyList(), cards(edge), "at the edge")
@@ -213,7 +217,9 @@ class TooHardPlanTest {
         val plan = plan(current = 30 * mile, ceiling = 40 * mile)
         val analysed = analysed(plan)
         val basis = ProgressionBasis(currentVolume = 15 * mile, recentLongestRun = 6 * mile)
-        val cards = { share: Double -> realignCards(input(plan, prePlan(30.0) + followed(analysed, share, today), athleteBasis = basis)) }
+        val cards = { share: Double ->
+            realignCards(input(plan, prePlan(30.0) + followed(analysed, share, today), athleteBasis = basis, record = noBuildPeak(plan)))
+        }
 
         assertEquals(emptyList(), cards(KEPT_UP))
         assertEquals(tooHardReason("today"), cards(KEPT_UP - 0.01).single().reason)
@@ -230,7 +236,7 @@ class TooHardPlanTest {
         assertTrue(highest > current + 2 * rise + tolerance, "the peak is beyond the next four weeks: $highest")
         val cards = { peakWeek: Double? ->
             val basis = ProgressionBasis(currentVolume = current, recentLongestRun = 6 * mile, peakWeek = peakWeek)
-            realignCards(input(plan, history, athleteBasis = basis))
+            realignCards(input(plan, history, athleteBasis = basis, record = noBuildPeak(plan)))
         }
         val edge = (highest - tolerance) / NewTerritory.CAP_FACTOR
         assertTrue(edge * NewTerritory.CAP_FACTOR > current, "the cap, not current volume, binds")
@@ -254,6 +260,42 @@ class TooHardPlanTest {
                 assertEquals(emptyList(), realignCards(input(plan, history, day)).map { it.reason }, "$goal week $week")
             }
         }
+    }
+
+    @Test
+    fun `COR-1 a default-target plan run in full is held to the peak it was built under after that peak leaves the 52 weeks`() {
+        // 40 mi weeks 52 to 49 weeks before the plan, then 10 mi weeks: the default target regains toward 40 mi.
+        val pre = steady(40.0, planStart.minusWeeks(52), planStart.minusWeeks(48)) + steady(10.0, planStart.minusWeeks(48), planStart)
+        val plan = plan(goal = PlanGoalInput.Base(16), history = pre)
+        val analysed = analysed(plan)
+        assertEquals(40 * mile, plan.spec.basis.peakWeek)
+        assertEquals(40 * mile, record(plan).buildPeakWeek)
+        var agedOut = false
+        for (week in 1 until analysed.weekCount) {
+            val day = planStart.plusWeeks(week.toLong()).plusDays(3)
+            val history = pre + followed(analysed, 1.0, day)
+            val todays = Analytics.volumeBasis(history, day, unit, emptyList(), emptyList())
+            val remaining = (weekIndexFrom(planStart, day) until analysed.weekCount).maxOf { training(analysed, it) }
+            val todaysCap = NewTerritory.cap(assertNotNull(todays.peakWeek), todays.currentVolume ?: 0.0) + tolerance
+            agedOut = agedOut || remaining > todaysCap
+
+            assertEquals(emptyList(), realignCards(input(plan, history, day)).map { it.reason }, "week $week")
+            // A record from before the peak was stored is never held to one.
+            val legacy = record(plan).copy(buildPeakWeek = null)
+            assertEquals(emptyList(), realignCards(input(plan, history, day, record = legacy)).map { it.reason }, "legacy, week $week")
+        }
+        assertTrue(agedOut, "today's 52 weeks alone would cap the plan below its remaining peak")
+    }
+
+    @Test
+    fun `COR-1 a record from before the build peak was stored skips the peak cap, which a stored one applies`() {
+        // Typed to 60 mi over a 30 mi past year, and run in full: only the peak cap can fire.
+        val pre = prePlan(30.0)
+        val plan = plan(goal = PlanGoalInput.Base(20), history = pre, ceiling = 60 * mile)
+        val history = pre + followed(analysed(plan), 1.0, today)
+
+        assertEquals(tooHardReason("today"), realignCards(input(plan, history)).single().reason)
+        assertEquals(emptyList(), realignCards(input(plan, history, record = record(plan).copy(buildPeakWeek = null))))
     }
 
     @ParameterizedTest
