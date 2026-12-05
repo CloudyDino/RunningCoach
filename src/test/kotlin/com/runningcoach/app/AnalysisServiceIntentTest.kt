@@ -1,5 +1,6 @@
 package com.runningcoach.app
 
+import com.runningcoach.data.AcceptedDeviationRecord
 import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
@@ -11,6 +12,7 @@ import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanWorkout
+import com.runningcoach.domain.Rule
 import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.StepIntensity
 import com.runningcoach.domain.StepLabels
@@ -68,6 +70,38 @@ class AnalysisServiceIntentTest {
             assertEquals(emptyList(), rule1(PlanOrigin.GENERATED).map { it.reason }, "the record's Post-race intent (AC 180)")
             // An external record's intent is never read, so the week over the stored peak is cut as for any plan.
             assertEquals(listOf(1L), rule1(PlanOrigin.EXTERNAL).map { it.targetWorkoutId })
+        }
+
+    @Test
+    fun `move AC 146 a stored accepted deviation hides its rule's suggestion on every analysis and stays in the record`() =
+        runTest {
+            appliedFolderOverItsCeiling()
+            val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+            // Workout 1, the week's 8 km easy run on day 4, accepted over the ceiling for its week.
+            val deviation =
+                AcceptedDeviationRecord(1, "${monday.plusDays(4)}", checkNotNull(Rule.R1.checkName), "$monday", "Race-week trip")
+            val record = postRaceRecord(PlanOrigin.EXTERNAL).copy(acceptedDeviations = listOf(deviation))
+            store.update { it.copy(plans = mapOf("$APPLIED_ID" to record)) }
+            val services =
+                AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler))
+            val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
+
+            try {
+                repeat(2) {
+                    val rule1 = AnalysisService(session).analyse(null, null).suggestions.filter { it.ruleId == RuleIds.rule(1) }
+                    assertEquals(emptyList(), rule1.map { it.targetWorkoutId }, "analysis ${it + 1}")
+                    assertEquals(
+                        listOf(deviation),
+                        store
+                            .load()
+                            .plans
+                            .getValue("$APPLIED_ID")
+                            .acceptedDeviations,
+                    )
+                }
+            } finally {
+                session.close()
+            }
         }
 
     @Test

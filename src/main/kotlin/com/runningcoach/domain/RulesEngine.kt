@@ -135,6 +135,8 @@ object RulesEngine {
         // An active report overrides every other rule (AC 31); the latest one sets the window.
         val report = (input.injuryReports + calendarReports(input)).filter { it.active }.maxByOrNull { it.startDate }
         if (report != null) return InjuryRules.rule8(input, report)
+        // A finding the athlete accepted as a move's deviation is not raised again while it applies (move SPEC AC 120-126).
+        val live = input.plan?.let { PlanDeviations.live(input.acceptedDeviations, it) }.orEmpty()
         return listOf(
             InjuryRules::confirm,
             LayoffRule::rule0,
@@ -151,6 +153,9 @@ object RulesEngine {
             QualityRules::threshold,
         ).flatMap {
             it(input)
+        }.filterNot { draft ->
+            val target = draft.target
+            Rule.of(draft.ruleId)?.let { PlanDeviations.acknowledges(live, it, target?.workout?.id, target?.date ?: draft.date) } == true
         }
     }
 

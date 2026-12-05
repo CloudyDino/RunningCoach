@@ -753,6 +753,101 @@ class RulesEngineTest {
         assertEquals(emptyList(), rule4(listOf(elsewhere, lapsed)).notes)
     }
 
+    /** [rule]'s check accepted as a move's deviation for workout [id] on [day], in that day's week. */
+    private fun accepted(
+        id: Long,
+        day: Int,
+        rule: Rule,
+        label: String = checkNotNull(rule.checkName),
+    ): AcceptedDeviation {
+        val date = START.plusDays(day.toLong())
+        return AcceptedDeviation(id, date, label, mondayOnOrBefore(date), "Accepted for $id")
+    }
+
+    private fun AnalysisInput.targets(
+        rule: Rule,
+        vararg deviations: AcceptedDeviation,
+    ) = RulesEngine.analyse(copy(acceptedDeviations = deviations.toList())).filter { it.ruleId == rule.id }.map { it.targetWorkoutId }
+
+    @Test
+    fun `move AC 120, 125 and 126 an accepted long-run share deviation hides rule 2 for its workout alone, while it applies`() {
+        // Weeks 0-3 hold a 6 mi long run over 35%: weeks 1 and 3 are flagged, their long runs 13 and 33.
+        val weeks =
+            plan(
+                (0..4).flatMap { w ->
+                    listOf(
+                        workout(10L * w + 1, 7 * w + 1, listOf(easyMi(3.0))),
+                        workout(10L * w + 2, 7 * w + 3, listOf(easyMi(3.0))),
+                        workout(10L * w + 3, 7 * w + 6, listOf(longMi(if (w < 4) 6.0 else 3.0))),
+                    )
+                },
+            )
+        val analysis = input(weeks)
+
+        assertEquals(listOf(13L, 33L), analysis.targets(Rule.R2))
+        assertEquals(listOf(33L), analysis.targets(Rule.R2, accepted(13, 13, Rule.R2)))
+        // Another rule's deviation, or one whose workout has left its date, hides nothing.
+        assertEquals(listOf(13L, 33L), analysis.targets(Rule.R2, accepted(13, 13, Rule.R3)))
+        assertEquals(listOf(13L, 33L), analysis.targets(Rule.R2, accepted(13, 12, Rule.R2)))
+    }
+
+    @Test
+    fun `move AC 121 an accepted weekly volume deviation hides rule 1 for the workouts of its week, not another week's`() {
+        fun week(w: Int) =
+            listOf(
+                workout(10L * w + 1, 7 * w, listOf(easyMi(6.0))),
+                workout(10L * w + 2, 7 * w + 1, session(2, tRep())),
+                workout(10L * w + 3, 7 * w + 2, listOf(easyMi(3.0))),
+                workout(10L * w + 4, 7 * w + 6, listOf(longMi(8.0))),
+            )
+        val weeks = plan(week(0) + week(1))
+        val analysis = input(weeks).copy(volumeCeiling = weeks.weekVolume(0) - mi(3.0))
+
+        assertEquals(listOf(1L, 3L, 11L, 13L), analysis.targets(Rule.R1))
+        // Accepted for the long run, it covers its whole week.
+        assertEquals(listOf(11L, 13L), analysis.targets(Rule.R1, accepted(4, 6, Rule.R1)))
+    }
+
+    @Test
+    fun `move AC 122 an accepted zone-cap or session-count deviation hides that rule for its workout only`() {
+        val capped =
+            plan(
+                listOf(
+                    workout(1, 0, listOf(easyMi(5.0))),
+                    workout(2, 1, session(3, tRep())),
+                    workout(3, 3, listOf(easyMi(5.0))),
+                    workout(4, 6, listOf(longMi(8.0))),
+                ),
+            )
+        assertEquals(listOf(2L), input(capped).targets(Rule.R3))
+        assertEquals(emptyList(), input(capped).targets(Rule.R3, accepted(2, 1, Rule.R3)))
+
+        val crowded =
+            plan(
+                listOf(
+                    workout(1, 0, session(2, tRep())),
+                    workout(2, 2, session(3, iRep())),
+                    workout(3, 4, session(2, tRep())),
+                    workout(4, 6, listOf(longMi(8.0))),
+                ),
+            )
+        assertEquals(listOf(2L, 3L), input(crowded).targets(Rule.R6))
+        assertEquals(listOf(2L), input(crowded).targets(Rule.R6, accepted(3, 4, Rule.R6)))
+        assertEquals(listOf(2L, 3L), input(crowded).targets(Rule.R6, accepted(3, 4, Rule.R3)))
+    }
+
+    @Test
+    fun `move AC 145 and 146 an accepted race taper deviation hides rule 4 for its workout on every analysis, not for another`() {
+        val sessions = listOf(workout(1, 2, session(3, iRep())), workout(2, 9, session(3, iRep())), workout(3, 11, session(3, iRep())))
+        val analysis = input(plan(sessions)).copy(raceDate = START.plusDays(28))
+        val taper = accepted(2, 9, Rule.R4, MoveCheck.RACE_TAPER)
+
+        assertEquals(listOf(2L, 3L), analysis.targets(Rule.R4))
+        assertEquals(listOf(3L), analysis.targets(Rule.R4, taper))
+        // Nothing is used up: the same analysis again hides it again.
+        assertEquals(listOf(3L), analysis.targets(Rule.R4, taper))
+    }
+
     private companion object {
         const val INCOMPLETE_STEP = "(step without amount or pace)"
         const val CALENDAR_SOURCE = " (from your intervals.icu calendar)"

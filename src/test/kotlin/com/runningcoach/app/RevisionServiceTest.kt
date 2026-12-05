@@ -872,7 +872,8 @@ class RevisionServiceTest {
             val changed = oldWorkouts.first { it.id in ops }
             val unchanged = oldWorkouts.first { it.id !in ops && oldDate(it.id) >= firstDay() }
             val kept = deviationOf(unchanged.id, "Back-to-back hard days")
-            val dropped = deviationOf(changed.id, "Limited day")
+            // Not an unavailable or limited day, which would keep the card from changing it (AC 123).
+            val dropped = deviationOf(changed.id, "Down week")
             // The replaced folder's moves name its own ids, which the revised folder never holds.
             storePrefs(
                 replacedRecord.copy(
@@ -885,7 +886,7 @@ class RevisionServiceTest {
             val (context, _, result) = accepted(revisions())
 
             assertIs<CreateResult.Success>(result)
-            assertTrue("Dropped accepted deviation: Limited day — Reason for ${changed.id}" in awayCardNotes(context.away()))
+            assertTrue("Dropped accepted deviation: Down week — Reason for ${changed.id}" in awayCardNotes(context.away()))
             assertTrue(awayCardNotes(context.away()).none { "Back-to-back" in it })
             val newId =
                 library.workouts

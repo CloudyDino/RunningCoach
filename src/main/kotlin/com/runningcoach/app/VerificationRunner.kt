@@ -20,7 +20,8 @@ class VerificationRunner(
     /**
      * Verifies the owner's folder [folderId] against what was written; [athleteId]'s calendar is read only when the folder is the applied plan. A folder no longer listed fails `workout-count` and
      * skips every other check. A folder is verified as external unless its stored plan record's origin is generated,
-     * and from the record's start date, when it has one (SPEC AC 136).
+     * and from the record's start date, when it has one (SPEC AC 136), with the record's moved workouts, [athleteId]'s
+     * mapped events and the deviations it stores (move SPEC AC 106, 118, 134).
      */
     suspend fun run(
         folderId: Long,
@@ -53,6 +54,9 @@ class VerificationRunner(
                 scope = scope,
                 external = record?.external ?: true,
                 intent = record?.takeUnless { it.external }?.let(DtoMapping::planIntent) ?: PlanIntent.NONE,
+                movedWorkoutIds = record?.movedWorkouts?.keys.orEmpty(),
+                movedEvents = record?.movedEventsOf(athleteId, futureEvents.orEmpty().map { it.id }).orEmpty(),
+                acceptedDeviations = record?.let(DtoMapping::acceptedDeviations).orEmpty(),
             ),
         )
     }

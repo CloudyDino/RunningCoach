@@ -33,10 +33,14 @@ object CheckNames {
     const val RACE_DATE = "race-date"
     const val CALENDAR = "calendar"
 
-    // A move's read-back (move SPEC AC 98-100).
+    // A move's read-back (move SPEC AC 98-100, 103).
     const val MOVE_WORKOUT = "move-workout"
     const val MOVE_EVENT = "move-event"
     const val EVENT_LINK = "event-link"
+    const val DUPLICATE_EVENT = "duplicate-event"
+
+    // One per deviation the plan record stores (move SPEC AC 118).
+    const val ACCEPTED_DEVIATION = "accepted-deviation"
 }
 
 /** The athlete's applied plan from `/training-plan`. */
@@ -58,6 +62,16 @@ sealed interface VerificationScope {
         val writtenWorkoutId: Long,
         val preEditLongRunFlagged: Int,
         val preEditStartDate: LocalDate?,
+    ) : VerificationScope
+
+    /**
+     * A move or swap (move SPEC AC 97, 106): [preMoveLongRunFlagged] is the plan's raw violating-week count before it,
+     * as [AfterAccept.preEditLongRunFlagged] is; [eventDates] are the dates the athlete's events were read back over, the
+     * only ones the calendar is compared on. It rewrites no steps, which `move-workout` checks follow a swapped session.
+     */
+    data class AfterMove(
+        val preMoveLongRunFlagged: Int,
+        val eventDates: ClosedRange<LocalDate>,
     ) : VerificationScope
 }
 
@@ -86,12 +100,71 @@ data class VerificationInput(
     val external: Boolean = false,
     /** What the plan meant its weeks to be, as built or as its generated record stores it; [PlanIntent.NONE] when unknown. */
     val intent: PlanIntent = PlanIntent.NONE,
+    /** The workouts the plan record lists as moved (move SPEC AC 106), which the id order leaves out. */
+    val movedWorkoutIds: Set<Long> = emptySet(),
+    /** The athlete's events the plan record maps to its workouts, event id to workout id (move SPEC AC 101, 134). */
+    val movedEvents: Map<Long, Long> = emptyMap(),
+    /** The deviations the plan record stores as accepted (move SPEC AC 110, 118, 127). */
+    val acceptedDeviations: List<AcceptedDeviation> = emptyList(),
+)
+
+/**
+ * A move's read-back (move SPEC AC 97–108): [base], the folder and, when [applied], the athlete's events over the moved
+ * dates as read back; each moved slot and its event as expected; the slots this move wrote ([movedWorkoutIds]) and the
+ * athlete's mapped events ([movedEvents]), added to [base]'s.
+ */
+data class MoveVerificationInput(
+    val base: VerificationInput,
+    val expectedSlots: List<MoveExpectedSlot>,
+    val expectedEvents: List<MoveExpectedEvent>,
+    val applied: Boolean,
+    val movedWorkoutIds: Set<Long>,
+    val movedEvents: Map<Long, Long>,
+)
+
+/**
+ * Moved slot [workoutId] as it should read back: on [expectedDay], holding the session named [name] and described
+ * [description]; a swapped slot also with that session's steps, [doc] (null: not compared).
+ */
+data class MoveExpectedSlot(
+    val workoutId: Long,
+    val expectedDay: Int,
+    val name: String,
+    val description: String?,
+    val doc: WorkoutDoc? = null,
+)
+
+/**
+ * Moved event [eventId], holding slot [workoutId], as it should read back: a WORKOUT on [date] named [name] and described
+ * [description], linked as it was sent ([expectedFolderId], [expectedPlanWorkoutId]).
+ */
+data class MoveExpectedEvent(
+    val eventId: Long,
+    val workoutId: Long,
+    val expectedFolderId: Long?,
+    val expectedPlanWorkoutId: Long?,
+    val date: LocalDate,
+    val name: String,
+    val description: String?,
 )
 
 /** Checks a read-back folder against what was written, ported from `R/scripts/plan_check.py`. */
 object PlanVerifier {
     private const val METHOD_UNKNOWN = "method unknown"
     private const val NO_START = "folder has no start date"
+
+    // A move's step checks, left to move-workout: it writes only days, or swaps whole sessions.
+    private const val NO_STEPS_WRITTEN = "a move writes no steps; move-workout checks the moved sessions"
+
+    /** The detail of the calendar and move-event checks, skipped for a plan that is not applied (move SPEC AC 104). */
+    const val NOT_APPLIED = "plan not applied"
+
+    /** The `event-link` detail when a moved event reads back without its plan link (move SPEC AC 101). */
+    const val LINK_DROPPED = "plan link dropped; matched by event id"
+
+    /** The end of the `move-workout` detail when a swapped slot's `workout_doc` did not follow its new description. */
+    const val STEPS_DID_NOT_FOLLOW = "written but steps did not follow"
+
     private val RACE_EFFORT_ZONES = setOf(Zone.M, Zone.T, Zone.I, Zone.R, Zone.SUB_T)
 
     // The checks of the app's own plan rules; an external plan's structure still FAILs on every other check.
@@ -148,7 +221,154 @@ object PlanVerifier {
             ),
         )
 
-    fun verify(input: VerificationInput): VerificationReport {
+    fun verify(input: VerificationInput): VerificationReport = VerificationReport(folderChecks(input) + deviationChecks(input))
+
+    /**
+     * [input]'s move read back (move SPEC AC 98–108): the folder's checks, the moved slots' and events' checks, then one
+     * per accepted deviation. A deviation never waives a move check.
+     */
+    fun verifyMove(input: MoveVerificationInput): VerificationReport {
+        // The moved events are the folder's by their ids, whatever links they read back with (AC 101).
+        val base =
+            input.base.copy(
+                movedWorkoutIds = input.base.movedWorkoutIds + input.movedWorkoutIds,
+                movedEvents = input.base.movedEvents + input.movedEvents + input.expectedEvents.associate { it.eventId to it.workoutId },
+            )
+        val moveChecks =
+            if (input.applied) {
+                val events = base.futureEvents.orEmpty()
+                listOf(
+                    moveWorkout(base, input.expectedSlots),
+                    moveEvent(events, input.expectedEvents),
+                    eventLink(events, input.expectedEvents),
+                    duplicateEvent(base, events),
+                )
+            } else {
+                listOf(moveWorkout(base, input.expectedSlots)) +
+                    listOf(CheckNames.MOVE_EVENT, CheckNames.EVENT_LINK, CheckNames.DUPLICATE_EVENT).map { skipped(it, NOT_APPLIED) }
+            }
+        return VerificationReport(folderChecks(base) + moveChecks + deviationChecks(base))
+    }
+
+    /** Each moved slot reads back by id on its day, holding its session, and a swapped one with its steps (AC 98). */
+    private fun moveWorkout(
+        input: VerificationInput,
+        slots: List<MoveExpectedSlot>,
+    ): CheckResult {
+        val byId = input.workouts.associateBy { it.id }
+        val wrong =
+            slots.filterNot { s ->
+                val back = byId[s.workoutId]
+                back != null && back.day == s.expectedDay && back.name == s.name && back.description == s.description
+            }
+        val unfollowed = slots.filter { s -> s !in wrong && s.doc != null && byId[s.workoutId]?.doc != s.doc }
+        return when {
+            wrong.isNotEmpty() ->
+                fail(
+                    CheckNames.MOVE_WORKOUT,
+                    "workout ${wrong.joinToString { it.workoutId.toString() }} reads back otherwise",
+                )
+            unfollowed.isNotEmpty() ->
+                fail(CheckNames.MOVE_WORKOUT, "workout ${unfollowed.joinToString { it.workoutId.toString() }} $STEPS_DID_NOT_FOLLOW")
+            else -> result(CheckNames.MOVE_WORKOUT, true, "every moved slot reads back as written")
+        }
+    }
+
+    /** Each moved event reads back by id, a WORKOUT on its slot's date holding its session (AC 99). */
+    private fun moveEvent(
+        events: List<CalendarEvent>,
+        expected: List<MoveExpectedEvent>,
+    ): CheckResult {
+        val byId = events.associateBy { it.id }
+        val misplaced =
+            expected.filterNot { e ->
+                val back = byId[e.eventId]
+                back != null &&
+                    back.category == CalendarEvent.WORKOUT &&
+                    back.date == e.date &&
+                    back.name == e.name &&
+                    back.description == e.description
+            }
+        return listResult(
+            CheckNames.MOVE_EVENT,
+            misplaced.map { "event ${it.eventId} reads back otherwise" },
+            "every moved event reads back on its date with its session",
+        )
+    }
+
+    /**
+     * Each moved event keeps the plan link sent (AC 100): one linked to another folder or workout FAILs (AC 102), one read
+     * back without a link is INFO, matched by its id (AC 101), and one not read back FAILs.
+     */
+    private fun eventLink(
+        events: List<CalendarEvent>,
+        expected: List<MoveExpectedEvent>,
+    ): CheckResult {
+        val byId = events.associateBy { it.id }
+        val read = expected.mapNotNull { e -> byId[e.eventId]?.let { e to it } }
+        val relinked =
+            read.filter { (e, back) ->
+                back.planFolderId != null &&
+                    back.planWorkoutId != null &&
+                    (back.planFolderId != e.expectedFolderId || back.planWorkoutId != e.expectedPlanWorkoutId)
+            }
+        return when {
+            relinked.isNotEmpty() ->
+                fail(
+                    CheckNames.EVENT_LINK,
+                    "event ${relinked.joinToString { it.first.eventId.toString() }} links elsewhere",
+                )
+            read.any { (_, back) -> back.planFolderId == null || back.planWorkoutId == null } ->
+                CheckResult(CheckNames.EVENT_LINK, CheckStatus.INFO, LINK_DROPPED)
+            read.size < expected.size -> fail(CheckNames.EVENT_LINK, "a moved event did not read back")
+            else -> result(CheckNames.EVENT_LINK, true, "every moved event keeps its plan link")
+        }
+    }
+
+    /**
+     * No plan workout has more than one WORKOUT event among [events], found by its plan link or the plan record's map; an
+     * event found both ways counts once (AC 103).
+     */
+    private fun duplicateEvent(
+        input: VerificationInput,
+        events: List<CalendarEvent>,
+    ): CheckResult {
+        val duplicates =
+            events
+                .filter { it.category == CalendarEvent.WORKOUT }
+                .mapNotNull { e -> planWorkoutOf(e, input)?.let { it to e.id } }
+                .distinct()
+                .groupBy({ it.first }, { it.second })
+                .filterValues { it.size > 1 }
+                .map { (workoutId, ids) -> "workout $workoutId has events ${ids.joinToString()}" }
+        return listResult(CheckNames.DUPLICATE_EVENT, duplicates, "one event for each plan workout read back")
+    }
+
+    /** The folder's workout [event] holds: by its plan link to the folder, else by the plan record's map (AC 101, 134). */
+    private fun planWorkoutOf(
+        event: CalendarEvent,
+        input: VerificationInput,
+    ): Long? = event.planWorkoutId?.takeIf { event.planFolderId == input.folder.id } ?: input.movedEvents[event.id]
+
+    /**
+     * One INFO check for each deviation the plan record stores (move SPEC AC 118, 119), with its workout's date, its label
+     * and its reason; one whose workout is on another date now says it has lapsed (AC 126).
+     */
+    private fun deviationChecks(input: VerificationInput): List<CheckResult> {
+        val start = input.folder.startDate
+        val dates = input.workouts.associate { it.id to start?.plusDays(it.day.toLong()) }
+        return input.acceptedDeviations.map { d ->
+            val lapsed = if (dates[d.workoutId] == d.date) "" else " (lapsed: workout ${d.workoutId} is on another date)"
+            CheckResult(
+                CheckNames.ACCEPTED_DEVIATION,
+                CheckStatus.INFO,
+                "workout ${d.workoutId} on ${d.date}: ${d.label} — ${d.reason}$lapsed",
+            )
+        }
+    }
+
+    /** The checks of the folder itself (AC 13), an external plan's rule checks as INFO. */
+    private fun folderChecks(input: VerificationInput): List<CheckResult> {
         val workouts = input.workouts.filter { it.folderId == input.folder.id }
         val scope = input.scope
         val targets = if (scope is VerificationScope.AfterAccept) workouts.filter { it.id == scope.writtenWorkoutId } else workouts
@@ -175,27 +395,29 @@ object PlanVerifier {
                     external = input.external,
                 )
             }
+        val steps =
+            if (scope is VerificationScope.AfterMove) {
+                listOf(CheckNames.TITLE, CheckNames.DURATION, CheckNames.PACE_TARGET).map { skipped(it, NO_STEPS_WRITTEN) }
+            } else {
+                listOf(
+                    title(targets, input),
+                    stepCheck(
+                        CheckNames.DURATION,
+                        targets,
+                        input,
+                        "no duration or distance",
+                    ) { it.durationSec != null || it.distanceM != null },
+                    // A step's zone is read from its label, so a paced step without one leaves the plan unzoned.
+                    stepCheck(CheckNames.PACE_TARGET, targets, input, "no pace target or zone label") {
+                        it.pace != null && (input.bands != null || WorkoutClassifier.isLabelled(it))
+                    },
+                )
+            }
         val checks =
-            listOf(
-                workoutCount(workouts, input.expectedWorkoutCount),
-                startAlignment(input),
-                idOrder(workouts),
-                title(targets, input),
-                stepCheck(
-                    CheckNames.DURATION,
-                    targets,
-                    input,
-                    "no duration or distance",
-                ) { it.durationSec != null || it.distanceM != null },
-                // A step's zone is read from its label, so a paced step without one leaves the plan unzoned.
-                stepCheck(CheckNames.PACE_TARGET, targets, input, "no pace target or zone label") {
-                    it.pace != null && (input.bands != null || WorkoutClassifier.isLabelled(it))
-                },
-                longRun(plan, input),
-                raceDate(plan, input),
-                calendar(plan, input),
-            )
-        return VerificationReport(if (input.external) checks.map(::asInfoWhenRule) else checks)
+            listOf(workoutCount(workouts, input.expectedWorkoutCount), startAlignment(input), idOrder(workouts, input.movedWorkoutIds)) +
+                steps +
+                listOf(longRun(plan, input), raceDate(plan, input), calendar(plan, input))
+        return if (input.external) checks.map(::asInfoWhenRule) else checks
     }
 
     private fun asInfoWhenRule(check: CheckResult): CheckResult =
@@ -235,11 +457,18 @@ object PlanVerifier {
         return result(CheckNames.START_ALIGNMENT, start == expected, "folder start $start, $reference $expected")
     }
 
-    /** Workouts later in the plan never have smaller ids than earlier ones (AC 17). */
-    private fun idOrder(workouts: List<PlanWorkout>): CheckResult {
+    /**
+     * Workouts later in the plan never have smaller ids than earlier ones (AC 17), leaving out the [moved] ones, which a
+     * move dated as it did (move SPEC AC 106–108).
+     */
+    private fun idOrder(
+        workouts: List<PlanWorkout>,
+        moved: Set<Long>,
+    ): CheckResult {
+        val ordered = workouts.filter { it.id !in moved }
         // The largest-id workout on any earlier day.
         var largestEarlier: PlanWorkout? = null
-        for (sameDay in workouts.groupBy { it.day }.toSortedMap().values) {
+        for (sameDay in ordered.groupBy { it.day }.toSortedMap().values) {
             largestEarlier?.let { earlier ->
                 sameDay.firstOrNull { it.id < earlier.id }?.let {
                     val detail = "workout ${it.id} on day ${it.day} has a smaller id than workout ${earlier.id} on day ${earlier.day}"
@@ -248,7 +477,9 @@ object PlanVerifier {
             }
             largestEarlier = (sameDay + listOfNotNull(largestEarlier)).maxBy { it.id }
         }
-        return result(CheckNames.ID_ORDER, true, "ids ascend with day across ${workouts.size} workouts")
+        val left = workouts.map { it.id }.filter { it in moved }
+        val leftOut = if (left.isEmpty()) "" else "; moved workouts ${left.joinToString()} left out"
+        return result(CheckNames.ID_ORDER, true, "ids ascend with day across ${ordered.size} workouts$leftOut")
     }
 
     /** Each target's live name is the title its steps derive (AC 18); a workout without steps fails other checks. */
@@ -304,17 +535,52 @@ object PlanVerifier {
         if (!type.hasLongRuns) return result(CheckNames.LONG_RUN, true, "no long run in a $type plan")
         val violations = WorkoutClassifier.longRunShareViolations(plan, input.intent)
         val share = "long run above ${method.longRunMaxShare} of its week in weeks $violations"
-        return when (val scope = input.scope) {
-            VerificationScope.AfterCreate -> {
-                // Weeks around recorded time away are left out, as rule 2 leaves them out (SPEC AC 223).
-                val flagged = WorkoutClassifier.judgedLongRunWeeks(plan, input.intent)
-                result(CheckNames.LONG_RUN, flagged.isEmpty(), "$share; beyond ${method.longRunExceptionAllowance} exceptions: $flagged")
+        val (failing, check) =
+            when (val scope = input.scope) {
+                VerificationScope.AfterCreate -> {
+                    // Weeks around recorded time away are left out, as rule 2 leaves them out (SPEC AC 223).
+                    val flagged = WorkoutClassifier.judgedLongRunWeeks(plan, input.intent)
+                    flagged to
+                        result(
+                            CheckNames.LONG_RUN,
+                            flagged.isEmpty(),
+                            "$share; beyond ${method.longRunExceptionAllowance} exceptions: $flagged",
+                        )
+                }
+                is VerificationScope.AfterAccept -> violations to withinCount(violations, scope.preEditLongRunFlagged, method, share)
+                is VerificationScope.AfterMove -> violations to withinCount(violations, scope.preMoveLongRunFlagged, method, share)
             }
-            is VerificationScope.AfterAccept -> {
-                val limit = maxOf(scope.preEditLongRunFlagged, method.longRunExceptionAllowance)
-                result(CheckNames.LONG_RUN, violations.size <= limit, "$share; ${violations.size} weeks, at most $limit allowed")
-            }
-        }
+        return if (check.status == CheckStatus.FAIL) acknowledged(check, failing, plan, input) else check
+    }
+
+    /** PASS when [violations] number no more than the larger of [before], the count before the write, and the allowance. */
+    private fun withinCount(
+        violations: List<Int>,
+        before: Int,
+        method: TrainingMethod,
+        share: String,
+    ): CheckResult {
+        val limit = maxOf(before, method.longRunExceptionAllowance)
+        return result(CheckNames.LONG_RUN, violations.size <= limit, "$share; ${violations.size} weeks, at most $limit allowed")
+    }
+
+    /**
+     * The failed long-run [check] as INFO, with the reasons given, when each of its [failing] weeks holds a workout with
+     * an accepted long-run-share deviation that applies (move SPEC AC 127); else as it is (AC 128).
+     */
+    private fun acknowledged(
+        check: CheckResult,
+        failing: List<Int>,
+        plan: AnalysedPlan,
+        input: VerificationInput,
+    ): CheckResult {
+        val label = Rule.R2.checkName
+        val accepted = PlanDeviations.live(input.acceptedDeviations, plan).filter { it.label == label }
+        val weeks = plan.workouts.associate { it.workout.id to it.weekIndex }
+        val acceptedWeeks = accepted.mapNotNull { weeks[it.workoutId] }.toSet()
+        if (failing.isEmpty() || !acceptedWeeks.containsAll(failing)) return check
+        val reasons = accepted.filter { weeks[it.workoutId] in failing }.joinToString("; ") { it.reason }
+        return check.copy(status = CheckStatus.INFO, detail = "${check.detail}; accepted deviation: $reasons")
     }
 
     /**
@@ -343,26 +609,32 @@ object PlanVerifier {
 
     /**
      * For the applied plan, the WORKOUT events from today on match the folder's workouts from today on one-to-one by
-     * (date, name) (AC 23). Days before the requested start date are not compared, so a plan day there is never
-     * reported missing (SPEC AC 138).
+     * (date, name) (AC 23), an event the plan record maps to one of them counted as the folder's (move SPEC AC 134). Days
+     * before the requested start date are not compared, so a plan day there is never reported missing (SPEC AC 138), nor
+     * after a move, days its events were not read on.
      */
     private fun calendar(
         plan: AnalysedPlan,
         input: VerificationInput,
     ): CheckResult {
-        if (input.appliedPlan?.trainingPlanId != input.folder.id) return skipped(CheckNames.CALENDAR, "plan not applied")
+        if (input.appliedPlan?.trainingPlanId != input.folder.id) return skipped(CheckNames.CALENDAR, NOT_APPLIED)
         if (input.folder.startDate == null) return skipped(CheckNames.CALENDAR, NO_START)
         val events = input.futureEvents ?: return skipped(CheckNames.CALENDAR, "calendar events not read")
-        val from = listOfNotNull(input.today, input.requestedStartDate).max()
+        val read = (input.scope as? VerificationScope.AfterMove)?.eventDates
+        val from = listOfNotNull(input.today, input.requestedStartDate, read?.start).max()
+        val compared = { date: LocalDate -> date >= from && (read == null || date <= read.endInclusive) }
         val expected =
             plan.workouts
-                .filter { it.date >= from }
+                .filter { compared(it.date) }
                 .groupingBy { it.date to it.workout.name }
                 .eachCount()
         val actual =
             events
-                .filter { it.category == CalendarEvent.WORKOUT && it.date >= from && it.planFolderId == input.folder.id }
-                .groupingBy { it.date to it.name }
+                .filter {
+                    it.category == CalendarEvent.WORKOUT &&
+                        compared(it.date) &&
+                        (it.planFolderId == input.folder.id || it.id in input.movedEvents)
+                }.groupingBy { it.date to it.name }
                 .eachCount()
         val problems =
             (expected.keys + actual.keys).sortedBy { it.first }.mapNotNull { key ->

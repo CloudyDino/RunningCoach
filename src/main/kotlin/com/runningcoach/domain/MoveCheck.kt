@@ -90,11 +90,11 @@ object MoveCheck {
     private const val NO_START = "This plan's folder has no start date."
     private const val SAME_DAY = "The workout is already on that day."
 
-    private const val UNAVAILABLE_DAY = "Unavailable day"
-    private const val LIMITED_DAY = "Limited day"
+    const val UNAVAILABLE_DAY = "Unavailable day"
+    const val LIMITED_DAY = "Limited day"
     private const val BACK_TO_BACK = "Back-to-back hard days"
     private const val DOWN_WEEK = "Down week"
-    private const val RACE_TAPER = "Race taper"
+    const val RACE_TAPER = "Race taper"
 
     // How an away period without a note is named.
     private const val AWAY_NAME = "Away"

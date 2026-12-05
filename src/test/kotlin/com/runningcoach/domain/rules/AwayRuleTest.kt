@@ -1,5 +1,6 @@
 package com.runningcoach.domain.rules
 
+import com.runningcoach.domain.AcceptedDeviation
 import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.AnalysisInput
 import com.runningcoach.domain.Availability
@@ -16,6 +17,7 @@ import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.LaterRaceNote
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
+import com.runningcoach.domain.MoveCheck
 import com.runningcoach.domain.PlanDiffLine
 import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanType
@@ -139,6 +141,32 @@ class AwayRuleTest {
         // Its 3-day return window holds only Friday's easy run, already one easy step at its own volume: unchanged.
         assertEquals(mapOf(114L to REMOVED, 116L to REMOVED), card.changes())
         assertTrue(card.revise.ops.all { it is RevisionOp.Remove }, "${card.revise.ops}")
+    }
+
+    @Test
+    fun `move AC 123, 124 and 126 an accepted unavailable or limited day keeps its workout out of the cards, not the others`() {
+        val stretch = listOf(away(date(14), date(16)))
+        val tripTo = { id: Long, day: Int, label: String -> AcceptedDeviation(id, date(day), label, null, "Trip, run anyway") }
+
+        fun cards(vararg deviations: AcceptedDeviation) =
+            analyse(steady, stretch) { it.copy(acceptedDeviations = deviations.toList()) }.away()
+
+        assertEquals(mapOf(116L to REMOVED), cards(tripTo(114, 14, MoveCheck.UNAVAILABLE_DAY)).single().changes())
+        assertEquals(emptyList(), cards(tripTo(114, 14, MoveCheck.UNAVAILABLE_DAY), tripTo(116, 16, MoveCheck.LIMITED_DAY)))
+        // Lapsed, or for another rule, it keeps nothing out.
+        assertEquals(mapOf(114L to REMOVED, 116L to REMOVED), cards(tripTo(114, 15, MoveCheck.UNAVAILABLE_DAY)).single().changes())
+        assertEquals(mapOf(114L to REMOVED, 116L to REMOVED), cards(tripTo(114, 14, "Back-to-back hard days")).single().changes())
+
+        // A limited day's card leaves the accepted long run alone.
+        val limited = listOf(away(date(20), availability = Availability.LIMITED))
+
+        fun limitedCards(vararg deviations: AcceptedDeviation) =
+            RulesEngine
+                .analyse(input(steady, today).copy(runsPerWeek = 4, calendarSpans = limited, acceptedDeviations = deviations.toList()))
+                .filter { it.ruleId == RuleIds.LIMITED }
+                .map { it.targetWorkoutId }
+        assertEquals(listOf(120L), limitedCards())
+        assertEquals(emptyList(), limitedCards(tripTo(120, 20, MoveCheck.LIMITED_DAY)))
     }
 
     @Test

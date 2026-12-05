@@ -94,8 +94,19 @@ internal class MoveCalendar(
 
     fun event(workoutId: Long) = events.single { it.workoutId == workoutId }
 
-    /** The record of [PLAN], a Daniels plan requested from its Monday, as stored. */
-    fun record(): PlanRecord = PlanRecord(PLAN, OWNER, OWNER, MethodId.DANIELS.name, requestedStartDate = START.toString())
+    /**
+     * The record of [PLAN], a Daniels plan requested from its Monday, as stored: workout 85 was moved onto today before,
+     * so the verifier's id order leaves it out.
+     */
+    fun record(): PlanRecord =
+        PlanRecord(
+            PLAN,
+            OWNER,
+            OWNER,
+            MethodId.DANIELS.name,
+            requestedStartDate = START.toString(),
+            movedWorkouts = mapOf(85L to "${date(2)}"),
+        )
 
     fun storeRecord(record: PlanRecord? = record()) =
         store.update { it.copy(plans = listOfNotNull(record).associateBy { r -> r.folderId.toString() }) }
@@ -113,7 +124,7 @@ internal class MoveCalendar(
         for (athlete in listOf(OWNER, COACHED)) {
             server.on(HttpMethod.Get, "/athlete/$athlete/training-plan") {
                 val plan = if (athlete == OWNER) applied else null
-                respondJson("""{"training_plan_id":$plan,"timezone":${JsonPrimitive(timezone)}}""")
+                respondJson("""{"training_plan_id":$plan,"training_plan_start_date":"$START","timezone":${JsonPrimitive(timezone)}}""")
             }
             server.on(HttpMethod.Get, "/athlete/$athlete/activities") {
                 val runs =

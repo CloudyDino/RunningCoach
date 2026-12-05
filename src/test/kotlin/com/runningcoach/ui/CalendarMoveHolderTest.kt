@@ -302,7 +302,7 @@ class CalendarMoveHolderTest {
 
             gate.complete(Unit)
             save.join()
-            assertTrue(holder.move().verified)
+            assertTrue(holder.move().verified, "${holder.move().report}")
             assertNull(holder.move().preview)
         }
 
@@ -470,7 +470,7 @@ class CalendarMoveHolderTest {
 
             holder.saveMove()!!.join()
 
-            assertTrue(holder.move().verified)
+            assertTrue(holder.move().verified, "${holder.move().report}")
             val moved =
                 holder.state.first { s ->
                     !s.loading &&
@@ -514,7 +514,7 @@ class CalendarMoveHolderTest {
 
             holder.saveMove()!!.join()
 
-            assertTrue(holder.move().verified)
+            assertTrue(holder.move().verified, "${holder.move().report}")
             val moved =
                 holder.state.first { s ->
                     !s.loading &&

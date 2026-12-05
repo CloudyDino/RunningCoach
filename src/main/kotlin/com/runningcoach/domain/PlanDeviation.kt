@@ -49,6 +49,37 @@ object PlanDeviations {
     }
 
     /**
+     * Whether one of [live], deviations that apply, acknowledges a finding of [rule] on the workout [workoutId] dated
+     * [date] (move SPEC AC 120–125, 145): rule 1's for any workout of the deviation's week, the others' for its own
+     * workout only, each by the labels that answer for it; a finding of any other rule is never acknowledged.
+     */
+    fun acknowledges(
+        live: List<AcceptedDeviation>,
+        rule: Rule,
+        workoutId: Long?,
+        date: LocalDate?,
+    ): Boolean {
+        val labels = acknowledgingLabels(rule)
+        return live.any { d ->
+            d.label in labels &&
+                if (rule == Rule.R1) {
+                    date != null && mondayOnOrBefore(date) == (d.weekMonday ?: mondayOnOrBefore(d.date))
+                } else {
+                    workoutId == d.workoutId
+                }
+        }
+    }
+
+    /** The move violation labels whose acceptance answers for [rule]'s findings: its own check, and the move's own checks. */
+    private fun acknowledgingLabels(rule: Rule): Set<String> =
+        when (rule) {
+            Rule.R1, Rule.R2, Rule.R3, Rule.R6 -> setOfNotNull(rule.checkName)
+            Rule.R4 -> setOfNotNull(rule.checkName, MoveCheck.RACE_TAPER)
+            Rule.AWAY, Rule.LIMITED -> setOf(MoveCheck.UNAVAILABLE_DAY, MoveCheck.LIMITED_DAY)
+            else -> emptySet()
+        }
+
+    /**
      * [plan]'s live [deviations] through a revision to [revised]: a deviation goes with its session when a revised workout
      * holds it unchanged, on the same date with the same name and description, whose steps, classification and volume
      * follow from them; a new workout id alone changes nothing (AC 147–149). Every other live one is dropped (AC 150–152).

@@ -159,7 +159,7 @@ class MoveServiceTest {
 
         init {
             server.on(HttpMethod.Get, "/athlete/$COACHED/training-plan") {
-                respondJson("""{"training_plan_id":$appliedId,"timezone":${JsonPrimitive(timezone)}}""")
+                respondJson("""{"training_plan_id":$appliedId,"training_plan_start_date":"$start","timezone":${JsonPrimitive(timezone)}}""")
             }
             server.on(HttpMethod.Get, "/athlete/$OWNER/training-plan") { respondJson("""{"training_plan_id":$ownerApplied}""") }
             server.on(HttpMethod.Get, "/athlete/$OWNER/folders") {
@@ -369,7 +369,9 @@ class MoveServiceTest {
             val preview = service.ready(3001, dec(9))
             assertEquals(2, preview.check.changes.size)
 
-            assertIs<MoveSaveResult.Success>(service.save(preview, false, ""))
+            // The calendar names event b otherwise than its workout, so only the calendar check, not the move's, fails.
+            val result = assertIs<MoveSaveResult.VerificationFailed>(service.save(preview, false, ""))
+            assertEquals(listOf(CheckNames.CALENDAR), result.report.failing.map { it.name })
 
             assertEquals(
                 listOf(
@@ -402,8 +404,8 @@ class MoveServiceTest {
             val result = assertIs<MoveSaveResult.Success>(service.save(service.ready(3002, dec(10)), false, ""))
 
             assertEquals(listOf("PUT /athlete/$OWNER/workouts/3002"), writes())
-            val skipped = result.report.checks.filter { it.status == CheckStatus.SKIPPED }
-            assertEquals(listOf(CheckNames.MOVE_EVENT, CheckNames.EVENT_LINK), skipped.map { it.name })
+            val skipped = result.report.checks.filter { it.status == CheckStatus.SKIPPED && it.name in MOVE_CHECKS }
+            assertEquals(listOf(CheckNames.MOVE_EVENT, CheckNames.EVENT_LINK, CheckNames.DUPLICATE_EVENT), skipped.map { it.name })
             assertTrue(skipped.all { it.detail == "plan not applied" })
         }
 
@@ -902,7 +904,13 @@ class MoveServiceTest {
                     "event id" -> listOf(CheckNames.MOVE_EVENT, CheckNames.EVENT_LINK)
                     else -> listOf(if (field.startsWith("workout")) CheckNames.MOVE_WORKOUT else CheckNames.MOVE_EVENT)
                 }
-            assertEquals(expected, failed.report.failing.map { it.name })
+            // The calendar check fails too wherever the slot and its event now disagree.
+            assertEquals(
+                expected,
+                failed.report.failing
+                    .map { it.name }
+                    .filter { it in MOVE_CHECKS },
+            )
         }
 
     @Test
@@ -1005,6 +1013,27 @@ class MoveServiceTest {
         }
 
     @Test
+    fun `AC 103, 106, 107 and 118 a move's report holds the folder's checks, its id order leaving the move out, and the deviation`() =
+        runTest {
+            Intervals()
+            val service = service()
+            store.updateAthlete(COACHED) { it.copy(awayPeriods = listOf(AwayPeriodRecord("2026-12-17", "2026-12-17", note = "Trip"))) }
+            // Tue 8 Dec's Easy 4 mi, workout 3001, onto Thu 17 Dec, after workout 3005 on Wed 16 Dec.
+            val preview = service.ready(3001, dec(17))
+            assertEquals(listOf("Unavailable day"), preview.check.violations.map { it.label })
+
+            val result = assertIs<MoveSaveResult.Success>(service.save(preview, accepted = true, reason = "Work trip"))
+
+            val checks = result.report.checks.associateBy { it.name }
+            assertEquals(CheckStatus.PASS, checks.getValue(CheckNames.ID_ORDER).status)
+            assertTrue("moved workouts 3001 left out" in checks.getValue(CheckNames.ID_ORDER).detail)
+            assertEquals(CheckStatus.PASS, checks.getValue(CheckNames.DUPLICATE_EVENT).status)
+            assertEquals(CheckStatus.PASS, checks.getValue(CheckNames.CALENDAR).status)
+            val accepted = result.report.checks.single { it.name == CheckNames.ACCEPTED_DEVIATION }
+            assertEquals(CheckStatus.INFO to "workout 3001 on 2026-12-17: Unavailable day — Work trip", accepted.status to accepted.detail)
+        }
+
+    @Test
     fun `AC 109 and 111 a swap records both slots, and each accepted deviation follows its session to the slot receiving it`() =
         runTest {
             Intervals()
@@ -1076,7 +1105,12 @@ class MoveServiceTest {
 
             val failed = assertIs<MoveSaveResult.VerificationFailed>(service.save(service.ready(3002, dec(10)), false, ""))
 
-            assertEquals(listOf(CheckNames.MOVE_EVENT), failed.report.failing.map { it.name })
+            assertEquals(
+                listOf(CheckNames.MOVE_EVENT),
+                failed.report.failing
+                    .map { it.name }
+                    .filter { it in MOVE_CHECKS },
+            )
             assertEquals(
                 CheckStatus.INFO,
                 failed.report.checks
@@ -1234,6 +1268,9 @@ class MoveServiceTest {
 
     private companion object {
         const val METERS_PER_MILE = 1609.344
+
+        /** The read-back's own checks, apart from the folder's (move SPEC AC 98–104). */
+        val MOVE_CHECKS = setOf(CheckNames.MOVE_WORKOUT, CheckNames.MOVE_EVENT, CheckNames.EVENT_LINK, CheckNames.DUPLICATE_EVENT)
 
         fun mi(miles: Double) = miles * METERS_PER_MILE
 

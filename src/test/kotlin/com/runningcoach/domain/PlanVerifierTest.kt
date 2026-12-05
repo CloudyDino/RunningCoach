@@ -442,10 +442,169 @@ class PlanVerifierTest {
         }
     }
 
+    /** [plan] with workout [id] on [day] instead. */
+    private fun movedTo(
+        id: Long,
+        day: Int,
+    ) = plan.map { if (it.id == id) it.copy(day = day) else it }
+
+    private fun dayOf(day: Int): LocalDate = start.plusDays(day.toLong())
+
+    @Test
+    fun `move AC 106 to 108 id-order leaves out only the workouts the record lists as moved`() {
+        // Workout 2 moved from Tuesday of week 0 to Tuesday of week 1, after workout 6.
+        val moved = input(movedTo(2, 8)).copy(futureEvents = null)
+
+        val listed = check(moved.copy(movedWorkoutIds = setOf(2)), CheckNames.ID_ORDER)
+        assertEquals(CheckStatus.PASS, listed.status)
+        assertTrue("moved workouts 2 left out" in listed.detail, listed.detail)
+        assertEquals(CheckStatus.FAIL, check(moved, CheckNames.ID_ORDER).status)
+        assertEquals(CheckStatus.FAIL, check(moved.copy(movedWorkoutIds = setOf(9)), CheckNames.ID_ORDER).status)
+    }
+
+    @Test
+    fun `move AC 118 and 119 each stored deviation is one INFO check with its date, label and reason, none without`() {
+        val deviations =
+            listOf(
+                AcceptedDeviation(2, dayOf(1), "Limited day", null, "Short lunch run"),
+                AcceptedDeviation(5, dayOf(2), "Unavailable day", null, "Moved since"),
+            )
+
+        val report = PlanVerifier.verify(input().copy(acceptedDeviations = deviations))
+
+        val accepted = report.checks.filter { it.name == CheckNames.ACCEPTED_DEVIATION }
+        assertEquals(listOf(CheckStatus.INFO, CheckStatus.INFO), accepted.map { it.status })
+        assertEquals("workout 2 on ${dayOf(1)}: Limited day — Short lunch run", accepted[0].detail)
+        // Workout 5 is on day 7, not the day it was accepted for.
+        assertTrue("Unavailable day — Moved since (lapsed" in accepted[1].detail, accepted[1].detail)
+        assertTrue(report.passed)
+        assertEquals(ALL_CHECKS, PlanVerifier.verify(input()).checks.map { it.name })
+    }
+
+    @Test
+    fun `move AC 127 and 128 the long-run check is INFO with the reason only when every failing week has an accepted deviation`() {
+        val weeks = workouts(listOf(7.0, 7.0, 5.0).withIndex().flatMap { (i, miles) -> trainingWeek(i, miles) })
+        val longRuns = weeks.filter { it.day % 7 == 6 }
+        val share = checkNotNull(Rule.R2.checkName)
+        val acceptedFor = { w: PlanWorkout, label: String, day: Int ->
+            AcceptedDeviation(w.id, dayOf(day), label, null, "Trail race week")
+        }
+        val failing = input(weeks).copy(futureEvents = null)
+        val longRun = { deviations: List<AcceptedDeviation> ->
+            PlanVerifier.verify(failing.copy(acceptedDeviations = deviations)).checks.single { it.name == CheckNames.LONG_RUN }
+        }
+        assertEquals(CheckStatus.FAIL, longRun(emptyList()).status)
+
+        val waived = longRun(longRuns.take(2).map { acceptedFor(it, share, it.day) })
+        assertEquals(CheckStatus.INFO, waived.status)
+        assertTrue("Trail race week" in waived.detail, waived.detail)
+
+        // Another week's, another rule's, or one whose workout has left its date waives nothing.
+        val third = longRuns[2]
+        for (none in listOf(
+            listOf(acceptedFor(third, share, third.day)),
+            longRuns.take(2).map { acceptedFor(it, "Limited day", it.day) },
+            longRuns.take(2).map { acceptedFor(it, share, it.day - 1) },
+        )) {
+            assertEquals(CheckStatus.FAIL, longRun(none).status, "$none")
+        }
+    }
+
+    @Test
+    fun `move AC 134 the calendar counts an event the record maps to a plan workout as the folder's`() {
+        val unlinked = eventsFor(plan).map { if (it.planWorkoutId == 5L) it.copy(planFolderId = null, planWorkoutId = null) else it }
+
+        assertEquals(CheckStatus.FAIL, check(input().copy(futureEvents = unlinked), CheckNames.CALENDAR).status)
+        assertEquals(
+            CheckStatus.PASS,
+            check(input().copy(futureEvents = unlinked, movedEvents = mapOf(105L to 5L)), CheckNames.CALENDAR).status,
+        )
+    }
+
+    /** Workout 2 moved from day 1 to day 2, read back as [events] say, with what was sent. */
+    private fun moveInput(
+        events: List<CalendarEvent> = eventsFor(movedTo(2, 2)),
+        applied: Boolean = true,
+        workouts: List<PlanWorkout> = movedTo(2, 2),
+        movedEvents: Map<Long, Long> = emptyMap(),
+    ): MoveVerificationInput {
+        val workout = plan.single { it.id == 2L }
+        return MoveVerificationInput(
+            base =
+                input(workouts).copy(
+                    futureEvents = events,
+                    appliedPlan = AppliedPlanRef(if (applied) FOLDER_ID else null, start),
+                    scope = VerificationScope.AfterMove(0, dayOf(1)..dayOf(2)),
+                ),
+            expectedSlots = listOf(MoveExpectedSlot(2, 2, workout.name, workout.description)),
+            expectedEvents = listOf(MoveExpectedEvent(102, 2, FOLDER_ID, 2, dayOf(2), workout.name, workout.description)),
+            applied = applied,
+            movedWorkoutIds = setOf(2),
+            movedEvents = movedEvents,
+        )
+    }
+
+    private fun MoveVerificationInput.statuses() = PlanVerifier.verifyMove(this).checks.associate { it.name to it.status }
+
+    @Test
+    fun `move AC 98 to 100 and 106 a move read back as written passes its own checks and the folder's`() {
+        val report = PlanVerifier.verifyMove(moveInput())
+
+        assertEquals(ALL_CHECKS + MOVE_CHECKS, report.checks.map { it.name })
+        assertTrue(report.passed, "${report.failing}")
+        assertEquals(
+            listOf(CheckNames.TITLE, CheckNames.DURATION, CheckNames.PACE_TARGET),
+            report.checks.filter { it.status == CheckStatus.SKIPPED }.map { it.name },
+        )
+    }
+
+    @Test
+    fun `move AC 104 an unapplied plan's event checks are SKIPPED with plan not applied`() {
+        val checks = PlanVerifier.verifyMove(moveInput(events = emptyList(), applied = false)).checks.filter { it.name in MOVE_CHECKS }
+
+        assertEquals(CheckStatus.PASS, checks.first().status)
+        assertEquals(
+            listOf(CheckNames.MOVE_EVENT, CheckNames.EVENT_LINK, CheckNames.DUPLICATE_EVENT).map {
+                CheckResult(it, CheckStatus.SKIPPED, "plan not applied")
+            },
+            checks.drop(1),
+        )
+    }
+
+    @Test
+    fun `move AC 101 and 102 a dropped link is INFO matched by id, a link elsewhere FAILs, and a deviation waives neither`() {
+        val moved = eventsFor(movedTo(2, 2))
+        val dropped = moved.map { if (it.id == 102L) it.copy(planFolderId = null, planWorkoutId = null) else it }
+        val elsewhere = moved.map { if (it.id == 102L) it.copy(planWorkoutId = 3) else it }
+
+        val droppedReport = PlanVerifier.verifyMove(moveInput(dropped))
+        val link = droppedReport.checks.single { it.name == CheckNames.EVENT_LINK }
+        assertEquals(CheckResult(CheckNames.EVENT_LINK, CheckStatus.INFO, "plan link dropped; matched by event id"), link)
+        assertTrue(droppedReport.passed, "${droppedReport.failing}")
+        val deviation = AcceptedDeviation(2, dayOf(2), "Limited day", null, "Short lunch run")
+        val relinked = moveInput(elsewhere).let { it.copy(base = it.base.copy(acceptedDeviations = listOf(deviation))) }
+        assertEquals(CheckStatus.FAIL, relinked.statuses()[CheckNames.EVENT_LINK])
+        val misplaced = moveInput(workouts = movedTo(2, 3)).let { it.copy(base = it.base.copy(acceptedDeviations = listOf(deviation))) }
+        assertEquals(CheckStatus.FAIL, misplaced.statuses()[CheckNames.MOVE_WORKOUT])
+    }
+
+    @Test
+    fun `move AC 103 two events of one plan workout FAIL duplicate-event, one found by its link and the map counts once`() {
+        val moved = eventsFor(movedTo(2, 2))
+        val second = CalendarEvent(900, CalendarEvent.WORKOUT, dayOf(2), "Again", null, null)
+
+        assertEquals(CheckStatus.PASS, moveInput(moved, movedEvents = mapOf(102L to 2L)).statuses()[CheckNames.DUPLICATE_EVENT])
+        val duplicate = PlanVerifier.verifyMove(moveInput(moved + second, movedEvents = mapOf(900L to 2L)))
+        val check = duplicate.checks.single { it.name == CheckNames.DUPLICATE_EVENT }
+        assertEquals(CheckStatus.FAIL, check.status)
+        assertTrue("workout 2 has events 102, 900" in check.detail, check.detail)
+    }
+
     private companion object {
         const val VDOT = 50.0
         const val FOLDER_ID = 42L
         val ALL_CHECKS =
             listOf("workout-count", "start-alignment", "id-order", "title", "duration", "pace-target", "long-run", "race-date", "calendar")
+        val MOVE_CHECKS = listOf("move-workout", "move-event", "event-link", "duplicate-event")
     }
 }

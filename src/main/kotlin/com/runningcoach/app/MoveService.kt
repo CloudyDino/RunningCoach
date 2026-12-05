@@ -9,22 +9,27 @@ import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.WorkoutUpdateDto
 import com.runningcoach.domain.AcceptedDeviation
 import com.runningcoach.domain.AnalysedPlan
+import com.runningcoach.domain.AppliedPlanRef
 import com.runningcoach.domain.CalendarEvent
-import com.runningcoach.domain.CheckNames
-import com.runningcoach.domain.CheckResult
-import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.MoveChange
 import com.runningcoach.domain.MoveCheck
 import com.runningcoach.domain.MoveCheckInput
 import com.runningcoach.domain.MoveCheckResult
+import com.runningcoach.domain.MoveExpectedEvent
+import com.runningcoach.domain.MoveExpectedSlot
+import com.runningcoach.domain.MoveVerificationInput
 import com.runningcoach.domain.MoveViolation
 import com.runningcoach.domain.PlanDeviations
 import com.runningcoach.domain.PlanIntent
+import com.runningcoach.domain.PlanVerifier
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.ProgressionBasis
+import com.runningcoach.domain.VerificationInput
 import com.runningcoach.domain.VerificationReport
+import com.runningcoach.domain.VerificationScope
+import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.formatDisplayDate
 import com.runningcoach.domain.sha256Hex
@@ -268,16 +273,13 @@ class MoveService(
             written += write
         }
         recordMove(read.folder.id, changes, check.violations, reason)?.let { return MoveSaveResult.Failure(PREFERENCES_CALL, it) }
-        return readBack(read, athleteId, moves, events.mapValues { eventOf(it.key) }, swap)
+        val recorded = movedRecord(checkNotNull(read.record), changes, check.violations, reason)
+        return readBack(read, athleteId, moves, events.mapValues { eventOf(it.key) }, swap, recorded)
     }
 
     /**
-     * Stores in folder [folderId]'s record, once the writes landed, each of [changes]' receiving slots with its resulting
-     * date (AC 109), and each of [violations], accepted with [reason], as a deviation of each moved session it concerns,
-     * on its new date (AC 110). The deviations stored before follow their sessions: a moved session keeps its own on
-     * their dates, where they lapse until it returns (AC 126), and a swap exchanges the two slots' (AC 111). A new one
-     * replaces one stored for the same slot, date and label; every other field and record is kept (AC 113). A message
-     * saying it failed, else null.
+     * Stores in folder [folderId]'s record, once the writes landed, the move as [movedRecord] records it, every other
+     * field and record kept (AC 113). A message saying it failed, else null.
      */
     private suspend fun recordMove(
         folderId: Long,
@@ -286,6 +288,32 @@ class MoveService(
         reason: String,
     ): String? {
         val key = folderId.toString()
+        return try {
+            session.services.prefsIo("write") { store ->
+                store.update { p ->
+                    val record = p.plans[key] ?: return@update p
+                    p.copy(plans = p.plans + (key to movedRecord(record, changes, violations, reason)))
+                }
+            }
+            null
+        } catch (e: PreferencesException) {
+            "The move was written, but its plan record could not be stored (${e.message}), so it holds neither the moved " +
+                "workouts nor an accepted deviation."
+        }
+    }
+
+    /**
+     * [record] with [changes]' receiving slots each on its resulting date (AC 109), and each of [violations], accepted with
+     * [reason], as a deviation of each moved session it concerns, on its new date (AC 110). The deviations stored before
+     * follow their sessions: a moved session keeps its own on their dates, where they lapse until it returns (AC 126), and
+     * a swap exchanges the two slots' (AC 111). A new one replaces one stored for the same slot, date and label.
+     */
+    private fun movedRecord(
+        record: PlanRecord,
+        changes: List<MoveChange>,
+        violations: List<MoveViolation>,
+        reason: String,
+    ): PlanRecord {
         val dates = changes.associate { it.receivingWorkoutId to it.to }
         // The slot each moved session leaves for the one receiving it: itself for a move, the other slot for a swap.
         val receiving = changes.associate { it.workoutId to it.receivingWorkoutId }
@@ -296,27 +324,14 @@ class MoveService(
                     DtoMapping.acceptedDeviationRecord(AcceptedDeviation(id, dates.getValue(id), v.label, v.weekMonday, stored))
                 }
             }
-        return try {
-            session.services.prefsIo("write") { store ->
-                store.update { p ->
-                    val record = p.plans[key] ?: return@update p
-                    val followed =
-                        record.acceptedDeviations
-                            .map { d -> receiving[d.workoutId]?.let { d.copy(workoutId = it) } ?: d }
-                            .filterNot { d -> deviations.any { it.workoutId == d.workoutId && it.date == d.date && it.label == d.label } }
-                    val moved =
-                        record.copy(
-                            movedWorkouts = record.movedWorkouts + dates.mapValues { it.value.toString() },
-                            acceptedDeviations = followed + deviations,
-                        )
-                    p.copy(plans = p.plans + (key to moved))
-                }
-            }
-            null
-        } catch (e: PreferencesException) {
-            "The move was written, but its plan record could not be stored (${e.message}), so it holds neither the moved " +
-                "workouts nor an accepted deviation."
-        }
+        val followed =
+            record.acceptedDeviations
+                .map { d -> receiving[d.workoutId]?.let { d.copy(workoutId = it) } ?: d }
+                .filterNot { d -> deviations.any { it.workoutId == d.workoutId && it.date == d.date && it.label == d.label } }
+        return record.copy(
+            movedWorkouts = record.movedWorkouts + dates.mapValues { it.value.toString() },
+            acceptedDeviations = followed + deviations,
+        )
     }
 
     /** [block]'s value, or null when its GET failed. */
@@ -352,10 +367,10 @@ class MoveService(
     }
 
     /**
-     * The GET-only read-back (AC 97–101, 104, 105): the folder's workouts and, for the applied plan, the athlete's events
-     * over the moved dates, each moved slot and event checked by id, a swapped slot's steps with it; an event whose plan link read back dropped, or that
-     * did not read back, is mapped to its workout in the plan record whatever the other checks find, as is every moved
-     * event when the read-back fails.
+     * The GET-only read-back (AC 97–108): the folder's workouts and, for the applied plan, the athlete's events over the
+     * moved dates, verified ([PlanVerifier.verifyMove]) against each moved slot and event and the plan as [recorded] after
+     * the move; an event whose plan link read back dropped, or that did not read back, is mapped to its workout in the
+     * plan record whatever the checks find, as is every moved event when the read-back fails.
      */
     private suspend fun readBack(
         read: PlanRead,
@@ -363,6 +378,7 @@ class MoveService(
         moves: List<Move>,
         events: Map<Long, EventDto>,
         swap: Boolean,
+        recorded: PlanRecord,
     ): MoveSaveResult {
         val ownerId = session.ownerId
         val dates = moves.flatMap { listOf(it.change.from, it.change.to) }
@@ -379,92 +395,71 @@ class MoveService(
                     "The move was written but not verified: $call failed (${e.message}).${unmapped.orEmpty()}",
                 )
             }
-        val byId = workoutsBack.associateBy { it.id }
-        val wrong =
-            moves.filterNot { m ->
-                val back = byId[m.slot.id]
-                back != null && back.day == m.toDay && back.name == m.session.name && back.description == m.session.description
-            }
-        // A swapped slot's steps, which the rules read it by, must follow its new description (M3 step 3).
-        val unfollowed = if (swap) moves.filter { m -> m !in wrong && byId[m.slot.id]?.doc != m.session.doc } else emptyList()
-        val workoutCheck =
-            when {
-                wrong.isNotEmpty() ->
-                    CheckResult(
-                        CheckNames.MOVE_WORKOUT,
-                        CheckStatus.FAIL,
-                        "workout ${wrong.joinToString { it.slot.id.toString() }} reads back otherwise",
-                    )
-                unfollowed.isNotEmpty() ->
-                    CheckResult(
-                        CheckNames.MOVE_WORKOUT,
-                        CheckStatus.FAIL,
-                        "workout ${unfollowed.joinToString { it.slot.id.toString() }} $STEPS_DID_NOT_FOLLOW",
-                    )
-                else -> CheckResult(CheckNames.MOVE_WORKOUT, CheckStatus.PASS, "every moved slot reads back as written")
-            }
-        if (!read.applied) {
-            val skipped = listOf(CheckNames.MOVE_EVENT, CheckNames.EVENT_LINK).map { CheckResult(it, CheckStatus.SKIPPED, NOT_APPLIED) }
-            return outcome(VerificationReport(listOf(workoutCheck) + skipped))
-        }
-        val eventsById = eventsBack.associateBy { it.id }
-        val misplaced =
-            moves.filterNot { m ->
-                val sent = events.getValue(m.change.receivingWorkoutId)
+        val intent = recorded.takeUnless { it.external }?.let(DtoMapping::planIntent) ?: PlanIntent.NONE
+        val base =
+            VerificationInput(
+                folder = read.folder,
+                workouts = workoutsBack,
+                expectedWorkoutCount = read.workouts.size,
+                method = read.plan.method,
+                appliedPlan = read.appliedPlan,
+                requestedStartDate = recorded.requestedStartDate?.let(LocalDate::parse),
+                raceDate = recorded.goalRaceDate?.let(LocalDate::parse),
+                futureEvents = eventsBack.map(DtoMapping::event).takeIf { read.applied },
+                today = checkNotNull(read.today) { "A move is saved only with the athlete's today" },
+                scope =
+                    VerificationScope.AfterMove(
+                        WorkoutClassifier.longRunShareViolations(read.plan, intent).size,
+                        dates.min()..dates.max(),
+                    ),
+                external = recorded.external,
+                intent = intent,
+                movedWorkoutIds = recorded.movedWorkouts.keys,
+                acceptedDeviations = DtoMapping.acceptedDeviations(recorded),
+            )
+        val expectedEvents =
+            moves.mapNotNull { m ->
+                val sent = events[m.change.receivingWorkoutId] ?: return@mapNotNull null
                 val from = events.getValue(m.change.workoutId)
-                val back = eventsById[sent.id]
-                back != null &&
-                    back.category == CalendarEvent.WORKOUT &&
-                    DtoMapping.event(back).date == m.change.to &&
-                    back.name == (if (swap) from.name else sent.name) &&
-                    back.description == (if (swap) from.description else sent.description)
+                MoveExpectedEvent(
+                    sent.id,
+                    m.change.receivingWorkoutId,
+                    sent.planFolderId,
+                    sent.planWorkoutId,
+                    m.change.to,
+                    (if (swap) from.name else sent.name).orEmpty(),
+                    if (swap) from.description else sent.description,
+                )
             }
-        val eventCheck =
-            if (misplaced.isEmpty()) {
-                CheckResult(CheckNames.MOVE_EVENT, CheckStatus.PASS, "every moved event reads back on its date with its session")
-            } else {
-                val ids = misplaced.joinToString { events.getValue(it.change.receivingWorkoutId).id.toString() }
-                CheckResult(CheckNames.MOVE_EVENT, CheckStatus.FAIL, "event $ids reads back otherwise")
-            }
-        // Each moved event read back by id, keyed by the slot it holds.
-        val linked = events.mapNotNull { (slot, sent) -> eventsById[sent.id]?.let { ReadEvent(slot, sent, it) } }
-        val relinked = linked.filter { (_, sent, back) -> back.planFolderId != null && back.planWorkoutId != null && !sameLink(sent, back) }
-        val dropped = linked.filter { (_, _, back) -> back.planFolderId == null || back.planWorkoutId == null }
-        val unread = events.filterValues { sent -> sent.id !in eventsById }
-        val linkCheck =
-            when {
-                relinked.isNotEmpty() ->
-                    CheckResult(
-                        CheckNames.EVENT_LINK,
-                        CheckStatus.FAIL,
-                        "event ${relinked.joinToString { it.sent.id.toString() }} links elsewhere",
-                    )
-                dropped.isNotEmpty() -> CheckResult(CheckNames.EVENT_LINK, CheckStatus.INFO, LINK_DROPPED)
-                unread.isNotEmpty() -> CheckResult(CheckNames.EVENT_LINK, CheckStatus.FAIL, "a moved event did not read back")
-                else -> CheckResult(CheckNames.EVENT_LINK, CheckStatus.PASS, "every moved event keeps its plan link")
-            }
-        val report = VerificationReport(listOf(workoutCheck, eventCheck, linkCheck))
+        val report =
+            PlanVerifier.verifyMove(
+                MoveVerificationInput(
+                    base = base,
+                    // A swapped slot's steps, which the rules read it by, must follow its new description (M3 step 3).
+                    expectedSlots =
+                        moves.map { m ->
+                            MoveExpectedSlot(m.slot.id, m.toDay, m.session.name, m.session.description, m.session.doc.takeIf { swap })
+                        },
+                    expectedEvents = expectedEvents,
+                    applied = read.applied,
+                    movedWorkoutIds = moves.map { it.change.receivingWorkoutId }.toSet(),
+                    movedEvents = recorded.movedEventsOf(athleteId, eventsBack.map { it.id }),
+                ),
+            )
         // Every event read back without its link is mapped whatever else the report finds (AC 101), as is one that did not
         // read back (AC 105); a link to another workout is reported and left alone (AC 102).
-        val toMap = dropped.associate { it.sent.id to it.slot } + unread.map { (slot, sent) -> sent.id to slot }
+        val eventsById = eventsBack.associateBy { it.id }
+        val toMap =
+            events
+                .filterValues { sent -> eventsById[sent.id]?.let { it.planFolderId == null || it.planWorkoutId == null } ?: true }
+                .map { (slot, sent) -> sent.id to slot }
+                .toMap()
         mapMoved(read.folder.id, athleteId, toMap)?.let {
             val verdict = if (report.passed) "read back" else "read back otherwise (${report.failing.joinToString { c -> c.name }})"
             return MoveSaveResult.Failure(PREFERENCES_CALL, "The move was written and $verdict.$it")
         }
         return outcome(report)
     }
-
-    /** Moved event [sent], holding slot [slot]'s session, as it read [back]. */
-    private data class ReadEvent(
-        val slot: Long,
-        val sent: EventDto,
-        val back: EventDto,
-    )
-
-    private fun sameLink(
-        sent: EventDto,
-        back: EventDto,
-    ): Boolean = back.planFolderId == sent.planFolderId && back.planWorkoutId == sent.planWorkoutId
 
     private fun outcome(report: VerificationReport): MoveSaveResult =
         if (report.passed) MoveSaveResult.Success(report) else MoveSaveResult.VerificationFailed(report)
@@ -652,7 +647,18 @@ class MoveService(
                 else -> null
             }
         val plan = AnalysisService.classify(folder, workouts, record)
-        return PlanRead(folder, workouts, plan, record, prefs.settings(athleteId), applied, today, refusal)
+        val appliedStart = planDto.trainingPlanStartDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        return PlanRead(
+            folder,
+            workouts,
+            plan,
+            record,
+            prefs.settings(athleteId),
+            applied,
+            AppliedPlanRef(planDto.trainingPlanId, appliedStart),
+            today,
+            refusal,
+        )
     }
 
     private class PlanRead(
@@ -662,6 +668,7 @@ class MoveService(
         val record: PlanRecord?,
         val settings: AthleteSettings,
         val applied: Boolean,
+        val appliedPlan: AppliedPlanRef,
         val today: LocalDate?,
         val refusal: String?,
     )
@@ -781,14 +788,5 @@ class MoveService(
 
         /** Why a move stopped part-way: the athlete it was for is no longer the selected one. */
         const val SWITCHED = "another athlete was selected during the save."
-
-        /** The `event-link` detail when a moved event reads back without its plan link (AC 101). */
-        const val LINK_DROPPED = "plan link dropped; matched by event id"
-
-        /** The end of the `move-workout` detail when a swapped slot's `workout_doc` did not follow its new description. */
-        const val STEPS_DID_NOT_FOLLOW = "written but steps did not follow"
-
-        /** The detail of the event checks of an unapplied plan's move (AC 104). */
-        const val NOT_APPLIED = "plan not applied"
     }
 }

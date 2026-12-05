@@ -13,12 +13,14 @@ import com.runningcoach.domain.HardDays
 import com.runningcoach.domain.LaterRaceNote
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.PlanAvailability
+import com.runningcoach.domain.PlanDeviations
 import com.runningcoach.domain.PlanDiffLine
 import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.ReturnWindow
 import com.runningcoach.domain.RevisionOp
+import com.runningcoach.domain.Rule
 import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.RulesEngine
 import com.runningcoach.domain.StepNode
@@ -130,9 +132,20 @@ private class Away(
     private val windows = held.returnWindows(plan.requestedStartDate)
     private val heldWeeks = held.heldWeekIndexes(start, plan.requestedStartDate)
 
+    // The workouts whose accepted unavailable or limited day applies: no card removes, changes or moves onto them (move
+    // SPEC AC 123, 124).
+    private val acknowledged =
+        PlanDeviations.live(input.acceptedDeviations, plan).let { live ->
+            plan.workouts
+                .filter { PlanDeviations.acknowledges(live, Rule.AWAY, it.workout.id, it.date) }
+                .map { it.workout.id }
+                .toSet()
+        }
+
     /** What [stretch]'s card changes; null when it changes nothing. */
     fun revision(stretch: DateStretch): AwayRevision? {
-        val upcoming = plan.workouts.filter { it.date >= input.firstChangeableDay && it.kind != WorkoutKind.RACE }
+        val upcoming =
+            plan.workouts.filter { it.date >= input.firstChangeableDay && it.kind != WorkoutKind.RACE && it.workout.id !in acknowledged }
         val removed = upcoming.filter { it.date in stretch.first..stretch.last }
         val changes = removed.associate { it.workout.id to AwayChange(it) }.toMutableMap()
         val window = GradedReturn.window(stretch)
@@ -255,6 +268,7 @@ private class Away(
                         mondayOnOrBefore(it.date) == week &&
                         it.kind == WorkoutKind.EASY &&
                         it.workout.id !in changes &&
+                        it.workout.id !in acknowledged &&
                         !blocked(it.date)
                 }.minWithOrNull(compareBy<ClassifiedWorkout> { abs(ChronoUnit.DAYS.between(moved.date, it.date)) }.thenBy { it.date })
                 ?: return false
