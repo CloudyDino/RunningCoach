@@ -78,6 +78,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -l installers
+          # A release made by hand (or a published draft) already exists: refresh its installers instead.
+          if gh release view "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" installers/* --clobber --repo "${GITHUB_REPOSITORY}"
+            exit 0
+          fi
           gh release create "${GITHUB_REF_NAME}" installers/* \
             --repo "${GITHUB_REPOSITORY}" \
             --title "RunningCoach ${GITHUB_REF_NAME}" \
