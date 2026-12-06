@@ -281,6 +281,7 @@ object RulesEngine {
             planDiff = draft.planDiff,
             notes = draft.notes + droppedDeviations(action, target, input).takeIf { writable }.orEmpty().map(PlanDeviations::droppedNote),
             advisoryReason = input.revisable.reason.takeIf { action is SuggestionAction.ReviseForAway },
+            walksCounted = targeted?.plan?.walksCounted ?: false,
         )
     }
 

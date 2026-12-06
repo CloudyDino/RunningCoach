@@ -145,7 +145,9 @@ of rows behind a row of `FilterPill`s ("To review 13", one per kind, "For inform
 pill and on the sidebar badge (`actionableCount`). Each row is its date `Tag`, its plain title and short reason, and
 Review, which opens its card; the rule's citation stays inside the open card as small muted text, never a rule code in
 a title or meta line. Several volume trims are one row ("Trim 9 easy runs across 4 weeks (−14.6 mi)") whose Review
-lists them: each is accepted on its own, since accepting one changes its week and the others are worked out again.
+lists them: each is accepted on its own, since accepting one changes its week and the others are worked out again. The
+row's total is each run's before less its card's after, both in the plan's own measure, so an external or pre-QA-24
+plan's walks outside repeats count on both sides (COR-1).
 Advisory suggestions sit in a collapsed "For information" group whose one line says why RunningCoach won't write them
 (`informationReason`); a card repeats it only when its own reason differs. Reject and Dismiss are ghost buttons.
 Once the last card of the filtered kind is gone the list goes back to To review with a one-line note saying so, and an

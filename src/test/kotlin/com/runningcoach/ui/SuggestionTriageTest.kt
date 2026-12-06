@@ -2,6 +2,7 @@ package com.runningcoach.ui
 
 import com.runningcoach.domain.DateStretch
 import com.runningcoach.domain.DistanceUnit
+import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.PlanDiffLine
@@ -9,12 +10,24 @@ import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.ProposedChange
 import com.runningcoach.domain.RealignProposal
 import com.runningcoach.domain.Rule
+import com.runningcoach.domain.RuleFixtures.DANIELS
+import com.runningcoach.domain.RuleFixtures.D_BANDS
+import com.runningcoach.domain.RuleFixtures.FOLDER_ID
+import com.runningcoach.domain.RuleFixtures.START
+import com.runningcoach.domain.RuleFixtures.easyMi
+import com.runningcoach.domain.RuleFixtures.input
+import com.runningcoach.domain.RuleFixtures.longMi
+import com.runningcoach.domain.RuleFixtures.mi
+import com.runningcoach.domain.RuleFixtures.workout
 import com.runningcoach.domain.RuleIds
+import com.runningcoach.domain.RulesEngine
 import com.runningcoach.domain.StepIntensity
+import com.runningcoach.domain.StepLabels
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WORKOUT_ADVISORY_NOTICE
+import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.WorkoutSnapshot
 import com.runningcoach.testing.syntheticSuggestion
@@ -22,6 +35,7 @@ import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -174,6 +188,42 @@ class SuggestionTriageTest {
         // Trims in different units have no one unit to add their cut up in.
         val mixed = group.suggestions.mapIndexed { i, s -> if (i == 0) s.copy(volumeUnit = VolumeUnit.TIME_SEC) else s }
         assertEquals("Trim 3 easy runs across 2 weeks", trimBatchTitle(trimBatch(group.copy(suggestions = mixed))!!, Units.MILES))
+    }
+
+    @Test
+    fun `a batch of trims to runs with a walk outside repeats is summed in the plan's measure, walks counted in an external plan`() {
+        // Two easy runs of 0.7 mi, a 0.25 mi walk and 2.9 mi, and an 8 mi long run, over a 13.4 mi ceiling: rule 1 trims
+        // the easy runs. An external plan counts the walks in every figure (COR-1); a plan generated since QA-24 none.
+        val walk = LeafStep(StepLabels.WALK, null, mi(0.25), DistanceUnit.MI, D_BANDS.rest, StepIntensity.REST)
+        val workouts =
+            listOf(
+                workout(1, 1, listOf(easyMi(0.7), walk, easyMi(2.9))),
+                workout(2, 3, listOf(easyMi(0.7), walk, easyMi(2.9))),
+                workout(3, 6, listOf(longMi(8.0))),
+            )
+        for (external in listOf(true, false)) {
+            val plan =
+                WorkoutClassifier.classify(
+                    FolderSnapshot(FOLDER_ID, "Spring", START),
+                    workouts,
+                    DANIELS,
+                    null,
+                    external = external,
+                    walksCounted = external,
+                )
+
+            val trims = RulesEngine.analyse(input(plan).copy(volumeCeiling = mi(13.4))).filter { it.ruleId == RuleIds.rule(1) }
+
+            assertEquals(listOf(1L, 2L), trims.map { it.targetWorkoutId })
+            val batch = assertNotNull(trimBatch(triage(trims).groups.single { it.kind == VOLUME_KIND }))
+            // Each trim's cut is its run before, as the rules measure it, less the figure its card names after.
+            val cut = trims.sumOf { t -> plan.workouts.single { it.workout.id == t.targetWorkoutId }.volume - checkNotNull(t.afterVolume) }
+            assertEquals(cut, assertNotNull(batch.cut), 1e-6)
+            assertTrue(
+                trimBatchTitle(batch, Units.MILES).endsWith("(−${Units.MILES.volume(VolumeUnit.DISTANCE_M, cut)})"),
+                trimBatchTitle(batch, Units.MILES),
+            )
+        }
     }
 
     @Test

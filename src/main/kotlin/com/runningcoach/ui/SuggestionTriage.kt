@@ -150,12 +150,13 @@ internal fun trimBatch(group: SuggestionGroup): TrimBatch? {
 
 /**
  * The running volume of [s]'s workout before the edit, outside repeat blocks, as its [Suggestion.afterVolume] counts it
- * after; null without the workout's steps or the plan's unit.
+ * after: in the plan's measure, so an external or pre-QA-24 plan's walks count on both sides (COR-1); null without the
+ * workout's steps or the plan's unit.
  */
 private fun volumeBefore(s: Suggestion): Double? {
     val unit = s.volumeUnit ?: return null
     val steps = s.before?.steps ?: return null
-    return steps.filterIsInstance<LeafStep>().sumOf { it.volume(unit) }
+    return steps.filterIsInstance<LeafStep>().sumOf { it.volume(unit, s.walksCounted) }
 }
 
 /** The batch row's title in [units], as in "Trim 9 easy runs across 4 weeks (−14.6 mi)". */
