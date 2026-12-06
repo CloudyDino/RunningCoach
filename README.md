@@ -69,16 +69,13 @@ The screenshots use made-up athletes.
   lists the dates, each affected week's volume before and after, anything that blocks the move (a past date, a day
   outside the plan, the race or another race day) and any training rule it breaks; to save a move that breaks one, tick
   **Accept deviation** and give a reason, which is kept with the workout and stops the same suggestion coming back. The
-  workout and its calendar event are changed in place, never re-applied, and read back to check. Once a workout of the
-  applied plan has been moved, **Suggestions** won't re-apply that plan; move it in intervals.icu or replace the plan.
+  workout and its calendar event are changed in place, never re-applied, and read back to check.
 - **Deleting workouts**: in the **Calendar**, open a planned workout of the applied plan, dated today or later, and
   choose **Delete workout**. The check shows the week's volume with and without it and any training rule its absence
   breaks, then asks once: it deletes the workout from your calendar and from the plan, and can't be undone. The race,
   past workouts (they stay missed) and today's workout once you've run today can't be deleted. If the plan folder's
   copy can't be removed, the calendar lists it with **Retry**. If RunningCoach can't tell whether a delete went through
-  (intervals.icu out of reach), the workout stays in the plan and the calendar offers **Check again**. Once a workout of
-  the applied plan has been deleted,
-  **Suggestions** won't re-apply that plan; replace the plan instead.
+  (intervals.icu out of reach), the workout stays in the plan and the calendar offers **Check again**.
 - **Race distance and readiness**: the race date, name and distance prefill from your next goal race on the
   intervals.icu calendar; without one, the plan name fills in from the race distance and month ("Half marathon · Mar
   2027"). A distance you pick is remembered until a different calendar race appears, and with neither
@@ -89,8 +86,9 @@ The screenshots use made-up athletes.
   weeks of training (at most +2). Edit or clear it; an edited goal is kept for that athlete while the app runs.
 - **Suggestions**: rule-based adjustments to the applied plan, each accepted or rejected on its own. They're grouped by
   kind (Realign, Away, Volume and the rest), and only the ones you can accept are counted; advisory ones sit under
-  **For information**. Replacing a plan first shows a review of what is added and deleted, and a write ends with a
-  receipt and **View in Calendar**.
+  **For information**. Accepting one on the applied plan changes that workout and its calendar event in place, never
+  re-applying the plan, so moved and deleted workouts stay as they are. Replacing a plan first shows a review of what is
+  added and deleted, and a write ends with a receipt and **View in Calendar**.
 
 - **Keyboard shortcuts** (⌘ on macOS, Ctrl elsewhere): ⌘1–⌘5 open Dashboard, Calendar, Plan, Suggestions and
   Settings; ⌘R refreshes the page; ←, → and T step the calendar a month or to today, and Esc closes its drawer; J and

@@ -817,8 +817,9 @@ move again under the athlete's write lock and stops, with a fresh preview, if an
   leaves it out as the applied plan's while another plan is shown, the analysis and the dashboard's easy/hard split pair
   a run with it, the verifier counts it as the plan's, and replacing the plan deletes it as it deletes
   the plan's linked workouts: once, only a WORKOUT dated today or later (not today after today's run), and never
-  without the athlete's time zone. Accepting a suggestion on the applied plan once any of its workouts was moved is
-  refused, as re-applying it could duplicate calendar events. app default (no book source)
+  without the athlete's time zone. Accepting a suggestion on a moved workout edits the event its link or the map finds,
+  in place, as for any workout of the applied plan (see the `day` trap); nothing re-applies the plan, so no event is
+  added twice. app default (no book source)
 
 **Manual check M3** (for the user to run in intervals.icu, on a scratch synthetic athlete only; never run by the tests):
 apply a small plan built by the app, then (1) move one future workout to an empty date and confirm the event keeps its
@@ -893,16 +894,17 @@ without a valid time zone. Past workouts stay missed; there is no skip and no un
 - **Everywhere else**: a recorded deleted workout (its event gone) is left out of the plan by the analysis, the Dashboard, the
   calendar's folder view, moves (a move onto its date is a move, not a swap), Realign and the verifier, whether or not
   its folder still holds it, so its date is a rest day and it is never missed. Accepting a suggestion on the applied
-  plan is refused once its record holds a deletion, as re-applying the plan could bring the workout back. A revised or
+  plan edits its workout and that workout's event in place and never re-applies the plan, so it cannot bring a deleted
+  workout back. A revised or
   realigned plan carries no deletion, and its preview lists no dropped "Deleted workout" deviation. app default (no
   book source)
 
 **Manual check M5, items 6 and 7** (for the user to run in intervals.icu, on a scratch synthetic athlete only; never run
 by the tests): (6) delete a future workout of an applied app plan and confirm both the calendar event and the folder
 workout are gone; on another workout, delete only the event in intervals.icu and confirm the folder workout stays, and
-the other way round, so neither removal takes the other with it; (7) confirm Suggestions refuses Accept on that plan,
-then re-apply the plan by hand in intervals.icu and note whether the deleted workout comes back: until this is known,
-Accept stays refused on a plan with a deletion.
+the other way round, so neither removal takes the other with it; (7) accept a suggestion on another workout of that
+plan and confirm only that folder workout and its event change, the event keeping its id, date and plan links, and
+the deleted workout stays gone. Accept never re-applies a plan, so this item no longer gates it.
 
 Source: [WorkoutDeleteService.kt](/src/main/kotlin/com/runningcoach/app/WorkoutDeleteService.kt),
 [DeleteCheck.kt](/src/main/kotlin/com/runningcoach/domain/DeleteCheck.kt),
@@ -1039,11 +1041,15 @@ A plan workout's `day` counts from the folder's start date, so day 0 is the star
 start on a Monday cannot be laid out in weeks and is reported instead of being guessed at.
 
 Decision: intervals.icu places an applied plan's workouts from its `training_plan_start_date`, which the athlete may
-have chosen in intervals.icu, not from the folder start. An Accept on the applied plan therefore re-applies it from
-the `training_plan_start_date` it is applied at, read from `GET /training-plan`, so an edit never moves the athlete's
-calendar. The app applies the plans it creates from their folder Monday, so for them the two are the same date. When
-the applied start is missing or not a Monday, the Accept is refused before anything is written rather than guessing
-a start. See [AcceptService.kt](/src/main/kotlin/com/runningcoach/app/AcceptService.kt) and
+have chosen in intervals.icu, not from the folder start. An Accept on the applied plan therefore never re-applies it,
+which could also add a moved workout's event again or bring a deleted one back: under the athlete's write lock it reads
+the athlete's events from today on and finds the workout's one WORKOUT event, linked to the folder and workout or, with
+no link of its own, mapped to it by the plan record. With none, two or more, or an unreadable calendar, it is refused
+before anything is written. It PUTs the folder workout, then that event in place with the new name and description,
+its id, date and category kept and its plan links sent as it holds them, and reads both back. A failed event PUT, or
+either not reading back as written, restores the workout to its text before the edit, and the event when it may have
+been written, last written first. An Accept on a plan that is not applied edits the folder workout only. See
+[AcceptService.kt](/src/main/kotlin/com/runningcoach/app/AcceptService.kt) and
 [AcceptServiceTest.kt](/src/test/kotlin/com/runningcoach/app/AcceptServiceTest.kt).
 
 Source: [Calendar.kt](/src/main/kotlin/com/runningcoach/domain/Calendar.kt)
