@@ -248,6 +248,17 @@ class IntervalsClient(
         withRetry(HttpMethod.Delete, "/athlete/${segment(athleteId)}/events/$eventId", emptyMap(), null, {})
     }
 
+    /**
+     * Deletes the workout [workoutId] of [ownerId]'s library alone: no query is sent, so the endpoint's option that also
+     * deletes other workouts stays off, and a retry can only delete that same workout again.
+     */
+    suspend fun deleteWorkout(
+        ownerId: String,
+        workoutId: Long,
+    ) {
+        withRetry(HttpMethod.Delete, "/athlete/${segment(ownerId)}/workouts/$workoutId", emptyMap(), null, {})
+    }
+
     private suspend inline fun <reified T : Any> put(
         path: String,
         body: Any,

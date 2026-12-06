@@ -117,7 +117,7 @@ object MoveCheck {
     }
 
     private const val CROWDED = "That day has more than one workout; choose another day."
-    private const val NOT_IN_PLAN = "That workout is not in this plan."
+    internal const val NOT_IN_PLAN = "That workout is not in this plan."
     private const val NO_START = "This plan's folder has no start date."
     private const val SAME_DAY = "The workout is already on that day."
 
@@ -180,7 +180,7 @@ object MoveCheck {
     ): ClosedRange<LocalDate> = (plan.requestedStartDate ?: plan.workouts.minOf { it.date })..(raceDay ?: plan.workouts.maxOf { it.date })
 
     /** The planned volume of the Monday–Sunday week starting [monday]. */
-    private fun AnalysedPlan.volumeInWeekOf(monday: LocalDate): Double =
+    internal fun AnalysedPlan.volumeInWeekOf(monday: LocalDate): Double =
         workouts.filter { mondayOnOrBefore(it.date) == monday }.sumOf { it.volume }
 
     private fun blocked(block: String) = MoveCheckResult(null, emptyList(), listOf(block), emptyList(), emptyList())
@@ -249,7 +249,7 @@ object MoveCheck {
      * [workouts] classified as [plan] was: its method, bands or paces, requested start, unit and measure, as an [external]
      * plan or not.
      */
-    private fun reclassify(
+    internal fun reclassify(
         plan: AnalysedPlan,
         workouts: List<PlanWorkout>,
         raceDate: LocalDate?,
@@ -403,16 +403,38 @@ object MoveCheck {
 
     /**
      * Each plan-check rule finding of the [moved] plan in a week where the [current] plan has none of that rule (AC 56,
-     * 57), labelled with the rule's check name; both plans judged as the plan builder's checks judge one, but for rule 1
-     * holding the down weeks and the weeks after them to their levels, as the generator's shape excuses no move (QA-4).
-     * It concerns the moved [sessions] that land in its week, or all of them when none does or it has no week, and
-     * targets the workouts the rule's suggestions there are about, which may be other workouts of that week.
+     * 57), as [newFindings] lists them. It concerns the moved [sessions] that land in its week, or all of them when none
+     * does or it has no week.
      */
     private fun ruleTable(
         input: MoveCheckInput,
         current: AnalysedPlan,
         moved: AnalysedPlan,
         sessions: List<ClassifiedWorkout>,
+    ): List<MoveViolation> =
+        newFindings(input.toRuleTable(), current, moved) { finding, _ ->
+            sessions
+                .filter { mondayOnOrBefore(it.date) == finding.weekMonday }
+                .ifEmpty { sessions }
+                .map { it.workout.id }
+                .toSet()
+        }
+
+    private fun MoveCheckInput.toRuleTable() = RuleTableInput(today, runsPerWeek, effectiveCeiling, raceDate, basis, external, intent)
+
+    /**
+     * Each plan-check rule finding of the [changed] plan in a week where the [current] plan has none of that rule (move
+     * SPEC AC 56, 57; availability SPEC AC 89), labelled with the rule's check name; both plans judged as the plan
+     * builder's checks judge one, but for rule 1 holding the down weeks and the weeks after them to their levels, as the
+     * generator's shape excuses no change the user makes (QA-4). It concerns the workouts [concerns] gives for it, whose
+     * records store it once accepted, and targets the workouts the rule's suggestions there are about, which may be
+     * other workouts of that week.
+     */
+    internal fun newFindings(
+        input: RuleTableInput,
+        current: AnalysedPlan,
+        changed: AnalysedPlan,
+        concerns: (PlanFinding, FindingDetail) -> Set<Long>,
     ): List<MoveViolation> {
         val planBasis = input.basis.takeUnless { input.external }
 
@@ -426,23 +448,22 @@ object MoveCheck {
                 input.basis,
                 planBasis,
                 input.intent,
-                // A down week, planned lighter, excuses none of the user's moves into it (QA-4).
+                // A down week, planned lighter, excuses none of the user's changes to it (QA-4).
                 downWeeksExempt = false,
             )
         val before = findings(current).keys
-        val after = findings(moved)
+        val after = findings(changed)
         return after.keys
             .filter { it !in before }
             .sortedWith(compareBy<PlanFinding> { it.rule.ordinal }.thenBy(nullsFirst()) { it.weekMonday })
             .map { finding ->
                 val monday = finding.weekMonday
-                val inWeek = sessions.filter { mondayOnOrBefore(it.date) == monday }.ifEmpty { sessions }
                 val detail = after.getValue(finding)
                 MoveViolation(
                     checkNotNull(finding.rule.checkName(input.intent)),
                     violationLine(monday, detail.reasons),
                     monday,
-                    inWeek.map { it.workout.id }.toSet(),
+                    concerns(finding, detail),
                     detail.workouts,
                     // One sentence of the limits broken: "Weekly volume above the ceiling; run above the safe build rate".
                     detail.problems
@@ -453,3 +474,18 @@ object MoveCheck {
             }
     }
 }
+
+/**
+ * What the plan-check rules hold a plan to when a user's change is checked ([MoveCheck.newFindings]): the athlete's
+ * [today], the plan's [runsPerWeek], [effectiveCeiling] and [raceDate], the progression [basis] (the stored one for a
+ * generated plan, the athlete's for an [external] one) and its stored [intent].
+ */
+internal data class RuleTableInput(
+    val today: LocalDate,
+    val runsPerWeek: Int,
+    val effectiveCeiling: Double?,
+    val raceDate: LocalDate?,
+    val basis: ProgressionBasis,
+    val external: Boolean,
+    val intent: PlanIntent,
+)

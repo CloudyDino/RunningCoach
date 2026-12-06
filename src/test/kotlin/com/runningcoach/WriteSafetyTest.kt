@@ -64,9 +64,10 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Proves that only the four write paths (plan creation, Accept, the confirmed threshold write and a workout move) can change
- * intervals.icu, that the one removal is plan creation's delete of a replaced plan's workouts, one event at a time, and
- * that library writes are always under the owner.
+ * Proves that only the five write paths (plan creation, Accept, the confirmed threshold write, a workout move and a
+ * workout deletion) can change intervals.icu, that the removals are plan creation's delete of a replaced plan's workouts,
+ * one event at a time, and a workout deletion's of one event and one folder workout, and that library writes are always
+ * under the owner.
  */
 class WriteSafetyTest {
     @TempDir
@@ -76,16 +77,45 @@ class WriteSafetyTest {
     private val today = PlanFixtures.TODAY
     private val plan = PlanFixtures.plan(PlanFixtures.request(DanielsMethod()), 1.2)
 
-    private val writeCalls =
-        listOf(
-            "createFolder",
-            "createWorkout",
-            "updateWorkout",
-            "applyTrainingPlan",
-            "updateSportSettings",
-            "deleteEvent",
-            "updateEvent",
+    /** How a client write sends ([sends]: its helper or HTTP method), the [path] it sends to, and the only sources naming it. */
+    private data class Allowed(
+        val sends: String,
+        val path: String,
+        val callers: Set<String>,
+    )
+
+    // The write-safety matrix (availability SPEC-9): every client write, its request and its only callers. A folder or
+    // workout goes under the owner's id, anything on a calendar under the athlete's; a removal sends no query and no body.
+    private val matrix =
+        mapOf(
+            "createFolder" to Allowed("postWithDuplicateCheck(", "\"/athlete/\${segment(ownerId)}/folders\"", setOf("app/PlanWriter.kt")),
+            "createWorkout" to Allowed("postWithDuplicateCheck(", "\"/athlete/\${segment(ownerId)}/workouts\"", setOf("app/PlanWriter.kt")),
+            "updateWorkout" to
+                Allowed(
+                    "put(",
+                    "\"/athlete/\${segment(ownerId)}/workouts/\$workoutId\"",
+                    setOf("app/AcceptService.kt", "app/MoveService.kt"),
+                ),
+            "applyTrainingPlan" to
+                Allowed("put(", "\"/athlete/\${segment(athleteId)}/training-plan\"", setOf("app/AcceptService.kt", "app/PlanWriter.kt")),
+            "updateSportSettings" to
+                Allowed("put(", "\"/athlete/\${segment(athleteId)}/sport-settings/\$settingsId\"", setOf("app/ThresholdWriter.kt")),
+            "deleteEvent" to
+                Allowed(
+                    "HttpMethod.Delete",
+                    "\"/athlete/\${segment(athleteId)}/events/\$eventId\", emptyMap(), null",
+                    setOf("app/PlanWriter.kt", "app/WorkoutDeleteService.kt"),
+                ),
+            "updateEvent" to Allowed("put(", "\"/athlete/\${segment(athleteId)}/events/\$eventId\", body", setOf("app/MoveService.kt")),
+            "deleteWorkout" to
+                Allowed(
+                    "HttpMethod.Delete",
+                    "\"/athlete/\${segment(ownerId)}/workouts/\$workoutId\", emptyMap(), null",
+                    setOf("app/WorkoutDeleteService.kt"),
+                ),
         )
+
+    private val writeCalls = matrix.keys.toList()
     private val writeCall = Regex("""\.(${writeCalls.joinToString("|")})\(""")
     private val writeMethod = Regex("""HttpMethod\.(Post|Put|Delete)\b""")
 
@@ -99,7 +129,7 @@ class WriteSafetyTest {
     // Anything that can name or send a removal: the DELETE method however spelled, a method parsed or built from a
     // string, and any reference to the client's one removal.
     private val removalReference =
-        Regex("""HttpMethod\.Delete\b|HttpMethod\.parse\(|HttpMethod\(|"DELETE"|\bdeleteEvent\b""")
+        Regex("""HttpMethod\.Delete\b|HttpMethod\.parse\(|HttpMethod\(|"DELETE"|\bdeleteEvent\b|\bdeleteWorkout\b""")
 
     // Anything that can send an HTTP request but the client's one sender, on any code line of src/main, private helpers
     // included: Ktor's request package however reached (its verb extensions `delete`, `post`, `put`, `prepare…`,
@@ -196,14 +226,34 @@ class WriteSafetyTest {
     ): Set<String> = files.filterValues { pattern.containsMatchIn(it) }.keys
 
     @Test
-    fun `AC 105 write calls appear only in the four write paths' sources and write methods only in IntervalsClient`() {
+    fun `AC 105 write calls appear only in the five write paths' sources and write methods only in IntervalsClient`() {
         val all = sources()
 
         assertEquals(
-            setOf("app/PlanWriter.kt", "app/AcceptService.kt", "app/ThresholdWriter.kt", "app/MoveService.kt"),
+            setOf(
+                "app/PlanWriter.kt",
+                "app/AcceptService.kt",
+                "app/ThresholdWriter.kt",
+                "app/MoveService.kt",
+                "app/WorkoutDeleteService.kt",
+            ),
             matching(all, writeCall),
         )
         assertEquals(setOf("data/IntervalsClient.kt"), matching(all, writeMethod))
+    }
+
+    @Test
+    fun `availability SPEC-9 every client write sends as the matrix says, to its path, and only its listed sources name it`() {
+        val client = sources("data").getValue("data/IntervalsClient.kt")
+        val bodies = clientBodies(client)
+
+        assertEquals(matrix.keys, clientWriteMethods(client))
+        for ((name, allowed) in matrix) {
+            val body = bodies.getValue(name)
+            assertTrue(allowed.sends in body && allowed.path in body, "$name: $body")
+            val callers = codeLines(sources(), Regex("""\b$name\b""")).map { it.substringBefore(": ") }.toSet()
+            assertEquals(allowed.callers, callers - "data/IntervalsClient.kt", name)
+        }
     }
 
     @Test
@@ -268,12 +318,15 @@ class WriteSafetyTest {
     }
 
     @Test
-    fun `REQUEST 13 the one removal the client sends deletes one event by id, called once, from PlanWriter's deleteReplaced`() {
+    fun `REQUEST 13 the client's removals delete one event or one workout by id, and PlanWriter's one is in deleteReplaced`() {
         val client = sources("data").getValue("data/IntervalsClient.kt")
 
-        assertEquals(setOf("deleteEvent"), clientWriteMethods(client, removal))
-        // No query, so none of the endpoint's options that also delete the events added with it.
+        assertEquals(setOf("deleteEvent", "deleteWorkout"), clientWriteMethods(client, removal))
+        // No query, so none of the endpoints' options that also delete the events or workouts added with it.
         assertTrue("\"/athlete/\${segment(athleteId)}/events/\$eventId\", emptyMap(), null" in clientBodies(client).getValue("deleteEvent"))
+        assertTrue(
+            "\"/athlete/\${segment(ownerId)}/workouts/\$workoutId\", emptyMap(), null" in clientBodies(client).getValue("deleteWorkout"),
+        )
         val all = sources()
         val writer = all.getValue("app/PlanWriter.kt")
         val call =
@@ -286,20 +339,25 @@ class WriteSafetyTest {
     }
 
     @Test
-    fun `REQUEST 13 nothing in src main names a removal but deleteEvent's definition and PlanWriter's one call`() {
+    fun `REQUEST 13 nothing in src main names a removal but the client's two and one call of each per deletion path`() {
         val client = sources("data").getValue("data/IntervalsClient.kt")
-        val sent =
+        val sent = { name: String ->
             clientBodies(client)
-                .getValue("deleteEvent")
+                .getValue(name)
                 .lines()
                 .single { "HttpMethod." in it }
                 .trim()
+        }
 
         assertEquals(
             listOf(
                 "app/PlanWriter.kt: session.client.deleteEvent(athleteId, id)",
+                "app/WorkoutDeleteService.kt: session.client.deleteEvent(athleteId, event.id)",
+                "app/WorkoutDeleteService.kt: session.client.deleteWorkout(session.ownerId, workoutId)",
                 "data/IntervalsClient.kt: suspend fun deleteEvent(",
-                "data/IntervalsClient.kt: $sent",
+                "data/IntervalsClient.kt: suspend fun deleteWorkout(",
+                "data/IntervalsClient.kt: ${sent("deleteEvent")}",
+                "data/IntervalsClient.kt: ${sent("deleteWorkout")}",
             ).sorted(),
             codeLines(sources(), removalReference).sorted(),
         )
@@ -457,6 +515,7 @@ class WriteSafetyTest {
             "send(\"DELETE\")",
             "val f = client::deleteEvent",
             "client.deleteEvent(a, 1)",
+            "client.deleteWorkout(a, 1)",
         ).forEach { assertTrue(removalReference.containsMatchIn(it), it) }
         assertTrue(removalCall.containsMatchIn("run(client::deleteEvent)"))
         listOf("val f = client::updateEvent", "with(session.client) { updateEvent(id, eventId, body) }", "client.updateEvent(a, 1, b)")

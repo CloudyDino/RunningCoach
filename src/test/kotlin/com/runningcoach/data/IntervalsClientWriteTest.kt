@@ -12,6 +12,7 @@ import java.io.IOException
 import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 class IntervalsClientWriteTest {
     private val server = FakeIntervalsServer()
@@ -191,6 +192,22 @@ class IntervalsClientWriteTest {
                 listOf("""{"name":"Easy","day":3}""", """{"name":"Easy","description":"- 5km Z2 Pace"}""").map(Json::parseToJsonElement),
                 server.writes().map { Json.parseToJsonElement(it.body) },
             )
+        }
+
+    @Test
+    fun `availability AC 93 and 125 the removals send one event or one workout by id, with no query and no body`() =
+        runTest {
+            server.onJson(HttpMethod.Delete, "/athlete/$ATHLETE/events/77", body = "{}")
+            server.onJson(HttpMethod.Delete, "$WORKOUTS/42", body = "{}")
+
+            client.deleteEvent(ATHLETE, 77)
+            client.deleteWorkout(OWNER, 42)
+
+            assertEquals(
+                listOf("DELETE /athlete/$ATHLETE/events/77", "DELETE $WORKOUTS/42"),
+                server.writes().map { "${it.method} ${it.path}" },
+            )
+            assertTrue(server.writes().all { it.query.isEmpty() && it.body.isEmpty() })
         }
 
     private fun posts() = server.requests.filter { it.method == "POST" }

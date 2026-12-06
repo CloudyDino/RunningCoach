@@ -490,6 +490,47 @@ class MoveCheckTest {
         assertEquals(listOf(dec(28)), share.map { it.weekMonday })
     }
 
+    /** The deletion of [date]'s workout from [plan], checked as [baseInput] checks a move. */
+    private fun deletion(
+        plan: AnalysedPlan,
+        date: LocalDate,
+        today: LocalDate = start,
+    ): DeleteCheckInput {
+        val move = baseInput(plan, date, date)
+        return DeleteCheckInput(plan, id(date), today, false, null, move.intent, false, 5, null, ProgressionBasis())
+    }
+
+    @Test
+    fun `availability AC 88 to 90 a deletion shows its week's volume with and without it, and each rule finding new without it`() {
+        val plan = weeks(listOf(3.0, 10.0), listOf(8.0, 6.0, 6.0, 10.0), listOf(3.0, 10.0), listOf(8.0, 6.0, 6.0, 10.0), listOf(8.0, 10.0))
+
+        // Fri 1 Jan's 6 mi run, as AC 58's move takes it out of the week of Mon 28 Dec.
+        val result = DeleteCheck.check(deletion(plan, jan(1)))
+
+        assertEquals(emptyList(), result.hardBlocks)
+        assertEquals(MoveWeekVolume(dec(28), mi(30.0), mi(24.0)), result.weekVolume)
+        val share = result.violations.single { it.label == longRunShare }
+        assertEquals(dec(28), share.weekMonday)
+        assertEquals(Rule.R2.violation, share.problem)
+        // Stored once accepted for a workout the finding is about, which stays in the plan.
+        assertEquals(1, share.workoutIds.size)
+        assertTrue(share.workoutIds.single() in share.targets && share.workoutIds.single() != id(jan(1)))
+        // Week 0 already breaks the share, so leaving its 3 mi run out adds no finding there.
+        assertEquals(emptyList(), DeleteCheck.check(deletion(plan, dec(8))).violations.filter { it.weekMonday == dec(7) })
+    }
+
+    @Test
+    fun `availability AC 80, 81 and 97 the race, a past workout and today's after today's run are blocked`() {
+        val plan = racePlan()
+
+        assertEquals(listOf(MoveCheck.RACE_FIXED), DeleteCheck.check(deletion(plan, race).copy(raceDate = race)).hardBlocks)
+        assertEquals(listOf(MoveCheck.PAST), DeleteCheck.check(deletion(plan, dec(9), today = dec(10))).hardBlocks)
+        val today = deletion(plan, dec(9), today = dec(9))
+        assertEquals(emptyList(), DeleteCheck.check(today).hardBlocks)
+        assertEquals(listOf(MoveCheck.RAN_TODAY), DeleteCheck.check(today.copy(completedRunToday = true)).hardBlocks)
+        assertEquals(listOf(MoveCheck.NOT_IN_PLAN), DeleteCheck.check(deletion(plan, dec(7))).hardBlocks)
+    }
+
     @Test
     fun `AC 60 and 64 a run moved into a week up to its stored ceiling lists the ceiling rule for that week, external plans too`() {
         val plan = weeks(listOf(8.0, 7.0, 4.0, 9.0), listOf(8.0, 7.0, 4.0, 9.0), listOf(8.0, 7.0, 4.0, 9.0))

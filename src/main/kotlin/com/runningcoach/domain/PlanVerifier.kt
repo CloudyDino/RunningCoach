@@ -41,6 +41,10 @@ object CheckNames {
 
     // One per deviation the plan record stores (move SPEC AC 118).
     const val ACCEPTED_DEVIATION = "accepted-deviation"
+
+    // A workout deletion's read-back (availability SPEC AC 104).
+    const val EVENT_REMOVED = "delete-event"
+    const val WORKOUT_REMOVED = "delete-workout"
 }
 
 /** The athlete's applied plan from `/training-plan`. */

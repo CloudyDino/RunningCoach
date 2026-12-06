@@ -1,6 +1,5 @@
 package com.runningcoach.app
 
-import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.EventDto
 import com.runningcoach.data.EventUpdateDto
 import com.runningcoach.data.IntervalsApiException
@@ -8,11 +7,8 @@ import com.runningcoach.data.MovedEventRecord
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.WorkoutUpdateDto
 import com.runningcoach.domain.AcceptedDeviation
-import com.runningcoach.domain.AnalysedPlan
-import com.runningcoach.domain.AppliedPlanRef
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.EventSpans
-import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.MoveChange
 import com.runningcoach.domain.MoveCheck
 import com.runningcoach.domain.MoveCheckInput
@@ -130,7 +126,7 @@ class MoveService(
         athleteId: String = session.selectedAthleteId.value,
     ): MoveEntryStatus =
         try {
-            val read = read(folderId, athleteId)
+            val read = session.readPlan(folderId, athleteId)
             val workout = read?.plan?.workouts?.firstOrNull { it.workout.id == workoutId }
             val today = read?.today
             when {
@@ -138,7 +134,7 @@ class MoveService(
                 read.refusal != null || today == null -> MoveEntryStatus.Disabled(read.refusal ?: MoveCheck.NO_TIME_ZONE)
                 workout.date < today -> MoveEntryStatus.Disabled(MoveCheck.PAST)
                 workout.kind == WorkoutKind.RACE -> MoveEntryStatus.Disabled(MoveCheck.RACE_FIXED)
-                workout.date == today && ranToday(today, athleteId) -> MoveEntryStatus.Disabled(MoveCheck.RAN_TODAY)
+                workout.date == today && session.ranToday(today, athleteId) -> MoveEntryStatus.Disabled(MoveCheck.RAN_TODAY)
                 else -> MoveEntryStatus.Enabled
             }
         } catch (e: IntervalsApiException) {
@@ -155,10 +151,11 @@ class MoveService(
         athleteId: String = session.selectedAthleteId.value,
     ): MovePreviewResult =
         try {
-            val read = read(folderId, athleteId)
+            val read = session.readPlan(folderId, athleteId)
+            val refusal = read?.refusal
             when {
                 read == null -> MovePreviewResult.Failure(NOT_FOUND)
-                read.refusal != null -> MovePreviewResult.Disabled(read.refusal)
+                refusal != null -> MovePreviewResult.Disabled(refusal)
                 else -> MovePreviewResult.Ready(checked(read, sourceWorkoutId, destination, athleteId).preview)
             }
         } catch (e: IntervalsApiException) {
@@ -212,7 +209,7 @@ class MoveService(
         athleteId: String,
         selection: Long,
     ): MoveSaveResult {
-        val read = read(preview.folderId, athleteId) ?: return MoveSaveResult.NotWritable(NOT_FOUND)
+        val read = session.readPlan(preview.folderId, athleteId) ?: return MoveSaveResult.NotWritable(NOT_FOUND)
         read.refusal?.let { return MoveSaveResult.NotWritable(it) }
         val fresh = checked(read, preview.sourceWorkoutId, preview.destination, athleteId)
         if (fresh.preview != preview) return MoveSaveResult.Stale(fresh.preview)
@@ -664,32 +661,9 @@ class MoveService(
         days: Long,
     ): String = LocalDate.parse(local.take(DATE_LENGTH)).plusDays(days).toString() + local.drop(DATE_LENGTH)
 
-    /** Whether [athleteId] has a run dated [today], their own today, after which today's workout stays (REQUEST 14). */
-    private suspend fun ranToday(
-        today: LocalDate,
-        athleteId: String,
-    ): Boolean = session.firstChangeableDay(today, athleteId) != today
-
-    /**
-     * What a move of folder [folderId] reads for [athleteId]: the folder, its workouts classified as the analysis reads
-     * them, its record, the athlete's settings, whether it is their applied plan, their own today (null without a valid
-     * time zone), and why its workouts may not be moved, if so (AC 6–8, 10). Null when the folder is not listed.
-     */
-    private suspend fun read(
-        folderId: Long,
-        athleteId: String,
-    ): PlanRead? {
-        val planDto = session.trainingPlan(athleteId)
-        val folder = session.ownerFolders().firstOrNull { it.id == folderId } ?: return null
-        val workouts = session.folderWorkouts(folderId)
-        val prefs = session.services.prefsIo("read") { it.load() }
-        // A record kept for another account's folder of the same id is no record of this one.
-        val record = prefs.plans[folderId.toString()]?.takeIf { it.ownerId == session.ownerId }
-        val applied = planDto.trainingPlanId == folderId
-        val today = session.athleteToday(planDto)
-        val name = { id: String -> prefs.athleteNames[id] ?: id }
-        val sharedWith = session.athleteIds.filter { it != athleteId }.firstOrNull { session.trainingPlan(it).trainingPlanId == folderId }
-        val refusal =
+    /** Why [this] plan's workouts may not be moved, if so (AC 6–8, 10). */
+    private val PlanRead.refusal: String?
+        get() =
             when {
                 record == null -> NO_RECORD
                 today == null -> MoveCheck.NO_TIME_ZONE
@@ -698,32 +672,6 @@ class MoveService(
                     "This plan belongs to ${name(record.athleteId)}; select ${name(record.athleteId)} to move its workouts."
                 else -> null
             }
-        val plan = AnalysisService.classify(folder, workouts, record)
-        val appliedStart = planDto.trainingPlanStartDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-        return PlanRead(
-            folder,
-            workouts,
-            plan,
-            record,
-            prefs.settings(athleteId),
-            applied,
-            AppliedPlanRef(planDto.trainingPlanId, appliedStart),
-            today,
-            refusal,
-        )
-    }
-
-    private class PlanRead(
-        val folder: FolderSnapshot,
-        val workouts: List<PlanWorkout>,
-        val plan: AnalysedPlan,
-        val record: PlanRecord?,
-        val settings: AthleteSettings,
-        val applied: Boolean,
-        val appliedPlan: AppliedPlanRef,
-        val today: LocalDate?,
-        val refusal: String?,
-    )
 
     /**
      * A move checked from [read]: its [preview], the athlete's [events] as read for it, and their WORKOUT events of its
@@ -799,7 +747,7 @@ class MoveService(
                 destination = destination,
                 today = today,
                 timeZoneValid = true,
-                completedRunToday = today in dates && ranToday(today, athleteId),
+                completedRunToday = today in dates && session.ranToday(today, athleteId),
                 calendarSpans = spans,
                 raceEvents = races,
                 raceDate = record.goalRaceDate?.let(LocalDate::parse),

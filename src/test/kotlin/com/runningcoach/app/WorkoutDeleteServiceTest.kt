@@ -1,0 +1,487 @@
+package com.runningcoach.app
+
+import com.runningcoach.data.AcceptedDeviationRecord
+import com.runningcoach.data.DeletedWorkoutRecord
+import com.runningcoach.data.DeletionState
+import com.runningcoach.data.MovedEventRecord
+import com.runningcoach.data.PlanOrigin
+import com.runningcoach.data.PlanRecord
+import com.runningcoach.data.PreferencesStore
+import com.runningcoach.domain.CheckNames
+import com.runningcoach.domain.CheckStatus
+import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.MoveCheck
+import com.runningcoach.domain.PlanDeviations
+import com.runningcoach.testing.FakeIntervalsServer
+import com.runningcoach.testing.InMemorySecretStore
+import com.runningcoach.testing.respondJson
+import com.runningcoach.testing.testClient
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * Deleting a planned workout (availability SPEC AC 82–110, 130; SPEC-1, 4, 5) against a stateful synthetic intervals.icu:
+ * the owner's folder from Mon 7 Dec 2026 applied to the coached athlete, whose today is Tue 8 Dec 2026, every request
+ * asserted on the request log.
+ */
+class WorkoutDeleteServiceTest {
+    @TempDir
+    lateinit var dir: Path
+
+    private val server = FakeIntervalsServer()
+    private val start = LocalDate.of(2026, 12, 7)
+
+    // The app clock reads [now] whenever it is read, so a test may move it on past midnight.
+    private var now: Instant = start.plusDays(1).atTime(8, 0).toInstant(ZoneOffset.UTC)
+
+    private fun clockIn(zone: ZoneId): Clock =
+        object : Clock() {
+            override fun getZone(): ZoneId = zone
+
+            override fun withZone(zone: ZoneId): Clock = clockIn(zone)
+
+            override fun instant(): Instant = now
+        }
+
+    private val store by lazy { PreferencesStore(dir.resolve("preferences.json")) }
+
+    private class Workout(
+        val id: Long,
+        val day: Int,
+        val name: String,
+        val miles: Double,
+        val label: String,
+    )
+
+    private class Event(
+        val id: Long,
+        var category: String,
+        val start: String,
+        var name: String,
+        var folderId: Long?,
+        var workoutId: Long?,
+    )
+
+    /** How a removal answers: OK, refused with a 400 having done nothing, or refused with a 400 having landed. */
+    private enum class Removal { OK, REFUSED, LANDED }
+
+    /**
+     * The owner's folder [FOLDER_ID] applied to the coached athlete: AC 58's Daniels base weeks from Mon 7 Dec 2026
+     * ([3, 10], [8, 6, 6, 10], [3, 10], [8, 6, 6, 10], [8, 10] mi: Tue, Wed and Fri easy runs, a Sunday long run), each
+     * with its linked WORKOUT event.
+     */
+    private inner class Intervals {
+        var appliedId: Long? = FOLDER_ID
+        var ownerApplied: Long? = null
+        var timezone: String? = "UTC"
+        var runToday = false
+        var failEventReads = false
+        val eventRemovals = ArrayDeque<Removal>()
+        val workoutRemovals = ArrayDeque<Removal>()
+
+        val workouts =
+            listOf(listOf(3.0, 10.0), listOf(8.0, 6.0, 6.0, 10.0), listOf(3.0, 10.0), listOf(8.0, 6.0, 6.0, 10.0), listOf(8.0, 10.0))
+                .flatMapIndexed { w, runs ->
+                    val easyDays = listOf(1, 2, 4)
+                    runs.dropLast(1).mapIndexed { i, mi -> w * 7 + easyDays[i] to mi } + (w * 7 + 6 to runs.last())
+                }.mapIndexed { i, (day, mi) ->
+                    val long = day % 7 == 6
+                    Workout(3001L + i, day, if (long) "Long Run $mi mi" else "Easy $mi mi", mi, if (long) "long" else "easy")
+                }.toMutableList()
+        val events =
+            workouts
+                .map { Event(it.id + EVENT_OFFSET, "WORKOUT", "${start.plusDays(it.day.toLong())}T00:00:00", it.name, FOLDER_ID, it.id) }
+                .toMutableList()
+
+        init {
+            server.on(HttpMethod.Get, "/athlete/$COACHED/training-plan") {
+                respondJson("""{"training_plan_id":$appliedId,"training_plan_start_date":"$start","timezone":${JsonPrimitive(timezone)}}""")
+            }
+            server.on(HttpMethod.Get, "/athlete/$OWNER/training-plan") { respondJson("""{"training_plan_id":$ownerApplied}""") }
+            server.on(HttpMethod.Get, "/athlete/$OWNER/folders") {
+                respondJson("""[{"id":$FOLDER_ID,"name":"Winter base","start_date_local":"${start}T00:00:00"}]""")
+            }
+            server.on(HttpMethod.Get, "/athlete/$OWNER/workouts") {
+                respondJson(
+                    workouts.joinToString(",", "[", "]") {
+                        """{"id":${it.id},"folder_id":$FOLDER_ID,"day":${it.day},"name":"${it.name}","description":"- ${it.miles}mi """ +
+                            """${it.label}","workout_doc":{"steps":[{"text":"${it.label}","distance":${it.miles * METERS_PER_MILE}}]}}"""
+                    },
+                )
+            }
+            server.on(HttpMethod.Get, "/athlete/$COACHED/events") { request ->
+                if (failEventReads) return@on respondJson("{}", HttpStatusCode.BadRequest)
+                val oldest = request.url.parameters["oldest"].orEmpty()
+                val newest = request.url.parameters["newest"] ?: "9999"
+                respondJson(
+                    events.filter { it.start.substringBefore('T') in oldest..newest }.joinToString(",", "[", "]") {
+                        """{"id":${it.id},"category":"${it.category}","start_date_local":"${it.start}","name":"${it.name}",""" +
+                            """"plan_folder_id":${it.folderId},"plan_workout_id":${it.workoutId}}"""
+                    },
+                )
+            }
+            server.on(HttpMethod.Get, "/athlete/$COACHED/activities") {
+                val today = LocalDate.ofInstant(now, ZoneOffset.UTC)
+                respondJson(if (runToday) """[{"id":"r1","start_date_local":"${today}T06:30:00","type":"Run"}]""" else "[]")
+            }
+            server.on(HttpMethod.Delete, "/athlete/$COACHED/events/\\d+") { request ->
+                val id =
+                    request.url.encodedPath
+                        .substringAfterLast('/')
+                        .toLong()
+                removal(eventRemovals) { events.removeIf { it.id == id } }
+            }
+            server.on(HttpMethod.Delete, "/athlete/$OWNER/workouts/\\d+") { request ->
+                val id =
+                    request.url.encodedPath
+                        .substringAfterLast('/')
+                        .toLong()
+                removal(workoutRemovals) { workouts.removeIf { it.id == id } }
+            }
+        }
+
+        private fun io.ktor.client.engine.mock.MockRequestHandleScope.removal(
+            queue: ArrayDeque<Removal>,
+            apply: () -> Unit,
+        ) = when (queue.removeFirstOrNull() ?: Removal.OK) {
+            Removal.OK -> {
+                apply()
+                respondJson("{}")
+            }
+            Removal.REFUSED -> respondJson("{}", HttpStatusCode.BadRequest)
+            Removal.LANDED -> {
+                apply()
+                respondJson("{}", HttpStatusCode.BadRequest)
+            }
+        }
+
+        fun event(workoutId: Long) = events.single { it.id == workoutId + EVENT_OFFSET }
+    }
+
+    private fun record(athleteId: String = COACHED) =
+        PlanRecord(FOLDER_ID, OWNER, athleteId, MethodId.DANIELS.name, requestedStartDate = start.toString(), planType = "BASE")
+
+    private lateinit var session: AthleteSession
+
+    private fun service(record: PlanRecord? = record()): WorkoutDeleteService {
+        store.update {
+            it.copy(
+                plans = listOfNotNull(record).associateBy { r -> r.folderId.toString() },
+                athleteNames = mapOf(OWNER to "Ada Owner", COACHED to "Bea Coached"),
+            )
+        }
+        val services = AppServices({ server.engine }, InMemorySecretStore(), store, clockIn(ZoneOffset.UTC), {}, {})
+        session = AthleteSession(testClient(server), OWNER, listOf(OWNER, COACHED), services)
+        session.select(COACHED)
+        return WorkoutDeleteService(session)
+    }
+
+    private suspend fun WorkoutDeleteService.ready(workoutId: Long): DeletePreview =
+        assertIs<DeletePreviewResult.Ready>(check(FOLDER_ID, workoutId)).preview
+
+    private fun writes() = server.writes().map { "${it.method} ${it.path}" }
+
+    private fun stored(): PlanRecord = store.load().plans.getValue(FOLDER_ID.toString())
+
+    private fun dec(day: Int) = LocalDate.of(2026, 12, day)
+
+    // Fri 1 Jan 2027's 6 mi run: AC 58's, whose week is then left with too short a share for its long run.
+    private val friday = 3011L
+
+    @Test
+    fun `AC 87, 93, 94, 100 and 104 to 106 the check reads only, then the event then the folder workout go, read back gone`() =
+        runTest {
+            val intervals = Intervals()
+            val service = service()
+            val preview = service.ready(friday)
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+            assertEquals(LocalDate.of(2027, 1, 1), preview.date)
+            assertEquals(friday + EVENT_OFFSET, preview.eventId)
+
+            val result = assertIs<DeleteResult.Success>(service.confirm(preview))
+
+            assertEquals(
+                listOf("DELETE /athlete/$COACHED/events/${friday + EVENT_OFFSET}", "DELETE /athlete/$OWNER/workouts/$friday"),
+                writes(),
+            )
+            assertTrue(server.writes().all { it.query.isEmpty() && it.body.isEmpty() }, "${server.writes()}")
+            assertEquals(
+                listOf(CheckNames.EVENT_REMOVED to CheckStatus.PASS, CheckNames.WORKOUT_REMOVED to CheckStatus.PASS),
+                result.report.checks.map { it.name to it.status },
+            )
+            assertTrue(intervals.workouts.none { it.id == friday } && intervals.events.none { it.workoutId == friday })
+            assertEquals(
+                mapOf(friday to DeletedWorkoutRecord("2027-01-01", COACHED, friday + EVENT_OFFSET, DeletionState.COMPLETE)),
+                stored().deletedWorkouts,
+            )
+        }
+
+    @Test
+    fun `AC 108 to 110 recording drops the workout's moves and deviations and accepts each listed finding as Deleted workout`() =
+        runTest {
+            Intervals()
+            val involving =
+                AcceptedDeviationRecord(
+                    friday - 1,
+                    "2026-12-30",
+                    "Limited day",
+                    reason = "Short",
+                    targets =
+                        mapOf(
+                            friday to "2027-01-01",
+                        ),
+                )
+            val other = AcceptedDeviationRecord(3002, "2026-12-09", "Limited day", reason = "Kept")
+            val service =
+                service(
+                    record().copy(
+                        movedWorkouts = mapOf(friday to "2027-01-01", 3002L to "2026-12-09"),
+                        movedEvents = mapOf(friday + EVENT_OFFSET to MovedEventRecord(friday, COACHED)),
+                        acceptedDeviations = listOf(involving, other),
+                    ),
+                )
+            val preview = service.ready(friday)
+            val share = preview.check.violations.single { it.label == "Long run within its share of each week" }
+
+            assertIs<DeleteResult.Success>(service.confirm(preview))
+
+            val record = stored()
+            assertEquals(mapOf(3002L to "2026-12-09"), record.movedWorkouts)
+            assertEquals(emptyMap(), record.movedEvents)
+            val slot = share.workoutIds.single()
+            assertEquals(
+                listOf(other) +
+                    AcceptedDeviationRecord(
+                        slot,
+                        share.targets.getValue(slot).toString(),
+                        share.label,
+                        share.weekMonday.toString(),
+                        PlanDeviations.DELETION_REASON,
+                        share.targets.mapValues { it.value.toString() },
+                    ),
+                record.acceptedDeviations.filter { it.label == share.label || it == other },
+            )
+            assertTrue(record.acceptedDeviations.none { it.workoutId == friday || friday in it.targets })
+        }
+
+    @Test
+    fun `AC 95 and SPEC-4 an event changed since the check sends nothing and the check shows again`() =
+        runTest {
+            val intervals = Intervals()
+            val service = service()
+            val preview = service.ready(friday)
+            intervals.event(friday).name = "Easy 6 mi (edited)"
+
+            val result = assertIs<DeleteResult.Stale>(service.confirm(preview))
+
+            assertEquals(preview.workoutId, result.refreshedPreview.workoutId)
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+            assertEquals(emptyMap(), stored().deletedWorkouts)
+        }
+
+    @Test
+    fun `AC 96 and 130 with no WORKOUT event of this folder on the date nothing is sent`() =
+        runTest {
+            for (change in listOf("gone", "a note", "another folder")) {
+                val intervals = Intervals()
+                val service = service()
+                val preview = service.ready(friday)
+                when (change) {
+                    "gone" -> intervals.events.remove(intervals.event(friday))
+                    "a note" -> intervals.event(friday).category = "NOTE"
+                    else -> intervals.event(friday).folderId = OTHER_FOLDER_ID
+                }
+
+                assertEquals(DeleteResult.NotWritable(WorkoutDeleteService.NO_EVENT), service.confirm(preview), change)
+                assertTrue(server.writes().isEmpty(), "$change: ${server.writes()}")
+            }
+        }
+
+    @Test
+    fun `AC 97 a workout whose date passed at athlete-local midnight before the confirmation is not deleted`() =
+        runTest {
+            Intervals()
+            val service = service()
+            // Tue 8 Dec's own workout, checked at 23:30 and confirmed after midnight.
+            now = dec(8).atTime(23, 30).toInstant(ZoneOffset.UTC)
+            val preview = service.ready(3001)
+            assertEquals(emptyList(), preview.check.hardBlocks)
+            now = dec(9).atTime(0, 5).toInstant(ZoneOffset.UTC)
+
+            assertEquals(DeleteResult.NotWritable(MoveCheck.PAST), service.confirm(preview))
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+        }
+
+    @Test
+    fun `AC 98 another athlete selected since the check, even the same one again, sends nothing`() =
+        runTest {
+            Intervals()
+            val service = service()
+            val preview = service.ready(friday)
+            session.select(OWNER)
+            assertEquals(DeleteResult.NotWritable(WorkoutDeleteService.OTHER_ATHLETE), service.confirm(preview, COACHED))
+            session.select(COACHED)
+            assertEquals(DeleteResult.NotWritable(WorkoutDeleteService.OTHER_ATHLETE), service.confirm(preview))
+
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+        }
+
+    @Test
+    fun `AC 99 while another write for the athlete is in flight nothing is sent`() =
+        runTest {
+            Intervals()
+            val service = service()
+            val preview = service.ready(friday)
+
+            val result = session.writes.runOrBusy(COACHED, null) { service.confirm(preview) }
+
+            assertEquals(DeleteResult.Busy, result)
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+        }
+
+    @Test
+    fun `AC 101 an event removal that failed, the event still there, removes nothing else and records nothing`() =
+        runTest {
+            val intervals = Intervals()
+            intervals.eventRemovals += Removal.REFUSED
+            val service = service()
+
+            val result = assertIs<DeleteResult.Failure>(service.confirm(service.ready(friday)))
+
+            assertTrue(result.message.startsWith(WorkoutDeleteService.COULD_NOT_REMOVE), result.message)
+            assertEquals(listOf("DELETE /athlete/$COACHED/events/${friday + EVENT_OFFSET}"), writes())
+            assertEquals(emptyMap(), stored().deletedWorkouts)
+        }
+
+    @Test
+    fun `AC 102 an event removal that failed but landed goes on to the folder workout`() =
+        runTest {
+            val intervals = Intervals()
+            intervals.eventRemovals += Removal.LANDED
+            val service = service()
+
+            assertIs<DeleteResult.Success>(service.confirm(service.ready(friday)))
+
+            assertEquals(
+                listOf("DELETE /athlete/$COACHED/events/${friday + EVENT_OFFSET}", "DELETE /athlete/$OWNER/workouts/$friday"),
+                writes(),
+            )
+        }
+
+    @Test
+    fun `AC 103 and SPEC-5 a folder removal that failed records the deletion, leaves it unfinished, and a retry finishes it`() =
+        runTest {
+            val intervals = Intervals()
+            intervals.workoutRemovals += Removal.REFUSED
+            val service = service()
+
+            val result = assertIs<DeleteResult.FolderFailed>(service.confirm(service.ready(friday)))
+
+            assertTrue(result.message.startsWith(WorkoutDeleteService.NOT_FROM_FOLDER), result.message)
+            assertEquals(DeletionState.EVENT_REMOVED, stored().deletedWorkouts.getValue(friday).state)
+            assertTrue(intervals.workouts.any { it.id == friday })
+
+            assertIs<DeleteResult.Success>(service.retry(FOLDER_ID, friday))
+
+            assertEquals(DeletionState.COMPLETE, stored().deletedWorkouts.getValue(friday).state)
+            assertEquals(listOf("DELETE /athlete/$OWNER/workouts/$friday"), writes().takeLast(1))
+            assertEquals(3, writes().size)
+        }
+
+    @Test
+    fun `SPEC-1 a read failing under the lock before anything is removed sends nothing and stores nothing`() =
+        runTest {
+            val intervals = Intervals()
+            val service = service()
+            val preview = service.ready(friday)
+            intervals.failEventReads = true
+
+            val result = assertIs<DeleteResult.Failure>(service.confirm(preview))
+
+            assertTrue(result.message.endsWith(WorkoutDeleteService.NOTHING_REMOVED), result.message)
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+            assertEquals(emptyMap(), stored().deletedWorkouts)
+        }
+
+    @Test
+    fun `SPEC-5 the next load settles each unfinished deletion from reads alone`() =
+        runTest {
+            val intervals = Intervals()
+            val entry = { id: Long, state: String ->
+                val date =
+                    start.plusDays(
+                        intervals.workouts
+                            .single { it.id == id }
+                            .day
+                            .toLong(),
+                    )
+                id to DeletedWorkoutRecord("$date", COACHED, id + EVENT_OFFSET, state)
+            }
+            val deletions =
+                mapOf(entry(3002, DeletionState.PENDING), entry(3003, DeletionState.PENDING), entry(3005, DeletionState.EVENT_REMOVED))
+            // 3002's removal never went out; 3003's event went, and its folder workout too; 3005's folder workout stayed.
+            intervals.events.remove(intervals.event(3003))
+            intervals.workouts.removeIf { it.id == 3003L }
+            intervals.events.remove(intervals.event(3005))
+            val service = service(record().copy(deletedWorkouts = deletions))
+
+            service.reconcile()
+
+            val settled = stored().deletedWorkouts
+            assertNull(settled[3002])
+            assertEquals(DeletionState.COMPLETE, settled.getValue(3003).state)
+            assertEquals(DeletionState.EVENT_REMOVED, settled.getValue(3005).state)
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+        }
+
+    @Test
+    fun `AC 80 to 85 the entry is disabled with why for the race, today's after today's run, no record, a shared plan or no time zone`() =
+        runTest {
+            val intervals = Intervals()
+            assertEquals(MoveEntryStatus.Enabled, service().entryStatus(FOLDER_ID, friday))
+            // An external plan with a record is deletable as a generated one is (AC 85).
+            assertEquals(MoveEntryStatus.Enabled, service(record().copy(origin = PlanOrigin.EXTERNAL)).entryStatus(FOLDER_ID, friday))
+            assertEquals(
+                MoveEntryStatus.Disabled(WorkoutDeleteService.NO_RECORD),
+                service(null).entryStatus(FOLDER_ID, friday),
+            )
+            intervals.runToday = true
+            assertEquals(MoveEntryStatus.Disabled(MoveCheck.RAN_TODAY), service().entryStatus(FOLDER_ID, 3001))
+            assertEquals(MoveEntryStatus.Enabled, service().entryStatus(FOLDER_ID, friday))
+            intervals.ownerApplied = FOLDER_ID
+            assertEquals(
+                MoveEntryStatus.Disabled("This plan is also applied to Ada Owner; deleting would leave their calendar out of step."),
+                service().entryStatus(FOLDER_ID, friday),
+            )
+            intervals.ownerApplied = null
+            intervals.timezone = null
+            assertEquals(MoveEntryStatus.Disabled(WorkoutDeleteService.NO_TIME_ZONE), service().entryStatus(FOLDER_ID, friday))
+            intervals.timezone = "UTC"
+            intervals.appliedId = OTHER_FOLDER_ID
+            assertEquals(MoveEntryStatus.Disabled(WorkoutDeleteService.NOT_APPLIED), service().entryStatus(FOLDER_ID, friday))
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+        }
+
+    private companion object {
+        const val OWNER = "i900001"
+        const val COACHED = "i900002"
+        const val FOLDER_ID = 300L
+        const val OTHER_FOLDER_ID = 301L
+        const val EVENT_OFFSET = 6000L
+        const val METERS_PER_MILE = 1609.344
+    }
+}
