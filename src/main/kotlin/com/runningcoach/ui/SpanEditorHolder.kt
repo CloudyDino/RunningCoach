@@ -317,5 +317,13 @@ class SpanEditorHolder(
     }
 }
 
+/** Whether this result may follow a write, after which what reads span events is out of date (availability SPEC AC 53, 75). */
+internal val SpanWriteResult.mayHaveWritten: Boolean
+    get() =
+        this is SpanWriteResult.Saved ||
+            this is SpanWriteResult.Unconfirmed ||
+            this == SpanWriteResult.Removed ||
+            this is SpanWriteResult.Failure
+
 /** [span]'s covered days as the calendar's span detail shows them. */
 internal fun spanDates(span: CalendarSpan): String = SpanEntry(span, span.first).dates

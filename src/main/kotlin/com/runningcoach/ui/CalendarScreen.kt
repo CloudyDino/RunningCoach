@@ -318,8 +318,8 @@ private fun BoxScope.Scrim(onDismiss: () -> Unit) {
 
 /**
  * The drawer over the grid, scrolling when taller than the window: it takes focus as [opened], the selection or the span
- * editor, opens and whenever [focusKey] changes, so Esc reaches it and calls [onEscape], which closes an open move preview or picker first (SPEC
- * AC 112, move SPEC AC 70, 71).
+ * editor, opens and whenever [focusKey] changes, so Esc reaches it and calls [onEscape], which closes an open move
+ * preview or picker first (SPEC AC 112, move SPEC AC 70, 71).
  */
 @Composable
 private fun OverlayDrawer(

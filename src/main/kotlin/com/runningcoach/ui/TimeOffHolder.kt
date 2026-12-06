@@ -254,13 +254,7 @@ class TimeOffHolder(
     private fun spanWritten(result: SpanWriteResult) {
         mutableState.update { it.copy(error = SPAN_GONE.takeIf { result == SpanWriteResult.Gone }) }
         if (result !is SpanWriteResult.Changed && result !is SpanWriteResult.NotWritable && result != SpanWriteResult.Busy) load()
-        if (result is SpanWriteResult.Saved ||
-            result is SpanWriteResult.Unconfirmed ||
-            result == SpanWriteResult.Removed ||
-            result is SpanWriteResult.Failure
-        ) {
-            onChanged()
-        }
+        if (result.mayHaveWritten) onChanged()
     }
 
     companion object {

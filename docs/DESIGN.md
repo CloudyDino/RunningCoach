@@ -113,7 +113,7 @@ the composables only dispatch. ⌘ on macOS, Ctrl elsewhere.
 | ⌘R | Refresh the current page |
 | ⌘/ | Show or hide the "Keyboard shortcuts" list |
 | ← → T | Calendar: previous month, next month, today |
-| Esc | Close the shortcut list, else the calendar's drawer |
+| Esc | Close the shortcut list, else end a drag across days, close the span editor, or close the calendar's drawer |
 | J K | Suggestions: focus the next or previous row (tinted, scrolled into view) |
 | A | Suggestions: open the focused row's card to review it; only its own Accept writes |
 | R | Suggestions: reject the focused row |
@@ -241,6 +241,21 @@ the Medium width every card stacks.
 - An activity the intervals.icu API shares without its type (a Strava import) is a "Strava activity" chip, outlined in
   the theme's `outline` with no figure or check, so it never reads as a run; its tooltip and the drawer say its details
   aren't shared through the API.
+- Empty day space is for time off: a click (the day number included) opens the span editor in the drawer on that day,
+  and a drag past the platform's drag slop marks the days it crosses in the drop-target tint (`DROP_TARGET_ALPHA`) and
+  opens the editor on them when let go. A press on a chip or a span bar stays theirs, so chips still drag to move. The
+  editor is a panel in the drawer: Type and Availability as `Segmented` choices, the first and last day as date fields,
+  max minutes only while Limited is chosen, a note, one muted "Overlaps:" line, then Save and Cancel; what a save says
+  shows as a notice above the buttons, and a saved span opens in the drawer with a receipt. A span event's detail ends
+  with Edit and Delete (Edit disabled, with why, for one with sport limits), Delete asking inline with the span's label
+  and dates; an away period's with "Manage in Settings". A span named after its type is labelled by the type alone.
+
+## Settings
+
+- **Time off and injuries** is one list, rows flush and divided by hairlines as the athletes are: the type and dates,
+  then a muted line with the availability (or Open / Resolved) and the source (intervals.icu or This app), then the
+  note; Edit (ghost) and Delete (danger) sit at the row's end. The open form or confirmation shows below the list, one
+  at a time. The muted line above the list says entries are added from the Calendar; there is no add button.
 
 ## Narrow windows
 

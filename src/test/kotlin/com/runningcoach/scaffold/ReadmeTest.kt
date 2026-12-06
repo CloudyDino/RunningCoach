@@ -39,6 +39,16 @@ class ReadmeTest {
         assertTrue("the only thing RunningCoach ever deletes" !in readme)
     }
 
+    @Test
+    fun `availability AC 134 readme says time off is added from the Calendar and written to intervals icu, and lists it in Settings`() {
+        val timeOff = readme.substringAfter("- **Time off and training availability**:").substringBefore("\n- **")
+        listOf("click a day", "drag across days", "written to intervals.icu", "edit or delete").forEach {
+            assertTrue(it in timeOff, "Time off names $it: $timeOff")
+        }
+        assertTrue("- **Time off and injuries**:" in readme)
+        assertTrue("never writes" !in readme && "Settings → Away periods" !in readme)
+    }
+
     @ParameterizedTest
     @ValueSource(
         strings = [

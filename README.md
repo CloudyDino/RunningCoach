@@ -23,11 +23,16 @@ plan adjustments that you can accept or reject.
 - **Down weeks**: a lighter week, about 20% less with no hard session, after every 3 (Daniels) or 4 (Singles) build
   weeks by default, so 3 on and 1 off for Daniels. The plan form's **Down weeks** select sets every 3, 4 or 5 weeks, or
   Off. Plans of 8 weeks or fewer have none, and none falls on the peak or taper.
-- **Away periods and training availability**: add trips or other time away in **Settings → Away periods**. The app
-  also reads, and never writes, intervals.icu training availability: SICK, INJURED and HOLIDAY events count as
-  Unavailable, Limited or Available, and your weekday availability sets the plan form's default run days. Plans skip
-  away days, keep Limited days easy and within their cap, and return gradually after a longer break. On a plan already
-  applied, **Suggestions** shows an Away card per stretch and Limited cards for workouts on Limited days.
+- **Time off and training availability**: in the **Calendar**, click a day, or drag across days, to add being sick,
+  injured or on holiday: choose the type, Unavailable, Limited (with an optional cap of up to 600 minutes a day) or
+  Available, and an optional note. It is written to intervals.icu as a SICK, INJURED or HOLIDAY event, read back, and
+  shown on the dates intervals.icu saved; if those differ from the ones you chose, the editor stays open and says so.
+  Click a span to edit or delete it, whoever added it; one with sport limits set in intervals.icu is edited there.
+  Dragging a workout still moves it. Until manual check M5 (docs/DOMAIN.md) has passed, check a multi-day entry in
+  intervals.icu before relying on it. SICK, INJURED and HOLIDAY events count as Unavailable, Limited or Available, and
+  your weekday availability sets the plan form's default run days. Plans skip away days, keep Limited days easy and
+  within their cap, and return gradually after a longer break. On a plan already applied, **Suggestions** shows an Away
+  card per stretch and Limited cards for workouts on Limited days, and every change made in the app updates them.
 - **Realignment**: after a layoff, **Suggestions** offers a Realign card, and the **Plan** screen's **Realign** action
   opens the same card for a Race, Base building or Maintenance plan. A race plan keeps its race (you can move its
   date), returns from the time away first and is rebuilt to it; a Base or Maintenance plan is rebuilt from today or
@@ -37,8 +42,9 @@ plan adjustments that you can accept or reject.
   Realign card, asks first in a review that says what it adds and how many of the old plan's planned workouts will be
   deleted. Once the new plan is
   applied, those workouts from today on are deleted from intervals.icu; if you've already run today, today's workout
-  stays. Besides **Delete workout** below, that is all RunningCoach deletes: earlier workouts, completed activities,
-  races, notes, sick, injured and holiday days, and other plans' workouts stay, as do the old plan's folder and its
+  stays. Besides **Delete workout** below and a sick, injured or holiday entry you delete yourself, that is all
+  RunningCoach deletes: earlier workouts, completed activities, races, notes, sick, injured and holiday days, and other
+  plans' workouts stay, as do the old plan's folder and its
   workouts in your library. When the athlete's time zone is unknown to intervals.icu nothing is deleted, and the prompt says so.
 - **Moving workouts**: in the **Calendar**, open a planned workout of the selected plan and choose **Move to…**, or
   drag its chip onto another day. Dropping it on a day that holds another workout of the plan swaps the two. A preview
@@ -100,10 +106,11 @@ How the app reasons, and the book or app default behind each rule, is in [docs/D
 
 - **Account**: the stored key's location, **Replace key** and **Log out** (see Setup).
 - **Athletes**: add and remove the athletes you coach.
-- **Away periods**: the selected athlete's time away, each with its first and last day, its availability
-  (Unavailable, Limited with an optional cap of up to 600 minutes a day, or Available) and an optional note. Plans
-  built after a change take it into account, the calendar shades it, and an applied plan gets Away or Limited cards in
-  **Suggestions**.
+- **Time off and injuries**: one list of the selected athlete's sick, injured and holiday days from intervals.icu (a
+  year back to two years ahead), the away periods kept in the app (each with its first and last day, its availability
+  and an optional note) and the injury reports from **Suggestions**, latest first, each with **Edit** and **Delete**,
+  which asks first. Nothing is added here: add from the **Calendar**. Plans built after a change take it into account,
+  the calendar shades it, and an applied plan gets Away or Limited cards in **Suggestions**.
 - **Display**: units (miles or kilometres) and theme (match system, light or dark). A plan is written to intervals.icu
   in the units shown when it is created: in kilometres its titles read `Easy 7.2 km` or `Long Run 16 km` and its steps
   `- easy 7.2km 5:49/km-6:28/km Pace`, so your watch shows kilometres and min/km (a Singles plan keeps its minutes and

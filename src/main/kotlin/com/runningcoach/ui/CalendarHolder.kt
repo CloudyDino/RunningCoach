@@ -925,8 +925,8 @@ class CalendarHolder(
 
     /**
      * What the drawer shows once a span write returned [result] (AC 27, 41, 48, 53): the saved span with its receipt,
-     * nothing once it was deleted, or nothing and a line once it was gone. The write ran
-     * under the lock, so the grid and the Dashboard read again; [onSpansChanged] runs whenever it may have written.
+     * nothing once it was deleted, or nothing and a line once it was gone. The write ran under the lock, so the grid and
+     * the Dashboard read again; [onSpansChanged] runs whenever it may have written.
      */
     private fun spanWritten(result: SpanWriteResult) {
         when (result) {
@@ -941,13 +941,7 @@ class CalendarHolder(
             }
             else -> Unit
         }
-        if (result is SpanWriteResult.Saved ||
-            result is SpanWriteResult.Unconfirmed ||
-            result == SpanWriteResult.Removed ||
-            result is SpanWriteResult.Failure
-        ) {
-            onSpansChanged()
-        }
+        if (result.mayHaveWritten) onSpansChanged()
     }
 
     /** Today in the athlete's timezone, read once and kept, so every load can build the grid. */

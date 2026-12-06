@@ -539,7 +539,8 @@ Method. Every item names its book source (author, book and chapter) or is marked
   and Post-race plans have none. A week holding, or following, away, limited or return-window days takes none, and the
   weeks after a down week return to the levels of the same plan without down weeks, so the progression levels never
   change. app default (no book source)
-- **Away periods**: each athlete's away periods are kept in the app (Settings → Away periods): first and last day,
+- **Away periods**: each athlete's away periods are kept in the app (listed, edited and deleted in Settings → Time off
+  and injuries; new entries are added from the calendar as intervals.icu events instead): first and last day,
   availability (Unavailable by default, Limited with an optional cap of 1 to 600 minutes a day, or Available) and an
   optional note. intervals.icu SICK, INJURED and HOLIDAY events count the same way, by their own availability, and a
   day takes the most restrictive of every span covering it. An unavailable day holds no run; its week keeps its volume
@@ -548,7 +549,8 @@ Method. Every item names its book source (author, book and chapter) or is marked
   period never blocks the plan: a note says so. The calendar shades away periods hatched in the holiday colour. Daniels
   DRF ch. 9 treats a planned break like any other; no book gives rules for travel, so the day-by-day handling is an app
   default.
-- **Training availability**: intervals.icu's `training_availability` is read, never written. An event's NORMAL,
+- **Training availability**: intervals.icu's `training_availability` is read, and written only on the sick, injured
+  and holiday events the calendar adds or edits (Availability from the calendar). An event's NORMAL,
   LIMITED or UNAVAILABLE applies to its days; a missing or unknown value is UNAVAILABLE, and LIMITED with a
   `can_train_sports` list naming no running sport is UNAVAILABLE too; `max_training_time` is the day's cap in seconds,
   the smallest winning where caps overlap. NORMAL has no planning effect: it only lightens the calendar shading and
@@ -893,6 +895,64 @@ Source: [WorkoutDeleteService.kt](/src/main/kotlin/com/runningcoach/app/WorkoutD
 Test: [WorkoutDeleteServiceTest.kt](/src/test/kotlin/com/runningcoach/app/WorkoutDeleteServiceTest.kt),
 [PlanDeletionRecordTest.kt](/src/test/kotlin/com/runningcoach/app/PlanDeletionRecordTest.kt),
 [CalendarDeleteHolderTest.kt](/src/test/kotlin/com/runningcoach/ui/CalendarDeleteHolderTest.kt)
+
+## Availability from the calendar
+
+Sick, injured and holiday days are added on the calendar and written to intervals.icu as SICK, INJURED and HOLIDAY
+events, one source of truth that the analysis already reads; the app edits and deletes such events whoever made them.
+app default (no book source)
+
+- **Gestures**: a click on empty day space (anywhere in a day cell but a chip or a span bar, the day number included),
+  or a press that moves less than the platform's drag slop, opens the editor on that day; past the slop it is a range
+  drag, which marks the days from the press day to the day under the pointer and opens the editor on them when let go.
+  Let go outside every day, or ended by Esc, it opens nothing. A press on a chip is the chip's, so a drag still moves a
+  workout; a click on a span bar opens its detail. Nothing opens while a move or a delete check is open. app default (no
+  book source)
+- **Editor**: type Sick, Injured or Holiday (Holiday preselected for an entry starting after today, else Sick);
+  Unavailable, Limited or Available (Unavailable preselected); a Limited cap of 1 to 600 whole minutes or none; a note.
+  At most 366 days. Spans and away periods it overlaps are named on one "Overlaps:" line, and saved anyway: the rules
+  already take the most restrictive span on each day. An entry identical to one already there (category, days, name,
+  note, availability and a Limited cap) is not sent again. app default (no book source)
+- **Encoding**: `POST /athlete/{athlete}/events` or `PUT /athlete/{athlete}/events/{eventId}`, no query, with
+  `category`, `start_date_local` = `{first}T00:00:00`, `end_date_local` = `{last+1}T00:00:00` (the exclusive midnight
+  end the app reads, the convention of real one-day events), `name` (the type's name for a new entry; an edit keeps the
+  event's name unless the type changed and the name was the old type's), `training_availability` (always),
+  `max_training_time` (minutes × 60 for Limited with a cap; on an edit JSON null otherwise, and an untouched cap keeps
+  its seconds) and `description` (the trimmed note; on an edit `""` when blank). `can_train_sports`, `plan_folder_id`
+  and `plan_workout_id` are never sent, so the app reads back exactly what it wrote. The calendar labels an event named
+  after its type by the type alone. app default (no book source)
+- **Safety**: every write runs under the athlete's write lock, for the athlete and selection epoch the editor opened
+  on, checked again just before the write. A GET of the athlete's events over the days comes first and a failed read
+  sends nothing; an edit or delete is sent only while the event is still there, still SICK, INJURED or HOLIDAY, and
+  reads exactly as shown (category, days, name, note, availability, cap, sport limits), else the editor reloads it, or
+  says it is gone. An event with sport limits (`can_train_sports`) set in intervals.icu is not edited in the app, as a
+  PUT may not keep them; it can be deleted. A delete is by id with no query and no body. app default (no book source)
+- **Read-back**: a GET after every write finds the event by id. Saved as sent, the drawer shows it with "Saved to
+  intervals.icu."; otherwise it names what differs (type, dates, availability, cap, note) and the dates intervals.icu
+  shows, and the editor stays open on the event as read. A delete whose answer failed counts as done once the GET no
+  longer finds the event. app default (no book source)
+- **Settings**: Time off and injuries lists the athlete's span events from 365 days before today to 730 after it, the
+  away periods and the injury reports, with Edit and Delete; away periods and injury reports stay in the app and are
+  never moved to intervals.icu (an open injury report drives rule 8 as no INJURED event can). app default (no book
+  source)
+
+**Manual check M5, items 1 to 5** (for the user to run in intervals.icu, on a scratch synthetic athlete only; never run
+by the tests): (1) add Sick, Unavailable, Mon 7 – Wed 9 Dec in the app and confirm intervals.icu shows exactly 7–9 Dec,
+noting `end_date_local` from `GET /athlete/{id}/events/{eventId}`; until then, verify a multi-day entry in intervals.icu
+before relying on it; (2) create a SICK event through the API without `training_availability` and note what
+intervals.icu stores (the app always sends it); (3) edit it to Limited 45 min, then to Limited with no cap, and confirm
+`max_training_time` is cleared; (4) change its type to Holiday and confirm the same id is now HOLIDAY; (5) edit the dates
+of an event made in intervals.icu with `can_train_sports` set and confirm its list and name are unchanged; until then
+the app refuses to edit such an event. A failure of 1 changes the end-date convention; a failure of 3 or 4 shows as a
+read-back difference.
+
+Source: [AvailabilityService.kt](/src/main/kotlin/com/runningcoach/app/AvailabilityService.kt),
+[SpanEditorHolder.kt](/src/main/kotlin/com/runningcoach/ui/SpanEditorHolder.kt),
+[TimeOffHolder.kt](/src/main/kotlin/com/runningcoach/ui/TimeOffHolder.kt)
+Test: [AvailabilityServiceTest.kt](/src/test/kotlin/com/runningcoach/app/AvailabilityServiceTest.kt),
+[CalendarSpanEditHolderTest.kt](/src/test/kotlin/com/runningcoach/ui/CalendarSpanEditHolderTest.kt),
+[CalendarSpanEditUiTest.kt](/src/test/kotlin/com/runningcoach/ui/CalendarSpanEditUiTest.kt),
+[TimeOffHolderTest.kt](/src/test/kotlin/com/runningcoach/ui/TimeOffHolderTest.kt)
 
 ## Wellness readiness
 
