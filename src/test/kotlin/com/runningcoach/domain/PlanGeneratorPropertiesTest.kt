@@ -949,8 +949,24 @@ class PlanGeneratorPropertiesTest {
     }
 
     @Test
+    fun `QA-24 a strides run's volume is its running, the walk backs counting no distance but their time`() {
+        val walk = LeafStep(StepLabels.WALK_BACK, 60, null, null, PaceBand(700.0, 760.0), StepIntensity.REST)
+        assertEquals(0.0, walk.volume(VolumeUnit.DISTANCE_M))
+        assertEquals(60.0, walk.volume(VolumeUnit.TIME_SEC))
+
+        val request = PlanFixtures.requestAtMiles(DanielsMethod(), 20, weeks = 12, runsPerWeek = 5, raceDistanceM = TEN_K_M)
+        val plan = PlanGenerator.generate(assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec)
+        val strides = plan.workouts.filter { w -> PlanFixtures.leaves(w).any { it.hasLabel(StepLabels.STRIDES) } }
+        assertTrue(strides.isNotEmpty())
+        for (w in strides) {
+            val running = PlanFixtures.leaves(w).filterNot { it.hasLabel(StepLabels.WALK_BACK) }.sumOf { it.volume(VolumeUnit.DISTANCE_M) }
+            assertEquals(running, w.volume, 1e-6, w.name)
+        }
+    }
+
+    @Test
     fun `a low-volume Daniels run too short for strides beside the minimum keeps the run and drops the strides`() {
-        val request = PlanFixtures.requestAtMiles(DanielsMethod(), 8, weeks = 12, runsPerWeek = 5, raceDistanceM = FIVE_K_M)
+        val request = PlanFixtures.requestAtMiles(DanielsMethod(), 7, weeks = 12, runsPerWeek = 5, raceDistanceM = FIVE_K_M)
         val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec
         val plan = PlanGenerator.generate(spec)
         val hasStrides = { w: PlannedWorkout -> PlanFixtures.leaves(w).any { it.hasLabel(StepLabels.STRIDES) } }
@@ -968,7 +984,8 @@ class PlanGeneratorPropertiesTest {
                 }
             }
 
-        // Week 1 keeps all 5 runs; its strides day runs 1.4 mi, too short to give strides their share beside a mile.
+        // Week 1 keeps all 5 runs; its strides day is too short to give strides their share beside a mile (7 mi a week:
+        // with walk backs no longer counted as running, QA-24, 8 mi a week now leaves room for them).
         val week1 = plan.workouts.filter { it.weekIndex == spec.weekIndex(1) }
         assertEquals(spec.runsPerWeek, week1.size, "$week1")
         val bare = week1.single { it.date.dayOfWeek == stridesDay }

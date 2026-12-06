@@ -398,7 +398,10 @@ and chapter) or is marked as the app's own choice.
   Singles) keeps the most quality sessions that fit, then the most easy runs that each keep the minimum, those spread
   furthest from the long run and sessions; the kept runs share the week's volume. A full week keeps its long run and
   one easy run: a session drops before that last easy run would, and with no session left the week is easy-only. A run
-  too short to carry strides beside the minimum goes without them. A current volume too small for a long run and an
+  too short to carry strides beside the minimum goes without them. Distance volume is running distance: a walk step
+  (strides' and hill sprints' walk backs, a session's walks) counts no distance, so a strides run's figure is its easy
+  running and strides, as its title says, and week totals hold no walking (QA-24); a time plan's volume is time on
+  feet and keeps its walks, as Copeland counts session minutes. A current volume too small for a long run and an
   easy run at the minimum gets no plan. A partial lead-in week keeps as many runs as its prorated volume holds at the
   method minimum each, so at least one whenever one run's share of full week 1 (full week 1 over the weekly runs, in
   whole 0.1 mi, 0.1 km or minute units) reaches the minimum: Daniels 5 mi over 5 runs keeps 1 mi runs from any start weekday.
