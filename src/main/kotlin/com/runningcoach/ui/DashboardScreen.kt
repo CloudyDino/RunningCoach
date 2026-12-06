@@ -33,7 +33,6 @@ import androidx.compose.ui.unit.dp
 import com.runningcoach.domain.MISSING
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.VolumeUnit
-import com.runningcoach.domain.WellnessReadiness
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.formatOneDecimal
 import com.runningcoach.ui.components.AppIcons
@@ -135,14 +134,7 @@ fun DashboardScreen(
             }
         })
         Hairline()
-        Muted(
-            "Distances, times, heart rate, HRV, resting heart rate and sleep are intervals.icu's own figures. Weekly totals " +
-                "count runs of type Run, Trail Run and Virtual Run; a run paired with a workout of the applied plan is split " +
-                "into easy and threshold-and-faster running by that workout's planned steps. Paces come from the applied " +
-                "plan's labelled steps, and the VDOT and any band it does not label from those paces. Readiness compares " +
-                "the last ${WellnessReadiness.RECENT_DAYS} days' mean with the ${WellnessReadiness.BASELINE_DAYS} days " +
-                "before them, mean ± 1 SD; the trend tiles' baselines are $BASELINE_DAYS-day means.",
-        )
+        Muted("Distances, times and wellness are intervals.icu's own figures; weekly totals count Run, Trail Run and Virtual Run.")
     }
 }
 

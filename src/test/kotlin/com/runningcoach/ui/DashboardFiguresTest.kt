@@ -1,6 +1,7 @@
 package com.runningcoach.ui
 
 import androidx.compose.ui.unit.dp
+import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.ClassifiedWorkout
@@ -136,10 +137,24 @@ class DashboardFiguresTest {
     }
 
     @Test
+    fun `QA-17 a load error is plain words with its status, and the suggestions summary never says nothing to change after one`() {
+        val api = { status: Int? -> IntervalsApiException("GET", "/athlete/i1/activities", status, "GET failed after 5 attempts") }
+        assertEquals("intervals.icu had a problem answering (HTTP 500). Refresh to try again.", loadErrorText(api(500)))
+        assertEquals("intervals.icu could not be reached. Check your connection, then refresh to try again.", loadErrorText(api(null)))
+        assertEquals("intervals.icu refused the API key (HTTP 401). Check it in Settings, then refresh.", loadErrorText(api(401)))
+        assertTrue(listOf(404, 429, 503).none { "attempts" in loadErrorText(api(it)) || "/athlete" in loadErrorText(api(it)) })
+
+        assertEquals("The plan couldn't be analysed. Refresh to try again.", emptySummaryText(SuggestionsState(error = "x")))
+        assertEquals("Not analysed yet.", emptySummaryText(SuggestionsState()))
+    }
+
+    @Test
     fun `today's card tells a missing plan from an unreadable one`() {
         val loaded = DashboardState(today = today)
 
         assertEquals(TodayView.UNAVAILABLE, loaded.copy(planUnavailable = true).todayView)
+        // QA-17: with no plan applied, an unreadable calendar is still no plan, not "the plan's details".
+        assertEquals(TodayView.NO_PLAN, loaded.copy(planUnavailable = true, noPlanApplied = true).todayView)
         assertEquals(TodayView.LOADING, loaded.copy(loading = true).todayView)
         assertEquals(TodayView.NOTHING, loaded.todayView)
         assertEquals(TodayView.NO_PLAN, loaded.copy(plan = context(emptyList(), planId = null)).todayView)

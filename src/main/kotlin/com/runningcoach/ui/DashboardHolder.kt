@@ -72,8 +72,10 @@ data class PlanContext(
 
 /**
  * The selected athlete's last [DASHBOARD_WEEKS] weeks; [recent] is their runs, newest first. [plan] is null until it is
- * read, and stays null with [planUnavailable] set when it could not be read. [ceilingM] is the effective ceiling the
- * weekly chart marks, null for none; [loadedAt] is when the last load finished.
+ * read, and stays null with [planUnavailable] set when it could not be read; [noPlanApplied] says the athlete has no
+ * applied plan, which the training-plan read knows even when the calendar around today could not be read (QA-17).
+ * [ceilingM] is the effective ceiling the weekly chart marks, null for none; [loadedAt] is when the last load finished
+ * reading everything, kept as it was by a load that could not (QA-17: never "Updated just now" over a failed read).
  */
 data class DashboardState(
     val loading: Boolean = false,
@@ -84,6 +86,7 @@ data class DashboardState(
     val wellness: List<WellnessSeries> = emptyList(),
     val plan: PlanContext? = null,
     val planUnavailable: Boolean = false,
+    val noPlanApplied: Boolean = false,
     val ceilingM: Double? = null,
     val loadedAt: Instant? = null,
 )
@@ -149,7 +152,7 @@ class DashboardHolder(
                     session.services.logger("Dashboard plan context unavailable: ${e.message}")
                     null
                 }
-            mutableState.update { it.copy(plan = read?.second, planUnavailable = read == null) }
+            mutableState.update { it.copy(plan = read?.second, planUnavailable = read == null, noPlanApplied = planId == null) }
             val method = planId?.let { prefs.plans[it.toString()] }.trainingMethod
             val overrideCeiling =
                 if (method.volumeUnit == VolumeUnit.DISTANCE_M) {
@@ -166,7 +169,19 @@ class DashboardHolder(
                         null
                     }
                 }
-            mutableState.update { it.copy(ceilingM = ceiling, loadedAt = session.services.clock.instant()) }
+            mutableState.update {
+                it.copy(
+                    ceilingM = ceiling,
+                    loadedAt =
+                        if (read !=
+                            null
+                        ) {
+                            session.services.clock.instant()
+                        } else {
+                            it.loadedAt
+                        },
+                )
+            }
         }
 
     /** The preferences file; an unreadable one is logged and read as empty, with no stored ceiling or plan record. */

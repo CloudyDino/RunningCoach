@@ -34,7 +34,7 @@ internal class LoadRunner(
                     load()
                     report(false, null)
                 } catch (e: IntervalsApiException) {
-                    report(false, e.message)
+                    report(false, loadErrorText(e))
                 } catch (e: LoadException) {
                     report(false, e.message)
                 } catch (e: PreferencesException) {
@@ -51,6 +51,26 @@ internal class LoadRunner(
         current?.cancel()
     }
 }
+
+/**
+ * What a load that [e] stopped says (QA-17): what went wrong in plain words, its HTTP status when there was one, and
+ * what to do, never the request line ("GET /athlete/… failed after 5 attempts").
+ */
+internal fun loadErrorText(e: IntervalsApiException): String {
+    val status = e.status ?: return "intervals.icu could not be reached. Check your connection, then refresh to try again."
+    return when {
+        status == HTTP_UNAUTHORIZED || status == HTTP_FORBIDDEN ->
+            "intervals.icu refused the API key (HTTP $status). Check it in Settings, then refresh."
+        status == HTTP_TOO_MANY_REQUESTS -> "intervals.icu is busy (HTTP $status). Wait a moment, then refresh."
+        status >= HTTP_SERVER_ERROR -> "intervals.icu had a problem answering (HTTP $status). Refresh to try again."
+        else -> "intervals.icu could not answer this request (HTTP $status). Refresh to try again."
+    }
+}
+
+private const val HTTP_UNAUTHORIZED = 401
+private const val HTTP_FORBIDDEN = 403
+private const val HTTP_TOO_MANY_REQUESTS = 429
+private const val HTTP_SERVER_ERROR = 500
 
 /** A load step that failed outside intervals.icu; [message] is shown to the user. */
 internal class LoadException(

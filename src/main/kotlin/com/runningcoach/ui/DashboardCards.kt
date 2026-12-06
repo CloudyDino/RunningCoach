@@ -225,9 +225,23 @@ internal fun SuggestionsSummaryCard(
         PanelHeader("Suggestions", badge = count.takeIf { it > 0 }?.let { { Tag("$it") } })
         when {
             state.loading -> Muted("Analysing the plan…")
-            rows.isEmpty() -> Muted("Nothing to change right now.", small = false)
-            else -> rows.forEach { SummaryRowItem(it, onOpen) }
+            rows.isNotEmpty() -> rows.forEach { SummaryRowItem(it, onOpen) }
+            else -> Muted(emptySummaryText(state), small = false)
         }
+    }
+}
+
+/**
+ * What the suggestions summary says with no row to show (QA-17): that the analysis failed, that there is no plan, or,
+ * only once a plan was analysed, that there is nothing to change.
+ */
+internal fun emptySummaryText(state: SuggestionsState): String {
+    val context = state.context
+    return when {
+        state.error != null -> "The plan couldn't be analysed. Refresh to try again."
+        context == null -> "Not analysed yet."
+        context.folderId == null -> "No plan is applied."
+        else -> "Nothing to change right now."
     }
 }
 

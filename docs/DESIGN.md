@@ -173,7 +173,12 @@ computed by `RealignHolder`, never in a composable.
 
 ## Dashboard
 
-The Dashboard reads as the season, then the week, then today. At 1440 its rows are: the season strip, full width; the
+The Dashboard reads as the season, then the week, then today. Its footer is one line (intervals.icu's figures, which
+activity types count); the methods behind the figures are DOMAIN's. A load error is plain words with its HTTP status
+and what to do (`loadErrorText`), never the request line; "Updated … ago" shows the last load that read everything, so
+a failed read never reads "Updated just now"; with no plan applied Today says so even when the calendar could not be
+read, and the Suggestions card says the analysis failed or that no plan is applied rather than "Nothing to change"
+(QA-17, QA-26). At 1440 its rows are: the season strip, full width; the
 This week headline beside the weekly distance chart; Today, Readiness and Suggestions side by side (5:4:3); then Recent
 runs beside Current paces and the next days. Below the Wide width Suggestions moves under Today and Readiness, and below
 the Medium width every card stacks.

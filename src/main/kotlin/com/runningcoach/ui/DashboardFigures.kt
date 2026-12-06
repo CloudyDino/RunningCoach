@@ -227,7 +227,8 @@ val DashboardState.todayView: TodayView
         val plan = plan
         return when {
             todaysWorkouts.isNotEmpty() -> TodayView.WORKOUTS
-            planUnavailable -> TodayView.UNAVAILABLE
+            // With no plan applied, a calendar that could not be read still has no plan to speak of (QA-17).
+            planUnavailable -> if (noPlanApplied) TodayView.NO_PLAN else TodayView.UNAVAILABLE
             plan == null -> if (loading) TodayView.LOADING else TodayView.NOTHING
             plan.planId == null -> TodayView.NO_PLAN
             else -> TodayView.REST

@@ -298,6 +298,26 @@ class DashboardHolderTest {
         }
 
     @Test
+    fun `QA-17 with no plan applied and the calendar unreadable, Today says no plan is applied and nothing claims an update`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = "{}")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", HttpStatusCode.Forbidden, "{}")
+            val session = session()
+            val holder = DashboardHolder(session, backgroundScope)
+
+            holder.refresh().join()
+
+            val state = holder.state.value
+            assertTrue(state.planUnavailable)
+            assertTrue(state.noPlanApplied)
+            assertEquals(TodayView.NO_PLAN, state.todayView)
+            assertNull(state.loadedAt, "a load that could not read the calendar is not an update")
+            session.close()
+        }
+
+    @Test
     fun `the distance ceiling override remains available when the plan events request fails`() =
         runTest {
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":7}""")
