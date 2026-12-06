@@ -52,8 +52,9 @@ class RevisionService(
         if (!suggestion.writable) return failure(ADVISORY)
         val action = requireNotNull(suggestion.action as? SuggestionAction.ReviseForAway) { "not an Away card: ${suggestion.ruleId}" }
         val replaced = checkNotNull(ctx.analysedRecord) { "a writable Away card's plan has a record" }
-        // Built from what the analysis read; the preflight under the lock refuses it unless that is what is there now.
-        val workouts = ctx.analysedWorkouts
+        // Built from what the analysis read; the preflight under the lock refuses it unless that is what is there now. A
+        // deleted workout still in the folder is not revised back onto the calendar (availability SPEC AC 117).
+        val workouts = ctx.analysedWorkouts.filterNot { it.id in replaced.deletedWorkouts }
         val ownerId = session.ownerId
         return replace(ctx, athleteId, REVISED, token) { folder, first, today ->
             val dated =
@@ -95,7 +96,10 @@ class RevisionService(
         }
     }
 
-    /** The folder [ctx] analysed, [folder] as listed now with [replaced] its record, read as the analysis read it. */
+    /**
+     * The folder [ctx] analysed, [folder] as listed now with [replaced] its record, read as the analysis read it: without
+     * the workouts [replaced] lists as deleted.
+     */
     private fun analysed(
         ctx: AcceptContext,
         folder: FolderSnapshot,
@@ -103,7 +107,7 @@ class RevisionService(
     ): AnalysedPlan =
         WorkoutClassifier.classify(
             folder.copy(startDate = ctx.preEditStartDate),
-            ctx.analysedWorkouts,
+            ctx.analysedWorkouts.filterNot { it.id in replaced.deletedWorkouts },
             ctx.method,
             ctx.raceDate,
             requestedStartDate = replaced.requestedStartDate?.let(LocalDate::parse),
@@ -230,8 +234,9 @@ class RevisionService(
          * ([PlanRevision.withChangedLongestRuns]); the levels of the same calendar weeks at [runsPerWeek] (AC 219); the
          * replaced away and limited stretches touching the folder or, for an away one, its return window, with the
          * accepted stretch; the card's moved goal when it has one (AC 215); and the replaced folder as its origin. It
-         * names [athleteId] and [ownerId], those it is written for, never copied from [replaced], and none of its moves or
-         * deviations, whose workout ids are the replaced folder's ([PlanWriter] stores those carried under the new ids).
+         * names [athleteId] and [ownerId], those it is written for, never copied from [replaced], and none of its moves,
+         * deletions or deviations, whose workout ids are the replaced folder's ([PlanWriter] stores those carried under the
+         * new ids).
          */
         internal fun revisedRecord(
             replaced: PlanRecord,
@@ -275,6 +280,7 @@ class RevisionService(
                     movedEvents = emptyMap(),
                     movedWorkouts = emptyMap(),
                     acceptedDeviations = emptyList(),
+                    deletedWorkouts = emptyMap(),
                 ).withGoal(action.goal)
         }
 
@@ -283,8 +289,8 @@ class RevisionService(
          * (SPEC AC 142, 224): the plan description copied; the proposal's intent, its down weeks, levels, the away and
          * limited stretches it was shifted around, each limited one with its cap, and its realigned layoff; the basis it
          * was judged by, the athlete's as of today; requested from its start; and the replaced folder as its origin. It
-         * names [athleteId] and [ownerId], and the replaced goal unless the card moved it (AC 148), and none of its moves or
-         * deviations, as [revisedRecord] does.
+         * names [athleteId] and [ownerId], and the replaced goal unless the card moved it (AC 148), and none of its moves,
+         * deletions or deviations, as [revisedRecord] does.
          */
         internal fun shiftedRecord(
             replaced: PlanRecord,
@@ -305,6 +311,7 @@ class RevisionService(
                     movedEvents = emptyMap(),
                     movedWorkouts = emptyMap(),
                     acceptedDeviations = emptyList(),
+                    deletedWorkouts = emptyMap(),
                 ).withIntent(proposal.intent, proposal.limitedSpans)
                 .withGoal(proposal.goal)
 

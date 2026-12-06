@@ -2,6 +2,8 @@ package com.runningcoach.app
 
 import com.runningcoach.data.AcceptedDeviationRecord
 import com.runningcoach.data.AwayPeriodRecord
+import com.runningcoach.data.DeletedWorkoutRecord
+import com.runningcoach.data.DeletionState
 import com.runningcoach.data.MovedEventRecord
 import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
@@ -398,6 +400,23 @@ class MoveServiceTest {
             // Slots keep their ids and days; the calendar keeps its dates.
             assertEquals(listOf(1, 2), intervals.workouts.take(2).map { it.day })
             assertEquals("2026-12-08T00:00:00", intervals.event(3001).start)
+        }
+
+    @Test
+    fun `availability AC 113 a move onto a recorded deleted workout's date, its folder still holding it, is a move and verifies`() =
+        runTest {
+            val intervals = Intervals()
+            // Workout 3002 on Wed 9 Dec was deleted from the calendar; the folder delete failed, so the folder still holds it.
+            intervals.events.remove(intervals.event(3002))
+            val deleted = DeletedWorkoutRecord("${dec(9)}", COACHED, 3002 + EVENT_OFFSET, DeletionState.EVENT_REMOVED)
+            val service = service(record().copy(deletedWorkouts = mapOf(3002L to deleted)))
+            val preview = service.ready(3001, dec(9))
+            assertEquals(1, preview.check.changes.size)
+
+            assertIs<MoveSaveResult.Success>(service.save(preview, accepted = true, reason = "test"))
+
+            assertEquals(listOf("PUT /athlete/$OWNER/workouts/3001", "PUT /athlete/$COACHED/events/9001"), writes())
+            assertEquals(2, intervals.workouts.single { it.id == 3001L }.day)
         }
 
     @Test

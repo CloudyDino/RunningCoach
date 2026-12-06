@@ -2,6 +2,8 @@ package com.runningcoach.app
 
 import com.runningcoach.data.AcceptedDeviationRecord
 import com.runningcoach.data.AthleteSettings
+import com.runningcoach.data.DeletedWorkoutRecord
+import com.runningcoach.data.DeletionState
 import com.runningcoach.data.IntervalsJson
 import com.runningcoach.data.MovedEventRecord
 import com.runningcoach.data.PaceTargetDto
@@ -420,6 +422,22 @@ class AcceptServiceTest {
                 AcceptService.MOVED_PLAN_REASON,
             )
             assertTrue(server.writes().isEmpty(), "${server.writes()}")
+        }
+
+    @Test
+    fun `availability SPEC-6 an Accept on the applied plan whose record holds a deletion sends nothing, the deleted workout gone or not`() =
+        runTest {
+            Intervals()
+            for (state in listOf(DeletionState.EVENT_REMOVED, DeletionState.COMPLETE)) {
+                val deleted = DeletedWorkoutRecord("$workoutDate", COACHED, EVENT_ID + 1, state)
+                val record = record(null).copy(deletedWorkouts = mapOf(OTHER_WORKOUT_ID to deleted))
+                PreferencesStore(dir.resolve("preferences.json")).update { it.copy(plans = mapOf(FOLDER_ID.toString() to record)) }
+
+                val result = service().accept(suggestion(), context.copy(analysedRecord = record))
+
+                assertEquals(AcceptResult.NotWritable(AcceptService.PLAN_DELETION_REASON), result)
+                assertTrue(server.writes().isEmpty(), "${server.writes()}")
+            }
         }
 
     @Test

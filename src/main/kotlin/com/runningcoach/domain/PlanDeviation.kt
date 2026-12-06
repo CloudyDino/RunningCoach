@@ -46,6 +46,15 @@ object PlanDeviations {
     fun droppedNote(deviation: AcceptedDeviation): String =
         "Dropped accepted deviation: ${Rule.problemOf(deviation.label)} — ${deviation.reason}"
 
+    /**
+     * The reason a deleted workout's findings are accepted with (availability SPEC AC 110); no preview lists one it drops,
+     * as the user gave it no reason ([droppedNotes], AC 117).
+     */
+    const val DELETION_REASON = "Deleted workout"
+
+    /** A revision preview's lines for [dropped], the deviations it drops, but those accepted for a deleted workout. */
+    fun droppedNotes(dropped: List<AcceptedDeviation>): List<String> = dropped.filter { it.reason != DELETION_REASON }.map(::droppedNote)
+
     /** A move preview's line for [deviation], which lapses as its session moves to another date (move SPEC AC 126). */
     fun lapsedNote(deviation: AcceptedDeviation): String =
         "Accepted deviation \"${Rule.problemOf(deviation.label)} — ${deviation.reason}\" no longer applies on the new date"

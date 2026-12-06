@@ -112,6 +112,11 @@ data class VerificationInput(
     val distanceUnit: DistanceUnit = DistanceUnit.MI,
     /** Whether the plan's volume counts its walks, as its record says ([AnalysedPlan.walksCounted], COR-1). */
     val walksCounted: Boolean = false,
+    /**
+     * The workouts the plan record lists as deleted (availability SPEC AC 112): no folder check counts one its folder
+     * still holds.
+     */
+    val deletedWorkoutIds: Set<Long> = emptySet(),
 )
 
 /**
@@ -468,7 +473,7 @@ object PlanVerifier {
 
     /** The checks of the folder itself (AC 13), an external plan's rule checks as INFO. */
     private fun folderChecks(input: VerificationInput): List<Checked> {
-        val workouts = input.workouts.filter { it.folderId == input.folder.id }
+        val workouts = input.workouts.filter { it.folderId == input.folder.id && it.id !in input.deletedWorkoutIds }
         val scope = input.scope
         val targets = if (scope is VerificationScope.AfterAccept) workouts.filter { it.id == scope.writtenWorkoutId } else workouts
         // An unknown method still dates workouts and finds the race; method-dependent checks skip.

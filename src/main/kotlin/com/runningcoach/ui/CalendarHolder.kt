@@ -686,7 +686,9 @@ class CalendarHolder(
         rebuild: Boolean = true,
     ) {
         val folder = state.value.folders.firstOrNull { it.id == folderId }
-        val workouts = folder?.let { session.folderWorkouts(it.id) }.orEmpty()
+        // A workout its record lists as deleted is off the grid, its folder still holding it or not (availability SPEC AC 111).
+        val deleted = folderId?.let(records::get)?.deletedWorkouts.orEmpty()
+        val workouts = folder?.let { session.folderWorkouts(it.id) }.orEmpty().filterNot { it.id in deleted }
         if (state.value.selectedFolderId != folderId) return
         folderWorkouts = workouts.associateBy { it.id }
         val calendar = folder?.let { f -> CalendarMapper.folderCalendar(f, workouts) }

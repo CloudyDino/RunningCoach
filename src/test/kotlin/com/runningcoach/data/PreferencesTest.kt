@@ -549,6 +549,50 @@ class PreferencesTest {
     }
 
     @Test
+    fun `availability AC 106 and 107 a record's deletions load back as saved, a record from before has none, a malformed one is dropped`() {
+        val record =
+            PlanRecord(
+                folderId = 720,
+                ownerId = "i900001",
+                athleteId = "i900002",
+                method = "DANIELS",
+                deletedWorkouts =
+                    mapOf(
+                        3001L to DeletedWorkoutRecord("2026-12-09", "i900002", 9001, DeletionState.COMPLETE),
+                        3002L to DeletedWorkoutRecord("2026-12-10", "i900002", 9002, DeletionState.PENDING),
+                    ),
+            )
+        PreferencesStore(file).save(AppPreferences(plans = mapOf("720" to record)))
+        assertEquals(record, PreferencesStore(file).load().plans.getValue("720"))
+
+        file.writeText(
+            """
+            {"plans": {
+              "700": {"folderId": 700, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS"},
+              "720": {"folderId": 720, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "origin": "GENERATED",
+                "deletedWorkouts": {
+                  "3001": {"date": "2026-12-09", "athleteId": "i900002", "eventId": 9001, "state": "EVENT_REMOVED"},
+                  "x": {"date": "2026-12-09", "athleteId": "i900002", "eventId": 9001, "state": "COMPLETE"},
+                  "3002": {"date": "2026-12-10", "athleteId": "i900002", "eventId": "9002", "state": "COMPLETE"},
+                  "3003": {"date": "2026-12-11", "athleteId": "i900002", "eventId": 9003, "state": "GONE"},
+                  "3004": {"date": "2026-12-12", "eventId": 9004, "state": "COMPLETE"},
+                  "3005": "not a deletion"
+                }}},
+             "athleteNames": {"i900002": "Bea"}}
+            """.trimIndent(),
+        )
+
+        val prefs = PreferencesStore(file).load()
+
+        assertEquals(emptyMap(), prefs.plans.getValue("700").deletedWorkouts)
+        assertEquals(
+            mapOf(3001L to DeletedWorkoutRecord("2026-12-09", "i900002", 9001, DeletionState.EVENT_REMOVED)),
+            prefs.plans.getValue("720").deletedWorkouts,
+        )
+        assertEquals("Bea", prefs.athleteNames["i900002"])
+    }
+
+    @Test
     fun `a malformed moved workout or accepted deviation is left out, and the rest of the file loads`() {
         Files.createDirectories(file.parent)
         file.writeText(

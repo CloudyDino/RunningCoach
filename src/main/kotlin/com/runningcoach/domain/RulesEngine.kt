@@ -279,7 +279,7 @@ object RulesEngine {
             volumeUnit = method?.volumeUnit?.takeIf { after != null },
             change = (draft.change ?: Rule.of(draft.ruleId)?.change).takeIf { after != null },
             planDiff = draft.planDiff,
-            notes = draft.notes + droppedDeviations(action, target, input).takeIf { writable }.orEmpty().map(PlanDeviations::droppedNote),
+            notes = draft.notes + PlanDeviations.droppedNotes(droppedDeviations(action, target, input).takeIf { writable }.orEmpty()),
             advisoryReason = input.revisable.reason.takeIf { action is SuggestionAction.ReviseForAway },
             walksCounted = targeted?.plan?.walksCounted ?: false,
         )

@@ -177,6 +177,9 @@ object PlanOrigin {
  * (`YYYY-MM-DD`) the plan was created, rebuilt by a Realign card or revised by an Away card, which a shifted plan keeps;
  * null in a record from before it was stored, whose plan returns from every layoff. [pacesEstimated] marks a plan
  * whose paces were estimated from the athlete's easy runs, with no race or hard effort to set them (QA-1).
+ * [deletedWorkouts] maps each workout the calendar's "Delete workout" deleted, or is deleting, to its
+ * [DeletedWorkoutRecord] (availability SPEC AC 106); every reader of the plan leaves those workouts out, and a revised
+ * or shifted plan's record holds none.
  */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
@@ -224,6 +227,7 @@ data class PlanRecord(
      * read. A revised or shifted plan keeps its replaced plan's, as it keeps its workouts.
      */
     val walksCounted: Boolean? = null,
+    val deletedWorkouts: Map<Long, DeletedWorkoutRecord> = emptyMap(),
 ) {
     /**
      * [athleteId]'s [movedEvents] among [eventIds], the ids of that athlete's own event read: event id to workout id. A
@@ -269,6 +273,32 @@ data class AcceptedDeviationRecord(
     val weekMonday: String? = null,
     val reason: String,
     val targets: Map<Long, String> = emptyMap(),
+)
+
+/**
+ * How far a workout's deletion got, the values of [DeletedWorkoutRecord.state] (availability SPEC-5): stored [PENDING]
+ * before its calendar event is deleted, [EVENT_REMOVED] once the event is gone (its folder workout may remain),
+ * [COMPLETE] once both read back gone.
+ */
+object DeletionState {
+    const val PENDING = "PENDING"
+    const val EVENT_REMOVED = "EVENT_REMOVED"
+    const val COMPLETE = "COMPLETE"
+
+    /** Every state a stored deletion may hold. */
+    val ALL = setOf(PENDING, EVENT_REMOVED, COMPLETE)
+}
+
+/**
+ * A deleted workout of [PlanRecord.deletedWorkouts]: dated [date] (`YYYY-MM-DD`) on athlete [athleteId]'s calendar,
+ * whose calendar event was [eventId], and how far its deletion got ([state]).
+ */
+@Serializable
+data class DeletedWorkoutRecord(
+    val date: String,
+    val athleteId: String,
+    val eventId: Long,
+    val state: String,
 )
 
 /** The days [first] through [last] (`YYYY-MM-DD`), as `DateStretch` holds them. */
@@ -338,7 +368,8 @@ data class ProgressionBasisRecord(
  *   that names no calendar is never matched or removed;
  * - a `movedWorkouts` entry that is not a workout id to a date text, or an `acceptedDeviations` entry missing a field
  *   it needs or whose `targets` are not workout ids to date texts, is dropped, so one bad entry never keeps the rest of
- *   the file from loading.
+ *   the file from loading; so is a `deletedWorkouts` entry that is not a workout id to a deletion with every field of
+ *   its type and a known state (availability SPEC AC 107).
  */
 internal object StoredPlanRecordSerializer : JsonTransformingSerializer<PlanRecord>(PlanRecord.serializer()) {
     override fun transformDeserialize(element: JsonElement): JsonElement {
@@ -360,8 +391,18 @@ internal object StoredPlanRecordSerializer : JsonTransformingSerializer<PlanReco
         (fields["acceptedDeviations"] as? JsonArray)?.let { accepted ->
             fields["acceptedDeviations"] = JsonArray(accepted.filter(::isDeviation))
         }
+        (fields["deletedWorkouts"] as? JsonObject)?.let { deleted ->
+            fields["deletedWorkouts"] = JsonObject(deleted.filter { (id, entry) -> id.toLongOrNull() != null && isDeletion(entry) })
+        }
         return JsonObject(fields)
     }
+
+    /** Whether [entry] holds every field a [DeletedWorkoutRecord] needs, each of its type, with a known state. */
+    private fun isDeletion(entry: JsonElement): Boolean =
+        entry is JsonObject &&
+            listOf("date", "athleteId").all { entry[it].isText() } &&
+            (entry["eventId"] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull != null &&
+            (entry["state"] as? JsonPrimitive)?.takeIf { it.isString }?.content in DeletionState.ALL
 
     /** Removes [legacy] from [fields], its value moving to [key] when that holds none. */
     private fun moved(

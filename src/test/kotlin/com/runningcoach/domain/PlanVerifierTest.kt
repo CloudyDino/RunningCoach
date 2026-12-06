@@ -77,6 +77,22 @@ class PlanVerifierTest {
     ) = workouts.map { if (it.id == id) it.copy(name = "Tempo Tuesday") else it }
 
     @Test
+    fun `availability AC 112 a recorded deleted workout its folder still holds fails no workout-count, id-order or calendar check`() {
+        // Thursday of week 2, an easy run: its event is gone, its folder workout is not.
+        val deleted = plan.single { it.day == 8 }
+        val kept = plan - deleted
+        val folderStill =
+            input().copy(expectedWorkoutCount = kept.size, futureEvents = eventsFor(kept), deletedWorkoutIds = setOf(deleted.id))
+        val unrecorded = folderStill.copy(deletedWorkoutIds = emptySet())
+
+        for (name in listOf(CheckNames.WORKOUT_COUNT, CheckNames.ID_ORDER, CheckNames.CALENDAR)) {
+            assertEquals(CheckStatus.PASS, check(folderStill, name).status, name)
+        }
+        assertEquals(CheckStatus.FAIL, check(unrecorded, CheckNames.WORKOUT_COUNT).status)
+        assertEquals(CheckStatus.FAIL, check(unrecorded, CheckNames.CALENDAR).status)
+    }
+
+    @Test
     fun `the report lists nine named checks in order with non-empty details and passes a sound plan (AC 13)`() {
         val report = PlanVerifier.verify(input())
 

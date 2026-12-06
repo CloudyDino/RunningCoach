@@ -199,11 +199,12 @@ object Realigner {
                 is RealignedPlan.Shifted -> realigned.plan.folderWorkouts()
                 null -> return emptyList()
             }
-        return PlanDeviations
-            .carry(input.acceptedDeviations, plan, revised)
-            .dropped
-            .filter { it.date >= input.firstChangeableDay }
-            .map(PlanDeviations::droppedNote)
+        return PlanDeviations.droppedNotes(
+            PlanDeviations
+                .carry(input.acceptedDeviations, plan, revised)
+                .dropped
+                .filter { it.date >= input.firstChangeableDay },
+        )
     }
 
     /** The fingerprint of the automatic card for [layoff] (SPEC AC 147): rejecting the card on request stores it too. */

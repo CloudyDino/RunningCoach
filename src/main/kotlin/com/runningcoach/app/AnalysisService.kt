@@ -491,7 +491,8 @@ class AnalysisService(
          * start, which marks a partial lead-in week that rule 2 and the Accept's long-run check skip (SPEC AC 134), as an
          * external plan unless [record] is one RunningCoach generated, in [record]'s unit ([planUnit]) and measure
          * ([walksCountedIn]); the Dashboard reads
-         * the applied plan the same way.
+         * the applied plan the same way. A workout [record] lists as deleted is left out, even while its folder still
+         * holds it (availability SPEC AC 111).
          */
         fun classify(
             folder: FolderSnapshot,
@@ -501,7 +502,7 @@ class AnalysisService(
         ): AnalysedPlan =
             WorkoutClassifier.classify(
                 folder,
-                workouts,
+                workouts.filterNot { it.id in record?.deletedWorkouts.orEmpty() },
                 method,
                 record?.goalRaceDate?.let(LocalDate::parse),
                 requestedStartDate = record?.requestedStartDate?.let(LocalDate::parse),

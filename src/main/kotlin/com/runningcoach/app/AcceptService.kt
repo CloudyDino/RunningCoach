@@ -63,7 +63,7 @@ class AcceptService(
      * plan id and applied start date unless another was applied meanwhile (AC 97, 99), then the read-back. Events are
      * never written (AC 98); the first failed request stops the sequence. Advisory, past-dated, the applied plan with
      * no Monday applied start to re-apply it from (AC 104), or one whose record holds a moved workout or event (move SPEC
-     * AC 135): NotWritable; inputs changed since [ctx]'s analysis: Stale.
+     * AC 135) or a deleted workout (availability SPEC-6): NotWritable; inputs changed since [ctx]'s analysis: Stale.
      * Nothing is written in any of these cases.
      */
     suspend fun accept(
@@ -111,9 +111,13 @@ class AcceptService(
             } else {
                 null
             }
-        // Re-applying a plan whose workouts were moved by hand could add their events again (move SPEC AC 135, 153).
+        // Re-applying a plan whose workouts were moved by hand could add their events again (move SPEC AC 135, 153), and one
+        // with a deleted workout could bring it back (availability SPEC-6).
         if (appliedStart != null && read.record?.let { it.movedWorkouts.isNotEmpty() || it.movedEvents.isNotEmpty() } == true) {
             return AcceptResult.NotWritable(MOVED_PLAN_REASON)
+        }
+        if (appliedStart != null && read.record?.deletedWorkouts?.isNotEmpty() == true) {
+            return AcceptResult.NotWritable(PLAN_DELETION_REASON)
         }
 
         val workoutCall = "PUT /athlete/$ownerId/workouts/$workoutId"
@@ -225,6 +229,9 @@ class AcceptService(
         const val MOVED_PLAN_REASON =
             "this plan has manually moved workouts, so re-applying it could duplicate calendar events; move it in intervals.icu or " +
                 "replace the plan"
+
+        /** Why an Accept on the applied plan is refused once a workout of it was deleted (availability SPEC-6). */
+        const val PLAN_DELETION_REASON = "this plan has a deleted workout, so re-applying it could bring it back; replace the plan instead"
 
         /** What an Accept says when the workout was written but its accepted deviations could not be dropped (move SPEC AC 152). */
         const val DEVIATIONS_NOT_DROPPED = "Change applied; couldn't update its accepted deviations in the preferences file."
