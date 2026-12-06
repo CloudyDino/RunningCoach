@@ -110,6 +110,8 @@ data class VerificationInput(
     val acceptedDeviations: List<AcceptedDeviation> = emptyList(),
     /** The unit the plan is written in (QA-6), which its titles state distances in; miles for a plan stored without one. */
     val distanceUnit: DistanceUnit = DistanceUnit.MI,
+    /** Whether the plan's volume counts its walks, as its record says ([AnalysedPlan.walksCounted], COR-1). */
+    val walksCounted: Boolean = false,
 )
 
 /**
@@ -254,6 +256,7 @@ object PlanVerifier {
             plan.bands,
             intent,
             plan.distanceUnit,
+            plan.walksCounted,
         )
 
     private fun preWrite(
@@ -266,6 +269,7 @@ object PlanVerifier {
         bands: MethodBands?,
         intent: PlanIntent,
         distanceUnit: DistanceUnit,
+        walksCounted: Boolean = false,
     ): VerificationReport =
         verify(
             VerificationInput(
@@ -282,6 +286,7 @@ object PlanVerifier {
                 bands = bands,
                 intent = intent,
                 distanceUnit = distanceUnit,
+                walksCounted = walksCounted,
             ),
         )
 
@@ -479,6 +484,7 @@ object PlanVerifier {
                     input.requestedStartDate,
                     input.external,
                     input.distanceUnit,
+                    input.walksCounted,
                 )
             } else {
                 WorkoutClassifier.classify(
@@ -489,6 +495,7 @@ object PlanVerifier {
                     requestedStartDate = input.requestedStartDate,
                     external = input.external,
                     distanceUnit = input.distanceUnit,
+                    walksCounted = input.walksCounted,
                 )
             }
         val steps =

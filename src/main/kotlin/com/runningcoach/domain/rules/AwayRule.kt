@@ -305,6 +305,7 @@ private class Away(
                 plan.requestedStartDate,
                 plan.external,
                 plan.distanceUnit,
+                plan.walksCounted,
             )
         val placed = revised.workouts.single { it.workout.id == targetId }
         val share = placed.weekIndex !in WorkoutClassifier.judgedLongRunWeeks(revised, input.planIntent)

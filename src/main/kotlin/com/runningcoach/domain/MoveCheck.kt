@@ -245,7 +245,10 @@ object MoveCheck {
     private fun PlanWorkout.holding(other: PlanWorkout): PlanWorkout =
         copy(name = other.name, description = other.description, doc = other.doc)
 
-    /** [workouts] classified as [plan] was: its method, bands or paces and requested start, as an [external] plan or not. */
+    /**
+     * [workouts] classified as [plan] was: its method, bands or paces, requested start, unit and measure, as an [external]
+     * plan or not.
+     */
     private fun reclassify(
         plan: AnalysedPlan,
         workouts: List<PlanWorkout>,
@@ -263,6 +266,7 @@ object MoveCheck {
                 plan.requestedStartDate,
                 external,
                 plan.distanceUnit,
+                plan.walksCounted,
             )
         } else {
             WorkoutClassifier.classify(
@@ -274,6 +278,7 @@ object MoveCheck {
                 plan.requestedStartDate,
                 external,
                 plan.distanceUnit,
+                plan.walksCounted,
             )
         }
     }

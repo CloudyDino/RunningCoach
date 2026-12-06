@@ -1057,6 +1057,7 @@ class PlanWriterTest {
                         ),
                     buildPeakWeek = spec.basis.peakWeek ?: 0.0,
                     builtOn = "${PlanFixtures.TODAY}",
+                    walksCounted = false,
                 )
             assertEquals(expected, store.load().plans["$FOLDER_ID"])
             assertEquals(expected, assertNotNull(intervals.plansAtFirstVerification)["$FOLDER_ID"])

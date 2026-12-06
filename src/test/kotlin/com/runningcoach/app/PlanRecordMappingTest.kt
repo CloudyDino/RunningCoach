@@ -148,6 +148,8 @@ class PlanRecordMappingTest {
                 buildPeakWeek = spec.basis.peakWeek ?: 0.0,
                 // The day the request was made (user feedback 2026-12-05).
                 builtOn = "${PlanFixtures.TODAY}",
+                // Sized in running distance, walks counting none (COR-1).
+                walksCounted = false,
             ),
             record,
         )

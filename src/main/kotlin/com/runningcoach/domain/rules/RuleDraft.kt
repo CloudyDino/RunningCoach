@@ -274,6 +274,7 @@ internal fun workoutVolume(
             null,
             plan.paces,
             distanceUnit = plan.distanceUnit,
+            walksCounted = plan.walksCounted,
         ).workouts
         .single()
         .volume

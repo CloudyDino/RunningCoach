@@ -12,6 +12,7 @@ import com.runningcoach.app.MovedEvents
 import com.runningcoach.app.PreferencesException
 import com.runningcoach.app.methodId
 import com.runningcoach.app.prefsIo
+import com.runningcoach.app.walksCountedIn
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AwayPeriodRecord
 import com.runningcoach.data.IntervalsApiException
@@ -719,7 +720,10 @@ class CalendarHolder(
                 ?.takeIf { folderId != null && folderId != st.appliedPlanId }
                 ?.let { UnappliedPlan(checkNotNull(folderId), it.dated, st.appliedPlanId, movedOf(st.appliedPlanId).keys) }
         movedEvents = movedOf(folderId)
-        val weeks = MonthGrid.build(month, monthEvents, monthActivities, folderWorkouts, today, awaySpans, unapplied, movedEvents)
+        // The selected plan's chips measured as its record says, so its week totals agree with its checks (COR-1).
+        val walksCounted = folderId?.let(records::get).walksCountedIn
+        val weeks =
+            MonthGrid.build(month, monthEvents, monthActivities, folderWorkouts, today, awaySpans, unapplied, movedEvents, walksCounted)
         writes?.let { rereadSeen = maxOf(rereadSeen, it) }
         mutableState.update { s0 ->
             val s = writes?.let { s0.reread(it) } ?: s0

@@ -464,6 +464,7 @@ class MoveService(
                 movedWorkoutIds = recorded.movedWorkouts.keys,
                 acceptedDeviations = DtoMapping.acceptedDeviations(recorded),
                 distanceUnit = recorded.planUnit,
+                walksCounted = recorded.walksCountedIn,
             )
         val expectedEvents =
             moves.mapNotNull { m ->

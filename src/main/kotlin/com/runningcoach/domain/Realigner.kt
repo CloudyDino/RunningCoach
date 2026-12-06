@@ -436,7 +436,17 @@ object Realigner {
         val shift = DAYS_PER_WEEK.toLong() * Math.ceilDiv(layoff.days, DAYS_PER_WEEK)
         val folder = FolderSnapshot(GeneratedPlan.PREVIEW_FOLDER_ID, plan.folder.name, start)
         val read = { workouts: List<PlanWorkout> ->
-            WorkoutClassifier.classify(folder, workouts, plan.method, null, plan.paces, first, distanceUnit = plan.distanceUnit)
+            WorkoutClassifier.classify(
+                folder,
+                workouts,
+                plan.method,
+                null,
+                plan.paces,
+                first,
+                distanceUnit = plan.distanceUnit,
+                // Its workouts are the plan's, so measured as the plan's are, as its record keeps (COR-1).
+                walksCounted = plan.walksCounted,
+            )
         }
         val moved =
             read(

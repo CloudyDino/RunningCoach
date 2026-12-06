@@ -61,6 +61,12 @@ data class AnalysedPlan(
      * reasons state distances in. A plan stored without one, and an external plan, is in miles.
      */
     val distanceUnit: DistanceUnit = DistanceUnit.MI,
+    /**
+     * Whether a walk's distance counts in the plan's volume ([LeafStep.volume]): true for a plan whose record predates
+     * QA-24, whose runs were sized with their walk backs counted, and for an external plan; false for one RunningCoach
+     * generated since, sized in running distance (COR-1). Every reading of the plan, and every edit to it, measures so.
+     */
+    val walksCounted: Boolean = false,
 ) {
     val weekCount: Int = (workouts.maxOfOrNull { it.weekIndex } ?: -1) + 1
 
@@ -142,7 +148,8 @@ object WorkoutClassifier {
      * when moved). An [external] plan's race week does, as its unlabelled long run may be a real one, which rules 2 and 8
      * judge. [paces] default to [workouts]' own; pass the whole plan's when classifying some of its workouts.
      * [requestedStartDate] is the plan's stored start date, which marks a partial lead-in week ([AnalysedPlan.leadInWeeks]).
-     * [distanceUnit] is the unit the plan is written in ([AnalysedPlan.distanceUnit]).
+     * [distanceUnit] is the unit the plan is written in ([AnalysedPlan.distanceUnit]), and [walksCounted] whether its
+     * volume counts walks ([AnalysedPlan.walksCounted]).
      */
     fun classify(
         folder: FolderSnapshot,
@@ -153,6 +160,7 @@ object WorkoutClassifier {
         requestedStartDate: LocalDate? = null,
         external: Boolean = false,
         distanceUnit: DistanceUnit = DistanceUnit.MI,
+        walksCounted: Boolean = false,
     ): AnalysedPlan =
         classifyWith(
             folder,
@@ -163,6 +171,7 @@ object WorkoutClassifier {
             null,
             requestedStartDate,
             external,
+            walksCounted,
             ::leafZone,
         ).copy(distanceUnit = distanceUnit)
 
@@ -180,9 +189,11 @@ object WorkoutClassifier {
         requestedStartDate: LocalDate? = null,
         external: Boolean = false,
         distanceUnit: DistanceUnit = DistanceUnit.MI,
+        walksCounted: Boolean = false,
     ): AnalysedPlan =
-        classifyWith(folder, workouts, method, raceDate, bandPaces(bands), bands, requestedStartDate, external) { leafZone(it, bands) }
-            .copy(distanceUnit = distanceUnit)
+        classifyWith(folder, workouts, method, raceDate, bandPaces(bands), bands, requestedStartDate, external, walksCounted) {
+            leafZone(it, bands)
+        }.copy(distanceUnit = distanceUnit)
 
     private fun classifyWith(
         folder: FolderSnapshot,
@@ -193,10 +204,14 @@ object WorkoutClassifier {
         bands: MethodBands?,
         requestedStartDate: LocalDate?,
         external: Boolean,
+        walksCounted: Boolean,
         zoneOf: (LeafStep) -> Zone,
     ): AnalysedPlan {
-        val start = folder.startDate ?: return AnalysedPlan(folder, method, paces, emptyList(), bands, requestedStartDate, external)
-        val classified = workouts.map { classifyWorkout(it, start, method.volumeUnit, paces[Zone.E], raceDate, zoneOf) }
+        val start =
+            folder.startDate
+                ?: return AnalysedPlan(folder, method, paces, emptyList(), bands, requestedStartDate, external, walksCounted = walksCounted)
+        val measure = Measure(method.volumeUnit, paces[Zone.E], walksCounted)
+        val classified = workouts.map { classifyWorkout(it, start, measure, raceDate, zoneOf) }
         val raceWeek = raceDate?.takeUnless { external }?.let { weekIndexFrom(start, it) }
         val fallbackLongs =
             classified
@@ -207,7 +222,7 @@ object WorkoutClassifier {
                 .mapNotNull { week -> strictlyLargestEasy(week) }
                 .toSet()
         val withLongs = classified.map { if (it in fallbackLongs) it.copy(kind = WorkoutKind.LONG) else it }
-        return AnalysedPlan(folder, method, paces, withLongs, bands, requestedStartDate, external)
+        return AnalysedPlan(folder, method, paces, withLongs, bands, requestedStartDate, external, walksCounted = walksCounted)
     }
 
     /** [bands] as a plan's paces by zone: each zone's band, sub-T at its three-minute band. */
@@ -340,11 +355,17 @@ object WorkoutClassifier {
         return flaggedLongRunWeeks(plan, away, intent)
     }
 
+    /** How a plan's steps are measured: in [unit], an unpaced step at the plan's [easy] pace, walks [walksCounted] or not. */
+    private data class Measure(
+        val unit: VolumeUnit,
+        val easy: PaceBand?,
+        val walksCounted: Boolean,
+    )
+
     private fun classifyWorkout(
         workout: PlanWorkout,
         start: LocalDate,
-        unit: VolumeUnit,
-        easy: PaceBand?,
+        measure: Measure,
         raceDate: LocalDate?,
         zoneOf: (LeafStep) -> Zone,
     ): ClassifiedWorkout {
@@ -365,9 +386,9 @@ object WorkoutClassifier {
             date = date,
             weekIndex = Math.floorDiv(workout.day, DAYS_PER_WEEK),
             kind = kind,
-            zoneDistanceM = zoneVolumes(zoned, VolumeUnit.DISTANCE_M, easy),
-            zoneTimeSec = zoneVolumes(zoned, VolumeUnit.TIME_SEC, easy),
-            volume = leaves.sumOf { leafVolume(it, unit, easy) },
+            zoneDistanceM = zoneVolumes(zoned, measure.copy(unit = VolumeUnit.DISTANCE_M)),
+            zoneTimeSec = zoneVolumes(zoned, measure.copy(unit = VolumeUnit.TIME_SEC)),
+            volume = leaves.sumOf { leafVolume(it, measure) },
             hasHillSprints = Zone.HILL in zones,
             hasStrides = Zone.STRIDE in zones,
             fullyEncodable = isFullyEncodable(workout.doc),
@@ -387,18 +408,17 @@ object WorkoutClassifier {
 
     private fun zoneVolumes(
         zoned: List<Pair<LeafStep, Zone>>,
-        unit: VolumeUnit,
-        easy: PaceBand?,
-    ): Map<Zone, Double> = zoned.groupBy({ it.second }, { leafVolume(it.first, unit, easy) }).mapValues { it.value.sum() }
+        measure: Measure,
+    ): Map<Zone, Double> = zoned.groupBy({ it.second }, { leafVolume(it.first, measure) }).mapValues { it.value.sum() }
 
-    /** [leaf]'s volume, converting an unpaced non-rest step at the plan's [easy] pace rather than counting 0. */
+    /** [leaf]'s volume as [measure] measures it, converting an unpaced non-rest step at the plan's easy pace rather than counting 0. */
     private fun leafVolume(
         leaf: LeafStep,
-        unit: VolumeUnit,
-        easy: PaceBand?,
+        measure: Measure,
     ): Double {
+        val easy = measure.easy
         val paced = if (leaf.pace == null && easy != null && leaf.intensity != StepIntensity.REST) leaf.copy(pace = easy) else leaf
-        return paced.volume(unit)
+        return paced.volume(measure.unit, measure.walksCounted)
     }
 
     private fun strictlyLargestEasy(week: List<ClassifiedWorkout>): ClassifiedWorkout? {

@@ -109,6 +109,7 @@ class RevisionService(
             requestedStartDate = replaced.requestedStartDate?.let(LocalDate::parse),
             external = replaced.external,
             distanceUnit = replaced.planUnit,
+            walksCounted = replaced.walksCountedIn,
         )
 
     /**

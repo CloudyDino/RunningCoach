@@ -1646,8 +1646,9 @@ internal fun distribute(
     count: Int,
 ): List<Int> = List(count) { units / count + if (it < units % count) 1 else 0 }
 
-/** Total volume of [steps] in [unit], repeats expanded. */
+/** Total volume of [steps] in [unit], repeats expanded, walks counted only with [walksCounted] ([LeafStep.volume]). */
 internal fun volumeOf(
     steps: List<StepNode>,
     unit: VolumeUnit,
-): Double = WorkoutDoc(steps).leaves().sumOf { it.volume(unit) }
+    walksCounted: Boolean = false,
+): Double = WorkoutDoc(steps).leaves().sumOf { it.volume(unit, walksCounted) }

@@ -197,7 +197,8 @@ object MonthGrid {
      * selected, its workouts show as Not applied chips on their dates in place of every plan's workout events; a run
      * paired with one of those still counts as done, a completed chip on its own date titled as the event, from the
      * applied plan when it is that plan's (move SPEC AC 11, 12). [moved] maps each event whose plan link a move dropped
-     * to its workout among [workouts] ([entries], move SPEC AC 132).
+     * to its workout among [workouts] ([entries], move SPEC AC 132). [walksCounted] is how the plan of [workouts] (and of
+     * [unapplied]) measures its volume, as its record says (`walksCountedIn`, COR-1).
      */
     fun build(
         month: YearMonth,
@@ -208,6 +209,7 @@ object MonthGrid {
         awaySpans: List<CalendarSpan> = emptyList(),
         unapplied: UnappliedPlan? = null,
         moved: Map<Long, Long> = emptyMap(),
+        walksCounted: Boolean = false,
     ): List<CalendarWeek> {
         val (first, last) = span(month)
         val hidden =
@@ -225,11 +227,11 @@ object MonthGrid {
         val shown = events.filterNot { it.id in hidden }
         val notApplied =
             unapplied?.dated.orEmpty().map { (workout, date) ->
-                workoutEntry(date, workout.name, EntryState.PLANNED, workout).copy(notApplied = true)
+                workoutEntry(date, workout.name, EntryState.PLANNED, workout, walksCounted = walksCounted).copy(notApplied = true)
             }
         // A run of a left-out workout event is still that workout done, not a run off the plan.
         val runs =
-            entries(shown, activities, workouts, today, moved).map { entry ->
+            entries(shown, activities, workouts, today, moved, walksCounted).map { entry ->
                 val event = entry.activity?.pairedEventId?.let(hidden::get)
                 if (entry.state != EntryState.UNPLANNED || event == null) {
                     entry
@@ -287,7 +289,8 @@ object MonthGrid {
      * One chip per event that is not a span: a WORKOUT in its [CalendarMapper.eventStatuses] state, any other category
      * as a NOTE on its start date, a race marker among them (AC 27); plus one UNPLANNED chip per run paired with none of
      * [events], and one UNSHARED chip per activity without a type. A chip's workout is the one its event's plan link
-     * names, or for an event without one, the one [moved] maps it to (move SPEC AC 132).
+     * names, or for an event without one, the one [moved] maps it to (move SPEC AC 132), its volume measured as its plan's
+     * record says ([walksCounted], COR-1).
      */
     fun entries(
         events: List<CalendarEvent>,
@@ -295,6 +298,7 @@ object MonthGrid {
         workouts: Map<Long, PlanWorkout>,
         today: LocalDate,
         moved: Map<Long, Long> = emptyMap(),
+        walksCounted: Boolean = false,
     ): List<DayEntry> {
         val pairedIds = events.map { it.id }.toSet()
         val spanIds = EventSpans.spans(events).map { it.eventId }.toSet()
@@ -315,6 +319,7 @@ object MonthGrid {
                     workout = workout,
                     event = event,
                     activity = status.activityId?.let { id -> activities.firstOrNull { it.id == id } },
+                    walksCounted = walksCounted,
                 )
             }
         val unplanned =
@@ -362,6 +367,7 @@ object MonthGrid {
         workout: PlanWorkout?,
         event: CalendarEvent? = null,
         activity: RunActivity? = null,
+        walksCounted: Boolean = false,
     ): DayEntry {
         val leaves = workout?.doc?.leaves().orEmpty()
         return DayEntry(
@@ -373,22 +379,27 @@ object MonthGrid {
             // A workout of another folder, as a replaced plan's, is read from its event's planned distance, so the week's
             // planned distance counts every workout its planned count does (QA-19).
             plannedDistanceM =
-                workout?.let { volume(it, leaves, VolumeUnit.DISTANCE_M) { leaf -> leaf.distanceM } }
+                workout?.let { volume(it, leaves, VolumeUnit.DISTANCE_M, walksCounted) { leaf -> leaf.distanceM } }
                     ?: event?.takeIf { it.category == CalendarEvent.WORKOUT }?.let { it.distanceM ?: it.distanceTargetM },
-            plannedTimeSec = workout?.let { volume(it, leaves, VolumeUnit.TIME_SEC) { leaf -> leaf.durationSec } },
+            plannedTimeSec = workout?.let { volume(it, leaves, VolumeUnit.TIME_SEC, walksCounted) { leaf -> leaf.durationSec } },
             event = event,
             workout = workout,
             activity = activity,
         )
     }
 
-    /** [workout]'s domain volume in [unit], or null when none of its steps states that kind of volume. */
+    /**
+     * [workout]'s domain volume in [unit], its walks counted or not as [walksCounted] says, or null when none of its steps
+     * states that kind of volume.
+     */
     private fun volume(
         workout: PlanWorkout,
         leaves: List<LeafStep>,
         unit: VolumeUnit,
+        walksCounted: Boolean,
         stated: (LeafStep) -> Number?,
-    ): Double? = if (leaves.none { stated(it) != null }) null else volumeOf(workout.doc?.steps.orEmpty(), unit).takeIf { it > 0 }
+    ): Double? =
+        if (leaves.none { stated(it) != null }) null else volumeOf(workout.doc?.steps.orEmpty(), unit, walksCounted).takeIf { it > 0 }
 }
 
 /**

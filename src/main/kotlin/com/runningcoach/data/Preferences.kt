@@ -218,6 +218,12 @@ data class PlanRecord(
     val pacesEstimated: Boolean = false,
     /** The unit the plan is written in (QA-6): `KM`, or null for miles, as every plan written before units were stored is. */
     val distanceUnit: String? = null,
+    /**
+     * Whether the plan's volume counts its walks' distance (COR-1): `false` for a plan generated since QA-24, sized in
+     * running distance; null in a record from before, whose runs were sized with their walk backs counted, as they are
+     * read. A revised or shifted plan keeps its replaced plan's, as it keeps its workouts.
+     */
+    val walksCounted: Boolean? = null,
 ) {
     /**
      * [athleteId]'s [movedEvents] among [eventIds], the ids of that athlete's own event read: event id to workout id. A

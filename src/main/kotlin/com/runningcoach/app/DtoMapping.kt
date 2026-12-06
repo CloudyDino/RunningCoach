@@ -290,6 +290,8 @@ object DtoMapping {
             pacesEstimated = spec.anchorEstimated,
             // Miles stay unstated, as in every record written before units were stored (QA-6).
             distanceUnit = spec.distanceUnit.takeIf { it != DistanceUnit.MI }?.name,
+            // Generated in running distance, walks counting none (QA-24); a record without it predates that (COR-1).
+            walksCounted = false,
         ).withIntent(intent, spec.availability.limitedSpans())
     }
 

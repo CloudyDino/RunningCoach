@@ -228,6 +228,13 @@ val PlanRecord?.planUnit: DistanceUnit get() =
         ?: DistanceUnit.MI
 
 /**
+ * Whether a plan with this record measures its volume with walks counted ([com.runningcoach.domain.AnalysedPlan.walksCounted],
+ * COR-1): unless the record says its plan was sized in running distance, as every plan generated since QA-24 is. A plan
+ * written before, an external plan and one with no record count them, as they were sized or are read.
+ */
+val PlanRecord?.walksCountedIn: Boolean get() = this?.walksCounted != false
+
+/**
  * The weekly runs [plan]'s rules judge it at: [record]'s, else its busiest week's count. An empty folder has no runs to
  * share a week's volume between; one keeps the per-run division defined.
  */
@@ -482,7 +489,8 @@ class AnalysisService(
         /**
          * [folder]'s [workouts] classified under [method] (by default [record]'s) with [record]'s goal race date and stored
          * start, which marks a partial lead-in week that rule 2 and the Accept's long-run check skip (SPEC AC 134), as an
-         * external plan unless [record] is one RunningCoach generated, in [record]'s unit ([planUnit]); the Dashboard reads
+         * external plan unless [record] is one RunningCoach generated, in [record]'s unit ([planUnit]) and measure
+         * ([walksCountedIn]); the Dashboard reads
          * the applied plan the same way.
          */
         fun classify(
@@ -499,6 +507,7 @@ class AnalysisService(
                 requestedStartDate = record?.requestedStartDate?.let(LocalDate::parse),
                 external = record?.external ?: true,
                 distanceUnit = record.planUnit,
+                walksCounted = record.walksCountedIn,
             )
     }
 }

@@ -401,7 +401,12 @@ and chapter) or is marked as the app's own choice.
   too short to carry strides beside the minimum goes without them. Distance volume is running distance: a walk step
   (strides' and hill sprints' walk backs, a session's walks) counts no distance, so a strides run's figure is its easy
   running and strides, as its title says, and week totals hold no walking (QA-24); a time plan's volume is time on
-  feet and keeps its walks, as Copeland counts session minutes. A current volume too small for a long run and an
+  feet and keeps its walks, as Copeland counts session minutes. A plan is measured as it was sized (COR-1): its record
+  stores `walksCounted: false` when generated in running distance; a record from before QA-24 has no such field, and
+  its plan, sized with its walk backs counted, is measured with walks counted, as is an external plan. Every reading
+  of a plan's volume uses its own measure: rules 1, 2 and 5, the verification, the move check, its revisions and the
+  calendar's and Dashboard's chips and week totals. An Away revision or a shift keeps its replaced plan's measure with
+  its workouts; a rebuilt plan is generated anew, in running distance. A current volume too small for a long run and an
   easy run at the minimum gets no plan. A partial lead-in week keeps as many runs as its prorated volume holds at the
   method minimum each, so at least one whenever one run's share of full week 1 (full week 1 over the weekly runs, in
   whole 0.1 mi, 0.1 km or minute units) reaches the minimum: Daniels 5 mi over 5 runs keeps 1 mi runs from any start weekday.

@@ -7,6 +7,7 @@ import com.runningcoach.app.MovedEvents
 import com.runningcoach.app.PreferencesException
 import com.runningcoach.app.prefsIo
 import com.runningcoach.app.trainingMethod
+import com.runningcoach.app.walksCountedIn
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.PlanRecord
@@ -218,7 +219,7 @@ class DashboardHolder(
         val events = EventSpans.overlapping(read, monday, last)
         val thisWeeksRuns = activities.filter { it.startDateLocal.toLocalDate() >= monday }
         val moved = MovedEvents.of(record, planId, session.ownerId, athleteId, read)
-        val entries = MonthGrid.entries(events, thisWeeksRuns, workouts.associateBy { it.id }, today, moved)
+        val entries = MonthGrid.entries(events, thisWeeksRuns, workouts.associateBy { it.id }, today, moved, record.walksCountedIn)
         val until = today.plusDays(UPCOMING_DAYS.toLong())
         val start = trainingPlan.trainingPlanStartDate?.let(LocalDate::parse)
         val analysed =

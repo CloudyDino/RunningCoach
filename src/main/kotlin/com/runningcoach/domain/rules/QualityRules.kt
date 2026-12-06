@@ -390,8 +390,15 @@ internal object QualityRules {
     ): ClassifiedWorkout {
         val workout = session.workout.copy(doc = WorkoutDoc(steps))
         return WorkoutClassifier
-            .classify(plan.folder, listOf(workout), plan.method, null, plan.paces, distanceUnit = plan.distanceUnit)
-            .workouts
+            .classify(
+                plan.folder,
+                listOf(workout),
+                plan.method,
+                null,
+                plan.paces,
+                distanceUnit = plan.distanceUnit,
+                walksCounted = plan.walksCounted,
+            ).workouts
             .single()
     }
 
