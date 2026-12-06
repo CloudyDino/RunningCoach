@@ -191,7 +191,9 @@ class PlanWriter(
      * or later are deleted, today's kept once the athlete has run today (REQUEST 14), stopping at the first failed delete
      * ([CreateResult.Success.deleteFailure]); nothing else is ever removed from intervals.icu, and no workout or folder
      * that exists is written to (SPEC AC 71). A folder that [FolderToWrite.revises] a plan is refused unless that plan is
-     * the one applied, and always raises the replace prompt first; its [FolderToWrite.preflight] runs before anything
+     * the one applied, and always raises the replace prompt first; its [token] stands only while the workouts it counted
+     * are exactly those the replace deletes as read now, else the prompt is raised again with those. Its
+     * [FolderToWrite.preflight] runs before anything
      * else under the lock, and one holding a day before today, or holding today once the athlete has run today, is refused
      * with [RevisionService.NEW_DAY] (SPEC AC 225, REQUEST 14). That today, in the athlete's own time zone, and today's run
      * are read just before the first write and again just before the apply PUT; refused there, or when the zone is unknown
@@ -249,16 +251,7 @@ class PlanWriter(
         val applied = planDto.trainingPlanId
         // A revision replaces the plan it revises and no other, so that plan must still be the athlete's applied one.
         if (folder.revises != null && applied != folder.revises) return CreateResult.Failure(PREFLIGHT_CALL, NOT_APPLIED)
-        if (applying && applied != null && applied != confirmed?.planId) {
-            // What is deleted is judged in the athlete's own zone only; without it nothing is counted or deleted.
-            val replaced = session.athleteToday(planDto)?.let { replacedWorkouts(athleteId, applied, it) }
-            val events = replaced?.events.orEmpty()
-            val name = planDto.trainingPlan?.name ?: "plan $applied"
-            return CreateResult.NeedsReplaceConfirmation(
-                ReplaceInfo(name, events.size, replaced?.from),
-                ReplaceToken(applied, events.map { it.id }),
-            )
-        }
+        if (applying && applied != null && applied != confirmed?.planId) return prompt(athleteId, planDto, applied)
         // So a revision is only ever written once the user confirmed it in place of that plan (SPEC AC 69).
         check(folder.revises == null || (applying && confirmed?.planId == folder.revises)) { "A revision is written only once confirmed" }
         if (folder.startDate < today || folder.workouts.any { it.date < today }) {
@@ -269,6 +262,9 @@ class PlanWriter(
         // revision holding today is refused, too, once the athlete has run today (REQUEST 14).
         if (folder.revises != null) {
             revisionDayRefusal(folder, planDto, athleteId)?.let { return CreateResult.Failure(PREFLIGHT_CALL, it.message, it.newDay) }
+            // Its token was read when its card was shown, so it covers only the same workouts as read now.
+            val fresh = prompt(athleteId, planDto, checkNotNull(confirmed).planId)
+            if (fresh.token.eventIds != confirmed.eventIds) return fresh
         }
 
         val ownerId = session.ownerId
@@ -345,6 +341,32 @@ class PlanWriter(
                 athleteId,
             )
         return CreateResult.Success(folderId, workoutIds.toList(), applying, report, deleteFailure, folder.name)
+    }
+
+    /**
+     * The replace prompt a plan applied for [athleteId] would raise now (AC 89), read without writing: what it replaces
+     * of their applied plan and the token a write sends to replace exactly that; null when no plan is applied. A
+     * revision's card shows it, and its Apply writes with its token (SPEC AC 69, 146).
+     */
+    suspend fun replacePrompt(athleteId: String): CreateResult.NeedsReplaceConfirmation? {
+        val planDto = session.trainingPlan(athleteId)
+        return planDto.trainingPlanId?.let { prompt(athleteId, planDto, it) }
+    }
+
+    /** The replace prompt for [athleteId]'s applied plan [applied], as [planDto] reads it: its name and [replacedWorkouts]. */
+    private suspend fun prompt(
+        athleteId: String,
+        planDto: TrainingPlanDto,
+        applied: Long,
+    ): CreateResult.NeedsReplaceConfirmation {
+        // What is deleted is judged in the athlete's own zone only; without it nothing is counted or deleted.
+        val replaced = session.athleteToday(planDto)?.let { replacedWorkouts(athleteId, applied, it) }
+        val events = replaced?.events.orEmpty()
+        val name = planDto.trainingPlan?.name ?: "plan $applied"
+        return CreateResult.NeedsReplaceConfirmation(
+            ReplaceInfo(name, events.size, replaced?.from),
+            ReplaceToken(applied, events.map { it.id }),
+        )
     }
 
     /** A stopped write sequence: [call] then [reason]; the message lists what was created before it (AC 93). */

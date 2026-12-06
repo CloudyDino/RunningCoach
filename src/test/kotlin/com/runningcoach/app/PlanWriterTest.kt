@@ -819,6 +819,44 @@ class PlanWriterTest {
         }
 
     @Test
+    fun `SPEC AC 69 the replace prompt read without writing is the one the write raises, and none with no plan applied`() =
+        runTest {
+            val events = listOf(1L, 2L).map { event(it, today.plusDays(it), APPLIED_ID) }.joinToString(",", "[", "]")
+            val intervals = Intervals(appliedPlanId = APPLIED_ID, events = events)
+            val writer = writer()
+
+            val read = assertNotNull(writer.replacePrompt(COACHED))
+            val raised = assertIs<CreateResult.NeedsReplaceConfirmation>(writer.create(plan, CreateMode.CREATE_AND_APPLY))
+
+            assertEquals(ReplaceInfo("plan $APPLIED_ID", 2, today), read.info)
+            assertEquals(raised.info, read.info)
+            assertEquals(raised.token.eventIds, read.token.eventIds)
+            assertTrue(server.writes().isEmpty())
+            intervals.appliedPlanId = null
+            assertEquals(null, writer.replacePrompt(COACHED))
+        }
+
+    @Test
+    fun `SPEC AC 69 a revision's token read before the calendar changed writes nothing and raises the prompt with the new read`() =
+        runTest {
+            val first = listOf(event(1, today.plusDays(1), APPLIED_ID), event(2, today.plusDays(2), APPLIED_ID))
+            val intervals = Intervals(appliedPlanId = APPLIED_ID, events = first.joinToString(",", "[", "]"))
+            val writer = writer()
+            val shown = assertNotNull(writer.replacePrompt(COACHED))
+            intervals.events = (first + event(3, today.plusDays(3), APPLIED_ID)).joinToString(",", "[", "]")
+
+            val changed = writer.write(revisionFromToday(), CreateMode.CREATE_AND_APPLY, token = shown.token)
+
+            val fresh = assertIs<CreateResult.NeedsReplaceConfirmation>(changed)
+            assertEquals(3, fresh.info.futureWorkoutEventCount)
+            assertEquals(setOf(1L, 2L, 3L), fresh.token.eventIds)
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+
+            assertIs<CreateResult.Success>(writer.write(revisionFromToday(), CreateMode.CREATE_AND_APPLY, token = fresh.token))
+            assertEquals(listOf(1L, 2L, 3L), intervals.deleted)
+        }
+
+    @Test
     fun `AC 92 a successful create and apply carries a nine-check report read with GETs after the last write`() =
         runTest {
             Intervals()
