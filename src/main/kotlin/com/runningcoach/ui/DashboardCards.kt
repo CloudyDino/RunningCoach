@@ -231,11 +231,11 @@ internal fun FitnessCard(state: DashboardState) {
             return@Panel
         }
         if (stack) {
-            FormBlock(view, current, Modifier.fillMaxWidth())
+            FormBlock(current, Modifier.fillMaxWidth())
             FitnessChart(view)
         } else {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.page)) {
-                FormBlock(view, current, Modifier.width(FitnessSize.formBlock))
+                FormBlock(current, Modifier.width(FitnessSize.formBlock))
                 FitnessChart(view, Modifier.weight(1f))
             }
         }

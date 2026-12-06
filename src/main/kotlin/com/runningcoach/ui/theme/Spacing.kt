@@ -127,7 +127,7 @@ object ShortcutSize {
  */
 object FitnessSize {
     val formBlock = 360.dp
-    val scale = 52.dp
+    val scale = 36.dp
     val scaleBar = 8.dp
     val scaleGap = 2.dp
     val scaleMarker = 12.dp

@@ -232,8 +232,8 @@ Suggestions moves under Today and Readiness, and below the Medium width every ca
   beside a pill tinted by its zone (`formZoneFill`; words in `formZoneText`: High risk `error`, Optimal `successText`,
   Grey zone `onSurfaceVariant`, Fresh `figure`, Transition `attentionText`), one muted line "Fitness 48 · Fatigue 55"
   with each figure in its line's colour, then a zone scale: the five zones as one bar across `FORM_SCALE` (−40 to +35),
-  each as wide as its share and named under it, the zone today's form is in drawn fully, a solid marker at today's form
-  and a hollow one at the last projected day's, captioned with its date and form ("23 Dec · Form −4"). Beside it (the chart
+  each as wide as its share and named under it, the zone today's form is in drawn fully, a solid marker at today's form.
+  Beside it (the chart
   takes the rest of the width) one compact chart, `FitnessSize.chart` tall, draws Fitness (`data1`) and Fatigue (`data2`)
   over six weeks back and two ahead, no axis: days up to today solid with a dot on today's values, later ones dashed and
   lighter on a faintly tinted ground, a hairline at today with "Today" and "Projected" above it, each Monday labelled

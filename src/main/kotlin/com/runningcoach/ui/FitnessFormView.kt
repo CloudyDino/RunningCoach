@@ -19,7 +19,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.drawText
@@ -62,11 +61,10 @@ private fun formZoneText(zone: FormZone): Color =
 
 /**
  * [current]'s form as the headline with its zone's pill, its fitness and fatigue in their lines' colours, then the zone
- * scale with today's form and the last projected day of [view]'s.
+ * scale with today's form.
  */
 @Composable
 internal fun FormBlock(
-    view: FitnessView,
     current: FitnessDay,
     modifier: Modifier = Modifier,
 ) {
@@ -79,7 +77,7 @@ internal fun FormBlock(
             }
             FitnessFatigueLine(current)
         }
-        FormScale(current.form, view.projected.lastOrNull())
+        FormScale(current.form)
     }
 }
 
@@ -120,13 +118,10 @@ private fun FitnessFatigueLine(day: FitnessDay) {
 
 /**
  * intervals.icu's form zones as one bar across [FORM_SCALE], each as wide as its share and named under it, the zone
- * [form] is in drawn fully; a solid marker at [form] and a hollow one at the [projected] day's, with its date and form.
+ * [form] is in drawn fully, with a marker at [form].
  */
 @Composable
-private fun FormScale(
-    form: Double,
-    projected: FitnessDay?,
-) {
+private fun FormScale(form: Double) {
     val measurer = rememberTextMeasurer()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val ink = MaterialTheme.colorScheme.onSurface
@@ -140,8 +135,7 @@ private fun FormScale(
         val bar = FitnessSize.scaleBar.toPx()
         val radius = FitnessSize.scaleMarker.toPx() / 2
         val gap = FitnessSize.scaleGap.toPx()
-        val caption = projected?.let { measurer.measure("${it.date.format(Dates.dayMonth)} · Form ${formFigure(it.form)}", style) }
-        val barTop = (caption?.size?.height ?: 0) + Spacing.s.toPx()
+        val barTop = radius
         val barY = barTop + bar / 2
 
         fun x(value: Double) = (width * formScalePosition(value)).coerceIn(radius, width - radius)
@@ -162,12 +156,6 @@ private fun FormScale(
                 drawText(name, topLeft = Offset(nameX, barTop + bar + Spacing.s.toPx()))
                 labelEnd = nameX + name.size.width + Spacing.xs.toPx()
             }
-        }
-        if (projected != null && caption != null) {
-            val px = x(projected.form)
-            drawCircle(ground, radius, Offset(px, barY))
-            drawCircle(ink, radius - SeriesStroke.toPx() / 2, Offset(px, barY), style = Stroke(SeriesStroke.toPx()))
-            drawText(caption, topLeft = Offset((px - caption.size.width / 2).coerceIn(0f, width - caption.size.width), 0f))
         }
         val tx = x(form)
         drawCircle(ground, radius + SeriesStroke.toPx(), Offset(tx, barY))

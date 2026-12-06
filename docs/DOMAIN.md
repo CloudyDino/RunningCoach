@@ -1010,7 +1010,7 @@ rule or suggestion reads them. app default (no book source)
 
 **Manual check M6** (for the user to run against intervals.icu's Fitness page; never run by the tests): on the
 Dashboard, note the Fitness card's Fitness, Fatigue, Form and form zone for today, and the figures of its last
-projected day (the chart's end labels for Fitness and Fatigue, the zone scale's hollow marker caption for Form);
+projected day (the chart's end labels for Fitness and Fatigue; Form is their difference);
 compare both days with intervals.icu's Fitness chart, its Form shown as absolute values rather than a percentage. A
 mismatch means the card reads another field or rounds differently.
 
