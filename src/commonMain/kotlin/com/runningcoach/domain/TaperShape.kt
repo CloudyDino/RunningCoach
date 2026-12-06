@@ -1,6 +1,7 @@
 package com.runningcoach.domain
 
-import java.time.DayOfWeek
+import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.isoDayNumber
 
 /**
  * How a race plan tapers into its race, as its method gives it for the race distance ([TrainingMethod.taperShape]):
@@ -27,7 +28,7 @@ data class TaperShape(
     fun forRaceOn(
         raceDay: DayOfWeek,
         windowDays: Long,
-    ): TaperShape = if (weeks == 0 && raceDay.value < windowDays) copy(weekShares = listOf(WINDOWS_ONLY_SHARE)) else this
+    ): TaperShape = if (weeks == 0 && raceDay.isoDayNumber < windowDays) copy(weekShares = listOf(WINDOWS_ONLY_SHARE)) else this
 
     companion object {
         // The week only the race's taper windows cut: at the peak, which a taper week stays a unit under.

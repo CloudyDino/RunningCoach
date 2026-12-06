@@ -232,7 +232,7 @@ The time-based method has no VDOT table of its own. Its short, medium and long s
 predicted race pace over a matching race distance, with the band running from that pace to slightly slower; easy and
 recovery bands come from the VDOT tables (Copeland ch. 4).
 
-Source: [TrainingMethod.kt](/src/main/kotlin/com/runningcoach/domain/TrainingMethod.kt)
+Source: [TrainingMethod.kt](/src/commonMain/kotlin/com/runningcoach/domain/TrainingMethod.kt)
 Test: [TrainingMethodTest.kt](/src/test/kotlin/com/runningcoach/domain/TrainingMethodTest.kt)
 
 ### Pace: Anchor normalisation
@@ -500,11 +500,11 @@ and chapter) or is marked as the app's own choice.
   10-minute stop reading 1:10:00 at 10:00 /mi is not a contradiction. The hard-efforts list shows no pace.
   app default (no book source)
 
-Source: [ProgressionRule.kt](/src/main/kotlin/com/runningcoach/domain/ProgressionRule.kt),
+Source: [ProgressionRule.kt](/src/commonMain/kotlin/com/runningcoach/domain/ProgressionRule.kt),
 [NewTerritory.kt](/src/main/kotlin/com/runningcoach/domain/NewTerritory.kt),
 [Analytics.kt](/src/main/kotlin/com/runningcoach/domain/Analytics.kt),
 [PlanGenerator.kt](/src/main/kotlin/com/runningcoach/domain/PlanGenerator.kt),
-[TrainingMethod.kt](/src/main/kotlin/com/runningcoach/domain/TrainingMethod.kt)
+[TrainingMethod.kt](/src/commonMain/kotlin/com/runningcoach/domain/TrainingMethod.kt)
 Test: [ProgressionTest.kt](/src/test/kotlin/com/runningcoach/domain/ProgressionTest.kt),
 [NewTerritoryTest.kt](/src/test/kotlin/com/runningcoach/domain/NewTerritoryTest.kt),
 [AnalyticsTest.kt](/src/test/kotlin/com/runningcoach/domain/AnalyticsTest.kt),

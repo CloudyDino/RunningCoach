@@ -1062,7 +1062,10 @@ class PlanGeneratorPropertiesTest {
     @MethodSource("taperShapeCases")
     fun `each method tapers each race distance over its own weeks, and an early-week race a week more`(case: TaperShapeCase) {
         val method = case.method
-        val shape = method.taperShape(case.raceDistanceM, case.weeklyVolume).forRaceOn(case.raceDay, method.longRunMinDaysBeforeRace)
+        val shape =
+            method
+                .taperShape(case.raceDistanceM, case.weeklyVolume)
+                .forRaceOn(kotlinx.datetime.DayOfWeek.valueOf(case.raceDay.name), method.longRunMinDaysBeforeRace)
 
         assertEquals(case.shares, shape.weekShares)
         assertEquals(case.raceWeekShare, shape.raceWeekShare)

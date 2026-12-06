@@ -11,9 +11,6 @@ import java.time.temporal.TemporalAdjusters
  */
 fun mondayOnOrBefore(date: LocalDate): LocalDate = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
 
-/** Days in a Monday-to-Sunday week. */
-const val DAYS_PER_WEEK = 7
-
 /** [date]'s week index counted from the Monday [folderStart]: 0 for that week, negative before it. */
 fun weekIndexFrom(
     folderStart: LocalDate,

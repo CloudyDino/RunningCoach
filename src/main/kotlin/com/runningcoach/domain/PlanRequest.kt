@@ -115,7 +115,7 @@ data class PlanSpec(
     val taper: TaperShape? by lazy {
         (goal as? PlanGoal.Race)?.let { race ->
             val shape = method.taperShape(race.distanceM, taperBasis)
-            shape.forRaceOn(race.date.dayOfWeek, HardDays.longRunWindow(method, shape.raceWeek))
+            shape.forRaceOn(kotlinx.datetime.DayOfWeek.valueOf(race.date.dayOfWeek.name), HardDays.longRunWindow(method, shape.raceWeek))
         }
     }
 
