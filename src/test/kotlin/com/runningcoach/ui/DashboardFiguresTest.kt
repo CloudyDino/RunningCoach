@@ -36,6 +36,7 @@ import com.runningcoach.domain.Zone
 import com.runningcoach.ui.components.BarKind
 import com.runningcoach.ui.theme.Spacing
 import kotlinx.datetime.toKotlinLocalDate
+import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
 import java.time.Instant
 import java.time.LocalDate
@@ -419,7 +420,8 @@ class DashboardFiguresTest {
 
     @Test
     fun `below the Medium width the recent runs table drops Time and keeps Avg HR, cells following the columns (DB-8)`() {
-        val run = RunActivity("a1", today.atTime(7, 0), "Run", 8046.72, 2400, 2460, false, null, averageHeartrate = 150.0)
+        val run =
+            RunActivity("a1", today.atTime(7, 0).toKotlinLocalDateTime(), "Run", 8046.72, 2400, 2460, false, null, averageHeartrate = 150.0)
         val cells = runCells(run, Units.MILES)
 
         val narrow = recentRunColumns(Breakpoints.Medium - 1.dp)
@@ -534,7 +536,7 @@ class DashboardFiguresTest {
             id: String,
             date: LocalDate,
             m: Double,
-        ) = RunActivity(id, date.atTime(7, 0), "Run", m, 3000, 3000, false, null)
+        ) = RunActivity(id, date.atTime(7, 0).toKotlinLocalDateTime(), "Run", m, 3000, 3000, false, null)
         val runs =
             listOf(
                 run("t", monday, 10000.0),

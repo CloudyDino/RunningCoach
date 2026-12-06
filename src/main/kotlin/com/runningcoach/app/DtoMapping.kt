@@ -61,7 +61,6 @@ import com.runningcoach.domain.stretchesOf
 import kotlinx.datetime.toKotlinLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate
-import java.time.LocalDateTime
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -107,7 +106,7 @@ object DtoMapping {
     ): RunActivity =
         RunActivity(
             id = dto.id,
-            startDateLocal = LocalDateTime.parse(dto.startDateLocal),
+            startDateLocal = kotlinx.datetime.LocalDateTime.parse(dto.startDateLocal),
             type = dto.type,
             distanceM = dto.distance,
             movingTimeSec = dto.movingTime,

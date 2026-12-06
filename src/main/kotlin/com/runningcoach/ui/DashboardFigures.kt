@@ -324,7 +324,7 @@ fun weekSplits(
         .mapNotNull { a ->
             val share = matched(a)?.let(::hardShare) ?: return@mapNotNull null
             val distance = a.distanceM ?: 0.0
-            mondayOnOrBefore(a.startDateLocal.toLocalDate()) to WeekSplit(distance * (1 - share), distance * share)
+            mondayOnOrBefore(a.startDateLocal.date.toJavaLocalDate()) to WeekSplit(distance * (1 - share), distance * share)
         }.groupBy({ it.first }, { it.second })
         .mapValues { (_, parts) -> parts.reduce(WeekSplit::plus) }
 

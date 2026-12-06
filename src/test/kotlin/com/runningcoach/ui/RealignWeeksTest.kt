@@ -20,6 +20,7 @@ import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.testing.PlanFixtures
+import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -209,7 +210,7 @@ class RealignWeeksTest {
 
     @Test
     fun `once today's run is done the chart starts tomorrow, and the record's peak ceiling wins over the volume ceiling`() {
-        val run = RunActivity("a1", today.atTime(7, 0), "Run", 5 * METERS_PER_MILE, 2700, 2700, false, null)
+        val run = RunActivity("a1", today.atTime(7, 0).toKotlinLocalDateTime(), "Run", 5 * METERS_PER_MILE, 2700, 2700, false, null)
         val record = RealignInput(null, setOf(DayOfWeek.TUESDAY), DayOfWeek.SUNDAY, PEAK_CEILING, null)
 
         val chart = assertNotNull(realignChart(input(ran = listOf(run), realign = record), proposal()))

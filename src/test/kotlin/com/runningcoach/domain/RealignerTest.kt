@@ -7,6 +7,7 @@ import com.runningcoach.data.PlanOrigin
 import com.runningcoach.domain.rules.LayoffRule
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.withBasis
+import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertTimeoutPreemptively
 import org.junit.jupiter.params.ParameterizedTest
@@ -63,7 +64,8 @@ class RealignerTest {
     }
 
     /** A 5 mi run on [date]. */
-    private fun run(date: LocalDate) = RunActivity("a$date", date.atTime(7, 0), "Run", RUN_MILES * METERS_PER_MILE, 2700, 2700, false, null)
+    private fun run(date: LocalDate) =
+        RunActivity("a$date", date.atTime(7, 0).toKotlinLocalDateTime(), "Run", RUN_MILES * METERS_PER_MILE, 2700, 2700, false, null)
 
     /** A run every day from 4 Jan to yesterday but on the days of [layoff]. */
     private fun history(layoff: DateStretch? = null): List<RunActivity> =

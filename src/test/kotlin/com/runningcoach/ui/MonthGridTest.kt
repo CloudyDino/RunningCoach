@@ -26,6 +26,8 @@ import com.runningcoach.testing.RepoFiles
 import com.runningcoach.ui.components.ChipLook
 import com.runningcoach.ui.theme.DarkExtended
 import com.runningcoach.ui.theme.LightExtended
+import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -68,7 +70,7 @@ class MonthGridTest {
         date: LocalDate,
         paired: Long?,
         distanceM: Double = 8100.0,
-    ) = RunActivity(id, date.atTime(7, 0), "Run", distanceM, 2400, 2460, false, paired)
+    ) = RunActivity(id, date.atTime(7, 0).toKotlinLocalDateTime(), "Run", distanceM, 2400, 2460, false, paired)
 
     @ParameterizedTest
     @CsvSource(
@@ -279,7 +281,7 @@ class MonthGridTest {
                 ),
                 null,
             )
-        val day = stub.startDateLocal.toLocalDate()
+        val day = stub.startDateLocal.date.toJavaLocalDate()
         val workout = event(10, day, easy.id)
 
         val weeks = MonthGrid.build(YearMonth.of(2026, 12), listOf(workout), listOf(stub), mapOf(easy.id to easy), today)

@@ -64,6 +64,7 @@ import com.runningcoach.ui.theme.figure
 import com.runningcoach.ui.theme.headlineUnit
 import com.runningcoach.ui.theme.tileUnit
 import kotlinx.coroutines.delay
+import kotlinx.datetime.toJavaLocalDateTime
 import java.time.Instant
 
 /** How often the "Updated … ago" stamp is read again. */
@@ -374,9 +375,9 @@ private fun RecentRuns(recent: List<RunActivity>) {
         PanelHeader(
             "Recent runs",
             runs.takeIf { it.isNotEmpty() }?.let {
-                "Last ${it.size} · ${it.last().startDateLocal.format(
+                "Last ${it.size} · ${it.last().startDateLocal.toJavaLocalDateTime().format(
                     Dates.dayMonth,
-                )} – ${it.first().startDateLocal.format(Dates.dayMonthYear)}"
+                )} – ${it.first().startDateLocal.toJavaLocalDateTime().format(Dates.dayMonthYear)}"
             },
         )
         if (runs.isEmpty()) {

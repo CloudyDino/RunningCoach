@@ -24,6 +24,7 @@ import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.rules.LayoffRule
 import com.runningcoach.testing.IcuText
 import com.runningcoach.testing.PlanFixtures
+import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -73,7 +74,18 @@ class PlanDeletionRecordTest {
         val runs =
             whole.workouts
                 .filter { it.date < today && it.workout.id != deleted.workout.id }
-                .map { RunActivity("r${it.workout.id}", it.date.atTime(7, 0), "Run", 5000.0, 1800, 1800, false, null) }
+                .map {
+                    RunActivity(
+                        "r${it.workout.id}",
+                        it.date.atTime(7, 0).toKotlinLocalDateTime(),
+                        "Run",
+                        5000.0,
+                        1800,
+                        1800,
+                        false,
+                        null,
+                    )
+                }
         val input = { plan: AnalysedPlan ->
             AnalysisInput(
                 today = today,

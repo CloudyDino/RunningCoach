@@ -1,5 +1,6 @@
 package com.runningcoach.domain
 
+import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -26,7 +27,7 @@ class AnchorTest {
         type: String? = "Run",
     ) = RunActivity(
         id = id,
-        startDateLocal = date.atTime(7, 0),
+        startDateLocal = date.atTime(7, 0).toKotlinLocalDateTime(),
         type = type,
         distanceM = distanceM,
         movingTimeSec = movingTimeSec,
@@ -335,7 +336,7 @@ class AnchorTest {
         val time = (miles * secPerMile).toInt()
         return RunActivity(
             id = id,
-            startDateLocal = today.minusDays(1).atTime(7, 0),
+            startDateLocal = today.minusDays(1).atTime(7, 0).toKotlinLocalDateTime(),
             type = "Run",
             distanceM = miles * METERS_PER_MILE,
             movingTimeSec = time,

@@ -14,6 +14,7 @@ import com.runningcoach.domain.RuleFixtures.session
 import com.runningcoach.domain.RuleFixtures.tRep
 import com.runningcoach.domain.RuleFixtures.workout
 import kotlinx.datetime.toKotlinLocalDate
+import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
@@ -207,7 +208,7 @@ class RulesEngineTest {
             generateSequence(START.minusWeeks(LOOKBACK_WEEKS.toLong())) { it.plusDays(1) }
                 .takeWhile { it < START.minusDays(11) }
                 .filter { it.dayOfWeek in runDays }
-                .map { RunActivity("a$it", it.atTime(7, 0), "Run", mi(5.0), 3000, 3000, false, null) }
+                .map { RunActivity("a$it", it.atTime(7, 0).toKotlinLocalDateTime(), "Run", mi(5.0), 3000, 3000, false, null) }
                 .toList()
         val withLayoff = RulesEngine.analyse(mixedInput().copy(calendarSpans = spans, activities = runs)).map { it.ruleId }.distinct()
         assertEquals(listOf(RuleIds.INJURY_CONFIRM, RuleIds.rule(0), RuleIds.AWAY, RuleIds.LIMITED), withLayoff.take(4), "$withLayoff")
@@ -709,7 +710,16 @@ class RulesEngineTest {
     /** The default anchor on [START] when the only effort is a race [daysAgo] days before, as the analysis selects it. */
     private fun selectedRace(daysAgo: Long): AnchorCandidate? {
         val activity =
-            RunActivity("a1", START.minusDays(daysAgo).atTime(9, 0), "Run", RACE_GPS_M, RACE_SEC.toInt(), RACE_SEC.toInt(), true, null)
+            RunActivity(
+                "a1",
+                START.minusDays(daysAgo).atTime(9, 0).toKotlinLocalDateTime(),
+                "Run",
+                RACE_GPS_M,
+                RACE_SEC.toInt(),
+                RACE_SEC.toInt(),
+                true,
+                null,
+            )
         return AnchorSelector.defaultAnchor(AnchorSelector.candidates(listOf(activity), emptySet(), emptyList(), START), START)
     }
 

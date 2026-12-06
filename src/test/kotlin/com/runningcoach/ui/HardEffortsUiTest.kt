@@ -11,6 +11,7 @@ import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.ThemeMode
+import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import kotlin.test.assertEquals
@@ -28,7 +29,7 @@ class HardEffortsUiTest {
         val time = 5_000
         return RunActivity(
             id = id,
-            startDateLocal = today.minusDays(1).atTime(7, 0),
+            startDateLocal = today.minusDays(1).atTime(7, 0).toKotlinLocalDateTime(),
             type = "Run",
             distanceM = distance,
             movingTimeSec = time,

@@ -31,6 +31,7 @@ import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.Zone
+import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -61,7 +62,7 @@ class LayoffRuleTest {
     private fun run(
         date: LocalDate,
         distanceM: Double? = mi(5.0),
-    ) = RunActivity("a$date", date.atTime(7, 0), "Run", distanceM, 3000, 3000, false, null)
+    ) = RunActivity("a$date", date.atTime(7, 0).toKotlinLocalDateTime(), "Run", distanceM, 3000, 3000, false, null)
 
     private val preBreak =
         generateSequence(preFrom) { it.plusDays(1) }
@@ -414,8 +415,8 @@ class LayoffRuleTest {
         val today = LocalDate.of(2027, 3, 17)
         val inGap = LocalDate.of(2027, 3, 8)
         // intervals.icu shares a Strava import as a stub: no type, name or figures.
-        val stub = RunActivity("stub", inGap.atTime(18, 0), null, null, null, null, false, null)
-        val walk = RunActivity("walk", inGap.plusDays(1).atTime(9, 0), "Walk", mi(2.0), 2400, 2400, false, null)
+        val stub = RunActivity("stub", inGap.atTime(18, 0).toKotlinLocalDateTime(), null, null, null, null, false, null)
+        val walk = RunActivity("walk", inGap.plusDays(1).atTime(9, 0).toKotlinLocalDateTime(), "Walk", mi(2.0), 2400, 2400, false, null)
         val withNonRuns = activities(10, 3) + stub + walk
 
         assertEquals(analyse(activities(10, 3), today), analyse(withNonRuns, today))

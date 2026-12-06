@@ -1,5 +1,6 @@
 package com.runningcoach.domain
 
+import kotlinx.datetime.toJavaLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlin.math.roundToInt
@@ -57,7 +58,7 @@ object Analytics {
         from: LocalDate,
         to: LocalDate,
     ): List<WeekVolume> {
-        val byWeek = activities.filter(::countsForVolume).groupBy { mondayOnOrBefore(it.startDateLocal.toLocalDate()) }
+        val byWeek = activities.filter(::countsForVolume).groupBy { mondayOnOrBefore(it.startDateLocal.date.toJavaLocalDate()) }
         return generateSequence(mondayOnOrBefore(from)) { it.plusWeeks(1) }
             .takeWhile { it <= mondayOnOrBefore(to) }
             .map { weekStart ->
@@ -218,8 +219,12 @@ object Analytics {
         val currentWeek = mondayOnOrBefore(today)
         val from = currentWeek.minusWeeks(weeks)
         return activities
-            .filter { countsForVolume(it) && it.startDateLocal.toLocalDate().let { day -> day >= from && day < currentWeek } }
-            .mapNotNull {
+            .filter {
+                countsForVolume(it) &&
+                    it.startDateLocal.date
+                        .toJavaLocalDate()
+                        .let { day -> day >= from && day < currentWeek }
+            }.mapNotNull {
                 when (unit) {
                     VolumeUnit.DISTANCE_M -> it.distanceM
                     VolumeUnit.TIME_SEC -> it.movingTimeSec?.toDouble()
@@ -257,7 +262,7 @@ object Analytics {
         val days =
             activities
                 .filter(::countsForVolume)
-                .groupBy { it.startDateLocal.toLocalDate() }
+                .groupBy { it.startDateLocal.date.toJavaLocalDate() }
                 .filterKeys { it >= from && it < currentWeek }
                 .mapValues { (_, runs) -> runs.maxOf { it.distanceM ?: 0.0 } }
         val weeks =

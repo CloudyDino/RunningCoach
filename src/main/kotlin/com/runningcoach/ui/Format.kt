@@ -17,6 +17,7 @@ import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.formatMinutes
 import com.runningcoach.domain.formatOneDecimal
 import com.runningcoach.domain.paceSecPerMi
+import kotlinx.datetime.toJavaLocalDateTime
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToLong
 
@@ -147,7 +148,7 @@ fun runCells(
     units: Units,
 ): RunCells =
     RunCells(
-        date = run.startDateLocal.format(Dates.dayMonth),
+        date = run.startDateLocal.toJavaLocalDateTime().format(Dates.dayMonth),
         name = run.name ?: run.type ?: "Run",
         distance = run.distanceM?.let(units::distanceWithUnit) ?: MISSING,
         time = (run.elapsedTimeSec ?: run.movingTimeSec)?.let { formatDuration(it.toLong()) } ?: MISSING,

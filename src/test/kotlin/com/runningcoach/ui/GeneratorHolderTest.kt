@@ -59,6 +59,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
@@ -2270,7 +2271,18 @@ class GeneratorHolderTest {
         val miles = 5.0
         val time = (miles * secPerMile).toInt()
         val start = today.minusDays(daysAgo).atTime(7, 0)
-        return RunActivity(id, start, "Run", miles * METERS_PER_MILE, time, time, race, null, name = name, averageHeartrate = heartRate)
+        return RunActivity(
+            id,
+            start.toKotlinLocalDateTime(),
+            "Run",
+            miles * METERS_PER_MILE,
+            time,
+            time,
+            race,
+            null,
+            name = name,
+            averageHeartrate = heartRate,
+        )
     }
 
     @Test

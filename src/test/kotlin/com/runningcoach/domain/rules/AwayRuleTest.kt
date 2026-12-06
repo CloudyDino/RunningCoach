@@ -57,6 +57,7 @@ import com.runningcoach.domain.Zone
 import com.runningcoach.domain.formatDisplayDate
 import com.runningcoach.domain.formatOneDecimal
 import com.runningcoach.testing.PlanFixtures
+import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -115,7 +116,10 @@ class AwayRuleTest {
     private fun ranOn(
         day: LocalDate,
         input: AnalysisInput,
-    ) = input.copy(activities = input.activities + RunActivity("done", day.atTime(7, 0), "Run", mi(5.0), 3000, 3000, false, null))
+    ) = input.copy(
+        activities =
+            input.activities + RunActivity("done", day.atTime(7, 0).toKotlinLocalDateTime(), "Run", mi(5.0), 3000, 3000, false, null),
+    )
 
     /** Each changed workout's id with what the card does to it: [REMOVED] or the new name. */
     private fun Suggestion.changes(): Map<Long, String?> =
@@ -607,7 +611,7 @@ class AwayRuleTest {
             generateSequence(on.minusWeeks(12)) { it.plusDays(1) }
                 .takeWhile { it < on }
                 .filter { it !in LocalDate.of(2027, 3, 10)..LocalDate.of(2027, 3, 16) }
-                .map { RunActivity("a$it", it.atTime(7, 0), "Run", mi(5.0), 3000, 3000, false, null) }
+                .map { RunActivity("a$it", it.atTime(7, 0).toKotlinLocalDateTime(), "Run", mi(5.0), 3000, 3000, false, null) }
                 .toList()
         val daily = plan((17..30).map { workout(it.toLong(), it, listOf(easyMi(5.0))) })
         val recorded = PlanIntent(awayStretches = listOf(DateStretch(LocalDate.of(2027, 3, 10), LocalDate.of(2027, 3, 16))))

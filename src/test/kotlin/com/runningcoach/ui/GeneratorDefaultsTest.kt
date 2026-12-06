@@ -23,6 +23,7 @@ import com.runningcoach.domain.RunPattern
 import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.testing.PlanFixtures
+import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -101,7 +102,7 @@ class GeneratorDefaultsTest {
             date: LocalDate,
             metres: Double,
             race: Boolean,
-        ) = RunActivity(id, date.atTime(8, 0), "Run", metres, 5900, 5930, race, null)
+        ) = RunActivity(id, date.atTime(8, 0).toKotlinLocalDateTime(), "Run", metres, 5900, 5930, race, null)
         val history =
             listOf(
                 run("old", today.minusDays(60), 10_050.0, true),

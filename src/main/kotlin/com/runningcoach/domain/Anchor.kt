@@ -1,5 +1,6 @@
 package com.runningcoach.domain
 
+import kotlinx.datetime.toJavaLocalDate
 import java.time.LocalDate
 import kotlin.math.abs
 
@@ -148,7 +149,7 @@ object AnchorSelector {
         if (effortDistanceM <= 0.0 || effortSec <= 0.0) return null
         return AnchorCandidate(
             source = if (activity.race) AnchorSource.RACE else AnchorSource.HARD_EFFORT,
-            date = activity.startDateLocal.toLocalDate(),
+            date = activity.startDateLocal.date.toJavaLocalDate(),
             distanceM = effortDistanceM,
             timeSec = effortSec,
             activityId = activity.id,
@@ -184,8 +185,12 @@ object AnchorSelector {
         val from = today.minusWeeks(EASY_PACE_WEEKS)
         val paces =
             runs
-                .filter { it.type in RUN_TYPES && it.startDateLocal.toLocalDate().let { d -> d >= from && d < today } }
-                .filter { !likelyEffort(it, hardEffortIds, null, thresholdHrFloor) }
+                .filter {
+                    it.type in RUN_TYPES &&
+                        it.startDateLocal.date
+                            .toJavaLocalDate()
+                            .let { d -> d >= from && d < today }
+                }.filter { !likelyEffort(it, hardEffortIds, null, thresholdHrFloor) }
                 .filter { (it.distanceM ?: 0.0) >= METERS_PER_MILE && (it.movingTimeSec ?: 0) >= EASY_RUN_MIN_SEC }
                 .mapNotNull { it.paceSecPerMi }
                 .sorted()

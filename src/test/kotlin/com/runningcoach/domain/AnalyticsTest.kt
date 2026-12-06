@@ -1,5 +1,6 @@
 package com.runningcoach.domain
 
+import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
@@ -27,7 +28,7 @@ class AnalyticsTest {
         type: String = "Run",
     ) = RunActivity(
         id = "i$date$type$distanceM",
-        startDateLocal = date.atTime(7, 0),
+        startDateLocal = date.atTime(7, 0).toKotlinLocalDateTime(),
         type = type,
         distanceM = distanceM,
         movingTimeSec = movingTimeSec,

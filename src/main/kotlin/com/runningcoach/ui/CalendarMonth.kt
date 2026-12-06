@@ -20,6 +20,7 @@ import com.runningcoach.domain.leaves
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.volume
 import com.runningcoach.domain.volumeOf
+import kotlinx.datetime.toJavaLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -258,7 +259,7 @@ object MonthGrid {
         val runDistance =
             activities
                 .filter { it.type in RUN_TYPES }
-                .groupBy { it.startDateLocal.toLocalDate() }
+                .groupBy { it.startDateLocal.date.toJavaLocalDate() }
                 .mapValues { (_, runs) -> runs.sumOf { it.distanceM ?: 0.0 } }
         return generateSequence(first) { it.plusWeeks(1) }
             .takeWhile { it <= last }
@@ -333,7 +334,7 @@ object MonthGrid {
                 .filter { it.type in RUN_TYPES && (it.pairedEventId == null || it.pairedEventId !in pairedIds) }
                 .map { run ->
                     DayEntry(
-                        date = run.startDateLocal.toLocalDate(),
+                        date = run.startDateLocal.date.toJavaLocalDate(),
                         title = run.name?.takeIf { it.isNotBlank() } ?: "Run",
                         state = EntryState.UNPLANNED,
                         zone = null,
@@ -350,7 +351,7 @@ object MonthGrid {
                 .filter { it.type == null }
                 .map { activity ->
                     DayEntry(
-                        date = activity.startDateLocal.toLocalDate(),
+                        date = activity.startDateLocal.date.toJavaLocalDate(),
                         title = UNSHARED_TITLE,
                         state = EntryState.UNSHARED,
                         zone = null,

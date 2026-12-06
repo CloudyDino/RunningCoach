@@ -7,6 +7,8 @@ import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.domain.rules.LayoffRule
 import com.runningcoach.testing.PlanFixtures
+import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
@@ -41,7 +43,16 @@ class TooHardPlanTest {
     private fun run(
         date: LocalDate,
         distance: Double,
-    ) = RunActivity("a$date", date.atTime(7, 0), "Run", distance, (distance / mile * 600).toInt(), null, false, null)
+    ) = RunActivity(
+        "a$date",
+        date.atTime(7, 0).toKotlinLocalDateTime(),
+        "Run",
+        distance,
+        (distance / mile * 600).toInt(),
+        null,
+        false,
+        null,
+    )
 
     /** [miles] a week over five runs in each week from [from]'s Monday, the runs before [until] only. */
     private fun steady(
@@ -385,7 +396,7 @@ class TooHardPlanTest {
         val recent = plan(history = sane, start = lastWeek)
         val analysedRecent = analysed(recent)
         val light =
-            sane.filter { it.startDateLocal.toLocalDate() < lastWeek.minusWeeks(1) } +
+            sane.filter { it.startDateLocal.date.toJavaLocalDate() < lastWeek.minusWeeks(1) } +
                 steady(PRE_MILES / 2, lastWeek.minusWeeks(1), lastWeek)
         val history = light + followed(analysedRecent, 0.5, today)
         assertEquals(emptyList(), realignCards(input(recent, history, athleteBasis = recent.spec.basis)), "pre-plan week")
@@ -395,7 +406,7 @@ class TooHardPlanTest {
         val leadIn = plan(history = sane, start = wednesday)
         val analysedLeadIn = analysed(leadIn)
         assertEquals(1, analysedLeadIn.leadInWeeks)
-        val underRun = sane.filter { it.startDateLocal.toLocalDate() < wednesday } + followed(analysedLeadIn, 0.5, today)
+        val underRun = sane.filter { it.startDateLocal.date.toJavaLocalDate() < wednesday } + followed(analysedLeadIn, 0.5, today)
         assertEquals(emptyList(), realignCards(input(leadIn, underRun, athleteBasis = leadIn.spec.basis)), "lead-in week")
     }
 
@@ -425,7 +436,11 @@ class TooHardPlanTest {
     fun `AC 22 a too-hard plan after a layoff gives one card, with the too-hard reason and the layoff's return`() {
         val (plan, pre) = overreached()
         val layoff = DateStretch(today.minusDays(10), today.minusDays(1))
-        val history = (pre + steady(12.0, planStart, today)).filterNot { it.startDateLocal.toLocalDate() in layoff.first..layoff.last }
+        val history =
+            (pre + steady(12.0, planStart, today)).filterNot {
+                it.startDateLocal.date.toJavaLocalDate() in
+                    layoff.first..layoff.last
+            }
 
         val card = realignCards(input(plan, history)).single()
 
@@ -441,7 +456,11 @@ class TooHardPlanTest {
     fun `AC 5 a plan shifted later after a layoff is still judged, and gets the card once a shifted week is done`() {
         val (plan, pre) = overreached()
         val layoff = DateStretch(today.minusDays(10), today.minusDays(1))
-        val history = (pre + steady(12.0, planStart, today)).filterNot { it.startDateLocal.toLocalDate() in layoff.first..layoff.last }
+        val history =
+            (pre + steady(12.0, planStart, today)).filterNot {
+                it.startDateLocal.date.toJavaLocalDate() in
+                    layoff.first..layoff.last
+            }
         val shift = Realigner.propose(input(plan, history), option = RealignOption.SHIFT_LATER)
         val shifted = assertNotNull(shift.shifted)
         // Accepted, then run short of it for two weeks, so its first full week is done.
@@ -463,7 +482,7 @@ class TooHardPlanTest {
         // Two weeks missed, so the shift is exactly two weeks and the shifted plan runs again from today.
         val layoff = DateStretch(today.minusDays(14), today.minusDays(1))
         val history =
-            (pre + steady(12.0, planStart, today)).filterNot { it.startDateLocal.toLocalDate() in layoff.first..layoff.last } +
+            (pre + steady(12.0, planStart, today)).filterNot { it.startDateLocal.date.toJavaLocalDate() in layoff.first..layoff.last } +
                 run(layoff.first.minusDays(1), 2 * mile)
         val shift = Realigner.propose(input(plan, history), option = RealignOption.SHIFT_LATER)
         val shifted = assertNotNull(shift.shifted)
@@ -650,7 +669,11 @@ class TooHardPlanTest {
         // Then ten days missed.
         val later = today.plusWeeks(1)
         val layoff = DateStretch(later.minusDays(10), later.minusDays(1))
-        val history = (pre + steady(12.0, planStart, later)).filterNot { it.startDateLocal.toLocalDate() in layoff.first..layoff.last }
+        val history =
+            (pre + steady(12.0, planStart, later)).filterNot {
+                it.startDateLocal.date.toJavaLocalDate() in
+                    layoff.first..layoff.last
+            }
         val input = input(plan, history, later).copy(rejectedFingerprints = setOf(rejected.fingerprint))
 
         val card = realignCards(input).single()
@@ -671,7 +694,11 @@ class TooHardPlanTest {
         val rejected = realignCards(input(plan, pre + steady(12.0, planStart, today))).single()
         val later = today.plusWeeks(1)
         val layoff = DateStretch(later.minusDays(10), later.minusDays(3))
-        val history = (pre + steady(12.0, planStart, later)).filterNot { it.startDateLocal.toLocalDate() in layoff.first..layoff.last }
+        val history =
+            (pre + steady(12.0, planStart, later)).filterNot {
+                it.startDateLocal.date.toJavaLocalDate() in
+                    layoff.first..layoff.last
+            }
         val built = { day: LocalDate ->
             input(plan, history, later, intent = plan.intent.copy(builtOn = day)).copy(rejectedFingerprints = setOf(rejected.fingerprint))
         }

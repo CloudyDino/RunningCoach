@@ -166,7 +166,7 @@ class AthleteSession(
         today: LocalDate,
     ): List<RunActivity> =
         activities(mondayOnOrBefore(today).minusWeeks(Analytics.ESTABLISHED_LOOKBACK_WEEKS), from.minusDays(1))
-            .filter { it.startDateLocal.toLocalDate() < from }
+            .filter { it.startDateLocal.date.toJavaLocalDate() < from }
 
     /** The selected athlete's wellness records from [oldest] to [newest]. */
     suspend fun wellness(

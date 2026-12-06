@@ -35,6 +35,7 @@ import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.mondayOnOrBefore
+import kotlinx.datetime.toJavaLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate
 
@@ -356,7 +357,7 @@ class AnalysisService(
         val workoutIdByEvent = moved + events.mapNotNull { e -> e.planWorkoutId?.let { e.id to it } }
         val completed =
             activities.mapNotNull { a ->
-                a.pairedEventId?.let(workoutIdByEvent::get)?.let { CompletedWorkout(it, a.startDateLocal.toLocalDate()) }
+                a.pairedEventId?.let(workoutIdByEvent::get)?.let { CompletedWorkout(it, a.startDateLocal.date.toJavaLocalDate()) }
             }
 
         val injuryReports = settings.injuryReports.map(DtoMapping::injuryReport)

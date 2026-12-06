@@ -37,6 +37,7 @@ import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.parseGoalTime
+import kotlinx.datetime.toJavaLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -192,9 +193,9 @@ internal object GeneratorDefaults {
         if (form.planType != PlanType.POST_RACE || form.postRaceDate != null) return form
         val race =
             loaded.historyRuns
-                .filter { it.race && it.startDateLocal.toLocalDate() < today && (it.distanceM ?: 0.0) > 0.0 }
+                .filter { it.race && it.startDateLocal.date.toJavaLocalDate() < today && (it.distanceM ?: 0.0) > 0.0 }
                 .maxByOrNull { it.startDateLocal } ?: return form
-        val date = race.startDateLocal.toLocalDate()
+        val date = race.startDateLocal.date.toJavaLocalDate()
         val distance = checkNotNull(race.distanceM)
         val raceRun = AnchorSelector.STANDARD_DISTANCES_M.minBy { abs(ln(distance / it)) }
         // The start, shared by every plan type, moves only when it would fall before the day after the race.

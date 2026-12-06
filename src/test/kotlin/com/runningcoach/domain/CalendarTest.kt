@@ -1,5 +1,6 @@
 package com.runningcoach.domain
 
+import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import kotlin.test.assertEquals
@@ -19,7 +20,7 @@ class CalendarTest {
     private fun activity(
         id: String,
         pairedEventId: Long?,
-    ) = RunActivity(id, monday.atTime(7, 0), "Run", 5000.0, 1500, 1500, race = false, pairedEventId = pairedEventId)
+    ) = RunActivity(id, monday.atTime(7, 0).toKotlinLocalDateTime(), "Run", 5000.0, 1500, 1500, race = false, pairedEventId = pairedEventId)
 
     @Test
     fun `dates group into maximal stretches of consecutive days, earliest first, whatever their order`() {

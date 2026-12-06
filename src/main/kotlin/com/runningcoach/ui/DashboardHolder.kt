@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import java.time.Instant
 import java.time.LocalDate
@@ -223,7 +224,7 @@ class DashboardHolder(
         // Read once: the lookback before this week also holds the past weeks' workouts the runs were paired with.
         val read = session.eventsWithLookback(monday, last)
         val events = EventSpans.overlapping(read, monday, last)
-        val thisWeeksRuns = activities.filter { it.startDateLocal.toLocalDate() >= monday }
+        val thisWeeksRuns = activities.filter { it.startDateLocal.date.toJavaLocalDate() >= monday }
         val moved = MovedEvents.of(record, planId, session.ownerId, athleteId, read)
         val entries = MonthGrid.entries(events, thisWeeksRuns, workouts.associateBy { it.id }, today, moved, record.walksCountedIn)
         val until = today.plusDays(UPCOMING_DAYS.toLong())

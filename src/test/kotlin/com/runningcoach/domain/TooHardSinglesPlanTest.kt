@@ -5,6 +5,7 @@ import com.runningcoach.app.realignInput
 import com.runningcoach.app.revisable
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.testing.PlanFixtures
+import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -32,7 +33,16 @@ class TooHardSinglesPlanTest {
         date: LocalDate,
         seconds: Double,
         id: String = "a$date",
-    ) = RunActivity(id, date.atTime(7, 0), "Run", seconds / 600 * METERS_PER_MILE, seconds.toInt(), null, false, null)
+    ) = RunActivity(
+        id,
+        date.atTime(7, 0).toKotlinLocalDateTime(),
+        "Run",
+        seconds / 600 * METERS_PER_MILE,
+        seconds.toInt(),
+        null,
+        false,
+        null,
+    )
 
     /** Ten steady weeks of [minutes] a week over five runs before the plan's start. */
     private fun prePlan(minutes: Double): List<RunActivity> =

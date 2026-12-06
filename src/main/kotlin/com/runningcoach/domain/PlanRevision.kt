@@ -1,5 +1,6 @@
 package com.runningcoach.domain
 
+import kotlinx.datetime.toJavaLocalDate
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
@@ -66,7 +67,15 @@ object PlanRevision {
     fun firstChangeableDay(
         today: LocalDate,
         activities: List<RunActivity>,
-    ): LocalDate = if (activities.any { it.type in RUN_TYPES && it.startDateLocal.toLocalDate() == today }) today.plusDays(1) else today
+    ): LocalDate =
+        if (activities.any {
+                it.type in RUN_TYPES && it.startDateLocal.date.toJavaLocalDate() == today
+            }
+        ) {
+            today.plusDays(1)
+        } else {
+            today
+        }
 
     /**
      * The workouts of [dated], each with its date, that fall after [after], the day before the revision's first day

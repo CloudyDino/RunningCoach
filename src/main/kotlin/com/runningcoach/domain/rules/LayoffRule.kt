@@ -17,6 +17,7 @@ import com.runningcoach.domain.formatShortDate
 import com.runningcoach.domain.formatVolume
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.stretchesOf
+import kotlinx.datetime.toJavaLocalDate
 import java.time.LocalDate
 
 /** `R/AGENTS.md` §6 rule 0: after six or more days missed, rebuild with easy running before anything else. */
@@ -118,7 +119,7 @@ internal object LayoffRule {
         val runDays =
             input.activities
                 .filter(Analytics::countsForVolume)
-                .map { it.startDateLocal.toLocalDate() }
+                .map { it.startDateLocal.date.toJavaLocalDate() }
                 .toSet()
         val illDays =
             input.calendarSpans

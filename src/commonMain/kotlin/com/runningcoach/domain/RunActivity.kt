@@ -1,7 +1,6 @@
 package com.runningcoach.domain
 
-import java.time.LocalDate
-import java.time.LocalDateTime
+import kotlinx.datetime.LocalDateTime
 
 /**
  * A completed activity as the domain sees it. [elapsedTimeSec] includes stopped time and is the anchor's time
@@ -34,11 +33,4 @@ data class ActivityInterval(
     val type: String,
     val elapsedTimeSec: Int,
     val distanceM: Double,
-)
-
-/** A race result the user entered by hand. */
-data class ManualRaceResult(
-    val date: LocalDate,
-    val distanceM: Double,
-    val timeSec: Double,
 )
