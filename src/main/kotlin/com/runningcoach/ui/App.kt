@@ -90,6 +90,7 @@ import com.runningcoach.ui.theme.badge
 import com.runningcoach.ui.theme.brand
 import com.runningcoach.ui.theme.caption
 import com.runningcoach.ui.theme.ext
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 
 /** Top-level pages shown once connected, in sidebar order. */
@@ -186,6 +187,23 @@ fun Brand(
 }
 
 /**
+ * The session's calendar on [scope]: a plan written, a move saved, a workout deleted or a sick, injured or holiday entry
+ * changed there marks [suggestions]' analysis out of date (availability SPEC AC 105).
+ */
+internal fun calendarHolder(
+    session: AthleteSession,
+    scope: CoroutineScope,
+    suggestions: SuggestionsHolder,
+): CalendarHolder =
+    CalendarHolder(
+        session,
+        scope,
+        onDeleted = suggestions::markStale,
+        onSpansChanged = suggestions::markStale,
+        onMoved = suggestions::markStale,
+    )
+
+/**
  * The connected app: sidebar (or rail) and the [tab] page, with the keyboard shortcuts ([router]) and their list. A new
  * session gets fresh holders on the session's own scope, which logging out or replacing the key cancels, and waits for,
  * before it closes the session's client.
@@ -226,16 +244,7 @@ private fun Shell(
     val summaries = remember { AthleteSummariesHolder(session, sessionScope, suggestions.pendingWritable) }
     // A plan written, a move saved, a workout deleted or a sick, injured or holiday entry changed on another tab changes
     // what the analysis finds; a plan the builder applied is the one to analyse next, not the one it replaced (COR-1).
-    val calendar =
-        remember {
-            CalendarHolder(
-                session,
-                sessionScope,
-                onDeleted = suggestions::markStale,
-                onSpansChanged = suggestions::markStale,
-                onMoved = suggestions::markStale,
-            )
-        }
+    val calendar = remember { calendarHolder(session, sessionScope, suggestions) }
     // A plan is written in the display unit (QA-6).
     val units = LocalUnits.current
     val generator =
@@ -324,7 +333,7 @@ private fun Shell(
                 suggestionCount,
                 calendar.state
                     .collectAsState()
-                    .value.savingMove,
+                    .value.lockHint,
             )
             VerticalDivider(color = MaterialTheme.colorScheme.outline)
             Box(Modifier.weight(1f).fillMaxHeight()) {
@@ -355,7 +364,7 @@ private fun Sidebar(
     onTab: (AppTab) -> Unit,
     rail: Boolean,
     suggestionCount: Int,
-    savingMove: Boolean,
+    lockHint: String?,
 ) {
     val width: Dp = if (rail) RailWidth else SidebarWidth
     val status by session.client.status.collectAsState()
@@ -369,7 +378,15 @@ private fun Sidebar(
         verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
         Box(Modifier.padding(start = if (rail) 0.dp else Spacing.ml, top = Spacing.xs, bottom = Spacing.xl)) { Brand(showName = !rail) }
-        AthleteSwitcher(session, connect, summaries, onManage = { onTab(AppTab.SETTINGS) }, rail = rail, locked = savingMove)
+        AthleteSwitcher(
+            session,
+            connect,
+            summaries,
+            onManage = { onTab(AppTab.SETTINGS) },
+            rail = rail,
+            locked = lockHint != null,
+            lockedHint = lockHint ?: CalendarHolder.SAVING_MOVE,
+        )
         Spacer(Modifier.height(Spacing.ml))
         AppTab.entries.filter { it != AppTab.SETTINGS }.forEach { entry ->
             NavItem(entry, tab == entry, rail, if (entry == AppTab.SUGGESTIONS) suggestionCount else 0) { onTab(entry) }
@@ -499,7 +516,8 @@ private fun NavItem(
 /**
  * The selected athlete by name with a chevron; opens a menu of every athlete, each with this week's line and attention
  * flag, and a link to manage them (AC 76, SPEC AC 101, 102). Opening it reads the other athletes' weeks again. While
- * [locked], a move's save running, it does not open and says so, so the athlete and the plan shown stay (move-B RR-2).
+ * [locked], a move's save or a deletion running, it does not open and says so ([lockedHint]), so the athlete and the
+ * plan shown stay (move-B RR-2, COR-4).
  */
 @Composable
 fun AthleteSwitcher(
@@ -509,6 +527,7 @@ fun AthleteSwitcher(
     onManage: () -> Unit,
     rail: Boolean,
     locked: Boolean = false,
+    lockedHint: String = CalendarHolder.SAVING_MOVE,
 ) {
     val ids by session.athletes.collectAsState()
     val selected by session.selectedAthleteId.collectAsState()
@@ -537,7 +556,7 @@ fun AthleteSwitcher(
             ) {
                 Avatar(names.nameOf(selected), athleteColor(index), flag = flagged)
                 Text(
-                    if (locked) CalendarHolder.SAVING_MOVE else firstName(names.nameOf(selected)),
+                    if (locked) lockedHint else firstName(names.nameOf(selected)),
                     Modifier.padding(top = Spacing.xxs),
                     style = MaterialTheme.typography.caption,
                     color = colors.onSurfaceVariant,
@@ -554,7 +573,7 @@ fun AthleteSwitcher(
                 fillWidth = true,
                 leading = { Avatar(names.nameOf(selected), athleteColor(index), flag = flagged) },
                 enabled = !locked,
-                subtitle = if (locked) CalendarHolder.SAVING_MOVE else athleteSubtitle(selected == session.ownerId, ids.size),
+                subtitle = if (locked) lockedHint else athleteSubtitle(selected == session.ownerId, ids.size),
                 shape = MaterialTheme.shapes.medium,
                 contentPadding = PaddingValues(horizontal = Spacing.ml, vertical = Spacing.ml),
             )

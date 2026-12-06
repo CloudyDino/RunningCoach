@@ -66,6 +66,20 @@ internal class MoveCalendar(
     // Whether a folder workout's removal is refused with a 400, leaving it in the folder.
     var refuseWorkoutRemoval = false
 
+    // Whether the athlete's events read answers a 400, as with intervals.icu out of reach.
+    var failEventReads = false
+
+    // Whether an event removal is refused with a 400, the event left; with [offlineOnEventRemoval] the events read fails
+    // from then on too, so nothing tells whether it landed (availability COR-1).
+    var refuseEventRemoval = false
+    var offlineOnEventRemoval = false
+
+    // When set, an event or folder workout removal waits for it before it is answered, and completes its reached signal.
+    var eventRemovalGate: CompletableDeferred<Unit>? = null
+    val eventRemovalReached = CompletableDeferred<Unit>()
+    var workoutRemovalGate: CompletableDeferred<Unit>? = null
+    val workoutRemovalReached = CompletableDeferred<Unit>()
+
     class Workout(
         val id: Long,
         val folderId: Long,
@@ -159,6 +173,7 @@ internal class MoveCalendar(
                 respondJson(runs.joinToString(",", "[", "]"))
             }
             server.on(HttpMethod.Get, "/athlete/$athlete/events") { request ->
+                if (failEventReads) return@on respondJson("{}", HttpStatusCode.BadRequest)
                 val oldest = request.url.parameters["oldest"]
                 val listed =
                     if (athlete ==
@@ -233,11 +248,21 @@ internal class MoveCalendar(
             respondJson(eventJson(event))
         }
         server.on(HttpMethod.Delete, "/athlete/$OWNER/events/\\d+") { request ->
+            eventRemovalGate?.let {
+                eventRemovalReached.complete(Unit)
+                it.await()
+            }
+            if (offlineOnEventRemoval) failEventReads = true
+            if (refuseEventRemoval) return@on respondJson("{}", HttpStatusCode.BadRequest)
             val id = request.url.encodedPath.substringAfterLast('/')
             events.removeIf { "${it.id}" == id }
             respondJson("{}")
         }
         server.on(HttpMethod.Delete, "/athlete/$OWNER/workouts/\\d+") { request ->
+            workoutRemovalGate?.let {
+                workoutRemovalReached.complete(Unit)
+                it.await()
+            }
             if (refuseWorkoutRemoval) return@on respondJson("{}", HttpStatusCode.BadRequest)
             val id = request.url.encodedPath.substringAfterLast('/')
             workouts.removeIf { "${it.id}" == id }

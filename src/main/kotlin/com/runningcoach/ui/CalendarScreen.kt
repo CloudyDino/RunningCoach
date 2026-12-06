@@ -218,8 +218,8 @@ fun CalendarScreen(
                 IconAction(AppIcons.Refresh, "Refresh", { holder.refresh() }, enabled = !state.loading)
                 if (state.folders.isNotEmpty()) {
                     val folder = state.folders.firstOrNull { it.id == state.selectedFolderId }
-                    // No other plan while a move saves, so its outcome stays in view (move-B RR-2).
-                    if (state.savingMove) Muted(CalendarHolder.SAVING_MOVE, Modifier.align(Alignment.CenterVertically))
+                    // No other plan while a move saves or a deletion is sent, so its outcome stays in view (move-B RR-2, COR-4).
+                    state.lockHint?.let { Muted(it, Modifier.align(Alignment.CenterVertically)) }
                     Dropdown<FolderSnapshot?>(
                         state.folders,
                         folder,
@@ -227,7 +227,7 @@ fun CalendarScreen(
                         { f -> f?.let { holder.selectFolder(it.id) } },
                         Modifier.widthIn(max = 340.dp),
                         prefix = "Plan",
-                        enabled = !state.savingMove,
+                        enabled = state.lockHint == null,
                         subtitleOf = { f -> "Applied".takeIf { f != null && f.id == state.appliedPlanId } },
                     )
                 }

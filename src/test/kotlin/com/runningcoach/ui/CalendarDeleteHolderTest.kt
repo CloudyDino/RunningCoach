@@ -5,12 +5,14 @@ import com.runningcoach.app.MoveEntryStatus
 import com.runningcoach.app.WorkoutDeleteService
 import com.runningcoach.data.DeletionState
 import com.runningcoach.domain.MoveCheck
+import com.runningcoach.ui.MoveCalendar.Companion.COACHED
 import com.runningcoach.ui.MoveCalendar.Companion.EVENT_OFFSET
 import com.runningcoach.ui.MoveCalendar.Companion.NOTE_ID
 import com.runningcoach.ui.MoveCalendar.Companion.OTHER
 import com.runningcoach.ui.MoveCalendar.Companion.OTHER_EVENT_ID
 import com.runningcoach.ui.MoveCalendar.Companion.OWNER
 import com.runningcoach.ui.MoveCalendar.Companion.PLAN
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -196,5 +198,125 @@ class CalendarDeleteHolderTest {
                     .getValue(81)
                     .state,
             )
+        }
+
+    @Test
+    fun `COR-1 a deletion whose outcome no read tells keeps the workout on the grid, listed to check again until a check finds out`() =
+        runTest {
+            calendar.refuseEventRemoval = true
+            calendar.offlineOnEventRemoval = true
+            val holder = loaded()
+            holder.checked(81)
+
+            holder.confirmDelete()!!.join()
+
+            assertTrue(
+                holder.state.value.delete
+                    ?.error
+                    .orEmpty()
+                    .startsWith(WorkoutDeleteService.NOT_KNOWN),
+            )
+            holder.refresh().join()
+            assertEquals(
+                listOf(UnfinishedDelete(81, "Easy 4 mi", calendar.date(3), pending = true)),
+                holder.state.value.unfinishedDeletes,
+            )
+            // Still offline, Check again cannot tell either.
+            holder.checkDeletes()!!.join()
+            assertEquals(CalendarHolder.STILL_NOT_KNOWN, holder.state.value.retryError)
+
+            // Back online the workout is still on the grid, as its event is.
+            calendar.failEventReads = false
+            holder.refresh().join()
+            assertTrue(holder.entries().any { it.workout?.id == 81L }, "${holder.entries()}")
+            holder.checkDeletes()!!.join()
+            holder.refresh().join()
+
+            assertNull(holder.state.value.retryError)
+            assertEquals(emptyList(), holder.state.value.unfinishedDeletes)
+            assertEquals(
+                emptyMap(),
+                calendar.store
+                    .load()
+                    .plans
+                    .getValue("$PLAN")
+                    .deletedWorkouts,
+            )
+            assertTrue(holder.entries().any { it.workout?.id == 81L })
+            assertEquals(
+                listOf("DELETE /athlete/$OWNER/events/${EVENT_OFFSET + 81}"),
+                calendar.server.writes().map { "${it.method} ${it.path}" },
+            )
+        }
+
+    @Test
+    fun `COR-4 while a deletion is sent the plan picker changes nothing and says so, and frees again on its outcome`() =
+        runTest {
+            val gate = CompletableDeferred<Unit>()
+            calendar.eventRemovalGate = gate
+            val holder = loaded()
+            holder.checked(81)
+
+            val confirm = holder.confirmDelete()!!
+            calendar.eventRemovalReached.await()
+            assertEquals(CalendarHolder.DELETING, holder.state.value.lockHint)
+            holder.selectFolder(OTHER).join()
+            assertEquals(PLAN, holder.state.value.selectedFolderId)
+            assertTrue(holder.state.value.deleting)
+
+            gate.complete(Unit)
+            confirm.join()
+
+            assertEquals(
+                WORKOUT_DELETED,
+                holder.state.value.delete
+                    ?.outcome,
+            )
+            assertNull(holder.state.value.lockHint)
+            holder.selectFolder(OTHER).join()
+            assertEquals(OTHER, holder.state.value.selectedFolderId)
+        }
+
+    @Test
+    fun `COR-5 a retry's error shows only while the athlete and the plan it ran for are still selected`() =
+        runTest {
+            calendar.refuseWorkoutRemoval = true
+            session = calendar.session(COACHED)
+            val holder = CalendarHolder(session, backgroundScope)
+            holder.refresh().join()
+            holder.checked(81)
+            holder.confirmDelete()!!.join()
+            holder.refresh().join()
+            assertEquals(
+                listOf(81L),
+                holder.state.value.unfinishedDeletes
+                    .map { it.workoutId },
+            )
+
+            // Another plan chosen while the retry runs.
+            val gate = CompletableDeferred<Unit>()
+            calendar.workoutRemovalGate = gate
+            val retry = holder.retryDelete(81)!!
+            calendar.workoutRemovalReached.await()
+            holder.selectFolder(OTHER).join()
+            gate.complete(Unit)
+            retry.join()
+            assertNull(holder.state.value.retryError)
+
+            // Back on the plan, it shows.
+            holder.selectFolder(PLAN).join()
+            calendar.workoutRemovalGate = null
+            holder.retryDelete(81)!!.join()
+            assertTrue(
+                holder.state.value.retryError
+                    .orEmpty()
+                    .startsWith(WorkoutDeleteService.NOT_FROM_FOLDER),
+            )
+
+            // Another athlete selected before it finishes.
+            val second = holder.retryDelete(81)!!
+            session.select(COACHED)
+            second.join()
+            assertNull(holder.state.value.retryError)
         }
 }

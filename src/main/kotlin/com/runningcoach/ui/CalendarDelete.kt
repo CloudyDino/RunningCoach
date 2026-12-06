@@ -41,10 +41,21 @@ internal const val CHANGE_BUSY = "Another change is being saved; try again."
 /** The deletion's line once a read-back check failed, naming the failing checks (AC 104). */
 internal fun checkFailed(report: VerificationReport): String = "Deleted, but the check failed: ${report.failing.joinToString { it.name }}."
 
-/** The page's line for [unfinished], a deleted workout its plan folder still holds (SPEC-5). */
-internal fun unfinishedLine(unfinished: UnfinishedDelete): String =
-    "${unfinished.title}, ${unfinished.date.format(Dates.weekdayDayMonth)}, was removed from your calendar but is still in " +
-        "the plan folder."
+/**
+ * The page's line for [unfinished]: a deleted workout its plan folder still holds (SPEC-5), or one whose deletion may not
+ * have gone through, which stays in the plan meanwhile (COR-1).
+ */
+internal fun unfinishedLine(unfinished: UnfinishedDelete): String {
+    val workout = "${unfinished.title}, ${unfinished.date.format(Dates.weekdayDayMonth)}"
+    return if (unfinished.pending) {
+        "Couldn't tell whether $workout was deleted; it stays in the plan until checked."
+    } else {
+        "$workout, was removed from your calendar but is still in the plan folder."
+    }
+}
+
+/** The action of a deletion whose outcome is not known, which reads intervals.icu again to find out (COR-1). */
+internal const val CHECK_AGAIN = "Check again"
 
 /**
  * The drawer's deletion of its workout (availability SPEC AC 78–105), as [holder] keeps it in [delete]: "Delete
@@ -106,7 +117,10 @@ private fun DeleteCheckView(
     }
 }
 
-/** The page's notice of [unfinished] with its Retry, which removes it from the plan folder again (SPEC-5). */
+/**
+ * The page's notice of [unfinished] with its Retry, which removes it from the plan folder again (SPEC-5), or, while its
+ * outcome is not known, Check again (COR-1).
+ */
 @Composable
 internal fun UnfinishedDeleteNotice(
     unfinished: UnfinishedDelete,
@@ -114,6 +128,10 @@ internal fun UnfinishedDeleteNotice(
     holder: CalendarHolder,
 ) {
     Notice(unfinishedLine(unfinished), tone = Tone.ATTENTION) {
-        AppButton("Retry", { holder.retryDelete(unfinished.workoutId) }, enabled = !retrying, busy = retrying)
+        if (unfinished.pending) {
+            AppButton(CHECK_AGAIN, { holder.checkDeletes() }, enabled = !retrying, busy = retrying)
+        } else {
+            AppButton("Retry", { holder.retryDelete(unfinished.workoutId) }, enabled = !retrying, busy = retrying)
+        }
     }
 }

@@ -349,6 +349,75 @@ class CalendarMoveUiTest {
     }
 
     @Test
+    fun `availability COR-4 while a deletion is sent, the plan picker and the athlete switcher are disabled and say Deleting`() {
+        val calendar = MoveCalendar(dir)
+        val session = calendar.session(MoveCalendar.COACHED)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val holder = CalendarHolder(session, scope)
+            val connect = ConnectHolder(session.services, scope)
+            val summaries = AthleteSummariesHolder(session, scope, MutableStateFlow(emptyMap()))
+            runBlocking {
+                holder.state.first { s -> !s.loading && s.weeks.any { w -> w.days.any { it.entries.isNotEmpty() } } }
+                holder.select(
+                    holder.state.value.weeks
+                        .flatMap { w -> w.days.flatMap { it.entries } }
+                        .single { it.workout?.id == 81L },
+                )
+                holder.state.first { it.delete?.status == MoveEntryStatus.Enabled }
+                holder.openDeleteCheck()!!.join()
+            }
+            val gate = CompletableDeferred<Unit>()
+            calendar.eventRemovalGate = gate
+            runComposeUiTest {
+                setContent {
+                    CompositionLocalProvider(LocalWindowWidth provides OVERLAID) {
+                        RunningCoachTheme(ThemeMode.DARK) {
+                            Row {
+                                val hint =
+                                    holder.state
+                                        .collectAsState()
+                                        .value.lockHint
+                                Box(Modifier.width(280.dp)) {
+                                    AthleteSwitcher(
+                                        session,
+                                        connect,
+                                        summaries,
+                                        {},
+                                        rail = false,
+                                        locked = hint != null,
+                                        lockedHint = hint ?: CalendarHolder.SAVING_MOVE,
+                                    )
+                                }
+                                CalendarScreen(holder)
+                            }
+                        }
+                    }
+                }
+                waitForIdle()
+                onNode(hasText("Plan", substring = true) and hasClickAction()).assertIsEnabled()
+
+                val confirm = holder.confirmDelete()!!
+                runBlocking { withTimeout(TIMEOUT_MS) { calendar.eventRemovalReached.await() } }
+                awaitState(holder) { it.deleting }
+
+                assertEquals(2, onAllNodesWithText("Deleting…").fetchSemanticsNodes().size)
+                onNode(hasText("Plan", substring = true) and hasClickAction()).assertIsNotEnabled()
+                onNode(hasText(OWNER, substring = true) and hasClickAction()).assertIsNotEnabled()
+
+                gate.complete(Unit)
+                runBlocking { withTimeout(TIMEOUT_MS) { confirm.join() } }
+                awaitState(holder) { !it.deleting }
+                assertEquals(0, onAllNodesWithText("Deleting…").fetchSemanticsNodes().size)
+                onNode(hasText("Plan", substring = true) and hasClickAction()).assertIsEnabled()
+            }
+        } finally {
+            scope.cancel()
+            session.close()
+        }
+    }
+
+    @Test
     fun `AC 74 with the keyboard alone a workout is moved, a preview cancelled, and a deviation accepted with a reason`() =
         onCalendar(OVERLAID, prepare = {
             it.store.updateAthlete(OWNER) { s -> s.copy(awayPeriods = listOf(AwayPeriodRecord("2027-03-08", "2027-03-08"))) }
