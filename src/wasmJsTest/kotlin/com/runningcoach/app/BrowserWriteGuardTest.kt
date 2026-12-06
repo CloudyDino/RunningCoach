@@ -163,7 +163,7 @@ private fun tryInIframe(name: String): Promise<JsBoolean> =
         """,
     )
 
-private fun installFakeLocksIfNeeded(): Unit =
+internal fun installFakeLocksIfNeeded(): Unit =
     js(
         """
         {

@@ -6,6 +6,19 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.promise
 import kotlin.js.Promise
 
+/** Resource names used by every same-origin write, including preference imports. */
+internal object BrowserWriteResources {
+    fun ownerLibrary(ownerId: String): String {
+        require(ownerId.isNotBlank())
+        return "owner-library:$ownerId"
+    }
+
+    fun athlete(athleteId: String): String {
+        require(athleteId.isNotBlank())
+        return "athlete:$athleteId"
+    }
+}
+
 /**
  * Same-origin non-waiting locks. Callers must also re-read and validate the reviewed state under the guard, persist
  * write progress, and reconcile uncertain remote outcomes; locks cannot protect against external writers.

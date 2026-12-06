@@ -1,5 +1,9 @@
 package com.runningcoach.data
 
+import com.runningcoach.app.BrowserWriteGuard
+import com.runningcoach.app.BrowserWriteResources
+import com.runningcoach.app.installFakeLocksIfNeeded
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.await
 import kotlinx.coroutines.test.runTest
@@ -139,6 +143,61 @@ class BrowserRecordStoreTest {
                 assertTrue(store.replace(current, updated))
                 assertFalse(backup.importAfterConfirmation(reviewedExisting))
                 assertEquals(updated, store.load("i1")?.preferences)
+            } finally {
+                deleteDatabase(name).await()
+            }
+        }
+
+    @Test
+    fun confirmedImportLocksResourcesAndRechecksAuthorizationAndRevision() =
+        runTest {
+            installIndexedDb(indexedDB, IDBObjectStore)
+            installFakeLocksIfNeeded()
+            val name = "runningcoach-test-${Uuid.random()}"
+            try {
+                val store = BrowserPreferencesStore(name)
+                val backup = BrowserPreferencesBackup(store)
+                val guard = BrowserWriteGuard()
+                var access = BrowserAuthorization("i1", setOf("i1", "i2"))
+                var authorizationReads = 0
+                val importer =
+                    BrowserBackupImport(backup, guard) {
+                        authorizationReads++
+                        access
+                    }
+                val file = backup.export(BrowserPreferencesStore.Snapshot("source", preferences), Instant.parse("2026-12-01T12:00:00Z"))
+                val review = importer.review(file, "i1") as BrowserPreferencesBackup.Review.Ready
+                guard.runOrBusy(setOf(BrowserWriteResources.ownerLibrary("i1")), Unit) {
+                    assertEquals(BrowserBackupImport.Result.BUSY, importer.importAfterConfirmation(review))
+                }
+                val entered = CompletableDeferred<Unit>()
+                val release = CompletableDeferred<Unit>()
+                val otherWrite =
+                    async {
+                        guard.runOrBusy(setOf(BrowserWriteResources.athlete("i2")), Unit) {
+                            entered.complete(Unit)
+                            release.await()
+                        }
+                    }
+                entered.await()
+                assertEquals(BrowserBackupImport.Result.BUSY, importer.importAfterConfirmation(review))
+                assertEquals(1, authorizationReads)
+                assertNull(store.load("i1"))
+                release.complete(Unit)
+                otherWrite.await()
+
+                access = BrowserAuthorization("i1", setOf("i1"))
+                assertFails { importer.importAfterConfirmation(review) }
+                assertNull(store.load("i1"))
+                access = BrowserAuthorization("different", setOf("i1", "i2"))
+                assertFails { importer.importAfterConfirmation(review) }
+                assertNull(store.load("i1"))
+                access = BrowserAuthorization("i1", setOf("i1", "i2"))
+                assertTrue(store.createAfterHistoryVerified(preferences))
+                assertEquals(BrowserBackupImport.Result.STALE, importer.importAfterConfirmation(review))
+                val current = importer.review(file, "i1") as BrowserPreferencesBackup.Review.Ready
+                assertEquals(BrowserBackupImport.Result.IMPORTED, importer.importAfterConfirmation(current))
+                assertEquals(preferences, store.load("i1")?.preferences)
             } finally {
                 deleteDatabase(name).await()
             }
