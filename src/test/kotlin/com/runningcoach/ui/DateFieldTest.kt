@@ -1,6 +1,8 @@
 package com.runningcoach.ui
 
+import com.runningcoach.domain.MoveCheck
 import com.runningcoach.domain.formatDisplayDate
+import com.runningcoach.domain.formatShortDate
 import com.runningcoach.ui.components.DateCommit
 import com.runningcoach.ui.components.DateInputState
 import com.runningcoach.ui.components.INVALID_DATE_MESSAGE
@@ -60,6 +62,20 @@ class DateFieldTest {
         input.settle()
         assertEquals("next Tuesday", input.text)
         assertEquals(INVALID_DATE_MESSAGE, input.error)
+    }
+
+    @Test
+    fun `QA-21 a typed date Move to refuses says it is past, as a drag does, or names the plan's dates`() {
+        val move = MoveState(1, 2, TODAY.plusDays(3), TODAY, TODAY.plusWeeks(4))
+        val input = DateInputState(null)
+
+        assertNull(input.type(TODAY.minusDays(2).toString(), move::selectable) { move.refusal(it, TODAY) })
+        assertEquals(MoveCheck.PAST, input.error)
+        assertNull(input.type(TODAY.plusWeeks(6).toString(), move::selectable) { move.refusal(it, TODAY) })
+        assertEquals(
+            "Choose a date from ${formatShortDate(TODAY)} to ${formatShortDate(TODAY.plusWeeks(4))}.",
+            input.error,
+        )
     }
 
     @Test

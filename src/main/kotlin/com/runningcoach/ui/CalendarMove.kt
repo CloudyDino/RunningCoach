@@ -269,6 +269,7 @@ internal fun MoveSection(
                     { holder.chooseMoveDate(it) },
                     move::selectable,
                     help = "${move.first.format(Dates.weekdayDayMonth)} to ${move.last.format(Dates.weekdayDayMonth)}",
+                    refusal = { move.refusal(it, holder.state.value.today) },
                 )
                 AppButton("Cancel", holder::cancelMove, kind = ButtonKind.GHOST)
             }

@@ -53,19 +53,20 @@ internal sealed interface DateCommit {
 
 /**
  * What typed [text] does to a field whose state is [value] (SPEC AC 94): a date [selectable] allows, other than [value],
- * is a [DateCommit.Change]; text that is no date, or a date [selectable] refuses, is a [DateCommit.Error]; blank text or
- * [value] itself, in any form, is [DateCommit.Keep].
+ * is a [DateCommit.Change]; text that is no date, or a date [selectable] refuses, is a [DateCommit.Error], the latter
+ * saying why as [refusal] does; blank text or [value] itself, in any form, is [DateCommit.Keep].
  */
 internal fun commitDateInput(
     text: String,
     value: LocalDate?,
     selectable: (LocalDate) -> Boolean,
+    refusal: (LocalDate) -> String = { UNAVAILABLE_DATE_MESSAGE },
 ): DateCommit {
     if (text.isBlank()) return DateCommit.Keep
     val date = parseDisplayDate(text) ?: return DateCommit.Error(INVALID_DATE_MESSAGE)
     return when {
         date == value -> DateCommit.Keep
-        !selectable(date) -> DateCommit.Error(UNAVAILABLE_DATE_MESSAGE)
+        !selectable(date) -> DateCommit.Error(refusal(date))
         else -> DateCommit.Change(date)
     }
 }
@@ -99,9 +100,10 @@ internal class DateInputState(
     fun type(
         typed: String,
         selectable: (LocalDate) -> Boolean,
+        refusal: (LocalDate) -> String = { UNAVAILABLE_DATE_MESSAGE },
     ): LocalDate? {
         text = typed
-        val commit = commitDateInput(typed, value, selectable)
+        val commit = commitDateInput(typed, value, selectable, refusal)
         error = (commit as? DateCommit.Error)?.message
         return (commit as? DateCommit.Change)?.date?.also { value = it }
     }
@@ -135,7 +137,7 @@ internal class DateInputState(
 /**
  * A labelled date input showing [value] as `Tue 1 Dec 2026` (SPEC AC 95). Each keystroke that makes an ISO date or the
  * shown form passes that date to [onChange] (AC 94); text that is no date, or a date [selectable] refuses, shows an
- * error and never reaches [onChange]; blank text changes nothing. The calendar icon opens a picker offering only the
+ * error ([refusal] says why a refused date is) and never reaches [onChange]; blank text changes nothing. The calendar icon opens a picker offering only the
  * dates [selectable] allows (AC 93, 96, 97). A typed error shows once the user leaves the field, and [onBlur] runs then.
  */
 @Composable
@@ -148,6 +150,7 @@ fun DateField(
     error: String? = null,
     help: String? = null,
     onBlur: (() -> Unit)? = null,
+    refusal: (LocalDate) -> String = { UNAVAILABLE_DATE_MESSAGE },
 ) {
     val input = remember { DateInputState(value) }
     LaunchedEffect(value) { input.sync(value) }
@@ -156,7 +159,7 @@ fun DateField(
     Labelled(label, modifier, error = shown, help = help) {
         Input(
             input.text,
-            { typed -> input.type(typed, selectable)?.let(onChange) },
+            { typed -> input.type(typed, selectable, refusal)?.let(onChange) },
             Modifier.fillMaxWidth(),
             placeholder = DATE_PLACEHOLDER,
             isError = shown != null,

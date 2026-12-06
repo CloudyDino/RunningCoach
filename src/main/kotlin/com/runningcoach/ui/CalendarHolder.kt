@@ -31,6 +31,7 @@ import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.VerificationReport
+import com.runningcoach.domain.formatShortDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -138,6 +139,20 @@ data class MoveState(
 ) {
     /** Whether the picker offers [date] (AC 13). */
     fun selectable(date: LocalDate): Boolean = date in first..last
+
+    /**
+     * Why a typed [date] the picker does not offer is refused (QA-21): a day before [today] is past, as a drag onto one
+     * says ([MoveCheck.PAST]); any other is outside the plan's dates, which it names.
+     */
+    fun refusal(
+        date: LocalDate,
+        today: LocalDate?,
+    ): String =
+        if (today != null && date < today) {
+            MoveCheck.PAST
+        } else {
+            "Choose a date from ${formatShortDate(first)} to ${formatShortDate(last)}."
+        }
 
     /**
      * Whether Save is enabled (AC 25, 28, 65, 72): a preview with no hard block, and no violation or an accepted one
