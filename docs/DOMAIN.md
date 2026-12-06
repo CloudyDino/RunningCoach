@@ -929,26 +929,39 @@ app default (no book source)
   and `plan_workout_id` are never sent, so the app reads back exactly what it wrote. The calendar labels an event named
   after its type by the type alone. app default (no book source)
 - **Safety**: every write runs under the athlete's write lock, for the athlete and selection epoch the editor opened
-  on, checked again just before the write. A GET of the athlete's events over the days comes first and a failed read
-  sends nothing; an edit or delete is sent only while the event is still there, still SICK, INJURED or HOLIDAY, and
-  reads exactly as shown (category, days, name, note, availability, cap, sport limits), else the editor reloads it, or
-  says it is gone. An event with sport limits (`can_train_sports`) set in intervals.icu is not edited in the app, as a
-  PUT may not keep them; it can be deleted. A delete is by id with no query and no body. app default (no book source)
-- **Read-back**: a GET after every write finds the event by id. Saved as sent, the drawer shows it with "Saved to
-  intervals.icu."; otherwise it names what differs (type, dates, availability, cap, note) and the dates intervals.icu
-  shows, and the editor stays open on the event as read. A delete whose answer failed counts as done once the GET no
-  longer finds the event. app default (no book source)
+  on, checked again just before the write. A GET of the athlete's events comes first and a failed read sends nothing:
+  a new entry's over its days, an edit's or delete's over the event's days and a year either side, in which the event
+  is looked up by id, so one moved in intervals.icu is still found (the client has no single-event read). An edit or
+  delete is sent only while the event is still there, still SICK, INJURED or HOLIDAY, and reads exactly as shown
+  (category, days, name, note, availability, cap, sport limits), else the editor reloads it, or says it is gone. An
+  event with sport limits (`can_train_sports`) set in intervals.icu is not edited in the app, as a PUT may not keep
+  them, whether they were there when the editor opened or were set since; it can be deleted. A delete is by id with no
+  query and no body. A POST retried after a transient failure is answered by an event already there only when it
+  holds every field sent (cap and note included) and the read before the POST did not list it, so an existing entry
+  is never taken for the new one. app default (no book source)
+- **Read-back**: a GET after every write finds the event by id, over its days and the days the write's answer holds,
+  a year either side. Saved as sent, the drawer shows it with "Saved to intervals.icu."; otherwise it names what
+  differs (type, dates, availability, cap, note) and the dates intervals.icu shows, and the editor stays open on the
+  event as read, or as the write answered when the read misses it, so Save again edits that event rather than adding
+  another. A new entry with no event known stays new, and Save gives way to Check again, which looks for the entry as
+  sent before anything is sent again. A delete whose answer failed counts as done once the GET no longer finds the
+  event; one answered but not read back closes its confirmation and says so. app default (no book source)
 - **Settings**: Time off and injuries lists the athlete's span events from 365 days before today to 730 after it, the
   away periods and the injury reports, with Edit and Delete; away periods and injury reports stay in the app and are
-  never moved to intervals.icu (an open injury report drives rule 8 as no INJURED event can). app default (no book
-  source)
+  never moved to intervals.icu (an open injury report drives rule 8 as no INJURED event can). Each source is read on
+  its own, so one that fails leaves the others listed. An away period is deleted by its stable id, and an injury report
+  edited or deleted only while it still reads as listed. A change made there, or on the calendar, reloads the plan
+  builder and stales Suggestions. app default (no book source)
 
 **Manual check M5, items 1 to 5** (for the user to run in intervals.icu, on a scratch synthetic athlete only; never run
 by the tests): (1) add Sick, Unavailable, Mon 7 – Wed 9 Dec in the app and confirm intervals.icu shows exactly 7–9 Dec,
 noting `end_date_local` from `GET /athlete/{id}/events/{eventId}`; until then, verify a multi-day entry in intervals.icu
-before relying on it; (2) create a SICK event through the API without `training_availability` and note what
-intervals.icu stores (the app always sends it); (3) edit it to Limited 45 min, then to Limited with no cap, and confirm
-`max_training_time` is cleared; (4) change its type to Holiday and confirm the same id is now HOLIDAY; (5) edit the dates
+before relying on it; note too whether that GET answers 404 once the event is deleted: the app does not call it yet,
+and looks an event up by id in a list of the year either side of its days, so one moved further reads as gone; (2)
+create a SICK event through the API without `training_availability` and note what intervals.icu stores (the app always
+sends it); (3) edit it to Limited 45 min, then to Limited with no cap, and confirm `max_training_time` is cleared, and
+that a GET returns the cap and description exactly as sent: a retried POST's duplicate check compares them, so one
+stored otherwise is posted again; (4) change its type to Holiday and confirm the same id is now HOLIDAY; (5) edit the dates
 of an event made in intervals.icu with `can_train_sports` set and confirm its list and name are unchanged; until then
 the app refuses to edit such an event. A failure of 1 changes the end-date convention; a failure of 3 or 4 shows as a
 read-back difference.

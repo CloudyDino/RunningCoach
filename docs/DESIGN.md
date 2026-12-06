@@ -254,8 +254,10 @@ the Medium width every card stacks.
 
 - **Time off and injuries** is one list, rows flush and divided by hairlines as the athletes are: the type and dates,
   then a muted line with the availability (or Open / Resolved) and the source (intervals.icu or This app), then the
-  note; Edit (ghost) and Delete (danger) sit at the row's end. The open form or confirmation shows below the list, one
-  at a time. The muted line above the list says entries are added from the Calendar; there is no add button.
+  note; Edit (ghost) and Delete (danger) sit at the row's end. The open form or confirmation shows directly under its
+  row, one at a time, so it opens where it was asked for. The muted line above the list says entries are added from the
+  Calendar; there is no add button. Why intervals.icu, or the app's own file, could not be read shows above the list,
+  each on its own line, as does the line once an entry changed was no longer in intervals.icu.
 
 ## Narrow windows
 
