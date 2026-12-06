@@ -492,7 +492,9 @@ and chapter) or is marked as the app's own choice.
   list, the fitness anchor, the calendar drawer's Done column) it is the elapsed time, so a race reads one time
   everywhere; a run without an elapsed time shows its moving time. Pace shown is the moving pace, as intervals.icu
   shows it, and time-based volume and the typical easy pace count moving time, so a stop at a crossing never slows a
-  run's pace or adds volume.
+  run's pace or adds volume. Where the elapsed time sits beside that pace it says it is elapsed (COR-3): the Recent runs
+  column is headed "Elapsed" and the calendar drawer's Done time reads "1:10:00 elapsed", so a 6.0 mi run with a
+  10-minute stop reading 1:10:00 at 10:00 /mi is not a contradiction. The hard-efforts list shows no pace.
   app default (no book source)
 
 Source: [ProgressionRule.kt](/src/main/kotlin/com/runningcoach/domain/ProgressionRule.kt),

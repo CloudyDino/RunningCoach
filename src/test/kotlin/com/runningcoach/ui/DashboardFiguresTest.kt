@@ -424,8 +424,9 @@ class DashboardFiguresTest {
         assertEquals(listOf("Date", "Run", "Distance", "Pace", "Avg HR"), narrow.map { it.title })
         assertEquals(listOf(cells.date, cells.name, cells.distance, cells.pace, "150 bpm"), narrow.map { it.cell(cells) })
         val wide = recentRunColumns(Breakpoints.Medium)
-        assertEquals(listOf("Date", "Run", "Distance", "Time", "Pace", "Avg HR"), wide.map { it.title })
-        assertEquals(cells.time, wide.single { it.title == "Time" }.cell(cells))
+        // COR-3: the time column, elapsed beside the moving pace, is headed so.
+        assertEquals(listOf("Date", "Run", "Distance", "Elapsed", "Pace", "Avg HR"), wide.map { it.title })
+        assertEquals(cells.time, wide.single { it.title == "Elapsed" }.cell(cells))
     }
 
     @Test

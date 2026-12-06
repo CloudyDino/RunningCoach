@@ -203,6 +203,9 @@ the Medium width every card stacks.
   this week. The legend reads Easy, Threshold and faster, Not in the plan (when there is any), Planned and Ceiling, whose
   sample is a dashed line. The headline's third figure is the last four weeks' easy share when most of their running is
   matched (`easyShare`), else the run count.
+- **Recent runs** heads its time column "Elapsed": the time is the run's elapsed time, stops included, beside its
+  moving pace (QA-15, COR-3); the calendar drawer's Done time says so too ("1:10:00 elapsed"). Below the Medium width
+  the column drops (DB-8).
 - **Today** shows the workout's shape: `WorkoutProfile` blocks as wide as each step's time and as tall as its zone is
   hard, in its zone's colour (the calendar drawer draws the same component), then the steps on one muted line.
 - **Readiness** (`ReadinessCard`, data from `readinessView`, DashboardReadiness.kt): one verdict with a badge (check in

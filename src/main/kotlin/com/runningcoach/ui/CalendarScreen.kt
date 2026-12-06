@@ -803,17 +803,21 @@ private fun SpanDetail(
     }
 }
 
-/** The detail table's rows: label, planned, done; a row only for figures one side has. */
+/**
+ * The detail table's rows: label, planned, done; a row only for figures one side has. A done elapsed time says so
+ * ("1:10:00 elapsed"), as it sits beside the run's moving pace (COR-3).
+ */
 internal fun plannedAgainstDone(
     entry: DayEntry,
     units: Units,
 ): List<List<String>> {
     val run = entry.activity?.let { runCells(it, units) }
     val activity = entry.activity
+    val doneTime = run?.time?.let { if (activity?.elapsedTimeSec != null) "$it $ELAPSED" else it } ?: MISSING
     return listOfNotNull(
         listOf("Distance", entry.plannedDistanceM?.let(units::distanceWithUnit) ?: MISSING, run?.distance ?: MISSING)
             .takeIf { entry.plannedDistanceM != null || activity?.distanceM != null },
-        listOf("Time", entry.plannedTimeSec?.let { formatDuration(it.roundToLong()) } ?: MISSING, run?.time ?: MISSING)
+        listOf("Time", entry.plannedTimeSec?.let { formatDuration(it.roundToLong()) } ?: MISSING, doneTime)
             .takeIf { entry.plannedTimeSec != null || (activity?.elapsedTimeSec ?: activity?.movingTimeSec) != null },
         activity?.paceSecPerMi?.let { listOf("Pace", "", units.pace(it)) },
         run?.takeIf { it.heartRate != MISSING }?.let { listOf("Avg HR", "", it.heartRate) },

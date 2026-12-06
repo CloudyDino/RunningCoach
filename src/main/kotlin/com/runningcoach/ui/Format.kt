@@ -122,6 +122,9 @@ object Dates {
     val shortMonthYear: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM yyyy", DATE_LOCALE)
 }
 
+/** How a run's elapsed time is labelled beside its moving pace: the Recent runs head, the drawer's "1:10:00 elapsed" (COR-3). */
+const val ELAPSED = "elapsed"
+
 /** A run's figures as table cells; a missing figure is [MISSING]. */
 data class RunCells(
     val date: String,
@@ -136,7 +139,8 @@ data class RunCells(
  * [run]'s table cells in [units]; the pace has no unit label, the column head carries it. The time is the run's elapsed
  * time, stops included, as a race clock reads it and as the fitness anchor is timed (AC 17), so a race shows one time in
  * Recent runs, the hard-efforts list, the anchor card and the calendar (QA-15); the pace is its moving pace, as
- * intervals.icu shows it. A run with no elapsed time shows its moving time.
+ * intervals.icu shows it, so wherever the two sit side by side the time is labelled elapsed ([ELAPSED], COR-3). A run
+ * with no elapsed time shows its moving time.
  */
 fun runCells(
     run: RunActivity,

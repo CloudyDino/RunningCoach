@@ -433,7 +433,10 @@ private fun singlesSubTRows(
     return reps.mapIndexed { i, (band, r) -> PaceRow(Zone.SUB_T, "Sub-T $r", if (i == replaced) own else band) }
 }
 
-/** A column of the Recent runs table: its [title], [kind] and [weight], and the [cell] it shows of a run. */
+/**
+ * A column of the Recent runs table: its [title], [kind] and [weight], and the [cell] it shows of a run. The time is the
+ * run's elapsed time beside its moving pace, so its head says "Elapsed" (COR-3).
+ */
 enum class RecentRunColumn(
     val title: String,
     val kind: CellKind,
@@ -443,7 +446,7 @@ enum class RecentRunColumn(
     DATE("Date", CellKind.LABEL, 0.9f, RunCells::date),
     RUN("Run", CellKind.TEXT, 2.4f, RunCells::name),
     DISTANCE("Distance", CellKind.NUMERIC, 1.1f, RunCells::distance),
-    TIME("Time", CellKind.NUMERIC, 1.1f, RunCells::time),
+    TIME("Elapsed", CellKind.NUMERIC, 1.1f, RunCells::time),
     PACE("Pace", CellKind.NUMERIC, 0.9f, RunCells::pace),
     AVG_HR("Avg HR", CellKind.NUMERIC, 1f, RunCells::heartRate),
 }

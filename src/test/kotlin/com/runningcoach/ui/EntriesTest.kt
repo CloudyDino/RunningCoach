@@ -135,12 +135,15 @@ class EntriesTest {
         assertEquals(
             listOf(
                 listOf("Distance", "5.0 mi", "5.0 mi"),
-                listOf("Time", "–", "46:00"),
+                // COR-3: the elapsed time says so beside the moving pace.
+                listOf("Time", "–", "46:00 elapsed"),
                 listOf("Pace", "", "9:00 /mi"),
                 listOf("Avg HR", "", "148 bpm"),
             ),
             rows,
         )
+        val moving = plannedAgainstDone(entry(EntryState.COMPLETED, activity = run.copy(elapsedTimeSec = null)), Units.MILES)
+        assertEquals(listOf("Time", "–", "45:00"), moving.single { it.first() == "Time" }, "no elapsed time: the moving time, unlabelled")
         assertEquals(emptyList(), plannedAgainstDone(entry(EntryState.NOTE), Units.MILES))
     }
 
