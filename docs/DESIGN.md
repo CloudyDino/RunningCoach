@@ -128,7 +128,10 @@ never rule codes such as "§6 rule 1"; the citation inside an opened suggestion 
 
 ## Suggestions
 
-The Suggestions page is a triage list, not a feed. The write rule is stated once, in a strip under the header that
+The Suggestions page is a triage list, not a feed. Its header names the athlete and leaves the plan to the plan picker
+beside it, so its actions keep their room at 1440 (QA-25); with no plan applied an empty list says so ("No plan is
+applied…"), never that a plan passes every rule (QA-9), and the goal row says a layoff moves the goal only once one has
+(QA-23). The write rule is stated once, in a strip under the header that
 names the athlete ("Accepting writes to Alex Rivera's calendar in intervals.icu…"), with the list's keys as `Kbd` hints;
 a plan whose method is unknown asks it once, as one attention notice. Suggestions that can be accepted (`writable`) are
 grouped by kind (`triage`, SuggestionTriage.kt): Realign, Away and Volume first, then any other kind, each a `GroupCard`

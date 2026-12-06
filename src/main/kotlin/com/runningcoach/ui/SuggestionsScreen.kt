@@ -123,10 +123,12 @@ fun SuggestionsScreen(
     val context = state.context
     var reporting by remember { mutableStateOf(false) }
     val planName = context?.folders?.firstOrNull { it.id == (state.selectedFolderId ?: context.folderId) }?.name
+    // The plan picker names the plan; the header leaves it out then, so the actions keep their room at 1440 (QA-25).
+    val pickerShown = context != null && context.folders.isNotEmpty()
     Page(
         "Suggestions",
         context = athleteName,
-        contextDetail = planName,
+        contextDetail = planName.takeUnless { pickerShown },
         loading = state.loading || state.writing,
         actions = {
             state.analysedAt?.let { Muted("Analysed ${it.format(Dates.time)}") }
@@ -171,7 +173,14 @@ fun SuggestionsScreen(
                 LaunchedEffect(suggestion.fingerprint) { realign.show(context, suggestion) }
             }
             val onRealign: () -> Unit = { realign.show(context, null) }
-            TriageList(context.suggestions, context.fullyLabelled, state.writing, holder, onRealign) { showRealign ->
+            TriageList(
+                context.suggestions,
+                context.fullyLabelled,
+                state.writing,
+                holder,
+                onRealign,
+                context.folderId != null,
+            ) { showRealign ->
                 if (showRealign && realignShown) RealignCard(realign, athleteName, onViewCalendar)
             }
         } else if (realignShown) {
@@ -189,6 +198,17 @@ fun SuggestionsScreen(
         )
     }
 }
+
+/**
+ * Why the list is empty: the analysed plan passes every rule, or, with no plan to analyse ([planShown] false), that no
+ * plan is applied (QA-9).
+ */
+internal fun noSuggestionsText(planShown: Boolean): String =
+    if (planShown) {
+        "The plan passes every rule for the runs and wellness on record."
+    } else {
+        "No plan is applied. Create one on the Plan page, and its suggestions show here."
+    }
 
 /** An Away card's Realign action, [open], when the card offers it (SPEC AC 77): only on a plan that is realigned. */
 internal fun awayRealignAction(
@@ -252,6 +272,7 @@ private fun TriageList(
     writing: Boolean,
     holder: SuggestionsHolder,
     onRealign: () -> Unit,
+    planShown: Boolean,
     realign: @Composable (shown: Boolean) -> Unit,
 ) {
     val sorted = remember(suggestions) { triage(suggestions) }
@@ -290,7 +311,7 @@ private fun TriageList(
         realign(true)
         Panel(Modifier.fillMaxWidth()) {
             Text("No suggestions", style = MaterialTheme.typography.titleMedium)
-            Muted("The plan passes every rule for the runs and wellness on record.", small = false)
+            Muted(noSuggestionsText(planShown), small = false)
         }
         return
     }
@@ -619,7 +640,8 @@ internal fun GoalRow(
         if (goalSec != null) {
             Text("Race goal", style = MaterialTheme.typography.bodyMedium)
             Text(formatDuration(goalSec.toLong()), style = DataStyles.table)
-            Muted("A layoff moves the goal, never the pace bands.")
+            // Said only once a layoff has moved the goal (QA-23).
+            if (record.goalBeforeLayoff != null) Muted("A layoff moves the goal, never the pace bands.")
         } else {
             Muted("No race goal is set for this plan.", small = false)
         }

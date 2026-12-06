@@ -1,5 +1,8 @@
 package com.runningcoach.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.runComposeUiTest
@@ -11,6 +14,7 @@ import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.RevisionService
 import com.runningcoach.app.ThresholdWriter
 import com.runningcoach.app.VerificationRunner
+import com.runningcoach.data.GoalBeforeLayoffRecord
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.PlanType
@@ -23,6 +27,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
@@ -30,6 +35,7 @@ import java.nio.file.Path
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import kotlin.test.assertEquals
 
 /** The Suggestions screen's goal row as composed (SPEC AC 83): only a plan with a race has a race goal to set. */
 class GoalRowUiTest {
@@ -96,7 +102,29 @@ class GoalRowUiTest {
             }
         }
 
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun `QA-23 the goal row says a layoff moves the goal only once one has`() =
+        withHolder { holder ->
+            runComposeUiTest {
+                val plain = PlanRecord(FOLDER_ID, OWNER, OWNER, "DANIELS", planType = PlanType.RACE.name, goalTimeSec = GOAL_SEC)
+                var record by mutableStateOf(plain)
+                setContent { RunningCoachTheme(ThemeMode.DARK) { GoalRow(record, holder) } }
+
+                onNodeWithText(LAYOFF_LINE).assertDoesNotExist()
+                record = plain.copy(goalBeforeLayoff = GoalBeforeLayoffRecord("2027-03-01", GOAL_SEC - 60))
+                onNodeWithText(LAYOFF_LINE).assertExists()
+            }
+        }
+
+    @Test
+    fun `QA-9 an empty list with no plan says no plan is applied, never that a plan passes`() {
+        assertEquals("No plan is applied. Create one on the Plan page, and its suggestions show here.", noSuggestionsText(false))
+        assertEquals("The plan passes every rule for the runs and wellness on record.", noSuggestionsText(true))
+    }
+
     private companion object {
+        const val LAYOFF_LINE = "A layoff moves the goal, never the pace bands."
         const val GOAL_SEC = 6300
         const val OWNER = "i100001"
         const val FOLDER_ID = 7L
