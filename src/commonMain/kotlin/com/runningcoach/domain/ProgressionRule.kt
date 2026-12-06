@@ -153,24 +153,6 @@ object ProgressionRule {
         return result
     }
 
-    /**
-     * The levels rule 1 holds [plan] to (SPEC AC 218, 187, 219): those its [intent] stores, else those of a plan built
-     * from [basis] at [runsPerWeek] over its full weeks, the basis's current volume the level before week 1; null with
-     * neither, when rule 1 walks the plan's weeks instead. A revision stores the same levels it would be judged by.
-     */
-    fun planLevels(
-        plan: AnalysedPlan,
-        intent: PlanIntent,
-        basis: ProgressionBasis?,
-        runsPerWeek: Int,
-    ): WeekLevels? {
-        intent.levels?.let { return it }
-        val current = basis?.currentVolume ?: return null
-        val step = perSessionStep(plan.method.volumeUnit, plan.paces[Zone.E]?.fastSecPerMi)
-        val fullWeeks = (plan.weekCount - plan.leadInWeeks).coerceAtLeast(1)
-        return WeekLevels(current, levels(current, basis.regainVolume, runsPerWeek, step, fullWeeks))
-    }
-
     /** Weeks [level] is held before it may rise: [REGAIN_HOLD_WEEKS] below [established], else [BUILD_HOLD_WEEKS]. */
     fun holdWeeks(
         level: Double,

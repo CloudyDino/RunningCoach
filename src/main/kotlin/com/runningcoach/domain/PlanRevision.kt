@@ -141,7 +141,7 @@ object PlanRevision {
      * The weeks of [plan], judged by [intent] and, without stored levels, by [basis], moved [shiftDays] later onto a
      * folder from the Monday [start] through [last], requested from [requestedStart], its first day (SPEC AC 72, 142,
      * 219–221, 224): each
-     * week index taken by calendar week, its workouts' weeks moved with them; the levels those of [ProgressionRule.planLevels]
+     * week index taken by calendar week, its workouts' weeks moved with them; the levels those of [planLevels]
      * at [runsPerWeek], rebased so ([rebaseLevels]). A lead-in is the rest of a calendar week the replaced plan judged, so
      * it is held as that plan held the week: whole to its level, or, the rest of the replaced plan's own lead-in, as that
      * lead-in was held (AC 220, 221). With neither stored levels nor a basis (a record written before them), the folder's
@@ -168,7 +168,7 @@ object PlanRevision {
         // The replaced plan's week that the folder's first calendar week is.
         val first = weekIndexFrom(replacedStart, start)
         val levels =
-            ProgressionRule.planLevels(plan, intent, basis, runsPerWeek)?.let { levels ->
+            planLevels(plan, intent, basis, runsPerWeek)?.let { levels ->
                 val rebased =
                     rebaseLevels(
                         levels,

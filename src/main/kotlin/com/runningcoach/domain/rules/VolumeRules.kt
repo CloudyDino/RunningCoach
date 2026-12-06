@@ -22,6 +22,7 @@ import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatShortDate
 import com.runningcoach.domain.formatVolume
 import com.runningcoach.domain.peakShapeBreaks
+import com.runningcoach.domain.planLevels
 import com.runningcoach.domain.shapeVolume
 import com.runningcoach.domain.weekIndexFrom
 import java.time.LocalDate
@@ -68,7 +69,7 @@ internal object VolumeRules {
         // A user's move is held to the levels in a down week and the week after it too (QA-4).
         val exempt =
             if (input.downWeeksExempt) exemptWeeks(input, plan, start) else intent.heldWeekIndexes(start, plan.requestedStartDate)
-        val levels = ProgressionRule.planLevels(plan, intent, planBasis, input.runsPerWeek)
+        val levels = planLevels(plan, intent, planBasis, input.runsPerWeek)
         val rises =
             if (levels != null) {
                 plannedRises(input, plan, levels, exempt)
@@ -87,7 +88,7 @@ internal object VolumeRules {
 
     /**
      * Each week's [Rise] for a generated plan: the [levels] of its full weeks it was built under, from its record's
-     * stored levels or its basis (`ProgressionRule.planLevels`, holds included), full week 1 rising from the level before
+     * stored levels or its basis (`planLevels`, holds included), full week 1 rising from the level before
      * it, so neither its planned step-ups nor later changes in the athlete's history flag it. A full week past [levels]
      * takes the last one. The lead-in is held to full week 1's level for the runs it has, or, in a revised plan, whole to
      * the level the replaced plan held its calendar week to ([WeekLevels.leadIn]): its runs left are that week's.
