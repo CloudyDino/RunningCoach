@@ -69,7 +69,11 @@ const val METERS_PER_KM = 1000.0
 /** One node of a workout: a single step or a repeat block. */
 sealed interface StepNode
 
-/** A single workout step; a distance step carries [distanceUnit], a time step only [durationSec]. */
+/**
+ * A single workout step; a distance step carries [distanceUnit], a time step only [durationSec]. [unreadPaceUnits] is
+ * the unit of a pace target intervals.icu returned that could not be read (null: none, or read into [pace]), so
+ * verification names it instead of a target silently gone (batch B COR-2).
+ */
 data class LeafStep(
     val label: String?,
     val durationSec: Int?,
@@ -77,6 +81,7 @@ data class LeafStep(
     val distanceUnit: DistanceUnit?,
     val pace: PaceBand?,
     val intensity: StepIntensity,
+    val unreadPaceUnits: String? = null,
 ) : StepNode
 
 /** What a step is measured in: a distance, in the unit it was written in when it names one, or a time. */

@@ -616,10 +616,12 @@ object PlanVerifier {
                 val doc = w.doc ?: return@mapNotNull "workout ${w.id} has no workout_doc"
                 val leaves = doc.leaves()
                 if (leaves.isEmpty()) return@mapNotNull "workout ${w.id} has no steps"
-                leaves
-                    .count { !ok(it) }
-                    .takeIf { it > 0 }
-                    ?.let { "workout ${w.id} has $it steps with $problem" }
+                val failing = leaves.filter { !ok(it) }
+                if (failing.isEmpty()) return@mapNotNull null
+                // A pace target intervals.icu returned in units this cannot read is named, never a target silently gone.
+                val unread = failing.mapNotNull { it.unreadPaceUnits }.distinct()
+                val units = if (unread.isEmpty()) "" else " (pace target in units not understood: ${unread.joinToString { "\"$it\"" }})"
+                "workout ${w.id} has ${failing.size} steps with $problem$units"
             }
         return listResult(name, failures, "${targets.size} workouts checked")
     }

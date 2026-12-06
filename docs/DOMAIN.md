@@ -800,6 +800,13 @@ steps follow the other session (a swap whose folder `workout_doc` did not follow
 "written but steps did not follow"); (3) replace the plan and confirm the moved events are deleted. Note whether the
 event PUT kept or dropped the plan links and whether steps followed.
 
+**Manual check M4** (kilometre plans; for the user to run in intervals.icu, on a scratch synthetic athlete only; never
+run by the tests): with Display units set to Kilometres, Create and apply a short plan, then confirm (1) in
+intervals.icu a workout's text reads `- easy 7.2km …/km Pace` (distance in km, pace per km); (2) the workout exported
+to the watch shows km and min/km; (3) the app's post-write verification passes (every check, `pace-target` included).
+Note the `units` intervals.icu returns in the workout's `workout_doc` pace target. Until M4 has passed, verify a km
+plan this way before relying on it.
+
 Source: [MoveCheck.kt](/src/main/kotlin/com/runningcoach/domain/MoveCheck.kt),
 [MoveService.kt](/src/main/kotlin/com/runningcoach/app/MoveService.kt),
 [PlanDeviation.kt](/src/main/kotlin/com/runningcoach/domain/PlanDeviation.kt),
@@ -887,8 +894,12 @@ A plan is written in the athlete's display unit when it is built (QA-6), which i
 to 0.1 km, a whole kilometre without its decimal (`Easy 7.2 km`, `Long Run 16 km`, `Easy 5.8 km + 6 Strides`), its
 runs are sized in tenths of a kilometre, a Daniels warm-up, cool-down and mile threshold rep is 1.6 km, and every
 step writes its distance in km and its pace per km: `- easy 7.2km 5:49/km-6:28/km Pace intensity=active`. A Singles
-plan's titles and timed steps are the same in either unit; only its paces are per km. intervals.icu reads a `/km`
-target back in `secs/km` and a `/mi` one in `secs/mi`; the app reads both, as seconds per mile inside. Titles are
+plan's titles and timed steps are the same in either unit; only its paces are per km. intervals.icu's builder takes
+`7.2km` and `5:49/km` (its builder guide); the unit it returns a `/km` target in is expected to be `secs/km` but is
+not yet verified (manual check M4), so the read-back takes any `secs/` distance, `secs/km`, `secs/mi`, `secs/100m`,
+`secs/400m`, `secs/500m`, `secs/100y` or `secs/m`, as seconds per mile inside; a target in units it cannot read is
+never dropped silently: the pace-target check fails naming them (batch B COR-2). A Post-race plan's recovery runs are
+sized in the plan's unit too (batch B COR-1). Titles are
 verified, edits titled, rule reasons worded and revisions built in the plan's own unit, never the display unit of the
 day, so a mile plan stays in miles for a runner who has since switched to kilometres.
 

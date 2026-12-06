@@ -99,6 +99,32 @@ class DtoMappingTest {
         assertEquals("19m", WorkoutEncoder.amount(leaf))
     }
 
+    @Test
+    fun `batch B COR-2 a pace target reads back from secs per any distance, and one in units it cannot read is named`() {
+        val secPerMi = 540.0
+        val metres =
+            mapOf(
+                "secs/mi" to METERS_PER_MILE,
+                "secs/km" to 1000.0,
+                "secs/100m" to 100.0,
+                "secs/400m" to 400.0,
+                "secs/500m" to 500.0,
+                "secs/100y" to 91.44,
+                "secs/m" to 1.0,
+            )
+        for ((units, m) in metres) {
+            val perUnit = secPerMi * m / METERS_PER_MILE
+            val step = StepDto(StepLabels.EASY, distance = 1000.0, intensity = "active", pace = PaceTargetDto(perUnit, perUnit + 1, units))
+            val leaf = assertNotNull(DtoMapping.doc(WorkoutDocDto(steps = listOf(step)))).steps.single() as LeafStep
+            assertEquals(secPerMi, assertNotNull(leaf.pace, units).fastSecPerMi, 1e-6, units)
+            assertNull(leaf.unreadPaceUnits, units)
+        }
+        val odd = StepDto(StepLabels.EASY, distance = 1000.0, intensity = "active", pace = PaceTargetDto(95.0, 100.0, "%pace"))
+        val unread = assertNotNull(DtoMapping.doc(WorkoutDocDto(steps = listOf(odd)))).steps.single() as LeafStep
+        assertNull(unread.pace)
+        assertEquals("%pace", unread.unreadPaceUnits)
+    }
+
     private fun coveredDays(endDateLocal: String?): List<LocalDate> {
         val event = DtoMapping.event(EventDto(7, "SICK", "2026-11-24T00:00:00", "Cold", endDateLocal = endDateLocal))
         return generateSequence(event.date) { it.plusDays(1) }.takeWhile { it <= event.lastDate }.toList()

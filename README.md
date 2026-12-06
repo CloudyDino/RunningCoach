@@ -101,7 +101,8 @@ How the app reasons, and the book or app default behind each rule, is in [docs/D
   in the units shown when it is created: in kilometres its titles read `Easy 7.2 km` or `Long Run 16 km` and its steps
   `- easy 7.2km 5:49/km-6:28/km Pace`, so your watch shows kilometres and min/km (a Singles plan keeps its minutes and
   writes its paces per km). Moves, accepted suggestions and revisions keep the plan's own units, so a plan created in
-  miles stays in miles.
+  miles stays in miles. Until manual check M4 (docs/DOMAIN.md) has passed, check a kilometre plan in intervals.icu
+  before relying on it.
 
 ## Build
 

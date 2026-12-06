@@ -68,10 +68,17 @@ import kotlin.math.roundToInt
 /** Maps intervals.icu DTOs and stored preference records to the plain domain types the rules, classifier and verifier read. */
 object DtoMapping {
     /**
-     * The pace units mapped, to seconds per mile: a `/mi` target reads back in `secs/mi` and a `/km` one (QA-6) in
-     * `secs/km`; a step targeted in any other unit has no pace band.
+     * A pace target's units as intervals.icu states them, `secs/` and a distance, as in `secs/mi`, `secs/km`,
+     * `secs/100m`, `secs/400m`, `secs/500m` or `secs/100y` (batch B COR-2): an optional count, then the unit.
      */
-    private val PACE_UNITS = mapOf("secs/mi" to 1.0, "secs/km" to METERS_PER_MILE / METERS_PER_KM)
+    private val PACE_UNITS = Regex("""^secs?/(\d+(?:\.\d+)?)?\s*(km|mi|m|y|yd)$""", RegexOption.IGNORE_CASE)
+
+    /** Metres in each distance a pace target's units may name. */
+    private val PACE_UNIT_METRES =
+        mapOf("km" to METERS_PER_KM, "mi" to METERS_PER_MILE, "m" to 1.0, "y" to METERS_PER_YARD, "yd" to METERS_PER_YARD)
+
+    /** Metres in a yard. */
+    private const val METERS_PER_YARD = 0.9144
 
     /** The sport-settings type whose threshold pace is the athlete's running threshold. */
     private const val RUN_SPORT_TYPE = "Run"
@@ -423,6 +430,14 @@ object DtoMapping {
             distanceUnit = step.distance?.takeIf { step.duration == null }?.let(::distanceUnit),
             pace = pace(step),
             intensity = StepIntensity.entries.firstOrNull { it.wire == step.intensity } ?: StepIntensity.ACTIVE,
+            unreadPaceUnits =
+                step.pace
+                    ?.takeIf {
+                        pace(
+                            step,
+                        ) == null &&
+                            (it.start != null || it.end != null)
+                    }?.let { it.units ?: "(none)" },
         )
 
     private fun distanceUnit(distanceM: Double): DistanceUnit {
@@ -432,9 +447,20 @@ object DtoMapping {
 
     private fun pace(step: StepDto): PaceBand? {
         val target = step.pace ?: return null
-        val perMile = PACE_UNITS[target.units] ?: return null
+        val perMile = target.units?.let(::secondsPerMileFactor) ?: return null
         val bounds = listOfNotNull(target.start, target.end).map { it * perMile }
         return if (bounds.isEmpty()) null else PaceBand(bounds.min(), bounds.max())
+    }
+
+    /**
+     * What a pace in [units] is multiplied by to give seconds per mile: `secs/km` × 1.609, `secs/500m` × 3.219; null for
+     * units that name no distance this reads (a percentage of threshold, say), whose target is then reported unread.
+     */
+    fun secondsPerMileFactor(units: String): Double? {
+        val match = PACE_UNITS.matchEntire(units.trim()) ?: return null
+        val count = match.groupValues[1].ifEmpty { "1" }.toDouble()
+        val metres = count * (PACE_UNIT_METRES[match.groupValues[2].lowercase()] ?: return null)
+        return if (metres > 0) METERS_PER_MILE / metres else null
     }
 
     private fun date(text: String): LocalDate = LocalDate.parse(text.take(DATE_LENGTH))

@@ -231,7 +231,8 @@ object RulesEngine {
         val edited = edit?.written
         // What the fingerprint hashes: the written edit, else the proposed steps with each unwritable step marked, never
         // the preview, so how an advisory edit is shown can change without bringing back a rejected card (AC 65, 66).
-        val stableText = if (afterSteps != null && edit != null) edited ?: stepsText(afterSteps) else ""
+        val stableText =
+            if (afterSteps != null && edit != null) edited ?: stepsText(afterSteps, checkNotNull(targeted).plan.distanceUnit) else ""
         val after = edit?.let { WorkoutSnapshot(it.name, afterSteps, it.text) }
         val panes =
             if (before != null && after != null && targeted != null) {
@@ -330,7 +331,7 @@ object RulesEngine {
         val texts =
             if (previewText != null) {
                 val shownBefore = WorkoutTextEditor.normalised(before.text, steps) ?: return null
-                val edited = WorkoutTextEditor.edit(shownBefore, steps, afterSteps) ?: return null
+                val edited = WorkoutTextEditor.edit(shownBefore, steps, afterSteps, unit) ?: return null
                 shownBefore to (WorkoutTextEditor.normalised(edited, afterSteps) ?: return null)
             } else {
                 stepsText(steps, unit, WorkoutEncoder::shownAmount) to stepsText(afterSteps, unit, WorkoutEncoder::shownAmount)
@@ -415,7 +416,7 @@ object RulesEngine {
      */
     private fun stepsText(
         steps: List<StepNode>,
-        paceUnit: DistanceUnit = DistanceUnit.MI,
+        paceUnit: DistanceUnit,
         amount: (LeafStep) -> String = WorkoutEncoder::amount,
     ): String =
         steps.joinToString("\n\n") { node ->

@@ -2,12 +2,15 @@ package com.runningcoach.app
 
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
+import com.runningcoach.domain.CheckNames
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.GeneratedPlan
+import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanVerifier
+import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.testing.IcuText
 import com.runningcoach.testing.PlanFixtures
 import org.junit.jupiter.api.Test
@@ -39,9 +42,10 @@ class PlanUnitRecordTest {
     private fun analysed(
         plan: GeneratedPlan,
         record: PlanRecord,
+        paceUnits: String? = null,
     ) = AnalysisService.classify(
         FolderSnapshot(FOLDER_ID, plan.spec.name, plan.spec.folderStart),
-        IcuText.readBack(plan).map { it.copy(folderId = FOLDER_ID) },
+        IcuText.readBack(plan, paceUnits).map { it.copy(folderId = FOLDER_ID) },
         record,
     )
 
@@ -58,6 +62,37 @@ class PlanUnitRecordTest {
         assertEquals(DistanceUnit.KM, read.distanceUnit)
         val report = PlanVerifier.preWrite(read, plan.spec.raceDate, DtoMapping.planIntent(loaded), PlanFixtures.TODAY)
         assertTrue(report.passed, report.failing.toString())
+    }
+
+    @Test
+    fun `batch B COR-2 a km plan whose per-km paces intervals_icu returns in secs per mile still verifies`() {
+        val plan = plan(DistanceUnit.KM)
+        val record = DtoMapping.planRecord(plan, FOLDER_ID, OWNER, ATHLETE)
+
+        for (units in listOf("secs/mi", "secs/500m")) {
+            val read = analysed(plan, record, units)
+            val report = PlanVerifier.preWrite(read, plan.spec.raceDate, DtoMapping.planIntent(record), PlanFixtures.TODAY)
+            assertTrue(report.passed, "$units: ${report.failing}")
+        }
+        // Units it cannot read fail the pace check by name, never pass with the target gone.
+        val unread =
+            analysed(plan, record, "secs/km").let { read ->
+                read.copy(
+                    workouts =
+                        read.workouts.map { w ->
+                            val doc = w.workout.doc ?: return@map w
+                            val steps =
+                                doc.steps.map { n ->
+                                    (n as? LeafStep)?.takeIf { it.pace != null }?.copy(pace = null, unreadPaceUnits = "%pace")
+                                        ?: n
+                                }
+                            w.copy(workout = w.workout.copy(doc = WorkoutDoc(steps)))
+                        },
+                )
+            }
+        val failed = PlanVerifier.preWrite(unread, plan.spec.raceDate, DtoMapping.planIntent(record), PlanFixtures.TODAY)
+        val pace = failed.failing.single { it.name == CheckNames.PACE_TARGET }
+        assertTrue("units not understood: \"%pace\"" in pace.detail, pace.detail)
     }
 
     @Test
