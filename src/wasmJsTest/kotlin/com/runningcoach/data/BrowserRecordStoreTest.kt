@@ -10,6 +10,7 @@ import kotlin.test.assertFails
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 class BrowserRecordStoreTest {
@@ -31,6 +32,149 @@ class BrowserRecordStoreTest {
                         ),
                 ),
         )
+
+    @Test
+    fun backupRestoresEmptyBrowserAfterReviewAndRejectsUnauthorizedAthletes() =
+        runTest {
+            installIndexedDb(indexedDB, IDBObjectStore)
+            val name = "runningcoach-test-${Uuid.random()}"
+            try {
+                val store = BrowserPreferencesStore(name)
+                val backup = BrowserPreferencesBackup(store)
+                val exportedAt = Instant.parse("2026-12-01T12:34:56Z")
+                val file = backup.export(BrowserPreferencesStore.Snapshot("source", preferences), exportedAt)
+                assertFalse(file.contains("apiKey"))
+                assertFalse(file.contains("accessToken"))
+                assertFails { backup.review(file, "wrong", setOf("wrong", "i2")) }
+                assertFails { backup.review(file, "i1", setOf("i1")) }
+                assertFails { backup.review(file.replaceFirst("{", "{\"apiKey\":\"synthetic\","), "i1", setOf("i1", "i2")) }
+                assertFails { backup.review(file.replace("\"version\":1", "\"version\":2"), "i1", setOf("i1", "i2")) }
+                assertFails { backup.review(file.replace(exportedAt.toString(), "not-a-time"), "i1", setOf("i1", "i2")) }
+                val moved = "\"movedEvents\":{\"9\":{\"workoutId\":10,\"athleteId\":\"i2\"}}"
+                assertTrue(moved in file)
+                assertFails { backup.review(file.replace(moved, "\"movedEvents\":{\"9\":10}"), "i1", setOf("i1", "i2")) }
+                assertFails { backup.review(file.replaceFirst("{", "{\"version\":1,"), "i1", setOf("i1", "i2")) }
+                val ready = backup.review(file, "i1", setOf("i1", "i2")) as BrowserPreferencesBackup.Review.Ready
+                assertEquals(exportedAt, ready.exportedAt)
+                assertEquals(listOf("700"), ready.planIds)
+                assertEquals(listOf("i2"), ready.athleteIds)
+                assertNull(store.load("i1"))
+                assertTrue(backup.importAfterConfirmation(ready))
+                assertEquals(preferences, store.load("i1")?.preferences)
+            } finally {
+                deleteDatabase(name).await()
+            }
+        }
+
+    @Test
+    fun backupAddsDisjointRecordsWithoutReplacingExistingSettings() =
+        runTest {
+            installIndexedDb(indexedDB, IDBObjectStore)
+            val name = "runningcoach-test-${Uuid.random()}"
+            try {
+                val store = BrowserPreferencesStore(name)
+                val existing = preferences.copy(display = DisplayPrefs(theme = "DARK"))
+                assertTrue(store.createAfterHistoryVerified(existing))
+                val otherPlan = preferences.plans.getValue("700").copy(folderId = 701, athleteId = "i3")
+                val imported =
+                    preferences.copy(
+                        plans = preferences.plans + ("701" to otherPlan),
+                        athletes = mapOf("i3" to AthleteSettings()),
+                        display = DisplayPrefs(theme = "LIGHT"),
+                    )
+                val backup = BrowserPreferencesBackup(store)
+                val file = backup.export(BrowserPreferencesStore.Snapshot("source", imported), Instant.parse("2026-12-01T12:00:00Z"))
+                val review = backup.review(file, "i1", setOf("i1", "i2", "i3")) as BrowserPreferencesBackup.Review.Ready
+                assertTrue(backup.importAfterConfirmation(review))
+                val result = requireNotNull(store.load("i1")).preferences
+                assertEquals(existing.plans + ("701" to otherPlan), result.plans)
+                assertEquals(imported.athletes, result.athletes)
+                assertEquals(existing.display, result.display)
+            } finally {
+                deleteDatabase(name).await()
+            }
+        }
+
+    @Test
+    fun conflictingRecordsRejectTheWholeBackupAndReportEveryConflict() =
+        runTest {
+            installIndexedDb(indexedDB, IDBObjectStore)
+            val name = "runningcoach-test-${Uuid.random()}"
+            try {
+                val store = BrowserPreferencesStore(name)
+                val existing = preferences.copy(athletes = mapOf("i2" to AthleteSettings()))
+                assertTrue(store.createAfterHistoryVerified(existing))
+                val alteredPlan = existing.plans.getValue("700").copy(movedWorkouts = mapOf(10L to "2026-03-01"))
+                val backupPrefs =
+                    existing.copy(
+                        plans = mapOf("700" to alteredPlan, "701" to alteredPlan.copy(folderId = 701)),
+                        athletes = mapOf("i2" to AthleteSettings(rejectedFingerprints = setOf("changed")), "i3" to AthleteSettings()),
+                    )
+                val backup = BrowserPreferencesBackup(store)
+                val file = backup.export(BrowserPreferencesStore.Snapshot("source", backupPrefs), Instant.parse("2026-12-01T12:00:00Z"))
+                val review = backup.review(file, "i1", setOf("i1", "i2", "i3")) as BrowserPreferencesBackup.Review.Conflict
+                assertEquals(listOf("700"), review.planIds)
+                assertEquals(listOf("i2"), review.athleteIds)
+                assertEquals(existing, store.load("i1")?.preferences)
+            } finally {
+                deleteDatabase(name).await()
+            }
+        }
+
+    @Test
+    fun backupReviewCannotOverwriteAConcurrentUpdate() =
+        runTest {
+            installIndexedDb(indexedDB, IDBObjectStore)
+            val name = "runningcoach-test-${Uuid.random()}"
+            try {
+                val store = BrowserPreferencesStore(name)
+                val backup = BrowserPreferencesBackup(store)
+                val file = backup.export(BrowserPreferencesStore.Snapshot("source", preferences), Instant.parse("2026-12-01T12:00:00Z"))
+                val reviewedEmpty = backup.review(file, "i1", setOf("i1", "i2")) as BrowserPreferencesBackup.Review.Ready
+                assertTrue(store.createAfterHistoryVerified(preferences))
+                assertFalse(backup.importAfterConfirmation(reviewedEmpty))
+                val reviewedExisting = backup.review(file, "i1", setOf("i1", "i2")) as BrowserPreferencesBackup.Review.Ready
+                val current = requireNotNull(store.load("i1"))
+                val updated = preferences.copy(display = DisplayPrefs(theme = "DARK"))
+                assertTrue(store.replace(current, updated))
+                assertFalse(backup.importAfterConfirmation(reviewedExisting))
+                assertEquals(updated, store.load("i1")?.preferences)
+            } finally {
+                deleteDatabase(name).await()
+            }
+
+            @Test
+            fun failedBackupImportDoesNotPartiallyWrite() =
+                runTest {
+                    installIndexedDb(indexedDB, IDBObjectStore)
+                    val name = "runningcoach-test-${Uuid.random()}"
+                    try {
+                        val store = BrowserPreferencesStore(name)
+                        assertTrue(store.createAfterHistoryVerified(preferences))
+                        val imported =
+                            preferences.copy(
+                                plans =
+                                    preferences.plans + ("701" to preferences.plans.getValue("700").copy(folderId = 701)),
+                            )
+                        val backup = BrowserPreferencesBackup(store)
+                        val file =
+                            backup.export(
+                                BrowserPreferencesStore.Snapshot("source", imported),
+                                Instant.parse("2026-12-01T12:00:00Z"),
+                            )
+                        val review = backup.review(file, "i1", setOf("i1", "i2")) as BrowserPreferencesBackup.Review.Ready
+                        val originalPut = injectQuotaFailure()
+                        try {
+                            assertFails { backup.importAfterConfirmation(review) }
+                        } finally {
+                            restorePut(originalPut)
+                        }
+                        assertEquals(preferences, store.load("i1")?.preferences)
+                    } finally {
+                        deleteDatabase(name).await()
+                    }
+                }
+        }
 
     @Test
     fun preferencesRequireExplicitCreationAndRejectStaleUpdates() =
