@@ -31,7 +31,8 @@ import com.runningcoach.ui.theme.cardTitle
  * the options of a Base or Maintenance plan say the rest.
  */
 internal fun realignText(raceKept: Boolean): String =
-    "Rebuilds the plan from its next day to fit your current fitness" + if (raceKept) ", keeping its race and rebuilding its taper." else "."
+    "Rebuilds the plan from its next day to fit your current fitness" +
+        if (raceKept) ", keeping its race and rebuilding its taper." else "."
 
 /**
  * The Realign card [holder] shows (SPEC AC 133–148, 226): the editable race date of a Race plan or the options of a Base
