@@ -83,37 +83,42 @@ object PlanDeviations {
     /**
      * Whether one of [live], deviations that apply, acknowledges a finding of [rule] about the workout [workoutId] dated
      * [date] (move SPEC AC 120–125, 145): rule 1's for any workout of the deviation's week, the others' for the workouts
-     * it covers ([AcceptedDeviation.covered]) only, each by the labels that answer for it; a finding of any other rule is
-     * never acknowledged.
+     * it covers ([AcceptedDeviation.covered]) only, each by the labels that answer for it. A plan-check finding about no
+     * workout (rule 5's, on the plan as a whole) is acknowledged by one of its rule's that targets none, for the same
+     * week, or for none when the finding has none (availability AC 110, COR-2). A finding of any other rule is never
+     * acknowledged.
      */
     fun acknowledges(
         live: List<AcceptedDeviation>,
         rule: Rule,
         workoutId: Long?,
         date: LocalDate?,
-    ): Boolean {
-        val labels = acknowledgingLabels(rule)
-        return live.any { d ->
-            d.label in labels &&
-                if (rule == Rule.R1) {
-                    date != null && mondayOnOrBefore(date) == (d.weekMonday ?: mondayOnOrBefore(d.date))
-                } else {
-                    workoutId != null && workoutId in d.covered
+    ): Boolean =
+        live.any { d ->
+            answersFor(rule, d.label) &&
+                when {
+                    rule == Rule.R1 -> date != null && mondayOnOrBefore(date) == (d.weekMonday ?: mondayOnOrBefore(d.date))
+                    workoutId != null -> workoutId in d.covered
+                    else -> rule.checkName != null && d.targets.isEmpty() && d.weekMonday == date?.let(::mondayOnOrBefore)
                 }
         }
-    }
 
     /**
-     * The move violation labels whose acceptance answers for [rule]'s findings: its own check, and the move's own checks of
-     * the same kind; an unavailable day answers only for an Away card, a limited day only for a Limited one.
+     * Whether a move violation labelled [label], once accepted, answers for [rule]'s findings: its own check (rule 5's
+     * under any taper's name), and the move's own checks of the same kind; an unavailable day answers only for an Away
+     * card, a limited day only for a Limited one.
      */
-    private fun acknowledgingLabels(rule: Rule): Set<String> =
+    private fun answersFor(
+        rule: Rule,
+        label: String,
+    ): Boolean =
         when (rule) {
-            Rule.R1, Rule.R2, Rule.R3, Rule.R6 -> setOfNotNull(rule.checkName)
-            Rule.R4 -> setOfNotNull(rule.checkName, MoveCheck.RACE_TAPER)
-            Rule.AWAY -> setOf(MoveCheck.UNAVAILABLE_DAY)
-            Rule.LIMITED -> setOf(MoveCheck.LIMITED_DAY)
-            else -> emptySet()
+            Rule.R1, Rule.R2, Rule.R3, Rule.R6 -> label == rule.checkName
+            Rule.R4 -> label == rule.checkName || label == MoveCheck.RACE_TAPER
+            Rule.R5 -> Rule.namesPeakCheck(label)
+            Rule.AWAY -> label == MoveCheck.UNAVAILABLE_DAY
+            Rule.LIMITED -> label == MoveCheck.LIMITED_DAY
+            else -> false
         }
 
     /**

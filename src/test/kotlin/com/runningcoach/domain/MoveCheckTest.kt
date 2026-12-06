@@ -681,6 +681,59 @@ class MoveCheckTest {
         assertEquals(emptyList(), check(legacy).violations.filter { it.label.startsWith("Volume peaks") })
     }
 
+    @Test
+    fun `availability COR-2 a deletion's finding on the plan as a whole is stored for a workout it keeps, and its card does not return`() {
+        // The half of the peak check above, peaking in the week of Mon 21 Dec (24 mi).
+        val half = jan(10)
+        val raceStep = LeafStep(StepLabels.RACE, null, HALF_MARATHON_M, DistanceUnit.KM, D_BANDS.t, StepIntensity.INTERVAL)
+        val build = weeks(listOf(5.0, 5.0, 4.0, 6.0), listOf(6.0, 5.0, 4.0, 7.0), listOf(6.0, 6.0, 4.0, 8.0), listOf(5.0, 5.0, 4.0, 6.0))
+        val workouts =
+            build.workouts.map { it.workout } + on(half.minusDays(5), listOf(easyMi(4.0)), "Easy") + on(half, listOf(raceStep), "Race half")
+        val plan = classify(workouts, raceDate = half)
+        val stored = PlanIntent(taperWeeks = DANIELS.taperShape(HALF_MARATHON_M, mi(24.0)).weeks, levels = noRise)
+        // Sun 27 Dec's 8 mi long run: its week falls below the weeks either side of it.
+        val deleted = id(dec(27))
+
+        val result = DeleteCheck.check(DeleteCheckInput(plan, deleted, start, false, half, stored, false, 5, null, ProgressionBasis()))
+
+        val peak = result.violations.single { Rule.namesPeakCheck(it.label) }
+        assertNull(peak.weekMonday)
+        assertEquals(emptyMap(), peak.targets)
+        // Stored for the plan's next workout after the deleted one, which stays in the plan.
+        assertEquals(setOf(id(dec(29))), peak.workoutIds)
+
+        // The plan as read once deleted, with that finding accepted as the deletion stores it (AC 110).
+        val without = classify(workouts.filterNot { it.id == deleted }, raceDate = half)
+        val accepted = AcceptedDeviation(id(dec(29)), dec(29), peak.label, null, PlanDeviations.DELETION_REASON)
+        val analysis =
+            AnalysisInput(
+                today = start,
+                plan = without,
+                methodKnown = true,
+                runsPerWeek = 5,
+                volumeCeiling = null,
+                activities = emptyList(),
+                activitiesFrom = start,
+                wellness = emptyList(),
+                injuryReports = emptyList(),
+                anchorVdot = null,
+                thresholdPaceSetting = null,
+                raceDate = half,
+                completedWorkouts = emptyList(),
+                rejectedFingerprints = emptySet(),
+                planBasis = ProgressionBasis(),
+                planIntent = stored,
+            )
+        assertEquals(1, RulesEngine.analyse(analysis).count { it.ruleId == Rule.R5.id })
+        assertEquals(
+            emptyList(),
+            RulesEngine.analyse(analysis.copy(acceptedDeviations = listOf(accepted))).filter { it.ruleId == Rule.R5.id },
+        )
+        // Once that workout leaves its date the deviation lapses, and the card returns.
+        val moved = AcceptedDeviation(id(dec(29)), dec(30), peak.label, null, PlanDeviations.DELETION_REASON)
+        assertEquals(1, RulesEngine.analyse(analysis.copy(acceptedDeviations = listOf(moved))).count { it.ruleId == Rule.R5.id })
+    }
+
     @ParameterizedTest(name = "{0} {1} m over {2} runs, race on {3}")
     @CsvSource(
         "DANIELS, 5000.0, 5, SATURDAY",

@@ -148,6 +148,9 @@ enum class Rule(
         /** The rule with [id]. */
         fun of(id: String): Rule? = byId[id]
 
+        /** Whether a stored violation [label] is rule 5's check, under any taper's name ([checkName]). */
+        fun namesPeakCheck(label: String): Boolean = label.startsWith(PEAK_START) && label.endsWith(PEAK_END)
+
         /**
          * The problem a stored violation [label] names (user feedback 2026-12-05): a rule's check name as that rule's
          * [violation], rule 5's for its own taper as [violation] of that intent words it, so a receipt reads as the move
@@ -155,7 +158,7 @@ enum class Rule(
          */
         fun problemOf(label: String): String {
             // Rule 5's label names its taper ("… 1 week out …"), and its problem keeps it, as the preview's tag did (QA-22).
-            if (label.startsWith(PEAK_START) && label.endsWith(PEAK_END)) {
+            if (namesPeakCheck(label)) {
                 return "Volume does not peak${label.removePrefix(PEAK_START).removeSuffix(PEAK_END)}, then fall"
             }
             return entries.firstOrNull { it.checkName == label }?.violation ?: label

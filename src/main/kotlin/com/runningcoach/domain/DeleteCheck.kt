@@ -69,15 +69,15 @@ object DeleteCheck {
             )
         val violations =
             MoveCheck.newFindings(rules, current, without) { finding, detail ->
-                // Stored for one workout: one the finding is about, else, as rule 1 is answered for its whole week, one of it.
+                // Stored for one workout: one the finding is about; else, for a finding about no workout, one of its week, or,
+                // for one on the plan as a whole (rule 5's), the plan's next after the deleted one, so every listed finding is
+                // stored (AC 110, COR-2) and answers for its findings that name no workout (PlanDeviations.acknowledges).
                 val week = without.workouts.filter { mondayOnOrBefore(it.date) == finding.weekMonday }
-                val anyOfWeek =
-                    week
-                        .firstOrNull()
-                        ?.workout
-                        ?.id
-                        ?.takeIf { finding.rule == Rule.R1 }
-                setOfNotNull(detail.workouts.keys.minOrNull() ?: anyOfWeek)
+                val slot =
+                    week.firstOrNull()
+                        ?: without.workouts.firstOrNull { it.date >= target.date }
+                        ?: without.workouts.lastOrNull()
+                setOfNotNull(detail.workouts.keys.minOrNull() ?: slot?.workout?.id)
             }
         val monday = mondayOnOrBefore(target.date)
         return DeleteCheckResult(
