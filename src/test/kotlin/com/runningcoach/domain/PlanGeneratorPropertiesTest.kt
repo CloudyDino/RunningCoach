@@ -718,7 +718,7 @@ class PlanGeneratorPropertiesTest {
                 // LONG_RUN_SHARE of the week, unless the per-run guard caps it.
                 val long = plan.workouts.singleOrNull { it.weekIndex == week && it.kind == WorkoutKind.LONG }
                 if (long != null) {
-                    val start = minOf(LONG_RUN_SHARE * volumes[week], limit) - ProgressionRule.roundingUnit(unit)
+                    val start = minOf(LONG_RUN_SHARE * volumes[week], limit) - ProgressionRule.roundingUnit(unit, DistanceUnit.MI)
                     assertTrue(PlanFixtures.stepVolume(long, unit) >= start - 1e-6, "week $week long run ${long.volume} under $start")
                 }
             }
@@ -882,7 +882,7 @@ class PlanGeneratorPropertiesTest {
     @Test
     fun `a low-volume lead-in is empty only when a run's share of week 1 is under the method minimum (RR-1)`() {
         for (method in PlanFixtures.methods()) {
-            val unit = ProgressionRule.roundingUnit(method.volumeUnit)
+            val unit = ProgressionRule.roundingUnit(method.volumeUnit, DistanceUnit.MI)
             for (miles in 5..9) {
                 for (runs in 3..5) {
                     for (day in DayOfWeek.entries.drop(1)) {

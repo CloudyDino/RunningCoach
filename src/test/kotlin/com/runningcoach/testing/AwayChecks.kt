@@ -3,6 +3,7 @@ package com.runningcoach.testing
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CheckNames
 import com.runningcoach.domain.CheckStatus
+import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.GradedReturn
 import com.runningcoach.domain.MethodId
@@ -147,8 +148,10 @@ object AwayChecks {
                     val capSec = listOfNotNull(availability.at(date).capSec, spec.limitedWeekdays[date.dayOfWeek]).minOrNull()
                     val cap =
                         capSec
-                            ?.let { ProgressionRule.capVolume(it, unit, plan.bands.e.slowSecPerMi) * ProgressionRule.roundingUnit(unit) }
-                            ?.let { if (it < method.easyRunMinimum - EPSILON) 0.0 else it }
+                            ?.let {
+                                ProgressionRule.capVolume(it, unit, plan.bands.e.slowSecPerMi, DistanceUnit.MI) *
+                                    ProgressionRule.roundingUnit(unit, DistanceUnit.MI)
+                            }?.let { if (it < method.easyRunMinimum - EPSILON) 0.0 else it }
                     (run - (cap ?: run)).coerceAtLeast(0.0)
                 }
             val kept = volume(others(target(week), week)) - removed - ProgressionRule.roundingTolerance(unit)
@@ -246,7 +249,8 @@ object AwayChecks {
                                 vPre(plan, off, w, held),
                                 spec.runsPerWeek,
                                 unit,
-                            )?.times(ProgressionRule.roundingUnit(unit))
+                                DistanceUnit.MI,
+                            )?.times(ProgressionRule.roundingUnit(unit, DistanceUnit.MI))
                     }.minOrNull()
             if (cap != null) assertTrue(PlanFixtures.stepVolume(run, unit) <= cap + EPSILON, "AC 33, 34, 37 $run over $cap")
         }
@@ -267,8 +271,8 @@ object AwayChecks {
             val capSec = listOfNotNull(spec.availability.at(date).capSec, spec.limitedWeekdays[date.dayOfWeek]).minOrNull()
             val cap =
                 capSec?.let {
-                    ProgressionRule.capVolume(it, method.volumeUnit, plan.bands.e.slowSecPerMi) *
-                        ProgressionRule.roundingUnit(method.volumeUnit)
+                    ProgressionRule.capVolume(it, method.volumeUnit, plan.bands.e.slowSecPerMi, DistanceUnit.MI) *
+                        ProgressionRule.roundingUnit(method.volumeUnit, DistanceUnit.MI)
                 }
             val run = runs.single()
             assertTrue(cap == null || cap >= method.easyRunMinimum - EPSILON, "AC 52 a run on $date capped at $cap: $run")

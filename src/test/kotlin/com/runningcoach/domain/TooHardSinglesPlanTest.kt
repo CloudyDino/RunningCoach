@@ -24,7 +24,7 @@ class TooHardSinglesPlanTest {
     private val today = planStart.plusWeeks(2).plusDays(3)
     private val minute = 60.0
     private val tolerance = ProgressionRule.roundingTolerance(unit)
-    private val unitVolume = ProgressionRule.roundingUnit(unit)
+    private val unitVolume = ProgressionRule.roundingUnit(unit, DistanceUnit.MI)
     private val preRunDays = listOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.THURSDAY, DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)
 
     /** A run of [seconds], at 10:00/mi. */

@@ -87,7 +87,7 @@ object GradedReturn {
         vPre: Double,
         runsPerWeek: Int,
         volumeUnit: VolumeUnit,
-        distanceUnit: DistanceUnit = DistanceUnit.MI,
+        distanceUnit: DistanceUnit,
     ): Int? = share(window, date)?.let { cap(it, vPre, runsPerWeek, volumeUnit, distanceUnit) }
 
     /**
@@ -99,7 +99,7 @@ object GradedReturn {
         vPre: Double,
         runsPerWeek: Int,
         volumeUnit: VolumeUnit,
-        distanceUnit: DistanceUnit = DistanceUnit.MI,
+        distanceUnit: DistanceUnit,
     ): Int = ProgressionRule.wholeUnits(vPre * share / runsPerWeek, volumeUnit, distanceUnit)
 
     /**

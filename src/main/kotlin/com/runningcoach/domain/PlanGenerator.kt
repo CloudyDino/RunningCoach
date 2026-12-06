@@ -998,7 +998,7 @@ internal class PlanContext(
                     val kept = scheduled.takeLast(PostRace.maxRuns(distance, r) ?: scheduled.size)
                     kept.mapNotNull { (day, date) ->
                         val share = PostRace.share(distance, day)?.takeIf { date >= spec.startDate } ?: return@mapNotNull null
-                        date to GradedReturn.cap(share, spec.currentVolume, kept.size, volumeUnit)
+                        date to GradedReturn.cap(share, spec.currentVolume, kept.size, volumeUnit, spec.distanceUnit)
                     }
                 }.toMap()
         val earlier = mutableListOf<Double>()

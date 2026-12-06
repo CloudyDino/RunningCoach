@@ -34,7 +34,7 @@ class TooHardPlanTest {
     private val rise = ProgressionRule.buildRise(RUNS, mile)
 
     // A tenth of a mile, the unit the generator sizes runs in.
-    private val unitVolume = ProgressionRule.roundingUnit(unit)
+    private val unitVolume = ProgressionRule.roundingUnit(unit, DistanceUnit.MI)
 
     private val preRunDays = listOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.THURSDAY, DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)
 

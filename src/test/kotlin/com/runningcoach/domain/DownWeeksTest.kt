@@ -178,7 +178,7 @@ class DownWeeksTest {
     @Test
     fun `a down week is sized from the final week before it, and a week before too small for one leaves none (AC 97, COR-4)`() {
         // Daniels: 0.1 mi units, a 1 mi minimum. 0.8 of 2.6 mi holds a long run and an easy run at a mile; 2.4 mi does not.
-        val unit = ProgressionRule.roundingUnit(VolumeUnit.DISTANCE_M)
+        val unit = ProgressionRule.roundingUnit(VolumeUnit.DISTANCE_M, DistanceUnit.MI)
         val mile = METERS_PER_MILE
         val size = assertNotNull(DownWeeks.size(2.6 * mile, 1.3 * mile, unit, minimumUnits = 10))
 

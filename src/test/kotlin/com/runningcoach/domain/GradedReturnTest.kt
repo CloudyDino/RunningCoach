@@ -75,7 +75,15 @@ class GradedReturnTest {
         assertNull(GradedReturn.share(halves, halves.last.plusDays(1)))
         assertNull(GradedReturn.share(easy, easy.first))
         assertNull(
-            GradedReturn.cap(easy, easy.first, 20.0, 4, VolumeUnit.TIME_SEC)?.times(ProgressionRule.roundingUnit(VolumeUnit.TIME_SEC)),
+            GradedReturn
+                .cap(
+                    easy,
+                    easy.first,
+                    20.0,
+                    4,
+                    VolumeUnit.TIME_SEC,
+                    DistanceUnit.MI,
+                )?.times(ProgressionRule.roundingUnit(VolumeUnit.TIME_SEC, DistanceUnit.MI)),
         )
     }
 
@@ -95,7 +103,8 @@ class GradedReturnTest {
                         week,
                         4,
                         VolumeUnit.DISTANCE_M,
-                    )?.times(ProgressionRule.roundingUnit(VolumeUnit.DISTANCE_M)),
+                        DistanceUnit.MI,
+                    )?.times(ProgressionRule.roundingUnit(VolumeUnit.DISTANCE_M, DistanceUnit.MI)),
             ),
             1e-6,
         )
@@ -109,7 +118,8 @@ class GradedReturnTest {
                         week,
                         4,
                         VolumeUnit.DISTANCE_M,
-                    )?.times(ProgressionRule.roundingUnit(VolumeUnit.DISTANCE_M)),
+                        DistanceUnit.MI,
+                    )?.times(ProgressionRule.roundingUnit(VolumeUnit.DISTANCE_M, DistanceUnit.MI)),
             ),
             1e-6,
         )
@@ -123,10 +133,11 @@ class GradedReturnTest {
                     200.0 * 60,
                     4,
                     VolumeUnit.TIME_SEC,
-                )?.times(ProgressionRule.roundingUnit(VolumeUnit.TIME_SEC)),
+                    DistanceUnit.MI,
+                )?.times(ProgressionRule.roundingUnit(VolumeUnit.TIME_SEC, DistanceUnit.MI)),
         )
-        assertEquals(METERS_PER_MILE / 10, ProgressionRule.roundingUnit(VolumeUnit.DISTANCE_M))
-        assertEquals(60.0, ProgressionRule.roundingUnit(VolumeUnit.TIME_SEC))
+        assertEquals(METERS_PER_MILE / 10, ProgressionRule.roundingUnit(VolumeUnit.DISTANCE_M, DistanceUnit.MI))
+        assertEquals(60.0, ProgressionRule.roundingUnit(VolumeUnit.TIME_SEC, DistanceUnit.MI))
     }
 
     @Test

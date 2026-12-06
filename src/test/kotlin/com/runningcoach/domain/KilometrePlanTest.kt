@@ -10,6 +10,7 @@ import kotlin.math.abs
 import kotlin.math.roundToLong
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -72,6 +73,36 @@ class KilometrePlanTest {
             requestedStartDate = spec.startDate,
             distanceUnit = unit,
         )
+    }
+
+    @Test
+    fun `batch B COR-1 a Post-race plan in km sizes its recovery runs in tenths of a km, as a mile plan does in tenths of a mile`() {
+        val request = PlanFixtures.postRaceRequest(DanielsMethod(), TEN_K_M, runsPerWeek = 5)
+        val race = assertIs<PlanGoalInput.PostRace>(request.goal)
+        val plans =
+            DistanceUnit.entries.associateWith { unit ->
+                PlanFixtures.generate(request.copy(distanceUnit = unit, goal = race.copy(vRace = 30 * METERS_PER_KM)))
+            }
+        val km = plans.getValue(DistanceUnit.KM)
+        // A 10K's recovery: days 1-4 at half and days 5-7 at three quarters of 30 km over 5 runs.
+        val raceDay = request.startDate!!.minusDays(1)
+        val recovery = km.workouts.filter { it.date <= raceDay.plusDays(7) }
+        assertTrue(recovery.isNotEmpty())
+        for (w in recovery) {
+            val day =
+                java.time.temporal.ChronoUnit.DAYS
+                    .between(raceDay, w.date)
+                    .toInt()
+            val expected = if (day <= 4) 3000.0 else 4500.0
+            // A run with strides fits its strides inside the cap.
+            if ("Strides" in w.name) {
+                assertTrue(w.volume <= expected + 1e-6, "day $day ${w.name} ${w.volume}")
+            } else {
+                assertEquals(expected, w.volume, 1e-6, "day $day ${w.name}")
+            }
+        }
+        // The same run days as the mile plan of the same volume.
+        assertEquals(plans.getValue(DistanceUnit.MI).workouts.map { it.date }, km.workouts.map { it.date })
     }
 
     @Test

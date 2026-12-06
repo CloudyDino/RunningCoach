@@ -59,7 +59,7 @@ object ProgressionRule {
      */
     fun roundingUnit(
         unit: VolumeUnit,
-        distanceUnit: DistanceUnit = DistanceUnit.MI,
+        distanceUnit: DistanceUnit,
     ): Double =
         when (unit) {
             VolumeUnit.DISTANCE_M -> distanceUnit.metres / TENTHS_PER_UNIT
@@ -71,9 +71,10 @@ object ProgressionRule {
      * progression rule gives it ([ROUNDING_LOSS_UNITS] × [roundingUnit]). The generator builds each week within it,
      * rule 1 lets a week pass its allowed volume by no more, and the safe-build warning treats a ceiling within it of
      * the safe-ramp peak as that peak. It is a fifth of a 1 mi step and under the smallest one-step rise of a time plan's
-     * week (3 runs of at least a minute each), so a real one-step rise is never inside it.
+     * week (3 runs of at least a minute each), so a real one-step rise is never inside it. It is the mile's, whatever
+     * the plan's unit: a kilometre plan's tenths are smaller, so its rounding stays inside it too.
      */
-    fun roundingTolerance(unit: VolumeUnit): Double = ROUNDING_LOSS_UNITS * roundingUnit(unit)
+    fun roundingTolerance(unit: VolumeUnit): Double = ROUNDING_LOSS_UNITS * roundingUnit(unit, DistanceUnit.MI)
 
     /**
      * [volume] in whole [roundingUnit]s of [unit], floored, the floor a rule that caps a run to the unit takes (SPEC AC
@@ -82,7 +83,7 @@ object ProgressionRule {
     fun wholeUnits(
         volume: Double,
         unit: VolumeUnit,
-        distanceUnit: DistanceUnit = DistanceUnit.MI,
+        distanceUnit: DistanceUnit,
     ): Int = VolumeMath.wholeUnits(volume, roundingUnit(unit, distanceUnit))
 
     /**
@@ -94,10 +95,10 @@ object ProgressionRule {
         capSec: Int,
         unit: VolumeUnit,
         eSlowSecPerMi: Double,
-        distanceUnit: DistanceUnit = DistanceUnit.MI,
+        distanceUnit: DistanceUnit,
     ): Int =
         when (unit) {
-            VolumeUnit.TIME_SEC -> wholeUnits(capSec.toDouble(), unit)
+            VolumeUnit.TIME_SEC -> wholeUnits(capSec.toDouble(), unit, distanceUnit)
             VolumeUnit.DISTANCE_M -> wholeUnits(capSec / eSlowSecPerMi * METERS_PER_MILE, unit, distanceUnit)
         }
 

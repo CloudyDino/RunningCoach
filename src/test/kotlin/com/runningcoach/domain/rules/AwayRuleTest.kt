@@ -9,6 +9,7 @@ import com.runningcoach.domain.CheckNames
 import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.DateStretch
+import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.FIVE_K_M
 import com.runningcoach.domain.GoalBeforeLayoff
 import com.runningcoach.domain.GoalUpdate
@@ -761,7 +762,9 @@ class AwayRuleTest {
         // The window's first half, at 50% of V_pre, the volume of the clean week before the stretch's.
         val unit = method.volumeUnit
         val vPre = PlanFixtures.plannedWeekVolume(with, race.weekIndex - 2, unit)
-        val cap = GradedReturn.cap(GradedReturn.HALF_SHARE, vPre, with.spec.runsPerWeek, unit) * ProgressionRule.roundingUnit(unit)
+        val cap =
+            GradedReturn.cap(GradedReturn.HALF_SHARE, vPre, with.spec.runsPerWeek, unit, DistanceUnit.MI) *
+                ProgressionRule.roundingUnit(unit, DistanceUnit.MI)
         for (day in listOf(raceDate.minusDays(2), raceDate.minusDays(1))) {
             val runs = with.workouts.filter { it.date == day }
             assertTrue(runs.size <= 1, "$day $runs")

@@ -12,6 +12,7 @@ import com.runningcoach.domain.AnalysisInput
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.DateStretch
+import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.HALF_MARATHON_M
 import com.runningcoach.domain.MARATHON_M
@@ -97,11 +98,11 @@ class PlanRecordMappingTest {
 
         val record = DtoMapping.planRecord(plan, FOLDER_ID, OWNER, ATHLETE, revisedFrom = REPLACED_ID)
         // The capped limited day's cap in whole units, as the generator holds its run.
-        val whole = ProgressionRule.roundingUnit(method.volumeUnit)
+        val whole = ProgressionRule.roundingUnit(method.volumeUnit, DistanceUnit.MI)
         val cap =
             (
-                ProgressionRule.capVolume(LIMITED_CAP_SEC, method.volumeUnit, plan.bands.e.slowSecPerMi) *
-                    ProgressionRule.roundingUnit(method.volumeUnit) /
+                ProgressionRule.capVolume(LIMITED_CAP_SEC, method.volumeUnit, plan.bands.e.slowSecPerMi, DistanceUnit.MI) *
+                    ProgressionRule.roundingUnit(method.volumeUnit, DistanceUnit.MI) /
                     whole
             ).roundToInt() *
                 whole

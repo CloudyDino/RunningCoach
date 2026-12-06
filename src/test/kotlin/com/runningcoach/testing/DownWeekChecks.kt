@@ -1,5 +1,6 @@
 package com.runningcoach.testing
 
+import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.MethodId
@@ -48,7 +49,7 @@ object DownWeekChecks {
         val spec = plan.spec
         val method = spec.method
         val unit = method.volumeUnit
-        val rounding = ProgressionRule.roundingUnit(unit)
+        val rounding = ProgressionRule.roundingUnit(unit, DistanceUnit.MI)
         // A hill-sprint run counts at the whole units it was planned at, its reps riding inside them (AC 115).
         val volume = { index: Int -> PlanFixtures.plannedWeekVolume(plan, index, unit) }
         val runs = { p: GeneratedPlan, index: Int -> p.workouts.filter { it.weekIndex == index && it.kind != WorkoutKind.RACE } }
@@ -135,7 +136,7 @@ object DownWeekChecks {
     private fun plannedUnits(
         run: PlannedWorkout,
         unit: VolumeUnit,
-    ): Int = ceil(PlanFixtures.stepVolume(run, unit) / ProgressionRule.roundingUnit(unit) - EPSILON).toInt()
+    ): Int = ceil(PlanFixtures.stepVolume(run, unit) / ProgressionRule.roundingUnit(unit, DistanceUnit.MI) - EPSILON).toInt()
 
     private fun floorUnits(
         volume: Double,

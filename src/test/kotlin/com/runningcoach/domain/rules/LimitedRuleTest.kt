@@ -3,6 +3,7 @@ package com.runningcoach.domain.rules
 import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CalendarSpan
+import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.ProgressionRule
 import com.runningcoach.domain.ProposedChange
@@ -55,7 +56,8 @@ class LimitedRuleTest {
 
     /** A day's cap converted at the slow edge of the plan's E band, floored to 0.1 mi (SPEC AC 51). */
     private fun cap(sec: Int) =
-        ProgressionRule.capVolume(sec, VolumeUnit.DISTANCE_M, D_BANDS.e.slowSecPerMi) * ProgressionRule.roundingUnit(VolumeUnit.DISTANCE_M)
+        ProgressionRule.capVolume(sec, VolumeUnit.DISTANCE_M, D_BANDS.e.slowSecPerMi, DistanceUnit.MI) *
+            ProgressionRule.roundingUnit(VolumeUnit.DISTANCE_M, DistanceUnit.MI)
 
     private fun limited(
         day: Int,

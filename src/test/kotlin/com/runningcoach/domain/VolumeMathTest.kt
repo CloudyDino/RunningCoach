@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
  * 10.9 mi. Both caps now take [VolumeMath.wholeUnits], as do [ProgressionRule.capVolume] and [GradedReturn.cap].
  */
 class VolumeMathTest {
-    private val tenth = ProgressionRule.roundingUnit(VolumeUnit.DISTANCE_M)
+    private val tenth = ProgressionRule.roundingUnit(VolumeUnit.DISTANCE_M, DistanceUnit.MI)
 
     @Test
     fun `an 11 point 0 mi long run caps the taper's runs at 11 point 0 mi, not 10 point 9`() {
@@ -25,7 +25,7 @@ class VolumeMathTest {
     @Test
     fun `whole units keep every exact multiple of the unit, floor units drop one and ceil units keep it`() {
         for (unit in VolumeUnit.entries) {
-            val whole = ProgressionRule.roundingUnit(unit)
+            val whole = ProgressionRule.roundingUnit(unit, DistanceUnit.MI)
             (1..1000).forEach { k ->
                 assertEquals(k, VolumeMath.wholeUnits(k * whole, whole), "$unit $k whole")
                 assertEquals(k - 1, VolumeMath.floorUnits(k * whole, whole), "$unit $k floor")
@@ -37,7 +37,7 @@ class VolumeMathTest {
     @Test
     fun `a limited day's cap of exactly 11 point 0 mi is 110 whole tenths`() {
         // 110 minutes at 10:00/mi is 11.0 mi.
-        assertEquals(110, ProgressionRule.capVolume(110 * 60, VolumeUnit.DISTANCE_M, 600.0))
-        assertEquals(110, ProgressionRule.capVolume(110 * 60 + 59, VolumeUnit.TIME_SEC, 600.0))
+        assertEquals(110, ProgressionRule.capVolume(110 * 60, VolumeUnit.DISTANCE_M, 600.0, DistanceUnit.MI))
+        assertEquals(110, ProgressionRule.capVolume(110 * 60 + 59, VolumeUnit.TIME_SEC, 600.0, DistanceUnit.MI))
     }
 }

@@ -1,6 +1,7 @@
 package com.runningcoach.testing
 
 import com.runningcoach.domain.DAYS_PER_WEEK
+import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.FIFTEEN_K_M
 import com.runningcoach.domain.FIVE_K_M
 import com.runningcoach.domain.GeneratedPlan
@@ -81,7 +82,7 @@ object PostRaceChecks {
         val postRace = assertIs<PlanGoal.PostRace>(spec.goal).race
         val method = spec.method
         val unit = method.volumeUnit
-        val step = ProgressionRule.roundingUnit(unit)
+        val step = ProgressionRule.roundingUnit(unit, DistanceUnit.MI)
         val distance = postRace.raceDistanceM
         val vRace = spec.currentVolume
         val days = RECOVERY_DAYS.getValue(distance)

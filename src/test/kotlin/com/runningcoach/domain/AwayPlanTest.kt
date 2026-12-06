@@ -85,7 +85,7 @@ class AwayPlanTest {
         val volumes = week.map { PlanFixtures.stepVolume(it, method.volumeUnit) }
 
         assertEquals(listOf(WorkoutKind.EASY, WorkoutKind.LONG), week.map { it.kind }.sortedBy { it.ordinal }, "$week")
-        assertEquals(volumes[0], volumes[1], ProgressionRule.roundingUnit(method.volumeUnit) + 1e-6, "$volumes")
+        assertEquals(volumes[0], volumes[1], ProgressionRule.roundingUnit(method.volumeUnit, DistanceUnit.MI) + 1e-6, "$volumes")
         assertTrue(method.longRunPassesShare(volumes.max(), volumes), "$volumes")
         AwayChecks.assertAwayPlan(plan, noAway)
     }

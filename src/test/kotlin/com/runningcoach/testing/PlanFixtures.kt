@@ -479,7 +479,7 @@ object PlanFixtures {
         weekIndex: Int,
         unit: VolumeUnit,
     ): Double {
-        val whole = ProgressionRule.roundingUnit(unit)
+        val whole = ProgressionRule.roundingUnit(unit, DistanceUnit.MI)
         return plan.workouts.filter { it.weekIndex == weekIndex }.sumOf { workout ->
             val volume = stepVolume(workout, unit)
             if (leaves(workout).any { it.hasLabel(StepLabels.HILL_SPRINTS) }) ceil(volume / whole - EPSILON) * whole else volume
