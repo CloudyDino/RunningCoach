@@ -1,12 +1,12 @@
-name: Web demo
+name: Website
 
-# Publishes the static, read-only web demo in web-demo/ to GitHub Pages.
+# Publishes the static website in site/ to GitHub Pages.
 on:
   push:
     branches:
       - main
     paths:
-      - "web-demo/**"
+      - "site/**"
   workflow_dispatch:
 
 permissions:
@@ -29,6 +29,6 @@ jobs:
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: web-demo
+          path: site
       - id: deployment
         uses: actions/deploy-pages@v5

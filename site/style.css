@@ -103,3 +103,16 @@ footer { color: var(--faint); font-size: 0.9rem; text-align: center; }
 
 .policy h2 { margin-top: 1.5rem; }
 .policy h2:first-child { margin-top: 0; }
+
+.button {
+  display: inline-block;
+  padding: 0.55rem 1rem;
+  border-radius: 8px;
+  border: 1px solid var(--hairline);
+  color: var(--text);
+  text-decoration: none;
+  font-weight: 600;
+}
+.button.primary { background: #3b3bbf; border-color: #3b3bbf; color: #fff; }
+.shot { display: block; width: 100%; height: auto; border: 1px solid var(--hairline); border-radius: 10px; margin: 0 0 1.25rem; }
+footer { margin-top: 1rem; }

@@ -6,8 +6,7 @@ plan adjustments that you can accept or reject.
 
 Download the installers for macOS (Apple Silicon), Windows and Linux from the
 [latest release](https://github.com/CloudyDino/RunningCoach/releases/latest).
-To try reading your intervals.icu data first, the [web demo](https://cloudydino.github.io/RunningCoach/) is an early,
-read-only browser test ([about it](web-demo/README.md)).
+A web app is coming soon; the [website](https://cloudydino.github.io/RunningCoach/) will host it.
 
 ![Dashboard: race countdown, weekly running distance, today's workout, readiness and suggestions](docs/screenshots/dashboard.png)
 
