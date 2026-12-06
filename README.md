@@ -4,6 +4,19 @@ A Compose Desktop (Kotlin/JVM) app that connects to [intervals.icu](https://inte
 training dashboard and calendar, generates Daniels or Norwegian Singles plans, and suggests rule-based
 plan adjustments that you can accept or reject.
 
+Download the installers for macOS (Apple Silicon), Windows and Linux from the
+[latest release](https://github.com/CloudyDino/RunningCoach/releases/latest).
+
+![Dashboard: race countdown, weekly running distance, today's workout, readiness and suggestions](docs/screenshots/dashboard.png)
+
+| Plan builder | Suggestions |
+|---|---|
+| ![Plan builder with a Base building preview and its checks](docs/screenshots/plan-builder.png) | ![Suggestions grouped by kind, each with Review](docs/screenshots/suggestions.png) |
+| **Calendar: moving a workout** | **Calendar: adding time off** |
+| ![Moving a workout on the calendar with its rule check](docs/screenshots/calendar-move.png) | ![Adding a holiday from the calendar](docs/screenshots/calendar-time-off.png) |
+
+The screenshots use made-up athletes.
+
 ## Features
 
 - **Dashboard and calendar**: the season to race day as a phase ribbon, this week's running, recent weeks split into
@@ -20,9 +33,9 @@ plan adjustments that you can accept or reject.
   - **Post-race recovery**: easy running sized by the race you ran. After an applied race plan's race it is
     preselected, otherwise it starts from your most recent race on record, and as the recovery ends the form offers
     Maintenance or Base building.
-- **Down weeks**: a lighter week, about 20% less with no hard session, after every 3 (Daniels) or 4 (Singles) build
-  weeks by default, so 3 on and 1 off for Daniels. The plan form's **Down weeks** select sets every 3, 4 or 5 weeks, or
-  Off. Plans of 8 weeks or fewer have none, and none falls on the peak or taper.
+- **Down weeks**: off by default, as neither Daniels nor Norwegian Singles schedules them. The plan form's **Down
+  weeks** select can add a lighter week, about 20% less with no hard session, every 4th, 5th or 6th week. Plans of 8
+  weeks or fewer have none, and none falls on the peak or taper.
 - **Time off and training availability**: in the **Calendar**, click a day, or drag across days, to add being sick,
   injured or on holiday: choose the type, Unavailable, Limited (with an optional cap of up to 600 minutes a day) or
   Available, and an optional note. It is written to intervals.icu as a SICK, INJURED or HOLIDAY event, read back, and
@@ -158,6 +171,13 @@ Each native installer can only be built on its own operating system:
 `packageReleaseDmg` (and `packageReleaseMsi`/`packageReleaseDeb`) build the same installers from ProGuard-shrunk jars
 into `build/compose/binaries/main-release/`. The DMG tasks also set the app icon on the `.dmg` file itself (needs
 `swift` from the Xcode command-line tools; skipped otherwise).
+
+### Releases
+
+Pushing a version tag (`v` plus the `app` version in `gradle/libs.versions.toml`, e.g. `v1.0.0`) runs
+`.github/workflows/release.yml`: it tests on macOS, builds the Apple Silicon `.dmg`, the Windows `.msi` and the Linux
+`.deb` on their own runners, and attaches them to a GitHub Release. The installers are unsigned: on macOS right-click
+the app and choose Open the first time; on Windows choose More info, then Run anyway.
 
 ### Install on this Mac
 
