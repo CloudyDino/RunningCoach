@@ -1,5 +1,6 @@
 package com.runningcoach.domain
 
+import kotlinx.datetime.toJavaLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.TextStyle
@@ -449,8 +450,12 @@ object PlanRequestValidator {
                     is PlanGoalInput.PostRace ->
                         when {
                             input.race == null -> add(ValidationError(FIELD_RACE_DAY, RACE_DAY_MISSING))
-                            input.race.raceDate > start -> add(ValidationError(FIELD_RACE_DAY, "The race day is after the start date."))
-                            start > input.race.lastRecoveryDay -> add(ValidationError(FIELD_START_DATE, RECOVERY_OVER_MESSAGE))
+                            input.race.raceDate.toJavaLocalDate() > start ->
+                                add(ValidationError(FIELD_RACE_DAY, "The race day is after the start date."))
+                            start > input.race.lastRecoveryDay.toJavaLocalDate() ->
+                                add(
+                                    ValidationError(FIELD_START_DATE, RECOVERY_OVER_MESSAGE),
+                                )
                         }
                     is PlanGoalInput.Race, PlanGoalInput.Maintenance -> Unit
                 }

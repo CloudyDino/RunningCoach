@@ -37,8 +37,8 @@ object GradedReturn {
 
     // Shares of the pre-break week, by part of the window; a Post-race recovery maps the last two onto its days.
     private const val THIRD_SHARE = 0.33
-    internal const val HALF_SHARE = 0.50
-    internal const val THREE_QUARTER_SHARE = 0.75
+    internal const val HALF_SHARE = ReturnShares.HALF
+    internal const val THREE_QUARTER_SHARE = ReturnShares.THREE_QUARTERS
 
     private const val HALVES = 2
     private const val THIRDS = 3

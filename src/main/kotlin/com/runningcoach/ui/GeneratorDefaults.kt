@@ -38,6 +38,7 @@ import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.parseGoalTime
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -365,9 +366,9 @@ internal object GeneratorDefaults {
                 form
                     .copy(
                         planType = PlanType.POST_RACE,
-                        postRaceDate = race.raceDate,
+                        postRaceDate = race.raceDate.toJavaLocalDate(),
                         postRaceDistanceM = race.raceDistanceM,
-                        startDate = dayAfter(race.raceDate, day),
+                        startDate = dayAfter(race.raceDate.toJavaLocalDate(), day),
                     ).withPrefilled(Prefill.PLAN_TYPE, true)
             } ?: form
         return offered.copy(
@@ -383,7 +384,7 @@ internal object GeneratorDefaults {
     ): RecoveryRace? {
         if (record?.planType != PlanType.RACE.name) return null
         val raceDate = record.raceDate?.let(LocalDate::parse) ?: return null
-        val race = RecoveryRace(raceDate, record.raceDistanceMeters ?: FIVE_K_M)
+        val race = RecoveryRace(raceDate.toKotlinLocalDate(), record.raceDistanceMeters ?: FIVE_K_M)
         return race.takeIf { ChronoUnit.DAYS.between(raceDate, day) in 1 until PostRace.recoveryDays(race.raceDistanceM) }
     }
 
@@ -398,7 +399,7 @@ internal object GeneratorDefaults {
     ): HandOffNotice? {
         if (record?.planType != PlanType.POST_RACE.name) return null
         val raceDate = record.raceDate?.let(LocalDate::parse) ?: return null
-        val last = PostRace.lastRecoveryDay(raceDate, record.raceDistanceMeters ?: FIVE_K_M)
+        val last = PostRace.lastRecoveryDay(raceDate.toKotlinLocalDate(), record.raceDistanceMeters ?: FIVE_K_M).toJavaLocalDate()
         if (abs(ChronoUnit.DAYS.between(last, day)) > HAND_OFF_DAYS) return null
         return HandOffNotice(last, dayAfter(last, day), record.postRaceVolume, record.methodId ?: method)
     }

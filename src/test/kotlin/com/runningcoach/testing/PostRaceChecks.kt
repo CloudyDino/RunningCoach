@@ -20,6 +20,7 @@ import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.hasLabel
 import com.runningcoach.domain.schedule
 import com.runningcoach.domain.volume
+import kotlinx.datetime.toJavaLocalDate
 import java.time.temporal.ChronoUnit
 import kotlin.math.floor
 import kotlin.test.assertEquals
@@ -80,14 +81,15 @@ object PostRaceChecks {
     fun assertRecoveryPlan(plan: GeneratedPlan) {
         val spec = plan.spec
         val postRace = assertIs<PlanGoal.PostRace>(spec.goal).race
+        val raceDate = postRace.raceDate.toJavaLocalDate()
         val method = spec.method
         val unit = method.volumeUnit
         val step = ProgressionRule.roundingUnit(unit, DistanceUnit.MI)
         val distance = postRace.raceDistanceM
         val vRace = spec.currentVolume
         val days = RECOVERY_DAYS.getValue(distance)
-        val lastDay = postRace.raceDate.plusDays(days.toLong())
-        val dayOf = { w: PlannedWorkout -> ChronoUnit.DAYS.between(postRace.raceDate, w.date).toInt() }
+        val lastDay = raceDate.plusDays(days.toLong())
+        val dayOf = { w: PlannedWorkout -> ChronoUnit.DAYS.between(raceDate, w.date).toInt() }
         val runDays = schedule(spec).runDays
         val guards = PlanFixtures.perRunGuards(plan)
         val floorToStep = { v: Double -> floor(v / step + FLOOR_SLACK) * step }
@@ -103,7 +105,7 @@ object PostRaceChecks {
             (1..days / DAYS_PER_WEEK).associateWith { r ->
                 val scheduled =
                     (DAYS_PER_WEEK * (r - 1) + 1..DAYS_PER_WEEK * r).filter {
-                        postRace.raceDate.plusDays(it.toLong()).dayOfWeek in
+                        raceDate.plusDays(it.toLong()).dayOfWeek in
                             runDays
                     }
                 scheduled.takeLast(if (distance == MARATHON_M) minOf(scheduled.size, MARATHON_RUNS[r - 1]) else scheduled.size)
@@ -112,7 +114,7 @@ object PostRaceChecks {
             kept
                 .flatMap { (_, keptDays) -> keptDays.map { it to keptDays.size } }
                 .mapNotNull { (day, runs) ->
-                    val date = postRace.raceDate.plusDays(day.toLong())
+                    val date = raceDate.plusDays(day.toLong())
                     val share = share(distance, day) ?: return@mapNotNull null
                     if (date < spec.startDate) return@mapNotNull null
                     val guard = floorToStep(guards[ChronoUnit.WEEKS.between(spec.folderStart, date).toInt()] + EPSILON)

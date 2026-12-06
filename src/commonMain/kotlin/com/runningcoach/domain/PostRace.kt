@@ -1,6 +1,8 @@
 package com.runningcoach.domain
 
-import java.time.LocalDate
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
 
 /** The race a Post-race plan recovers from: its [raceDate] and [raceDistanceM] (SPEC AC 122). */
 data class RecoveryRace(
@@ -18,7 +20,7 @@ data class RecoveryRace(
  * (Advanced Marathoning ch. 9–12). The half marathon's last 16 days run at 100% of V_race (Hansons Half-Marathon Method
  * ch. 11's build back), and Daniels' strides in the last week (Pfitzinger, Faster Road Racing ch. 9). App defaults (no
  * book source): the 50% then 75% shares of V_race, mapping Daniels' planned-break return (Daniels' Running Formula
- * ch. 9, [GradedReturn]'s shares) onto the recovery; the marathon's 3, 3, 4, 4 and 5 runs a week interpolating Advanced
+ * ch. 9, the graded return shares) onto the recovery; the marathon's 3, 3, 4, 4 and 5 runs a week interpolating Advanced
  * Marathoning's 3 to 5; and no long run.
  */
 object PostRace {
@@ -34,11 +36,11 @@ object PostRace {
         val days: Int get() = shares.last().first
     }
 
-    private val SHORT = Recovery(0, listOf(4 to GradedReturn.HALF_SHARE, 7 to GradedReturn.THREE_QUARTER_SHARE))
-    private val FIFTEEN_K = Recovery(0, listOf(7 to GradedReturn.HALF_SHARE, 14 to GradedReturn.THREE_QUARTER_SHARE))
-    private val HALF_MARATHON = Recovery(5, listOf(12 to GradedReturn.HALF_SHARE, 19 to GradedReturn.THREE_QUARTER_SHARE, 35 to FULL_SHARE))
+    private val SHORT = Recovery(0, listOf(4 to ReturnShares.HALF, 7 to ReturnShares.THREE_QUARTERS))
+    private val FIFTEEN_K = Recovery(0, listOf(7 to ReturnShares.HALF, 14 to ReturnShares.THREE_QUARTERS))
+    private val HALF_MARATHON = Recovery(5, listOf(12 to ReturnShares.HALF, 19 to ReturnShares.THREE_QUARTERS, 35 to FULL_SHARE))
     private val MARATHON =
-        Recovery(2, listOf(18 to GradedReturn.HALF_SHARE, 35 to GradedReturn.THREE_QUARTER_SHARE), runsByWeek = listOf(3, 3, 4, 4, 5))
+        Recovery(2, listOf(18 to ReturnShares.HALF, 35 to ReturnShares.THREE_QUARTERS), runsByWeek = listOf(3, 3, 4, 4, 5))
 
     private fun recovery(distanceM: Double): Recovery =
         when (DistanceBand.of(distanceM)) {
@@ -71,5 +73,5 @@ object PostRace {
     fun lastRecoveryDay(
         raceDate: LocalDate,
         distanceM: Double,
-    ): LocalDate = raceDate.plusDays(recoveryDays(distanceM).toLong())
+    ): LocalDate = raceDate.plus(recoveryDays(distanceM), DateTimeUnit.DAY)
 }

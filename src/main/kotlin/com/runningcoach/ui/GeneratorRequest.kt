@@ -8,6 +8,8 @@ import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.RecoveryRace
 import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.parseGoalTime
+import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 
 /** The plan request a plan-builder form describes, read before validation. */
@@ -30,7 +32,7 @@ internal object GeneratorRequest {
     ): Pair<PlanRequest?, Map<String, String>> {
         val errors = mutableMapOf<String, String>()
         val method = methodFor(form.method)
-        val goal = goal(form, errors) { GeneratorDefaults.vRace(it.raceDate, method.volumeUnit, loaded) }
+        val goal = goal(form, errors) { GeneratorDefaults.vRace(it.raceDate.toJavaLocalDate(), method.volumeUnit, loaded) }
         val hasCeiling = form.planType != PlanType.POST_RACE
 
         fun number(
@@ -112,7 +114,9 @@ internal object GeneratorRequest {
             PlanType.MAINTENANCE -> PlanGoalInput.Maintenance
             PlanType.POST_RACE -> {
                 if (form.postRaceDate == null) errors[PlanRequestValidator.FIELD_RACE_DAY] = PlanRequestValidator.RACE_DAY_MISSING
-                form.postRaceDate?.let { date -> RecoveryRace(date, form.postRaceDistanceM).let { PlanGoalInput.PostRace(it, vRace(it)) } }
+                form.postRaceDate?.let { date ->
+                    RecoveryRace(date.toKotlinLocalDate(), form.postRaceDistanceM).let { PlanGoalInput.PostRace(it, vRace(it)) }
+                }
             }
         }
 

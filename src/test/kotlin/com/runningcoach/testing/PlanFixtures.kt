@@ -195,7 +195,7 @@ object PlanFixtures {
             ceiling = null,
             recentLongestRun = athleteLongestRun(method),
             planType = PlanType.POST_RACE,
-            postRace = RecoveryRace(raceDate, raceDistanceM),
+            postRace = RecoveryRace(raceDate.toKotlinLocalDate(), raceDistanceM),
             vRace = athleteVolume(method),
         ).copy(startDate = start)
 

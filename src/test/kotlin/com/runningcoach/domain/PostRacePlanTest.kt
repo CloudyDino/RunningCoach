@@ -4,6 +4,8 @@ import com.runningcoach.domain.Rule
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.PostRaceChecks
 import com.runningcoach.testing.withBasis
+import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
@@ -23,7 +25,11 @@ class PostRacePlanTest {
         val race = LocalDate.of(2027, 3, 7)
         for ((distance, days) in PostRaceChecks.RECOVERY_DAYS) {
             assertEquals(days, PostRace.recoveryDays(distance), "$distance")
-            assertEquals(race.plusDays(days.toLong()), PostRace.lastRecoveryDay(race, distance), "$distance")
+            assertEquals(
+                race.plusDays(days.toLong()),
+                PostRace.lastRecoveryDay(race.toKotlinLocalDate(), distance).toJavaLocalDate(),
+                "$distance",
+            )
             (1..days).forEach { assertEquals(PostRaceChecks.share(distance, it), PostRace.share(distance, it), "$distance day $it") }
             assertNull(PostRace.share(distance, days + 1), "$distance past the end")
         }
@@ -179,7 +185,7 @@ class PostRacePlanTest {
     fun `a marathon's recovery weeks hold 3, 3, 4, 4 and 5 runs, never more than the runs per week (AC 125)`(method: TrainingMethod) {
         val counts = { runs: Int ->
             val plan = PlanFixtures.generate(PlanFixtures.postRaceRequest(method, MARATHON_M, runsPerWeek = runs))
-            val race = assertIs<PlanGoal.PostRace>(plan.spec.goal).race.raceDate
+            val race = assertIs<PlanGoal.PostRace>(plan.spec.goal).race.raceDate.toJavaLocalDate()
             (1..5).map { r -> plan.workouts.count { Math.ceilDiv(ChronoUnit.DAYS.between(race, it.date).toInt(), 7) == r } }
         }
 

@@ -1,5 +1,6 @@
 package com.runningcoach.domain
 
+import kotlinx.datetime.toJavaLocalDate
 import java.time.LocalDate
 
 /**
@@ -20,7 +21,7 @@ sealed interface PlanGoal {
             is Race -> PlanRequestValidator.planWeeks(start, date)
             is Base -> leadIn + this.weeks
             Maintenance -> leadIn + PlanRequestValidator.MAINTENANCE_WEEKS
-            is PostRace -> PlanRequestValidator.planWeeks(start, race.lastRecoveryDay)
+            is PostRace -> PlanRequestValidator.planWeeks(start, race.lastRecoveryDay.toJavaLocalDate())
         }
     }
 
@@ -31,7 +32,7 @@ sealed interface PlanGoal {
     fun lastDay(start: LocalDate): LocalDate =
         when (this) {
             is Race -> date
-            is PostRace -> race.lastRecoveryDay
+            is PostRace -> race.lastRecoveryDay.toJavaLocalDate()
             is Base, Maintenance -> mondayOnOrBefore(start).plusWeeks(weeks(start).toLong()).minusDays(1)
         }
 

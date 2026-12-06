@@ -1,5 +1,6 @@
 package com.runningcoach.domain
 
+import kotlinx.datetime.toJavaLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -121,7 +122,7 @@ object PlanGenerator {
                 runCaps = layout.plan.runCaps(),
                 levels = WeekLevels(spec.currentVolume, levels),
                 builtOn = spec.builtOn,
-                recoveryFrom = (spec.goal as? PlanGoal.PostRace)?.race?.raceDate,
+                recoveryFrom = (spec.goal as? PlanGoal.PostRace)?.race?.raceDate?.toJavaLocalDate(),
             )
         val laterRaceNote = LaterRaceNote.of(spec, intent.returnWindows(spec.startDate))
         return GeneratedPlan(spec, layout.plan.bands, workouts, weeks, longestWeek1Run, intent, laterRaceNote)
@@ -989,12 +990,13 @@ internal class PlanContext(
      */
     private fun recoveryWeeks(postRace: RecoveryRace): List<Week> {
         val distance = postRace.raceDistanceM
+        val raceDate = postRace.raceDate.toJavaLocalDate()
         val formula =
             (1..PostRace.recoveryDays(distance) / DAYS_PER_WEEK)
                 .flatMap { r ->
                     val scheduled =
                         (DAYS_PER_WEEK * (r - 1) + 1..DAYS_PER_WEEK * r)
-                            .map { it to postRace.raceDate.plusDays(it.toLong()) }
+                            .map { it to raceDate.plusDays(it.toLong()) }
                             .filter { (_, date) -> date.dayOfWeek in schedule.runDays }
                     val kept = scheduled.takeLast(PostRace.maxRuns(distance, r) ?: scheduled.size)
                     kept.mapNotNull { (day, date) ->
@@ -1034,7 +1036,7 @@ internal class PlanContext(
         val strides = builder.strides(bands)
         val stridesOn =
             strides?.let { step ->
-                val lastWeek = postRace.lastRecoveryDay.minusDays(DAYS_PER_WEEK - 1L)
+                val lastWeek = postRace.lastRecoveryDay.toJavaLocalDate().minusDays(DAYS_PER_WEEK - 1L)
                 weeks
                     .flatten()
                     .lastOrNull { (date, units) ->
