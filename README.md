@@ -155,6 +155,15 @@ How the app reasons, and the book or app default behind each rule, is in [docs/D
 ./gradlew test
 ```
 
+The Kotlin Multiplatform web target is under development; the published site remains the read-only demo. To build
+the placeholder web distribution and run its browser tests (Chrome is required), run:
+
+```bash
+./gradlew wasmJsBrowserDistribution wasmJsBrowserTest
+```
+
+Set `CHROME_BIN` to the Chrome executable if it is not found automatically.
+
 ## Lint
 
 ```bash

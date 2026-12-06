@@ -1,8 +1,9 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask
+import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 
 plugins {
-    alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.compose.multiplatform)
@@ -13,30 +14,59 @@ version = libs.versions.app.get()
 
 kotlin {
     jvmToolchain(21)
+    jvm("desktop")
+    @OptIn(ExperimentalWasmDsl::class)
+    wasmJs {
+        browser {
+            testTask {
+                useKarma {
+                    useChromeHeadless()
+                }
+            }
+        }
+        binaries.executable()
+    }
+
+    sourceSets {
+        commonMain.dependencies {
+            implementation(compose.runtime)
+        }
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+        }
+        val desktopMain by getting {
+            kotlin.srcDir("src/main/kotlin")
+            resources.srcDir("src/main/resources")
+            dependencies {
+                implementation(compose.desktop.currentOs)
+                implementation(libs.compose.material3)
+                implementation(libs.kotlinx.coroutines.core)
+                implementation(libs.kotlinx.coroutines.swing)
+                implementation(libs.kotlinx.serialization.json)
+                implementation(libs.ktor.client.core)
+                implementation(libs.ktor.client.cio)
+                implementation(libs.ktor.client.content.negotiation)
+                implementation(libs.ktor.serialization.kotlinx.json)
+                implementation(libs.java.keyring)
+            }
+        }
+        val desktopTest by getting {
+            kotlin.srcDir("src/test/kotlin")
+            resources.srcDir("src/test/resources")
+            dependencies {
+                implementation(kotlin("test"))
+                implementation(project.dependencies.platform(libs.junit.bom))
+                implementation(libs.junit.jupiter)
+                runtimeOnly(libs.junit.platform.launcher)
+                implementation(libs.ktor.client.mock)
+                implementation(libs.kotlinx.coroutines.test)
+                implementation(compose.desktop.uiTestJUnit4)
+            }
+        }
+    }
 }
 
-dependencies {
-    implementation(compose.desktop.currentOs)
-    implementation(libs.compose.material3)
-    implementation(libs.kotlinx.coroutines.core)
-    implementation(libs.kotlinx.coroutines.swing)
-    implementation(libs.kotlinx.serialization.json)
-    implementation(libs.ktor.client.core)
-    implementation(libs.ktor.client.cio)
-    implementation(libs.ktor.client.content.negotiation)
-    implementation(libs.ktor.serialization.kotlinx.json)
-    implementation(libs.java.keyring)
-
-    testImplementation(kotlin("test"))
-    testImplementation(platform(libs.junit.bom))
-    testImplementation(libs.junit.jupiter)
-    testRuntimeOnly(libs.junit.platform.launcher)
-    testImplementation(libs.ktor.client.mock)
-    testImplementation(libs.kotlinx.coroutines.test)
-    testImplementation(compose.desktop.uiTestJUnit4)
-}
-
-tasks.test {
+tasks.withType<Test>().configureEach {
     useJUnitPlatform()
     // Scaffold tests read these repo files directly; declare them so edits re-run the tests.
     inputs
@@ -52,6 +82,15 @@ tasks.test {
             },
         ).withPropertyName("scaffoldGradleScripts")
         .withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
+tasks.register<Test>("test") {
+    group = "verification"
+    description = "Runs the desktop test suite."
+    val desktopTest = tasks.named<Test>("desktopTest").get()
+    testClassesDirs = desktopTest.testClassesDirs
+    classpath = desktopTest.classpath
+    dependsOn("desktopTestClasses")
 }
 
 compose.desktop {

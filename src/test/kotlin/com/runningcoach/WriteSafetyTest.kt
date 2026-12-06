@@ -152,13 +152,13 @@ class WriteSafetyTest {
     private val removalReference =
         Regex("""HttpMethod\.Delete\b|HttpMethod\.parse\(|HttpMethod\(|"DELETE"|\bdeleteEvent\b|\bdeleteWorkout\b""")
 
-    // Anything that can send an HTTP request but the client's one sender, on any code line of src/main, private helpers
+    // Anything that can send an HTTP request but the client's one sender, on any production code line, private helpers
     // included: Ktor's request package however reached (its verb extensions `delete`, `post`, `put`, `prepare…`,
     // `submitForm` need it imported or qualified), the client's `http` however called (`http.delete(url)`,
-    // `with(http) { delete(url) }`), an HttpClient made anywhere, an engine executing a request, and other HTTP stacks.
+    // `with(http) { delete(url) }`), an HttpClient made anywhere, an engine executing a request, browser APIs and other HTTP stacks.
     private val requestSender =
         Regex(
-            """io\.ktor\.client\.request\b|\bHttpClient\b|(?<![.\w])http\b|\.execute\s*\(|java\.net\.http|HttpURLConnection|openConnection\s*\(|openStream\s*\(|okhttp""",
+            """io\.ktor\.client\.request\b|\bHttpClient\b|(?<![.\w])http\b|\.execute\s*\(|java\.net\.http|HttpURLConnection|openConnection\s*\(|openStream\s*\(|okhttp|\bfetch\s*\(|\bXMLHttpRequest\b|\bWebSocket\b|\bsendBeacon\s*\(""",
         )
 
     /** The code lines of [files] matching [pattern] as `path: line`, comments left out since they send nothing. */
@@ -179,9 +179,6 @@ class WriteSafetyTest {
     private val domainForbiddenImport =
         Regex("""^import\s+(io\.ktor|androidx\.compose|org\.jetbrains\.compose|com\.runningcoach\.data)\b""")
     private val dataForbiddenImport = Regex("""^import\s+com\.runningcoach\.domain\b""")
-
-    // These scans read src/main only, so their patterns cannot match this test file.
-    private val mainRoot = RepoFiles.file("src/main/kotlin/com/runningcoach")
 
     // A member function of the client, its visibility and its name; the client's members are indented one level.
     private val clientFunction =
@@ -233,18 +230,64 @@ class WriteSafetyTest {
             }
     }
 
-    /** Kotlin sources under `src/main/kotlin/com/runningcoach/<dir>`, by path relative to that package root. */
-    private fun sources(dir: String = ""): Map<String, String> {
-        val base = File(mainRoot, dir)
-        val files = base.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
-        assertTrue(files.isNotEmpty(), "no sources under $base")
-        return files.associate { it.relativeTo(mainRoot).invariantSeparatorsPath to it.readText() }
+    /** Production Kotlin sources under every source set, keyed by path relative to the application package. */
+    private fun sources(
+        dir: String = "",
+        repo: File = RepoFiles.root,
+    ): Map<String, String> {
+        val roots =
+            repo
+                .walkTopDown()
+                .onEnter { it == repo || it.name !in setOf(".git", ".gradle", ".kotlin", ".idea", ".sdlc", "build", "out") }
+                .filter { it.isDirectory && it.name == "kotlin" && it.parentFile?.parentFile?.name == "src" }
+                .filterNot { it.parentFile.name.contains("test", ignoreCase = true) }
+                .toList()
+        val files =
+            roots.flatMap { root ->
+                root
+                    .walkTopDown()
+                    .filter { it.isFile && it.extension == "kt" }
+                    .map { root to it }
+                    .toList()
+            }
+        val entries =
+            files.map { (root, file) ->
+                val relative = file.relativeTo(root).invariantSeparatorsPath
+                relative.removePrefix("com/runningcoach/") to file.readText()
+            }
+        assertEquals(entries.size, entries.map { it.first }.toSet().size, "duplicate production paths across source sets")
+        val selected = entries.filter { (path, _) -> dir.isEmpty() || path.startsWith("$dir/") }.toMap()
+        assertTrue(selected.isNotEmpty(), "no production sources under $dir in $roots")
+        return selected
     }
 
     private fun matching(
         files: Map<String, String>,
         pattern: Regex,
     ): Set<String> = files.filterValues { pattern.containsMatchIn(it) }.keys
+
+    @Test
+    fun `production scan catches forbidden writes in every source set and module`() {
+        val repo = dir.toFile()
+        val snippets =
+            listOf(
+                "src/main/kotlin/com/runningcoach/app/Old.kt" to "client.deleteEvent(id)",
+                "src/commonMain/kotlin/com/runningcoach/domain/Common.kt" to "client.deleteEvent(id)",
+                "src/wasmJsMain/kotlin/other/Web.kt" to "client.deleteEvent(id)",
+                "extra/src/desktopMain/kotlin/com/runningcoach/app/Extra.kt" to "client.deleteEvent(id)",
+                "src/commonTest/kotlin/com/runningcoach/Test.kt" to "client.deleteEvent(id)",
+            )
+        snippets.forEach { (path, text) ->
+            File(repo, path).apply {
+                parentFile.mkdirs()
+                writeText(text)
+            }
+        }
+        assertEquals(
+            setOf("app/Old.kt", "domain/Common.kt", "other/Web.kt", "app/Extra.kt"),
+            matching(sources(repo = repo), writeCall),
+        )
+    }
 
     @Test
     fun `AC 105 write calls appear only in the six write paths' sources and write methods only in IntervalsClient`() {
@@ -432,6 +475,9 @@ class WriteSafetyTest {
                     with(http) { delete(url) }
                     HttpClient(engine).post(url)
                     engine.execute(data)
+                    window.fetch(url)
+                    XMLHttpRequest()
+                    navigator.sendBeacon(url, data)
                     services.secretStore.delete(API_KEY_ACCOUNT)
                     import io.ktor.http.HttpMethod
                     """.trimIndent(),
@@ -442,7 +488,7 @@ class WriteSafetyTest {
             samples.values
                 .single()
                 .lines()
-                .take(6),
+                .take(9),
             flagged,
         )
 

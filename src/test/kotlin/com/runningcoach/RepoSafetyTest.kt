@@ -8,8 +8,8 @@ import kotlin.test.assertTrue
 
 /** Guards that tests can never reach the live intervals.icu API. */
 class RepoSafetyTest {
-    private val engines = listOf("CIO", "OkHttp", "Apache5?", "Darwin", "Java")
-    private val enginePackage = Regex("""io\.ktor\.client\.engine\.(cio|okhttp|java|apache5?|darwin)\b""")
+    private val engines = listOf("CIO", "OkHttp", "Apache5?", "Darwin", "Java", "Js")
+    private val enginePackage = Regex("""io\.ktor\.client\.engine\.(cio|okhttp|java|apache5?|darwin|js)\b""")
     private val engineFactory =
         Regex(
             """\b(""" + engines.joinToString("|") + """)\s*\.\s*(create|config)\b|""" +
@@ -25,9 +25,12 @@ class RepoSafetyTest {
     fun `no test source references a real Ktor engine`() {
         // This file is left out: it names the engines plainly to test its own patterns, and builds no client.
         val sources =
-            RepoFiles
-                .file("src/test/kotlin")
+            RepoFiles.root
                 .walkTopDown()
+                .onEnter { it == RepoFiles.root || it.name !in setOf(".git", ".gradle", ".kotlin", ".idea", ".sdlc", "build", "out") }
+                .filter { it.isDirectory && it.name == "kotlin" && it.parentFile?.parentFile?.name == "src" }
+                .filter { it.parentFile.name.contains("test", ignoreCase = true) }
+                .flatMap { it.walkTopDown() }
                 .filter { it.isFile && it.extension == "kt" && it.name != "RepoSafetyTest.kt" }
                 .toList()
         assertTrue(sources.any { it.name == "IntervalsClientTest.kt" }, "scan did not reach the test sources")
