@@ -72,8 +72,11 @@ internal object QualityRules {
                 if (zonesOver.isEmpty() && !timeOver) return@mapNotNull null
                 val problems =
                     zonesOver.map { zone ->
-                        "zone $zone work is ${decimalPercent(zoneDistance(session, zone) / weekDistance)}% of the week's distance, " +
-                            "above the ${decimalPercent(method.sessionZoneCaps.getValue(zone))}% per-session cap"
+                        "zone $zone work is ${percentageAboveLimit(
+                            zoneDistance(session, zone) / weekDistance,
+                            method.sessionZoneCaps.getValue(zone),
+                        )}% of the week's distance, " +
+                            "above the ${wholePercent(method.sessionZoneCaps.getValue(zone))}% per-session cap"
                     } +
                         listOfNotNull(
                             if (timeOver) {
@@ -88,7 +91,7 @@ internal object QualityRules {
                 if (afterSteps == null) {
                     // No rep count fits the caps, so there is no edit to offer: say what to change instead.
                     val caps =
-                        zonesOver.map { "zone $it at most ${decimalPercent(method.sessionZoneCaps.getValue(it))}% of the week" } +
+                        zonesOver.map { "zone $it at most ${wholePercent(method.sessionZoneCaps.getValue(it))}% of the week" } +
                             listOfNotNull(
                                 if (timeOver) {
                                     "at most ${minutes(

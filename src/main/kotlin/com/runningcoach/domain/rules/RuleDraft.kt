@@ -24,7 +24,6 @@ import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.WorkoutTextEditor
 import com.runningcoach.domain.Zone
-import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.isWalk
 import com.runningcoach.domain.midSecPerMi
 import com.runningcoach.domain.statedAmount
@@ -79,8 +78,23 @@ private const val PERCENT = 100
 /** [share] as a whole percent, rounded half-up, as a reason names a return share ("50%"). */
 internal fun wholePercent(share: Double): Int = (share * PERCENT).roundToInt()
 
-/** [share] as a percent to one decimal place where it has one, as a reason names a long-run or zone share ("35", "9.6"). */
-internal fun decimalPercent(share: Double): String = formatDecimal(share * PERCENT)
+/**
+ * [share] as a whole percent, except when rounding would make a violation equal [limit]; then show one decimal rounded
+ * up so the breach remains visible (e.g. 35.4% over a 35% limit).
+ */
+internal fun percentageAboveLimit(
+    share: Double,
+    limit: Double,
+): String {
+    val percent = share * PERCENT
+    val limitPercent = limit * PERCENT
+    if (percent.roundToInt() != limitPercent.roundToInt()) return percent.roundToInt().toString()
+    return BigDecimal
+        .valueOf(percent)
+        .setScale(1, RoundingMode.CEILING)
+        .stripTrailingZeros()
+        .toPlainString()
+}
 
 /**
  * One easy step of [volume] in [plan]'s method unit (metres for distance, written in the plan's unit, seconds for time)

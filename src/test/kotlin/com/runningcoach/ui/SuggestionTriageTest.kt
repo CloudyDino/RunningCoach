@@ -177,7 +177,9 @@ class SuggestionTriageTest {
         assertEquals(3, batch.runs)
         assertEquals(2, batch.weeks)
         assertEquals("Trim 3 easy runs across 2 weeks (−3.8 mi)", trimBatchTitle(batch, Units.MILES))
-        assertEquals(Rule.R1.checkName, TRIM_BATCH_RULE)
+        val specificProblem = group.suggestions.map { it.copy(problem = "Weekly volume above the safe build rate") }
+        assertEquals("Weekly volume above the safe build rate", trimBatchProblem(specificProblem))
+        assertEquals(Rule.R1.violation, trimBatchProblem(group.suggestions))
         assertNull(trimBatch(group.copy(suggestions = group.suggestions.take(1))))
         assertNull(trimBatch(group.copy(kind = "Quality")))
         // A trim whose run before is unknown leaves the cut out; a batch with a harder run counts "runs".

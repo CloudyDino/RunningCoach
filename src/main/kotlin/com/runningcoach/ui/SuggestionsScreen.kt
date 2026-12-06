@@ -415,7 +415,7 @@ private fun TrimBatchRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Muted(if (open) TRIM_BATCH_NOTE else TRIM_BATCH_RULE)
+                Muted(if (open) TRIM_BATCH_NOTE else trimBatchProblem(batch.suggestions))
             }
             val before = first.before?.name
             val after = first.after?.name

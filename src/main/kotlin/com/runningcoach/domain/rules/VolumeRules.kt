@@ -389,9 +389,10 @@ internal object VolumeRules {
                 RuleDraft(
                     ruleId = RuleIds.rule(2),
                     reason =
-                        "The long run is ${decimalPercent(
+                        "The long run is ${percentageAboveLimit(
                             long.volume / weekVolume,
-                        )}% of its week, above ${decimalPercent(cap)}%, in more weeks " +
+                            cap,
+                        )}% of its week, above ${wholePercent(cap)}%, in more weeks " +
                             "than the ${method.longRunExceptionAllowance} non-consecutive exceptions allow: shorten it to " +
                             "${formatVolume(method, runningVolume(plan, long, steps), distanceUnit)}.",
                     citation = longRunCitation(method),
@@ -417,9 +418,10 @@ internal object VolumeRules {
         RuleDraft(
             ruleId = RuleIds.rule(2),
             reason =
-                "The long run on ${formatShortDate(long.date)} is ${decimalPercent(
+                "The long run on ${formatShortDate(long.date)} is ${percentageAboveLimit(
                     long.volume / weekVolume,
-                )}% of its week, above ${decimalPercent(method.longRunMaxShare)}%, " +
+                    method.longRunMaxShare,
+                )}% of its week, above ${wholePercent(method.longRunMaxShare)}%, " +
                     "in more weeks than the ${method.longRunExceptionAllowance} non-consecutive exceptions allow, and its easy running " +
                     "cannot be cut to ${formatVolume(method, target, distanceUnit)}: restructure the run or add easy volume to the week.",
             citation = longRunCitation(method),

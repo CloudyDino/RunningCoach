@@ -102,7 +102,7 @@ class SuggestionCardTextTest {
         assertEquals(listOf("Goal 50:00 → 50:30"), realignCardNotes(realign))
         val failing = realign.copy(failingChecks = listOf(CheckNames.LONG_RUN, "Long run within its share of each week"))
         assertEquals(
-            listOf("Goal 50:00 → 50:30", "Accept is disabled: the realigned plan fails long-run; Long run within its share of each week."),
+            listOf("Goal 50:00 → 50:30", "Accept is disabled: the realigned plan fails long-run; Long run over its share of the week."),
             realignCardNotes(failing),
         )
         assertEquals(listOf(Realigner.TOO_CLOSE), realignCardNotes(realign.copy(realigned = null, notes = listOf(Realigner.TOO_CLOSE))))

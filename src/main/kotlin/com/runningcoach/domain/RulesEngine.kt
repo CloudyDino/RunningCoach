@@ -284,6 +284,7 @@ object RulesEngine {
             notes = draft.notes + PlanDeviations.droppedNotes(droppedDeviations(action, target, input).takeIf { writable }.orEmpty()),
             advisoryReason = input.revisable.reason.takeIf { action is SuggestionAction.ReviseForAway },
             walksCounted = targeted?.plan?.walksCounted ?: false,
+            problem = draft.problem,
         )
     }
 

@@ -180,7 +180,10 @@ internal fun realignCardNotes(proposal: RealignProposal): List<String> =
         when {
             proposal.acceptable -> emptyList()
             proposal.failingChecks.isNotEmpty() ->
-                listOf("Accept is disabled: ${RevisionService.REALIGNED_FAILS} ${proposal.failingChecks.joinToString("; ")}.")
+                listOf(
+                    "Accept is disabled: ${RevisionService.REALIGNED_FAILS} " +
+                        "${proposal.failingChecks.joinToString("; ", transform = Rule::problemOf)}.",
+                )
             proposal.realigned != null && !proposal.encodable -> listOf(UNWRITABLE)
             else -> emptyList()
         }

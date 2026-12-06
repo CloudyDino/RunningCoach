@@ -174,8 +174,14 @@ internal fun trimBatchTitle(
 internal const val TRIM_BATCH_NOTE =
     "Accept each on its own: accepting one changes its week, so RunningCoach works the others out again."
 
-/** The line under the batch row's title: what the volume rule keeps. */
-internal val TRIM_BATCH_RULE: String = Rule.R1.checkName.orEmpty()
+/** The line under the batch row's title: the volume problem the trims address, by the drafts' specific limits. */
+internal fun trimBatchProblem(suggestions: List<Suggestion>): String =
+    suggestions
+        .mapNotNull { it.problem }
+        .distinct()
+        .takeIf { it.isNotEmpty() }
+        ?.joinToString("; ")
+        ?: Rule.R1.violation.orEmpty()
 
 /** [s]'s date tag on its row: an Away card's stretch ("12–15 Dec"), else its workout's date, else none. */
 internal fun rowTag(s: Suggestion): String? {

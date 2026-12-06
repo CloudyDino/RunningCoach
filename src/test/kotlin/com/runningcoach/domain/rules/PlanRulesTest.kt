@@ -94,6 +94,22 @@ class PlanRulesTest {
             },
         )
 
+    /** Four weeks with an exact [share] for the long run; enough flagged weeks to exceed the two exceptions. */
+    private fun longRunWeeksAtShare(share: Double): AnalysedPlan {
+        val total = 10.0
+        val long = total * share
+        val easy = (total - long) / 2.0
+        return plan(
+            (0..3).flatMap { w ->
+                listOf(
+                    workout(10L * w + 1, 7 * w + 1, listOf(easyMi(easy))),
+                    workout(10L * w + 2, 7 * w + 3, listOf(easyMi(easy))),
+                    workout(10L * w + 3, 7 * w + 6, listOf(longMi(long))),
+                )
+            },
+        )
+    }
+
     @Test
     fun `over the ceiling, future easy runs shrink proportionally to it, none below the minimum, others untouched (AC 45)`() {
         val race = LeafStep(StepLabels.RACE, null, 5000.0, DistanceUnit.KM, D_BANDS.t, StepIntensity.INTERVAL)
@@ -111,6 +127,7 @@ class PlanRulesTest {
         val cuts = analyse(input(daniels).copy(volumeCeiling = ceiling), RuleIds.rule(1))
 
         assertEquals(listOf(1L, 3L), cuts.map { it.targetWorkoutId })
+        assertTrue(cuts.all { it.problem == "Weekly volume above the ceiling" }, cuts.toString())
         val (six, three) = cuts.map(::distance)
         assertEquals(2.0, six / three, 1e-9)
         assertEquals(ceiling, daniels.weekVolume(0) - mi(9.0) + six + three, 1e-6)
@@ -617,6 +634,17 @@ class PlanRulesTest {
     }
 
     @Test
+    fun `rule 2 reasons round shares to whole percentages except when that would hide the breach`() {
+        val ordinary = analyse(input(longRunWeeksAtShare(0.3943)), RuleIds.rule(2))
+        val nearLimit = analyse(input(longRunWeeksAtShare(0.354)), RuleIds.rule(2))
+
+        assertTrue(ordinary.isNotEmpty())
+        assertTrue(ordinary.all { "39% of its week, above 35%" in it.reason }, ordinary.toString())
+        assertTrue(nearLimit.isNotEmpty())
+        assertTrue(nearLimit.all { "35.4% of its week, above 35%" in it.reason }, nearLimit.toString())
+    }
+
+    @Test
     fun `rule 2 gives an advisory, not a writable edit, when easy running cannot cover the cut (AC 48)`() {
         // Week 1's 6 mi long run has only 1 mi of top-level easy running; the cap needs about 2.8 mi off.
         val reps = listOf(easyMi(1.0), RepeatBlock(5, listOf(easyMi(1.0))))
@@ -688,6 +716,30 @@ class PlanRulesTest {
                 workout(4, 6, listOf(longMi(8.0))),
             ),
         )
+
+    private fun qualityWorkShare(percent: Double): Suggestion {
+        val total = 10.0
+        val work = total * percent / 100.0
+        val easy = (total - work) / 2.0
+        val analysed =
+            plan(
+                listOf(
+                    workout(1, 1, listOf(tRep(work))),
+                    workout(2, 3, listOf(easyMi(easy))),
+                    workout(3, 5, listOf(easyMi(easy))),
+                ),
+            )
+        return analyse(input(analysed), RuleIds.rule(3)).single()
+    }
+
+    @Test
+    fun `rule 3 reasons round zone shares to whole percentages except when that would hide the breach`() {
+        val ordinary = qualityWorkShare(12.12)
+        val nearLimit = qualityWorkShare(10.04)
+
+        assertTrue("12% of the week's distance, above the 10% per-session cap" in ordinary.reason, ordinary.reason)
+        assertTrue("10.1% of the week's distance, above the 10% per-session cap" in nearLimit.reason, nearLimit.reason)
+    }
 
     @Test
     fun `a Daniels session with I above 8 percent of its week gets a rule 3 suggestion naming zone I (AC 52)`() {
