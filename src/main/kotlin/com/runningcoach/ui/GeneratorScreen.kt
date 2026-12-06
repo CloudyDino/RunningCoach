@@ -31,12 +31,7 @@ fun GeneratorScreen(
 ) {
     val state by holder.state.collectAsState()
     val realigning by realign.state.collectAsState()
-    DisposableEffect(holder, realign) {
-        onDispose {
-            holder.declineReplace()
-            realign.declineReplace()
-        }
-    }
+    DisposableEffect(holder) { onDispose { holder.declineReplace() } }
     // A plan this screen applies may be the one to realign.
     LaunchedEffect(realign, state.result) { realign.refresh() }
     val names by connect.state.collectAsState()

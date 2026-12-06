@@ -98,47 +98,34 @@ class SuggestionCardTextTest {
     }
 
     @Test
-    fun `a Realign card says what Accept writes and leaves, else the checks it fails by name, and its replace prompt (SPEC AC 145, 146)`() {
-        assertEquals(
-            listOf(
-                "Goal 50:00 → 50:30",
-                "Accepting writes the realigned plan from today on and applies it in place of the current one. The current " +
-                    "plan's planned workouts from today on are deleted from intervals.icu. If you've already run today, " +
-                    "today's workout stays and the change starts tomorrow.",
-            ),
-            realignCardNotes(realign),
-        )
+    fun `a Realign card's notes are its own, else the checks it fails by name (SPEC AC 145, 146)`() {
+        assertEquals(listOf("Goal 50:00 → 50:30"), realignCardNotes(realign))
         val failing = realign.copy(failingChecks = listOf(CheckNames.LONG_RUN, "Long run within its share of each week"))
         assertEquals(
             listOf("Goal 50:00 → 50:30", "Accept is disabled: the realigned plan fails long-run; Long run within its share of each week."),
             realignCardNotes(failing),
         )
         assertEquals(listOf(Realigner.TOO_CLOSE), realignCardNotes(realign.copy(realigned = null, notes = listOf(Realigner.TOO_CLOSE))))
-        assertEquals(
-            "\"Spring 10K\" is applied. The realigned plan is applied in its place. 12 planned workouts from " +
-                "Thu 11 Mar on will be deleted from intervals.icu.",
-            replacePlanText(ReplaceInfo("Spring 10K", 12, LocalDate.of(2027, 3, 11)), REALIGN_REPLACES),
-        )
         assertEquals(listOf("Shift later", "Rebuild from this week"), RealignOption.entries.map(::realignOptionLabel))
     }
 
     @Test
-    fun `an Away card that can be accepted and the revised plan's replace prompt say the old plan's future workouts are deleted`() {
+    fun `an Away or Realign card says in one line what Apply rewrites, as read, and the plan builder's prompt what it deletes`() {
         val away = card(revise).copy(notes = listOf("Goal 50:00 → 51:00"))
 
-        assertEquals(listOf("Goal 50:00 → 51:00"), awayCardNotes(away), "an advisory card writes nothing, so it says nothing of it")
-        val notes = awayCardNotes(away.copy(writable = true))
-        assertEquals("Goal 50:00 → 51:00", notes.first())
+        assertEquals(listOf("Goal 50:00 → 51:00"), awayCardNotes(away.copy(writable = true)))
         assertEquals(
-            "Accepting writes a revised copy of this plan from today on and applies it in place of the current one. " +
-                "The current plan's planned workouts from today on are deleted from intervals.icu. If you've already run " +
-                "today, today's workout stays and the change starts tomorrow.",
-            notes.last(),
+            "Applying rewrites \"Spring 10K\" from Thu 11 Mar in Alex Rivera's intervals.icu: 12 planned workouts replaced.",
+            applyRewritesText(ReplaceInfo("Spring 10K", 12, LocalDate.of(2027, 3, 11)), "Alex Rivera"),
         )
         assertEquals(
-            "\"Spring 10K\" is applied. The revised plan is applied in its place. 1 planned workout from " +
-                "Thu 11 Mar on will be deleted from intervals.icu.",
-            replacePlanText(ReplaceInfo("Spring 10K", 1, LocalDate.of(2027, 3, 11)), REVISION_REPLACES),
+            "Applying rewrites \"Spring 10K\" from Thu 11 Mar in the athlete's intervals.icu: 1 planned workout replaced.",
+            applyRewritesText(ReplaceInfo("Spring 10K", 1, LocalDate.of(2027, 3, 11)), null),
+        )
+        // SEC-1: without the athlete's time zone nothing is counted, so the line says the old workouts stay.
+        assertEquals(
+            "Applying rewrites \"Spring 10K\" in Alex Rivera's intervals.icu. $OLD_WORKOUTS_KEPT_NO_TIMEZONE",
+            applyRewritesText(ReplaceInfo("Spring 10K", 0, null), "Alex Rivera"),
         )
         assertEquals(
             "\"Spring 10K\" is applied. Applying the new plan replaces it. 0 planned workouts from Thu 11 Mar on will be " +

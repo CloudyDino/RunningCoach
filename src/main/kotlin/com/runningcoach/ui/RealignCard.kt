@@ -37,9 +37,9 @@ internal fun realignText(raceKept: Boolean): String =
 /**
  * The Realign card [holder] shows (SPEC AC 133–148, 226): the editable race date of a Race plan or the options of a Base
  * or Maintenance plan, the verdict, the weekly chart and the biggest changes ([holder]'s chart), its notes and failing
- * checks, then Review and apply, Reject, and the week-by-week diff and workout text on request; then the last write's
- * receipt on [athleteName]'s calendar, with [onViewCalendar] when set; and the review sheet Review and apply raises.
- * Close stands in for Reject while there is no proposal.
+ * checks, what Apply rewrites in [athleteName]'s intervals.icu ([ApplyRewrites]), then Apply, Reject, and the
+ * week-by-week diff and workout text on request; then the last write's receipt on [athleteName]'s calendar, with
+ * [onViewCalendar] when set. Close stands in for Reject while there is no proposal.
  */
 @Composable
 internal fun RealignCard(
@@ -78,6 +78,7 @@ internal fun RealignCard(
             chart?.let { BiggestChanges(it) }
             if (weeks && proposal.diff.isNotEmpty()) PlanDiff(proposal.diff, "Week of")
             if (text) chart?.let { RealignWorkoutText(it) }
+            if (proposal.acceptable) ApplyRewrites(state.replace, athleteName)
         }
         state.result?.let { CreateResultView(it, athleteName, state.replaced, onViewCalendar = onViewCalendar) }
         FlowRow(
@@ -87,10 +88,10 @@ internal fun RealignCard(
         ) {
             if (proposal != null) {
                 AppButton(
-                    "Review and apply…",
+                    "Apply",
                     { holder.accept() },
                     kind = ButtonKind.PRIMARY,
-                    enabled = proposal.acceptable && !state.writing && !state.loading,
+                    enabled = proposal.acceptable && state.replace?.prompt != null && !state.writing && !state.loading,
                     busy = state.writing,
                 )
                 // Reject is secondary: it only sets the card aside.
@@ -112,8 +113,5 @@ internal fun RealignCard(
                 AppButton("Close", holder::close, kind = ButtonKind.GHOST)
             }
         }
-    }
-    state.replacePrompt?.let {
-        ReplacePlanDialog(it, REALIGN_REPLACES, { holder.confirmReplace() }, holder::declineReplace, realignReview(chart, athleteName))
     }
 }

@@ -28,7 +28,7 @@ import java.time.LocalDate
 
 /**
  * Writes the plans an Away card revises (SPEC AC 69–72, 215, 219, 225) and those a Realign card proposes (AC 146, 224):
- * in a new folder applied through [PlanWriter]'s replace prompt, with a fresh record. Nothing that exists in
+ * in a new folder applied with the [ReplaceToken] of what its card shows it replaces ([replacing]), with a fresh record. Nothing that exists in
  * intervals.icu is written to; [PlanWriter] deletes the replaced plan's planned workouts from today on once applied. Each
  * plan holds workouts from its first day, today, or tomorrow once the athlete has run today (REQUEST 14).
  */
@@ -39,11 +39,11 @@ class RevisionService(
     /**
      * Writes the plan [suggestion], a writable Away card, revises for [athleteId] from the folder [ctx] analysed: its
      * workouts from its first day with the card's ops, keeping their dates, in a folder named for today's revision from
-     * the Monday on or before that day, applied in place of the current plan once the user confirmed the prompt whose
-     * [token] is given (SPEC AC 69, 70). Its record is [revisedRecord]'s. Under the athlete's write lock, before anything is sent, the
+     * the Monday on or before that day, applied in place of the current plan with [token], read as its card was built
+     * ([replacing], SPEC AC 69, 70). Its record is [revisedRecord]'s. Under the athlete's write lock, before anything is sent, the
      * folder, its workouts, the athlete's settings and the record must read as the analysis read them, the record must
      * name [athleteId] and the owner, and the folder must be the athlete's applied plan; otherwise, or for an advisory
-     * card, it is a preflight failure. Nothing is written then or before the replace prompt is confirmed.
+     * card, it is a preflight failure. Nothing is written then, nor without a [token] that still holds ([PlanWriter.write]).
      */
     suspend fun acceptAway(
         suggestion: Suggestion,
@@ -121,7 +121,7 @@ class RevisionService(
     /**
      * Writes [proposal], a Realign card's plan for the folder [ctx] analysed, for [athleteId]: exactly its workouts, in a
      * folder named for today's realignment from the Monday on or before its first day, applied in place of the current
-     * plan once the prompt of [token] is confirmed (SPEC AC 146, 225). Its record is the proposed plan's own, with
+     * plan with [token], read as its card opened ([replacing], SPEC AC 146, 225). Its record is the proposed plan's own, with
      * the replaced record's goal unless the card moved it (AC 148, 224). The write is refused as [acceptAway]'s is, for a
      * proposal that fails its checks or cannot be written (AC 145), and for one proposed for an earlier first day, before
      * today or before a run done today since, so a workout it holds is dated before the first day now ([NEW_DAY]).
@@ -181,10 +181,19 @@ class RevisionService(
     }
 
     /**
+     * What applying a revision of the plan [ctx] analysed would replace for [athleteId] now, read without writing: the
+     * prompt [PlanWriter.replacePrompt] reads, which an Away or Realign card shows and whose token its Apply writes with
+     * (SPEC AC 69, 146); or, once that plan is no longer the applied one, the failure the write would meet.
+     */
+    suspend fun replacing(
+        ctx: AcceptContext,
+        athleteId: String,
+    ): CreateResult = writer.replacePrompt(athleteId)?.takeIf { it.token.planId == ctx.folderId } ?: failure(PlanWriter.NOT_APPLIED)
+
+    /**
      * Writes the folder [build] makes from the folder [ctx] analysed, as the owner's folders list it now, the athlete's
      * first changeable day ([AthleteSession.firstChangeableDay]: today, or tomorrow once today's run is done) and today, for
-     * [athleteId]: named for today's [verb] (SPEC AC 70), in place of that folder once the prompt of [token] is confirmed
-     * ([PlanWriter.write]), and only while it reads as the analysis read it ([unchanged]). One holding a day before that
+     * [athleteId]: named for today's [verb] (SPEC AC 70), in place of that folder with [token] ([PlanWriter.write]), and only while it reads as the analysis read it ([unchanged]). One holding a day before that
      * first day, built for an earlier one, is refused (AC 225, REQUEST 14).
      */
     private suspend inline fun replace(

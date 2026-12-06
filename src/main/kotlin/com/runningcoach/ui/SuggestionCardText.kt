@@ -1,5 +1,6 @@
 package com.runningcoach.ui
 
+import com.runningcoach.app.ReplaceInfo
 import com.runningcoach.app.RevisionService
 import com.runningcoach.app.shortReason
 import com.runningcoach.domain.DATE_LOCALE
@@ -13,6 +14,7 @@ import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.ThresholdBasis
 import com.runningcoach.domain.WORKOUT_ADVISORY_NOTICE
 import com.runningcoach.domain.WorkoutKind
+import com.runningcoach.domain.countOf
 import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.formatOneDecimal
 import java.time.format.TextStyle
@@ -21,11 +23,27 @@ import java.time.format.TextStyle
 internal const val THRESHOLD_CONFIRM_TEXT =
     "Workouts carry explicit pace ranges and will not change. Zone colouring of past runs will change."
 
-/** What accepting an Away or Realign card deletes from intervals.icu: the replaced plan's planned workouts from today on. */
-internal const val OLD_WORKOUTS_DELETED = "The current plan's planned workouts from today on are deleted from intervals.icu."
+/** An Away or Realign card's line while what its Apply replaces couldn't be read, so Apply stays off. */
+internal const val REPLACE_UNREAD = "Couldn't read your calendar; Analyse again."
 
-/** What a write that would change today does once the athlete has run today (REQUEST 14). */
-internal const val TODAY_KEPT_AFTER_RUN = "If you've already run today, today's workout stays and the change starts tomorrow."
+/** An Away or Realign card's note once Apply found the calendar changed since the card was shown, and wrote nothing. */
+internal const val CALENDAR_CHANGED = "Your calendar changed since this was shown. Check the updated card, then Apply."
+
+/**
+ * What Apply on an Away or Realign card does, as [info] read it (SPEC AC 69, 146): "Applying rewrites "Spring 10K" from
+ * Thu 10 Dec in Alex Rivera's intervals.icu: 12 planned workouts replaced." for [athleteName]. Without the athlete's
+ * time zone nothing is deleted, and it says so.
+ */
+internal fun applyRewritesText(
+    info: ReplaceInfo,
+    athleteName: String?,
+): String {
+    val plan = "Applying rewrites \"${info.currentPlanName}\""
+    val where = "in ${calendarOf(athleteName).removeSuffix(" calendar")} intervals.icu"
+    val from = info.deleteFrom ?: return "$plan $where. $OLD_WORKOUTS_KEPT_NO_TIMEZONE"
+    val replaced = countOf(info.futureWorkoutEventCount, "planned workout")
+    return "$plan from ${from.format(Dates.weekdayDayMonth)} $where: $replaced replaced."
+}
 
 /** The card's main button: Accept, or none for an advisory. */
 internal enum class CardButton { ACCEPT, NONE }
@@ -147,38 +165,20 @@ private fun pace(
 
 /**
  * The lines under an Away card's diff: its own [Suggestion.notes], such as its goal line, and its later-race note with
- * the earliest race date (SPEC AC 77), then, when it can be accepted, what accepting writes and what it deletes from
- * intervals.icu (SPEC AC 69).
+ * the earliest race date (SPEC AC 77). What Apply writes is [applyRewritesText]'s.
  */
 internal fun awayCardNotes(s: Suggestion): List<String> =
-    s.notes +
-        listOfNotNull(
-            (s.action as? SuggestionAction.ReviseForAway)?.laterRace?.message(),
-            acceptWrites("a revised copy of this plan").takeIf { s.writable },
-        )
-
-/** What accepting a card that writes [plan] does, and what it deletes from intervals.icu (SPEC AC 69, 146). */
-private fun acceptWrites(plan: String) =
-    "Accepting writes $plan from today on and applies it in place of the current one. $OLD_WORKOUTS_DELETED $TODAY_KEPT_AFTER_RUN"
-
-/** What applying the [kind] plan does to the applied one, in its replace prompt (SPEC AC 69, 146). */
-private fun replaces(kind: String) = "The $kind plan is applied in its place."
-
-/** What applying a revised plan does to the applied one, in its replace prompt (SPEC AC 69). */
-internal val REVISION_REPLACES = replaces("revised")
-
-/** What applying a realigned plan does to the applied one, in its replace prompt (SPEC AC 146). */
-internal val REALIGN_REPLACES = replaces("realigned")
+    s.notes + listOfNotNull((s.action as? SuggestionAction.ReviseForAway)?.laterRace?.message())
 
 /**
- * The lines under a Realign card's diff: its [RealignProposal.notes], then, when it can be accepted, what accepting
- * writes and what it deletes from intervals.icu; else the checks it fails by name, in the one wording a refused Accept
- * uses too ([RevisionService.FAILS_CHECKS]), or that a workout it changes cannot be written (SPEC AC 145, 146).
+ * The lines under a Realign card's diff: its [RealignProposal.notes], then, when it cannot be accepted, the checks it
+ * fails by name, in the one wording a refused Accept uses too ([RevisionService.FAILS_CHECKS]), or that a workout it
+ * changes cannot be written (SPEC AC 145, 146). What Apply writes is [applyRewritesText]'s.
  */
 internal fun realignCardNotes(proposal: RealignProposal): List<String> =
     proposal.notes +
         when {
-            proposal.acceptable -> listOf(acceptWrites("the realigned plan"))
+            proposal.acceptable -> emptyList()
             proposal.failingChecks.isNotEmpty() ->
                 listOf("Accept is disabled: ${RevisionService.REALIGNED_FAILS} ${proposal.failingChecks.joinToString("; ")}.")
             proposal.realigned != null && !proposal.encodable -> listOf(UNWRITABLE)

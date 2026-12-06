@@ -112,14 +112,8 @@ fun SuggestionsScreen(
     val realigning by realign.state.collectAsState()
     // An analysis whose inputs changed on another tab runs again as soon as it is shown.
     LaunchedEffect(state.stale) { holder.analyseIfStale() }
-    // Leaving the page drops any prompt left on it, so nothing out of sight stays ready to write.
-    DisposableEffect(holder, realign) {
-        onDispose {
-            holder.declineReplace()
-            holder.cancelThreshold()
-            realign.declineReplace()
-        }
-    }
+    // Leaving the page drops any confirmation left on it, so nothing out of sight stays ready to write.
+    DisposableEffect(holder) { onDispose { holder.cancelThreshold() } }
     val context = state.context
     var reporting by remember { mutableStateOf(false) }
     val planName = context?.folders?.firstOrNull { it.id == (state.selectedFolderId ?: context.folderId) }?.name
@@ -180,6 +174,8 @@ fun SuggestionsScreen(
                 holder,
                 onRealign,
                 context.folderId != null,
+                state.replace,
+                athleteName,
             ) { showRealign ->
                 if (showRealign && realignShown) RealignCard(realign, athleteName, onViewCalendar)
             }
@@ -188,15 +184,6 @@ fun SuggestionsScreen(
         }
     }
     state.confirming?.let { ThresholdConfirm(it, holder) }
-    state.replacePrompt?.let {
-        ReplacePlanDialog(
-            it,
-            REVISION_REPLACES,
-            { holder.confirmReplace() },
-            holder::declineReplace,
-            awayReview(state.reviewing, context?.record?.goalTimeSec, athleteName),
-        )
-    }
 }
 
 /**
@@ -263,7 +250,8 @@ private fun MethodQuestion(
  * The filter row and the groups it shows of [suggestions] ([triage]): [realign] the Realign card's slot, first; each
  * kind of actionable suggestion; and the advisory ones collapsed under "For information", its one line saying why
  * ([informationReason], from whether the plan is [fullyLabelled]). [onRealign] opens the Realign card from an Away card,
- * showing To review, where it sits. The filter, open rows and keys are [TriageListState]'s.
+ * showing To review, where it sits; an Away card shows what its Apply rewrites in [athleteName]'s intervals.icu, as
+ * [replace] read it. The filter, open rows and keys are [TriageListState]'s.
  */
 @Composable
 private fun TriageList(
@@ -273,6 +261,8 @@ private fun TriageList(
     holder: SuggestionsHolder,
     onRealign: () -> Unit,
     planShown: Boolean,
+    replace: ReplaceRead?,
+    athleteName: String?,
     realign: @Composable (shown: Boolean) -> Unit,
 ) {
     val sorted = remember(suggestions) { triage(suggestions) }
@@ -298,7 +288,7 @@ private fun TriageList(
         RowActions(writing, holder, {
             list.showRealign()
             onRealign()
-        }, list.opened, list.focused, list::toggle)
+        }, list.opened, list.focused, list::toggle, replace, athleteName)
     val shown = visibleGroups(sorted.copy(groups = groups), filter)
     val order = triageRowOrder(shown, list.openBatches, information, information.isNotEmpty() && filter == TriageFilter.Information)
     val onKey by rememberUpdatedState { shortcut: Shortcut -> list.onKey(shortcut, order) { holder.reject(it) } }
@@ -354,8 +344,8 @@ private fun TriageList(
 
 /**
  * What every row of the list shares: whether a write is in flight ([writing]), the [holder] its Accept and Reject call,
- * the Away card's [onRealign], which rows are [opened], which one J and K have [focused], and how one is opened or
- * closed ([toggle]).
+ * the Away card's [onRealign], which rows are [opened], which one J and K have [focused], how one is opened or closed
+ * ([toggle]), and what an Away card's Apply replaces ([replace]) in [athleteName]'s intervals.icu.
  */
 private class RowActions(
     val writing: Boolean,
@@ -364,6 +354,8 @@ private class RowActions(
     val opened: Set<String>,
     val focused: String?,
     val toggle: (Suggestion) -> Unit,
+    val replace: ReplaceRead?,
+    val athleteName: String?,
 )
 
 /**
@@ -502,8 +494,8 @@ private fun SuggestionRow(
 
 /**
  * An opened suggestion: its reason, its change ([ThresholdBasisView], [AwayCardBody], [DiffView] with its notes, or its value change), its
- * citation in small muted text, why it is advisory when [showWhy], and the button its action asks for ([cardButton]),
- * Reject, and Copy for AI.
+ * citation in small muted text, why it is advisory when [showWhy], what an Away card's Apply rewrites ([ApplyRewrites]),
+ * and the button its action asks for ([cardButton]), Reject, and Copy for AI.
  */
 @Composable
 private fun SuggestionDetail(
@@ -529,6 +521,8 @@ private fun SuggestionDetail(
     }
     Muted(suggestion.citation)
     if (!suggestion.writable && showWhy) Notice(advisoryNotice(suggestion), transparent = true)
+    val revising = suggestion.writable && suggestion.action is SuggestionAction.ReviseForAway
+    if (revising) ApplyRewrites(rows.replace, rows.athleteName)
     FlowRow(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(Spacing.m),
@@ -538,8 +532,14 @@ private fun SuggestionDetail(
         when (cardButton(suggestion)) {
             CardButton.ACCEPT ->
                 if (suggestion.writable) {
-                    val label = if (suggestion.action is SuggestionAction.ReviseForAway) "Review and apply…" else "Accept"
-                    AppButton(label, { holder.accept(suggestion) }, kind = ButtonKind.PRIMARY, enabled = !rows.writing)
+                    // An Away card applies only what its card shows it replaces, once that is read.
+                    val enabled = !rows.writing && (!revising || rows.replace?.prompt != null)
+                    AppButton(
+                        if (revising) "Apply" else "Accept",
+                        { holder.accept(suggestion) },
+                        kind = ButtonKind.PRIMARY,
+                        enabled = enabled,
+                    )
                 }
             CardButton.NONE -> Unit
         }

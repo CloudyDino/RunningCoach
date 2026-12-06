@@ -1,10 +1,12 @@
 package com.runningcoach.ui
 
+import com.runningcoach.app.AcceptContext
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.CreateResult
 import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.ReplaceInfo
 import com.runningcoach.app.ReplaceToken
+import com.runningcoach.app.RevisionService
 import com.runningcoach.app.prefsIo
 import com.runningcoach.data.IntervalsApiException
 import kotlinx.coroutines.CoroutineScope
@@ -16,16 +18,18 @@ import kotlinx.serialization.SerializationException
 import java.io.IOException
 
 /**
- * A plan written through the replace prompt (SPEC AC 69, 89, 90, 146), as the plan builder, an Away card and the Realign
- * card write theirs: [launch] runs [write] for an athlete and a payload [P]. A write that needs the go-ahead to replace
- * the applied plan wrote nothing: its payload waits, for that athlete and that prompt only, and [onPrompt] shows the
- * prompt; [confirm] writes it again with that prompt's [ReplaceToken], in the place of the plan it named and deleting
- * only what it counted, [decline] drops it. [decline] and [clear] also void every write in flight, whose prompt then
- * never shows, so a prompt dropped while its write was still running cannot arrive late. [onLaunch] runs as each write
- * starts. Any other result goes to [onResult], with the prompt the user confirmed for that write (null for a write that replaced
- * nothing, or wrote without a prompt), which the receipt names; a thrown intervals.icu, I/O or serialization failure,
- * after which what was written is unknown, to [onStopped]. Before either, [onApplied] hears of a write that may have
- * changed which plan is applied ([appliedBy]): only one whose payload [applies] a plan, never a Create-only one (RR-1).
+ * A plan written in the place of the applied one (SPEC AC 69, 89, 90, 146): [launch] runs [write] for an athlete and a
+ * payload [P]. The plan builder writes through the replace prompt: a write that needs the go-ahead to replace the
+ * applied plan wrote nothing, its payload waits, for that athlete and that prompt only, and [onPrompt] shows the prompt;
+ * [confirm] writes it again with that prompt's [ReplaceToken], in the place of the plan it named and deleting only what
+ * it counted, [decline] drops it. An Away or Realign card writes with the read its card shows ([ReplaceRead]) instead,
+ * and a write that finds the calendar changed since goes to [onReread] with the fresh read, nothing held. [decline]
+ * and [clear] also void every write in flight, whose prompt or read then never shows, so one dropped while its write was
+ * still running cannot arrive late. [onLaunch] runs as each write starts. Any other result goes to [onResult], with the
+ * prompt or read the user applied for that write (null for a write that replaced nothing), which the receipt names; a
+ * thrown intervals.icu, I/O or serialization failure, after which what was written is unknown, to [onStopped]. Before
+ * either, [onApplied] hears of a write that may have changed which plan is applied ([appliedBy]): only one whose payload
+ * [applies] a plan, never a Create-only one (RR-1).
  */
 internal class ReplaceWrite<P>(
     private val scope: CoroutineScope,
@@ -37,13 +41,13 @@ internal class ReplaceWrite<P>(
     private val onLaunch: () -> Unit = {},
     private val applies: (payload: P) -> Boolean = { true },
     private val onApplied: (athleteId: String, folderId: Long?) -> Unit = { _, _ -> },
+    private val onReread: (athleteId: String, read: CreateResult.NeedsReplaceConfirmation) -> Unit = { _, _ -> },
 ) {
-    /** A [payload] awaiting the go-ahead for the replace prompt [info] and its [token], raised for [athleteId]. */
+    /** A [payload] awaiting the go-ahead for the replace [prompt] raised for [athleteId]. */
     private class Pending<P>(
         val athleteId: String,
         val payload: P,
-        val token: ReplaceToken,
-        val info: ReplaceInfo,
+        val prompt: CreateResult.NeedsReplaceConfirmation,
     )
 
     private var pending: Pending<P>? = null
@@ -52,15 +56,16 @@ internal class ReplaceWrite<P>(
     private var generation = 0L
 
     /**
-     * Writes [payload] for [athleteId], as the confirmed prompt [confirmed] allows when set; without it, the plan it
-     * would replace raises the prompt instead, kept only while [promptStands], by default while the athlete is selected.
+     * Writes [payload] for [athleteId], as the [read] its card shows allows when set, which goes to [onReread] afresh
+     * when what the write replaces changed since; without it, the plan it would replace raises the prompt instead. Either
+     * is kept only while [promptStands], by default while the athlete is selected.
      */
     fun launch(
         athleteId: String,
         payload: P,
-        confirmed: ReplaceToken? = null,
+        read: CreateResult.NeedsReplaceConfirmation? = null,
         promptStands: () -> Boolean = { athleteId == session.selectedAthleteId.value },
-    ): Job = run(athleteId, payload, confirmed, null, promptStands)
+    ): Job = run(athleteId, payload, read, read != null, promptStands)
 
     /**
      * Writes the payload the pending prompt was raised for, with that prompt's token, while its athlete is selected
@@ -73,15 +78,18 @@ internal class ReplaceWrite<P>(
             return completedJob()
         }
         val athleteId = confirmed.athleteId
-        return run(athleteId, confirmed.payload, confirmed.token, confirmed.info) { athleteId == session.selectedAthleteId.value }
+        return run(athleteId, confirmed.payload, confirmed.prompt, false) { athleteId == session.selectedAthleteId.value }
     }
 
-    /** [launch], [replacing] the plan of the prompt the user confirmed, if any, which goes to [onResult] with the result. */
+    /**
+     * [launch] in the place of the plan [confirmed] names, if any, which goes to [onResult] with the result; a write that
+     * needs the go-ahead again goes to [onReread] when its read was [shown] on a card, else is held for [confirm].
+     */
     private fun run(
         athleteId: String,
         payload: P,
-        confirmed: ReplaceToken?,
-        replacing: ReplaceInfo?,
+        confirmed: CreateResult.NeedsReplaceConfirmation?,
+        shown: Boolean,
         promptStands: () -> Boolean,
     ): Job {
         onLaunch()
@@ -93,13 +101,17 @@ internal class ReplaceWrite<P>(
                 if (applying) onApplied(athleteId, null)
                 onStopped(athleteId, e)
             }
-            val result = stoppable(stopped) { write(payload, athleteId, confirmed) } ?: return@launch
+            val result = stoppable(stopped) { write(payload, athleteId, confirmed?.token) } ?: return@launch
             if (result !is CreateResult.NeedsReplaceConfirmation) {
                 appliedBy(result, applying)?.let { onApplied(athleteId, it.folderId) }
-                onResult(athleteId, result, replacing)
+                onResult(athleteId, result, confirmed?.info)
             } else if (launched == generation && promptStands()) {
-                pending = Pending(athleteId, payload, result.token, result.info)
-                onPrompt(result.info)
+                if (shown) {
+                    onReread(athleteId, result)
+                } else {
+                    pending = Pending(athleteId, payload, result)
+                    onPrompt(result.info)
+                }
             }
         }
     }
@@ -114,6 +126,30 @@ internal class ReplaceWrite<P>(
         onPrompt(null)
     }
 }
+
+/**
+ * What applying a revision of the analysed plan replaces in [athleteId]'s calendar, read when its card was built or
+ * opened (SPEC AC 69, 146): [prompt], which the card shows and whose token its Apply writes with, null when it couldn't
+ * be read, so Apply stays off; [changed] once a write found the calendar changed since it was shown, [prompt] being that
+ * write's fresh read.
+ */
+data class ReplaceRead(
+    val athleteId: String,
+    val prompt: CreateResult.NeedsReplaceConfirmation?,
+    val changed: Boolean = false,
+) {
+    /** The read Apply writes with while [selected] is the athlete it was read for; none once another is selected. */
+    fun applying(selected: String): CreateResult.NeedsReplaceConfirmation? = prompt.takeIf { selected == athleteId }
+}
+
+/**
+ * Reads what applying a revision of the plan [ctx] analysed replaces for [athleteId] now ([RevisionService.replacing]);
+ * one that failed, or found that plan no longer applied, reads as none, so the card's Apply stays off.
+ */
+internal suspend fun RevisionService.replaceRead(
+    ctx: AcceptContext,
+    athleteId: String,
+): ReplaceRead = ReplaceRead(athleteId, stoppable({}) { replacing(ctx, athleteId) } as? CreateResult.NeedsReplaceConfirmation)
 
 /**
  * [block]'s result, or null once [onStopped] has the intervals.icu, I/O or serialization failure that stopped it, after

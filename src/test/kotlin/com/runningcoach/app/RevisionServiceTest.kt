@@ -71,6 +71,7 @@ import com.runningcoach.ui.RealignState
 import com.runningcoach.ui.SuggestionsHolder
 import com.runningcoach.ui.awayCardNotes
 import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -216,6 +217,9 @@ class RevisionServiceTest {
         val deletedEvents = mutableListOf<Long>()
         var onTrainingPlanRead: () -> Unit = {}
         var onWorkoutPost: () -> Unit = {}
+
+        // Fails the calendar read of what a replace deletes, years ahead, which no analysis reads.
+        var failReplaceRead = false
         private var nextFolderId = REVISED_ID
         private var nextWorkoutId = REVISED_WORKOUT_BASE
 
@@ -283,7 +287,14 @@ class RevisionServiceTest {
                 appliedStart = LocalDate.parse(body.getValue("training_plan_start_date").jsonPrimitive.content)
                 respondJson(server.requests.last().body)
             }
-            server.on(HttpMethod.Get, "/athlete/$OWNER/events") { respondJson(json(events())) }
+            server.on(HttpMethod.Get, "/athlete/$OWNER/events") { request ->
+                val newest = LocalDate.parse(request.url.parameters["newest"])
+                if (failReplaceRead && newest > today.plusYears(1)) {
+                    respondJson("{}", HttpStatusCode.ServiceUnavailable)
+                } else {
+                    respondJson(json(events()))
+                }
+            }
             server.on(HttpMethod.Delete, "/athlete/$OWNER/events/\\d+") { request ->
                 deletedEvents +=
                     request.url.encodedPath
@@ -1236,37 +1247,25 @@ class RevisionServiceTest {
     }
 
     @Test
-    fun `the holder shows the replace prompt, writes nothing when declined, and writes then analyses again when confirmed`() =
+    fun `SPEC AC 69 an Away card shows what Apply replaces, read with the analysis, and Apply writes it at once, then analyses again`() =
         runTest {
             Library()
             storePrefs()
             val holder = holder()
             holder.analyse().join()
-            val card = assertNotNull(holder.state.value.context).away()
-
-            holder.accept(card).join()
-            assertEquals(
-                NAME,
-                holder.state.value.replacePrompt
-                    ?.currentPlanName,
-            )
-            holder.declineReplace()
-            assertNull(holder.state.value.replacePrompt)
+            val read = assertNotNull(holder.state.value.replace)
+            val shown = assertNotNull(read.prompt, "read with the analysis")
+            assertEquals(OWNER, read.athleteId)
+            assertFalse(read.changed)
+            assertEquals(NAME, shown.info.currentPlanName)
+            assertEquals(replacedDeletes().size, shown.info.futureWorkoutEventCount)
             assertTrue(server.writes().isEmpty(), "${server.writes()}")
-            // The prompt's write lock is released before the user accepts again.
-            testScheduler.runCurrent()
 
-            val reviewed =
-                holder.state.value.context!!
-                    .away()
-            holder.accept(reviewed).join()
-            val prompt = assertNotNull(holder.state.value.replacePrompt)
-            assertEquals(reviewed, holder.state.value.reviewing, "the sheet reviews the card it was raised for")
-            holder.confirmReplace().join()
+            holder.accept(assertNotNull(holder.state.value.context).away()).join()
 
             assertIs<CreateResult.Success>(holder.state.value.revision)
-            assertEquals(prompt, holder.state.value.replaced, "the receipt names the plan the confirmed prompt replaced")
-            assertNull(holder.state.value.replacePrompt)
+            assertEquals(shown.info, holder.state.value.replaced, "the receipt names what the card showed it replaces")
+            assertEquals(replacedDeletes(), server.writes().filter { it.method == "DELETE" }.map { "DELETE ${it.path}" })
             assertEquals(
                 REVISED_ID,
                 holder.state.value.context
@@ -1278,6 +1277,121 @@ class RevisionServiceTest {
                     .suggestions
                     .none { it.ruleId == RuleIds.AWAY },
             )
+        }
+
+    @Test
+    fun `SPEC AC 69 a calendar changed since the card was shown writes nothing, updates the card with a note, and Apply again writes`() =
+        runTest {
+            val library = Library()
+            storePrefs()
+            val holder = holder()
+            holder.analyse().join()
+            val shown =
+                assertNotNull(
+                    holder.state.value.replace
+                        ?.prompt,
+                )
+            val card = assertNotNull(holder.state.value.context).away()
+            // One of the replaced plan's planned workouts is removed from the calendar elsewhere.
+            val gone = replacedDeletes().first().substringAfterLast('/').toLong()
+            library.deletedEvents += gone
+
+            holder.accept(card).join()
+
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+            assertNull(holder.state.value.revision)
+            val updated = assertNotNull(holder.state.value.replace)
+            assertTrue(updated.changed)
+            val fresh = assertNotNull(updated.prompt)
+            assertEquals(shown.info.futureWorkoutEventCount - 1, fresh.info.futureWorkoutEventCount)
+            assertFalse(gone in fresh.token.eventIds)
+            testScheduler.runCurrent()
+
+            holder.accept(card).join()
+
+            assertIs<CreateResult.Success>(holder.state.value.revision)
+            assertEquals(fresh.info, holder.state.value.replaced)
+            assertEquals(
+                replacedDeletes().drop(1),
+                server.writes().filter { it.method == "DELETE" }.map { "DELETE ${it.path}" },
+            )
+        }
+
+    @Test
+    fun `SPEC AC 69 an athlete switch voids the card's read, so Apply on the card shown before writes nothing`() =
+        runTest {
+            Library()
+            storePrefs()
+            val holder = holder(listOf(OWNER, COACHED))
+            holder.analyse().join()
+            val card = assertNotNull(holder.state.value.context).away()
+            assertNotNull(
+                holder.state.value.replace
+                    ?.applying(OWNER),
+            )
+            assertNull(
+                holder.state.value.replace
+                    ?.applying(COACHED),
+                "a read stands for the athlete it was read for",
+            )
+
+            session.select(COACHED)
+            // Applied before the holder hears of the switch: the read was made for the athlete selected before.
+            holder.accept(card).join()
+            testScheduler.runCurrent()
+
+            assertNull(holder.state.value.replace)
+            holder.accept(card).join()
+            testScheduler.runCurrent()
+            assertNull(holder.state.value.revision)
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+        }
+
+    @Test
+    fun `SPEC AC 69 a calendar that couldn't be read leaves the Away card's Apply off, and it writes nothing`() =
+        runTest {
+            val library = Library()
+            storePrefs()
+            library.failReplaceRead = true
+            val holder = holder()
+            holder.analyse().join()
+            val card = assertNotNull(holder.state.value.context).away()
+            assertTrue(card.writable)
+            val read = assertNotNull(holder.state.value.replace)
+            assertNull(read.prompt, "fails closed")
+
+            holder.accept(card).join()
+            testScheduler.runCurrent()
+
+            assertNull(holder.state.value.revision)
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+        }
+
+    @Test
+    fun `a revision found stale at its Apply shows the refusal and analyses again`() =
+        runTest {
+            val library = Library()
+            storePrefs()
+            val holder = holder()
+            holder.analyse().join()
+            val card =
+                holder.state.value.context!!
+                    .away()
+
+            library.workouts[0] = library.workouts[0].copy(name = "Renamed")
+            holder.accept(card).join()
+
+            assertEquals(CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, RevisionService.CHANGED), holder.state.value.revision)
+            assertEquals(
+                "Renamed",
+                holder.state.value.context
+                    ?.accept
+                    ?.analysedWorkouts
+                    ?.first()
+                    ?.name,
+                "analysed again",
+            )
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
         }
 
     @Test
@@ -1309,114 +1423,6 @@ class RevisionServiceTest {
                     .none { it.ruleId == RuleIds.AWAY },
             )
             assertTrue(server.writes().isEmpty())
-        }
-
-    @Test
-    fun `rejecting the Away card under review drops its replace prompt at once, so its confirmation writes nothing`() =
-        runTest {
-            Library()
-            storePrefs()
-            val holder = holder()
-            holder.analyse().join()
-            val card =
-                holder.state.value.context!!
-                    .away()
-            holder.accept(card).join()
-            assertNotNull(holder.state.value.replacePrompt)
-            testScheduler.runCurrent()
-
-            val rejected = holder.reject(card)
-            assertNull(holder.state.value.replacePrompt)
-            holder.confirmReplace().join()
-            rejected.join()
-
-            assertNull(holder.state.value.revision)
-            assertTrue(server.writes().isEmpty(), "${server.writes()}")
-        }
-
-    @Test
-    fun `RR-1 rejecting an Away card while its first write is in flight leaves no late prompt and nothing to confirm`() =
-        runTest {
-            Library()
-            storePrefs()
-            val holder = holder()
-            holder.analyse().join()
-            val card =
-                holder.state.value.context!!
-                    .away()
-            val hold = Hold()
-            heldTrainingPlan = hold
-
-            // The first write, which would raise the replace prompt, is held at its training-plan read.
-            val first = holder.accept(card)
-            hold.reached.await()
-            holder.reject(card).join()
-            hold.release.complete(Unit)
-            first.join()
-
-            assertNull(holder.state.value.replacePrompt, "the rejected card's prompt arrived late")
-            holder.confirmReplace().join()
-            testScheduler.runCurrent()
-            assertNull(holder.state.value.revision)
-            assertTrue(server.writes().isEmpty(), "${server.writes()}")
-        }
-
-    @Test
-    fun `an athlete switch between the replace prompt and its confirmation writes nothing and drops the prompt`() =
-        runTest {
-            Library()
-            storePrefs()
-            val holder = holder(listOf(OWNER, COACHED))
-            holder.analyse().join()
-            holder
-                .accept(
-                    holder.state.value.context!!
-                        .away(),
-                ).join()
-            assertEquals(
-                NAME,
-                holder.state.value.replacePrompt
-                    ?.currentPlanName,
-            )
-            testScheduler.runCurrent()
-
-            session.select(COACHED)
-            // Confirmed before the holder hears of the switch: the prompt was raised for the athlete selected before.
-            holder.confirmReplace().join()
-            testScheduler.runCurrent()
-
-            assertNull(holder.state.value.replacePrompt)
-            assertTrue(server.writes().isEmpty(), "${server.writes()}")
-        }
-
-    @Test
-    fun `a revision found stale at its confirmation shows the refusal and analyses again`() =
-        runTest {
-            val library = Library()
-            storePrefs()
-            val holder = holder()
-            holder.analyse().join()
-            holder
-                .accept(
-                    holder.state.value.context!!
-                        .away(),
-                ).join()
-            testScheduler.runCurrent()
-
-            library.workouts[0] = library.workouts[0].copy(name = "Renamed")
-            holder.confirmReplace().join()
-
-            assertEquals(CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, RevisionService.CHANGED), holder.state.value.revision)
-            assertEquals(
-                "Renamed",
-                holder.state.value.context
-                    ?.accept
-                    ?.analysedWorkouts
-                    ?.first()
-                    ?.name,
-                "analysed again",
-            )
-            assertTrue(server.writes().isEmpty(), "${server.writes()}")
         }
 
     /**
@@ -1825,11 +1831,8 @@ class RevisionServiceTest {
                 holder.open().join()
                 testScheduler.advanceUntilIdle()
                 known(assertNotNull(holder.state.value.proposal))
-                holder.accept().join()
-                assertNotNull(holder.state.value.replacePrompt)
-                testScheduler.runCurrent()
 
-                holder.confirmReplace().join()
+                holder.accept().join()
 
                 assertTrue(assertIs<CreateResult.Success>(holder.state.value.result).applied)
                 assertEquals(listOf("$OWNER applied $REVISED_ID", "analyse"), told, "the new plan chosen before the analysis runs")
@@ -1905,7 +1908,7 @@ class RevisionServiceTest {
             }
 
         @Test
-        fun `AC 139 a moved race date regenerates the card, and Accept stores it once the prompt is confirmed`() =
+        fun `AC 139 a moved race date regenerates the card, and Apply stores it in place of what the card showed it replaces`() =
             runTest {
                 Library()
                 layoff()
@@ -1927,15 +1930,17 @@ class RevisionServiceTest {
                 assertEquals(race, chart.raceDate)
                 assertEquals(proposal.plan?.workouts?.size, chart.weeks.sumOf { it.proposed.size })
                 known(proposal)
-                holder.accept().join()
-                val prompt = assertNotNull(holder.state.value.replacePrompt)
-                assertEquals(NAME, prompt.currentPlanName)
+                val shown =
+                    assertNotNull(
+                        holder.state.value.replace
+                            ?.prompt,
+                    ).info
+                assertEquals(NAME, shown.currentPlanName)
                 assertTrue(server.writes().isEmpty())
-                testScheduler.runCurrent()
-                holder.confirmReplace().join()
+                holder.accept().join()
 
                 assertIs<CreateResult.Success>(holder.state.value.result)
-                assertEquals(prompt, holder.state.value.replaced)
+                assertEquals(shown, holder.state.value.replaced)
                 assertEquals(
                     "$race",
                     store
@@ -2087,22 +2092,81 @@ class RevisionServiceTest {
                     CreateResult.Failure(PlanWriter.PREFLIGHT_CALL, RevisionService.NEW_DAY, newDay = true),
                     holder.state.value.result,
                 )
-                assertNull(holder.state.value.replaced, "refused before any prompt, it replaced nothing")
                 assertTrue(server.writes().isEmpty(), "${server.writes()}")
                 val todays = known(assertNotNull(holder.state.value.proposal, "proposed again"))
                 assertEquals(firstDay(), todays.plan?.spec?.startDate)
                 assertEquals(yesterdays.raceDate, todays.raceDate)
 
+                val shown =
+                    assertNotNull(
+                        holder.state.value.replace
+                            ?.prompt,
+                        "read again for the new day",
+                    ).info
                 holder.accept().join()
                 testScheduler.runCurrent()
-                val prompt = assertNotNull(holder.state.value.replacePrompt)
-                holder.confirmReplace().join()
-                testScheduler.runCurrent()
                 assertIs<CreateResult.Success>(holder.state.value.result)
-                assertEquals(prompt, holder.state.value.replaced)
+                assertEquals(shown, holder.state.value.replaced)
                 val written = server.writes().filter { it.path.endsWith("/workouts") }
                 assertEquals(todays.plan?.workouts?.size, written.size)
                 assertTrue(checkNotNull(todays.plan).workouts.all { it.date >= firstDay() })
+            }
+
+        @Test
+        fun `AC 146 a calendar changed since the card was shown writes nothing, updates the card with a note, and Apply again writes`() =
+            runTest {
+                val library = Library()
+                layoff()
+                storePrefs()
+                storeAnchor()
+                val holder = realignHolder()
+                holder.open().join()
+                testScheduler.advanceUntilIdle()
+                known(assertNotNull(holder.state.value.proposal))
+                val shown =
+                    assertNotNull(
+                        holder.state.value.replace
+                            ?.prompt,
+                    )
+                library.deletedEvents += shown.token.eventIds.first()
+
+                holder.accept().join()
+                testScheduler.runCurrent()
+
+                assertTrue(server.writes().isEmpty(), "${server.writes()}")
+                assertNull(holder.state.value.result)
+                val updated = assertNotNull(holder.state.value.replace)
+                assertTrue(updated.changed)
+                val fresh = assertNotNull(updated.prompt)
+                assertEquals(shown.info.futureWorkoutEventCount - 1, fresh.info.futureWorkoutEventCount)
+                assertNotNull(holder.state.value.proposal, "the card stays, updated")
+
+                holder.accept().join()
+                testScheduler.runCurrent()
+
+                assertIs<CreateResult.Success>(holder.state.value.result)
+                assertEquals(fresh.info, holder.state.value.replaced)
+            }
+
+        @Test
+        fun `AC 146 a calendar that couldn't be read leaves Apply off, and it writes nothing`() =
+            runTest {
+                val library = Library()
+                layoff()
+                storePrefs()
+                storeAnchor()
+                library.failReplaceRead = true
+                val holder = realignHolder()
+                holder.open().join()
+                testScheduler.advanceUntilIdle()
+                known(assertNotNull(holder.state.value.proposal))
+                assertNull(assertNotNull(holder.state.value.replace).prompt, "fails closed")
+
+                holder.accept().join()
+                testScheduler.runCurrent()
+
+                assertNull(holder.state.value.result)
+                assertTrue(server.writes().isEmpty(), "${server.writes()}")
             }
 
         @Test
@@ -2118,9 +2182,6 @@ class RevisionServiceTest {
                 holder.open().join()
                 testScheduler.advanceUntilIdle()
                 known(assertNotNull(holder.state.value.proposal))
-                holder.accept().join()
-                testScheduler.runCurrent()
-                assertNotNull(holder.state.value.replacePrompt)
                 // The day turns once RevisionService has judged the proposal current, as the writer reads today under its lock.
                 library.onTrainingPlanRead = {
                     if (OWNER in session.writes.inFlight.value) {
@@ -2129,7 +2190,7 @@ class RevisionServiceTest {
                     }
                 }
 
-                holder.confirmReplace().join()
+                holder.accept().join()
                 testScheduler.advanceUntilIdle()
 
                 assertEquals(
@@ -2154,16 +2215,13 @@ class RevisionServiceTest {
                 holder.open().join()
                 testScheduler.advanceUntilIdle()
                 known(assertNotNull(holder.state.value.proposal))
-                holder.accept().join()
-                testScheduler.runCurrent()
-                assertNotNull(holder.state.value.replacePrompt)
                 // The day turns after the checks before the first write, while the workouts are posted.
                 library.onWorkoutPost = {
                     today = today.plusDays(1)
                     library.onWorkoutPost = {}
                 }
 
-                holder.confirmReplace().join()
+                holder.accept().join()
                 testScheduler.advanceUntilIdle()
 
                 val refused = assertIs<CreateResult.Failure>(holder.state.value.result)
@@ -2189,14 +2247,12 @@ class RevisionServiceTest {
                 holder.show(context, card).join()
                 testScheduler.advanceUntilIdle()
 
-                // Analysed again while open: the edited race date and the pending prompt stay.
+                // Analysed again while open: the edited race date and what Apply replaces stay.
                 val race = checkNotNull(plan.spec.raceDate).plusWeeks(2)
                 holder.setRaceDate(race).join()
                 testScheduler.advanceUntilIdle()
                 known(checkNotNull(holder.state.value.proposal))
-                holder.accept().join()
-                testScheduler.runCurrent()
-                assertNotNull(holder.state.value.replacePrompt)
+                val read = assertNotNull(holder.state.value.replace)
                 val again = analyse()
                 holder.show(again, again.realignCard()).join()
                 testScheduler.advanceUntilIdle()
@@ -2205,8 +2261,8 @@ class RevisionServiceTest {
                     holder.state.value.proposal
                         ?.raceDate,
                 )
-                assertNotNull(holder.state.value.replacePrompt)
-                holder.confirmReplace().join()
+                assertEquals(read, holder.state.value.replace)
+                holder.accept().join()
                 testScheduler.runCurrent()
                 assertIs<CreateResult.Success>(holder.state.value.result)
                 assertEquals(
@@ -2232,7 +2288,7 @@ class RevisionServiceTest {
             }
 
         @Test
-        fun `a prompt confirmed, or a card accepted, after an athlete switch writes nothing`() =
+        fun `a card applied after an athlete switch writes nothing, the switch voiding what it read`() =
             runTest {
                 Library()
                 layoff()
@@ -2243,14 +2299,17 @@ class RevisionServiceTest {
                 holder.show(context, context.realignCard()).join()
                 testScheduler.advanceUntilIdle()
                 known(checkNotNull(holder.state.value.proposal))
-                holder.accept().join()
-                testScheduler.runCurrent()
-                assertNotNull(holder.state.value.replacePrompt)
+                assertEquals(
+                    OWNER,
+                    holder.state.value.replace
+                        ?.athleteId,
+                )
 
                 session.select(COACHED)
+                // Applied before the holder hears of the switch: the read was made for the athlete selected before.
+                holder.accept().join()
                 testScheduler.runCurrent()
-                holder.confirmReplace().join()
-                testScheduler.runCurrent()
+                assertNull(holder.state.value.replace)
                 assertTrue(server.writes().isEmpty(), "${server.writes()}")
 
                 session.select(OWNER)

@@ -30,10 +30,9 @@ import java.time.LocalDate
 /**
  * The Realign card (SPEC AC 133, 139–147, 226, 227): [enabled] while the selected athlete's applied plan can be
  * realigned; [open] while the card shows, its [proposal] once computed, while [loading] it; [writing] while a write for
- * the athlete is in flight; [replacePrompt] the applied plan Accept would replace, awaiting the go-ahead, and [replaced]
- * the one the user confirmed replacing for [result] (null when it replaced none); [result] the last write and [error] the
- * last failure. [chart] is what the card
- * draws of the proposal ([realignChart]).
+ * the athlete is in flight; [replace] what Apply replaces, read as the card opened, which the card shows and Apply writes
+ * with, and [replaced] what the write [result] was sent to replace; [result] the last write and [error] the last
+ * failure. [chart] is what the card draws of the proposal ([realignChart]).
  */
 data class RealignState(
     val enabled: Boolean = false,
@@ -41,7 +40,7 @@ data class RealignState(
     val proposal: RealignProposal? = null,
     val loading: Boolean = false,
     val writing: Boolean = false,
-    val replacePrompt: ReplaceInfo? = null,
+    val replace: ReplaceRead? = null,
     val result: CreateResult? = null,
     val error: String? = null,
     val chart: RealignChart? = null,
@@ -56,11 +55,11 @@ private class RealignWrite(
 
 /**
  * The Realign card shared by the Plan screen, which opens it on request (SPEC AC 226), and Suggestions, which shows the
- * automatic card and an Away card's Realign action (AC 77, 133). Proposals are computed on [compute]; Accept writes
- * through [RevisionService] once the user confirms replacing the applied plan (AC 146), and [onChanged] runs after a
+ * automatic card and an Away card's Realign action (AC 77, 133). Proposals are computed on [compute]; Apply writes
+ * through [RevisionService] in the place of what the card shows it replaces (AC 146), and [onChanged] runs after a
  * write or a rejection, so the suggestions are analysed again; before it, [onApplied] after a write that may have
  * changed which plan is applied ([appliedBy]), with the folder it applied, null when unknown. A card closed for a layoff stays closed for it while the
- * app runs, and an open one keeps its race date, option and prompt, however often the suggestions are analysed again.
+ * app runs, and an open one keeps its race date and option, however often the suggestions are analysed again.
  */
 class RealignHolder(
     private val session: AthleteSession,
@@ -93,17 +92,18 @@ class RealignHolder(
             scope,
             session,
             { w, athleteId, token -> revisions.acceptRealign(w.proposal, w.ctx, athleteId, token) },
-            { info -> mutableState.update { it.copy(replacePrompt = info) } },
+            {},
             ::written,
             ::stopped,
             { mutableState.update { it.copy(result = null, error = null) } },
             onApplied = onApplied,
+            onReread = { athleteId, read -> mutableState.update { it.copy(replace = ReplaceRead(athleteId, read, changed = true)) } },
         )
 
     init {
         scope.launch { session.writingFlow().collect { writing -> mutableState.update { it.copy(writing = writing) } } }
         session.onAthleteChange(scope) {
-            // Another athlete's card, prompt and analysis never carry over.
+            // Another athlete's card, what it replaces and analysis never carry over.
             context = null
             fingerprint = null
             replace.clear()
@@ -139,7 +139,7 @@ class RealignHolder(
      * automatic card does not keep it from showing (SPEC AC 147, 226).
      */
     fun open(): Job {
-        mutableState.update { it.copy(open = true, proposal = null, chart = null, result = null) }
+        mutableState.update { it.copy(open = true, proposal = null, chart = null, result = null, replace = null) }
         replace.clear()
         return reanalysed { Realigner.propose(it) }
     }
@@ -157,15 +157,18 @@ class RealignHolder(
         val shown = state.value
         if (suggestion != null) {
             if (session.selectedAthleteId.value to suggestion.fingerprint in closed) return completedJob()
-            // The open card keeps its race date, option and prompt while the suggestions are analysed again.
-            val holding = shown.proposal != null || shown.loading || shown.replacePrompt != null
+            // The open card keeps its race date and option while the suggestions are analysed again.
+            val holding = shown.proposal != null || shown.loading
             if (shown.open && holding && fingerprint == suggestion.fingerprint) return completedJob()
         }
-        mutableState.update { it.copy(open = true, result = null) }
+        mutableState.update { it.copy(open = true, result = null, replace = null) }
         replace.clear()
         fingerprint = suggestion?.fingerprint
         val automatic = (suggestion?.action as? SuggestionAction.Realign)?.proposal
-        return loads.launch { propose(Realignable(analysed, input), suggestion?.fingerprint) { automatic ?: Realigner.propose(it) } }
+        return loads.launch {
+            propose(Realignable(analysed, input), suggestion?.fingerprint) { automatic ?: Realigner.propose(it) }
+            readReplace(analysed)
+        }
     }
 
     /** The card realigned to race on [date] instead (SPEC AC 139). */
@@ -187,35 +190,28 @@ class RealignHolder(
     }
 
     /**
-     * Closes the card, dropping any pending prompt and the last write's result; a card for a layoff stays closed for it
+     * Closes the card, dropping what it replaces and the last write's result; a card for a layoff stays closed for it
      * when the suggestions are analysed again, until the layoff's first or last day changes.
      */
     fun close() {
         loads.cancel()
         replace.clear()
         fingerprint?.let { closed += session.selectedAthleteId.value to it }
-        mutableState.update { it.copy(open = false, proposal = null, loading = false, result = null) }
+        mutableState.update { it.copy(open = false, proposal = null, loading = false, result = null, replace = null) }
     }
 
     /**
-     * Writes the shown proposal when it can be accepted (SPEC AC 145); the applied plan it replaces raises
-     * [RealignState.replacePrompt] first, and nothing is written until [confirmReplace] (AC 146).
+     * Writes the shown proposal when it can be accepted (SPEC AC 145), in the place of what the card shows it replaces
+     * ([RealignState.replace], AC 146); nothing while that is unread or was read for another athlete.
      */
     fun accept(): Job {
+        val athleteId = session.selectedAthleteId.value
         val proposal = state.value.proposal ?: return completedJob()
         val ctx = context?.analysed?.accept ?: return completedJob()
+        val read = state.value.replace?.applying(athleteId) ?: return completedJob()
         if (!proposal.acceptable || state.value.writing) return completedJob()
-        return replace.launch(session.selectedAthleteId.value, RealignWrite(proposal, ctx))
+        return replace.launch(athleteId, RealignWrite(proposal, ctx), read)
     }
-
-    /**
-     * Writes the proposal the pending replace prompt was raised for, whose receipt names that prompt
-     * ([RealignState.replaced]); nothing when it belongs to another athlete.
-     */
-    fun confirmReplace(): Job = replace.confirm()
-
-    /** Dismisses the replace prompt without sending anything. */
-    fun declineReplace() = replace.decline()
 
     /**
      * Closes the card, storing the fingerprint of the automatic card for its layoff, so later analyses omit that card
@@ -275,11 +271,19 @@ class RealignHolder(
                     throw LoadException(DISABLED_TOOLTIP, IllegalStateException("the applied plan is not realigned"))
                 }
             propose(Realignable(analysed, input), null, proposal)
+            readReplace(analysed)
         }
     }
 
+    /** Reads what Apply replaces of [analysed]'s plan, which the card shows; nothing without an accept context. */
+    private suspend fun readReplace(analysed: AnalysisContext) {
+        val athleteId = session.selectedAthleteId.value
+        val read = revisions.replaceRead(analysed.accept ?: return, athleteId)
+        if (athleteId == session.selectedAthleteId.value) mutableState.update { it.copy(replace = read) }
+    }
+
     /**
-     * Shows [result], the write for [athleteId] in the place of the plan the confirmed prompt [replaced] named: whatever
+     * Shows [result], the write for [athleteId] in the place of what the card's read [replaced] named: whatever
      * was written, or found changed, the shown proposal no longer stands, and the suggestions are analysed again. One
      * proposed before today, refused before its first write or before its apply, is proposed again from today's
      * analysis, with the race date and option it had (SPEC AC 225).

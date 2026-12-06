@@ -109,7 +109,7 @@ fun CreateResultView(
                 renamedTo?.let { Muted(renamedAfterFailureText(it), small = false) }
             }
         CreateResult.Busy -> Notice(WRITE_BUSY, tone = Tone.ATTENTION)
-        // The holder turns this into the replace dialog and never stores it as a result.
+        // The holder turns this into the replace dialog, or the card it updates, and never stores it as a result.
         is CreateResult.NeedsReplaceConfirmation -> Unit
     }
 }

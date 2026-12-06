@@ -88,9 +88,8 @@ import com.runningcoach.ui.DayChange
 import com.runningcoach.ui.DayEntry
 import com.runningcoach.ui.KeyPress
 import com.runningcoach.ui.LocalWindowWidth
-import com.runningcoach.ui.OLD_WORKOUTS_DELETED
+import com.runningcoach.ui.NEW_PLAN_REPLACES
 import com.runningcoach.ui.PlanPreview
-import com.runningcoach.ui.REALIGN_REPLACES
 import com.runningcoach.ui.ReplaceReview
 import com.runningcoach.ui.ReplaceReviewSheet
 import com.runningcoach.ui.ShortcutRouter
@@ -99,7 +98,6 @@ import com.runningcoach.ui.components.AppMenu
 import com.runningcoach.ui.components.Inset
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Panel
-import com.runningcoach.ui.components.firstName
 import com.runningcoach.ui.theme.DarkScheme
 import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.RunningCoachTheme
@@ -324,8 +322,9 @@ class ScreenshotsTest {
     }
 
     /**
-     * An actionable Away card on a plan built here (SPEC AC 62, 214): a week's away period, its diff, the goal line and
-     * what Accept writes and deletes in intervals.icu, below the advisory card of the calendar's injury.
+     * An actionable Away card on a plan built here (SPEC AC 62, 69, 214): a week's away period, its diff, the goal line,
+     * the one line of what Apply rewrites in intervals.icu, read as the card was built, and Apply, below the advisory card
+     * of the calendar's injury.
      * Wide, the diff has a Date, Now and Proposed column; below the Medium width each row stacks Now above Proposed.
      */
     @Test
@@ -356,7 +355,7 @@ class ScreenshotsTest {
                 // The injury's row opens to its card, then the away period's, each its first row still closed.
                 steps = listOf({ it.click(it.bounds("Review").center) }, { it.click(it.bounds("Review").center) }),
                 inspect = { scene ->
-                    shown = scene.has("21–27 Dec") && scene.nodes().any { n -> n.labels().any { OLD_WORKOUTS_DELETED in it } }
+                    shown = scene.has("21–27 Dec") && scene.has("Apply") && scene.nodes().any { n -> n.labels().any { REWRITES in it } }
                     columns = scene.has("Date")
                 },
             )
@@ -367,11 +366,11 @@ class ScreenshotsTest {
     }
 
     /**
-     * The Away card's review sheet over the list (DESIGN "Keyboard shortcuts"): with it open, R and ⌘1 do nothing, so the
-     * row J focused stays listed, unrejected, the sheet stays up and nothing is written to intervals.icu or the preferences.
+     * The Away card's Apply sends the write at once, with no review sheet in between (SPEC AC 69): the first write is the
+     * new folder's POST. The synthetic server answers no write, so the card's receipt shows the refusal.
      */
     @Test
-    fun `render the Away card's review sheet, behind which no key does anything`() {
+    fun `render the Away card after Apply, which writes with no review sheet`() {
         val record =
             PlanRecord(
                 FOLDER,
@@ -384,52 +383,27 @@ class ScreenshotsTest {
                 runsPerWeek = 5,
                 goalTimeSec = HALF_GOAL_SEC,
             )
-        val router = ShortcutRouter()
-        val apply = "Apply to ${firstName(NAMES.getValue(OWNER))}'s calendar"
-        var sheet = false
-        var focused = false
-        var rejected = true
-        var written = true
+        var sheet = true
+        var posted = false
         render(
-            "dark-1440-suggestions-review-sheet",
+            "dark-1440-suggestions-away-applied",
             1440,
             AWAY_CARD_HEIGHT,
             "DARK",
             AppTab.SUGGESTIONS,
             ownerSettings = AthleteSettings(awayPeriods = listOf(AwayPeriodRecord("$AWAY_FIRST", "${AWAY_FIRST.plusDays(6)}"))),
             plans = mapOf("$FOLDER" to record),
-            shortcuts = router,
             steps =
                 listOf(
-                    { router.press(KeyPress(Key.J)) },
                     { it.click(it.bounds("Review").center) },
                     { it.click(it.bounds("Review").center) },
-                    { it.click(it.bounds("Review and apply…").center) },
-                    {
-                        router.press(KeyPress(Key.R))
-                        router.press(KeyPress(Key.One, command = true))
-                    },
+                    { it.click(it.bounds("Apply").center) },
                 ),
-            until = { it.has(apply) },
-            inspect = { scene ->
-                sheet = scene.has(apply)
-                focused = scene.focusedRow() != null
-            },
-            after = { server, prefs ->
-                rejected =
-                    prefs
-                        .load()
-                        .athletes[OWNER]
-                        ?.rejectedFingerprints
-                        .orEmpty()
-                        .isNotEmpty()
-                written = server.writes().isNotEmpty()
-            },
+            inspect = { scene -> sheet = scene.nodes().any { n -> n.labels().any { "review before applying" in it } } },
+            after = { server, _ -> posted = server.writes().firstOrNull()?.path == "/athlete/$OWNER/folders" },
         )
-        assertTrue(sheet, "the sheet is still up, on Suggestions")
-        assertTrue(focused, "the focused row is still listed")
-        assertFalse(rejected)
-        assertFalse(written)
+        assertFalse(sheet)
+        assertTrue(posted)
     }
 
     /**
@@ -479,8 +453,8 @@ class ScreenshotsTest {
         AthleteSettings(manualRaceResults = listOf(ManualRaceRecord("${today.minusWeeks(3)}", TEN_K_M, MANUAL_TEN_K_SEC)))
 
     /**
-     * The Plan screen's Realign action and the Realign card it opens (SPEC AC 134, 144, 226): the race date to edit, the
-     * week-by-week diff, the notes and Accept.
+     * The Plan screen's Realign action and the Realign card it opens (SPEC AC 134, 144, 146, 226): the race date to edit,
+     * the week-by-week diff, the notes, the one line of what Apply rewrites in intervals.icu, and Apply.
      */
     @Test
     fun `render the Plan screen's Realign action and its card`() {
@@ -494,8 +468,8 @@ class ScreenshotsTest {
             ownerSettings = anchored,
             plans = mapOf("$FOLDER" to realignable),
             steps = listOf { it.click(it.bounds("Realign").center) },
-            until = { it.has("Race date") && it.has("Review and apply…") },
-            inspect = { shown = it.has("Race date") && it.has("BIGGEST CHANGES") && it.has("Review and apply…") },
+            until = { it.has("Race date") && it.nodes().any { n -> n.labels().any { REWRITES in it } } },
+            inspect = { shown = it.has("Race date") && it.has("BIGGEST CHANGES") && it.has("Apply") },
         )
         assertTrue(shown)
     }
@@ -592,7 +566,7 @@ class ScreenshotsTest {
                 ownerSettings = anchored,
                 plans = mapOf("$FOLDER" to realignable),
                 steps = listOf { it.click(it.bounds("Realign").center) },
-                until = { it.has("Race date") && it.has("Review and apply…") },
+                until = { it.has("Race date") && it.nodes().any { n -> n.labels().any { REWRITES in it } } },
                 inspect = { charted = it.has("BIGGEST CHANGES") },
             )
             assertTrue(charted, name)
@@ -600,8 +574,8 @@ class ScreenshotsTest {
     }
 
     /**
-     * The review sheet a replace raises before anything is written (DESIGN "Review before writing"), and the receipts
-     * after a plan write and an Accept, in both themes, wide and narrow.
+     * The review sheet the plan builder's replace raises before anything is written (DESIGN "Review before writing"), and
+     * the receipts after a plan write and an Accept, in both themes, wide and narrow.
      */
     @Test
     fun `render the review sheet and the receipts`() {
@@ -617,12 +591,10 @@ class ScreenshotsTest {
             )
         val review =
             ReplaceReview(
-                "Realign",
-                "realigned",
-                NAMES.getValue(OWNER),
-                AddedWorkouts(ADDED_COUNT, today.plusDays(1), LocalDate.of(2027, 3, 21)),
-                HALF_GOAL_SEC to HALF_GOAL_SEC + GOAL_MOVE_SEC,
-                days,
+                athleteName = NAMES.getValue(OWNER),
+                adds = AddedWorkouts(ADDED_COUNT, today.plusDays(1), LocalDate.of(2027, 3, 21)),
+                goal = HALF_GOAL_SEC to HALF_GOAL_SEC + GOAL_MOVE_SEC,
+                days = days,
             )
         val report = VerificationReport(listOf(CheckResult("Weekly volume within the ceiling", CheckStatus.PASS, "")))
         val created =
@@ -649,7 +621,7 @@ class ScreenshotsTest {
             },
             inspect = { scene -> allFive = scene.has("Showing 5 of 5 replaced days") && days.all { scene.has(it.label) } },
         ) {
-            ReplaceReviewSheet(info, REALIGN_REPLACES, review, {}, {})
+            ReplaceReviewSheet(info, NEW_PLAN_REPLACES, review, {}, {})
         }
         assertTrue(firstFour)
         assertTrue(allFive)
@@ -657,7 +629,7 @@ class ScreenshotsTest {
             for ((width, height) in listOf(1000 to 760, 420 to 1000)) {
                 renderComponent("${theme.name.lowercase()}-$width-review-sheet", width, height, theme) {
                     Column(verticalArrangement = Arrangement.spacedBy(Spacing.section)) {
-                        ReplaceReviewSheet(info, REALIGN_REPLACES, review, {}, {})
+                        ReplaceReviewSheet(info, NEW_PLAN_REPLACES, review, {}, {})
                     }
                 }
                 renderComponent("${theme.name.lowercase()}-$width-receipts", width, height / 2, theme) {
@@ -1412,6 +1384,9 @@ class ScreenshotsTest {
         const val REPLACED_COUNT = 68
         const val GOAL_MOVE_SEC = 63
         const val AWAY_CARD_HEIGHT = 1800
+
+        // The start of the line an Away or Realign card shows of what its Apply rewrites, once read.
+        const val REWRITES = "Applying rewrites"
 
         /** A frame's length; also the real time each frame waits for intervals.icu fakes answering on other threads. */
         const val FRAME_MS = 16L

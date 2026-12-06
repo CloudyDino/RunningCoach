@@ -48,6 +48,12 @@ class WriteResultsTest {
         assertEquals(AddedWorkouts(plan.workouts.size, dates.min(), dates.max()), review.adds)
         assertEquals("Apply the new plan to Alex Rivera's calendar?", reviewTitle(review))
         assertEquals("Apply to Alex's calendar", applyLabel(review))
+        assertEquals("Apply to the athlete's calendar", applyLabel(review.copy(athleteName = null)))
+        assertEquals("New plan · review before applying", reviewCaption(review))
+        assertEquals(
+            "Adds 2 workouts from Thu 10 Dec to Thu 24 Dec.",
+            addsText(AddedWorkouts(2, LocalDate.of(2026, 12, 10), LocalDate.of(2026, 12, 24))),
+        )
         assertNull(newPlanReview(null, null).adds)
     }
 }

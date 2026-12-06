@@ -70,27 +70,9 @@ internal fun replacePlanText(
 }
 
 /**
- * A revision's warning (QA-5): what it [changes] in the plan ("Removes 5 workouts and eases 5"; null: not summed up), then
- * that the plan is rewritten in intervals.icu from the day [info] deletes from, with the exact count of planned workouts
- * the write replaces, so a one-week change never reads as the whole plan deleted. Without the athlete's time zone
- * nothing is deleted, and it says so ([OLD_WORKOUTS_KEPT_NO_TIMEZONE]).
- */
-internal fun revisionReplaceText(
-    info: ReplaceInfo,
-    changes: String?,
-): String {
-    val rewritten = changes?.let { "$it; the plan is rewritten in intervals.icu" } ?: "The plan is rewritten in intervals.icu"
-    val from = info.deleteFrom ?: return "$rewritten. $OLD_WORKOUTS_KEPT_NO_TIMEZONE"
-    val replaced = countOf(info.futureWorkoutEventCount, "planned workout")
-    return "$rewritten from ${from.format(Dates.weekdayDayMonth)} ($replaced replaced)."
-}
-
-/**
- * What a replace's review sheet shows besides what it deletes: the plan's [kind] in its caption, the [adjective] its title
- * calls the plan ("realigned", "revised", "new"), the athlete [athleteName] whose calendar it is applied to, the
- * workouts it [adds], the goal it moves [goal] (before to after, in seconds) and the [days] it replaces, each when known.
- * A revision of the applied plan (an Away or Realign card's, [revision]) states its deletion as a rewrite
- * ([revisionReplaceText]) led by what it [changes]; a new plan as a replace ([replacePlanText]).
+ * What a replace's review sheet shows besides what it deletes ([replacePlanText]): the plan's [kind] in its caption, the
+ * [adjective] its title calls the plan ("new"), the athlete [athleteName] whose calendar it is applied to, the workouts
+ * it [adds], the goal it moves [goal] (before to after, in seconds) and the [days] it replaces, each when known.
  */
 internal data class ReplaceReview(
     val kind: String = "New plan",
@@ -99,16 +81,7 @@ internal data class ReplaceReview(
     val adds: AddedWorkouts? = null,
     val goal: Pair<Int, Int>? = null,
     val days: List<DayChange> = emptyList(),
-    val revision: Boolean = false,
-    val changes: String? = null,
 )
-
-/** The review's deletion sentence for the plan [info] names: a revision's rewrite, else the replace's [consequence]. */
-internal fun reviewDeletionText(
-    info: ReplaceInfo,
-    consequence: String,
-    review: ReplaceReview,
-): String = if (review.revision) revisionReplaceText(info, review.changes) else replacePlanText(info, consequence)
 
 /** The review sheet of the new [plan] the plan builder applies to [athleteName]'s calendar: the workouts it adds. */
 internal fun newPlanReview(
@@ -120,10 +93,10 @@ internal fun newPlanReview(
     return ReplaceReview(athleteName = athleteName, adds = adds)
 }
 
-/** The review sheet's caption, as in "Realign · review before applying". */
+/** The review sheet's caption, as in "New plan · review before applying". */
 internal fun reviewCaption(review: ReplaceReview): String = "${review.kind} · review before applying"
 
-/** The review sheet's title, as in "Apply the realigned plan to Alex Rivera's calendar?". */
+/** The review sheet's title, as in "Apply the new plan to Alex Rivera's calendar?". */
 internal fun reviewTitle(review: ReplaceReview): String = "Apply the ${review.adjective} plan to ${calendarOf(review.athleteName)}?"
 
 /** The review sheet's Apply button, naming the athlete by first name: "Apply to Alex's calendar". */
@@ -142,9 +115,8 @@ internal fun goalMoveText(goal: Pair<Int, Int>): String =
 internal const val REVIEW_DAYS = 4
 
 /**
- * Asks before a plan replaces the applied one [info] names, saying the [consequence] (AC 89, SPEC AC 69): a generated
- * plan's, a revised one's or a realigned one's, in a review sheet ([ReplaceReviewSheet]) showing what [review] knows of
- * it. Nothing is written until [onConfirm]; [onDecline] sends nothing. While it shows, the app's shortcuts are off
+ * Asks before the plan builder's plan replaces the applied one [info] names, saying the [consequence] (AC 89), in a
+ * review sheet ([ReplaceReviewSheet]) showing what [review] knows of it. Nothing is written until [onConfirm]; [onDecline] sends nothing. While it shows, the app's shortcuts are off
  * ([DialogShown]).
  */
 @Composable
@@ -163,7 +135,7 @@ internal fun ReplacePlanDialog(
 
 /**
  * The review before a replace writes anything: its caption and title, then what it adds, what it deletes from
- * intervals.icu ([reviewDeletionText], the warning) and the goal it moves, the days it replaces (the first [REVIEW_DAYS],
+ * intervals.icu ([replacePlanText], the warning) and the goal it moves, the days it replaces (the first [REVIEW_DAYS],
  * then all on request), and Apply, naming the athlete, or Cancel.
  */
 @Composable
@@ -193,7 +165,7 @@ internal fun ReplaceReviewSheet(
             Fact(
                 AppIcons.Warning,
                 ext.attentionText,
-            ) { Text(reviewDeletionText(info, consequence, review), style = MaterialTheme.typography.bodyMedium) }
+            ) { Text(replacePlanText(info, consequence), style = MaterialTheme.typography.bodyMedium) }
             review.goal?.let { Fact(AppIcons.Info, MaterialTheme.colorScheme.onSurfaceVariant) { Muted(goalMoveText(it), small = false) } }
             if (review.days.isNotEmpty()) {
                 val shown = if (allDays) review.days else review.days.take(REVIEW_DAYS)
