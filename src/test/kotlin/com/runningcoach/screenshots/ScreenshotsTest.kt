@@ -92,7 +92,6 @@ import com.runningcoach.ui.DayEntry
 import com.runningcoach.ui.KeyPress
 import com.runningcoach.ui.LocalWindowWidth
 import com.runningcoach.ui.NEW_PLAN_REPLACES
-import com.runningcoach.ui.PROJECTED_LABEL
 import com.runningcoach.ui.PlanPreview
 import com.runningcoach.ui.ReplaceReview
 import com.runningcoach.ui.ReplaceReviewSheet
@@ -103,6 +102,7 @@ import com.runningcoach.ui.components.Inset
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Panel
 import com.runningcoach.ui.fitnessFigure
+import com.runningcoach.ui.formFigure
 import com.runningcoach.ui.theme.DarkScheme
 import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.RunningCoachTheme
@@ -441,11 +441,13 @@ class ScreenshotsTest {
 
     /**
      * The Dashboard's Fitness card with the fixture athlete's synthetic fitness and fatigue and two weeks intervals.icu
-     * projects, at each width in both themes: today's figures and the projection's legend line.
+     * projects, at each width in both themes: the day, today's form, fitness and fatigue, and the chart's last projected
+     * figures, which its end labels show.
      */
     @Test
     fun `render the dashboard's Fitness card`() {
         val (ctl, atl) = syntheticFitness().getValue(today)
+        val (endCtl, endAtl) = syntheticFitness().getValue(today.plusDays(PROJECTED_DAYS))
         for (theme in listOf("DARK", "LIGHT")) {
             for ((width, height) in listOf(1440 to FITNESS_HEIGHT_WIDE, 960 to FITNESS_HEIGHT_NARROW, 720 to FITNESS_HEIGHT_NARROW)) {
                 var shown = false
@@ -455,8 +457,12 @@ class ScreenshotsTest {
                     height,
                     theme,
                     AppTab.DASHBOARD,
-                    until = { it.has(PROJECTED_LABEL) },
-                    inspect = { shown = it.has("Today · Wed 9 Dec") && it.has(fitnessFigure(ctl)) && it.has(fitnessFigure(atl)) },
+                    until = { it.has("Today · Wed 9 Dec") },
+                    inspect = {
+                        shown = it.has(formFigure(ctl - atl)) &&
+                            it.has("Fitness ${fitnessFigure(ctl)} · Fatigue ${fitnessFigure(atl)}") &&
+                            it.mentions("projected: Fitness ${fitnessFigure(endCtl)} · Fatigue ${fitnessFigure(endAtl)}")
+                    },
                 )
                 assertTrue(shown, "$theme $width")
             }
@@ -977,6 +983,9 @@ class ScreenshotsTest {
 
     private fun ImageComposeScene.has(label: String): Boolean = nodes().any { label in it.labels() }
 
+    /** Whether any node's text or content description holds [text]. */
+    private fun ImageComposeScene.mentions(text: String): Boolean = nodes().any { node -> node.labels().any { text in it } }
+
     /** The Suggestions row J and K focused: the one selected node that is no filter pill or tab. */
     private fun ImageComposeScene.focusedRow(): SemanticsNode? =
         nodes().singleOrNull {
@@ -1397,14 +1406,14 @@ class ScreenshotsTest {
                     put("hrv", Math.round(54.0 + rnd.nextDouble(10.0)))
                     put("restingHR", 46 + rnd.nextInt(5))
                     put("sleepSecs", 24_000 + rnd.nextInt(6000))
-                    fitness.getValue(date).let { (ctl, atl, ramp) -> putFitness(ctl, atl, ramp) }
+                    fitness.getValue(date).let { (ctl, atl) -> putFitness(ctl, atl) }
                 }
             }
         val projected =
             fitness.filterKeys { it > today }.map { (date, values) ->
                 buildJsonObject {
                     put("id", date.toString())
-                    putFitness(values.first, values.second, values.third)
+                    putFitness(values.first, values.second)
                 }
             }
         return JsonArray(past + projected).toString()
@@ -1413,23 +1422,20 @@ class ScreenshotsTest {
     private fun JsonObjectBuilder.putFitness(
         ctl: Double,
         atl: Double,
-        ramp: Double,
     ) {
         put("ctl", ctl)
         put("atl", atl)
-        put("rampRate", ramp)
     }
 
     /**
-     * Made-up fitness, fatigue and ramp rate by date, through [PROJECTED_DAYS] after today: a made-up daily load (rest on
-     * Monday and Friday and through the family trip, a long run on Sunday, growing a little each week) through 42- and
-     * 7-day averages, as intervals.icu reports them; the ramp rate is the change in fitness over a week.
+     * Made-up fitness and fatigue by date, through [PROJECTED_DAYS] after today: a made-up daily load (rest on Monday and
+     * Friday and through the family trip, a long run on Sunday, growing a little each week) through 42- and 7-day
+     * averages, as intervals.icu reports them.
      */
-    private fun syntheticFitness(): Map<LocalDate, Triple<Double, Double, Double>> {
+    private fun syntheticFitness(): Map<LocalDate, Pair<Double, Double>> {
         val first = today.minusWeeks(12)
         var ctl = FIRST_CTL
         var atl = FIRST_CTL
-        val history = mutableListOf<Double>()
         return generateSequence(first) { it.plusDays(1) }
             .takeWhile { it <= today.plusDays(PROJECTED_DAYS) }
             .associateWith { date ->
@@ -1445,8 +1451,7 @@ class ScreenshotsTest {
                     } * (1 + week * WEEKLY_LOAD_GROWTH)
                 ctl += (load - ctl) / CTL_DAYS
                 atl += (load - atl) / ATL_DAYS
-                history += ctl
-                Triple(ctl, atl, ctl - history[(history.size - 8).coerceAtLeast(0)])
+                ctl to atl
             }
     }
 

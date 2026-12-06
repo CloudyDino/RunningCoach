@@ -243,8 +243,7 @@ private fun DrawScope.stackedBar(
     }
 }
 
-/** The first round axis step (1, 2, 5, 10, 20, 25, 50 …) at least [raw]. */
-internal fun niceStep(raw: Double): Double {
+private fun niceStep(raw: Double): Double {
     val steps = listOf(1.0, 2.0, 5.0, 10.0, 20.0, 25.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0)
     return steps.firstOrNull { it >= raw } ?: raw
 }

@@ -312,6 +312,10 @@ val Typography.figure: TextStyle get() = titleLarge.copy(fontSize = 20.sp)
 /** The unit beside the headline figure. */
 val Typography.headlineUnit: TextStyle get() = headlineSmall.copy(fontSize = 26.sp)
 
+/** The Fitness card's form figure, a step under the headline figure. */
+val Typography.formFigure: TextStyle
+    get() = displaySmall.copy(fontSize = 40.sp, lineHeight = 44.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1).sp)
+
 /** The season strip's countdown, as in "102 days". */
 val Typography.countdown: TextStyle
     get() = headlineLarge.copy(fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)

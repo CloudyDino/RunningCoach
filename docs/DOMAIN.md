@@ -1000,18 +1000,19 @@ Test: [WellnessReadinessTest.kt](/src/test/kotlin/com/runningcoach/domain/Wellne
 
 ## Fitness, fatigue and form
 
-The Dashboard's Fitness card shows intervals.icu's own figures, never the app's: `ctl` (Fitness), `atl` (Fatigue) and
-`rampRate` from the wellness records of today − 6 weeks through today + 2 weeks, today being the athlete's, read with
-the readiness tiles' wellness in one request. Form is `ctl` − `atl`. Days after today are intervals.icu's projection
-from the planned workouts, drawn dashed; a day without both `ctl` and `atl` is left out, so with no projection the
-chart ends at today. Figures round as intervals.icu writes them: whole numbers (Form rounded after the subtraction),
-the ramp rate to one decimal. Form zones: Transition from +25, Fresh from +5, Grey zone from −10, Optimal from −30,
-High risk below. Display only: no rule or suggestion reads them. app default (no book source)
+The Dashboard's Fitness card shows intervals.icu's own figures, never the app's: `ctl` (Fitness) and `atl` (Fatigue)
+from the wellness records of today − 6 weeks through today + 2 weeks, today being the athlete's, read with the
+readiness tiles' wellness in one request. Form is `ctl` − `atl`. Days after today are intervals.icu's projection from
+the planned workouts, drawn dashed; a day without both `ctl` and `atl` is left out, so with no projection the chart
+ends at today. Figures round as intervals.icu writes them: whole numbers (Form rounded after the subtraction). Form
+zones: Transition from +25, Fresh from +5, Grey zone from −10, Optimal from −30, High risk below. Display only: no
+rule or suggestion reads them. app default (no book source)
 
 **Manual check M6** (for the user to run against intervals.icu's Fitness page; never run by the tests): on the
-Dashboard, note the Fitness card's Fitness, Fatigue, Form, form zone and ramp rate for today, and the figures of its
-last projected day (the line under the chart); compare both days with intervals.icu's Fitness chart, its Form shown as
-absolute values rather than a percentage. A mismatch means the card reads another field or rounds differently.
+Dashboard, note the Fitness card's Fitness, Fatigue, Form and form zone for today, and the figures of its last
+projected day (the chart's end labels for Fitness and Fatigue, the zone scale's hollow marker caption for Form);
+compare both days with intervals.icu's Fitness chart, its Form shown as absolute values rather than a percentage. A
+mismatch means the card reads another field or rounds differently.
 
 Source: [DashboardFitness.kt](/src/main/kotlin/com/runningcoach/ui/DashboardFitness.kt),
 [DashboardHolder.kt](/src/main/kotlin/com/runningcoach/ui/DashboardHolder.kt)

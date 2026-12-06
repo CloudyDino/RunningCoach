@@ -5,7 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,9 +30,6 @@ import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
 import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.Cap
-import com.runningcoach.ui.components.LegendItem
-import com.runningcoach.ui.components.LegendMark
-import com.runningcoach.ui.components.MiniFigure
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Panel
 import com.runningcoach.ui.components.PanelHeader
@@ -42,6 +38,7 @@ import com.runningcoach.ui.components.RangeBar
 import com.runningcoach.ui.components.RibbonLabel
 import com.runningcoach.ui.components.Tag
 import com.runningcoach.ui.theme.DataStyles
+import com.runningcoach.ui.theme.FitnessSize
 import com.runningcoach.ui.theme.IconSize
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.StripSize
@@ -212,14 +209,15 @@ internal fun ReadinessCard(
 }
 
 /**
- * The Fitness card: intervals.icu's fitness, fatigue, form (with its zone) and ramp rate on the latest day on record up
- * to today, then [FitnessChart], its legend and the last projected day's figures; [fitnessEmptyText] in their place
- * with no such day.
+ * The Fitness card: intervals.icu's form on the latest day on record up to today, with its zone, fitness and fatigue
+ * and the zone scale ([FormBlock]), beside [FitnessChart] of fitness and fatigue over the card's weeks, stacked below
+ * the Medium width; [fitnessEmptyText] in their place with no such day.
  */
 @Composable
 internal fun FitnessCard(state: DashboardState) {
     val view = state.fitness
     val current = view?.current
+    val stack = LocalWindowWidth.current < Breakpoints.Medium
     Panel(Modifier.fillMaxWidth()) {
         PanelHeader(
             "Fitness",
@@ -232,20 +230,15 @@ internal fun FitnessCard(state: DashboardState) {
             Muted(fitnessEmptyText(state), small = false)
             return@Panel
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.wide), verticalArrangement = Arrangement.spacedBy(Spacing.ml)) {
-            MiniFigure(FitnessSeries.FITNESS.label, fitnessFigure(current.fitness))
-            MiniFigure(FitnessSeries.FATIGUE.label, fitnessFigure(current.fatigue))
-            MiniFigure(FitnessSeries.FORM.label, fitnessFigure(current.form), FormZone.of(current.form).label)
-            MiniFigure("Ramp rate", rampRateFigure(current.rampRate))
-        }
-        FitnessChart(view)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.xxl), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            FitnessSeries.entries.forEach { LegendItem(it.label, fitnessColor(it)) }
-            if (view.projected.isNotEmpty()) {
-                LegendItem(PROJECTED_LABEL, MaterialTheme.colorScheme.onSurfaceVariant, LegendMark.DASHED_LINE)
+        if (stack) {
+            FormBlock(view, current, Modifier.fillMaxWidth())
+            FitnessChart(view)
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.page)) {
+                FormBlock(view, current, Modifier.width(FitnessSize.formBlock))
+                FitnessChart(view, Modifier.weight(1f))
             }
         }
-        projectedText(view)?.let { Muted(it) }
     }
 }
 

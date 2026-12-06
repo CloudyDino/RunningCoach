@@ -1,8 +1,6 @@
 package com.runningcoach.ui
 
-import com.runningcoach.domain.MISSING
 import com.runningcoach.domain.WellnessRecord
-import com.runningcoach.domain.formatOneDecimal
 import java.time.LocalDate
 import kotlin.math.roundToLong
 
@@ -12,20 +10,15 @@ const val FITNESS_WEEKS_BACK = 6L
 /** Weeks after today the Fitness card shows, as intervals.icu projects them from the planned workouts. */
 const val FITNESS_WEEKS_AHEAD = 2L
 
-/** The legend line of the days after today, which intervals.icu projects, never the app. */
-const val PROJECTED_LABEL = "Projected by intervals.icu"
-
-// intervals.icu's wellness fields for fitness (CTL), fatigue (ATL) and the ramp rate.
+// intervals.icu's wellness fields for fitness (CTL) and fatigue (ATL).
 private const val FITNESS_KEY = "ctl"
 private const val FATIGUE_KEY = "atl"
-private const val RAMP_RATE_KEY = "rampRate"
 
-/** One day of intervals.icu's own fitness: [fitness] (`ctl`), [fatigue] (`atl`) and its [rampRate], if recorded. */
+/** One day of intervals.icu's own fitness: [fitness] (`ctl`) and [fatigue] (`atl`). */
 data class FitnessDay(
     val date: LocalDate,
     val fitness: Double,
     val fatigue: Double,
-    val rampRate: Double?,
 ) {
     val form: Double get() = fitness - fatigue
 }
@@ -61,7 +54,7 @@ fun fitnessView(
             .mapNotNull { r ->
                 val fitness = r.values[FITNESS_KEY] ?: return@mapNotNull null
                 val fatigue = r.values[FATIGUE_KEY] ?: return@mapNotNull null
-                FitnessDay(r.date, fitness, fatigue, r.values[RAMP_RATE_KEY])
+                FitnessDay(r.date, fitness, fatigue)
             }
     return FitnessView(today, days)
 }
@@ -69,15 +62,23 @@ fun fitnessView(
 /** Fitness, fatigue or form as intervals.icu writes it: a whole number. */
 fun fitnessFigure(value: Double): String = "${value.roundToLong()}"
 
-/** A ramp rate as intervals.icu writes it, to one decimal; [MISSING] without one. */
-fun rampRateFigure(value: Double?): String = value?.let(::formatOneDecimal) ?: MISSING
+/** [day]'s fitness and fatigue as the card writes them, as in "Fitness 48 · Fatigue 55". */
+fun fitnessFatigueText(day: FitnessDay): String = "Fitness ${fitnessFigure(day.fitness)} · Fatigue ${fitnessFigure(day.fatigue)}"
 
 /** The last projected day's figures, which manual check M6 compares with intervals.icu; null with no projection. */
 fun projectedText(view: FitnessView): String? =
     view.projected.lastOrNull()?.let {
-        "${it.date.format(Dates.weekdayDayMonth)}, projected: Fitness ${fitnessFigure(it.fitness)} · " +
-            "Fatigue ${fitnessFigure(it.fatigue)} · Form ${fitnessFigure(it.form)}"
+        "${it.date.format(Dates.weekdayDayMonth)}, projected: ${fitnessFatigueText(it)} · Form ${fitnessFigure(it.form)}"
     }
+
+/** What the Fitness chart shows, for a screen reader: its dates, then the last projected day's figures when there is one. */
+fun fitnessChartText(view: FitnessView): String {
+    val span =
+        view.days.takeIf { it.isNotEmpty() }?.let {
+            "Fitness and fatigue, ${it.first().date.format(Dates.dayMonth)} to ${it.last().date.format(Dates.dayMonth)}"
+        }
+    return listOfNotNull(span, projectedText(view)).joinToString(". ")
+}
 
 /** intervals.icu's form zones, highest first: each holds a form from its [floor] up to the next zone's. */
 enum class FormZone(
@@ -95,6 +96,24 @@ enum class FormZone(
         fun of(form: Double): FormZone = entries.first { form >= it.floor }
     }
 }
+
+/** A form as a headline writes it: a whole number with a true minus sign, as in "−7". */
+fun formFigure(value: Double): String = fitnessFigure(value).replace('-', '\u2212')
+
+/** The form the summary's zone scale spans; a form beyond it sits at its end. */
+val FORM_SCALE: ClosedFloatingPointRange<Double> = -40.0..35.0
+
+/** Each zone's share of [FORM_SCALE] as its low and high form, lowest first. */
+val formScaleZones: List<Pair<FormZone, ClosedFloatingPointRange<Double>>> =
+    FormZone.entries
+        .reversed()
+        .zipWithNext()
+        .map { (zone, above) -> zone to zone.floor.coerceAtLeast(FORM_SCALE.start)..above.floor } +
+        (FormZone.TRANSITION to FormZone.TRANSITION.floor..FORM_SCALE.endInclusive)
+
+/** Where [form] sits along [FORM_SCALE], from 0 at its low end to 1 at its high end. */
+fun formScalePosition(form: Double): Float =
+    ((form.coerceIn(FORM_SCALE) - FORM_SCALE.start) / (FORM_SCALE.endInclusive - FORM_SCALE.start)).toFloat()
 
 /** What the Fitness card says with no day to show: that it could not be read, is being read, or holds nothing. */
 internal fun fitnessEmptyText(state: DashboardState): String =

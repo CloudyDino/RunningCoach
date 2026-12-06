@@ -48,7 +48,9 @@ the divider. `Hatch.stub` is the height of a hatched chart bar with no volume, `
 suggestions list and the review sheet (the keyboard hint's corner, the sheet's width, the week and day label columns), and `StripSize` the Dashboard's strips
 (the workout profile, the season ribbon and its marker, a readiness range bar and its columns, the verdict badge). The
 season strip's countdown is set in `Typography.countdown`. `FormSize` holds the plan form's input height and stepper
-buttons, `ChecklistSize` the empty preview's checklist marks, and `ShortcutSize` the keyboard shortcut list.
+buttons, `ChecklistSize` the empty preview's checklist marks, `ShortcutSize` the keyboard shortcut list, and `FitnessSize`
+the Fitness card (the form block's width, its zone scale and the chart's height). The card's form is set in
+`Typography.formFigure`.
 
 ## Dates
 
@@ -224,13 +226,20 @@ Suggestions moves under Today and Readiness, and below the Medium width every ca
   HR and sleep as `RangeBar`s, the normal range shaded in `success`, the 7-day value marked (in `attention` when worse,
   its figure then in `attentionText`) and
   right-aligned in the data type. "Show 14-day trends" opens the wellness sparkline tiles below the row.
-- **Fitness** (`FitnessCard`, data from `fitnessView`, DashboardFitness.kt; drawn by `FitnessChart`,
-  FitnessChartView.kt): intervals.icu's own Fitness, Fatigue, Form (with its zone's name) and ramp rate for today, whole
-  numbers and the ramp rate to one decimal, then six weeks back and two ahead as two plots sharing their dates: Fitness
-  (`data1`) and Fatigue (`data2`) above, Form (`onSurface`) below over its zones tinted faintly (Transition `attention`,
-  Fresh `data1`, Optimal `success`, High risk `error`; the grey zone untinted). A hairline marks today; days after it
-  are dashed and lighter, and only when there are any the legend adds "Projected by intervals.icu" and a muted line
-  gives the last projected day's figures. With no day to show the card says the read failed, is in progress, or found
+- **Fitness** (`FitnessCard`, data from `fitnessView`, DashboardFitness.kt; the form block in FitnessFormView.kt, the
+  chart in FitnessChartView.kt): Form first, as intervals.icu's own figures for today (or the latest day on record).
+  The form block holds the Form caption over today's form in `Typography.formFigure` (a true minus sign, `formFigure`)
+  beside a pill tinted by its zone (`formZoneFill`; words in `formZoneText`: High risk `error`, Optimal `successText`,
+  Grey zone `onSurfaceVariant`, Fresh `figure`, Transition `attentionText`), one muted line "Fitness 48 · Fatigue 55"
+  with each figure in its line's colour, then a zone scale: the five zones as one bar across `FORM_SCALE` (−40 to +35),
+  each as wide as its share and named under it, the zone today's form is in drawn fully, a solid marker at today's form
+  and a hollow one at the last projected day's, captioned with its date and form ("23 Dec −4"). Beside it (the chart
+  takes the rest of the width) one compact chart, `FitnessSize.chart` tall, draws Fitness (`data1`) and Fatigue (`data2`)
+  over six weeks back and two ahead, no axis: days up to today solid with a dot on today's values, later ones dashed and
+  lighter on a faintly tinted ground, a hairline at today with "Today" and "Projected" above it, each Monday labelled
+  under it, and each line ending in its last projected value ("Fitness 46" in `figure`, the legible `data1`; "Fatigue
+  50" in `data2`), pushed apart when close (`spreadLabels`) and kept inside the chart. No legend. Below the Medium width
+  the chart stacks under the form block. With no day to show the card says the read failed, is in progress, or found
   nothing. It is display only: no rule or suggestion reads it.
 - **Suggestions** (`SuggestionsSummaryCard`, data from `suggestionSummary`): the actionable count, then up to three
   rows, one per kind as the triage list groups them ("Realign the plan · Peak 47.1 → 37.6 mi", "3 away periods · 12–15

@@ -120,3 +120,16 @@ object ShortcutSize {
     val keyColumn = 76.dp
     val listTop = 72.dp
 }
+
+/**
+ * The Fitness card: the form block's width beside the chart, its zone scale's height, bar, gap between zones and
+ * markers, and the fitness and fatigue chart's height.
+ */
+object FitnessSize {
+    val formBlock = 360.dp
+    val scale = 52.dp
+    val scaleBar = 8.dp
+    val scaleGap = 2.dp
+    val scaleMarker = 12.dp
+    val chart = 140.dp
+}

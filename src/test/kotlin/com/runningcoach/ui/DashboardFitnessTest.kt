@@ -1,6 +1,5 @@
 package com.runningcoach.ui
 
-import com.runningcoach.domain.MISSING
 import com.runningcoach.domain.WellnessRecord
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
@@ -23,7 +22,7 @@ class DashboardFitnessTest {
                 listOf(
                     day(2, "ctl" to 44.0, "atl" to 40.0),
                     day(0, "ctl" to 45.4, "atl" to 52.6, "rampRate" to 3.25, "hrv" to 60.0),
-                    day(-1, "ctl" to 45.0, "atl" to 50.0, "rampRate" to 3.1),
+                    day(-1, "ctl" to 45.0, "atl" to 50.0),
                     day(1, "ctl" to 44.8, "atl" to 47.0),
                 ),
                 today,
@@ -34,9 +33,10 @@ class DashboardFitnessTest {
         val current = view.current!!
         assertEquals(today, current.date)
         assertEquals(45.4 - 52.6, current.form, 1e-9)
-        assertEquals(3.25, current.rampRate)
         assertEquals(4.0, view.projected.last().form, 1e-9)
+        assertEquals("Fitness 45 · Fatigue 53", fitnessFatigueText(current))
         assertEquals("Fri 5 Mar, projected: Fitness 44 · Fatigue 40 · Form 4", projectedText(view))
+        assertEquals("Fitness and fatigue, 2 Mar to 5 Mar. Fri 5 Mar, projected: Fitness 44 · Fatigue 40 · Form 4", fitnessChartText(view))
     }
 
     @Test
@@ -56,8 +56,7 @@ class DashboardFitnessTest {
         assertEquals(listOf(today.minusDays(2), today), view.days.map { it.date })
         assertTrue(view.projected.isEmpty())
         assertNull(projectedText(view))
-        assertNull(view.current!!.rampRate)
-        assertEquals(MISSING, rampRateFigure(view.current!!.rampRate))
+        assertEquals("Fitness and fatigue, 1 Mar to 3 Mar", fitnessChartText(view))
     }
 
     @Test
@@ -72,12 +71,10 @@ class DashboardFitnessTest {
     }
 
     @Test
-    fun `figures round as intervals icu writes them, whole numbers and the ramp rate to one decimal`() {
+    fun `figures round to whole numbers as intervals icu writes them`() {
         assertEquals("45", fitnessFigure(45.4))
         assertEquals("46", fitnessFigure(45.5))
         assertEquals("-7", fitnessFigure(-7.2))
-        assertEquals("3.3", rampRateFigure(3.25))
-        assertEquals("-1.4", rampRateFigure(-1.44))
     }
 
     @Test
@@ -86,6 +83,36 @@ class DashboardFitnessTest {
             listOf(FormZone.TRANSITION, FormZone.FRESH, FormZone.FRESH, FormZone.GREY, FormZone.GREY, FormZone.OPTIMAL, FormZone.HIGH_RISK),
             listOf(25.0, 24.9, 5.0, 4.9, -10.0, -30.0, -30.1).map(FormZone::of),
         )
+    }
+
+    @Test
+    fun `a headline form takes a true minus sign`() {
+        assertEquals("\u22127", formFigure(-7.2))
+        assertEquals("4", formFigure(4.0))
+    }
+
+    @Test
+    fun `the zone scale spans each zone in proportion from -40 to 35 and holds a form beyond it at its end`() {
+        assertEquals(
+            listOf(FormZone.HIGH_RISK to -40.0..-30.0, FormZone.OPTIMAL to -30.0..-10.0, FormZone.GREY to -10.0..5.0) +
+                listOf(FormZone.FRESH to 5.0..25.0, FormZone.TRANSITION to 25.0..35.0),
+            formScaleZones,
+        )
+        assertEquals(0f, formScalePosition(-55.0))
+        assertEquals(30f / 75, formScalePosition(-10.0), 1e-6f)
+        assertEquals(1f, formScalePosition(40.0))
+    }
+
+    @Test
+    fun `the chart's end labels keep their lines' heights when apart, and are pushed apart and inside the chart when not`() {
+        val heights = listOf(10f, 10f)
+        assertEquals(listOf(20f, 50f), spreadLabels(listOf(20f, 50f), heights, 2f, 0f, 100f))
+        // 3 apart: the lower one moves down to sit 2 below the upper one.
+        assertEquals(listOf(20f, 32f), spreadLabels(listOf(20f, 23f), heights, 2f, 0f, 100f))
+        // Close at the bottom: both move up so the lower one ends at the bottom.
+        assertEquals(listOf(78f, 90f), spreadLabels(listOf(88f, 89f), heights, 2f, 0f, 100f))
+        // Above the top: the upper one comes down to it.
+        assertEquals(listOf(0f, 12f), spreadLabels(listOf(-4f, -3f), heights, 2f, 0f, 100f))
     }
 
     @Test
