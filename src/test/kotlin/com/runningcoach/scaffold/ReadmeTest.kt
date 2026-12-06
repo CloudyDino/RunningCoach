@@ -30,6 +30,15 @@ class ReadmeTest {
         listOf("**Move to…**", "drag", "swaps").forEach { assertTrue(it in moving, "Moving workouts names $it: $moving") }
     }
 
+    @Test
+    fun `availability AC 134 readme describes Delete workout, and a replace is no longer the only deletion`() {
+        val deleting = readme.substringAfter("- **Deleting workouts**:").substringBefore("\n- **")
+        listOf("**Delete workout**", "can't be undone", "**Retry**").forEach {
+            assertTrue(it in deleting, "Deleting workouts names $it: $deleting")
+        }
+        assertTrue("the only thing RunningCoach ever deletes" !in readme)
+    }
+
     @ParameterizedTest
     @ValueSource(
         strings = [

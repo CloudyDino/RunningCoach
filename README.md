@@ -37,9 +37,9 @@ plan adjustments that you can accept or reject.
   Realign card, asks first in a review that says what it adds and how many of the old plan's planned workouts will be
   deleted. Once the new plan is
   applied, those workouts from today on are deleted from intervals.icu; if you've already run today, today's workout
-  stays. That is the only thing RunningCoach ever deletes: earlier workouts, completed activities, races, notes, sick,
-  injured and holiday days, and other plans' workouts stay, as do the old plan's folder and its workouts in your
-  library. When the athlete's time zone is unknown to intervals.icu nothing is deleted, and the prompt says so.
+  stays. Besides **Delete workout** below, that is all RunningCoach deletes: earlier workouts, completed activities,
+  races, notes, sick, injured and holiday days, and other plans' workouts stay, as do the old plan's folder and its
+  workouts in your library. When the athlete's time zone is unknown to intervals.icu nothing is deleted, and the prompt says so.
 - **Moving workouts**: in the **Calendar**, open a planned workout of the selected plan and choose **Move to…**, or
   drag its chip onto another day. Dropping it on a day that holds another workout of the plan swaps the two. A preview
   lists the dates, each affected week's volume before and after, anything that blocks the move (a past date, a day
@@ -47,6 +47,12 @@ plan adjustments that you can accept or reject.
   **Accept deviation** and give a reason, which is kept with the workout and stops the same suggestion coming back. The
   workout and its calendar event are changed in place, never re-applied, and read back to check. Once a workout of the
   applied plan has been moved, **Suggestions** won't re-apply that plan; move it in intervals.icu or replace the plan.
+- **Deleting workouts**: in the **Calendar**, open a planned workout of the applied plan, dated today or later, and
+  choose **Delete workout**. The check shows the week's volume with and without it and any training rule its absence
+  breaks, then asks once: it deletes the workout from your calendar and from the plan, and can't be undone. The race,
+  past workouts (they stay missed) and today's workout once you've run today can't be deleted. If the plan folder's
+  copy can't be removed, the calendar lists it with **Retry**. Once a workout of the applied plan has been deleted,
+  **Suggestions** won't re-apply that plan; replace the plan instead.
 - **Race distance and readiness**: the race date, name and distance prefill from your next goal race on the
   intervals.icu calendar; without one, the plan name fills in from the race distance and month ("Half marathon · Mar
   2027"). A distance you pick is remembered until a different calendar race appears, and with neither

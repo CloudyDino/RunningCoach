@@ -4,6 +4,8 @@ import com.runningcoach.data.AcceptedDeviationRecord
 import com.runningcoach.data.ActivityDto
 import com.runningcoach.data.AthleteDto
 import com.runningcoach.data.AwayPeriodRecord
+import com.runningcoach.data.DeletedWorkoutRecord
+import com.runningcoach.data.DeletionState
 import com.runningcoach.data.EventDto
 import com.runningcoach.data.FolderDto
 import com.runningcoach.data.GoalBeforeLayoffRecord
@@ -499,6 +501,34 @@ class RevisionServiceTest {
             assertEquals(oldWorkouts, library.workouts.filter { it.folderId == OLD_ID })
             assertEquals(NAME, library.folders.single { it.id == OLD_ID }.name)
             assertEquals(replacedRecord, store.load().plans.getValue("$OLD_ID"))
+        }
+
+    @Test
+    fun `availability AC 117 an Away revision writes no workout a deletion left in the folder, and its record holds no deletion`() =
+        runTest {
+            val library = Library()
+            // A workout after the trip, deleted from the calendar while its folder still holds it.
+            val deleted = oldWorkouts.first { oldDate(it.id) > awayLast.plusWeeks(1) }
+            val removal = DeletedWorkoutRecord("${oldDate(deleted.id)}", OWNER, EVENT_BASE + deleted.id, DeletionState.EVENT_REMOVED)
+            storePrefs(replacedRecord.copy(deletedWorkouts = mapOf(deleted.id to removal)))
+            val revisions = revisions()
+            val context = analyse()
+            val card = context.away()
+            val ctx = checkNotNull(context.accept)
+            val prompt = assertIs<CreateResult.NeedsReplaceConfirmation>(revisions.acceptAway(card, ctx, OWNER))
+
+            assertIs<CreateResult.Success>(revisions.acceptAway(card, ctx, OWNER, prompt.token))
+
+            val written = library.workouts.filter { it.folderId == REVISED_ID }
+            assertTrue(written.none { revisedStart.plusDays(checkNotNull(it.day).toLong()) == oldDate(deleted.id) }, "$written")
+            assertEquals(
+                emptyMap(),
+                store
+                    .load()
+                    .plans
+                    .getValue("$REVISED_ID")
+                    .deletedWorkouts,
+            )
         }
 
     @Test

@@ -841,6 +841,59 @@ Test: [MoveCheckTest.kt](/src/test/kotlin/com/runningcoach/domain/MoveCheckTest.
 [MoveServiceTest.kt](/src/test/kotlin/com/runningcoach/app/MoveServiceTest.kt),
 [PlanVerifierTest.kt](/src/test/kotlin/com/runningcoach/domain/PlanVerifierTest.kt)
 
+## Deleting workouts
+
+The calendar drawer's **Delete workout** action deletes one planned workout of the athlete's applied plan, shown with
+that plan selected, dated today or later in the athlete's own time zone, with no paired run. It is not offered for a
+completed or past workout, a note or race event, an unplanned run, another folder's workout, or a plan that is selected
+but not applied. It is shown disabled, with the reason, for the race ("The race is fixed."), today's workout once the
+athlete has run today, a plan without a plan record, a plan also applied to another connected athlete, and an athlete
+without a valid time zone. Past workouts stay missed; there is no skip and no undo. app default (no book source)
+
+- **Check**: choosing it shows the workout and its date, "Deletes it from your calendar and the plan. Can't be undone.",
+  the planned volume of its Monday–Sunday week with and without it, in the move preview's format, and each plan check
+  the plan without it fails in a week where the plan with it passes, judged as a move's are (Moving workouts,
+  "Violations"), or "No rule problems.". Findings warn and never block, and there is no reason field. Producing the
+  check sends only GET requests; Cancel or Esc closes it. app default (no book source)
+- **Confirmation**: Delete runs under the athlete's write lock and reads everything again first: the applied plan, the
+  folder's workouts, the plan record, the athlete's events, today and today's run. The confirmation is bound to what
+  was shown: the athlete and the selection epoch, the plan, the workout and its date, the matched calendar event and
+  its plan links, today and the run status, and the volume and findings. Any difference sends nothing and shows the
+  check again ("This changed since you looked; check it again."); a read that fails sends nothing. The event is the
+  athlete's `WORKOUT` event on the workout's date whose `plan_folder_id` and `plan_workout_id` name it, or, for an
+  event a move left without a link, the one the plan record maps to it; with none, nothing is sent. app default (no
+  book source)
+- **Order and recovery**: the plan record first stores the deletion as pending. Then
+  `DELETE /athlete/{athlete}/events/{eventId}`, then `DELETE /athlete/{owner}/workouts/{workoutId}`, each by id with
+  no query and no body, never the `others` or `notBefore` options. A failed removal is read once: the event still there
+  stops everything and drops the pending entry; gone, it goes on. Once the event is gone the deletion is recorded
+  (workout id, date, athlete, event id), the workout's moved entries and the deviations involving it are dropped, and
+  each finding the check listed is stored as an accepted deviation with the reason "Deleted workout", so the same
+  suggestion does not return. A folder removal that fails leaves the workout in the folder: the calendar page lists it
+  with **Retry**. A GET-only read-back (`delete-event`, `delete-workout`) marks the deletion complete only when both are
+  gone. When the calendar first loads for an athlete, a pending deletion is settled from reads alone: its event still
+  there means nothing was removed, gone means the event was. app default (no book source)
+- **Everywhere else**: a recorded deleted workout is left out of the plan by the analysis, the Dashboard, the
+  calendar's folder view, moves (a move onto its date is a move, not a swap), Realign and the verifier, whether or not
+  its folder still holds it, so its date is a rest day and it is never missed. Accepting a suggestion on the applied
+  plan is refused once its record holds a deletion, as re-applying the plan could bring the workout back. A revised or
+  realigned plan carries no deletion, and its preview lists no dropped "Deleted workout" deviation. app default (no
+  book source)
+
+**Manual check M5, items 6 and 7** (for the user to run in intervals.icu, on a scratch synthetic athlete only; never run
+by the tests): (6) delete a future workout of an applied app plan and confirm both the calendar event and the folder
+workout are gone; on another workout, delete only the event in intervals.icu and confirm the folder workout stays, and
+the other way round, so neither removal takes the other with it; (7) confirm Suggestions refuses Accept on that plan,
+then re-apply the plan by hand in intervals.icu and note whether the deleted workout comes back: until this is known,
+Accept stays refused on a plan with a deletion.
+
+Source: [WorkoutDeleteService.kt](/src/main/kotlin/com/runningcoach/app/WorkoutDeleteService.kt),
+[DeleteCheck.kt](/src/main/kotlin/com/runningcoach/domain/DeleteCheck.kt),
+[AnalysisService.kt](/src/main/kotlin/com/runningcoach/app/AnalysisService.kt)
+Test: [WorkoutDeleteServiceTest.kt](/src/test/kotlin/com/runningcoach/app/WorkoutDeleteServiceTest.kt),
+[PlanDeletionRecordTest.kt](/src/test/kotlin/com/runningcoach/app/PlanDeletionRecordTest.kt),
+[CalendarDeleteHolderTest.kt](/src/test/kotlin/com/runningcoach/ui/CalendarDeleteHolderTest.kt)
+
 ## Wellness readiness
 
 The Dashboard's Readiness card reads HRV, resting heart rate and sleep (intervals.icu's `hrv`, `restingHR` and
@@ -983,8 +1036,8 @@ workout. An event is deleted only when its `category` is `WORKOUT`, its `plan_fo
 its date is today or later; anything else, an event without `plan_folder_id` included, is kept, except a moved
 workout's event whose link a move dropped, which the plan record maps to the plan (Moving workouts, "Dropped-link
 fallback") and which is deleted on the same terms, once. Races, notes, SICK,
-INJURED and HOLIDAY events, other plans' workouts and anything before today are never deleted, and completed
-activities are not events. Once the athlete has a run dated today, today's planned workout is kept too, and the
+INJURED and HOLIDAY events, other plans' workouts and anything before today are never deleted by a replace, and
+completed activities are not events. Once the athlete has a run dated today, today's planned workout is kept too, and the
 count starts tomorrow. The replace prompt counts these workouts and names their first day. After the apply the
 calendar is read again and only events the prompt counted that still match are deleted, so the deletions never
 exceed the count shown. Each is deleted on its own with `DELETE /athlete/{id}/events/{eventId}`, never with its
