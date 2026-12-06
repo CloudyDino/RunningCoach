@@ -481,6 +481,11 @@ and chapter) or is marked as the app's own choice.
 - **Elapsed-time anchor**: race and hard-effort anchors use elapsed time, stops included, less any recorded recovery
   intervals; this keeps paces on the slower, safer side and matches the time base recoveries carry.
   app default (no book source)
+- **One time basis for an activity (QA-15)**: wherever the app shows an activity's time (Recent runs, the hard-efforts
+  list, the fitness anchor, the calendar drawer's Done column) it is the elapsed time, stops included, the anchor's
+  own basis, so a race reads one time everywhere; a run without an elapsed time shows its moving time. Pace shown is
+  the moving pace, as intervals.icu shows it, and time-based volume and the typical easy pace count moving time, so
+  a stop at a crossing never slows a run's pace or adds volume. app default (no book source)
 
 Source: [ProgressionRule.kt](/src/main/kotlin/com/runningcoach/domain/ProgressionRule.kt),
 [NewTerritory.kt](/src/main/kotlin/com/runningcoach/domain/NewTerritory.kt),

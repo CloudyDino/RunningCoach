@@ -132,7 +132,12 @@ data class RunCells(
     val heartRate: String,
 )
 
-/** [run]'s table cells in [units]; the pace has no unit label, the column head carries it. */
+/**
+ * [run]'s table cells in [units]; the pace has no unit label, the column head carries it. The time is the run's elapsed
+ * time, stops included, as a race clock reads it and as the fitness anchor is timed (AC 17), so a race shows one time in
+ * Recent runs, the hard-efforts list, the anchor card and the calendar (QA-15); the pace is its moving pace, as
+ * intervals.icu shows it. A run with no elapsed time shows its moving time.
+ */
 fun runCells(
     run: RunActivity,
     units: Units,
@@ -141,7 +146,7 @@ fun runCells(
         date = run.startDateLocal.format(Dates.dayMonth),
         name = run.name ?: run.type ?: "Run",
         distance = run.distanceM?.let(units::distanceWithUnit) ?: MISSING,
-        time = run.movingTimeSec?.let { formatDuration(it.toLong()) } ?: MISSING,
+        time = (run.elapsedTimeSec ?: run.movingTimeSec)?.let { formatDuration(it.toLong()) } ?: MISSING,
         pace = run.paceSecPerMi?.let(units::paceValue) ?: MISSING,
         heartRate = run.averageHeartrate?.let { "${it.roundToLong()} bpm" } ?: MISSING,
     )

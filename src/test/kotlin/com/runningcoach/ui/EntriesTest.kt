@@ -121,7 +121,9 @@ class EntriesTest {
     @Test
     fun `a run's cells use the display unit and a dash for missing figures`() {
         val cells = runCells(run, Units.MILES)
-        assertEquals(RunCells("1 Mar", "Morning run", "5.0 mi", "45:00", "9:00", "148 bpm"), cells)
+        // QA-15: the time is elapsed (46:00, a minute stopped), the pace moving (9:00/mi over 45:00).
+        assertEquals(RunCells("1 Mar", "Morning run", "5.0 mi", "46:00", "9:00", "148 bpm"), cells)
+        assertEquals("45:00", runCells(run.copy(elapsedTimeSec = null), Units.MILES).time, "no elapsed time: the moving time")
         val bare = runCells(RunActivity("a2", date.atTime(7, 0), "TrailRun", null, null, null, false, null), Units.KILOMETRES)
         assertEquals(RunCells("1 Mar", "TrailRun", "–", "–", "–", "–"), bare)
     }
@@ -133,7 +135,7 @@ class EntriesTest {
         assertEquals(
             listOf(
                 listOf("Distance", "5.0 mi", "5.0 mi"),
-                listOf("Time", "–", "45:00"),
+                listOf("Time", "–", "46:00"),
                 listOf("Pace", "", "9:00 /mi"),
                 listOf("Avg HR", "", "148 bpm"),
             ),

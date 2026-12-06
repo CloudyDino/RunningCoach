@@ -810,7 +810,7 @@ internal fun plannedAgainstDone(
         listOf("Distance", entry.plannedDistanceM?.let(units::distanceWithUnit) ?: MISSING, run?.distance ?: MISSING)
             .takeIf { entry.plannedDistanceM != null || activity?.distanceM != null },
         listOf("Time", entry.plannedTimeSec?.let { formatDuration(it.roundToLong()) } ?: MISSING, run?.time ?: MISSING)
-            .takeIf { entry.plannedTimeSec != null || activity?.movingTimeSec != null },
+            .takeIf { entry.plannedTimeSec != null || (activity?.elapsedTimeSec ?: activity?.movingTimeSec) != null },
         activity?.paceSecPerMi?.let { listOf("Pace", "", units.pace(it)) },
         run?.takeIf { it.heartRate != MISSING }?.let { listOf("Avg HR", "", it.heartRate) },
     )
