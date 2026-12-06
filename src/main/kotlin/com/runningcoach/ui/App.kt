@@ -247,16 +247,16 @@ private fun Shell(
                 }
         }
     LaunchedEffect(generator, units) { generator.setUnits(units) }
-    val awayPeriods =
+    val timeOff =
         remember {
-            // The plan builder's inputs, the calendar and the analysis read away periods, so each change reloads the first
-            // two (the calendar only its away periods) and stales the analysis.
+            // The plan builder's inputs, the calendar and the analysis read time off and injuries, so each change reloads the
+            // first two (the calendar its away periods; a span event write refreshes it whole) and stales the analysis.
             val onChanged = {
                 generator.load()
                 calendar.reloadAwayPeriods()
                 suggestions.markStale()
             }
-            AwayPeriodsHolder(session, sessionScope, onChanged).also { it.load() }
+            TimeOffHolder(session, sessionScope, onChanged)
         }
     LaunchedEffect(session) { connect.refreshNames() }
     // Below the Expanded width the sidebar becomes an icon rail.
@@ -287,7 +287,7 @@ private fun Shell(
                     AppTab.SUGGESTIONS -> suggestions.analyse()
                     AppTab.SETTINGS -> {
                         connect.refreshNames()
-                        awayPeriods.load()
+                        timeOff.load()
                     }
                 }
             Shortcut.ToggleHelp -> shortcuts.helpOpen = !shortcuts.helpOpen
@@ -333,7 +333,7 @@ private fun Shell(
                     AppTab.CALENDAR -> CalendarScreen(calendar, athleteName) { onTab(AppTab.SETTINGS) }
                     AppTab.GENERATE -> GeneratorScreen(generator, connect, realign) { onTab(AppTab.CALENDAR) }
                     AppTab.SUGGESTIONS -> SuggestionsScreen(suggestions, realign, athleteName) { onTab(AppTab.CALENDAR) }
-                    AppTab.SETTINGS -> SettingsScreen(connect, display, awayPeriods)
+                    AppTab.SETTINGS -> SettingsScreen(connect, display, timeOff)
                 }
                 if (shortcuts.helpOpen) {
                     ShortcutList(

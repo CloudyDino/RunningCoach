@@ -1984,11 +1984,11 @@ class GeneratorHolderTest {
             // The three other weeks: 20, 0 and 20 mi.
             assertEquals(40.0 / 3 * METERS_PER_MILE, assertNotNull(holder.reloaded().computedCurrentVolume), 1e-6)
 
-            away.startEdit(
-                away.state.value.rows
-                    .single(),
-            )
-            away.delete().join()
+            away
+                .delete(
+                    away.state.value.rows
+                        .single(),
+                ).join()
 
             assertEquals(15.0 * METERS_PER_MILE, assertNotNull(holder.reloaded().computedCurrentVolume), 1e-6)
             session.close()

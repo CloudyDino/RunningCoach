@@ -51,9 +51,9 @@ data class AwayPeriodsState(
 )
 
 /**
- * Settings → Away periods: lists, adds, edits and deletes the selected athlete's away periods in the preferences.
- * [onChanged] runs after each stored change for the athlete still selected, so the plan builder and the analysis, which
- * read the periods on other tabs, follow them (AC 15, 16).
+ * The selected athlete's away periods in the preferences, as Settings → Time off and injuries lists, edits and deletes
+ * them. [onChanged] runs after each stored change for the athlete still selected, so the plan builder and the analysis,
+ * which read the periods on other tabs, follow them (AC 15, 16).
  */
 class AwayPeriodsHolder(
     private val session: AthleteSession,
@@ -153,11 +153,8 @@ class AwayPeriodsHolder(
         }
     }
 
-    /** Deletes the period the form edits, and only that one (AC 3). */
-    fun delete(): Job {
-        val index = state.value.draft?.index ?: return completedJob()
-        return store { periods -> periods.filterIndexed { i, _ -> i != index } }
-    }
+    /** Deletes [row]'s period, and only that one, even beside an identical one (AC 3; availability SPEC AC 66). */
+    fun delete(row: AwayPeriodRow): Job = store { periods -> periods.filterIndexed { i, _ -> i != row.index } }
 
     private fun editDraft(transform: (AwayPeriodDraft) -> AwayPeriodDraft) =
         mutableState.update { s -> s.copy(draft = s.draft?.let(transform)) }
@@ -208,7 +205,8 @@ class AwayPeriodsHolder(
                 .mapIndexed { i, span -> AwayPeriodRow(i, span, dates(span), label(span)) }
                 .sortedWith(compareBy({ it.span.first }, { it.span.last }))
 
-        private fun dates(span: CalendarSpan): String =
+        /** [span]'s covered days as Settings lists them: one day, or its first through its last, each with its year. */
+        internal fun dates(span: CalendarSpan): String =
             if (span.first == span.last) {
                 span.first.format(Dates.weekdayDayMonthYear)
             } else {

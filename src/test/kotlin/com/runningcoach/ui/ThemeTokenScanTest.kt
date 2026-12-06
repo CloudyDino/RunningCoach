@@ -106,7 +106,7 @@ class ThemeTokenScanTest {
         /**
          * The Away periods section, plan-type fields, Down weeks select, plan notes, the Away and Realign cards, the
          * suggestions triage and Realign chart data, the Dashboard's season, readiness and suggestions summary data, the
-         * plan builder's preview checklist, form state and shown errors, and the span editor.
+         * plan builder's preview checklist, form state and shown errors, the span editor and the time off list.
          */
         val NEW_UI_FILES =
             listOf(
@@ -124,6 +124,7 @@ class ThemeTokenScanTest {
                 "FormErrors.kt",
                 "GeneratorState.kt",
                 "SpanEditorSection.kt",
+                "TimeOffSection.kt",
             )
 
         /** Layout, state, alignment and modifiers, the type scale and colour roles through `MaterialTheme`, and plain text. */

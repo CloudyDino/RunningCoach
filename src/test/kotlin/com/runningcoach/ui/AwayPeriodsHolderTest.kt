@@ -98,11 +98,11 @@ class AwayPeriodsHolderTest {
             assertEquals(listOf(tripId, courseId, addedId), storedWithIds(OWNER).map { it.id })
 
             val before = spanIds()
-            holder.startEdit(
-                holder.state.value.rows
-                    .single { it.index == 0 },
-            )
-            holder.delete().join()
+            holder
+                .delete(
+                    holder.state.value.rows
+                        .single { it.index == 0 },
+                ).join()
             assertEquals(listOf(courseId, addedId), storedWithIds(OWNER).map { it.id })
             assertEquals(before - "Trip", spanIds())
             assertEquals(
@@ -197,11 +197,11 @@ class AwayPeriodsHolderTest {
             holder.save().join()
             assertEquals(listOf(trip, trip.copy(note = "Second")), stored(OWNER))
 
-            holder.startEdit(
-                holder.state.value.rows
-                    .single { it.index == 0 },
-            )
-            holder.delete().join()
+            holder
+                .delete(
+                    holder.state.value.rows
+                        .single { it.index == 0 },
+                ).join()
             assertEquals(listOf(trip.copy(note = "Second")), stored(OWNER))
             session.close()
         }
@@ -211,18 +211,18 @@ class AwayPeriodsHolderTest {
         runTest {
             val (session, holder) = holder(mapOf(OWNER to listOf(trip, course)))
 
-            holder.startEdit(
-                holder.state.value.rows
-                    .single { it.index == 0 },
-            )
-            holder.delete().join()
+            holder
+                .delete(
+                    holder.state.value.rows
+                        .single { it.index == 0 },
+                ).join()
             assertEquals(listOf(course), stored(OWNER))
 
-            holder.startEdit(
-                holder.state.value.rows
-                    .single(),
-            )
-            holder.delete().join()
+            holder
+                .delete(
+                    holder.state.value.rows
+                        .single(),
+                ).join()
             assertEquals(emptyList(), stored(OWNER))
             assertEquals(emptyList(), holder.state.value.rows)
             session.close()
@@ -359,18 +359,17 @@ class AwayPeriodsHolderTest {
             holder.fill(mar(12), mar(10))
             holder.save().join()
             holder.cancel()
-            holder.delete().join()
             assertEquals(0, changes)
 
             holder.startAdd()
             holder.fill(mar(10), mar(12))
             holder.save().join()
             assertEquals(1, changes)
-            holder.startEdit(
-                holder.state.value.rows
-                    .single(),
-            )
-            holder.delete().join()
+            holder
+                .delete(
+                    holder.state.value.rows
+                        .single(),
+                ).join()
             assertEquals(2, changes)
             // A write that fails changes nothing the others read.
             Files.delete(file)

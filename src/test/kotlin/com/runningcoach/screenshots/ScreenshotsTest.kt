@@ -46,6 +46,7 @@ import com.runningcoach.data.ConnectionStatus
 import com.runningcoach.data.DisplayPrefs
 import com.runningcoach.data.EventDto
 import com.runningcoach.data.FolderDto
+import com.runningcoach.data.InjuryReportRecord
 import com.runningcoach.data.IntervalDto
 import com.runningcoach.data.IntervalsJson
 import com.runningcoach.data.ManualRaceRecord
@@ -93,6 +94,7 @@ import com.runningcoach.ui.REALIGN_REPLACES
 import com.runningcoach.ui.ReplaceReview
 import com.runningcoach.ui.ReplaceReviewSheet
 import com.runningcoach.ui.ShortcutRouter
+import com.runningcoach.ui.TimeOffHolder
 import com.runningcoach.ui.components.AppMenu
 import com.runningcoach.ui.components.Inset
 import com.runningcoach.ui.components.Muted
@@ -689,18 +691,36 @@ class ScreenshotsTest {
         assertTrue(shown)
     }
 
-    /** Settings → Away periods listing an Unavailable and a Limited period with their notes (SPEC AC 5, 6, 204). */
+    /**
+     * Settings → Time off and injuries listing the calendar's injury from intervals.icu, an Unavailable and a Limited away
+     * period with their notes and a resolved injury report, each with Edit and Delete (SPEC AC 5, 6, 204; availability
+     * SPEC AC 59–63).
+     */
     @Test
-    fun `render the away periods in Settings`() {
+    fun `render time off and injuries in Settings`() {
         var shown = false
         render(
-            "dark-1440-settings-away",
+            "dark-1440-settings-time-off",
             1440,
             960,
             "DARK",
             AppTab.SETTINGS,
-            ownerSettings = AthleteSettings(awayPeriods = AWAY_PERIODS),
-            inspect = { shown = it.has("Away periods") && it.has("Limited · ≤ 45 min") && it.has("Unavailable") },
+            ownerSettings =
+                AthleteSettings(
+                    awayPeriods = AWAY_PERIODS,
+                    injuryReports = listOf(InjuryReportRecord("2026-11-02", "Sore heel", resolvedOn = "2026-11-06")),
+                ),
+            inspect = { scene ->
+                shown =
+                    listOf(
+                        "Time off and injuries",
+                        TimeOffHolder.ADD_FROM_CALENDAR,
+                        "Limited · ≤ 45 min · This app",
+                        "Unavailable · This app",
+                        "Unavailable · intervals.icu",
+                        "Resolved Fri 6 Nov 2026 · This app",
+                    ).all { scene.has(it) }
+            },
         )
         assertTrue(shown)
     }
