@@ -232,7 +232,9 @@ the Medium width every card stacks.
   since (a realign's or a revision's old plan) counts with its event's planned distance, and one not run on a day a
   SICK or INJURED span stopped training is "excused", outlined and dimmed, neither missed nor counted (QA-19). The
   chips are made excused in one place (`MonthGrid.entries`), so the Dashboard's This-week card, its missed count and
-  the athlete switcher count such a week as the calendar does (COR-2). While a
+  the athlete switcher count such a week as the calendar does (COR-2); the switcher reads each athlete's events from the
+  same span lookback as the Dashboard, in one request, so an illness that began before Monday excuses this week's days
+  it covers. While a
   move is previewed, the week column's planned distance follows the moved sessions (QA-20).
 - An activity the intervals.icu API shares without its type (a Strava import) is a "Strava activity" chip, outlined in
   the theme's `outline` with no figure or check, so it never reads as a run; its tooltip and the drawer say its details

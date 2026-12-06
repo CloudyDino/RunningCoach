@@ -74,7 +74,9 @@ class AthleteSummariesHolder(
         val today = session.today(plan)
         val monday = mondayOnOrBefore(today)
         val runs = session.activities(monday, today, athleteId = athleteId)
-        val events = session.events(monday, monday.plusWeeks(1).minusDays(1), athleteId)
+        // From the span lookback, as the Dashboard and the calendar read them, so an illness that began before Monday
+        // still excuses this week's days it covers.
+        val events = session.eventsOverlapping(monday, monday.plusWeeks(1).minusDays(1), athleteId)
         // Counting needs only the events' outcomes, not the workouts behind them; a replaced plan's are those of another
         // folder, excused as the calendar and the Dashboard excuse them (COR-2).
         val week =

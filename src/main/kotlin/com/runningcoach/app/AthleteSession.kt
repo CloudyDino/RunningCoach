@@ -190,20 +190,25 @@ class AthleteSession(
     ): List<CalendarEvent> = client.getEvents(athleteId, oldest, newest).map(DtoMapping::event)
 
     /**
-     * The selected athlete's events starting from [EventSpans.READ_LOOKBACK_DAYS] before [windowStart] through [newest]:
-     * read that far back so a span that began up to a year before a window and still covers it is seen (AC 148). Old
-     * single-day events come with it; [eventsOverlapping] drops them.
+     * [athleteId]'s events, by default the selected athlete's, starting from [EventSpans.READ_LOOKBACK_DAYS] before
+     * [windowStart] through [newest]: read that far back so a span that began up to a year before a window and still
+     * covers it is seen (AC 148). Old single-day events come with it; [eventsOverlapping] drops them.
      */
     suspend fun eventsWithLookback(
         windowStart: LocalDate,
         newest: LocalDate,
-    ): List<CalendarEvent> = events(windowStart.minusDays(EventSpans.READ_LOOKBACK_DAYS), newest)
+        athleteId: String = selected.value,
+    ): List<CalendarEvent> = events(windowStart.minusDays(EventSpans.READ_LOOKBACK_DAYS), newest, athleteId)
 
-    /** The selected athlete's events whose covered range overlaps [from] through [to], however long before it they began (AC 148). */
+    /**
+     * [athleteId]'s events, by default the selected athlete's, whose covered range overlaps [from] through [to], however
+     * long before it they began (AC 148), in one read.
+     */
     suspend fun eventsOverlapping(
         from: LocalDate,
         to: LocalDate,
-    ): List<CalendarEvent> = EventSpans.overlapping(eventsWithLookback(from, to), from, to)
+        athleteId: String = selected.value,
+    ): List<CalendarEvent> = EventSpans.overlapping(eventsWithLookback(from, to, athleteId), from, to)
 
     /** [athleteId]'s calendar events from [today] through [FUTURE_EVENT_YEARS] years on. */
     suspend fun futureEvents(
