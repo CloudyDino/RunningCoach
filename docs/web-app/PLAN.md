@@ -12,7 +12,7 @@ rebase subsequent phases on the reviewed main branch.
 | 2. Shared core and storage | 7–12 days | Domain/services ported with durable browser safety records |
 | 3. Full web features and writes | 9–16 days | Full UI parity, direct API access and guarded writes |
 | 4. Release hardening | 4–8 days | Browser verification and Pages release only after parity |
-| **Total** | **25–45 days** | Full static web app; OAuth approval wait excluded |
+| **Total** | **25–45 days** | Full static web app |
 
 Each phase: send a short plan; implement in small, independently committable
 steps; run `./gradlew build`, the Wasm build and relevant tests; self-review
@@ -86,9 +86,7 @@ Desktop effect: shared UI changes must remain equivalent on desktop.
    application/replacement and `ReplaceToken` stale review behavior.
 5. Port Suggestions, Away, Limited, Realign, rejection and acceptance;
    preserve moved/deleted/deviation protections and receipts.
-6. Adapt the demo's public-client OAuth PKCE flow and scopes once approval is
-   available; until then leave it disabled without blocking API-key usage.
-7. Exercise every write path with synthetic data, stale snapshots, partial
+6. Exercise every write path with synthetic data, stale snapshots, partial
    failure, two tabs and persistence failure. Record external-writer limits
    and single-device/single-writer guidance in the UI and documentation.
 
@@ -101,8 +99,8 @@ the read-only demo pending phase 4.
    screens, load time and Wasm resource paths under the Pages subpath.
 2. Review CSP, dependency and credential handling; validate no secrets or
    personal data enter logs, exports, artifacts or public commits.
-3. Verify OAuth with test accounts if approved, including coach permissions
-   and endpoint scopes. Keep it disabled if approval is pending.
+3. Verify API-key access and coach permissions with disposable test accounts
+   where available, without using real credentials in automated tests.
 4. Document storage eviction, backup/restore, single-writer limits, account
    removal and the risk of browser-stored credentials.
 5. Only after parity and explicit release approval, modify Pages CI to publish
@@ -111,3 +109,8 @@ the read-only demo pending phase 4.
 
 Gate: desktop build/tests, Wasm build/tests, browser parity and safety
 verification all pass, and the owner approves release.
+
+## Possible future
+
+OAuth is not planned or included in the estimate; it can be evaluated
+separately if needed.

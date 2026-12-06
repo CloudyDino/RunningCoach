@@ -26,7 +26,7 @@ flowchart LR
   I["intervals.icu /api/v1"]
   D["IndexedDB: preferences + safety records"]
   S["Browser credential storage"]
-  W -->|"HTTPS Basic now; OAuth Bearer later"| I
+  W -->|"HTTPS Basic"| I
   W --> D
   W --> S
   X["Desktop: Compose JVM"] -->|"HTTPS Basic"| I
@@ -43,17 +43,10 @@ header from browser code. Use same DTOs and preserve error/retry semantics.
 
 ## Authentication and API access
 
-- **First release:** the user enters an intervals.icu API key, used as Basic
+- The user enters an intervals.icu API key, used as Basic
   `API_KEY:<key>` directly over HTTPS. Default to tab/session-only storage;
   persistent remembering must be opt-in and accompanied by a clear warning.
   Never put credentials into URLs, logs, exports or the public bundle.
-- **After approval:** add public-client OAuth with state and PKCE S256, using
-  the existing `web-demo/` flow as prior art. A public client ID is not a
-  secret; never embed a client secret. Request the minimum scopes needed for
-  the features in use; correctly handle denied/partial scopes, revocation,
-  logout and coach access. Do not enable until intervals.icu approves the
-  application. The current demo's read-only scopes must be revisited for
-  writes.
 - A browser has no OS keyring. Browser storage and memory are accessible to
   same-origin scripts; persistent API keys are weaker than desktop keychain
   storage. A compromised deployment, XSS, malicious extension or shared device
@@ -62,16 +55,13 @@ header from browser code. Use same DTOs and preserve error/retry semantics.
   explicit forget controls and clear risk disclosure; browser-side encryption
   with a locally available key is not a substitute for a keychain.
 - [API documentation](https://forum.intervals.icu/t/api-access-to-intervals-icu/609)
-  documents Basic auth and recommends OAuth for multi-user apps.
-  [OAuth documentation](https://forum.intervals.icu/t/intervals-icu-oauth-support/2759)
-  documents public clients, PKCE and explicit coach/athlete sharing consent.
+  documents Basic auth and provider guidance for multi-user apps.
   The provider [states `/api/v1` supports CORS](https://forum.intervals.icu/t/solved-add-access-control-allow-origin-header/30152).
   Credential-free OPTIONS tests on 6 December allowed the tested origin,
   Authorization and GET/POST/PUT/DELETE for event routes; a 401 GET also
-  carried allow-origin. The coordinator reports the OAuth token POST returns
-  allow-origin; this has not been independently verified here. A successful
-  credentialed browser session and all endpoints/scopes remain release tests,
-  not conclusions from preflight alone. Never test with real credentials in
+  carried allow-origin. A successful credentialed browser session and all
+  required endpoints and coach permissions remain release tests, not
+  conclusions from preflight alone. Never test with real credentials in
   automated tests.
 - Handle 429 and `Retry-After`, Cloudflare errors and unavailable data
   explicitly. The API does not expose Strava-sourced data and its Garmin
@@ -130,7 +120,7 @@ by the lock.
 | Suggestions | Rule-based review, reject/accept, Away, Limited and Realign | Same content, selection, stale-review safeguards and write behavior |
 | Settings | Athlete/coach, units, theme, time off, account | Equivalent behavior and browser-specific credential/storage disclosure |
 | Persistence | File and OS keyring | IndexedDB plus explicitly chosen credential storage, export/import and failure recovery |
-| Access | API key, coached athletes | API key first; OAuth once approved, including athlete opt-in |
+| Access | API key, coached athletes | API key and authorized coached athletes |
 | Platform | JVM windows, shortcuts and installers | WasmGC-capable browsers, responsive and accessible controls; platform-appropriate shortcuts |
 
 Parity means behavior and safety, not identical rendering or identical
@@ -170,9 +160,8 @@ Wasm.
 2. The web release exposes every feature in the parity matrix with equivalent
    plan outputs, reviews, write ordering, read-back and explicit error states.
    Never write simply because a screen loaded.
-3. API keys and tokens are never in source, URLs, logs, exported files or
-   build artifacts; persistent storage is opt-in with disclosure. Forget
-   removes browser copies. OAuth is disabled until approved.
+3. API keys are never in source, URLs, logs, exported files or build artifacts;
+   persistent storage is opt-in with disclosure. Forget removes browser copies.
 4. Durable safety records survive refresh and browser restart, import/export
    round trips preserve all safety fields, and storage failure or ambiguous
    history blocks dependent writes. Tests use synthetic data.
@@ -185,7 +174,7 @@ Wasm.
    controlled violation demonstrates they still work.
 7. Supported browsers pass responsive, touch, keyboard and accessibility
    checks; unsupported browsers get an actionable message. Coach permissions,
-   missing scopes, 401/403/429 and network/CORS failures are explicit.
+   401/403/429 and network/CORS failures are explicit.
 8. GitHub Pages publishes the existing demo unchanged until full parity and
    manual release approval. A production Wasm distribution works at the Pages
    repository subpath, with correct resource loading, CSP and cache behavior.
@@ -195,11 +184,15 @@ Wasm.
 Rough estimate **25–45 developer-days** to full static parity, contingent on
 successful Compose/UI port and agreed single-writer semantics; use phase
 results to revise it. No infrastructure cost beyond GitHub Pages/domain is
-assumed. This estimate excludes OAuth approval wait and external security
-review.
+assumed. This estimate excludes external security review.
 
 Major risks: a broad `java.time` and UI portability migration; browser
 credential exposure and eviction of safety records; lost/uncertain remote
 writes and other clients outside Web Locks; performance/accessibility of the
-Wasm UI; upstream CORS/scope changes. Cross-device sync and globally safe
+Wasm UI; upstream CORS or permission changes. Cross-device sync and globally safe
 multi-client editing would require a materially different architecture.
+
+## Possible future
+
+OAuth could be reconsidered separately if needed; it is not part of this plan,
+estimate or current user experience.
