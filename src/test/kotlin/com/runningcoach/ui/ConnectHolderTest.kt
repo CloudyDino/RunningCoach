@@ -19,6 +19,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 import org.junit.jupiter.api.Test
@@ -372,6 +373,153 @@ class ConnectHolderTest {
             assertFalse(holder.state.value.oauthConnecting)
             assertFalse(holder.state.value.saving)
             assertNull(holder.state.value.error)
+        }
+
+    @Test
+    fun `cancel interrupts a stalled token exchange`() =
+        runTest {
+            val started = CompletableDeferred<Unit>()
+            server.on(HttpMethod.Post, "/api/oauth/token") {
+                started.complete(Unit)
+                awaitCancellation()
+            }
+            val holder = oauthHolder(this)
+            val signIn = holder.signInOAuth()
+            started.await()
+            assertTrue(holder.state.value.oauthConnecting)
+            assertFalse(holder.state.value.saving)
+
+            holder.cancelOAuth()
+            signIn.join()
+
+            assertTrue(signIn.isCancelled)
+            assertNull(holder.state.value.session)
+            assertNull(secrets.entries[OAUTH_TOKEN_ACCOUNT])
+            assertEquals(0, server.inFlight)
+            assertNull(holder.state.value.error)
+        }
+
+    @Test
+    fun `cancel after token exchange revokes token instead of saving it`() =
+        runTest {
+            val checkingAthlete = CompletableDeferred<Unit>()
+            server.onJson(
+                HttpMethod.Post,
+                "/api/oauth/token",
+                body =
+                    """{"token_type":"Bearer","access_token":"synthetic-oauth-token","scope":"$OAUTH_SCOPES",""" +
+                        """"athlete":{"id":"i900001"}}""",
+            )
+            server.on(HttpMethod.Get, "/athlete/i900001") {
+                checkingAthlete.complete(Unit)
+                awaitCancellation()
+            }
+            server.onJson(HttpMethod.Delete, "/disconnect-app", body = "{}")
+            val holder = oauthHolder(this)
+            val signIn = holder.signInOAuth()
+            checkingAthlete.await()
+            assertTrue(holder.state.value.oauthConnecting)
+
+            holder.cancelOAuth()
+            signIn.join()
+
+            assertTrue(signIn.isCancelled)
+            assertNull(holder.state.value.session)
+            assertNull(secrets.entries[OAUTH_TOKEN_ACCOUNT])
+            assertFalse(prefsFile.exists())
+            assertEquals("/disconnect-app", server.requests.last().path)
+            assertEquals("Bearer synthetic-oauth-token", server.requests.last().headers[HttpHeaders.Authorization])
+        }
+
+    @Test
+    fun `API key connect cancels a stalled OAuth exchange`() =
+        runTest {
+            val started = CompletableDeferred<Unit>()
+            server.on(HttpMethod.Post, "/api/oauth/token") {
+                started.complete(Unit)
+                awaitCancellation()
+            }
+            athleteOk("i900001")
+            val holder = oauthHolder(this)
+            val signIn = holder.signInOAuth()
+            started.await()
+            holder.onApiKey(TEST_API_KEY)
+            holder.onOwnId("i900001")
+
+            holder.save().join()
+
+            assertTrue(signIn.isCancelled)
+            assertEquals(TEST_API_KEY, secrets.entries[API_KEY_ACCOUNT])
+            assertNotNull(holder.state.value.session)
+            assertFalse(holder.state.value.oauth)
+            holder.state.value.session
+                ?.close()
+        }
+
+    @Test
+    fun `API key connect cancels OAuth athlete check and revokes its token`() =
+        runTest {
+            val checkingAthlete = CompletableDeferred<Unit>()
+            server.onJson(
+                HttpMethod.Post,
+                "/api/oauth/token",
+                body =
+                    """{"token_type":"Bearer","access_token":"synthetic-oauth-token","scope":"$OAUTH_SCOPES",""" +
+                        """"athlete":{"id":"i900001"}}""",
+            )
+            server.on(HttpMethod.Get, "/athlete/i900001") {
+                checkingAthlete.complete(Unit)
+                awaitCancellation()
+            }
+            athleteOk("i900001")
+            server.onJson(HttpMethod.Delete, "/disconnect-app", body = "{}")
+            val holder = oauthHolder(this)
+            val signIn = holder.signInOAuth()
+            checkingAthlete.await()
+            holder.onApiKey(TEST_API_KEY)
+            holder.onOwnId("i900001")
+
+            holder.save().join()
+
+            assertTrue(signIn.isCancelled)
+            assertNull(secrets.entries[OAUTH_TOKEN_ACCOUNT])
+            assertEquals(TEST_API_KEY, secrets.entries[API_KEY_ACCOUNT])
+            assertEquals(1, server.requests.count { it.path == "/disconnect-app" })
+            assertNotNull(holder.state.value.session)
+            assertFalse(holder.state.value.oauth)
+            holder.state.value.session
+                ?.close()
+        }
+
+    @Test
+    fun `stalled token exchange times out`() =
+        runTest {
+            server.on(HttpMethod.Post, "/api/oauth/token") { awaitCancellation() }
+            val services =
+                AppServices(
+                    { server.engine },
+                    secrets,
+                    PreferencesStore(prefsFile),
+                    Clock.systemUTC(),
+                    {},
+                    {},
+                    StandardTestDispatcher(testScheduler),
+                )
+            val holder =
+                ConnectHolder(services, this, "synthetic-public-id") {
+                    OAuthAuthorization("synthetic-code", "synthetic-verifier")
+                }
+
+            holder.signInOAuth().join()
+
+            assertTrue(
+                holder.state.value.error
+                    .orEmpty()
+                    .contains("timed out"),
+            )
+            assertFalse(holder.state.value.oauthConnecting)
+            assertNull(secrets.entries[OAUTH_TOKEN_ACCOUNT])
+            assertEquals(1, server.requests.size)
         }
 
     @Test

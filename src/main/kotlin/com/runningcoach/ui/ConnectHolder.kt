@@ -23,7 +23,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -118,6 +120,7 @@ class ConnectHolder(
     /** The add-athlete lookup for the input as it stands; a newer input cancels it. */
     private var lookup: Job? = null
     private var oauthJob: Job? = null
+    private val oauthLock = Any()
 
     /** Where the API key is kept, as Settings names it. */
     val keyLocation: String get() = services.secretStore.locationLabel
@@ -141,11 +144,16 @@ class ConnectHolder(
                 var connected = false
                 try {
                     val authorization = authorizeOAuth(oauthClientId)
-                    if (!claim({ it.saving }) { it.copy(saving = true, oauthConnecting = false) }) return@launch
-                    claimedSaving = true
                     val token =
-                        services.clientFor("").use { it.exchangeOAuthCode(oauthClientId, authorization.code, authorization.verifier) }
-                    issuedToken = token.accessToken
+                        withContext(services.ioDispatcher) {
+                            withTimeoutOrNull(30_000) {
+                                services.clientFor("").use {
+                                    it.exchangeOAuthCode(oauthClientId, authorization.code, authorization.verifier).also { response ->
+                                        issuedToken = response.accessToken
+                                    }
+                                }
+                            }
+                        } ?: throw IllegalStateException("Sign-in timed out while exchanging the authorization code.")
                     val granted =
                         token.scope
                             .split(",")
@@ -158,11 +166,25 @@ class ConnectHolder(
                     ) {
                         "Not all required permissions were granted. Reconnect and allow every requested permission."
                     }
-                    withContext(NonCancellable) {
-                        val error = connect(token.accessToken, token.athlete.id, oauth = true)
-                        connected = error == null
-                        mutableState.update { it.copy(error = error) }
-                    }
+                    currentCoroutineContext().ensureActive()
+                    val error =
+                        connect(
+                            token.accessToken,
+                            token.athlete.id,
+                            oauth = true,
+                            beforeOAuthPersistence = {
+                                val context = currentCoroutineContext()
+                                synchronized(oauthLock) {
+                                    context.ensureActive()
+                                    if (!claim({ it.saving }) { it.copy(saving = true, oauthConnecting = false) }) {
+                                        throw kotlinx.coroutines.CancellationException("Another connection is starting.")
+                                    }
+                                    claimedSaving = true
+                                }
+                            },
+                            onOAuthConnected = { connected = true },
+                        )
+                    mutableState.update { it.copy(error = error) }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: IntervalsApiException) {
@@ -180,8 +202,9 @@ class ConnectHolder(
                 } catch (e: IllegalStateException) {
                     fail(e.message)
                 } finally {
-                    if (issuedToken != null && !connected) {
-                        val revoked = withContext(NonCancellable) { services.clientFor(issuedToken, true).use { revoke(it) } }
+                    val tokenToRevoke = issuedToken
+                    if (tokenToRevoke != null && !connected) {
+                        val revoked = withContext(NonCancellable) { services.clientFor(tokenToRevoke, true).use { revoke(it) } }
                         if (!revoked) {
                             mutableState.update {
                                 it.copy(
@@ -203,7 +226,9 @@ class ConnectHolder(
     }
 
     fun cancelOAuth() {
-        if (state.value.oauthConnecting) oauthJob?.cancel()
+        synchronized(oauthLock) {
+            if (state.value.oauthConnecting) oauthJob?.cancel()
+        }
     }
 
     /**
@@ -584,6 +609,8 @@ class ConnectHolder(
         keep: String? = null,
         checkError: (IntervalsApiException) -> String = { e -> ownIdCheckError(ownId, e) },
         oauth: Boolean = false,
+        beforeOAuthPersistence: suspend () -> Unit = {},
+        onOAuthConnected: () -> Unit = {},
     ): String? {
         val client = services.clientFor(key, oauth)
         val account = if (oauth) OAUTH_TOKEN_ACCOUNT else API_KEY_ACCOUNT
@@ -609,19 +636,28 @@ class ConnectHolder(
                         "$UNREADABLE_KEY_MESSAGE: ${e.message}"
                     }
                 }
-            try {
-                io { services.secretStore.write(account, key) }
-            } catch (e: SecretStoreException) {
-                val credential = if (oauth) "OAuth token" else "API key"
-                return "Could not save the $credential to the secret store: ${e.message}"
+            if (oauth) {
+                currentCoroutineContext().ensureActive()
+                beforeOAuthPersistence()
             }
-            val saved = persistIds(ownId, names, previousKey, account, oauth).getOrElse { return it.message }
-            mutableState.update { it.copy(athleteNames = it.athleteNames + names) }
-            val session = AthleteSession(client, ownId, AthleteSession.athleteIds(ownId, saved.coachedAthleteIds), services)
-            selected?.takeIf { it in session.athleteIds }?.let(session::select)
-            replaceSession(session, oauth)
-            handedOff = true
-            return null
+            val context = currentCoroutineContext()
+            return withContext(if (oauth) NonCancellable else context) {
+                if (oauth) context.ensureActive()
+                try {
+                    io { services.secretStore.write(account, key) }
+                } catch (e: SecretStoreException) {
+                    val credential = if (oauth) "OAuth token" else "API key"
+                    return@withContext "Could not save the $credential to the secret store: ${e.message}"
+                }
+                val saved = persistIds(ownId, names, previousKey, account, oauth).getOrElse { return@withContext it.message }
+                mutableState.update { it.copy(athleteNames = it.athleteNames + names) }
+                val session = AthleteSession(client, ownId, AthleteSession.athleteIds(ownId, saved.coachedAthleteIds), services)
+                selected?.takeIf { it in session.athleteIds }?.let(session::select)
+                replaceSession(session, oauth)
+                handedOff = true
+                if (oauth) onOAuthConnected()
+                null
+            }
         } finally {
             if (!handedOff) client.close()
         }
