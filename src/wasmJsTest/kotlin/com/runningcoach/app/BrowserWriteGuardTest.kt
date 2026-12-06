@@ -102,6 +102,23 @@ class BrowserWriteGuardTest {
         }
 
     @Test
+    fun anotherTabCannotAcquireAHeldLock() =
+        runTest {
+            if (!hasDocument()) return@runTest
+            val resource = "athlete:${Uuid.random()}"
+            val otherTab = openTestTab()
+            try {
+                val guard = BrowserWriteGuard()
+                guard.runOrBusy(setOf(resource), Unit) {
+                    assertFalse(booleanValue(tryInTab(otherTab, "RunningCoach:$resource").await()))
+                }
+                assertTrue(booleanValue(tryInTab(otherTab, "RunningCoach:$resource").await()))
+            } finally {
+                closeTestTab(otherTab)
+            }
+        }
+
+    @Test
     fun blockFailureReleasesTheLock() =
         runTest {
             installFakeLocksIfNeeded()
@@ -115,6 +132,24 @@ class BrowserWriteGuardTest {
 private fun hasDocument(): Boolean = js("typeof document !== 'undefined'")
 
 private fun booleanValue(value: JsBoolean): Boolean = js("value")
+
+private fun openTestTab(): JsAny =
+    js(
+        """
+        (() => {
+            const tab = window.open("about:blank", "_blank");
+            if (!tab) throw new Error("Could not open a second tab for the Web Locks test");
+            return tab;
+        })()
+        """,
+    )
+
+private fun tryInTab(
+    tab: JsAny,
+    name: String,
+): Promise<JsBoolean> = js("tab.navigator.locks.request(name, {ifAvailable: true}, lock => !!lock)")
+
+private fun closeTestTab(tab: JsAny): Unit = js("tab.close()")
 
 private fun tryInIframe(name: String): Promise<JsBoolean> =
     js(
