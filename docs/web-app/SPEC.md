@@ -31,10 +31,10 @@ flowchart LR
   I["intervals.icu /api/v1"]
   D["IndexedDB: preferences + safety records"]
   S["Browser credential storage"]
-  W -->|"HTTPS Basic"| I
+  W -->|"HTTPS Basic or Bearer"| I
   W --> D
   W --> S
-  X["Desktop: Compose JVM"] -->|"HTTPS Basic"| I
+  X["Desktop: Compose JVM"] -->|"HTTPS Basic or Bearer"| I
   X --> P["Local JSON + OS keyring"]
 ```
 
@@ -48,12 +48,19 @@ header from browser code. Use same DTOs and preserve error/retry semantics.
 
 ## Authentication and API access
 
-- The user enters an intervals.icu API key, used as Basic
-  `API_KEY:<key>` directly over HTTPS. Default to tab/session-only storage;
-  persistent remembering must be opt-in and accompanied by a clear warning.
-  Never put credentials into URLs, logs, exports or the public bundle.
+- Offer intervals.icu OAuth sign-in using a public client with PKCE and no
+  client secret, alongside API-key sign-in using Basic `API_KEY:<key>`.
+  Reuse the shared OAuth flow when it lands, with a browser redirect and
+  Bearer access to the API. Provider registration, approval, redirect URI,
+  token endpoint CORS and the complete flow must be verified before release;
+  do not infer a working flow from preflight responses.
+- Use unpredictable per-attempt state and PKCE verifier values, reject
+  mismatched callbacks and remove callback parameters from browser history
+  promptly. Never put tokens, API keys or the verifier into URLs, logs,
+  exports or the public bundle. Default browser credential storage to the
+  tab/session; persistent remembering must be opt-in with a clear warning.
 - A browser has no OS keyring. Browser storage and memory are accessible to
-  same-origin scripts; persistent API keys are weaker than desktop keychain
+  same-origin scripts; persistent browser credentials are weaker than desktop keychain
   storage. A compromised deployment, XSS, malicious extension or shared device
   can expose credentials and training/health data. Use a restrictive CSP,
   dependency pinning, HTTPS, no third-party scripts or telemetry by default,
@@ -125,7 +132,7 @@ by the lock.
 | Suggestions | Rule-based review, reject/accept, Away, Limited and Realign | Same content, selection, stale-review safeguards and write behavior |
 | Settings | Athlete/coach, units, theme, time off, account | Equivalent behavior and browser-specific credential/storage disclosure |
 | Persistence | File and OS keyring | IndexedDB plus explicitly chosen credential storage, export/import and failure recovery |
-| Access | API key, coached athletes | API key and authorized coached athletes |
+| Access | API key and OAuth; coached athletes | API key and OAuth; authorized coached athletes |
 | Platform | JVM windows, shortcuts and installers | WasmGC-capable browsers, responsive and accessible controls; platform-appropriate shortcuts |
 
 Parity includes the desktop's visual design, behavior and safety. Browser
@@ -167,8 +174,10 @@ Wasm.
 2. The web release exposes every feature in the parity matrix with equivalent
    plan outputs, reviews, write ordering, read-back and explicit error states.
    Never write simply because a screen loaded.
-3. API keys are never in source, URLs, logs, exported files or build artifacts;
-   persistent storage is opt-in with disclosure. Forget removes browser copies.
+3. API keys, OAuth tokens and PKCE verifiers are never in source, URLs, logs,
+   exported files or build artifacts; persistent storage is opt-in with
+   disclosure. Forget removes browser copies. OAuth callbacks reject invalid
+   state and are cleaned from browser history.
 4. Durable safety records survive refresh and browser restart, import/export
    round trips preserve all safety fields, and storage failure or ambiguous
    history blocks dependent writes. Tests use synthetic data.
@@ -181,7 +190,8 @@ Wasm.
    controlled violation demonstrates they still work.
 7. Supported browsers pass responsive, touch, keyboard and accessibility
    checks; unsupported browsers get an actionable message. Coach permissions,
-   401/403/429 and network/CORS failures are explicit.
+   401/403/429 and network/CORS failures are explicit. OAuth sign-in, its
+   redirect and token exchange work with the approved public client.
 8. GitHub Pages publishes the existing landing page until full parity and
    manual release approval. The released web app replaces it at the existing
    URL. The Wasm
@@ -196,16 +206,13 @@ Wasm.
 
 Rough estimate **25–45 developer-days** to full static parity, contingent on
 successful Compose/UI port and agreed single-writer semantics; use phase
-results to revise it. No infrastructure cost beyond GitHub Pages/domain is
-assumed. This estimate excludes external security review.
+results to revise it. The estimate predates the OAuth scope change and must be
+revised after the shared OAuth work and browser integration are assessed. No
+infrastructure cost beyond GitHub Pages/domain is assumed. This estimate
+excludes external security review.
 
 Major risks: a broad `java.time` and UI portability migration; browser
 credential exposure and eviction of safety records; lost/uncertain remote
 writes and other clients outside Web Locks; performance/accessibility of the
 Wasm UI; upstream CORS or permission changes. Cross-device sync and globally safe
 multi-client editing would require a materially different architecture.
-
-## Possible future
-
-OAuth could be reconsidered separately if needed; it is not part of this plan,
-estimate or current user experience.

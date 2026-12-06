@@ -16,6 +16,9 @@ the reviewed main branch.
 | 4. Release hardening | 4–8 days | Browser verification and Pages release only after parity |
 | **Total** | **25–45 days** | Full static web app |
 
+This estimate predates the OAuth scope change and needs revision after the
+shared OAuth work lands and browser integration is assessed.
+
 Each phase: send a short plan; implement in small, independently committable
 steps; run `./gradlew build`, the Wasm build and relevant tests; self-review
 write safety; commit and report IDs. No production credentials or real user
@@ -77,9 +80,12 @@ behavior and safety scans are preserved. No public Pages cutover.
 
 Desktop effect: shared UI changes must remain equivalent on desktop.
 
-1. Add direct browser HTTP with Basic API-key sign-in, session-only default,
-   opt-in persistent key and explicit security warnings. Use fake upstream
-   responses in automated tests; retain status/error and retry semantics.
+1. Add direct browser HTTP with API-key Basic and OAuth Bearer sign-in.
+   Reuse the shared public-client PKCE flow when available, adapting its
+   redirect callback for the browser and validating state. Default credentials
+   to session-only, with opt-in persistence and explicit security warnings.
+   Use fake upstream responses in automated tests; retain status/error and
+   retry semantics.
 2. Port Compose resources, shell, navigation, settings, athlete/coach selection
    and Dashboard, including the Fitness card added on main.
 3. Port Calendar view, touch/keyboard alternatives, move/swap, delete and
@@ -101,8 +107,9 @@ Pages remains the landing page pending phase 4.
    screens, load time and Wasm resource paths under the Pages subpath.
 2. Review CSP, dependency and credential handling; validate no secrets or
    personal data enter logs, exports, artifacts or public commits.
-3. Verify API-key access and coach permissions with disposable test accounts
-   where available, without using real credentials in automated tests.
+3. Verify API-key and OAuth access, provider approval, redirect and token
+   endpoint CORS, and coach permissions with disposable test accounts where
+   available, without using real credentials in automated tests.
 4. Document storage eviction, backup/restore, single-writer limits, account
    removal and the risk of browser-stored credentials.
 5. Only after parity and explicit release approval, publish the full Wasm
@@ -114,8 +121,3 @@ Pages remains the landing page pending phase 4.
 
 Gate: desktop build/tests, Wasm build/tests, browser parity and safety
 verification all pass, and the owner approves release.
-
-## Possible future
-
-OAuth is not planned or included in the estimate; it can be evaluated
-separately if needed.
