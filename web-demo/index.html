@@ -8,7 +8,6 @@
   <title>RunningCoach web demo: read-only intervals.icu test</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
-  <script src="config.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -17,8 +16,8 @@
       <h1><span class="brand">RunningCoach</span> web demo</h1>
       <p class="lede">
         An early, <strong>read-only</strong> test of whether a browser page can read your
-        <a href="https://intervals.icu" rel="noopener">intervals.icu</a> data directly. It only sends GET requests
-        (and, in OAuth mode, the sign-in exchange and Disconnect); it never changes your calendar, workouts or wellness.
+        <a href="https://intervals.icu" rel="noopener">intervals.icu</a> data directly. It only sends GET requests;
+        it never changes your calendar, workouts or wellness.
         The full app is the <a href="https://github.com/CloudyDino/RunningCoach" rel="noopener">desktop download</a>.
       </p>
     </header>
@@ -50,16 +49,6 @@
           <button type="button" id="forget-key">Forget key</button>
         </div>
       </form>
-    </section>
-
-    <section class="card" aria-labelledby="oauth-title">
-      <h2 id="oauth-title">Connect with intervals.icu sign-in (OAuth)</h2>
-      <p id="oauth-status" class="hint"></p>
-      <div class="row">
-        <button type="button" id="oauth-signin" class="primary" disabled>Sign in with intervals.icu</button>
-        <button type="button" id="oauth-read" disabled>Read my data</button>
-        <button type="button" id="oauth-disconnect" disabled>Disconnect</button>
-      </div>
     </section>
 
     <section class="card" aria-labelledby="results-title">

@@ -3,34 +3,19 @@
 // RunningCoach web demo: a read-only probe of whether a static page can call the intervals.icu API from the browser.
 // API-key requests use HTTP Basic auth with the user name API_KEY, as the desktop app's IntervalsClient does.
 //
-// OAuth endpoints, parameters and scopes come from intervals.icu's official posts:
-//   https://forum.intervals.icu/t/intervals-icu-oauth-support/2759
-//     authorize: https://intervals.icu/oauth/authorize?client_id&redirect_uri&scope&state&code_challenge
-//                &code_challenge_method=S256 (only S256 is supported)
-//     token:     POST https://intervals.icu/api/oauth/token, form data client_id, code, code_verifier; a public
-//                client using PKCE omits client_secret; the code must be exchanged within 2 minutes; the response
-//                is {token_type, access_token, scope, athlete: {id, name}}; there are no refresh tokens
-//     scopes:    comma-separated AREA:READ or AREA:WRITE, areas ACTIVITY, WELLNESS, CALENDAR, CHATS, LIBRARY, SETTINGS
-//     revoke:    DELETE https://intervals.icu/api/v1/disconnect-app with the bearer token
-//   https://forum.intervals.icu/t/intervals-icu-api-integration-cookbook/80090
-//     athlete id 0 means the athlete the API key or token belongs to; GET .../athlete/0/wellness?oldest&newest
+// API reference: https://forum.intervals.icu/t/intervals-icu-api-integration-cookbook/80090
+//     athlete id 0 means the athlete the API key belongs to; GET .../athlete/0/wellness?oldest&newest
 (() => {
   const API = "https://intervals.icu/api/v1";
-  const AUTHORIZE_URL = "https://intervals.icu/oauth/authorize";
-  const TOKEN_URL = "https://intervals.icu/api/oauth/token";
-  const DISCONNECT_URL = API + "/disconnect-app";
 
   const KEY_ENTRY = "runningcoach.demo.apiKey";
-  const TOKEN_ENTRY = "runningcoach.demo.oauthToken";
-  const PENDING_ENTRY = "runningcoach.demo.oauthPending";
 
-  const config = window.RUNNINGCOACH_CONFIG || {};
   const $ = (id) => document.getElementById(id);
 
   const CORS_FAILURE =
     "The browser got no readable response: the network failed, or intervals.icu's CORS headers didn't let this " +
-    "page read it (the browser console names which). This is not a wrong key or token: intervals.icu's 401 " +
-    "responses carry Access-Control-Allow-Origin, so bad credentials show here as HTTP 401.";
+    "page read it (the browser console names which). This is not a wrong key: intervals.icu's 401 " +
+    "responses carry Access-Control-Allow-Origin, so a wrong key shows here as HTTP 401.";
 
   let busy = false;
 
@@ -75,7 +60,6 @@
     sessionStorage.removeItem(KEY_ENTRY);
   }
 
-  const savedToken = () => readJson(sessionStorage, TOKEN_ENTRY);
 
   // ---- results log ----
 
@@ -269,117 +253,5 @@
     });
   }
 
-  // ---- OAuth mode (PKCE, public client, no secret) ----
-
-  function base64Url(bytes) {
-    let binary = "";
-    for (const b of new Uint8Array(bytes)) binary += String.fromCharCode(b);
-    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  }
-
-  const randomString = (byteCount) => base64Url(crypto.getRandomValues(new Uint8Array(byteCount)));
-
-  async function startSignIn() {
-    // 32 random bytes give a 43-character verifier of A-Z a-z 0-9 - _, the shortest RFC 7636 allows.
-    const verifier = randomString(32);
-    const state = randomString(16);
-    const challenge = base64Url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
-    sessionStorage.setItem(PENDING_ENTRY, JSON.stringify({ verifier, state }));
-    const url = new URL(AUTHORIZE_URL);
-    url.search = new URLSearchParams({
-      client_id: config.clientId,
-      redirect_uri: config.redirectUri,
-      scope: config.scope,
-      state,
-      code_challenge: challenge,
-      code_challenge_method: "S256",
-    }).toString();
-    location.assign(url.toString());
-  }
-
-  // Handles intervals.icu's redirect back (?code=…&state=… or ?error=…) and returns true when this load was one.
-  async function finishSignIn() {
-    const params = new URLSearchParams(location.search);
-    if (!params.has("code") && !params.has("error")) return false;
-    // Drop the code from the address bar and history before anything else.
-    history.replaceState(null, "", location.pathname + location.hash);
-    const pending = readJson(sessionStorage, PENDING_ENTRY);
-    sessionStorage.removeItem(PENDING_ENTRY);
-
-    if (params.has("error")) {
-      showNote(params.get("error") === "access_denied" ? "Sign-in was declined on intervals.icu." : `Sign-in failed: ${params.get("error")}.`);
-      return true;
-    }
-    if (!pending || pending.state !== params.get("state")) {
-      showNote("Ignored a sign-in response that doesn't match a sign-in started in this tab. Try again.");
-      return true;
-    }
-
-    clearResults();
-    // Form data with no custom headers is a CORS "simple" request, so the browser sends no preflight. That matters:
-    // intervals.icu's OPTIONS response for this URL carries no CORS headers, while its POST responses do.
-    const body = new URLSearchParams({ client_id: config.clientId, code: params.get("code"), code_verifier: pending.verifier });
-    const token = await send("POST /api/oauth/token", TOKEN_URL, { method: "POST", body });
-    if (!token || !token.access_token) {
-      $("data").append(el("p", { class: "hint" }, "No token: the code may be older than intervals.icu's 2 minutes. Sign in again."));
-      return true;
-    }
-    sessionStorage.setItem(TOKEN_ENTRY, JSON.stringify({ access_token: token.access_token, scope: token.scope, athlete: token.athlete }));
-    showOAuthStatus();
-    await readAll(`Bearer ${token.access_token}`, "0");
-    return true;
-  }
-
-  async function disconnect() {
-    const token = savedToken();
-    if (!token) return;
-    clearResults();
-    const result = await send("DELETE /api/v1/disconnect-app", DISCONNECT_URL, {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${token.access_token}` },
-    });
-    sessionStorage.removeItem(TOKEN_ENTRY);
-    $("data").append(
-      el("p", { class: "hint" }, result
-        ? "Disconnected: intervals.icu revoked the token, and it was removed from this browser."
-        : "The token was removed from this browser, but intervals.icu didn't confirm revoking it. Revoke it in intervals.icu under Settings → Apps."),
-    );
-    showOAuthStatus();
-  }
-
-  function showOAuthStatus() {
-    const configured = Boolean(config.clientId);
-    const token = configured ? savedToken() : null;
-    $("oauth-signin").disabled = !configured;
-    $("oauth-read").disabled = !token;
-    $("oauth-disconnect").disabled = !token;
-    if (!configured) {
-      $("oauth-status").textContent =
-        "Not available yet: RunningCoach's intervals.icu OAuth app hasn't been approved. Once it is, its client id goes " +
-        "in config.js and this button signs you in without an API key. Until then, use an API key above.";
-    } else if (token) {
-      const who = token.athlete ? `${token.athlete.name} (${token.athlete.id})` : "an athlete";
-      $("oauth-status").textContent = `Signed in as ${who} with ${token.scope || "unknown scopes"}. The token is kept in this tab's session storage only.`;
-    } else {
-      $("oauth-status").textContent =
-        "Sign in on intervals.icu and grant read access; the page then reads with that token. It asks for " +
-        `${config.scope}, and the token is kept in this tab's session storage only.`;
-    }
-  }
-
-  function setUpOAuth() {
-    showOAuthStatus();
-    $("oauth-signin").addEventListener("click", () => {
-      startSignIn().catch((e) => showNote(`Couldn't start sign-in: ${e.message}`));
-    });
-    $("oauth-read").addEventListener("click", () => {
-      const token = savedToken();
-      if (token) readAll(`Bearer ${token.access_token}`, "0");
-    });
-    $("oauth-disconnect").addEventListener("click", disconnect);
-    if (config.clientId) finishSignIn().catch((e) => showNote(`Sign-in failed: ${e.message}`));
-  }
-
   setUpKeyForm();
-  setUpOAuth();
 })();
