@@ -99,9 +99,6 @@ fun leadInWeeks(
  * engine, built to agree with what the generator wrote.
  */
 object WorkoutClassifier {
-    // Matched as a label substring with [StepLabels.STRIDE], so `strides` and `Hill Sprints` match too.
-    private const val HILL_MARKER = "hill"
-
     // Builder titles outside the app: a goal-pace long run stays LONG whatever its steps' zones, and a time trial is
     // race-effort work, never an easy run.
     private const val LONG_RUN_TITLE = "Long Run"
@@ -238,20 +235,13 @@ object WorkoutClassifier {
      * its unit (the encoder cannot write a unitless distance), and a pace unless it is a timed stride or hill sprint
      * ([mayOmitPace]).
      */
-    fun isFullyEncodable(doc: WorkoutDoc?): Boolean {
-        val leaves = doc?.leaves().orEmpty()
-        return leaves.isNotEmpty() &&
-            leaves.all {
-                (it.durationSec != null || (it.distanceM != null && it.distanceUnit != null)) &&
-                    (it.pace != null || (it.durationSec != null && mayOmitPace(it)))
-            }
-    }
+    fun isFullyEncodable(doc: WorkoutDoc?): Boolean = WorkoutEncodability.isFullyEncodable(doc)
 
     /**
      * Whether [leaf] is a stride or hill sprint, labelled as [leafZone] reads them (a `stride`/`hill` substring). Run
      * by feel, intervals.icu credits such a step zero distance, so it is written with a duration and no pace target.
      */
-    fun mayOmitPace(leaf: LeafStep): Boolean = labelZone(leaf.label.orEmpty()) != null
+    fun mayOmitPace(leaf: LeafStep): Boolean = WorkoutEncodability.mayOmitPace(leaf)
 
     /** Whether [workout]'s name or a leaf label contains `race` (case-insensitive), whatever its date. */
     fun isLabelledRace(workout: PlanWorkout): Boolean = mentions(workout, StepLabels.RACE)
@@ -461,14 +451,7 @@ object WorkoutClassifier {
         val label = leaf.label.orEmpty()
         return when {
             leaf.intensity == StepIntensity.REST -> Zone.REST
-            else -> labelZone(label)
+            else -> WorkoutEncodability.labelZone(label)
         }
     }
-
-    private fun labelZone(label: String): Zone? =
-        when {
-            label.contains(StepLabels.STRIDE, ignoreCase = true) -> Zone.STRIDE
-            label.contains(HILL_MARKER, ignoreCase = true) -> Zone.HILL
-            else -> null
-        }
 }
