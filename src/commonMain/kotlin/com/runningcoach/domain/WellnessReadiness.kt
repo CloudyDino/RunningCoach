@@ -20,12 +20,6 @@ enum class WellnessMetric(
     SLEEP("sleepSecs", lowerIsBetter = false, minSpread = 20 * 60.0),
 }
 
-/** One wellness field's values by date, oldest first. */
-data class WellnessSeries(
-    val field: String,
-    val points: List<Pair<LocalDate, Double>>,
-)
-
 /**
  * The athlete's normal range of a wellness field: its baseline [mean] less and plus one standard deviation, or the
  * field's [WellnessMetric.minSpread] when that is wider.

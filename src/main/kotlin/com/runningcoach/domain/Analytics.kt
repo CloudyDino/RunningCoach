@@ -1,6 +1,5 @@
 package com.runningcoach.domain
 
-import kotlinx.datetime.toKotlinLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlin.math.roundToInt
@@ -70,15 +69,6 @@ object Analytics {
                     runCount = runs.size,
                 )
             }.toList()
-    }
-
-    /** One series per field present in any of [records], sorted by field name (AC 3). */
-    fun wellnessSeries(records: List<WellnessRecord>): List<WellnessSeries> {
-        val sorted = records.sortedBy { it.date }
-        return sorted
-            .flatMap { it.values.keys }
-            .toSortedSet()
-            .map { field -> WellnessSeries(field, sorted.mapNotNull { r -> r.values[field]?.let { r.date.toKotlinLocalDate() to it } }) }
     }
 
     /**

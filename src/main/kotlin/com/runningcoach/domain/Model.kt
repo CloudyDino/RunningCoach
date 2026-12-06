@@ -42,9 +42,3 @@ data class ManualRaceResult(
     val distanceM: Double,
     val timeSec: Double,
 )
-
-/** One day of wellness data; [values] holds only the numeric fields present that day. */
-data class WellnessRecord(
-    val date: LocalDate,
-    val values: Map<String, Double>,
-)

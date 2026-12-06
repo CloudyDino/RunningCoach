@@ -58,6 +58,7 @@ import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.schedule
 import com.runningcoach.domain.stretchesOf
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -125,7 +126,7 @@ object DtoMapping {
         }
 
     /** One day of wellness data, dated by the record's `id`. */
-    fun wellness(dto: WellnessDto): WellnessRecord = WellnessRecord(date(dto.date), dto.values)
+    fun wellness(dto: WellnessDto): WellnessRecord = WellnessRecord(date(dto.date).toKotlinLocalDate(), dto.values)
 
     /** A calendar event dated by its `start_date_local` through its last covered day; a missing name is empty. */
     fun event(dto: EventDto): CalendarEvent {

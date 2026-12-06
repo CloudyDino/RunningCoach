@@ -1,6 +1,7 @@
 package com.runningcoach.ui
 
 import com.runningcoach.domain.WellnessRecord
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import kotlin.test.assertEquals
@@ -13,7 +14,7 @@ class DashboardFitnessTest {
     private fun day(
         offset: Long,
         vararg values: Pair<String, Double>,
-    ) = WellnessRecord(today.plusDays(offset), mapOf(*values))
+    ) = WellnessRecord(today.plusDays(offset).toKotlinLocalDate(), mapOf(*values))
 
     @Test
     fun `days up to today are the past and later ones intervals icu's projection, oldest first, form being fitness less fatigue`() {

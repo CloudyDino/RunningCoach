@@ -28,6 +28,7 @@ import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.mondayOnOrBefore
+import com.runningcoach.domain.wellnessSeries
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,6 +37,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.Instant
 import java.time.LocalDate
 
@@ -142,7 +144,7 @@ class DashboardHolder(
                     today = today,
                     recent = activities.filter { a -> a.type in RUN_TYPES }.sortedByDescending { a -> a.startDateLocal },
                     weeks = Analytics.weeklyVolumes(activities, from, today),
-                    wellness = Analytics.wellnessSeries(wellness.filter { r -> r.date <= today }),
+                    wellness = wellnessSeries(wellness.filter { r -> r.date <= today.toKotlinLocalDate() }),
                     fitness = fitnessView(wellness, today),
                 )
             }

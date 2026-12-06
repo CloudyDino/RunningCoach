@@ -19,6 +19,8 @@ import com.runningcoach.domain.formatShortDate
 import com.runningcoach.domain.formatVolume
 import com.runningcoach.domain.hasLabel
 import com.runningcoach.domain.leaves
+import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.format.TextStyle
 import java.util.Locale
 
@@ -238,20 +240,21 @@ internal object InjuryRules {
     fun confirm(input: AnalysisInput): List<RuleDraft> {
         val latest =
             input.wellness
-                .filter { it.date <= input.today && INJURY_FIELD in it.values }
+                .filter { it.date <= input.today.toKotlinLocalDate() && INJURY_FIELD in it.values }
                 .maxByOrNull { it.date } ?: return emptyList()
         val score = latest.values.getValue(INJURY_FIELD)
-        if (latest.date < input.today.minusDays(CONFIRM_WINDOW_DAYS) || score < INJURY_NIGGLE_THRESHOLD) return emptyList()
+        val latestDate = latest.date.toJavaLocalDate()
+        if (latestDate < input.today.minusDays(CONFIRM_WINDOW_DAYS) || score < INJURY_NIGGLE_THRESHOLD) return emptyList()
         return listOf(
             RuleDraft(
                 ruleId = RuleIds.INJURY_CONFIRM,
                 reason =
-                    "Wellness on ${formatShortDate(latest.date)} scores injury ${formatDecimal(score)}. " +
+                    "Wellness on ${formatShortDate(latestDate)} scores injury ${formatDecimal(score)}. " +
                         "If something hurts, report it so the plan cuts to easy running until it settles.",
                 citation = SYMPTOMS_CITATION,
                 target = null,
                 afterSteps = null,
-                currentValue = "injury ${formatDecimal(score)} on ${formatShortDate(latest.date)}, no injury reported",
+                currentValue = "injury ${formatDecimal(score)} on ${formatShortDate(latestDate)}, no injury reported",
                 proposedValue = "report the injury",
                 groupKey = null,
                 comparedValues = listOf(latest.date.toString(), formatDecimal(score)),
@@ -266,7 +269,7 @@ internal object InjuryRules {
     fun rule7(input: AnalysisInput): List<RuleDraft> {
         val plan = input.plan ?: return emptyList()
         val byId = plan.workouts.associateBy { it.workout.id }
-        val injuryByDate = input.wellness.mapNotNull { r -> r.values[INJURY_FIELD]?.let { r.date to it } }.toMap()
+        val injuryByDate = input.wellness.mapNotNull { r -> r.values[INJURY_FIELD]?.let { r.date.toJavaLocalDate() to it } }.toMap()
         val trigger =
             input.completedWorkouts
                 .filter { it.date in input.today.minusDays(HILL_LOOKBACK_DAYS)..input.today }

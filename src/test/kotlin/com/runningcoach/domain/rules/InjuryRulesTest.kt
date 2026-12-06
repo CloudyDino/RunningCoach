@@ -38,6 +38,7 @@ import com.runningcoach.domain.Zone
 import com.runningcoach.domain.formatShortDate
 import com.runningcoach.domain.hasLabel
 import com.runningcoach.domain.midSecPerMi
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -288,8 +289,8 @@ class InjuryRulesTest {
     fun `a recent wellness injury score of 2 or more gives one untargeted confirm advisory beside other rules (AC 35)`() {
         val wellness =
             listOf(
-                WellnessRecord(START.minusDays(10), mapOf("injury" to 1.0)),
-                WellnessRecord(START.minusDays(3), mapOf("injury" to 2.0)),
+                WellnessRecord(START.minusDays(10).toKotlinLocalDate(), mapOf("injury" to 1.0)),
+                WellnessRecord(START.minusDays(3).toKotlinLocalDate(), mapOf("injury" to 2.0)),
             )
         val result = RulesEngine.analyse(input(overCeiling).copy(wellness = wellness, volumeCeiling = mi(20.0)))
         val confirm = result.ofRule(RuleIds.INJURY_CONFIRM)
@@ -299,9 +300,9 @@ class InjuryRulesTest {
         assertTrue(result.ofRule(RuleIds.rule(1)).isNotEmpty())
 
         // A later record without an injury score does not hide it; one dated today − 4 days is too old.
-        val masked = wellness + WellnessRecord(START.minusDays(1), mapOf("hrv" to 61.0))
+        val masked = wellness + WellnessRecord(START.minusDays(1).toKotlinLocalDate(), mapOf("hrv" to 61.0))
         assertEquals(1, RulesEngine.analyse(input(overCeiling).copy(wellness = masked)).ofRule(RuleIds.INJURY_CONFIRM).size)
-        val stale = listOf(WellnessRecord(START.minusDays(4), mapOf("injury" to 3.0)))
+        val stale = listOf(WellnessRecord(START.minusDays(4).toKotlinLocalDate(), mapOf("injury" to 3.0)))
         assertTrue(RulesEngine.analyse(input(overCeiling).copy(wellness = stale)).ofRule(RuleIds.INJURY_CONFIRM).isEmpty())
     }
 
@@ -309,9 +310,9 @@ class InjuryRulesTest {
     fun `an old injury score followed by recent scores of 1 gives no confirm (AC 36)`() {
         val wellness =
             listOf(
-                WellnessRecord(START.minusWeeks(10), mapOf("injury" to 3.0)),
-                WellnessRecord(START.minusDays(2), mapOf("injury" to 1.0)),
-                WellnessRecord(START.minusDays(1), mapOf("injury" to 1.0)),
+                WellnessRecord(START.minusWeeks(10).toKotlinLocalDate(), mapOf("injury" to 3.0)),
+                WellnessRecord(START.minusDays(2).toKotlinLocalDate(), mapOf("injury" to 1.0)),
+                WellnessRecord(START.minusDays(1).toKotlinLocalDate(), mapOf("injury" to 1.0)),
             )
 
         assertTrue(RulesEngine.analyse(input(overCeiling).copy(wellness = wellness)).ofRule(RuleIds.INJURY_CONFIRM).isEmpty())
@@ -322,7 +323,11 @@ class InjuryRulesTest {
         val plan = plan(listOf(workout(1, 0, listOf(easyMi(4.0), hillSprints())), workout(2, 7, listOf(easyMi(4.0), hillSprints()))))
         val noInjury =
             input(plan, START.plusDays(2)).copy(
-                wellness = listOf(WellnessRecord(START.plusDays(1), mapOf("hrv" to 55.0)), WellnessRecord(START.plusDays(2), emptyMap())),
+                wellness =
+                    listOf(
+                        WellnessRecord(START.plusDays(1).toKotlinLocalDate(), mapOf("hrv" to 55.0)),
+                        WellnessRecord(START.plusDays(2).toKotlinLocalDate(), emptyMap()),
+                    ),
                 completedWorkouts = listOf(CompletedWorkout(1, START)),
             )
         val injuryRules = setOf(RuleIds.INJURY_CONFIRM, RuleIds.rule(7), RuleIds.rule(8))
@@ -350,7 +355,7 @@ class InjuryRulesTest {
         ) = RulesEngine
             .analyse(
                 input(plan, today).copy(
-                    wellness = listOf(WellnessRecord(START.plusDays(1), mapOf("injury" to score))),
+                    wellness = listOf(WellnessRecord(START.plusDays(1).toKotlinLocalDate(), mapOf("injury" to score))),
                     completedWorkouts = listOf(CompletedWorkout(1, START)),
                 ),
             ).ofRule(RuleIds.rule(7))

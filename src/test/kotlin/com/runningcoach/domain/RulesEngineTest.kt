@@ -13,6 +13,7 @@ import com.runningcoach.domain.RuleFixtures.plan
 import com.runningcoach.domain.RuleFixtures.session
 import com.runningcoach.domain.RuleFixtures.tRep
 import com.runningcoach.domain.RuleFixtures.workout
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
@@ -142,7 +143,14 @@ class RulesEngineTest {
         input(mixed).copy(
             volumeCeiling = mi(25.0),
             anchorVdot = VDOT,
-            wellness = if (withWellness) listOf(WellnessRecord(START.minusDays(1), mapOf("injury" to 3.0))) else emptyList(),
+            wellness =
+                if (withWellness) {
+                    listOf(
+                        WellnessRecord(START.minusDays(1).toKotlinLocalDate(), mapOf("injury" to 3.0)),
+                    )
+                } else {
+                    emptyList()
+                },
         )
 
     private fun List<Suggestion>.keys() = map { it.ruleId to it.targetWorkoutId }

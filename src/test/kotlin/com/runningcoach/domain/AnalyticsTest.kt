@@ -1,6 +1,5 @@
 package com.runningcoach.domain
 
-import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
@@ -62,21 +61,6 @@ class AnalyticsTest {
             Analytics.weeklyVolumes(runs, monday, monday.plusWeeks(1)),
             Analytics.weeklyVolumes(noisy, monday, monday.plusWeeks(1)),
         )
-    }
-
-    @Test
-    fun `wellness has one sorted series per field present in any record and none for all-null fields (AC 3)`() {
-        val records =
-            listOf(
-                WellnessRecord(monday.plusDays(1), mapOf("sleepSecs" to 27000.0, "hrv" to 52.0)),
-                WellnessRecord(monday, mapOf("restingHR" to 48.0, "hrv" to 50.0, "sleepScore" to 80.0)),
-                WellnessRecord(monday.plusDays(2), emptyMap()),
-            )
-
-        val series = Analytics.wellnessSeries(records)
-
-        assertEquals(listOf("hrv", "restingHR", "sleepScore", "sleepSecs"), series.map { it.field })
-        assertEquals(listOf(monday.toKotlinLocalDate() to 50.0, monday.plusDays(1).toKotlinLocalDate() to 52.0), series.first().points)
     }
 
     @Test
