@@ -1179,8 +1179,8 @@ Test: [PlanWriterTest.kt](/src/test/kotlin/com/runningcoach/app/PlanWriterTest.k
 
 The API key is the password of HTTP Basic auth, and the user name is the literal `API_KEY`, not the athlete id.
 Alternatively the desktop app uses a public OAuth client, PKCE S256 and a state-checked loopback redirect; it exchanges
-the code without a client secret and sends the stored access token as a Bearer credential. OAuth disconnect revokes
-the token before removing it from the OS secret store. OAuth has no refresh token. Coaches' athletes must opt in to
+the code without a client secret and sends the stored access token as a Bearer credential. OAuth disconnect attempts
+revocation briefly and removes the token from the OS secret store even if revocation fails. OAuth has no refresh token. Coaches' athletes must opt in to
 sharing with their coaches' apps. The requested scopes are ACTIVITY:READ and WELLNESS:READ for history and wellness,
 CALENDAR:WRITE and LIBRARY:WRITE for plans and workouts, and SETTINGS:WRITE for threshold pace.
 

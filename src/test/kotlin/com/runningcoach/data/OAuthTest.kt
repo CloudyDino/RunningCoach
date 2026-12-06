@@ -1,6 +1,8 @@
 package com.runningcoach.data
 
 import com.runningcoach.oauth.authorizationCode
+import com.runningcoach.oauth.OAUTH_SCOPES
+import com.runningcoach.oauth.OAuthAuthorizationError
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.respondJson
 import io.ktor.http.HttpHeaders
@@ -10,6 +12,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import java.net.Socket
 import java.net.URI
+import java.net.URLDecoder
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
@@ -42,11 +45,42 @@ class OAuthTest {
         assertFailsWith<IllegalArgumentException> {
             authorizationCode(mapOf("state" to listOf("state", "state"), "code" to listOf("code")), "state")
         }
-        val error =
-            assertFailsWith<IllegalArgumentException> {
-                authorizationCode(mapOf("state" to listOf("state"), "error" to listOf("access_denied")), "state")
-            }
-        assertTrue(error.message.orEmpty().contains("approval"))
+        val error = assertFailsWith<OAuthAuthorizationError> {
+            authorizationCode(mapOf("error" to listOf("access_denied")), "state")
+        }
+        assertEquals("Sign-in was declined.", error.message)
+        assertFailsWith<IllegalArgumentException> {
+            authorizationCode(mapOf("state" to listOf("wrong"), "error" to listOf("access_denied")), "state")
+        }
+        assertEquals(
+            "Sign-in failed at intervals.icu.",
+            assertFailsWith<OAuthAuthorizationError> { authorizationCode(mapOf("error" to listOf("unknown")), "state") }.message,
+        )
+    }
+
+    @Test
+    fun `authorize URL encodes all values and names the exact scopes`() {
+        val url = authorizationUrl("public id&", "http://127.0.0.1:1234/", "state+value", "challenge/value")
+        assertEquals("https", url.scheme)
+        assertEquals("intervals.icu", url.host)
+        assertEquals("/oauth/authorize", url.path)
+        val query = url.rawQuery.split("&").associate {
+            it.substringBefore("=") to URLDecoder.decode(it.substringAfter("="), Charsets.UTF_8)
+        }
+        assertEquals(
+            mapOf(
+                "client_id" to "public id&",
+                "redirect_uri" to "http://127.0.0.1:1234/",
+                "scope" to OAUTH_SCOPES,
+                "state" to "state+value",
+                "code_challenge" to "challenge/value",
+                "code_challenge_method" to "S256",
+            ),
+            query,
+        )
+        assertFalse(url.rawQuery.contains(":"))
+        assertFalse(url.rawQuery.contains("/"))
+        assertFalse(url.rawQuery.contains(","))
     }
 
     @Test
@@ -61,13 +95,10 @@ class OAuthTest {
                     socket.getOutputStream().write(
                         "GET /?code=synthetic-code&state=synthetic-state HTTP/1.1\r\nHost: localhost\r\n\r\n".toByteArray(),
                     )
-                    assertTrue(
-                        socket
-                            .getInputStream()
-                            .bufferedReader()
-                            .readText()
-                            .contains("You can close this tab"),
-                    )
+                    val response = socket.getInputStream().bufferedReader().readText()
+                    assertTrue(response.contains("You can close this tab"))
+                    assertFalse(response.contains("synthetic-code"))
+                    assertFalse(response.contains("synthetic-state"))
                 }
                 assertEquals("synthetic-code", result.get(3, TimeUnit.SECONDS))
                 assertFailsWith<java.net.ConnectException> { Socket(uri.host, uri.port).close() }
@@ -86,28 +117,56 @@ class OAuthTest {
     }
 
     @Test
-    fun `loopback rejects an incorrect state and closes`() {
-        OAuthLoopback(2000).use { listener ->
+    fun `loopback rejects invalid callbacks and continues until a valid callback`() {
+        OAuthLoopback(5000, 100).use { listener ->
             val uri = URI(listener.redirectUri)
             val executor = Executors.newSingleThreadExecutor()
             try {
                 val result = executor.submit<String> { listener.receive("expected") }
-                Socket(uri.host, uri.port).use { socket ->
-                    socket.getOutputStream().write("GET /?code=code&state=wrong HTTP/1.1\r\nHost: localhost\r\n\r\n".toByteArray())
-                    assertTrue(
-                        socket
-                            .getInputStream()
-                            .bufferedReader()
-                            .readText()
-                            .contains("400 Bad Request"),
-                    )
+                fun request(line: String): String =
+                    Socket(uri.host, uri.port).use { socket ->
+                        socket.getOutputStream().write("$line\r\nHost: localhost\r\n\r\n".toByteArray())
+                        socket.shutdownOutput()
+                        socket.getInputStream().bufferedReader().readText()
+                    }
+                listOf(
+                    "GET /wrong?code=code&state=expected HTTP/1.1",
+                    "POST /?code=code&state=expected HTTP/1.1",
+                    "GET /?code=code HTTP/1.1",
+                    "GET /?code=code&state=wrong HTTP/1.1",
+                    "GET /?code=%zz&state=expected HTTP/1.1",
+                    "GET /?${"x".repeat(16_384)} HTTP/1.1",
+                ).forEach { requestLine ->
+                    assertTrue(request(requestLine).contains("400 Bad Request"))
                 }
-                val failure = assertFailsWith<java.util.concurrent.ExecutionException> { result.get(3, TimeUnit.SECONDS) }
-                assertTrue(failure.cause is IllegalArgumentException)
+                Socket(uri.host, uri.port).use { stalled ->
+                    stalled.soTimeout = 1000
+                    assertTrue(stalled.getInputStream().bufferedReader().readText().contains("400 Bad Request"))
+                }
+                assertTrue(request("GET /?code=good&state=expected HTTP/1.1").contains("200 OK"))
+                assertEquals("good", result.get(3, TimeUnit.SECONDS))
                 assertFailsWith<java.net.ConnectException> { Socket(uri.host, uri.port).close() }
             } finally {
                 executor.shutdownNow()
             }
+        }
+    }
+
+    @Test
+    fun `closing listener interrupts a stalled callback`() {
+        val listener = OAuthLoopback(5000)
+        val uri = URI(listener.redirectUri)
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            val result = executor.submit<String> { listener.receive("state") }
+            Socket(uri.host, uri.port).use {
+                Thread.sleep(100)
+                listener.close()
+                assertFailsWith<java.util.concurrent.ExecutionException> { result.get(1, TimeUnit.SECONDS) }
+            }
+        } finally {
+            listener.close()
+            executor.shutdownNow()
         }
     }
 

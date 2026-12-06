@@ -121,8 +121,8 @@ history and wellness, `CALENDAR:WRITE` for planned workouts and availability, `L
 and `SETTINGS:WRITE` for the threshold pace. Write scopes include read access.
 
 Choose **Sign in with intervals.icu**, complete authorization in the browser, and return to RunningCoach. The token
-is kept in the OS secret store. **Settings → Account → Disconnect** revokes access and removes the token; you can
-also revoke the app in intervals.icu Settings → Apps. Coaches' athletes must opt in to sharing with their coaches'
+is kept in the OS secret store. **Settings → Account → Disconnect** removes the token and attempts to revoke access.
+If revocation fails, revoke the app in intervals.icu Settings → Apps. Coaches' athletes must opt in to sharing with their coaches'
 apps in intervals.icu Settings → Apps. The web sign-in flow is not implemented yet.
 
 ### Connect with an API key

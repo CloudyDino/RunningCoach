@@ -7,6 +7,7 @@ import com.runningcoach.data.SecretStoreException
 class InMemorySecretStore(
     var failOnWrite: Boolean = false,
     var failOnRead: Boolean = false,
+    var failOnDelete: Boolean = false,
 ) : SecretStore {
     val entries = mutableMapOf<String, String>()
 
@@ -26,6 +27,7 @@ class InMemorySecretStore(
     }
 
     override fun delete(account: String) {
+        if (failOnDelete) throw SecretStoreException("OS secret store unavailable: simulated delete failure", null)
         entries.remove(account)
     }
 }

@@ -51,14 +51,15 @@ fun ConnectScreen(holder: ConnectHolder) {
                 small = false,
             )
             AppButton(
-                if (state.saving) "Connecting…" else "Sign in with intervals.icu",
+                if (state.saving || state.oauthConnecting) "Connecting…" else "Sign in with intervals.icu",
                 { holder.signInOAuth() },
                 Modifier.fillMaxWidth().height(FormButtonHeight),
                 kind = ButtonKind.PRIMARY,
-                busy = state.saving,
+                busy = state.saving || state.oauthConnecting,
             )
             if (state.oauthConnecting) {
                 Muted("Complete sign-in in your browser. If the app is pending approval, use an API key until it is approved.")
+                AppButton("Cancel sign-in", holder::cancelOAuth, kind = ButtonKind.GHOST)
             }
             Muted("Or connect with an API key:", small = false)
             Field(

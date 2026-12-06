@@ -90,7 +90,7 @@ class WriteSafetyTest {
     private val matrix =
         mapOf(
             "exchangeOAuthCode" to Allowed("HttpMethod.Post", "\"/oauth/token\"", setOf("ui/ConnectHolder.kt")),
-            "revokeOAuth" to Allowed("HttpMethod.Delete", "\"/disconnect-app\", emptyMap(), null", setOf("ui/ConnectHolder.kt")),
+            "revokeOAuth" to Allowed("send(HttpMethod.Delete, path, emptyMap(), null)", "\"/disconnect-app\"", setOf("ui/ConnectHolder.kt")),
             "createFolder" to Allowed("postWithDuplicateCheck(", "\"/athlete/\${segment(ownerId)}/folders\"", setOf("app/PlanWriter.kt")),
             "createWorkout" to Allowed("postWithDuplicateCheck(", "\"/athlete/\${segment(ownerId)}/workouts\"", setOf("app/PlanWriter.kt")),
             "updateWorkout" to
@@ -441,7 +441,8 @@ class WriteSafetyTest {
                 "data/IntervalsClient.kt: suspend fun deleteWorkout(",
                 "data/IntervalsClient.kt: ${sent("deleteEvent")}",
                 "data/IntervalsClient.kt: ${sent("deleteWorkout")}",
-                "data/IntervalsClient.kt: withRetry(HttpMethod.Delete, \"/disconnect-app\", emptyMap(), null, {})",
+                "data/IntervalsClient.kt: when (val outcome = send(HttpMethod.Delete, path, emptyMap(), null)) {",
+                "data/IntervalsClient.kt: is Outcome.Failure -> if (outcome.status != 401) throw outcome.toException(HttpMethod.Delete, path, \"failed\")",
             ).sorted(),
             codeLines(sources(), removalReference).sorted(),
         )
@@ -472,7 +473,7 @@ class WriteSafetyTest {
         val sender = memberBodies(client)
         assertTrue("http.request(" in sender.getValue("send"))
         assertEquals(
-            listOf("exchangeOAuthCode", "withRetry"),
+            listOf("exchangeOAuthCode", "revokeOAuth", "withRetry"),
             sender.filterValues { Regex("""(?<!fun )\bsend\s*\(""").containsMatchIn(it) }.keys.toList(),
         )
     }

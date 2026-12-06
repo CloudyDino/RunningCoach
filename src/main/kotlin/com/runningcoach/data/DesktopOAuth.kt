@@ -1,10 +1,17 @@
 package com.runningcoach.data
 
 import com.runningcoach.oauth.OAUTH_SCOPES
+import com.runningcoach.oauth.OAuthAuthorizationError
 import com.runningcoach.oauth.authorizationCode
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import java.awt.Desktop
+import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.net.Socket
 import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.URLDecoder
@@ -12,6 +19,8 @@ import java.net.URLEncoder
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /** Public identifier of the registered intervals.icu application. */
 const val OAUTH_CLIENT_ID = "2225"
@@ -49,58 +58,97 @@ internal fun authorizationUrl(
 
 /** A single-use IPv4 loopback callback. The socket is closed on success, error or timeout. */
 internal class OAuthLoopback(
-    timeoutMillis: Int = 120_000,
+    private val timeoutMillis: Int = 120_000,
+    private val connectionTimeoutMillis: Int = 2_000,
 ) : AutoCloseable {
-    private val listener = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).apply { soTimeout = timeoutMillis }
+    private val listener = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
+    private val lock = Any()
+    private var activeSocket: Socket? = null
     val redirectUri = "http://127.0.0.1:${listener.localPort}/"
 
-    fun receive(expectedState: String): String =
+    fun receive(expectedState: String): String {
         try {
-            listener.accept().use { socket ->
-                socket.soTimeout = listener.soTimeout
-                val input = socket.getInputStream()
-                val deadline = System.nanoTime() + listener.soTimeout.toLong() * 1_000_000
-                var total = 0
-
-                fun line(): String {
-                    val text = StringBuilder()
-                    while (true) {
-                        val remainingMillis = (deadline - System.nanoTime()) / 1_000_000
-                        if (remainingMillis <= 0) throw SocketTimeoutException()
-                        socket.soTimeout = remainingMillis.coerceAtMost(Int.MAX_VALUE.toLong()).toInt().coerceAtLeast(1)
-                        val next = input.read()
-                        require(next >= 0 && ++total <= 16_384) { "Invalid sign-in response. Try again." }
-                        if (next == '\n'.code) return text.toString()
-                        if (next != '\r'.code) text.append(next.toChar())
+            val deadline = System.nanoTime() + timeoutMillis.toLong() * 1_000_000
+            while (true) {
+                listener.soTimeout = remainingMillis(deadline)
+                listener.accept().use { socket ->
+                    synchronized(lock) {
+                        if (listener.isClosed) throw IOException("Sign-in cancelled.")
+                        activeSocket = socket
                     }
-                }
-                val parts = line().split(' ')
-                require(parts.size == 3 && parts[0] == "GET" && parts[1].startsWith("/?")) {
-                    "Invalid sign-in response. Try again."
-                }
-                while (line().isNotEmpty()) Unit
-                val parameters =
-                    parts[1].substringAfter('?').split('&').groupBy(
-                        { URLDecoder.decode(it.substringBefore('='), Charsets.UTF_8) },
-                        { URLDecoder.decode(it.substringAfter('=', ""), Charsets.UTF_8) },
-                    )
-                val code =
                     try {
-                        authorizationCode(parameters, expectedState)
-                    } catch (e: IllegalArgumentException) {
-                        respond(socket.getOutputStream(), false)
-                        throw e
+                        val code = readCallback(socket, deadline, expectedState)
+                        if (code != null) return code
+                    } finally {
+                        synchronized(lock) { activeSocket = null }
                     }
-                respond(socket.getOutputStream(), true)
-                code
+                }
             }
         } catch (e: SocketTimeoutException) {
             throw IllegalStateException("Sign-in timed out. If the app is pending approval, use an API key until it is approved.", e)
         } finally {
             close()
         }
+    }
 
-    override fun close() = listener.close()
+    private fun readCallback(socket: Socket, deadline: Long, expectedState: String): String? {
+        try {
+            val input = socket.getInputStream()
+            val readDeadline = minOf(deadline, System.nanoTime() + connectionTimeoutMillis.toLong() * 1_000_000)
+            var total = 0
+            fun line(): String {
+                val text = StringBuilder()
+                while (true) {
+                    socket.soTimeout = remainingMillis(readDeadline)
+                    val next = input.read()
+                    require(next >= 0 && ++total <= 16_384) { "Invalid sign-in response." }
+                    if (next == '\n'.code) return text.toString()
+                    if (next != '\r'.code) text.append(next.toChar())
+                }
+            }
+            val parts = line().split(' ')
+            require(parts.size == 3 && parts[0] == "GET" && parts[1].startsWith("/?"))
+            while (line().isNotEmpty()) { }
+            val parameters =
+                parts[1].substringAfter('?').split('&').groupBy(
+                    { URLDecoder.decode(it.substringBefore('='), Charsets.UTF_8) },
+                    { URLDecoder.decode(it.substringAfter('=', ""), Charsets.UTF_8) },
+                )
+            val code = authorizationCode(parameters, expectedState)
+            respondSafely(socket, true)
+            return code
+        } catch (e: OAuthAuthorizationError) {
+            respondSafely(socket, false)
+            throw e
+        } catch (e: IllegalArgumentException) {
+            respondSafely(socket, false)
+        } catch (e: SocketTimeoutException) {
+            respondSafely(socket, false)
+        } catch (e: IOException) {
+            if (listener.isClosed) throw e
+            respondSafely(socket, false)
+        }
+        return null
+    }
+
+    override fun close() {
+        listener.close()
+        synchronized(lock) { activeSocket?.close() }
+    }
+
+    private fun remainingMillis(deadline: Long): Int {
+        val remaining = (deadline - System.nanoTime()) / 1_000_000
+        if (remaining <= 0) throw SocketTimeoutException()
+        return remaining.coerceAtMost(Int.MAX_VALUE.toLong()).toInt().coerceAtLeast(1)
+    }
+
+    private fun respondSafely(socket: Socket, success: Boolean) {
+        try {
+            respond(socket.getOutputStream(), success)
+        } catch (e: IOException) {
+            System.err.println("Could not send the OAuth callback response.")
+        }
+    }
 
     private fun respond(
         output: java.io.OutputStream,
@@ -134,11 +182,27 @@ class OAuthAuthorization(
     override fun toString(): String = "OAuthAuthorization(***)"
 }
 
-internal fun authorizeDesktopOAuth(clientId: String): OAuthAuthorization {
-    val verifier = randomOAuthValue()
-    val state = randomOAuthValue()
-    return OAuthLoopback().use { listener ->
-        openOAuthBrowser(authorizationUrl(clientId, listener.redirectUri, state, pkceChallenge(verifier)))
-        OAuthAuthorization(listener.receive(state), verifier)
+internal suspend fun authorizeDesktopOAuth(clientId: String): OAuthAuthorization =
+    suspendCancellableCoroutine { continuation ->
+        val listener = OAuthLoopback()
+        continuation.invokeOnCancellation { listener.close() }
+        CoroutineScope(continuation.context).launch(Dispatchers.IO) {
+            try {
+                val verifier = randomOAuthValue()
+                val state = randomOAuthValue()
+                openOAuthBrowser(authorizationUrl(clientId, listener.redirectUri, state, pkceChallenge(verifier)))
+                val code = listener.receive(state)
+                continuation.resume(OAuthAuthorization(code, verifier))
+            } catch (e: IOException) {
+                if (continuation.isActive) continuation.resumeWithException(e)
+            } catch (e: IllegalArgumentException) {
+                if (continuation.isActive) continuation.resumeWithException(e)
+            } catch (e: IllegalStateException) {
+                if (continuation.isActive) continuation.resumeWithException(e)
+            } catch (e: SecurityException) {
+                if (continuation.isActive) continuation.resumeWithException(e)
+            } finally {
+                listener.close()
+            }
+        }
     }
-}

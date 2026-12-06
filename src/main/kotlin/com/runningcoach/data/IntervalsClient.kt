@@ -145,7 +145,11 @@ class IntervalsClient(
 
     /** Revokes the currently authenticated OAuth grant. */
     suspend fun revokeOAuth() {
-        withRetry(HttpMethod.Delete, "/disconnect-app", emptyMap(), null, {})
+        val path = "/disconnect-app"
+        when (val outcome = send(HttpMethod.Delete, path, emptyMap(), null)) {
+            is Outcome.Success -> Unit
+            is Outcome.Failure -> if (outcome.status != 401) throw outcome.toException(HttpMethod.Delete, path, "failed")
+        }
     }
 
     /** Fetches an athlete profile; the server's `icu_api_key` is removed before the profile is decoded. */

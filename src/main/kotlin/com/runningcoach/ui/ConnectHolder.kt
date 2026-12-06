@@ -18,7 +18,9 @@ import com.runningcoach.data.authorizeDesktopOAuth
 import com.runningcoach.oauth.OAUTH_SCOPES
 import kotlinx.coroutines.CompletableJob
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
@@ -28,6 +30,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 
 /**
@@ -103,7 +106,7 @@ class ConnectHolder(
     private val services: AppServices,
     private val scope: CoroutineScope,
     private val oauthClientId: String = OAUTH_CLIENT_ID,
-    private val authorizeOAuth: (String) -> OAuthAuthorization = ::authorizeDesktopOAuth,
+    private val authorizeOAuth: suspend (String) -> OAuthAuthorization = ::authorizeDesktopOAuth,
 ) {
     private val mutableState = MutableStateFlow(ConnectState(starting = true))
     val state: StateFlow<ConnectState> = mutableState.asStateFlow()
@@ -114,6 +117,7 @@ class ConnectHolder(
 
     /** The add-athlete lookup for the input as it stands; a newer input cancels it. */
     private var lookup: Job? = null
+    private var oauthJob: Job? = null
 
     /** Where the API key is kept, as Settings names it. */
     val keyLocation: String get() = services.secretStore.locationLabel
@@ -127,12 +131,20 @@ class ConnectHolder(
             fail("OAuth is not configured in this build. Use an API key, or ask the app distributor to configure its public client id.")
             return completedJob()
         }
-        if (!claim({ it.saving }) { it.copy(saving = true, oauthConnecting = true, error = null, starting = false) }) return completedJob()
-        return scope.launch {
+        if (!claim({ it.saving || it.oauthConnecting }) { it.copy(oauthConnecting = true, error = null, starting = false) }) {
+            return completedJob()
+        }
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            var claimedSaving = false
+            var issuedToken: String? = null
+            var connected = false
             try {
-                val authorization = io { authorizeOAuth(oauthClientId) }
+                val authorization = authorizeOAuth(oauthClientId)
+                if (!claim({ it.saving }) { it.copy(saving = true, oauthConnecting = false) }) return@launch
+                claimedSaving = true
                 val token =
                     services.clientFor("").use { it.exchangeOAuthCode(oauthClientId, authorization.code, authorization.verifier) }
+                issuedToken = token.accessToken
                 val granted =
                     token.scope
                         .split(",")
@@ -143,13 +155,15 @@ class ConnectHolder(
                         required in granted || required.endsWith(":READ") && required.replace(":READ", ":WRITE") in granted
                     },
                 ) {
-                    "Not all required permissions were granted. Reconnect and allow every requested permission, " +
-                        "or revoke RunningCoach in intervals.icu Settings → Apps."
+                    "Not all required permissions were granted. Reconnect and allow every requested permission."
                 }
-                val error = connect(token.accessToken, token.athlete.id, oauth = true)
-                mutableState.update {
-                    it.copy(error = error?.let { message -> "$message Revoke the unused authorization in intervals.icu Settings → Apps." })
+                withContext(NonCancellable) {
+                    val error = connect(token.accessToken, token.athlete.id, oauth = true)
+                    connected = error == null
+                    mutableState.update { it.copy(error = error) }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: IntervalsApiException) {
                 fail(
                     if (e.path == "/oauth/token" && e.status != null) {
@@ -165,9 +179,24 @@ class ConnectHolder(
             } catch (e: IllegalStateException) {
                 fail(e.message)
             } finally {
-                mutableState.update { it.copy(saving = false, oauthConnecting = false) }
+                if (issuedToken != null && !connected) {
+                    val revoked = withContext(NonCancellable) { services.clientFor(issuedToken, true).use { revoke(it) } }
+                    if (!revoked) {
+                        mutableState.update {
+                            it.copy(error = listOfNotNull(it.error, "Revoke RunningCoach in intervals.icu Settings → Apps.").joinToString(" "))
+                        }
+                    }
+                }
+                mutableState.update { it.copy(saving = if (claimedSaving) false else it.saving, oauthConnecting = false) }
             }
         }
+        oauthJob = job
+        job.start()
+        return job
+    }
+
+    fun cancelOAuth() {
+        if (state.value.oauthConnecting) oauthJob?.cancel()
     }
 
     /**
@@ -224,8 +253,11 @@ class ConnectHolder(
             return completedJob()
         }
         if (!claim({ it.saving }) { it.copy(saving = true, error = null, starting = false) }) return completedJob()
+        val waiting = oauthJob?.takeIf { state.value.oauthConnecting }
+        waiting?.cancel()
         return scope.launch {
             try {
+                waiting?.join()
                 val error = connect(key, ownId)
                 mutableState.update { it.copy(error = error) }
             } finally {
@@ -388,6 +420,10 @@ class ConnectHolder(
      */
     fun replaceKey(newKey: String): Job {
         val session = state.value.session ?: return completedJob()
+        if (state.value.oauth) {
+            mutableState.update { it.copy(keyError = "Disconnect OAuth before using an API key.") }
+            return completedJob()
+        }
         val key = newKey.trim()
         if (key.isEmpty()) {
             mutableState.update { it.copy(keyError = EMPTY_KEY_MESSAGE) }
@@ -479,20 +515,18 @@ class ConnectHolder(
         // Marked before the first suspension, so late name refreshes and athlete edits see the session ending.
         mutableState.update { it.copy(loggingOut = true, error = null) }
         return scope.launch {
+            var revokeFailed = false
             if (current.oauth && !current.oauthRevoked) {
-                try {
-                    session.client.revokeOAuth()
+                if (revoke(session.client)) {
                     mutableState.update { it.copy(oauthRevoked = true) }
-                } catch (e: IntervalsApiException) {
-                    session.writes.reopen()
-                    mutableState.update { it.copy(loggingOut = false, error = "Could not revoke access: ${e.message}") }
-                    return@launch
+                } else {
+                    revokeFailed = true
                 }
             }
             try {
                 io { services.secretStore.delete(if (current.oauth) OAUTH_TOKEN_ACCOUNT else API_KEY_ACCOUNT) }
             } catch (e: SecretStoreException) {
-                if (!current.oauth) session.writes.reopen()
+                if (!current.oauth || revokeFailed) session.writes.reopen()
                 mutableState.update {
                     val credential = if (current.oauth) "OAuth token" else "API key"
                     it.copy(loggingOut = false, error = "Could not remove the $credential from the secret store: ${e.message}. Try again.")
@@ -502,14 +536,34 @@ class ConnectHolder(
             endWork(session)
             val prefsError = if (clearLocalData) savePrefs { AppPreferences(display = it.display) } else null
             session.close()
+            val warning =
+                if (revokeFailed) {
+                    "Token removed from this computer, but access could not be revoked. Revoke RunningCoach in intervals.icu Settings → Apps."
+                } else {
+                    null
+                }
+            val error = listOfNotNull(prefsError, warning).joinToString(" ").ifEmpty { null }
             mutableState.value =
                 if (clearLocalData) {
-                    ConnectState(error = prefsError)
+                    ConnectState(error = error)
                 } else {
-                    ConnectState(ownIdInput = session.ownerId, athleteNames = state.value.athleteNames)
+                    ConnectState(ownIdInput = session.ownerId, athleteNames = state.value.athleteNames, error = error)
                 }
         }
     }
+
+    private suspend fun revoke(client: IntervalsClient): Boolean =
+        try {
+            withContext(services.ioDispatcher) {
+                withTimeoutOrNull(3_000) {
+                    client.revokeOAuth()
+                    true
+                } ?: false
+            }
+        } catch (e: IntervalsApiException) {
+            services.logger("Could not revoke OAuth access: ${e.message}")
+            false
+        }
 
     /**
      * Checks [key] against [ownId], persists both and opens the connection, replacing any session; returns the
