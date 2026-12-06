@@ -173,7 +173,7 @@ A chart comparing a plan with its change draws each current week as a dashed out
 week filled inside it in its phase's colour (`phaseColor`), an away week hatched (`ChartBar.hatched`, the `spanHatch`
 stripes on the `spanHoliday` tint), the ceiling as a dashed line; its legend reads Now, Base, Build, Peak, Taper and,
 when a week is away, Away (`LegendMark.HATCHED`). The Realign card says what it does in one line ("Rebuilds the plan from its next day to fit your current fitness,
-keeping its race."; QA-26), then leads with a one-line verdict in the data type (peak,
+keeping its race and rebuilding its taper."; QA-26), then leads with a one-line verdict in the data type (peak,
 race, goal), then the chart, then its three biggest changes as chips; the week-by-week table and the workout text are
 behind "Show all N weeks" and "Show workout text". Its weeks, chips and verdict come from `realignChart` (RealignWeeks.kt),
 computed by `RealignHolder`, never in a composable.

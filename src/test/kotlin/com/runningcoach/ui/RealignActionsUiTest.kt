@@ -103,7 +103,9 @@ class RealignActionsUiTest {
             runComposeUiTest {
                 setContent { RunningCoachTheme(ThemeMode.DARK) { RealignCard(holder) } }
 
-                onNodeWithText("a Race plan keeps its race and rebuilds its taper for the race", substring = true).assertExists()
+                // QA-26: one line; with no proposal yet the card names no plan type. A Race plan's says the taper is rebuilt.
+                onNodeWithText(realignText(false)).assertExists()
+                assertTrue("rebuilding its taper" in realignText(true))
                 onNodeWithText("keeps its race and taper", substring = true).assertDoesNotExist()
             }
         }

@@ -327,7 +327,10 @@ class RealignWeeksTest {
 
     @Test
     fun `QA-26 the Realign card's lead is one line, keeping the race only for a Race plan`() {
-        assertEquals("Rebuilds the plan from its next day to fit your current fitness, keeping its race.", realignText(true))
+        assertEquals(
+            "Rebuilds the plan from its next day to fit your current fitness, keeping its race and rebuilding its taper.",
+            realignText(true),
+        )
         assertEquals("Rebuilds the plan from its next day to fit your current fitness.", realignText(false))
     }
 
