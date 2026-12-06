@@ -90,9 +90,24 @@ class WriteSafetyTest {
     private val matrix =
         mapOf(
             "exchangeOAuthCode" to Allowed("HttpMethod.Post", "\"/oauth/token\"", setOf("ui/ConnectHolder.kt")),
-            "revokeOAuth" to Allowed("send(HttpMethod.Delete, path, emptyMap(), null)", "\"/disconnect-app\"", setOf("ui/ConnectHolder.kt")),
-            "createFolder" to Allowed("postWithDuplicateCheck(", "\"/athlete/\${segment(ownerId)}/folders\"", setOf("app/PlanWriter.kt")),
-            "createWorkout" to Allowed("postWithDuplicateCheck(", "\"/athlete/\${segment(ownerId)}/workouts\"", setOf("app/PlanWriter.kt")),
+            "revokeOAuth" to
+                Allowed(
+                    "send(HttpMethod.Delete, path, emptyMap(), null)",
+                    "\"/disconnect-app\"",
+                    setOf("ui/ConnectHolder.kt"),
+                ),
+            "createFolder" to
+                Allowed(
+                    "postWithDuplicateCheck(",
+                    "\"/athlete/\${segment(ownerId)}/folders\"",
+                    setOf("app/PlanWriter.kt"),
+                ),
+            "createWorkout" to
+                Allowed(
+                    "postWithDuplicateCheck(",
+                    "\"/athlete/\${segment(ownerId)}/workouts\"",
+                    setOf("app/PlanWriter.kt"),
+                ),
             "updateWorkout" to
                 Allowed(
                     "put(",

@@ -134,62 +134,69 @@ class ConnectHolder(
         if (!claim({ it.saving || it.oauthConnecting }) { it.copy(oauthConnecting = true, error = null, starting = false) }) {
             return completedJob()
         }
-        val job = scope.launch(start = CoroutineStart.LAZY) {
-            var claimedSaving = false
-            var issuedToken: String? = null
-            var connected = false
-            try {
-                val authorization = authorizeOAuth(oauthClientId)
-                if (!claim({ it.saving }) { it.copy(saving = true, oauthConnecting = false) }) return@launch
-                claimedSaving = true
-                val token =
-                    services.clientFor("").use { it.exchangeOAuthCode(oauthClientId, authorization.code, authorization.verifier) }
-                issuedToken = token.accessToken
-                val granted =
-                    token.scope
-                        .split(",")
-                        .map { it.trim() }
-                        .toSet()
-                require(
-                    OAUTH_SCOPES.split(",").all { required ->
-                        required in granted || required.endsWith(":READ") && required.replace(":READ", ":WRITE") in granted
-                    },
-                ) {
-                    "Not all required permissions were granted. Reconnect and allow every requested permission."
-                }
-                withContext(NonCancellable) {
-                    val error = connect(token.accessToken, token.athlete.id, oauth = true)
-                    connected = error == null
-                    mutableState.update { it.copy(error = error) }
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: IntervalsApiException) {
-                fail(
-                    if (e.path == "/oauth/token" && e.status != null) {
-                        "Sign-in failed. The app may be awaiting intervals.icu approval; use an API key in the meantime."
-                    } else {
-                        "Could not complete sign-in: ${e.message}"
-                    },
-                )
-            } catch (e: IOException) {
-                fail("Could not complete sign-in: ${e.message}")
-            } catch (e: IllegalArgumentException) {
-                fail(e.message)
-            } catch (e: IllegalStateException) {
-                fail(e.message)
-            } finally {
-                if (issuedToken != null && !connected) {
-                    val revoked = withContext(NonCancellable) { services.clientFor(issuedToken, true).use { revoke(it) } }
-                    if (!revoked) {
-                        mutableState.update {
-                            it.copy(error = listOfNotNull(it.error, "Revoke RunningCoach in intervals.icu Settings → Apps.").joinToString(" "))
+        val job =
+            scope.launch(start = CoroutineStart.LAZY) {
+                var claimedSaving = false
+                var issuedToken: String? = null
+                var connected = false
+                try {
+                    val authorization = authorizeOAuth(oauthClientId)
+                    if (!claim({ it.saving }) { it.copy(saving = true, oauthConnecting = false) }) return@launch
+                    claimedSaving = true
+                    val token =
+                        services.clientFor("").use { it.exchangeOAuthCode(oauthClientId, authorization.code, authorization.verifier) }
+                    issuedToken = token.accessToken
+                    val granted =
+                        token.scope
+                            .split(",")
+                            .map { it.trim() }
+                            .toSet()
+                    require(
+                        OAUTH_SCOPES.split(",").all { required ->
+                            required in granted || required.endsWith(":READ") && required.replace(":READ", ":WRITE") in granted
+                        },
+                    ) {
+                        "Not all required permissions were granted. Reconnect and allow every requested permission."
+                    }
+                    withContext(NonCancellable) {
+                        val error = connect(token.accessToken, token.athlete.id, oauth = true)
+                        connected = error == null
+                        mutableState.update { it.copy(error = error) }
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: IntervalsApiException) {
+                    fail(
+                        if (e.path == "/oauth/token" && e.status != null) {
+                            "Sign-in failed. The app may be awaiting intervals.icu approval; use an API key in the meantime."
+                        } else {
+                            "Could not complete sign-in: ${e.message}"
+                        },
+                    )
+                } catch (e: IOException) {
+                    fail("Could not complete sign-in: ${e.message}")
+                } catch (e: IllegalArgumentException) {
+                    fail(e.message)
+                } catch (e: IllegalStateException) {
+                    fail(e.message)
+                } finally {
+                    if (issuedToken != null && !connected) {
+                        val revoked = withContext(NonCancellable) { services.clientFor(issuedToken, true).use { revoke(it) } }
+                        if (!revoked) {
+                            mutableState.update {
+                                it.copy(
+                                    error =
+                                        listOfNotNull(
+                                            it.error,
+                                            "Revoke RunningCoach in intervals.icu Settings → Apps.",
+                                        ).joinToString(" "),
+                                )
+                            }
                         }
                     }
+                    mutableState.update { it.copy(saving = if (claimedSaving) false else it.saving, oauthConnecting = false) }
                 }
-                mutableState.update { it.copy(saving = if (claimedSaving) false else it.saving, oauthConnecting = false) }
             }
-        }
         oauthJob = job
         job.start()
         return job

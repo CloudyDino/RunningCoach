@@ -138,7 +138,11 @@ class ConnectHolderTest {
             assertNull(secrets.entries[OAUTH_TOKEN_ACCOUNT])
             assertEquals("/disconnect-app", server.requests.last().path)
             assertEquals("Bearer synthetic-oauth-token", server.requests.last().headers[HttpHeaders.Authorization])
-            assertFalse(holder.state.value.error.orEmpty().contains("Revoke RunningCoach"))
+            assertFalse(
+                holder.state.value.error
+                    .orEmpty()
+                    .contains("Revoke RunningCoach"),
+            )
         }
 
     @Test
@@ -156,7 +160,11 @@ class ConnectHolderTest {
             holder.signInOAuth().join()
 
             assertNull(secrets.entries[OAUTH_TOKEN_ACCOUNT])
-            assertTrue(holder.state.value.error.orEmpty().contains("Settings → Apps"))
+            assertTrue(
+                holder.state.value.error
+                    .orEmpty()
+                    .contains("Settings → Apps"),
+            )
         }
 
     @Test
@@ -214,8 +222,16 @@ class ConnectHolderTest {
             if (status == 401) {
                 assertNull(holder.state.value.error)
             } else {
-                assertTrue(holder.state.value.error.orEmpty().contains("Token removed from this computer"))
-                assertTrue(holder.state.value.error.orEmpty().contains("Settings → Apps"))
+                assertTrue(
+                    holder.state.value.error
+                        .orEmpty()
+                        .contains("Token removed from this computer"),
+                )
+                assertTrue(
+                    holder.state.value.error
+                        .orEmpty()
+                        .contains("Settings → Apps"),
+                )
             }
             assertEquals(1, server.requests.size)
         }
@@ -233,7 +249,11 @@ class ConnectHolderTest {
 
             assertNull(holder.state.value.session)
             assertNull(secrets.entries[OAUTH_TOKEN_ACCOUNT])
-            assertTrue(holder.state.value.error.orEmpty().contains("Settings → Apps"))
+            assertTrue(
+                holder.state.value.error
+                    .orEmpty()
+                    .contains("Settings → Apps"),
+            )
             assertEquals(1, server.requests.size)
         }
 
@@ -250,7 +270,11 @@ class ConnectHolderTest {
 
             assertNull(holder.state.value.session)
             assertNull(secrets.entries[OAUTH_TOKEN_ACCOUNT])
-            assertTrue(holder.state.value.error.orEmpty().contains("Settings → Apps"))
+            assertTrue(
+                holder.state.value.error
+                    .orEmpty()
+                    .contains("Settings → Apps"),
+            )
             assertEquals(1, server.requests.size)
         }
 
@@ -265,7 +289,11 @@ class ConnectHolderTest {
             holder.restore().join()
             holder.logout(clearLocalData = false).join()
             assertNotNull(holder.state.value.session)
-            assertTrue(holder.state.value.error.orEmpty().contains("Could not remove"))
+            assertTrue(
+                holder.state.value.error
+                    .orEmpty()
+                    .contains("Could not remove"),
+            )
             secrets.failOnDelete = false
             holder.logout(clearLocalData = false).join()
             assertNull(holder.state.value.session)
@@ -281,23 +309,32 @@ class ConnectHolderTest {
             val holder = holder(this)
             holder.restore().join()
             holder.replaceKey(TEST_API_KEY).join()
-            assertTrue(holder.state.value.keyError.orEmpty().contains("Disconnect OAuth"))
+            assertTrue(
+                holder.state.value.keyError
+                    .orEmpty()
+                    .contains("Disconnect OAuth"),
+            )
             assertNull(secrets.entries[API_KEY_ACCOUNT])
             assertEquals("synthetic-oauth-token", secrets.entries[OAUTH_TOKEN_ACCOUNT])
             assertTrue(server.requests.isEmpty())
-            holder.state.value.session?.close()
+            holder.state.value.session
+                ?.close()
         }
 
     @Test
     fun `API key connect cancels a waiting OAuth sign in`() =
         runTest {
             val started = CompletableDeferred<Unit>()
-            val holder = ConnectHolder(
-                AppServices({ server.engine }, secrets, PreferencesStore(prefsFile), Clock.systemUTC(), {}, {}),
-                this,
-                "synthetic-public-id",
-                { started.complete(Unit); awaitCancellation() },
-            )
+            val holder =
+                ConnectHolder(
+                    AppServices({ server.engine }, secrets, PreferencesStore(prefsFile), Clock.systemUTC(), {}, {}),
+                    this,
+                    "synthetic-public-id",
+                    {
+                        started.complete(Unit)
+                        awaitCancellation()
+                    },
+                )
             athleteOk("i900001")
             val signIn = holder.signInOAuth()
             started.await()
@@ -309,19 +346,24 @@ class ConnectHolderTest {
             assertFalse(holder.state.value.oauthConnecting)
             assertFalse(holder.state.value.oauth)
             assertNotNull(holder.state.value.session)
-            holder.state.value.session?.close()
+            holder.state.value.session
+                ?.close()
         }
 
     @Test
     fun `cancel stops a waiting OAuth sign in`() =
         runTest {
             val started = CompletableDeferred<Unit>()
-            val holder = ConnectHolder(
-                AppServices({ server.engine }, secrets, PreferencesStore(prefsFile), Clock.systemUTC(), {}, {}),
-                this,
-                "synthetic-public-id",
-                { started.complete(Unit); awaitCancellation() },
-            )
+            val holder =
+                ConnectHolder(
+                    AppServices({ server.engine }, secrets, PreferencesStore(prefsFile), Clock.systemUTC(), {}, {}),
+                    this,
+                    "synthetic-public-id",
+                    {
+                        started.complete(Unit)
+                        awaitCancellation()
+                    },
+                )
             val signIn = holder.signInOAuth()
             started.await()
             holder.cancelOAuth()
@@ -331,6 +373,7 @@ class ConnectHolderTest {
             assertFalse(holder.state.value.saving)
             assertNull(holder.state.value.error)
         }
+
     @Test
     fun `AC 70 saving stores the key in the secret store and the preferences file never contains it`() =
         runTest {

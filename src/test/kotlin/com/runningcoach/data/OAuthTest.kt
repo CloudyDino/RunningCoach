@@ -1,8 +1,8 @@
 package com.runningcoach.data
 
-import com.runningcoach.oauth.authorizationCode
 import com.runningcoach.oauth.OAUTH_SCOPES
 import com.runningcoach.oauth.OAuthAuthorizationError
+import com.runningcoach.oauth.authorizationCode
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.respondJson
 import io.ktor.http.HttpHeaders
@@ -45,9 +45,10 @@ class OAuthTest {
         assertFailsWith<IllegalArgumentException> {
             authorizationCode(mapOf("state" to listOf("state", "state"), "code" to listOf("code")), "state")
         }
-        val error = assertFailsWith<OAuthAuthorizationError> {
-            authorizationCode(mapOf("error" to listOf("access_denied")), "state")
-        }
+        val error =
+            assertFailsWith<OAuthAuthorizationError> {
+                authorizationCode(mapOf("error" to listOf("access_denied")), "state")
+            }
         assertEquals("Sign-in was declined.", error.message)
         assertFailsWith<IllegalArgumentException> {
             authorizationCode(mapOf("state" to listOf("wrong"), "error" to listOf("access_denied")), "state")
@@ -64,9 +65,10 @@ class OAuthTest {
         assertEquals("https", url.scheme)
         assertEquals("intervals.icu", url.host)
         assertEquals("/oauth/authorize", url.path)
-        val query = url.rawQuery.split("&").associate {
-            it.substringBefore("=") to URLDecoder.decode(it.substringAfter("="), Charsets.UTF_8)
-        }
+        val query =
+            url.rawQuery.split("&").associate {
+                it.substringBefore("=") to URLDecoder.decode(it.substringAfter("="), Charsets.UTF_8)
+            }
         assertEquals(
             mapOf(
                 "client_id" to "public id&",
@@ -123,6 +125,7 @@ class OAuthTest {
             val executor = Executors.newSingleThreadExecutor()
             try {
                 val result = executor.submit<String> { listener.receive("expected") }
+
                 fun request(line: String): String =
                     Socket(uri.host, uri.port).use { socket ->
                         socket.getOutputStream().write("$line\r\nHost: localhost\r\n\r\n".toByteArray())
@@ -141,7 +144,13 @@ class OAuthTest {
                 }
                 Socket(uri.host, uri.port).use { stalled ->
                     stalled.soTimeout = 1000
-                    assertTrue(stalled.getInputStream().bufferedReader().readText().contains("400 Bad Request"))
+                    assertTrue(
+                        stalled
+                            .getInputStream()
+                            .bufferedReader()
+                            .readText()
+                            .contains("400 Bad Request"),
+                    )
                 }
                 assertTrue(request("GET /?code=good&state=expected HTTP/1.1").contains("200 OK"))
                 assertEquals("good", result.get(3, TimeUnit.SECONDS))

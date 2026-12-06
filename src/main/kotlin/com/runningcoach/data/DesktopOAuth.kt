@@ -91,11 +91,16 @@ internal class OAuthLoopback(
         }
     }
 
-    private fun readCallback(socket: Socket, deadline: Long, expectedState: String): String? {
+    private fun readCallback(
+        socket: Socket,
+        deadline: Long,
+        expectedState: String,
+    ): String? {
         try {
             val input = socket.getInputStream()
             val readDeadline = minOf(deadline, System.nanoTime() + connectionTimeoutMillis.toLong() * 1_000_000)
             var total = 0
+
             fun line(): String {
                 val text = StringBuilder()
                 while (true) {
@@ -142,7 +147,10 @@ internal class OAuthLoopback(
         return remaining.coerceAtMost(Int.MAX_VALUE.toLong()).toInt().coerceAtLeast(1)
     }
 
-    private fun respondSafely(socket: Socket, success: Boolean) {
+    private fun respondSafely(
+        socket: Socket,
+        success: Boolean,
+    ) {
         try {
             respond(socket.getOutputStream(), success)
         } catch (e: IOException) {
