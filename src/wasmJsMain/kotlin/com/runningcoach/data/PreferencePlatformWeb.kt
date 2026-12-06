@@ -1,6 +1,5 @@
 package com.runningcoach.data
 
-import kotlinx.datetime.LocalDate
 import org.kotlincrypto.hash.md.MD5
 import kotlin.uuid.Uuid
 
@@ -13,11 +12,3 @@ internal actual fun legacyAwayPeriodId(seed: String): String {
 }
 
 internal actual fun newAwayPeriodId(): String = Uuid.random().toString()
-
-internal actual fun isValidStoredDate(date: String): Boolean =
-    try {
-        LocalDate.parse(date)
-        true
-    } catch (e: IllegalArgumentException) {
-        false
-    }

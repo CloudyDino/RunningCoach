@@ -28,8 +28,10 @@ class PreferenceRecordsCommonTest {
 
     @Test
     fun storedDatesRequireAValidIsoDate() {
-        listOf("2024-02-29", "2026-12-31", "2000-02-29").forEach { assertTrue(isValidStoredDate(it), it) }
-        listOf("2023-02-29", "1900-02-29", "2026-13-01", "2026-01-32", "2026-1-01", "").forEach {
+        listOf("2024-02-29", "2026-12-31", "2000-02-29", "0000-01-01", "-0001-12-31", "+10000-01-01").forEach {
+            assertTrue(isValidStoredDate(it), it)
+        }
+        listOf("2023-02-29", "1900-02-29", "2026-13-01", "2026-01-32", "2026-1-01", "10000-01-01", "").forEach {
             assertFalse(isValidStoredDate(it), it)
         }
     }
