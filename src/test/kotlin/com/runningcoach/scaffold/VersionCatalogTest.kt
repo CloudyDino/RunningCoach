@@ -45,9 +45,9 @@ class VersionCatalogTest {
         val catalog = RepoFiles.read("gradle/libs.versions.toml")
         val ref =
             assertNotNull(
-                Regex("""(?m)^\S+\s*=\s*\{[^}]*id\s*=\s*"org\.jetbrains\.kotlin\.jvm"[^}]*version\.ref\s*=\s*"([^"]+)"""")
+                Regex("""(?m)^\S+\s*=\s*\{[^}]*id\s*=\s*"org\.jetbrains\.kotlin\.multiplatform"[^}]*version\.ref\s*=\s*"([^"]+)"""")
                     .find(catalog),
-                "Catalog has no org.jetbrains.kotlin.jvm plugin with a version.ref",
+                "Catalog has no org.jetbrains.kotlin.multiplatform plugin with a version.ref",
             ).groupValues[1]
         val version =
             assertNotNull(

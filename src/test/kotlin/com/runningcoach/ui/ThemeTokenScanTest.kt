@@ -5,22 +5,44 @@ import com.runningcoach.ui.theme.DarkExtended
 import com.runningcoach.ui.theme.LightExtended
 import com.runningcoach.ui.theme.SPAN_TINT_ALPHA
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** Screens take colours, sizes and type from theme roles and tokens, never literals (DESIGN.md). */
 class ThemeTokenScanTest {
-    private val ui = "src/main/kotlin/com/runningcoach/ui"
+    @TempDir
+    lateinit var dir: File
+
+    private fun uiSource(path: String): String =
+        RepoFiles
+            .kotlinSources()
+            .single { it.path == "ui/$path" }
+            .file
+            .readText()
+
+    private fun literalCounts(repo: File = RepoFiles.root): Map<String, Int> =
+        RepoFiles
+            .kotlinSources(repo = repo)
+            .filter { it.path.startsWith("ui/") && !it.path.startsWith("ui/theme/") }
+            .associate { source ->
+                source.path.removePrefix("ui/") to
+                    source.file
+                        .readLines()
+                        .map { it.trim() }
+                        .count { LITERAL.containsMatchIn(it) && !NAMED_CONSTANT.containsMatchIn(it) }
+            }
 
     @Test
     fun `the light tint and the hatch are theme roles DESIGN md documents and every span bar is drawn with (AC 23)`() {
         val design = RepoFiles.read("docs/DESIGN.md")
         listOf("spanLightAlpha", "spanHatch").forEach { assertTrue("`$it`" in design, "DESIGN.md names $it") }
-        val spanBar = RepoFiles.read("$ui/components/Data.kt")
+        val spanBar = uiSource("components/Data.kt")
         listOf("ext.spanLightAlpha", "ext.spanHatch").forEach { assertTrue(it in spanBar, "SpanBar reads $it") }
         // SpanBar draws neither unless asked, so the calendar must pass each span's own flags.
-        val screen = RepoFiles.read("$ui/CalendarScreen.kt")
+        val screen = uiSource("CalendarScreen.kt")
         listOf("light", "hatched").forEach { flag ->
             assertTrue(Regex("""\b$flag\s*=\s*\w+\.$flag\b""").containsMatchIn(screen), "CalendarScreen passes $flag")
         }
@@ -39,22 +61,24 @@ class ThemeTokenScanTest {
                 .lines()
                 .filter { it.isNotBlank() && !it.startsWith("#") }
                 .associate { it.substringBefore('\t') to it.substringAfter('\t').toInt() }
-        val uiDir = RepoFiles.file(ui)
-        val counts =
-            uiDir
-                .walkTopDown()
-                .onEnter { it.name != "theme" }
-                .filter { it.isFile && it.extension == "kt" }
-                .associate { file ->
-                    file.relativeTo(uiDir).invariantSeparatorsPath to
-                        file.readLines().map { it.trim() }.count { LITERAL.containsMatchIn(it) && !NAMED_CONSTANT.containsMatchIn(it) }
-                }
+        val counts = literalCounts()
         assertTrue("App.kt" in counts && "components/Inputs.kt" in counts, "the scan reaches the UI sources: ${counts.keys}")
 
         val risen = counts.filter { (file, count) -> count > (baseline[file] ?: 0) }.map { (file, count) -> "$file: $count" }
         assertEquals(emptyList(), risen, "use a theme role or token, or a named constant, instead (DESIGN.md)")
         val fallen = baseline.filter { (file, count) -> (counts[file] ?: 0) < count }.map { (file, _) -> "$file: ${counts[file] ?: 0}" }
         assertEquals(emptyList(), fallen, "lower these counts in $BASELINE")
+    }
+
+    @Test
+    fun `literal scan finds violations in common and web source sets`() {
+        listOf("commonMain" to "Common", "wasmJsMain" to "Web").forEach { (set, name) ->
+            File(dir, "src/$set/kotlin/com/runningcoach/ui/$name.kt").apply {
+                parentFile.mkdirs()
+                writeText("Modifier.padding(2.dp)")
+            }
+        }
+        assertEquals(mapOf("Common.kt" to 1, "Web.kt" to 1), literalCounts(dir))
     }
 
     @Test
@@ -91,7 +115,7 @@ class ThemeTokenScanTest {
     @Test
     fun `the new screens use only theme roles, tokens, the type scale and shared components (AC 205)`() {
         for (file in NEW_UI_FILES) {
-            val lines = RepoFiles.read("$ui/$file").lines()
+            val lines = uiSource(file).lines()
             assertEquals(emptyList(), lines.filter { LITERAL.containsMatchIn(it) }, file)
             // Colours, sizes and raw Material controls come only through these imports; the shared components wrap the rest.
             val composeImports = lines.filter { it.startsWith("import androidx.compose.") }.map { it.removePrefix("import ") }

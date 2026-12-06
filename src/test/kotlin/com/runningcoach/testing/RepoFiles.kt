@@ -26,4 +26,33 @@ object RepoFiles {
             .onEnter { it == root || it.name !in skippedDirs }
             .filter { it.isFile && it.name.endsWith(".gradle.kts") }
             .toList()
+
+    data class KotlinSource(
+        val file: File,
+        val path: String,
+    )
+
+    /** Kotlin files in all project source sets; paths are relative to the application package when applicable. */
+    fun kotlinSources(
+        tests: Boolean = false,
+        repo: File = root,
+    ): List<KotlinSource> {
+        val roots =
+            repo
+                .walkTopDown()
+                .onEnter { it == repo || it.name !in skippedDirs }
+                .filter { it.isDirectory && it.name == "kotlin" && it.parentFile?.parentFile?.name == "src" }
+                .filter { it.parentFile.name.contains("test", ignoreCase = true) == tests }
+                .toList()
+        val files =
+            roots.flatMap { sourceRoot ->
+                sourceRoot
+                    .walkTopDown()
+                    .filter { it.isFile && it.extension == "kt" }
+                    .map { KotlinSource(it, it.relativeTo(sourceRoot).invariantSeparatorsPath.removePrefix("com/runningcoach/")) }
+                    .toList()
+            }
+        check(files.map { it.path }.toSet().size == files.size) { "Duplicate Kotlin paths across source sets" }
+        return files
+    }
 }

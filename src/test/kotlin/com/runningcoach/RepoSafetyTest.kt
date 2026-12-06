@@ -25,13 +25,10 @@ class RepoSafetyTest {
     fun `no test source references a real Ktor engine`() {
         // This file is left out: it names the engines plainly to test its own patterns, and builds no client.
         val sources =
-            RepoFiles.root
-                .walkTopDown()
-                .onEnter { it == RepoFiles.root || it.name !in setOf(".git", ".gradle", ".kotlin", ".idea", ".sdlc", "build", "out") }
-                .filter { it.isDirectory && it.name == "kotlin" && it.parentFile?.parentFile?.name == "src" }
-                .filter { it.parentFile.name.contains("test", ignoreCase = true) }
-                .flatMap { it.walkTopDown() }
-                .filter { it.isFile && it.extension == "kt" && it.name != "RepoSafetyTest.kt" }
+            RepoFiles
+                .kotlinSources(tests = true)
+                .map { it.file }
+                .filter { it.name != "RepoSafetyTest.kt" }
                 .toList()
         assertTrue(sources.any { it.name == "IntervalsClientTest.kt" }, "scan did not reach the test sources")
 
@@ -49,8 +46,8 @@ class RepoSafetyTest {
 
     @Test
     fun `the engine patterns catch real engine usage`() {
-        val engineImport = "import io.ktor.client.engine.cio.CIO"
-        val factoryCalls = listOf("CIO.create()", "HttpClient(OkHttp)", "Darwin.create { }", "HttpClient(Java) {")
+        val engineImports = listOf("import io.ktor.client.engine.cio.CIO", "import io.ktor.client.engine.js.Js")
+        val factoryCalls = listOf("CIO.create()", "HttpClient(OkHttp)", "Darwin.create { }", "HttpClient(Java) {", "HttpClient(Js)")
         val engineLessCalls =
             listOf(
                 "HttpClient()",
@@ -63,7 +60,7 @@ class RepoSafetyTest {
         val engineBackedCalls =
             listOf("HttpClient(engine)", "HttpClient(server.engine)", "HttpClient(MockEngine { respondOk() })", "IntervalsClient(engine,")
 
-        assertTrue(enginePackage.containsMatchIn(engineImport), engineImport)
+        engineImports.forEach { assertTrue(enginePackage.containsMatchIn(it), it) }
         factoryCalls.forEach { assertTrue(engineFactory.containsMatchIn(it), it) }
         engineLessCalls.forEach { assertTrue(engineLessClient.containsMatchIn(it), it) }
         engineBackedCalls.forEach { call ->

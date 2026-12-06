@@ -235,29 +235,12 @@ class WriteSafetyTest {
         dir: String = "",
         repo: File = RepoFiles.root,
     ): Map<String, String> {
-        val roots =
-            repo
-                .walkTopDown()
-                .onEnter { it == repo || it.name !in setOf(".git", ".gradle", ".kotlin", ".idea", ".sdlc", "build", "out") }
-                .filter { it.isDirectory && it.name == "kotlin" && it.parentFile?.parentFile?.name == "src" }
-                .filterNot { it.parentFile.name.contains("test", ignoreCase = true) }
-                .toList()
-        val files =
-            roots.flatMap { root ->
-                root
-                    .walkTopDown()
-                    .filter { it.isFile && it.extension == "kt" }
-                    .map { root to it }
-                    .toList()
-            }
-        val entries =
-            files.map { (root, file) ->
-                val relative = file.relativeTo(root).invariantSeparatorsPath
-                relative.removePrefix("com/runningcoach/") to file.readText()
-            }
-        assertEquals(entries.size, entries.map { it.first }.toSet().size, "duplicate production paths across source sets")
-        val selected = entries.filter { (path, _) -> dir.isEmpty() || path.startsWith("$dir/") }.toMap()
-        assertTrue(selected.isNotEmpty(), "no production sources under $dir in $roots")
+        val selected =
+            RepoFiles
+                .kotlinSources(repo = repo)
+                .filter { dir.isEmpty() || it.path.startsWith("$dir/") }
+                .associate { it.path to it.file.readText() }
+        assertTrue(selected.isNotEmpty(), "no production sources under $dir in $repo")
         return selected
     }
 
@@ -477,6 +460,7 @@ class WriteSafetyTest {
                     engine.execute(data)
                     window.fetch(url)
                     XMLHttpRequest()
+                    WebSocket(url)
                     navigator.sendBeacon(url, data)
                     services.secretStore.delete(API_KEY_ACCOUNT)
                     import io.ktor.http.HttpMethod
@@ -488,7 +472,7 @@ class WriteSafetyTest {
             samples.values
                 .single()
                 .lines()
-                .take(9),
+                .take(10),
             flagged,
         )
 

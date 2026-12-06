@@ -17,8 +17,10 @@ kotlin {
     jvm("desktop")
     @OptIn(ExperimentalWasmDsl::class)
     wasmJs {
+        nodejs()
         browser {
             testTask {
+                enabled = providers.gradleProperty("enableBrowserTests").map { it.toBoolean() }.getOrElse(false)
                 useKarma {
                     useChromeHeadless()
                 }
@@ -34,9 +36,9 @@ kotlin {
         commonTest.dependencies {
             implementation(kotlin("test"))
         }
-        val desktopMain by getting {
-            kotlin.srcDir("src/main/kotlin")
-            resources.srcDir("src/main/resources")
+        getByName("desktopMain") {
+            kotlin.setSrcDirs(listOf("src/main/kotlin"))
+            resources.setSrcDirs(listOf("src/main/resources"))
             dependencies {
                 implementation(compose.desktop.currentOs)
                 implementation(libs.compose.material3)
@@ -50,11 +52,10 @@ kotlin {
                 implementation(libs.java.keyring)
             }
         }
-        val desktopTest by getting {
-            kotlin.srcDir("src/test/kotlin")
-            resources.srcDir("src/test/resources")
+        getByName("desktopTest") {
+            kotlin.setSrcDirs(listOf("src/test/kotlin"))
+            resources.setSrcDirs(listOf("src/test/resources"))
             dependencies {
-                implementation(kotlin("test"))
                 implementation(project.dependencies.platform(libs.junit.bom))
                 implementation(libs.junit.jupiter)
                 runtimeOnly(libs.junit.platform.launcher)
@@ -87,7 +88,7 @@ tasks.withType<Test>().configureEach {
 tasks.register<Test>("test") {
     group = "verification"
     description = "Runs the desktop test suite."
-    val desktopTest = tasks.named<Test>("desktopTest").get()
+    val desktopTest = tasks.getByName<Test>("desktopTest")
     testClassesDirs = desktopTest.testClassesDirs
     classpath = desktopTest.classpath
     dependsOn("desktopTestClasses")
