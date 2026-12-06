@@ -58,6 +58,11 @@ compose.desktop {
     application {
         mainClass = "com.runningcoach.MainKt"
 
+        // Extra ProGuard rules for the release build, on top of Compose's defaults (see the file for why).
+        buildTypes.release.proguard {
+            configurationFiles.from(project.file("proguard-rules.pro"))
+        }
+
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "RunningCoach"

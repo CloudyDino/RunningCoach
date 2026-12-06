@@ -288,7 +288,7 @@ class SpanEditorHolder(
                 else -> shown.name
             }
         return SpanFields(
-            AvailabilityCategory.valueOf(editor.kind.name),
+            categoryOf(editor.kind),
             editor.first,
             editor.last,
             editor.availability,
@@ -418,3 +418,15 @@ internal val SpanWriteResult.mayHaveWritten: Boolean
 
 /** [span]'s covered days as the calendar's span detail shows them. */
 internal fun spanDates(span: CalendarSpan): String = SpanEntry(span, span.first).dates
+
+/**
+ * The event category the editor writes for [kind]. Mapped explicitly rather than by `valueOf`, whose reflective lookup
+ * of `values()` the release build's ProGuard step can strip. The editor never offers an away period.
+ */
+internal fun categoryOf(kind: SpanKind): AvailabilityCategory =
+    when (kind) {
+        SpanKind.SICK -> AvailabilityCategory.SICK
+        SpanKind.INJURED -> AvailabilityCategory.INJURED
+        SpanKind.HOLIDAY -> AvailabilityCategory.HOLIDAY
+        SpanKind.AWAY -> error("An away period is not an intervals.icu event")
+    }
