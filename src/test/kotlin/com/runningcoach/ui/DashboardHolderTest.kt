@@ -44,13 +44,42 @@ class DashboardHolderTest {
     private val clock = Clock.fixed(Instant.parse("2027-03-03T12:00:00Z"), ZoneOffset.UTC)
     private val today = LocalDate.of(2027, 3, 3)
 
-    private fun session(vararg coached: String) =
-        AthleteSession(
-            testClient(server),
-            OWNER,
-            listOf(OWNER, *coached),
-            AppServices({ server.engine }, InMemorySecretStore(), PreferencesStore(dir.resolve("preferences.json")), clock, {}, {}),
-        )
+    private fun session(
+        vararg coached: String,
+        clock: Clock = this.clock,
+    ) = AthleteSession(
+        testClient(server),
+        OWNER,
+        listOf(OWNER, *coached),
+        AppServices({ server.engine }, InMemorySecretStore(), PreferencesStore(dir.resolve("preferences.json")), clock, {}, {}),
+    )
+
+    @Test
+    fun `QA-18 near the coach's midnight the dashboard reads the athlete's own today and shows their morning run`() =
+        runTest {
+            // The computer is in Chicago at 23:30 on Fri 5 Mar; the athlete is in London, already Sat 6 Mar 05:30.
+            val chicago = Clock.fixed(Instant.parse("2027-03-06T05:30:00Z"), java.time.ZoneId.of("America/Chicago"))
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"timezone":"Europe/London"}""")
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/activities",
+                body = """[{"id":"dawn","start_date_local":"2027-03-06T05:00:00","type":"Run","distance":6400}]""",
+            )
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
+            val session = session(clock = chicago)
+            val holder = DashboardHolder(session, backgroundScope)
+
+            holder.refresh().join()
+
+            assertEquals(LocalDate.of(2027, 3, 6), holder.state.value.today)
+            assertEquals(
+                listOf("dawn"),
+                holder.state.value.recent
+                    .map { it.id },
+            )
+            session.close()
+        }
 
     @Test
     fun `AC 78 the dashboard queries today minus 12 weeks through today and lists activities newest first`() =
