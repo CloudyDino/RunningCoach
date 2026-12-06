@@ -328,7 +328,7 @@ class ScreenshotsTest {
     /**
      * An actionable Away card on a plan built here (SPEC AC 62, 69, 214): a week's away period, its diff, the goal line,
      * the one line of what Apply rewrites in intervals.icu, read as the card was built, and Apply, below the advisory card
-     * of the calendar's injury.
+     * of the calendar's family trip.
      * Wide, the diff has a Date, Now and Proposed column; below the Medium width each row stacks Now above Proposed.
      */
     @Test
@@ -356,7 +356,7 @@ class ScreenshotsTest {
                 AppTab.SUGGESTIONS,
                 ownerSettings = AthleteSettings(awayPeriods = listOf(AwayPeriodRecord("$AWAY_FIRST", "${AWAY_FIRST.plusDays(6)}"))),
                 plans = mapOf("$FOLDER" to record),
-                // The injury's row opens to its card, then the away period's, each its first row still closed.
+                // The trip's row opens to its Away card, then the away period's, each its first row still closed.
                 steps = listOf({ it.click(it.bounds("Review").center) }, { it.click(it.bounds("Review").center) }),
                 inspect = { scene ->
                     shown = scene.has("21–27 Dec") && scene.has("Apply") && scene.nodes().any { n -> n.labels().any { REWRITES in it } }
@@ -494,7 +494,7 @@ class ScreenshotsTest {
             ownerSettings =
                 anchored.copy(awayPeriods = listOf(AwayPeriodRecord("$TAPER_AWAY_FIRST", "${TAPER_AWAY_FIRST.plusDays(9)}"))),
             plans = mapOf("$FOLDER" to realignable),
-            // The injury's and the away period's rows open to their cards; the away period's Realign action opens the card.
+            // The trip's and the away period's rows open to their cards; the away period's Realign action opens the card.
             steps =
                 listOf(
                     { it.click(it.bounds("Review").center) },
@@ -668,8 +668,8 @@ class ScreenshotsTest {
     }
 
     /**
-     * Settings → Time off and injuries listing the calendar's injury from intervals.icu, an Unavailable and a Limited away
-     * period with their notes and a resolved injury report, each with Edit and Delete (SPEC AC 5, 6, 204; availability
+     * Settings → Time off and injuries listing the calendar's holiday from intervals.icu, an Unavailable and a Limited
+     * away period with their notes and a resolved injury report, each with Edit and Delete (SPEC AC 5, 6, 204; availability
      * SPEC AC 59–63).
      */
     @Test
@@ -691,6 +691,8 @@ class ScreenshotsTest {
                     listOf(
                         "Time off and injuries",
                         TimeOffHolder.ADD_FROM_CALENDAR,
+                        "Holiday · Sat 12 Dec 2026 – Tue 15 Dec 2026",
+                        "Visiting family; no running",
                         "Limited · ≤ 45 min · This app",
                         "Unavailable · This app",
                         "Unavailable · intervals.icu",
@@ -703,7 +705,7 @@ class ScreenshotsTest {
 
     /**
      * A December grid shading an away period from the preferences hatched, a LIMITED sick event with its cap and a NORMAL
-     * holiday in the lighter tint, beside the UNAVAILABLE injury (SPEC AC 20–22, 204).
+     * holiday in the lighter tint, beside the UNAVAILABLE family trip (SPEC AC 20–22, 204).
      */
     @Test
     fun `render the calendar with an away period and LIMITED and NORMAL spans`() {
@@ -739,7 +741,12 @@ class ScreenshotsTest {
                 events = events,
                 inspect = { scene ->
                     shown =
-                        listOf("Away · Family visit", "Sick · Head cold · Limited ≤ 30 min", "Holiday · Work trip").all { scene.has(it) }
+                        listOf(
+                            "Away · Family visit",
+                            "Sick · Head cold · Limited ≤ 30 min",
+                            "Holiday · Family trip",
+                            "Holiday · Work trip",
+                        ).all { scene.has(it) }
                 },
             )
             assertTrue(shown, theme)
@@ -747,8 +754,8 @@ class ScreenshotsTest {
     }
 
     /**
-     * The drawer's move of a workout (move SPEC AC 22–29, 65, 114): a move with no rule conflict; Sunday's long run swapped
-     * with Thursday's easy run, beside Wednesday's session and onto the injury, with its two violations; the same with
+     * The drawer's move of a workout (move SPEC AC 22–29, 65, 114): a move with no rule conflict; Sunday's long run moved
+     * onto the family trip with its Unavailable day violation; the same with
      * "Accept deviation" checked and a reason; the next Sunday's long run moved into this week, whose long volume rule
      * label wraps (user feedback 2026-12-05); and a moved workout's accepted deviation line.
      */
@@ -766,13 +773,13 @@ class ScreenshotsTest {
                 },
                 "dark-1440-calendar-move-violation" to { holder ->
                     holder.select(holder.entryOf(sunday.id))
-                    holder.chooseMoveDate(dateOf(thursday))?.join()
+                    holder.chooseMoveDate(FAMILY_TRIP_START.plusDays(2))?.join()
                 },
                 "dark-1440-calendar-move-deviation" to { holder ->
                     holder.select(holder.entryOf(sunday.id))
-                    holder.chooseMoveDate(dateOf(thursday))?.join()
+                    holder.chooseMoveDate(FAMILY_TRIP_START.plusDays(2))?.join()
                     holder.setDeviationAccepted(true)
-                    holder.setDeviationReason("Long run before the family visit; Thursday is my only free morning")
+                    holder.setDeviationReason("Long run during the family trip; Thursday is my only free morning")
                 },
             )
         for ((name, steps) in shots) {
@@ -783,6 +790,16 @@ class ScreenshotsTest {
                         ?.preview != null,
                     name,
                 )
+                if (name != "dark-1440-calendar-move-preview") {
+                    assertTrue(
+                        holder.state.value.move
+                            ?.preview
+                            ?.check
+                            ?.violations
+                            ?.any { it.label == "Unavailable day" } == true,
+                        name,
+                    )
+                }
             }
         }
         // Built under a 40 mi ceiling and 35 mi levels, both of which this week passes once the next Sunday's long run joins
@@ -1143,7 +1160,7 @@ class ScreenshotsTest {
 
     private inline fun <reified T> json(value: T): String = IntervalsJson.encodeToString(value)
 
-    /** The synthetic athletes' intervals.icu, their calendars holding [extraEvents] besides the plan and the injury. */
+    /** The synthetic athletes' intervals.icu, their calendars holding [extraEvents] besides the plan and family trip. */
     private fun syntheticServer(extraEvents: List<EventDto>): FakeIntervalsServer {
         val server = FakeIntervalsServer()
         NAMES.forEach { (id, name) -> server.onJson(HttpMethod.Get, "/athlete/$id", body = json(AthleteDto(id, name))) }
@@ -1269,16 +1286,17 @@ class ScreenshotsTest {
 
     private fun dateOf(w: W) = PLAN_START.plusDays(w.day.toLong())
 
-    /** The plan's workouts, and an injury from Saturday to Tuesday that crosses a week row and dims its workouts. */
+    /** The plan's workouts, and a family trip from Saturday to Tuesday that crosses a week row and dims its workouts. */
     private fun events() =
         workouts.map { w -> EventDto(5000L + w.day, "WORKOUT", "${dateOf(w)}T00:00:00", w.name, FOLDER, w.id) } +
             EventDto(
                 9001,
-                "INJURED",
-                "${INJURY_START}T00:00:00",
-                "Calf strain",
-                endDateLocal = "${INJURY_START.plusDays(INJURY_DAYS)}T00:00:00",
-                description = "Tight left calf after the long run; physio on Monday.",
+                "HOLIDAY",
+                "${FAMILY_TRIP_START}T00:00:00",
+                "Family trip",
+                endDateLocal = "${FAMILY_TRIP_START.plusDays(FAMILY_TRIP_DAYS)}T00:00:00",
+                description = "Visiting family; no running",
+                trainingAvailability = "UNAVAILABLE",
             )
 
     /** Twelve weeks of history before the plan, then the plan's completed workouts (one missed). */
@@ -1371,8 +1389,8 @@ class ScreenshotsTest {
         const val WEEKS = 16
         const val TIME_OFF_WEEK_INDEX = 2
         val PLAN_START: LocalDate = LocalDate.of(2026, 11, 30)
-        val INJURY_START: LocalDate = LocalDate.of(2026, 12, 12)
-        const val INJURY_DAYS = 4L
+        val FAMILY_TRIP_START: LocalDate = LocalDate.of(2026, 12, 12)
+        const val FAMILY_TRIP_DAYS = 4L
         val AWAY_FIRST: LocalDate = LocalDate.of(2026, 12, 21)
 
         // An Unavailable week with a note, and a Limited conference in January.
@@ -1396,7 +1414,7 @@ class ScreenshotsTest {
         const val REALIGN_CEILING_MILES = 40
         const val REALIGN_HEIGHT = 2000
 
-        // A 1:45:00 half-marathon goal; tall enough for the injury's card and the away period's below it.
+        // A 1:45:00 half-marathon goal; tall enough for the family trip's card and the away period's below it.
         const val HALF_GOAL_SEC = 6300
 
         // The review sheet's synthetic figures: workouts added and removed, and the goal moved by 63 s.
