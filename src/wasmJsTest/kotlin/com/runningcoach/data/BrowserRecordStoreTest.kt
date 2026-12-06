@@ -142,38 +142,38 @@ class BrowserRecordStoreTest {
             } finally {
                 deleteDatabase(name).await()
             }
+        }
 
-            @Test
-            fun failedBackupImportDoesNotPartiallyWrite() =
-                runTest {
-                    installIndexedDb(indexedDB, IDBObjectStore)
-                    val name = "runningcoach-test-${Uuid.random()}"
-                    try {
-                        val store = BrowserPreferencesStore(name)
-                        assertTrue(store.createAfterHistoryVerified(preferences))
-                        val imported =
-                            preferences.copy(
-                                plans =
-                                    preferences.plans + ("701" to preferences.plans.getValue("700").copy(folderId = 701)),
-                            )
-                        val backup = BrowserPreferencesBackup(store)
-                        val file =
-                            backup.export(
-                                BrowserPreferencesStore.Snapshot("source", imported),
-                                Instant.parse("2026-12-01T12:00:00Z"),
-                            )
-                        val review = backup.review(file, "i1", setOf("i1", "i2")) as BrowserPreferencesBackup.Review.Ready
-                        val originalPut = injectQuotaFailure()
-                        try {
-                            assertFails { backup.importAfterConfirmation(review) }
-                        } finally {
-                            restorePut(originalPut)
-                        }
-                        assertEquals(preferences, store.load("i1")?.preferences)
-                    } finally {
-                        deleteDatabase(name).await()
-                    }
+    @Test
+    fun failedBackupImportDoesNotPartiallyWrite() =
+        runTest {
+            installIndexedDb(indexedDB, IDBObjectStore)
+            val name = "runningcoach-test-${Uuid.random()}"
+            try {
+                val store = BrowserPreferencesStore(name)
+                assertTrue(store.createAfterHistoryVerified(preferences))
+                val imported =
+                    preferences.copy(
+                        plans =
+                            preferences.plans + ("701" to preferences.plans.getValue("700").copy(folderId = 701)),
+                    )
+                val backup = BrowserPreferencesBackup(store)
+                val file =
+                    backup.export(
+                        BrowserPreferencesStore.Snapshot("source", imported),
+                        Instant.parse("2026-12-01T12:00:00Z"),
+                    )
+                val review = backup.review(file, "i1", setOf("i1", "i2")) as BrowserPreferencesBackup.Review.Ready
+                val originalPut = injectQuotaFailure()
+                try {
+                    assertFails { backup.importAfterConfirmation(review) }
+                } finally {
+                    restorePut(originalPut)
                 }
+                assertEquals(preferences, store.load("i1")?.preferences)
+            } finally {
+                deleteDatabase(name).await()
+            }
         }
 
     @Test
