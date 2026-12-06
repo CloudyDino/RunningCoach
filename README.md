@@ -23,6 +23,7 @@ The screenshots use made-up athletes.
   easy and harder running, today's workout as a zone profile, readiness from HRV, resting heart rate and sleep against
   your normal range, and a month calendar of the applied plan with each workout's steps. Away periods are shaded hatched, Limited days name their cap, and sick, injured or
   holiday events you can still train through are shaded lighter.
+- **Fitness**: the Dashboard charts intervals.icu's own Fitness, Fatigue, Form and ramp rate, 6 weeks back and 2 ahead.
 - **Plan types**: the **Plan** screen builds four kinds of plan with the Daniels or Norwegian Singles method:
   - **Race**: builds to a peak, then tapers to race day over a taper set by the race distance: Daniels tapers a 5K or
     10K in race week, keeping one threshold session, a 15K or half over two weeks and a marathon over three; Singles

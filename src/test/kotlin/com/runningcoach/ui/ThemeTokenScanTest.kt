@@ -105,7 +105,7 @@ class ThemeTokenScanTest {
 
         /**
          * The Away periods section, plan-type fields, Down weeks select, plan notes, the Away and Realign cards, the
-         * suggestions triage and Realign chart data, the Dashboard's season, readiness and suggestions summary data, the
+         * suggestions triage and Realign chart data, the Dashboard's season, readiness, fitness and suggestions summary data, the
          * plan builder's preview checklist, form state and shown errors, the span editor and the time off list.
          */
         val NEW_UI_FILES =
@@ -119,6 +119,7 @@ class ThemeTokenScanTest {
                 "RealignWeeks.kt",
                 "Season.kt",
                 "DashboardReadiness.kt",
+                "DashboardFitness.kt",
                 "SuggestionSummary.kt",
                 "PreviewChecklist.kt",
                 "FormErrors.kt",

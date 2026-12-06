@@ -77,6 +77,7 @@ data class PlanContext(
  * applied plan, which the training-plan read knows even when the calendar around today could not be read (QA-17).
  * [ceilingM] is the effective ceiling the weekly chart marks, null for none; [loadedAt] is when the last load finished
  * reading everything, kept as it was by a load that could not (QA-17: never "Updated just now" over a failed read).
+ * [wellness] runs through today; [fitness] is null until wellness is read.
  */
 data class DashboardState(
     val loading: Boolean = false,
@@ -85,6 +86,7 @@ data class DashboardState(
     val recent: List<RunActivity> = emptyList(),
     val weeks: List<WeekVolume> = emptyList(),
     val wellness: List<WellnessSeries> = emptyList(),
+    val fitness: FitnessView? = null,
     val plan: PlanContext? = null,
     val planUnavailable: Boolean = false,
     val noPlanApplied: Boolean = false,
@@ -122,9 +124,10 @@ class DashboardHolder(
     }
 
     /**
-     * Reloads activities and wellness for today − [DASHBOARD_WEEKS] weeks through today (AC 78), dropping any load in
-     * progress, then the calendar and applied plan around today; a plan that cannot be read leaves [DashboardState.plan]
-     * null and sets [DashboardState.planUnavailable].
+     * Reloads activities for today − [DASHBOARD_WEEKS] weeks through today (AC 78) and wellness from then through
+     * today + [FITNESS_WEEKS_AHEAD] weeks, one read for the tiles and the Fitness card, dropping any load in progress;
+     * then the calendar and applied plan around today. A plan that cannot be read leaves [DashboardState.plan] null and
+     * sets [DashboardState.planUnavailable].
      */
     fun refresh(): Job =
         loads.launch {
@@ -133,13 +136,14 @@ class DashboardHolder(
             val today = session.today(trainingPlan)
             val from = today.minusWeeks(DASHBOARD_WEEKS.toLong())
             val activities = session.activities(from, today)
-            val wellness = session.wellness(from, today)
+            val wellness = session.wellness(from, today.plusWeeks(FITNESS_WEEKS_AHEAD))
             mutableState.update {
                 it.copy(
                     today = today,
                     recent = activities.filter { a -> a.type in RUN_TYPES }.sortedByDescending { a -> a.startDateLocal },
                     weeks = Analytics.weeklyVolumes(activities, from, today),
-                    wellness = Analytics.wellnessSeries(wellness),
+                    wellness = Analytics.wellnessSeries(wellness.filter { r -> r.date <= today }),
+                    fitness = fitnessView(wellness, today),
                 )
             }
             val prefs = preferences()

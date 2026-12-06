@@ -92,6 +92,7 @@ import com.runningcoach.ui.DayEntry
 import com.runningcoach.ui.KeyPress
 import com.runningcoach.ui.LocalWindowWidth
 import com.runningcoach.ui.NEW_PLAN_REPLACES
+import com.runningcoach.ui.PROJECTED_LABEL
 import com.runningcoach.ui.PlanPreview
 import com.runningcoach.ui.ReplaceReview
 import com.runningcoach.ui.ReplaceReviewSheet
@@ -101,6 +102,7 @@ import com.runningcoach.ui.components.AppMenu
 import com.runningcoach.ui.components.Inset
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Panel
+import com.runningcoach.ui.fitnessFigure
 import com.runningcoach.ui.theme.DarkScheme
 import com.runningcoach.ui.theme.DataStyles
 import com.runningcoach.ui.theme.RunningCoachTheme
@@ -117,6 +119,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.jetbrains.skia.Bitmap
@@ -132,6 +135,7 @@ import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.random.Random
 import kotlin.test.assertEquals
@@ -429,6 +433,30 @@ class ScreenshotsTest {
                     plans = mapOf("$FOLDER" to record),
                     until = { it.has("READINESS · LAST 7 DAYS") },
                     inspect = { shown = it.has(if (width == 1440) "Sun 21 Mar 2027" else "Sun 21 Mar") },
+                )
+                assertTrue(shown, "$theme $width")
+            }
+        }
+    }
+
+    /**
+     * The Dashboard's Fitness card with the fixture athlete's synthetic fitness and fatigue and two weeks intervals.icu
+     * projects, at each width in both themes: today's figures and the projection's legend line.
+     */
+    @Test
+    fun `render the dashboard's Fitness card`() {
+        val (ctl, atl) = syntheticFitness().getValue(today)
+        for (theme in listOf("DARK", "LIGHT")) {
+            for ((width, height) in listOf(1440 to FITNESS_HEIGHT_WIDE, 960 to FITNESS_HEIGHT_NARROW, 720 to FITNESS_HEIGHT_NARROW)) {
+                var shown = false
+                render(
+                    "${theme.lowercase()}-$width-dashboard-fitness",
+                    width,
+                    height,
+                    theme,
+                    AppTab.DASHBOARD,
+                    until = { it.has(PROJECTED_LABEL) },
+                    inspect = { shown = it.has("Today · Wed 9 Dec") && it.has(fitnessFigure(ctl)) && it.has(fitnessFigure(atl)) },
                 )
                 assertTrue(shown, "$theme $width")
             }
@@ -1353,20 +1381,73 @@ class ScreenshotsTest {
         )
     }
 
-    /** Wellness records are free-form JSON keyed by field name, so they are built as JSON objects. */
+    /**
+     * Wellness records are free-form JSON keyed by field name, so they are built as JSON objects: twelve weeks of HRV,
+     * resting heart rate and sleep with [syntheticFitness], then the fitness alone for the days intervals.icu projects.
+     */
     private fun wellnessJson(): String {
         val rnd = Random(3)
         val days = 12 * 7
-        return JsonArray(
+        val fitness = syntheticFitness()
+        val past =
             (0 until days).map { i ->
+                val date = today.minusDays((days - 1 - i).toLong())
                 buildJsonObject {
-                    put("id", today.minusDays((days - 1 - i).toLong()).toString())
+                    put("id", date.toString())
                     put("hrv", Math.round(54.0 + rnd.nextDouble(10.0)))
                     put("restingHR", 46 + rnd.nextInt(5))
                     put("sleepSecs", 24_000 + rnd.nextInt(6000))
+                    fitness.getValue(date).let { (ctl, atl, ramp) -> putFitness(ctl, atl, ramp) }
                 }
-            },
-        ).toString()
+            }
+        val projected =
+            fitness.filterKeys { it > today }.map { (date, values) ->
+                buildJsonObject {
+                    put("id", date.toString())
+                    putFitness(values.first, values.second, values.third)
+                }
+            }
+        return JsonArray(past + projected).toString()
+    }
+
+    private fun JsonObjectBuilder.putFitness(
+        ctl: Double,
+        atl: Double,
+        ramp: Double,
+    ) {
+        put("ctl", ctl)
+        put("atl", atl)
+        put("rampRate", ramp)
+    }
+
+    /**
+     * Made-up fitness, fatigue and ramp rate by date, through [PROJECTED_DAYS] after today: a made-up daily load (rest on
+     * Monday and Friday and through the family trip, a long run on Sunday, growing a little each week) through 42- and
+     * 7-day averages, as intervals.icu reports them; the ramp rate is the change in fitness over a week.
+     */
+    private fun syntheticFitness(): Map<LocalDate, Triple<Double, Double, Double>> {
+        val first = today.minusWeeks(12)
+        var ctl = FIRST_CTL
+        var atl = FIRST_CTL
+        val history = mutableListOf<Double>()
+        return generateSequence(first) { it.plusDays(1) }
+            .takeWhile { it <= today.plusDays(PROJECTED_DAYS) }
+            .associateWith { date ->
+                val week = ChronoUnit.WEEKS.between(first, date)
+                val away = date >= FAMILY_TRIP_START && date < FAMILY_TRIP_START.plusDays(FAMILY_TRIP_DAYS)
+                val load =
+                    when {
+                        away -> 0.0
+                        date.dayOfWeek == DayOfWeek.MONDAY || date.dayOfWeek == DayOfWeek.FRIDAY -> 0.0
+                        date.dayOfWeek == DayOfWeek.SUNDAY -> 95.0
+                        date.dayOfWeek == DayOfWeek.WEDNESDAY -> 70.0
+                        else -> 45.0
+                    } * (1 + week * WEEKLY_LOAD_GROWTH)
+                ctl += (load - ctl) / CTL_DAYS
+                atl += (load - atl) / ATL_DAYS
+                history += ctl
+                Triple(ctl, atl, ctl - history[(history.size - 8).coerceAtLeast(0)])
+            }
     }
 
     private companion object {
@@ -1392,6 +1473,18 @@ class ScreenshotsTest {
         val FAMILY_TRIP_START: LocalDate = LocalDate.of(2026, 12, 12)
         const val FAMILY_TRIP_DAYS = 4L
         val AWAY_FIRST: LocalDate = LocalDate.of(2026, 12, 21)
+
+        // The synthetic fitness: where it starts, intervals.icu's 42- and 7-day averages, the load's weekly growth, and
+        // the days after today intervals.icu projects.
+        const val FIRST_CTL = 38.0
+        const val CTL_DAYS = 42.0
+        const val ATL_DAYS = 7.0
+        const val WEEKLY_LOAD_GROWTH = 0.02
+        const val PROJECTED_DAYS = 14L
+
+        // Captures tall enough to reach the Fitness card below the Today row, wide and stacked.
+        const val FITNESS_HEIGHT_WIDE = 1500
+        const val FITNESS_HEIGHT_NARROW = 2600
 
         // An Unavailable week with a note, and a Limited conference in January.
         val AWAY_PERIODS =

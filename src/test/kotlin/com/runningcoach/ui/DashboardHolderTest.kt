@@ -174,6 +174,86 @@ class DashboardHolderTest {
             assertTrue(failed.recent.isEmpty())
             assertTrue(failed.weeks.isEmpty())
             assertTrue(failed.wellness.isEmpty())
+            assertNull(failed.fitness)
+            session.close()
+        }
+
+    @Test
+    fun `the Fitness card reads wellness through two weeks after the athlete's today, in the same read as the tiles`() =
+        runTest {
+            // The computer is in Chicago on Fri 5 Mar; the athlete is in London, already Sat 6 Mar.
+            val chicago = Clock.fixed(Instant.parse("2027-03-06T05:30:00Z"), java.time.ZoneId.of("America/Chicago"))
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"timezone":"Europe/London"}""")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/wellness",
+                body =
+                    """
+                    [{"id":"2027-01-22","ctl":30.0,"atl":31.0},
+                     {"id":"2027-01-23","ctl":31.0,"atl":32.0},
+                     {"id":"2027-03-05","ctl":44.0,"atl":50.0,"hrv":61},
+                     {"id":"2027-03-06","ctl":45.4,"atl":52.6,"rampRate":3.2,"hrv":58},
+                     {"id":"2027-03-07","ctl":45.0,"atl":49.0,"restingHR":47},
+                     {"id":"2027-03-20","ctl":46.0,"atl":41.0}]
+                    """.trimIndent(),
+            )
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
+            val session = session(clock = chicago)
+            val holder = DashboardHolder(session, backgroundScope)
+
+            holder.refresh().join()
+
+            val reads = server.requests.filter { it.path == "/athlete/$OWNER/wellness" }
+            assertEquals(1, reads.size)
+            assertEquals("2026-12-12", reads.single().query["oldest"])
+            assertEquals("2027-03-20", reads.single().query["newest"])
+            val state = holder.state.value
+            val fitness = assertNotNull(state.fitness)
+            val sat = LocalDate.of(2027, 3, 6)
+            assertEquals(listOf(LocalDate.of(2027, 1, 23), LocalDate.of(2027, 3, 5), sat), fitness.past.map { it.date })
+            assertEquals(listOf(LocalDate.of(2027, 3, 7), LocalDate.of(2027, 3, 20)), fitness.projected.map { it.date })
+            assertEquals(sat, fitness.current?.date)
+            // The tiles and readiness stop at today, whatever intervals.icu holds after it.
+            assertEquals(sat, state.wellness.flatMap { it.points }.maxOf { it.first })
+            assertTrue(state.wellness.none { it.field == "restingHR" })
+            session.close()
+        }
+
+    @Test
+    fun `a wellness read that fails leaves no fitness, and the card says it could not be read`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = "{}")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", HttpStatusCode.Forbidden, "{}")
+            val session = session()
+            val holder = DashboardHolder(session, backgroundScope)
+
+            holder.refresh().join()
+
+            val state = holder.state.value
+            assertNotNull(state.error)
+            assertNull(state.fitness)
+            assertEquals("Fitness could not be read from intervals.icu.", fitnessEmptyText(state))
+            session.close()
+        }
+
+    @Test
+    fun `a finished write reads the fitness again`() =
+        runTest {
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = "{}")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = """[{"id":"$today","ctl":40.0,"atl":44.0}]""")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = """[{"id":"$today","ctl":41.0,"atl":47.0}]""")
+            val session = session()
+            val holder = DashboardHolder(session, backgroundScope)
+            holder.state.first { it.fitness?.current?.fitness == 40.0 && !it.loading }
+
+            session.writes.runOrBusy(OWNER, "busy") { "wrote" }
+
+            val reloaded = holder.state.first { it.fitness?.current?.fitness == 41.0 }
+            assertEquals(-6.0, reloaded.fitness?.current?.form)
             session.close()
         }
 

@@ -71,7 +71,7 @@ private const val STAMP_TICK_MS = 60_000L
 
 /**
  * The season strip, one headline figure and sentence, the weekly chart, today's workout, readiness and the suggestions
- * summary, then recent runs, paces and the week ahead.
+ * summary, then fitness, then recent runs, paces and the week ahead.
  */
 @Composable
 fun DashboardScreen(
@@ -127,6 +127,7 @@ fun DashboardScreen(
             else -> cards.forEach { it(Modifier) }
         }
         if (trends) WellnessTiles(tiles)
+        FitnessCard(state)
         Split(stack, 7f, 5f, { RecentRuns(state.recent) }, {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.section)) {
                 PacesCard(state.plan)

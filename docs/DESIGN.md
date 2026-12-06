@@ -197,9 +197,9 @@ and what to do (`loadErrorText`), never the request line; "Updated … ago" show
 a failed read never reads "Updated just now"; with no plan applied Today says so even when the calendar could not be
 read, and the Suggestions card says the analysis failed or that no plan is applied rather than "Nothing to change"
 (QA-17, QA-26). At 1440 its rows are: the season strip, full width; the
-This week headline beside the weekly distance chart; Today, Readiness and Suggestions side by side (5:4:3); then Recent
-runs beside Current paces and the next days. Below the Wide width Suggestions moves under Today and Readiness, and below
-the Medium width every card stacks.
+This week headline beside the weekly distance chart; Today, Readiness and Suggestions side by side (5:4:3); then
+Fitness, full width at every width; then Recent runs beside Current paces and the next days. Below the Wide width
+Suggestions moves under Today and Readiness, and below the Medium width every card stacks.
 
 - **Season strip** (`SeasonCard`, data from `season`, Season.kt): the race (caption "Race · <plan>", the date in
   `cardTitle`, its distance and goal muted), a `PhaseRibbon` with one segment per plan week in its phase's colour
@@ -224,6 +224,14 @@ the Medium width every card stacks.
   HR and sleep as `RangeBar`s, the normal range shaded in `success`, the 7-day value marked (in `attention` when worse,
   its figure then in `attentionText`) and
   right-aligned in the data type. "Show 14-day trends" opens the wellness sparkline tiles below the row.
+- **Fitness** (`FitnessCard`, data from `fitnessView`, DashboardFitness.kt; drawn by `FitnessChart`,
+  FitnessChartView.kt): intervals.icu's own Fitness, Fatigue, Form (with its zone's name) and ramp rate for today, whole
+  numbers and the ramp rate to one decimal, then six weeks back and two ahead as two plots sharing their dates: Fitness
+  (`data1`) and Fatigue (`data2`) above, Form (`onSurface`) below over its zones tinted faintly (Transition `attention`,
+  Fresh `data1`, Optimal `success`, High risk `error`; the grey zone untinted). A hairline marks today; days after it
+  are dashed and lighter, and only when there are any the legend adds "Projected by intervals.icu" and a muted line
+  gives the last projected day's figures. With no day to show the card says the read failed, is in progress, or found
+  nothing. It is display only: no rule or suggestion reads it.
 - **Suggestions** (`SuggestionsSummaryCard`, data from `suggestionSummary`): the actionable count, then up to three
   rows, one per kind as the triage list groups them ("Realign the plan · Peak 47.1 → 37.6 mi", "3 away periods · 12–15
   Dec next", "Trim 9 easy runs · −14.6 mi over 4 weeks"), each opening Suggestions.

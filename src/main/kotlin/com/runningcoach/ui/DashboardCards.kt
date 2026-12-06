@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,6 +31,9 @@ import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
 import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.Cap
+import com.runningcoach.ui.components.LegendItem
+import com.runningcoach.ui.components.LegendMark
+import com.runningcoach.ui.components.MiniFigure
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Panel
 import com.runningcoach.ui.components.PanelHeader
@@ -204,6 +208,44 @@ internal fun ReadinessCard(
             }
         }
         onTrends?.let { AppButton(if (trends) "Hide 14-day trends" else "Show 14-day trends", it, kind = ButtonKind.GHOST) }
+    }
+}
+
+/**
+ * The Fitness card: intervals.icu's fitness, fatigue, form (with its zone) and ramp rate on the latest day on record up
+ * to today, then [FitnessChart], its legend and the last projected day's figures; [fitnessEmptyText] in their place
+ * with no such day.
+ */
+@Composable
+internal fun FitnessCard(state: DashboardState) {
+    val view = state.fitness
+    val current = view?.current
+    Panel(Modifier.fillMaxWidth()) {
+        PanelHeader(
+            "Fitness",
+            current?.let {
+                val date = it.date.format(Dates.weekdayDayMonth)
+                if (it.date == state.today) "Today · $date" else date
+            },
+        )
+        if (view == null || current == null) {
+            Muted(fitnessEmptyText(state), small = false)
+            return@Panel
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.wide), verticalArrangement = Arrangement.spacedBy(Spacing.ml)) {
+            MiniFigure(FitnessSeries.FITNESS.label, fitnessFigure(current.fitness))
+            MiniFigure(FitnessSeries.FATIGUE.label, fitnessFigure(current.fatigue))
+            MiniFigure(FitnessSeries.FORM.label, fitnessFigure(current.form), FormZone.of(current.form).label)
+            MiniFigure("Ramp rate", rampRateFigure(current.rampRate))
+        }
+        FitnessChart(view)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.xxl), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            FitnessSeries.entries.forEach { LegendItem(it.label, fitnessColor(it)) }
+            if (view.projected.isNotEmpty()) {
+                LegendItem(PROJECTED_LABEL, MaterialTheme.colorScheme.onSurfaceVariant, LegendMark.DASHED_LINE)
+            }
+        }
+        projectedText(view)?.let { Muted(it) }
     }
 }
 
