@@ -20,6 +20,7 @@ import com.runningcoach.app.MoveEntryStatus
 import com.runningcoach.app.MovePreview
 import com.runningcoach.domain.AcceptedDeviation
 import com.runningcoach.domain.MoveChange
+import com.runningcoach.domain.MoveViolation
 import com.runningcoach.domain.MoveWeekVolume
 import com.runningcoach.domain.PlanDeviations
 import com.runningcoach.domain.Rule
@@ -312,6 +313,15 @@ internal fun MoveSection(
     move.report?.let { VerificationReportView(it) }
 }
 
+/** A [violation] as a move preview or a delete check lists it: its problem's tag, then its line (move SPEC AC 26–27). */
+@Composable
+internal fun ViolationRow(violation: MoveViolation) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        Tag(violation.problem, icon = AppIcons.Warning, iconTone = Tone.ATTENTION, wrap = true)
+        Muted(violation.reason)
+    }
+}
+
 /**
  * A move's [preview] (move SPEC AC 22–29, 65–67): each session with its dates, each week's volume before and after, the
  * hard blocks, the violations, each with its reason, and with no hard block "Accept deviation" and its reason; Save and
@@ -333,12 +343,7 @@ private fun MovePreviewView(
         ?.volumeUnit
         ?.let { unit -> check.weekVolumes.forEach { Muted(weekVolumeLine(it, unit, units)) } }
     check.hardBlocks.forEach { Notice(it, tone = Tone.DANGER, icon = AppIcons.Warning) }
-    check.violations.forEach { violation ->
-        Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            Tag(violation.problem, icon = AppIcons.Warning, iconTone = Tone.ATTENTION, wrap = true)
-            Muted(violation.reason)
-        }
-    }
+    check.violations.forEach { ViolationRow(it) }
     if (check.hardBlocks.isEmpty() && check.violations.isEmpty()) Text(NO_RULE_CONFLICTS, style = MaterialTheme.typography.bodyMedium)
     if (check.hardBlocks.isEmpty() && check.violations.isNotEmpty()) {
         Row(

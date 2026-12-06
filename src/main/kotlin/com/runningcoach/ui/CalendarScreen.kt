@@ -166,7 +166,11 @@ fun CalendarScreen(
                 {
                     val workoutId = selection.entry.workout?.id
                     WorkoutDetail(selection.entry, holder::clearSelection, state.deviations[workoutId].orEmpty()) {
-                        state.move?.takeIf { it.workoutId == workoutId }?.let { MoveSection(it, holder) }
+                        val move = state.move?.takeIf { it.workoutId == workoutId }
+                        val delete = state.delete?.takeIf { it.workoutId == workoutId }
+                        // An open move hides the deletion (availability SPEC AC 86), and an open delete check the move.
+                        if (delete?.open != true) move?.let { MoveSection(it, holder) }
+                        if (move?.open != true) delete?.let { DeleteSection(it, holder) }
                     }
                 }
             }
@@ -210,6 +214,8 @@ fun CalendarScreen(
             val strides = state.weeks.any { w -> w.days.any { d -> d.entries.any { it.zone == Zone.STRIDE } } }
             Legend(width >= Breakpoints.Medium, strides)
             state.error?.let { ErrorText(it) }
+            state.unfinishedDeletes.forEach { UnfinishedDeleteNotice(it, state.retrying, holder) }
+            state.retryError?.let { Notice(it, tone = Tone.DANGER) }
             if (state.awayUnreadable) Notice(AWAY_UNREADABLE_NOTE, tone = Tone.ATTENTION)
             (state.calendar as? FolderCalendar.Misaligned)?.let { Notice(it.error, tone = Tone.ATTENTION) }
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.section)) {
@@ -246,8 +252,9 @@ fun CalendarScreen(
             val pad = pagePadding()
             OverlayDrawer(
                 selection,
-                // A control that had the focus goes as the picker or the preview opens or closes, so the drawer takes it back.
-                state.move?.let { it.picking to (it.preview != null) },
+                // A control that had the focus goes as the picker, the preview or the delete check opens or closes, so the
+                // drawer takes it back.
+                state.move?.let { it.picking to (it.preview != null) } to (state.delete?.preview != null),
                 holder::escape,
                 Modifier
                     .align(Alignment.TopEnd)

@@ -224,9 +224,9 @@ private fun Shell(
         }
     val dashboard = remember { DashboardHolder(session, sessionScope, analysis) }
     val summaries = remember { AthleteSummariesHolder(session, sessionScope, suggestions.pendingWritable) }
-    // A plan written or a move saved on another tab changes what the analysis finds; a plan the builder applied is the one
-    // to analyse next, not the one it replaced (COR-1).
-    val calendar = remember { CalendarHolder(session, sessionScope, onMoved = suggestions::markStale) }
+    // A plan written, a move saved or a workout deleted on another tab changes what the analysis finds; a plan the builder
+    // applied is the one to analyse next, not the one it replaced (COR-1).
+    val calendar = remember { CalendarHolder(session, sessionScope, onDeleted = suggestions::markStale, onMoved = suggestions::markStale) }
     // A plan is written in the display unit (QA-6).
     val units = LocalUnits.current
     val generator =

@@ -27,7 +27,7 @@ import java.time.ZoneOffset
  * A stateful synthetic intervals.icu for the calendar's move tests (move SPEC AC 1–29, 65–74, 114–117): the owner's
  * applied plan [PLAN] from Mon 1 Mar 2027 and another folder [OTHER], the athlete's calendar with the plan's workouts and
  * a note and an old plan's workout, a run done on Tue 2 Mar, and today Wed 3 Mar 2027, which holds a workout. A workout
- * or event PUT changes what is read after it.
+ * or event PUT, and an event or workout removal (availability SPEC F2), changes what is read after it.
  */
 internal class MoveCalendar(
     dir: Path,
@@ -59,6 +59,9 @@ internal class MoveCalendar(
 
     // Whether the folders read is refused with a 400 once anything was written, as the calendar's reread after a save.
     var failFolderReadsAfterWrites = false
+
+    // Whether a folder workout's removal is refused with a 400, leaving it in the folder.
+    var refuseWorkoutRemoval = false
 
     class Workout(
         val id: Long,
@@ -205,6 +208,17 @@ internal class MoveCalendar(
             body["name"]?.let { event.name = it }
             body["description"]?.let { event.description = it }
             respondJson(eventJson(event))
+        }
+        server.on(HttpMethod.Delete, "/athlete/$OWNER/events/\\d+") { request ->
+            val id = request.url.encodedPath.substringAfterLast('/')
+            events.removeIf { "${it.id}" == id }
+            respondJson("{}")
+        }
+        server.on(HttpMethod.Delete, "/athlete/$OWNER/workouts/\\d+") { request ->
+            if (refuseWorkoutRemoval) return@on respondJson("{}", HttpStatusCode.BadRequest)
+            val id = request.url.encodedPath.substringAfterLast('/')
+            workouts.removeIf { "${it.id}" == id }
+            respondJson("{}")
         }
     }
 

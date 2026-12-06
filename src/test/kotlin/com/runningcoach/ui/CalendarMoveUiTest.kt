@@ -512,6 +512,32 @@ class CalendarMoveUiTest {
     }
 
     @Test
+    fun `availability AC 78, 86, 88 and 91 Delete workout shows beside Move to, not while a move is open, and opens the check`() =
+        onCalendar(DOCKED) { holder, calendar ->
+            holder.select(
+                holder.state.value.weeks
+                    .flatMap { w -> w.days.flatMap { it.entries } }
+                    .single { it.workout?.id == 81L },
+            )
+            awaitState(holder) { it.delete?.status == MoveEntryStatus.Enabled && it.move?.status == MoveEntryStatus.Enabled }
+            onNodeWithText(DELETE_WORKOUT).assertIsEnabled()
+
+            onNodeWithText(MOVE_TO).performClick()
+            awaitState(holder) { it.move?.picking == true }
+            onNodeWithText(DELETE_WORKOUT).assertDoesNotExist()
+            holder.cancelMove()
+            waitForIdle()
+
+            onNodeWithText(DELETE_WORKOUT).performClick()
+            awaitState(holder) { it.delete?.preview != null }
+            onNodeWithText("Easy 4 mi, Thu 4 Mar").assertExists()
+            onNodeWithText(DELETE_EFFECT).assertExists()
+            onNodeWithText(MOVE_TO).assertDoesNotExist()
+            onNodeWithText("Delete").assertIsEnabled()
+            assertTrue(calendar.server.writes().isEmpty())
+        }
+
+    @Test
     fun `AC 18 a dragged chip's lifted copy follows the pointer while the chip stays in its cell, and goes when let go`() =
         onCalendar(DOCKED) { _, _ ->
             val chip = titled("Easy 5 mi").single()

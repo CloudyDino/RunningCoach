@@ -2,6 +2,9 @@ package com.runningcoach.ui
 
 import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AthleteSession
+import com.runningcoach.app.DeletePreview
+import com.runningcoach.app.DeletePreviewResult
+import com.runningcoach.app.DeleteResult
 import com.runningcoach.app.DtoMapping
 import com.runningcoach.app.MoveEntryStatus
 import com.runningcoach.app.MovePreview
@@ -10,11 +13,13 @@ import com.runningcoach.app.MoveSaveResult
 import com.runningcoach.app.MoveService
 import com.runningcoach.app.MovedEvents
 import com.runningcoach.app.PreferencesException
+import com.runningcoach.app.WorkoutDeleteService
 import com.runningcoach.app.methodId
 import com.runningcoach.app.prefsIo
 import com.runningcoach.app.walksCountedIn
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AwayPeriodRecord
+import com.runningcoach.data.DeletionState
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.domain.AcceptedDeviation
@@ -54,7 +59,9 @@ import java.time.YearMonth
  * training method each folder's stored record names, which the plan picker shows (CA-6). [awayUnreadable] is set while
  * the preferences could not be read, so the grid shows without the athlete's away periods. [move] is the move of the
  * drawer's workout, and [deviations] the deviations the selected plan's record stores as accepted that apply, their
- * workout on their date, by workout (move SPEC AC 114, 126).
+ * workout on their date, by workout (move SPEC AC 114, 126). [delete] is the deletion of the drawer's workout, and
+ * [unfinishedDeletes] the selected plan's deleted workouts its folder still holds, which [retrying] removes again or
+ * [retryError] says why it could not (availability SPEC AC 78–105, SPEC-5).
  */
 data class CalendarState(
     val loading: Boolean = false,
@@ -72,6 +79,10 @@ data class CalendarState(
     val awayUnreadable: Boolean = false,
     val move: MoveState? = null,
     val deviations: Map<Long, List<AcceptedDeviation>> = emptyMap(),
+    val delete: DeleteState? = null,
+    val unfinishedDeletes: List<UnfinishedDelete> = emptyList(),
+    val retrying: Boolean = false,
+    val retryError: String? = null,
 ) {
     /** The chip whose detail is open, if the selection is a chip. */
     val selected: DayEntry? get() = (selection as? CalendarSelection.Entry)?.entry
@@ -141,6 +152,9 @@ data class MoveState(
     /** Whether the picker offers [date] (AC 13). */
     fun selectable(date: LocalDate): Boolean = date in first..last
 
+    /** Whether the move is open, its picker, preview or save, which hides "Delete workout" (availability SPEC AC 86). */
+    val open: Boolean get() = picking || checking || preview != null || saving
+
     /**
      * Why a typed [date] the picker does not offer is refused (QA-21): a day before [today] is past, as a drag onto one
      * says ([MoveCheck.PAST]); any other is outside the plan's dates, which it names.
@@ -167,16 +181,52 @@ data class MoveState(
 }
 
 /**
+ * The deletion of the selected plan's workout [workoutId], titled [title] and dated [date], in folder [folderId]
+ * (availability SPEC AC 78–105): whether "Delete workout" is offered ([status], null while it is checked); the check
+ * while it is read ([checking]) and once shown ([preview]); a [deleting] confirmation; and what the last check or
+ * confirmation said: the [notice] of a stale check, an [error] when nothing is known to be removed, or the [outcome]
+ * once something was, [verified] when both read back gone.
+ */
+data class DeleteState(
+    val folderId: Long,
+    val workoutId: Long,
+    val title: String,
+    val date: LocalDate,
+    val status: MoveEntryStatus? = null,
+    val checking: Boolean = false,
+    val preview: DeletePreview? = null,
+    val deleting: Boolean = false,
+    val notice: String? = null,
+    val error: String? = null,
+    val outcome: String? = null,
+    val verified: Boolean = false,
+) {
+    /** Whether the check or its confirmation is open, which hides "Move to…". */
+    val open: Boolean get() = checking || preview != null || deleting
+}
+
+/** A deleted workout [workoutId], titled [title] and dated [date], whose calendar event is gone while its folder still holds it. */
+data class UnfinishedDelete(
+    val workoutId: Long,
+    val title: String,
+    val date: LocalDate,
+)
+
+/**
  * Loads the calendar for the selected athlete, and again, back on the applied plan, whenever another athlete is
  * selected, or after any write for the session finishes. Folder and plan reloads, folder choice and month navigation run
  * independently, so none cancels another; every one that builds the grid first makes sure today is known. The move of a
  * workout is checked and written by [moves] (move SPEC C21); [onMoved] runs after a save that may have written, one
- * stopped by an exception or cancelled included.
+ * stopped by an exception or cancelled included. A workout's deletion is checked and sent by [deletes], which settles the
+ * athlete's unfinished deletions as the calendar first loads for them (SPEC-5); [onDeleted] runs after a confirmation or
+ * retry that may have removed anything.
  */
 class CalendarHolder(
     private val session: AthleteSession,
     private val scope: CoroutineScope,
     private val moves: MoveService = MoveService(session),
+    private val deletes: WorkoutDeleteService = WorkoutDeleteService(session),
+    private val onDeleted: () -> Unit = {},
     private val onMoved: () -> Unit = {},
 ) {
     private val mutableState = MutableStateFlow(CalendarState())
@@ -207,14 +257,17 @@ class CalendarHolder(
     private var landingAfter = Long.MAX_VALUE
     private var statusJob: Job? = null
     private var previewJob: Job? = null
+    private var deleteStatusJob: Job? = null
+    private var deleteCheckJob: Job? = null
 
     init {
         refresh()
+        scope.launch { deletes.reconcile() }
         session.onAthleteChange(scope) {
             // The owner's folders and their methods stay; nothing of the previous athlete is shown under the new selection.
             listOf(refreshes, folderLoads, monthLoads, awayLoads).forEach(LoadRunner::cancel)
-            // An open picker or preview closes with nothing sent (move SPEC AC 73).
-            listOfNotNull(statusJob, previewJob).forEach(Job::cancel)
+            // An open picker, preview or delete check closes with nothing sent (move SPEC AC 73).
+            listOfNotNull(statusJob, previewJob, deleteStatusJob, deleteCheckJob).forEach(Job::cancel)
             statuses.clear()
             mutableState.update { CalendarState(folders = it.folders, methods = it.methods, month = it.month) }
             monthEvents = emptyList()
@@ -222,6 +275,7 @@ class CalendarHolder(
             awaySpans = emptyList()
             folderWorkouts = emptyMap()
             refresh()
+            scope.launch { deletes.reconcile() }
         }
         // A finished write (a plan created or applied, a suggestion accepted) may change the folders, the applied plan
         // and the workouts on the grid.
@@ -273,9 +327,10 @@ class CalendarHolder(
                 today = today,
                 month = it.month ?: YearMonth.from(today),
                 move = it.move.takeUnless { switched },
+                delete = it.delete.takeUnless { switched },
             )
         }
-        if (switched) listOfNotNull(statusJob, previewJob).forEach(Job::cancel)
+        if (switched) listOfNotNull(statusJob, previewJob, deleteStatusJob, deleteCheckJob).forEach(Job::cancel)
         loadCalendar(selected, rebuild = false)
         monthLoads.launch { rereading(writes) { loadMonth(writes) } }.join()
     }
@@ -362,8 +417,8 @@ class CalendarHolder(
     fun selectFolder(id: Long): Job {
         if (state.value.savingMove) return Job().apply { complete() }
         if (id != state.value.selectedFolderId) {
-            listOfNotNull(statusJob, previewJob).forEach(Job::cancel)
-            mutableState.update { it.copy(move = null) }
+            listOfNotNull(statusJob, previewJob, deleteStatusJob, deleteCheckJob).forEach(Job::cancel)
+            mutableState.update { it.copy(move = null, delete = null, unfinishedDeletes = emptyList(), retryError = null) }
         }
         mutableState.update { it.copy(selectedFolderId = id, dismissed = false) }
         return folderLoads.launch { loadCalendar(id) }
@@ -373,6 +428,7 @@ class CalendarHolder(
     fun select(selection: CalendarSelection) {
         mutableState.update { it.copy(selection = selection, dismissed = false) }
         startMove((selection as? CalendarSelection.Entry)?.entry)
+        startDelete((selection as? CalendarSelection.Entry)?.entry)
     }
 
     /** Opens [entry]'s detail. */
@@ -385,6 +441,7 @@ class CalendarHolder(
     fun showDefault(shown: CalendarSelection?) {
         if (state.value.selection != null) return
         startMove((shown as? CalendarSelection.Entry)?.entry)
+        startDelete((shown as? CalendarSelection.Entry)?.entry)
     }
 
     /**
@@ -394,16 +451,19 @@ class CalendarHolder(
     fun clearSelection() {
         mutableState.update { it.copy(selection = null, dismissed = true) }
         startMove(null)
+        startDelete(null)
     }
 
     /**
-     * Esc on the calendar (move SPEC AC 70–72): it closes an open preview as Cancel does, else the open picker, else
-     * the detail; while a move is saving it does nothing.
+     * Esc on the calendar (move SPEC AC 70–72; availability SPEC AC 92): it closes an open delete check or move preview
+     * as Cancel does, else the open picker, else the detail; while a move is saving or a deletion sent it does nothing.
      */
     fun escape() {
         val move = state.value.move
+        val delete = state.value.delete
         when {
-            move?.saving == true -> Unit
+            move?.saving == true || delete?.deleting == true -> Unit
+            delete?.open == true -> cancelDelete()
             move?.preview != null || move?.checking == true -> cancelMove()
             move?.picking == true -> updateMove(move.workoutId) { it.copy(picking = false) }
             else -> clearSelection()
@@ -636,6 +696,161 @@ class CalendarHolder(
         }
     }
 
+    /**
+     * Whether [entry] may offer "Delete workout" (availability SPEC AC 78, 79): a planned workout of the selected plan
+     * while it is the applied one, today or later, on its own event of the plan. A disabled one still shows it with why
+     * ([DeleteState.status]).
+     */
+    fun deletable(entry: DayEntry): Boolean {
+        val st = state.value
+        val today = st.today ?: return false
+        val folderId = st.selectedFolderId?.takeIf { it == st.appliedPlanId } ?: return false
+        return entry.workout != null &&
+            entry.state == EntryState.PLANNED &&
+            entry.date >= today &&
+            !entry.notApplied &&
+            entry.event?.let { it.planFolderId == folderId || it.id in movedEvents } == true
+    }
+
+    /**
+     * The deletion of [entry], the drawer's workout now, when it is deletable; one being sent stays as it is, and so does
+     * that of the workout already shown.
+     */
+    private fun startDelete(entry: DayEntry?) {
+        val current = state.value.delete
+        if (current?.deleting == true) return
+        val workout = entry?.takeIf(::deletable)?.workout
+        if (workout != null && current?.workoutId == workout.id) return
+        listOfNotNull(deleteStatusJob, deleteCheckJob).forEach(Job::cancel)
+        val folderId = state.value.selectedFolderId
+        if (entry == null || workout == null || folderId == null) {
+            mutableState.update { it.copy(delete = null) }
+            return
+        }
+        mutableState.update { it.copy(delete = DeleteState(folderId, workout.id, entry.title, entry.date)) }
+        deleteStatusJob =
+            scope.launch { deletes.entryStatus(folderId, workout.id).let { s -> updateDelete(workout.id) { it.copy(status = s) } } }
+    }
+
+    /** [transform]s the deletion of workout [workoutId], if it is still the one shown. */
+    private fun updateDelete(
+        workoutId: Long,
+        transform: (DeleteState) -> DeleteState,
+    ) = mutableState.update { s -> s.copy(delete = s.delete?.takeIf { it.workoutId == workoutId }?.let(transform) ?: s.delete) }
+
+    /** Checks the deletion of the drawer's workout when "Delete workout" is enabled and no move is open (AC 86, 87). */
+    fun openDeleteCheck(): Job? {
+        val delete = state.value.delete ?: return null
+        if (delete.status != MoveEntryStatus.Enabled || delete.open || state.value.move?.open == true) return null
+        updateDelete(delete.workoutId) { it.copy(checking = true, preview = null, notice = null, error = null, outcome = null) }
+        return scope
+            .launch {
+                val result = deletes.check(delete.folderId, delete.workoutId)
+                updateDelete(delete.workoutId) {
+                    when (result) {
+                        is DeletePreviewResult.Ready -> it.copy(checking = false, preview = result.preview)
+                        is DeletePreviewResult.Disabled -> it.copy(checking = false, error = result.reason)
+                        is DeletePreviewResult.Failure -> it.copy(checking = false, error = result.message)
+                    }
+                }
+            }.also { deleteCheckJob = it }
+    }
+
+    /** Closes the delete check, sending nothing (AC 92); not while the deletion is being sent. */
+    fun cancelDelete() {
+        val delete = state.value.delete ?: return
+        if (delete.deleting) return
+        deleteCheckJob?.cancel()
+        updateDelete(delete.workoutId) { it.copy(checking = false, preview = null, notice = null, error = null) }
+    }
+
+    /**
+     * Confirms the checked deletion (AC 91, 93–105): the exact check shown goes to [deletes], whose write then refreshes
+     * the grid and the Dashboard; [onDeleted] marks the analysis out of date. A stale check is replaced by the fresh one;
+     * a result for an athlete no longer selected is dropped. Deleting ends on every outcome; an exception shows as the
+     * deletion's error, a cancellation goes on.
+     */
+    fun confirmDelete(): Job? {
+        val delete = state.value.delete ?: return null
+        val preview = delete.preview
+        if (preview == null || delete.deleting || preview.check.hardBlocks.isNotEmpty()) return null
+        updateDelete(delete.workoutId) { it.copy(deleting = true, notice = null, error = null) }
+        val athleteId = session.selectedAthleteId.value
+        return scope.launch {
+            try {
+                val result = deletes.confirm(preview, athleteId)
+                if (result.mayHaveRemoved) onDeleted()
+                if (session.selectedAthleteId.value == athleteId) updateDelete(delete.workoutId) { it.confirmed(result) }
+            } catch (e: CancellationException) {
+                onDeleted()
+                throw e
+            } catch (e: Exception) {
+                session.services.logger("Workout deletion failed: $e")
+                onDeleted()
+                if (session.selectedAthleteId.value == athleteId) {
+                    updateDelete(delete.workoutId) { it.copy(error = deleteFailed(e)) }
+                }
+            } finally {
+                updateDelete(delete.workoutId) { it.copy(deleting = false) }
+            }
+        }
+    }
+
+    /** Whether this result may follow a removal, after which the analysis is out of date. */
+    private val DeleteResult.mayHaveRemoved: Boolean
+        get() =
+            this is DeleteResult.Success ||
+                this is DeleteResult.VerificationFailed ||
+                this is DeleteResult.FolderFailed ||
+                this is DeleteResult.Failure
+
+    /** The deletion's error once it stopped on [e], which no result describes: what it removed may need checking. */
+    private fun deleteFailed(e: Exception): String =
+        "Deleting failed unexpectedly (${e.message ?: e::class.simpleName}). Check this workout in intervals.icu."
+
+    /** This deletion once its confirmation returned [result]. */
+    private fun DeleteState.confirmed(result: DeleteResult): DeleteState {
+        val done = copy(deleting = false, preview = null)
+        return when (result) {
+            is DeleteResult.Success -> done.copy(outcome = WORKOUT_DELETED, verified = true)
+            is DeleteResult.VerificationFailed -> done.copy(outcome = checkFailed(result.report))
+            is DeleteResult.FolderFailed -> done.copy(outcome = result.message)
+            is DeleteResult.Failure -> done.copy(error = result.message)
+            is DeleteResult.Stale -> done.copy(preview = result.refreshedPreview, notice = STALE_DELETE)
+            is DeleteResult.NotWritable -> done.copy(error = result.reason)
+            DeleteResult.Busy -> copy(deleting = false, error = CHANGE_BUSY)
+        }
+    }
+
+    /**
+     * Removes again the selected plan's deleted workout [workoutId] its folder still holds (SPEC-5); the write refreshes
+     * the grid, which then lists it no more once it is gone.
+     */
+    fun retryDelete(workoutId: Long): Job? {
+        val st = state.value
+        val folderId = st.selectedFolderId
+        if (folderId == null || st.retrying) return null
+        mutableState.update { it.copy(retrying = true, retryError = null) }
+        return scope.launch {
+            try {
+                val error =
+                    when (val result = deletes.retry(folderId, workoutId)) {
+                        is DeleteResult.Success -> null
+                        is DeleteResult.VerificationFailed -> checkFailed(result.report)
+                        is DeleteResult.FolderFailed -> result.message
+                        is DeleteResult.Failure -> result.message
+                        is DeleteResult.NotWritable -> result.reason
+                        is DeleteResult.Stale -> STALE_DELETE
+                        DeleteResult.Busy -> CHANGE_BUSY
+                    }
+                onDeleted()
+                mutableState.update { it.copy(retryError = error) }
+            } finally {
+                mutableState.update { it.copy(retrying = false) }
+            }
+        }
+    }
+
     /** Today in the athlete's timezone, read once and kept, so every load can build the grid. */
     private suspend fun today(): LocalDate =
         state.value.today ?: session.today().also { today -> mutableState.update { it.copy(today = it.today ?: today) } }
@@ -686,9 +901,18 @@ class CalendarHolder(
         rebuild: Boolean = true,
     ) {
         val folder = state.value.folders.firstOrNull { it.id == folderId }
-        // A workout its record lists as deleted is off the grid, its folder still holding it or not (availability SPEC AC 111).
+        val listed = folder?.let { session.folderWorkouts(it.id) }.orEmpty()
+        // A workout its record lists as deleted is off the grid, its folder still holding it or not (availability SPEC AC 111);
+        // one whose event is gone while the folder holds it is listed to remove again (SPEC-5).
         val deleted = folderId?.let(records::get)?.deletedWorkouts.orEmpty()
-        val workouts = folder?.let { session.folderWorkouts(it.id) }.orEmpty().filterNot { it.id in deleted }
+        val workouts = listed.filterNot { it.id in deleted }
+        val athleteId = session.selectedAthleteId.value
+        val unfinished =
+            listed.mapNotNull { w ->
+                deleted[w.id]
+                    ?.takeIf { it.state == DeletionState.EVENT_REMOVED && it.athleteId == athleteId }
+                    ?.let { UnfinishedDelete(w.id, w.name, LocalDate.parse(it.date)) }
+            }
         if (state.value.selectedFolderId != folderId) return
         folderWorkouts = workouts.associateBy { it.id }
         val calendar = folder?.let { f -> CalendarMapper.folderCalendar(f, workouts) }
@@ -699,7 +923,7 @@ class CalendarHolder(
             PlanDeviations
                 .live(folderId?.let(records::get)?.let(DtoMapping::acceptedDeviations).orEmpty(), dates)
                 .groupBy { it.workoutId }
-        mutableState.update { it.copy(calendar = calendar, deviations = deviations) }
+        mutableState.update { it.copy(calendar = calendar, deviations = deviations, unfinishedDeletes = unfinished) }
         if (rebuild) rebuildGrid()
     }
 
