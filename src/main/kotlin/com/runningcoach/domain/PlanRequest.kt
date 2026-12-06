@@ -290,7 +290,9 @@ object PlanRequestValidator {
     fun planWeeksMessage(
         raceDate: LocalDate?,
         weeks: Long?,
-    ): String = "The race date $raceDate makes a $weeks-week plan; plans run ${PLAN_WEEKS.first} to ${PLAN_WEEKS.last} weeks."
+    ): String =
+        "The race date ${raceDate?.let(::formatDisplayDate)} makes a $weeks-week plan; plans run ${PLAN_WEEKS.first} to " +
+            "${PLAN_WEEKS.last} weeks."
 
     /**
      * Full weeks F from [start] to [raceDate], race week included: [planWeeks] less the partial lead-in a start after
@@ -427,7 +429,12 @@ object PlanRequestValidator {
                     )
                 }
                 if (start.isBefore(req.today)) {
-                    add(ValidationError(FIELD_START_DATE, "The start date $start is before today (${req.today})."))
+                    add(
+                        ValidationError(
+                            FIELD_START_DATE,
+                            "The start date ${formatDisplayDate(start)} is before today (${formatDisplayDate(req.today)}).",
+                        ),
+                    )
                 }
                 if (race != null && weeks == null) {
                     add(ValidationError(FIELD_RACE_DATE, RACE_DATE_MISSING))

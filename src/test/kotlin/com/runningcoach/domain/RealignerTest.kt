@@ -964,7 +964,10 @@ class RealignerTest {
             assertNull(proposal.plan)
             assertEquals(race, proposal.raceDate, "kept to edit")
             assertEquals(1, proposal.failingChecks.size, "${proposal.failingChecks}")
-            assertTrue(proposal.failingChecks.single().startsWith("The race date $race makes a"), "${proposal.failingChecks}")
+            assertTrue(
+                proposal.failingChecks.single().startsWith("The race date ${formatDisplayDate(race)} makes a"),
+                "${proposal.failingChecks}",
+            )
             assertFalse(proposal.acceptable)
         }
     }

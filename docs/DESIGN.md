@@ -58,7 +58,10 @@ are for tight spots where the year is plain: `14 Dec` in charts, chips and table
 default plan name. Every date field takes the picker or a typed date (`Mon 14 Dec 2026`, or ISO), and an empty one says
 "Choose a date"; no field asks for `YYYY-MM-DD`. A suggestion's reason and a revised or realigned plan's name state a
 date as `Mon 8 Feb` (`formatShortDate`), as those dates sit near today: "easy running only through Sat 9 Jan",
-"Base building · Dec 2026 (realigned Thu 31 Dec)". No user-facing text shows an ISO date.
+"Base building · Dec 2026 (realigned Thu 31 Dec)". Form errors read the full form ("The start date Sat 5 Dec 2026 is
+before today (Sun 6 Dec 2026).", "The race date Sat 4 Dec 2027 makes a 53-week plan; …"; batch A COR-6). No form
+error, notice, suggestion or plan name shows an ISO date; only the verification report's technical details name a
+day as intervals.icu stores it.
 
 ## Forms
 

@@ -206,6 +206,23 @@ class PlanRequestValidatorTest {
     }
 
     @Test
+    fun `batch A COR-6 the plan-length and past start errors state their dates as the date fields do, never ISO`() {
+        assertEquals(
+            "The race date Sat 4 Dec 2027 makes a 53-week plan; plans run ${PlanRequestValidator.PLAN_WEEKS.first} to " +
+                "${PlanRequestValidator.PLAN_WEEKS.last} weeks.",
+            PlanRequestValidator.planWeeksMessage(LocalDate.of(2027, 12, 4), 53),
+        )
+        val request = PlanFixtures.request(DanielsMethod(), weeks = 12, runsPerWeek = 5)
+        val past = request.copy(startDate = request.today.minusDays(1))
+        val errors = assertIs<PlanValidation.Invalid>(PlanRequestValidator.validate(past)).errors
+        val start = errors.single { it.field == PlanRequestValidator.FIELD_START_DATE }.message
+        assertEquals(
+            "The start date ${formatDisplayDate(request.today.minusDays(1))} is before today (${formatDisplayDate(request.today)}).",
+            start,
+        )
+    }
+
+    @Test
     fun `QA-26 the safe-build warning names the plan's own peak week, as the preview's figure and the cap notice do`() {
         for (injury in listOf(true, false)) {
             val spec = regainSpec(recentInjury = injury)
