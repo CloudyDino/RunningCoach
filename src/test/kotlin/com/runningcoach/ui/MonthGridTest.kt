@@ -11,6 +11,7 @@ import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.LeafStep
 import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.MoveChange
 import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RepeatBlock
@@ -112,6 +113,21 @@ class MonthGridTest {
             days.filterNot { it.inMonth }.map { it.date },
         )
         assertEquals(listOf(today), days.filter { it.isToday }.map { it.date })
+    }
+
+    @Test
+    fun `QA-20 while a move is shown, the week column's planned distance follows the moved session`() {
+        // An 8 km easy run on Thu 10 Dec moves to Mon 14 Dec, the next week.
+        val easyEvent = event(12, LocalDate.of(2026, 12, 10), easy.id)
+        val weeks = MonthGrid.build(YearMonth.of(2026, 12), listOf(easyEvent), emptyList(), mapOf(easy.id to easy), today)
+        val before = weeks.associate { it.monday to it.plannedDistanceM }
+        val move = MoveChange(easy.id, easy.id, "Easy", LocalDate.of(2026, 12, 10), LocalDate.of(2026, 12, 14))
+
+        val shown = previewWeeks(weeks, listOf(move)).associate { it.monday to it.plannedDistanceM }
+
+        assertEquals(before.getValue(LocalDate.of(2026, 12, 7)) - 8000.0, shown.getValue(LocalDate.of(2026, 12, 7)), 1e-6)
+        assertEquals(before.getValue(LocalDate.of(2026, 12, 14)) + 8000.0, shown.getValue(LocalDate.of(2026, 12, 14)), 1e-6)
+        assertEquals(weeks, previewWeeks(weeks, emptyList()))
     }
 
     @Test

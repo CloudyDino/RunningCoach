@@ -25,6 +25,7 @@ import com.runningcoach.domain.PlanDeviations
 import com.runningcoach.domain.Rule
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.formatMinutes
+import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
 import com.runningcoach.ui.components.ButtonKind
@@ -150,6 +151,28 @@ internal fun shownMove(
     val to = move.to
     if (move.checking && to != null) return guessedMove(weeks, move.date, move.workoutId, to, movable)
     return move.landing
+}
+
+/**
+ * [weeks] with each week's planned distance as it would be after [changes], the sessions the grid shows on their new
+ * dates ([shownMove]; QA-20): each moved session's planned distance, read from its chip on its old date, leaves that
+ * week and joins the one it moves into, so the week column follows the preview's "37.5 → 48.2 mi". Done and missed
+ * counts, and the chips themselves, stay as read.
+ */
+internal fun previewWeeks(
+    weeks: List<CalendarWeek>,
+    changes: List<MoveChange>,
+): List<CalendarWeek> {
+    if (changes.isEmpty()) return weeks
+    val delta = mutableMapOf<LocalDate, Double>()
+    changes.forEach { change ->
+        val distance = chipOf(weeks, change.from, change.workoutId)?.plannedDistanceM ?: return@forEach
+        delta.merge(mondayOnOrBefore(change.from), -distance, Double::plus)
+        delta.merge(mondayOnOrBefore(change.to), distance, Double::plus)
+    }
+    return weeks.map { week ->
+        delta[week.monday]?.let { week.copy(plannedDistanceM = (week.plannedDistanceM + it).coerceAtLeast(0.0)) } ?: week
+    }
 }
 
 /**

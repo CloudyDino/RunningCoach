@@ -213,14 +213,16 @@ fun CalendarScreen(
             if (state.awayUnreadable) Notice(AWAY_UNREADABLE_NOTE, tone = Tone.ATTENTION)
             (state.calendar as? FolderCalendar.Misaligned)?.let { Notice(it.error, tone = Tone.ATTENTION) }
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.section)) {
+                val moved = shownMove(state.move, state.weeks, holder::draggable)
                 MonthGridView(
-                    state.weeks,
+                    // The week column follows the sessions shown on their new dates (QA-20).
+                    previewWeeks(state.weeks, moved),
                     selection,
                     strips = !docked,
                     Modifier.weight(1f),
                     holder::select,
                     holder::draggable,
-                    shownMove(state.move, state.weeks, holder::draggable),
+                    moved,
                 ) { entry, day ->
                     holder.drop(entry, day)
                 }
