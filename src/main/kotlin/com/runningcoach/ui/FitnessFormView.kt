@@ -140,7 +140,7 @@ private fun FormScale(
         val bar = FitnessSize.scaleBar.toPx()
         val radius = FitnessSize.scaleMarker.toPx() / 2
         val gap = FitnessSize.scaleGap.toPx()
-        val caption = projected?.let { measurer.measure("${it.date.format(Dates.dayMonth)} ${formFigure(it.form)}", style) }
+        val caption = projected?.let { measurer.measure("${it.date.format(Dates.dayMonth)} · Form ${formFigure(it.form)}", style) }
         val barTop = (caption?.size?.height ?: 0) + Spacing.s.toPx()
         val barY = barTop + bar / 2
 
