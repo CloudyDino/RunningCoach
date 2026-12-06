@@ -8,6 +8,7 @@ kotlinx-serialization-json = "1.13.0"
 kotlinx-coroutines = "1.11.0"
 kotlinx-datetime = "0.8.0"
 kotlincrypto-hash = "0.8.0"
+fake-indexeddb = "6.2.9"
 # Exact pin: SecretStore.MISSING_ENTRY_MESSAGES matches this library's not-found message text, which can change in any release.
 java-keyring = "1.0.4"
 junit = "5.14.5"

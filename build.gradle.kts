@@ -41,6 +41,19 @@ kotlin {
             dependencies {
                 implementation(libs.kotlinx.datetime)
                 implementation(libs.kotlincrypto.hash.md)
+                implementation(libs.kotlinx.coroutines.core)
+            }
+        }
+        getByName("wasmJsTest") {
+            dependencies {
+                implementation(libs.kotlinx.coroutines.test)
+                implementation(
+                    npm(
+                        "fake-indexeddb",
+                        libs.versions.fake.indexeddb
+                            .get(),
+                    ),
+                )
             }
         }
         getByName("desktopMain") {
