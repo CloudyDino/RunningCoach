@@ -1,8 +1,6 @@
 package com.runningcoach.domain
 
-import java.security.MessageDigest
 import java.time.LocalDate
-import java.util.HexFormat
 
 /**
  * Rule ids a suggestion carries: `R/AGENTS.md` §6 rules 0–8, the injury-confirm advisory, the threshold advisory,
@@ -385,17 +383,3 @@ data class Suggestion(
         return diffLines(from.shown, to.shown)
     }
 }
-
-/**
- * A suggestion's identity across analyses: rule, target and a SHA-256 of the proposed workout text and the values the
- * rule compared. It never includes the analysis date, so a rejection holds until the inputs change (AC 65, 66).
- */
-fun fingerprint(
-    ruleId: String,
-    workoutId: Long?,
-    encodedText: String,
-    comparedValues: List<String>,
-): String = "$ruleId|${workoutId ?: "-"}|" + sha256Hex(encodedText + "\n" + comparedValues.joinToString("|"))
-
-/** [text]'s SHA-256 as lowercase hex: a suggestion's fingerprint, and a move preview's (`MoveService`). */
-internal fun sha256Hex(text: String): String = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.toByteArray()))

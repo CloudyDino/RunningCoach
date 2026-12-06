@@ -16,6 +16,10 @@ class PreferenceRecordsCommonTest {
             "e9238994-b6e5-3254-b8e2-32d8d435cf39",
             AwayPeriodRecord("2026-02-28", "2026-03-02", "LIMITED", 45, "Tréning").stableId(4),
         )
+        assertEquals(
+            AwayPeriodRecord("2027-04-01", "2027-04-01", note = "A?B").stableId(0),
+            AwayPeriodRecord("2027-04-01", "2027-04-01", note = "A\uD800B").stableId(0),
+        )
     }
 
     @Test
