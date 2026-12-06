@@ -31,10 +31,17 @@ class DomainDocTest {
         assertEquals(TRAP_ENTRIES, titles.count { it.startsWith("Trap:") }, "$titles")
         assertEquals(RULE_ENTRIES + PACE_ENTRIES + TRAP_ENTRIES, entries.size, "$titles")
 
+        fun sourcePaths(tests: Boolean) =
+            RepoFiles
+                .kotlinSources(tests = tests)
+                .map { "/" + it.file.relativeTo(RepoFiles.root).invariantSeparatorsPath }
+                .toSet()
+        val mainSources = sourcePaths(tests = false)
+        val testSources = sourcePaths(tests = true)
         entries.forEach { (title, body) ->
             val targets = link.findAll(body).map { it.groupValues[1] }.toList()
-            assertTrue(targets.any { it.startsWith("/src/main/") }, "$title links no main source: $targets")
-            assertTrue(targets.any { it.startsWith("/src/test/") }, "$title links no test: $targets")
+            assertTrue(targets.any { it in mainSources }, "$title links no main source: $targets")
+            assertTrue(targets.any { it in testSources }, "$title links no test: $targets")
             targets.forEach { target ->
                 assertTrue(RepoFiles.file(target.removePrefix("/")).isFile, "$title links missing $target")
             }

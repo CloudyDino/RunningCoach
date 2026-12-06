@@ -214,7 +214,7 @@ Test: [InjuryRulesTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/Injury
 A race's distance and time give an average velocity. The oxygen cost of running at that velocity, divided by the
 share of VO2max a runner can hold for that race's duration, is the race's VDOT (Daniels ch. 5).
 
-Source: [Vdot.kt](/src/main/kotlin/com/runningcoach/domain/Vdot.kt)
+Source: [Vdot.kt](/src/commonMain/kotlin/com/runningcoach/domain/Vdot.kt)
 Test: [VdotTest.kt](/src/test/kotlin/com/runningcoach/domain/VdotTest.kt)
 
 ### Pace: Zone paces
@@ -223,7 +223,7 @@ Each training zone runs at a fixed fraction of VO2max. Solving for the velocity 
 fraction of the athlete's VDOT gives the zone's pace; easy and recovery are deliberately wide bands, while marathon,
 threshold, interval and repetition paces get narrow bands around their centre (Daniels ch. 5).
 
-Source: [Vdot.kt](/src/main/kotlin/com/runningcoach/domain/Vdot.kt)
+Source: [Vdot.kt](/src/commonMain/kotlin/com/runningcoach/domain/Vdot.kt)
 Test: [VdotTest.kt](/src/test/kotlin/com/runningcoach/domain/VdotTest.kt)
 
 ### Pace: Singles sub-threshold equivalents
