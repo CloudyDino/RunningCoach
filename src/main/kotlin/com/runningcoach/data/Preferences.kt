@@ -38,6 +38,7 @@ data class AppPreferences(
     /** Athlete display names from `GET /athlete/{id}`, keyed by athlete id; a cache, refreshed on every connect. */
     val athleteNames: Map<String, String> = emptyMap(),
     val display: DisplayPrefs = DisplayPrefs(),
+    val oauthSignIn: Boolean = false,
 ) {
     /** [athleteId]'s stored settings, the defaults when none are stored. */
     fun settings(athleteId: String): AthleteSettings = athletes[athleteId] ?: AthleteSettings()

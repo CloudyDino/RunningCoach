@@ -9,8 +9,13 @@ import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AthleteDto
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.IntervalsClient
+import com.runningcoach.data.OAUTH_CLIENT_ID
+import com.runningcoach.data.OAUTH_TOKEN_ACCOUNT
+import com.runningcoach.data.OAuthAuthorization
 import com.runningcoach.data.Secret
 import com.runningcoach.data.SecretStoreException
+import com.runningcoach.data.authorizeDesktopOAuth
+import com.runningcoach.oauth.OAUTH_SCOPES
 import kotlinx.coroutines.CompletableJob
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -23,6 +28,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
 
 /**
  * The connect form and, once connected, the live [session]; [apiKeyInput] is a [Secret], so `toString()` never reveals
@@ -50,6 +56,8 @@ data class ConnectState(
     val replacingKey: Boolean = false,
     val keyError: String? = null,
     val keyReplaced: Boolean = false,
+    val oauth: Boolean = false,
+    val oauthRevoked: Boolean = false,
 ) {
     /** [id]'s intervals.icu name, or the id itself while no name is known. */
     fun nameOf(id: String): String = athleteNames[id] ?: id
@@ -93,6 +101,8 @@ const val REPLACING_KEY_LOGOUT_MESSAGE = "The API key is being replaced. Log out
 class ConnectHolder(
     private val services: AppServices,
     private val scope: CoroutineScope,
+    private val oauthClientId: String = OAUTH_CLIENT_ID,
+    private val authorizeOAuth: (String) -> OAuthAuthorization = ::authorizeDesktopOAuth,
 ) {
     private val mutableState = MutableStateFlow(ConnectState(starting = true))
     val state: StateFlow<ConnectState> = mutableState.asStateFlow()
@@ -110,6 +120,48 @@ class ConnectHolder(
     fun onApiKey(v: String) = mutableState.update { it.copy(apiKeyInput = Secret(v)) }
 
     fun onOwnId(v: String) = mutableState.update { it.copy(ownIdInput = v) }
+
+    fun signInOAuth(): Job {
+        if (oauthClientId.isBlank()) {
+            fail("OAuth is not configured in this build. Use an API key, or ask the app distributor to configure its public client id.")
+            return completedJob()
+        }
+        if (!claim({ it.saving }) { it.copy(saving = true, error = null, starting = false) }) return completedJob()
+        return scope.launch {
+            try {
+                val authorization = io { authorizeOAuth(oauthClientId) }
+                val token =
+                    services.clientFor("").use { it.exchangeOAuthCode(oauthClientId, authorization.code, authorization.verifier) }
+                val granted =
+                    token.scope
+                        .split(",")
+                        .map { it.trim() }
+                        .toSet()
+                require(
+                    OAUTH_SCOPES.split(",").all { required ->
+                        required in granted || required.endsWith(":READ") && required.replace(":READ", ":WRITE") in granted
+                    },
+                ) {
+                    "Not all required permissions were granted. Reconnect and allow every requested permission, " +
+                        "or revoke RunningCoach in intervals.icu Settings → Apps."
+                }
+                val error = connect(token.accessToken, token.athlete.id, oauth = true)
+                mutableState.update {
+                    it.copy(error = error?.let { message -> "$message Revoke the unused authorization in intervals.icu Settings → Apps." })
+                }
+            } catch (e: IntervalsApiException) {
+                fail("Could not complete sign-in: ${e.message}")
+            } catch (e: IOException) {
+                fail("Could not complete sign-in: ${e.message}")
+            } catch (e: IllegalArgumentException) {
+                fail(e.message)
+            } catch (e: IllegalStateException) {
+                fail(e.message)
+            } finally {
+                mutableState.update { it.copy(saving = false) }
+            }
+        }
+    }
 
     /**
      * Sets the add-athlete input and, once it reads as an athlete id (`i` and digits) and has rested for
@@ -197,14 +249,17 @@ class ConnectHolder(
             }
         val ownId = prefs.ownerAthleteId ?: return
         mutableState.update { it.copy(ownIdInput = ownId, athleteNames = prefs.athleteNames) }
+        val oauth = prefs.oauthSignIn
         val key =
             try {
-                io { services.secretStore.read(API_KEY_ACCOUNT) }
+                io { services.secretStore.read(if (oauth) OAUTH_TOKEN_ACCOUNT else API_KEY_ACCOUNT) }
             } catch (e: SecretStoreException) {
-                return fail("Could not read the API key from the secret store: ${e.message}")
+                val credential = if (oauth) "OAuth token" else "API key"
+                return fail("Could not read the $credential from the secret store: ${e.message}")
             } ?: return
         replaceSession(
-            AthleteSession(services.clientFor(key), ownId, AthleteSession.athleteIds(ownId, prefs.coachedAthleteIds), services),
+            AthleteSession(services.clientFor(key, oauth), ownId, AthleteSession.athleteIds(ownId, prefs.coachedAthleteIds), services),
+            oauth,
         )
     }
 
@@ -309,7 +364,9 @@ class ConnectHolder(
         id: String,
         e: IntervalsApiException,
     ): String =
-        if (e.status in REJECTED_STATUSES) {
+        if (e.status == 403 && state.value.oauth) {
+            "intervals.icu refused athlete $id (HTTP 403). Ask them to allow their coach's apps to access their data in Settings → Apps."
+        } else if (e.status in REJECTED_STATUSES) {
             "intervals.icu refused athlete id $id (HTTP ${e.status}). Check the id, or that this key can read that athlete."
         } else {
             "Could not check athlete $id: ${e.message}"
@@ -415,12 +472,23 @@ class ConnectHolder(
         // Marked before the first suspension, so late name refreshes and athlete edits see the session ending.
         mutableState.update { it.copy(loggingOut = true, error = null) }
         return scope.launch {
+            if (current.oauth && !current.oauthRevoked) {
+                try {
+                    session.client.revokeOAuth()
+                    mutableState.update { it.copy(oauthRevoked = true) }
+                } catch (e: IntervalsApiException) {
+                    session.writes.reopen()
+                    mutableState.update { it.copy(loggingOut = false, error = "Could not revoke access: ${e.message}") }
+                    return@launch
+                }
+            }
             try {
-                io { services.secretStore.delete(API_KEY_ACCOUNT) }
+                io { services.secretStore.delete(if (current.oauth) OAUTH_TOKEN_ACCOUNT else API_KEY_ACCOUNT) }
             } catch (e: SecretStoreException) {
-                session.writes.reopen()
+                if (!current.oauth) session.writes.reopen()
                 mutableState.update {
-                    it.copy(loggingOut = false, error = "Could not remove the API key from the secret store: ${e.message}")
+                    val credential = if (current.oauth) "OAuth token" else "API key"
+                    it.copy(loggingOut = false, error = "Could not remove the $credential from the secret store: ${e.message}. Try again.")
                 }
                 return@launch
             }
@@ -447,8 +515,10 @@ class ConnectHolder(
         ownId: String,
         keep: String? = null,
         checkError: (IntervalsApiException) -> String = { e -> ownIdCheckError(ownId, e) },
+        oauth: Boolean = false,
     ): String? {
-        val client = services.clientFor(key)
+        val client = services.clientFor(key, oauth)
+        val account = if (oauth) OAUTH_TOKEN_ACCOUNT else API_KEY_ACCOUNT
         var handedOff = false
         try {
             val name =
@@ -463,20 +533,25 @@ class ConnectHolder(
             // so the new key is never written over it.
             val previousKey =
                 try {
-                    io { services.secretStore.read(API_KEY_ACCOUNT) }
+                    io { services.secretStore.read(account) }
                 } catch (e: SecretStoreException) {
-                    return "$UNREADABLE_KEY_MESSAGE: ${e.message}"
+                    return if (oauth) {
+                        "Could not read the OAuth token already in the secret store, so the new token was not saved: ${e.message}"
+                    } else {
+                        "$UNREADABLE_KEY_MESSAGE: ${e.message}"
+                    }
                 }
             try {
-                io { services.secretStore.write(API_KEY_ACCOUNT, key) }
+                io { services.secretStore.write(account, key) }
             } catch (e: SecretStoreException) {
-                return "Could not save the API key to the secret store: ${e.message}"
+                val credential = if (oauth) "OAuth token" else "API key"
+                return "Could not save the $credential to the secret store: ${e.message}"
             }
-            val saved = persistIds(ownId, names, previousKey).getOrElse { return it.message }
+            val saved = persistIds(ownId, names, previousKey, account, oauth).getOrElse { return it.message }
             mutableState.update { it.copy(athleteNames = it.athleteNames + names) }
             val session = AthleteSession(client, ownId, AthleteSession.athleteIds(ownId, saved.coachedAthleteIds), services)
             selected?.takeIf { it in session.athleteIds }?.let(session::select)
-            replaceSession(session)
+            replaceSession(session, oauth)
             handedOff = true
             return null
         } finally {
@@ -513,6 +588,8 @@ class ConnectHolder(
         ownId: String,
         names: Map<String, String>,
         previousKey: String?,
+        account: String,
+        oauth: Boolean,
     ): Result<AppPreferences> {
         val failure =
             try {
@@ -524,6 +601,7 @@ class ConnectHolder(
                                 ownerAthleteId = ownId,
                                 coachedAthleteIds = AthleteSession.athleteIds(ownId, coached).drop(1),
                                 athleteNames = it.athleteNames + names,
+                                oauthSignIn = oauth,
                             )
                         }
                     },
@@ -535,14 +613,15 @@ class ConnectHolder(
             try {
                 io {
                     if (previousKey != null) {
-                        services.secretStore.write(API_KEY_ACCOUNT, previousKey)
+                        services.secretStore.write(account, previousKey)
                     } else {
-                        services.secretStore.delete(API_KEY_ACCOUNT)
+                        services.secretStore.delete(account)
                     }
                 }
                 failure.message
             } catch (e: SecretStoreException) {
-                "${failure.message}; restoring the previous API key in the secret store also failed: ${e.message}"
+                val credential = if (oauth) "OAuth token" else "API key"
+                "${failure.message}; restoring the previous $credential in the secret store also failed: ${e.message}"
             }
         return Result.failure(IllegalStateException(message, failure))
     }
@@ -573,13 +652,18 @@ class ConnectHolder(
      * fields cleared and closes the previous session's client. The work ends before [work] moves on, as [endWork] ends
      * only the current session's work, so nothing tied to the previous key outlives it.
      */
-    private suspend fun replaceSession(session: AthleteSession) {
+    private suspend fun replaceSession(
+        session: AthleteSession,
+        oauth: Boolean = false,
+    ) {
         val previous = state.value.session
         if (previous != null) endWork(previous)
         work = session to SupervisorJob()
         mutableState.update {
             it.copy(
                 session = session,
+                oauth = oauth,
+                oauthRevoked = false,
                 apiKeyInput = Secret(""),
                 error = null,
                 addAthleteInput = "",

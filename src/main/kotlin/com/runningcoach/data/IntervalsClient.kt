@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.MissingFieldException
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -43,9 +45,30 @@ object AppInfo {
 /** The intervals.icu API key; `toString()` never reveals it. */
 class ApiCredentials(
     val apiKey: String,
+    val oauth: Boolean = false,
 ) {
-    override fun toString(): String = "ApiCredentials(apiKey=***)"
+    override fun toString(): String = "ApiCredentials(secret=***, oauth=$oauth)"
 }
+
+@Serializable
+class OAuthTokenResponse(
+    @SerialName("token_type") val tokenType: String,
+    @SerialName("access_token") val accessToken: String,
+    val scope: String,
+    val athlete: OAuthAthlete,
+) {
+    override fun toString(): String = "OAuthTokenResponse(accessToken=***)"
+}
+
+@Serializable
+class OAuthAthlete(
+    val id: String,
+    val name: String? = null,
+)
+
+private class OAuthForm(
+    val text: String,
+)
 
 /** A failed intervals.icu call; [status] is the last HTTP status, or null when the last attempt failed in transport. */
 class IntervalsApiException(
@@ -83,13 +106,47 @@ class IntervalsClient(
     private val logger: (String) -> Unit,
 ) : Closeable {
     private val http = HttpClient(engine)
+    private val oauth = credentials.oauth
     private val authorization =
-        "Basic " + Base64.getEncoder().encodeToString("API_KEY:${credentials.apiKey}".toByteArray())
+        if (credentials.oauth) {
+            "Bearer ${credentials.apiKey}"
+        } else {
+            "Basic " + Base64.getEncoder().encodeToString("API_KEY:${credentials.apiKey}".toByteArray())
+        }
 
     private val mutableStatus = MutableStateFlow(ConnectionStatus.UNKNOWN)
 
     /** The outcome of the last request to finish, or a pending retry; concurrent requests overwrite it in turn. */
     val status: StateFlow<ConnectionStatus> = mutableStatus.asStateFlow()
+
+    /** Exchanges a single-use code exactly once; a failed exchange cannot safely be retried. */
+    suspend fun exchangeOAuthCode(
+        clientId: String,
+        code: String,
+        verifier: String,
+    ): OAuthTokenResponse {
+        val body =
+            OAuthForm(
+                "client_id=${oauthEncode(clientId)}&code=${oauthEncode(code)}&code_verifier=${oauthEncode(verifier)}",
+            )
+        val path = "/oauth/token"
+        val outcome = send(HttpMethod.Post, path, emptyMap(), body)
+        return when (outcome) {
+            is Outcome.Success ->
+                parseOrThrow(HttpMethod.Post, path, outcome) {
+                    IntervalsJson.decodeFromString<OAuthTokenResponse>(it).also { token ->
+                        require(token.tokenType.equals("Bearer", ignoreCase = true) && token.accessToken.isNotBlank())
+                        require(token.athlete.id.isNotBlank())
+                    }
+                }
+            is Outcome.Failure -> throw outcome.toException(HttpMethod.Post, path, "failed")
+        }
+    }
+
+    /** Revokes the currently authenticated OAuth grant. */
+    suspend fun revokeOAuth() {
+        withRetry(HttpMethod.Delete, "/disconnect-app", emptyMap(), null, {})
+    }
 
     /** Fetches an athlete profile; the server's `icu_api_key` is removed before the profile is decoded. */
     suspend fun getAthlete(athleteId: String): AthleteDto =
@@ -349,7 +406,17 @@ class IntervalsClient(
                     is Outcome.Success -> return parseOrThrow(method, path, outcome, parse)
                     is Outcome.Failure -> outcome
                 }
-            if (!failure.retryable) throw failure.toException(method, path, "failed")
+            if (!failure.retryable) {
+                if (oauth && failure.status == 403 && path.startsWith("/athlete/")) {
+                    throw IntervalsApiException(
+                        method.value,
+                        path,
+                        403,
+                        "${method.value} $path was forbidden (HTTP 403). A coached athlete may need to allow their coach's apps in intervals.icu Settings → Apps.",
+                    )
+                }
+                throw failure.toException(method, path, "failed")
+            }
             if (attempt < MAX_ATTEMPTS || findExisting != null) {
                 mutableStatus.value = ConnectionStatus.RECONNECTING
                 delayMillis(RETRY_BACKOFF_MILLIS * attempt)
@@ -410,13 +477,15 @@ class IntervalsClient(
         val outcome =
             try {
                 val response =
-                    http.request(baseUrl + path) {
+                    http.request(if (body is OAuthForm) baseUrl.removeSuffix("/v1") + path else baseUrl + path) {
                         this.method = method
                         query.forEach { (name, value) -> parameter(name, value) }
-                        header(HttpHeaders.Authorization, authorization)
+                        if (body !is OAuthForm) header(HttpHeaders.Authorization, authorization)
                         header(HttpHeaders.UserAgent, AppInfo.USER_AGENT)
                         accept(ContentType.Application.Json)
-                        if (body != null) {
+                        if (body is OAuthForm) {
+                            setBody(TextContent(body.text, ContentType.Application.FormUrlEncoded))
+                        } else if (body != null) {
                             val json = IntervalsJson.encodeToString(serializer(body.javaClass), body)
                             setBody(TextContent(json, ContentType.Application.Json))
                         }

@@ -4,7 +4,7 @@
 # role, token or named constant instead (DESIGN.md).
 App.kt	14
 CalendarScreen.kt	9
-ConnectScreen.kt	1
+ConnectScreen.kt	0
 DashboardScreen.kt	1
 GeneratorForm.kt	7
 PlanPreview.kt	1

@@ -59,11 +59,15 @@ fun SettingsScreen(
     // Below the Expanded width each section's title sits above its controls.
     val stacked = LocalWindowWidth.current < Breakpoints.Expanded
     Page("Settings") {
-        Section("Account", "The intervals.icu account whose API key RunningCoach uses.", stacked) {
+        Section("Account", "Your connected intervals.icu account.", stacked) {
             Account(connect, state, session.ownerId, writing = writing.isNotEmpty())
         }
         Hairline()
-        Section("Athletes", "Athletes you coach. Your key must be able to read each one; RunningCoach checks when you add them.", stacked) {
+        Section(
+            "Athletes",
+            "Athletes you coach. Your connection must be able to read each one; RunningCoach checks when you add them.",
+            stacked,
+        ) {
             // Rows sit flush, divided by hairlines alone.
             Column {
                 ids.forEachIndexed { i, id ->
@@ -199,10 +203,16 @@ private fun Account(
 ) {
     var open by remember { mutableStateOf(AccountPanel.NONE) }
     val logoutBlocked = state.logoutBlockedReason(writing)
-    AccountRow(state, ownerId, 0, "$ownerId · key in ${connect.keyLocation}") {
+    AccountRow(state, ownerId, 0, "$ownerId · ${if (state.oauth) "OAuth token" else "key"} in ${connect.keyLocation}") {
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
-            AppButton("Replace key", { open = AccountPanel.REPLACE_KEY }, enabled = !state.loggingOut)
-            AppButton("Log out", { open = AccountPanel.LOG_OUT }, kind = ButtonKind.DANGER, enabled = logoutBlocked == null)
+            if (!state.oauth) AppButton("Replace key", { open = AccountPanel.REPLACE_KEY }, enabled = !state.loggingOut)
+            AppButton(
+                if (state.oauth) "Disconnect" else "Log out",
+                { open = AccountPanel.LOG_OUT },
+                kind = ButtonKind.DANGER,
+                enabled =
+                    logoutBlocked == null,
+            )
         }
     }
     when (open) {
@@ -214,7 +224,7 @@ private fun Account(
             ReplaceKey(connect, state) { open = AccountPanel.NONE }
             logoutBlocked?.let { Muted(it) }
         }
-        AccountPanel.LOG_OUT -> LogoutPanel(connect, logoutBlocked, state.loggingOut) { open = AccountPanel.NONE }
+        AccountPanel.LOG_OUT -> LogoutPanel(connect, logoutBlocked, state.loggingOut, state.oauth) { open = AccountPanel.NONE }
     }
     state.error?.let { ErrorText(it) }
 }
@@ -266,13 +276,18 @@ private fun LogoutPanel(
     connect: ConnectHolder,
     blocked: String?,
     loggingOut: Boolean,
+    oauth: Boolean,
     onClose: () -> Unit,
 ) {
     var clear by remember { mutableStateOf(false) }
     Panel(Modifier.widthIn(max = AccountPanelWidth)) {
-        Text("Log out of intervals.icu?", style = MaterialTheme.typography.titleSmall)
+        Text(if (oauth) "Disconnect intervals.icu?" else "Log out of intervals.icu?", style = MaterialTheme.typography.titleSmall)
         Muted(
-            "The API key is removed from the ${connect.keyLocation}. Choose what happens to the athletes and settings stored on this computer.",
+            if (oauth) {
+                "Access is revoked and the token removed from the ${connect.keyLocation}. Choose what happens to the local data."
+            } else {
+                "The API key is removed from the ${connect.keyLocation}. Choose what happens to the athletes and settings stored on this computer."
+            },
         )
         OptionCard("Keep athletes, plans and settings", !clear, {
             clear = false
@@ -286,7 +301,7 @@ private fun LogoutPanel(
         blocked?.let { Muted(it) }
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
             AppButton(
-                "Log out",
+                if (oauth) "Disconnect" else "Log out",
                 { connect.logout(clearLocalData = clear) },
                 kind = ButtonKind.DANGER_FILLED,
                 enabled = blocked == null,

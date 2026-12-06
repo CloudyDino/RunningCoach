@@ -33,6 +33,7 @@ import com.runningcoach.ui.theme.Spacing
 
 /** The width of the connect form's content. */
 private val FormWidth = 440.dp
+private val FormButtonHeight = 42.dp
 
 /** The connect form: masked API key and own athlete id. Coached athletes are added in Settings once connected. */
 @Composable
@@ -49,6 +50,14 @@ fun ConnectScreen(holder: ConnectHolder) {
                 "RunningCoach reads your runs, wellness and calendar, and writes plans back to your intervals.icu account.",
                 small = false,
             )
+            AppButton(
+                if (state.saving) "Connecting…" else "Sign in with intervals.icu",
+                { holder.signInOAuth() },
+                Modifier.fillMaxWidth().height(FormButtonHeight),
+                kind = ButtonKind.PRIMARY,
+                busy = state.saving,
+            )
+            Muted("Or connect with an API key:", small = false)
             Field(
                 "API key",
                 state.apiKeyInput.value,
@@ -68,7 +77,7 @@ fun ConnectScreen(holder: ConnectHolder) {
             AppButton(
                 if (state.saving) "Connecting…" else "Connect",
                 { holder.save() },
-                Modifier.fillMaxWidth().height(42.dp),
+                Modifier.fillMaxWidth().height(FormButtonHeight),
                 kind = ButtonKind.PRIMARY,
                 busy = state.saving,
             )

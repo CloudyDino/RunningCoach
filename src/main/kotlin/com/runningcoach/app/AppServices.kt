@@ -28,8 +28,10 @@ class AppServices(
     val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     /** A new intervals.icu client on a fresh engine; the caller owns and closes it. */
-    fun clientFor(apiKey: String): IntervalsClient =
-        IntervalsClient(engineFactory(), ApiCredentials(apiKey), IntervalsClient.BASE_URL, delayMillis, logger)
+    fun clientFor(
+        apiKey: String,
+        oauth: Boolean = false,
+    ): IntervalsClient = IntervalsClient(engineFactory(), ApiCredentials(apiKey, oauth), IntervalsClient.BASE_URL, delayMillis, logger)
 }
 
 /** The preferences file could not be read, written or parsed; [message] is shown to the user as it is. */

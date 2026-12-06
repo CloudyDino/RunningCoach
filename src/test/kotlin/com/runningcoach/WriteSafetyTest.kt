@@ -89,6 +89,8 @@ class WriteSafetyTest {
     // workout goes under the owner's id, anything on a calendar under the athlete's; a removal sends no query and no body.
     private val matrix =
         mapOf(
+            "exchangeOAuthCode" to Allowed("HttpMethod.Post", "\"/oauth/token\"", setOf("ui/ConnectHolder.kt")),
+            "revokeOAuth" to Allowed("HttpMethod.Delete", "\"/disconnect-app\", emptyMap(), null", setOf("ui/ConnectHolder.kt")),
             "createFolder" to Allowed("postWithDuplicateCheck(", "\"/athlete/\${segment(ownerId)}/folders\"", setOf("app/PlanWriter.kt")),
             "createWorkout" to Allowed("postWithDuplicateCheck(", "\"/athlete/\${segment(ownerId)}/workouts\"", setOf("app/PlanWriter.kt")),
             "updateWorkout" to
@@ -129,6 +131,8 @@ class WriteSafetyTest {
     // left out, or one it added, fails the matrix tests rather than going unscanned.
     private val ac119 =
         setOf(
+            "exchangeOAuthCode",
+            "revokeOAuth",
             "createFolder",
             "createWorkout",
             "updateWorkout",
@@ -289,6 +293,7 @@ class WriteSafetyTest {
                 "app/MoveService.kt",
                 "app/WorkoutDeleteService.kt",
                 "app/AvailabilityService.kt",
+                "ui/ConnectHolder.kt",
             ),
             matching(all, writeCall),
         )
@@ -398,7 +403,7 @@ class WriteSafetyTest {
     fun `REQUEST 13 the client's removals delete one event or one workout by id, and PlanWriter's one is in deleteReplaced`() {
         val client = sources("data").getValue("data/IntervalsClient.kt")
 
-        assertEquals(setOf("deleteEvent", "deleteWorkout"), clientWriteMethods(client, removal))
+        assertEquals(setOf("deleteEvent", "deleteWorkout", "revokeOAuth"), clientWriteMethods(client, removal))
         // No query, so none of the endpoints' options that also delete the events or workouts added with it.
         assertTrue("\"/athlete/\${segment(athleteId)}/events/\$eventId\", emptyMap(), null" in clientBodies(client).getValue("deleteEvent"))
         assertTrue(
@@ -436,6 +441,7 @@ class WriteSafetyTest {
                 "data/IntervalsClient.kt: suspend fun deleteWorkout(",
                 "data/IntervalsClient.kt: ${sent("deleteEvent")}",
                 "data/IntervalsClient.kt: ${sent("deleteWorkout")}",
+                "data/IntervalsClient.kt: withRetry(HttpMethod.Delete, \"/disconnect-app\", emptyMap(), null, {})",
             ).sorted(),
             codeLines(sources(), removalReference).sorted(),
         )
@@ -447,23 +453,26 @@ class WriteSafetyTest {
 
         assertEquals(
             listOf(
-                "import io.ktor.client.HttpClient",
-                "import io.ktor.client.request.accept",
-                "import io.ktor.client.request.header",
-                "import io.ktor.client.request.parameter",
-                "import io.ktor.client.request.request",
-                "import io.ktor.client.request.setBody",
-                "private val http = HttpClient(engine)",
-                "http.request(baseUrl + path) {",
-                "override fun close() = http.close()",
-            ).map { "data/IntervalsClient.kt: $it" }.sorted(),
+                "data/DesktopOAuth.kt: val redirectUri = \"http://127.0.0.1:\${listener.localPort}/\"",
+            ) +
+                listOf(
+                    "import io.ktor.client.HttpClient",
+                    "import io.ktor.client.request.accept",
+                    "import io.ktor.client.request.header",
+                    "import io.ktor.client.request.parameter",
+                    "import io.ktor.client.request.request",
+                    "import io.ktor.client.request.setBody",
+                    "private val http = HttpClient(engine)",
+                    "http.request(if (body is OAuthForm) baseUrl.removeSuffix(\"/v1\") + path else baseUrl + path) {",
+                    "override fun close() = http.close()",
+                ).map { "data/IntervalsClient.kt: $it" }.sorted(),
             codeLines(sources(), requestSender).sorted(),
         )
         // The one request is send's, and send is called once, by withRetry, which every client method goes through.
         val sender = memberBodies(client)
         assertTrue("http.request(" in sender.getValue("send"))
         assertEquals(
-            listOf("withRetry"),
+            listOf("exchangeOAuthCode", "withRetry"),
             sender.filterValues { Regex("""(?<!fun )\bsend\s*\(""").containsMatchIn(it) }.keys.toList(),
         )
     }

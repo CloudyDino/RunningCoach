@@ -3,7 +3,10 @@ package com.runningcoach.ui
 import com.runningcoach.app.AppServices
 import com.runningcoach.data.API_KEY_ACCOUNT
 import com.runningcoach.data.AppPreferences
+import com.runningcoach.data.OAUTH_TOKEN_ACCOUNT
+import com.runningcoach.data.OAuthAuthorization
 import com.runningcoach.data.PreferencesStore
+import com.runningcoach.oauth.OAUTH_SCOPES
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.TEST_API_KEY
@@ -47,6 +50,14 @@ class ConnectHolderTest {
     private fun holder(scope: CoroutineScope) =
         ConnectHolder(AppServices({ server.engine }, secrets, PreferencesStore(prefsFile), Clock.systemUTC(), {}, {}), scope)
 
+    private fun oauthHolder(scope: CoroutineScope) =
+        ConnectHolder(
+            AppServices({ server.engine }, secrets, PreferencesStore(prefsFile), Clock.systemUTC(), {}, {}),
+            scope,
+            "synthetic-public-id",
+            { OAuthAuthorization("synthetic-code", "synthetic-verifier") },
+        )
+
     private fun athleteOk(vararg ids: String) = ids.forEach { server.onJson(HttpMethod.Get, "/athlete/$it", body = """{"id":"$it"}""") }
 
     /** Every file under the temp dir whose text contains [secret]. */
@@ -56,6 +67,95 @@ class ConnectHolderTest {
             .walkTopDown()
             .filter { it.isFile && secret in it.readText() }
             .toList()
+
+    @Test
+    fun `OAuth sign in saves only the token in the secret store`() =
+        runTest {
+            server.onJson(
+                HttpMethod.Post,
+                "/api/oauth/token",
+                body =
+                    """{"token_type":"Bearer","access_token":"synthetic-oauth-token","scope":"$OAUTH_SCOPES",""" +
+                        """"athlete":{"id":"i900001"}}""",
+            )
+            athleteOk("i900001")
+            val holder = oauthHolder(this)
+            holder.signInOAuth().join()
+
+            assertNull(holder.state.value.error)
+            assertTrue(holder.state.value.oauth)
+            assertEquals("synthetic-oauth-token", secrets.entries[OAUTH_TOKEN_ACCOUNT])
+            assertTrue(PreferencesStore(prefsFile).load().oauthSignIn)
+            assertTrue(filesContaining("synthetic-oauth-token").isEmpty())
+            assertEquals("Bearer synthetic-oauth-token", server.requests.last().headers[HttpHeaders.Authorization])
+            holder.state.value.session
+                ?.close()
+        }
+
+    @Test
+    fun `OAuth sign in rejects missing permissions without persisting token`() =
+        runTest {
+            server.onJson(
+                HttpMethod.Post,
+                "/api/oauth/token",
+                body =
+                    """{"token_type":"Bearer","access_token":"synthetic-oauth-token","scope":"ACTIVITY:READ",""" +
+                        """"athlete":{"id":"i900001"}}""",
+            )
+            val holder = oauthHolder(this)
+            holder.signInOAuth().join()
+
+            assertNull(holder.state.value.session)
+            assertTrue(
+                holder.state.value.error
+                    .orEmpty()
+                    .contains("permissions"),
+            )
+            assertNull(secrets.entries[OAUTH_TOKEN_ACCOUNT])
+        }
+
+    @Test
+    fun `OAuth restore uses bearer and disconnect revokes then deletes token`() =
+        runTest {
+            PreferencesStore(prefsFile).save(AppPreferences(ownerAthleteId = "i900001", oauthSignIn = true))
+            secrets.entries[OAUTH_TOKEN_ACCOUNT] = "synthetic-oauth-token"
+            athleteOk("i900001")
+            server.onJson(HttpMethod.Delete, "/disconnect-app", body = "{}")
+            val holder = holder(this)
+
+            holder.restore().join()
+            assertTrue(holder.state.value.oauth)
+            holder.refreshNames().join()
+            assertEquals("Bearer synthetic-oauth-token", server.requests.first().headers[HttpHeaders.Authorization])
+            holder.logout(clearLocalData = false).join()
+
+            assertNull(holder.state.value.session)
+            assertNull(secrets.entries[OAUTH_TOKEN_ACCOUNT])
+            assertEquals("/disconnect-app", server.requests.last().path)
+            assertFalse(prefsFile.readText().contains("synthetic-oauth-token"))
+        }
+
+    @Test
+    fun `failed OAuth revocation keeps token and session`() =
+        runTest {
+            PreferencesStore(prefsFile).save(AppPreferences(ownerAthleteId = "i900001", oauthSignIn = true))
+            secrets.entries[OAUTH_TOKEN_ACCOUNT] = "synthetic-oauth-token"
+            server.onJson(HttpMethod.Delete, "/disconnect-app", HttpStatusCode.Forbidden, "{}")
+            val holder = holder(this)
+            holder.restore().join()
+
+            holder.logout(clearLocalData = false).join()
+
+            assertNotNull(holder.state.value.session)
+            assertEquals("synthetic-oauth-token", secrets.entries[OAUTH_TOKEN_ACCOUNT])
+            assertTrue(
+                holder.state.value.error
+                    .orEmpty()
+                    .contains("Could not revoke"),
+            )
+            holder.state.value.session
+                ?.close()
+        }
 
     @Test
     fun `AC 70 saving stores the key in the secret store and the preferences file never contains it`() =

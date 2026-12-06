@@ -5,6 +5,7 @@ import com.github.javakeyring.PasswordAccessException
 
 /** Secret-store account under which the intervals.icu API key is kept. */
 const val API_KEY_ACCOUNT = "intervals-api-key"
+const val OAUTH_TOKEN_ACCOUNT = "intervals-oauth-token"
 
 /** Holds secrets outside every app file; there is deliberately no plaintext-file implementation. */
 interface SecretStore {
