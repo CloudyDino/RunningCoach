@@ -54,6 +54,7 @@ import com.runningcoach.domain.formatPace
 import com.runningcoach.domain.formatShortDate
 import com.runningcoach.domain.midSecPerMi
 import com.runningcoach.testing.FakeIntervalsServer
+import com.runningcoach.testing.IcuText
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.respondJson
@@ -205,10 +206,29 @@ class SuggestionsHolderTest {
         }
     }
 
-    /** Applies each PUT of workout [WORKOUT_ID] to what later reads of [workoutsJson] serve, as intervals.icu does. */
+    /**
+     * Applies each PUT of workout [WORKOUT_ID] to what later reads of [workoutsJson] serve, as intervals.icu does: its steps
+     * rebuilt from the description written.
+     */
     private fun routeWorkoutPut() =
         server.on(HttpMethod.Put, "/athlete/$ATHLETE/workouts/$WORKOUT_ID") {
             workoutsJson = withLastPut(workoutsJson, WORKOUT_ID)
+            val sent =
+                Json
+                    .parseToJsonElement(server.requests.last().body)
+                    .jsonObject["description"]
+                    ?.jsonPrimitive
+                    ?.content
+            if (sent != null) {
+                val steps = IntervalsJson.encodeToJsonElement(WorkoutDocDto.serializer(), IcuText.docDto(sent))
+                workoutsJson =
+                    JsonArray(
+                        Json.parseToJsonElement(workoutsJson).jsonArray.map {
+                            val own = it.jsonObject["id"]?.jsonPrimitive?.content == "$WORKOUT_ID"
+                            if (own) JsonObject(it.jsonObject + ("workout_doc" to steps)) else it
+                        },
+                    ).toString()
+            }
             respondJson("""{"id":$WORKOUT_ID}""")
         }
 
@@ -1307,19 +1327,32 @@ class SuggestionsHolderTest {
             holder.accept(edit).join()
 
             val put = server.requests.single { it.method == "PUT" && it.path == "/athlete/$ATHLETE/workouts/$WORKOUT_ID" }
-            assertEquals(
+            val written =
                 """
                 Keep it conversational.
 
                 - easy 3mi 9:20/mi-9:40/mi Pace intensity=active
 
                 - easy 1mi 9:20/mi-9:40/mi Pace intensity=active
-                """.trimIndent(),
+                """.trimIndent()
+            assertEquals(
+                written,
                 Json
                     .parseToJsonElement(put.body)
                     .jsonObject["description"]!!
                     .jsonPrimitive.content,
             )
+            // The analysis after it reads the workout as written, and no longer lists the edit it made.
+            assertIs<AcceptResult.Success>(holder.state.value.result, "${holder.state.value}")
+            val refreshed = checkNotNull(holder.state.value.context)
+            assertEquals(
+                written,
+                refreshed.accept
+                    ?.analysedWorkouts
+                    ?.single { it.id == WORKOUT_ID }
+                    ?.description,
+            )
+            assertTrue(refreshed.suggestions.none { it.fingerprint == edit.fingerprint }, "${refreshed.suggestions}")
         }
 
     private fun edit(date: LocalDate) =
