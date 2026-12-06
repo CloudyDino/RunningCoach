@@ -415,7 +415,9 @@ class GeneratorPlanTypesTest {
 
             holder.setPlanType(PlanType.POST_RACE)
             waitForPreview()
-            assertNotNull(holder.state.value.fieldErrors[PlanRequestValidator.FIELD_RACE_DAY])
+            // QA-16: the race day defaults to the athlete's race on record, so it needs no entry.
+            assertNotNull(holder.state.value.postRaceDate)
+            assertNull(holder.state.value.fieldErrors[PlanRequestValidator.FIELD_RACE_DAY])
             assertNull(ceilingLabel(PlanType.POST_RACE))
 
             holder.setPlanType(PlanType.RACE)

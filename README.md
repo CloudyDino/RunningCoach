@@ -18,7 +18,8 @@ plan adjustments that you can accept or reject.
   - **Base building**: 10 weeks by default (6–30), building to a target weekly volume with mostly easy running.
   - **Maintenance**: 16 weeks in 4-week blocks, held at your current weekly volume.
   - **Post-race recovery**: easy running sized by the race you ran. After an applied race plan's race it is
-    preselected, and as the recovery ends the form offers Maintenance or Base building.
+    preselected, otherwise it starts from your most recent race on record, and as the recovery ends the form offers
+    Maintenance or Base building.
 - **Down weeks**: a lighter week, about 20% less with no hard session, after every 3 (Daniels) or 4 (Singles) build
   weeks by default, so 3 on and 1 off for Daniels. The plan form's **Down weeks** select sets every 3, 4 or 5 weeks, or
   Off. Plans of 8 weeks or fewer have none, and none falls on the peak or taper.

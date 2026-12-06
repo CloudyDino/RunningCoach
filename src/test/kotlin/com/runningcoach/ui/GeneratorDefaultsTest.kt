@@ -18,6 +18,7 @@ import com.runningcoach.domain.PostRace
 import com.runningcoach.domain.RaceReadiness
 import com.runningcoach.domain.ReadinessNote
 import com.runningcoach.domain.ReadinessSignals
+import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.RunPattern
 import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.VolumeUnit
@@ -90,6 +91,39 @@ class GeneratorDefaultsTest {
     ) = CalendarEvent(id, "RACE_A", date, name, null, null, type = "Run", distanceM = distanceM)
 
     private fun GeneratorState.pattern() = listOf(runsPerWeek, unavailableDays, limitedWeekdays, longRunDay)
+
+    @Test
+    fun `QA-16 a Post-race form with no race day takes the most recent race on record, its distance and the day after it`() {
+        val today = LocalDate.of(2026, 12, 5)
+
+        fun run(
+            id: String,
+            date: LocalDate,
+            metres: Double,
+            race: Boolean,
+        ) = RunActivity(id, date.atTime(8, 0), "Run", metres, 5900, 5930, race, null)
+        val history =
+            listOf(
+                run("old", today.minusDays(60), 10_050.0, true),
+                run("half", today.minusDays(6), 21_180.0, true),
+                run("shake", today.minusDays(2), 4_800.0, false),
+            )
+        val loaded = LoadedInputs(today = today, historyRuns = history)
+        val form = GeneratorState(planType = PlanType.POST_RACE, startDate = today.plusDays(2))
+
+        val filled = GeneratorDefaults.withRecentRace(form, loaded)
+
+        assertEquals(today.minusDays(6), filled.postRaceDate)
+        assertEquals(HALF_MARATHON_M, filled.postRaceDistanceM)
+        assertEquals(today.plusDays(2), filled.startDate, "a start after the race stays")
+        val early = GeneratorDefaults.withRecentRace(form.copy(startDate = today.minusDays(7)), loaded)
+        assertEquals(today.plusDays(1), early.startDate, "a start before the race moves to the day after it, or tomorrow")
+        // A race day already set, another plan type, or no race on record leave the form as it is.
+        val set = form.copy(postRaceDate = today.minusDays(20), postRaceDistanceM = TEN_K_M)
+        assertEquals(set, GeneratorDefaults.withRecentRace(set, loaded))
+        assertEquals(form.copy(planType = PlanType.RACE), GeneratorDefaults.withRecentRace(form.copy(planType = PlanType.RACE), loaded))
+        assertEquals(form, GeneratorDefaults.withRecentRace(form, loaded.copy(historyRuns = history.filter { !it.race })))
+    }
 
     @Test
     fun `AC 54 to 56 a Tuesday off and a Thursday limited to 45 min set the days, keep the runs and move the long run off Thursday`() {

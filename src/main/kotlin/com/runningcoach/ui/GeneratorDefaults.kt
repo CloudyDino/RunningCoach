@@ -41,6 +41,7 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import kotlin.math.abs
+import kotlin.math.ln
 
 /**
  * A field the plan builder prefills while the user has not set it since the athlete was selected (SPEC AC 189): the run
@@ -175,7 +176,30 @@ internal object GeneratorDefaults {
                 computedCurrentVolume = loaded.bases[method.volumeUnit]?.currentVolume,
             )
         // The notes read the goal, so it is prefilled first.
-        return withDefaultName(withNotes(withGoal(next, loaded, touched), loaded, touched), touched, loaded)
+        return withDefaultName(withNotes(withGoal(withRecentRace(next, loaded), loaded, touched), loaded, touched), touched, loaded)
+    }
+
+    /**
+     * [form] as a Post-race plan with no race day yet (QA-16): the most recent race-flagged run on record before today,
+     * its distance as the nearest race run the form offers and its day as the race day, the start the day after it or
+     * tomorrow, as picking that day does; as it is with a race day already set, for another plan type, or with no race.
+     */
+    internal fun withRecentRace(
+        form: GeneratorState,
+        loaded: LoadedInputs,
+    ): GeneratorState {
+        val today = loaded.today ?: return form
+        if (form.planType != PlanType.POST_RACE || form.postRaceDate != null) return form
+        val race =
+            loaded.historyRuns
+                .filter { it.race && it.startDateLocal.toLocalDate() < today && (it.distanceM ?: 0.0) > 0.0 }
+                .maxByOrNull { it.startDateLocal } ?: return form
+        val date = race.startDateLocal.toLocalDate()
+        val distance = checkNotNull(race.distanceM)
+        val raceRun = AnchorSelector.STANDARD_DISTANCES_M.minBy { abs(ln(distance / it)) }
+        // The start, shared by every plan type, moves only when it would fall before the day after the race.
+        val first = dayAfter(date, today)
+        return form.copy(postRaceDate = date, postRaceDistanceM = raceRun, startDate = form.startDate?.takeIf { it >= first } ?: first)
     }
 
     /**

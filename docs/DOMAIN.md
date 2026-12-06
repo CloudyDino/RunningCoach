@@ -573,7 +573,9 @@ Method. Every item names its book source (author, book and chapter) or is marked
   the runs left: a half run on a Sunday and a plan starting the next Sunday opens with one 50% run, about a tenth of the
   pre-race week, which is the recovery's shape, not a lower share.
 - **Post-race hand-off**: from the day after an applied race plan's race until the day before its last recovery day,
-  the plan builder preselects Post-race recovery and says why. From a week before to a week after the recovery's last day
+  the plan builder preselects Post-race recovery and says why. Picked with no race day yet, the form takes the most
+  recent race-flagged run on record (QA-16): its day as the race day and the nearest race run it offers as its distance,
+  moving the start only when it would fall before the day after the race. From a week before to a week after the recovery's last day
   it offers Maintenance first, or Base building toward the pre-race volume, starting the day after, as the athlete
   returns to normal running before structured training (Hansons HHM ch. 11). The offer windows are app defaults.
 - **Realignment**: a race plan is generated again from today to the same race date, which the card lets the user move,
