@@ -97,7 +97,7 @@ class NonRacePlanTest {
         qualityWeeks: List<Int>,
     ) {
         val method = DanielsMethod()
-        val plan = PlanGenerator.generate(spec(base(method, weeks = weeks)))
+        val plan = PlanGenerator.generate(spec(base(method, weeks = weeks, downWeekEvery = 3)))
         val sessions = plan.workouts.filter { it.kind == WorkoutKind.QUALITY }
 
         assertEquals(downWeeks, plan.weeks.filter { it.downWeek }.map { it.fullWeek })
@@ -119,7 +119,7 @@ class NonRacePlanTest {
         runs: Int,
         hillWeeks: List<Int>,
     ) {
-        val plan = PlanGenerator.generate(spec(base(DanielsMethod(), runs = runs)))
+        val plan = PlanGenerator.generate(spec(base(DanielsMethod(), runs = runs, downWeekEvery = 3)))
         val spec = plan.spec
         val withLabel = { label: String -> plan.workouts.filter { w -> PlanFixtures.leaves(w).any { it.hasLabel(label) } } }
         val fullWeekOf = { w: PlannedWorkout -> spec.fullWeekOf(w.weekIndex) }
@@ -171,7 +171,7 @@ class NonRacePlanTest {
     @Test
     fun `a Singles Base plan has one sub-T session in its quality weeks but its down week, and no strides or hill sprints (AC 116, 117)`() {
         val method = SinglesMethod()
-        val plan = PlanGenerator.generate(spec(base(method)))
+        val plan = PlanGenerator.generate(spec(base(method, downWeekEvery = 4)))
         val sessions = plan.workouts.filter { it.kind == WorkoutKind.QUALITY }
 
         // Singles' down weeks fall every 5th week, so week 5 is a down week without its session.
@@ -343,7 +343,7 @@ class NonRacePlanTest {
         method: TrainingMethod,
         weeks: Int = BASE_WEEKS,
         runs: Int = 5,
-        downWeekEvery: Int? = method.defaultDownWeekEvery,
+        downWeekEvery: Int? = null,
         ceiling: Double? = PlanFixtures.GENEROUS_CEILING,
     ): PlanRequest =
         PlanFixtures.request(

@@ -73,7 +73,7 @@ class PlanGeneratorPropertiesTest {
     /**
      * [stretch] names one of [AWAY_STRETCHES]; [ceiling] is a factor of the athlete's current weekly volume. A Base plan
      * runs [weeks] full weeks; a Post-race plan recovers from a marathon the day before the default start. With
-     * [downWeeks] the plan has the method's default down weeks, else none.
+     * [downWeeks] the plan has an explicit down-week interval, else none.
      */
     data class AwayCase(
         val method: TrainingMethod,
@@ -100,7 +100,7 @@ class PlanGeneratorPropertiesTest {
             "${method.id} $planType runs=$runsPerWeek ${baseWeeks?.let { "$it weeks" } ?: raceDistanceM?.let { "$it m" }.orEmpty()}"
     }
 
-    /** [limits] names one of [LIMITS]; plans use the method's default down weeks. */
+    /** [limits] names one of [LIMITS]; plans use an explicit down-week interval. */
     data class LimitedCase(
         val method: TrainingMethod,
         val runsPerWeek: Int,
@@ -219,7 +219,7 @@ class PlanGeneratorPropertiesTest {
                     ceiling = minOf(case.ceiling * current, PlanFixtures.GENEROUS_CEILING),
                     planType = case.planType,
                     baseWeeks = case.weeks.takeIf { case.planType == PlanType.BASE },
-                    downWeekEvery = case.method.defaultDownWeekEvery.takeIf { case.downWeeks },
+                    downWeekEvery = explicitDownWeekInterval(case.method).takeIf { case.downWeeks },
                 )
             }
         val plainSpec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(plain)).spec
@@ -252,7 +252,7 @@ class PlanGeneratorPropertiesTest {
                 currentVolume = PlanFixtures.athleteVolume(case.method),
                 recentLongestRun = PlanFixtures.athleteLongestRun(case.method),
                 ceiling = PlanFixtures.athleteVolume(case.method),
-                downWeekEvery = case.method.defaultDownWeekEvery,
+                downWeekEvery = explicitDownWeekInterval(case.method),
             )
         val peak = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(plain)).spec.peakWeekIndex
         val (availability, limitedWeekdays) = LIMITS.getValue(case.limits)(peak)
@@ -298,7 +298,7 @@ class PlanGeneratorPropertiesTest {
                                     ceiling = null,
                                     currentVolume = PlanFixtures.athleteVolume(method),
                                     recentLongestRun = PlanFixtures.athleteLongestRun(method),
-                                    downWeekEvery = method.defaultDownWeekEvery,
+                                    downWeekEvery = explicitDownWeekInterval(method),
                                     planType = case.planType,
                                     baseWeeks = case.baseWeeks,
                                 ).copy(startDate = start)
@@ -1492,4 +1492,6 @@ class PlanGeneratorPropertiesTest {
         runsPerWeek: Int,
         step: Double,
     ): Double = ProgressionRule.allowedAfter(previous, Int.MAX_VALUE, established, runsPerWeek, step) - previous
+
+    private fun explicitDownWeekInterval(method: TrainingMethod): Int = if (method.id == MethodId.DANIELS) 3 else 4
 }

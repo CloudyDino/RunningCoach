@@ -129,7 +129,7 @@ class GenerateNeverThrowsTest {
                         raceDistanceM = RACES[random.nextInt(RACES.size)],
                         currentVolume = current,
                         ceiling = if (random.nextBoolean()) current else PlanFixtures.GENEROUS_CEILING,
-                        downWeekEvery = method.defaultDownWeekEvery.takeIf { random.nextBoolean() },
+                        downWeekEvery = listOf<Int?>(3, 4, 5, null)[random.nextInt(4)],
                         planType = type,
                         baseWeeks = weeks.takeIf { type == PlanType.BASE },
                     ).copy(startDate = start)

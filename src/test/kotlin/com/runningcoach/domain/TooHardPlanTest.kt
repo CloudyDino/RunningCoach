@@ -312,7 +312,7 @@ class TooHardPlanTest {
         val plans =
             listOf(
                 plan(goal = PlanGoalInput.Base(20), history = pre),
-                plan(goal = race(), history = pre, downWeekEvery = method.defaultDownWeekEvery),
+                plan(goal = race(), history = pre, downWeekEvery = 3),
             )
         for (plan in plans) {
             val analysed = analysed(plan)

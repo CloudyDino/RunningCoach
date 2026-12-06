@@ -829,7 +829,7 @@ class RealignerTest {
                 .athleteRequest(
                     method,
                     weeks = RACE_WEEKS,
-                    downWeekEvery = method.defaultDownWeekEvery,
+                    downWeekEvery = 3,
                     limitedWeekdays = limited,
                     unavailable = setOf(DayOfWeek.MONDAY, DayOfWeek.FRIDAY),
                     longRunDay = DayOfWeek.SATURDAY,
@@ -840,7 +840,7 @@ class RealignerTest {
 
         val spec = assertNotNull(Realigner.propose(input).plan, "${Realigner.propose(input).failingChecks}").spec
 
-        assertEquals(method.defaultDownWeekEvery, spec.downWeekEvery)
+        assertEquals(3, spec.downWeekEvery)
         assertEquals(limited, spec.limitedWeekdays)
         assertEquals(DayOfWeek.SATURDAY, spec.longRunDay)
         val record = { p: GeneratedPlan -> DtoMapping.planRecord(p, FOLDER_ID, OWNER, OWNER) }

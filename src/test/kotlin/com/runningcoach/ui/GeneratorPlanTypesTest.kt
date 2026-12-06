@@ -309,16 +309,16 @@ class GeneratorPlanTypesTest {
         }
 
     @Test
-    fun `AC 84 and 85 Down weeks default to the method's, follow method switches until picked, and reset with the athlete`() =
+    fun `AC 84 and 85 Down weeks default Off, follow method switches until picked, and reset with the athlete`() =
         runTest {
             bed.athlete(OWNER)
             bed.athlete(COACHED)
             val (session, holder) = bed.holder(this)
             holder.load().join()
 
-            assertEquals(DANIELS_DOWN, holder.state.value.downWeekEvery)
+            assertNull(holder.state.value.downWeekEvery)
             holder.setMethod(MethodId.SINGLES)
-            assertEquals(SINGLES_DOWN, holder.state.value.downWeekEvery)
+            assertNull(holder.state.value.downWeekEvery)
             holder.setDownWeeks(PICKED_DOWN)
             holder.setMethod(MethodId.DANIELS)
             assertEquals(PICKED_DOWN, holder.state.value.downWeekEvery)
@@ -342,9 +342,9 @@ class GeneratorPlanTypesTest {
             session.select(COACHED)
             testScheduler.runCurrent()
             val coached = holder.state.first { it.today != null && !it.loading }
-            assertEquals(DANIELS_DOWN, coached.downWeekEvery)
+            assertNull(coached.downWeekEvery)
             holder.setMethod(MethodId.SINGLES)
-            assertEquals(SINGLES_DOWN, holder.state.value.downWeekEvery)
+            assertNull(holder.state.value.downWeekEvery)
             session.close()
         }
 
@@ -642,8 +642,6 @@ class GeneratorPlanTypesTest {
         const val CURRENT_MILES = "25"
         const val TYPED_GOAL = "45:00"
         const val CAP_SEC = 1800
-        const val DANIELS_DOWN = 3
-        const val SINGLES_DOWN = 4
         const val PICKED_DOWN = 5
         const val RUNS = 4
         const val BASE_WEEKS = 12

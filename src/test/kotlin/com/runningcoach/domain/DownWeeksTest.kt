@@ -79,15 +79,16 @@ class DownWeeksTest {
     }
 
     @Test
-    fun `the domain default is Off, and each method names its builder default (AC 87)`() {
-        val request = PlanFixtures.request(DanielsMethod(), weeks = 18, currentVolume = PlanFixtures.athleteVolume(DanielsMethod()))
-        val spec = spec(request)
+    fun `both methods default to Off in the domain and builder (AC 87)`() {
+        for (method in listOf(DanielsMethod(), SinglesMethod())) {
+            val request = PlanFixtures.request(method, weeks = 18, currentVolume = PlanFixtures.athleteVolume(method))
+            val spec = spec(request)
 
-        assertNull(request.downWeekEvery)
-        assertNull(spec.downWeekEvery)
-        assertTrue(PlanGenerator.generate(spec).weeks.none { it.downWeek })
-        assertEquals(3, DanielsMethod().defaultDownWeekEvery)
-        assertEquals(4, SinglesMethod().defaultDownWeekEvery)
+            assertNull(request.downWeekEvery, "${method.id} request")
+            assertNull(spec.downWeekEvery, "${method.id} spec")
+            assertTrue(PlanGenerator.generate(spec).weeks.none { it.downWeek }, "${method.id} plan")
+            assertNull(method.defaultDownWeekEvery, "${method.id} builder default")
+        }
         assertEquals(PlanRequestValidator.DOWN_WEEK_INTERVALS, setOf(3, 4, 5))
     }
 
@@ -140,7 +141,7 @@ class DownWeeksTest {
         method: TrainingMethod,
         ceilingFactor: Double,
     ) {
-        PlanFixtures.forEachStartWeekday(spec(request(method, 18, method.defaultDownWeekEvery, ceilingFactor))) { spec ->
+        PlanFixtures.forEachStartWeekday(spec(request(method, 18, every = 3, ceilingFactor = ceilingFactor))) { spec ->
             val (plan, off) = withOff(spec)
             val down = plan.weeks.filter { it.downWeek }.map { it.index }
             val same = { p: GeneratedPlan ->

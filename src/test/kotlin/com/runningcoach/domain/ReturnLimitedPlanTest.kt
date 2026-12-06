@@ -388,7 +388,7 @@ class ReturnLimitedPlanTest {
         val request =
             athleteRequest(
                 method,
-                downWeekEvery = method.defaultDownWeekEvery,
+                downWeekEvery = if (method.id == MethodId.DANIELS) 3 else 4,
                 availability = dated,
                 limitedWeekdays =
                     mapOf(

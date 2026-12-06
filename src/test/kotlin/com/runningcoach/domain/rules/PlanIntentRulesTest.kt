@@ -97,7 +97,7 @@ class PlanIntentRulesTest {
             assertEquals(1, rule5(plan, plain.intent).size, "$kind: a break without it")
             assertEquals(emptyList(), rule5(plan, intent.copy(taperWeeks = plain.intent.taperWeeks)), kind)
         }
-        val downWeeks = PlanFixtures.generate(request(daniels, downWeekEvery = daniels.defaultDownWeekEvery))
+        val downWeeks = PlanFixtures.generate(request(daniels, downWeekEvery = 3))
         assertTrue(downWeeks.weeks.any { it.downWeek && it.index < downWeeks.spec.peakWeekIndex }, "a pre-peak down week")
         assertEquals(emptyList(), rule5(downWeeks, downWeeks.intent))
     }
@@ -264,7 +264,7 @@ class PlanIntentRulesTest {
     fun `a hand-edited run one step above the generator's guard after a down week is flagged by the replaced week's longest run (RR-2)`() {
         // 30 mi a week with an 18 mi recent long run: every guard is 19 mi, above the plan's own long runs.
         val request =
-            request(daniels, downWeekEvery = daniels.defaultDownWeekEvery).withBasis {
+            request(daniels, downWeekEvery = 3).withBasis {
                 copy(
                     recentLongestRun =
                         18 * METERS_PER_MILE,

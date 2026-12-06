@@ -111,14 +111,15 @@ class HighVolumePlanPinTest {
         @JvmStatic
         fun pinned(): List<Pinned> =
             listOf(DanielsMethod(), SinglesMethod()).flatMap { method ->
+                val explicitInterval = if (method is DanielsMethod) 3 else 4
                 listOf(
                     Pinned(method, 5, 12, TEN_K_M, 1e6),
                     Pinned(method, 3, 18, MARATHON_M, 1.0),
                     Pinned(method, 7, 7, TEN_K_M, 3.0),
                     Pinned(method, 5, 18, MARATHON_M, 1.0, setOf(DayOfWeek.WEDNESDAY, DayOfWeek.SATURDAY), DayOfWeek.MONDAY),
-                    // The plan builder's defaults (SPEC AC 103).
-                    Pinned(method, 5, 12, TEN_K_M, 1e6, downWeekEvery = method.defaultDownWeekEvery),
-                    Pinned(method, 3, 18, MARATHON_M, 1.0, downWeekEvery = method.defaultDownWeekEvery),
+                    // Explicit intervals preserve down-week plan pins independently of the builder's Off default.
+                    Pinned(method, 5, 12, TEN_K_M, 1e6, downWeekEvery = explicitInterval),
+                    Pinned(method, 3, 18, MARATHON_M, 1.0, downWeekEvery = explicitInterval),
                 )
             }
     }

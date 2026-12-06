@@ -17,6 +17,7 @@ import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.HALF_MARATHON_M
 import com.runningcoach.domain.MARATHON_M
 import com.runningcoach.domain.METERS_PER_MILE
+import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanAvailability
 import com.runningcoach.domain.PlanGenerator
 import com.runningcoach.domain.PlanGoal
@@ -86,7 +87,7 @@ class PlanRecordMappingTest {
             )
         val request =
             athleteRequest(method).copy(
-                downWeekEvery = method.defaultDownWeekEvery,
+                downWeekEvery = 3,
                 availability = availability,
                 limitedWeekdays = mapOf(DayOfWeek.THURSDAY to null),
             )
@@ -123,7 +124,7 @@ class PlanRecordMappingTest {
                 planType = "RACE",
                 // A 10K tapers in race week alone.
                 taperWeeks = 0,
-                downWeekEvery = method.defaultDownWeekEvery,
+                downWeekEvery = 3,
                 downWeekIndexes = downWeeks,
                 replacedLongestRuns = downWeeks.associateWith { i -> off.workouts.filter { it.weekIndex == i }.maxOf { it.volume } },
                 replacedVolumes = downWeeks.associateWith { i -> off.weeks[i].volume },
@@ -258,7 +259,7 @@ class PlanRecordMappingTest {
                 )
             val built =
                 PlanFixtures.generate(
-                    athleteRequest(method).copy(downWeekEvery = method.defaultDownWeekEvery, availability = availability),
+                    athleteRequest(method).copy(downWeekEvery = if (method.id == MethodId.DANIELS) 3 else 4, availability = availability),
                 )
             // The edit in week 8, which its limited days hold, is left unjudged only through the recorded intent.
             for (plan in listOf(built, edited(built), edited(built, raisedWeek = 8))) {

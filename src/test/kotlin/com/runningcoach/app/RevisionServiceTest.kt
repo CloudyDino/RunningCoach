@@ -120,7 +120,7 @@ class RevisionServiceTest {
                 method,
                 weeks = 10,
                 ceilingFactor = RISING_CEILING,
-                downWeekEvery = method.defaultDownWeekEvery,
+                downWeekEvery = 3,
             ),
         )
 
@@ -175,7 +175,7 @@ class RevisionServiceTest {
                 method,
                 weeks = weeks,
                 ceilingFactor = RISING_CEILING,
-                downWeekEvery = method.defaultDownWeekEvery,
+                downWeekEvery = 3,
             )
         val goal = assertIs<PlanGoalInput.Race>(request.goal).copy(distanceM = raceDistanceM)
         plan = PlanFixtures.generate(request.copy(goal = goal))
@@ -200,7 +200,7 @@ class RevisionServiceTest {
                         currentVolume = race.currentVolume,
                         ceiling = race.volumeCeiling,
                         recentLongestRun = race.basis.recentLongestRun,
-                        downWeekEvery = method.defaultDownWeekEvery,
+                        downWeekEvery = 3,
                     ).copy(startDate = race.startDate),
             )
         check(plan.spec.folderStart == start)

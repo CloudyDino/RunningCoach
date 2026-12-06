@@ -22,7 +22,6 @@ import com.runningcoach.domain.countOf
 import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.formatOneDecimal
-import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.parseGoalTime
 import com.runningcoach.domain.parseRaceTime
@@ -150,7 +149,7 @@ data class GeneratorState(
     val writing: Boolean = false,
     val planType: PlanType = PlanType.RACE,
     val baseWeeks: String = "",
-    val downWeekEvery: Int? = methodFor(MethodId.DANIELS).defaultDownWeekEvery,
+    val downWeekEvery: Int? = null,
     val postRaceDistanceM: Double = FIVE_K_M,
     val postRaceDate: LocalDate? = null,
     val raceDayNote: String? = null,

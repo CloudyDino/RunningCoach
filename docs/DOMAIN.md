@@ -518,20 +518,20 @@ abbreviations: DRF Daniels' Running Formula, FRR and AM Pfitzinger's Faster Road
 Hudson and Fitzgerald's Run Faster, HHM Humphrey's Hansons Half-Marathon Method, NSM Copeland's Norwegian Singles
 Method. Every item names its book source (author, book and chapter) or is marked as the app's own choice.
 
-- **Down-week frequency**: a down week follows every N full build weeks: N = 3 for Daniels, the 3-on, 1-off cycle of
-  Daniels DRF ch. 16 and the commonest pattern of Pfitzinger AM ch. 3, which Hudson RF ch. 7 keeps for loads near the
-  athlete's limit; N = 4 for Singles, the least frequent book option (Hudson RF ch. 7 for moderate loads), since
-  Copeland NSM ch. 4 schedules none and ramps slowly instead. The Down weeks select offers "Every 4th week", "Every
-  5th week" and "Every 6th week" (N = 3, 4 and 5 build weeks, then the down week) or Off, defaulting to the method's
-  N; a plan built in the domain without that setting has none.
+- **Down-week frequency**: neither method schedules down weeks by default. Daniels recommends holding a weekly mileage
+  level for about four weeks before increasing (Daniels DRF ch. 2), and his marathon templates vary weekly volume within
+  roughly 80–100% of peak (Daniels DRF ch. 16). Copeland NSM ch. 4 favours a slow, steady ramp without scheduled down
+  weeks. The Down weeks select remains optional for runners who want them: "Every 4th week", "Every 5th week" and
+  "Every 6th week" (N = 3, 4 and 5 build weeks, then the down week), or Off. Pfitzinger AM ch. 3 and Hudson RF ch. 7
+  describe recovery-week patterns such as 3-on/1-off or every fourth week.
 - **Down-week size**: a down week is 80% of the full week before it, and its long run at most 80% of that week's long
   run (Pfitzinger FRR ch. 2, the most a recovery week should keep; the light end of Hudson RF ch. 7's 20–30% cut). No
   down week is placed where 80% of the week before cannot hold a long run and an easy run at the method minimum; that
   week stays as built. app default (no book source) for that skip.
 - **Down-week intensity**: a down week drops its hard session and is easy running, with strides in Daniels plans only,
-  as Pfitzinger FRR ch. 2 and AM ch. 3 drop the hard work and Daniels DRF ch. 16 runs the cycle's last week easy.
-  Hudson RF ch. 7 disagrees: his recovery weeks keep the same sessions in the same order, only shorter. A Daniels Base
-  plan's hill-sprint count pauses on a down week.
+  as Pfitzinger FRR ch. 2 and AM ch. 3 drop the hard work. Hudson RF ch. 7 disagrees: his recovery weeks keep the same
+  sessions in the same order, only shorter.
+  A Daniels Base plan's hill-sprint count pauses on a down week.
 - **Down-week placement**: down weeks fall on full weeks N + 1, 2(N + 1) and so on. In a Race plan they run through
   the second week before the peak, never on the lead-in, the week just before the peak, the peak, a taper week or race
   week. A Base plan has no peak to rest for, so its cycle follows through the week before its last (a 17-week Base plan

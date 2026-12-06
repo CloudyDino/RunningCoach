@@ -68,8 +68,16 @@ class DomainDocTest {
 
     @Test
     fun `AC 201 and 202 the down-week intensity and volume-basis items say what the app follows`() {
+        val frequency = item(PLAN_TYPES_HEADING, "Down-week frequency")
+        listOf("Daniels DRF ch. 2", "Daniels DRF ch. 16", "Copeland NSM ch. 4", "Pfitzinger AM ch. 3", "Hudson RF ch. 7").forEach {
+            assertTrue(it in frequency, "Down-week frequency cites $it: $frequency")
+        }
+        assertTrue("neither method schedules down weeks by default" in frequency, frequency)
+        assertTrue("slow, steady ramp" in frequency, frequency)
+        assertFalse("Daniels DRF ch. 16 and the commonest pattern" in frequency, frequency)
+
         val intensity = item(PLAN_TYPES_HEADING, "Down-week intensity")
-        listOf("Pfitzinger FRR ch. 2", "AM ch. 3", "Daniels DRF ch. 16", "Hudson RF ch. 7").forEach {
+        listOf("Pfitzinger FRR ch. 2", "AM ch. 3", "Hudson RF ch. 7").forEach {
             assertTrue(it in intensity, "Down-week intensity cites $it: $intensity")
         }
         // The app drops the hard session; Hudson keeps the sessions, only shorter.

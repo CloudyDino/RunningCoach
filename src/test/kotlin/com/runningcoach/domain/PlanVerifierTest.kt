@@ -404,7 +404,7 @@ class PlanVerifierTest {
 
     @Test
     fun `preWrite verifies a generated plan as created, and fails one whose race left race day (AC 179)`() {
-        val generated = PlanFixtures.plan(PlanFixtures.request(method, downWeekEvery = method.defaultDownWeekEvery), 1.5)
+        val generated = PlanFixtures.plan(PlanFixtures.request(method, downWeekEvery = 3), 1.5)
         val race = generated.workouts.single { it.kind == WorkoutKind.RACE }
         val moved = generated.copy(workouts = generated.workouts.map { if (it === race) it.copy(day = it.day - 1) else it })
 
