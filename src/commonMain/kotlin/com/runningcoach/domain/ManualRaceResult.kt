@@ -1,6 +1,6 @@
 package com.runningcoach.domain
 
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
 
 /** A race result the user entered by hand. */
 data class ManualRaceResult(

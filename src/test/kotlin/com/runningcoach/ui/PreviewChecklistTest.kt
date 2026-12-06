@@ -8,6 +8,7 @@ import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanValidation
 import com.runningcoach.testing.PlanFixtures
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import kotlin.test.assertEquals
@@ -15,7 +16,7 @@ import kotlin.test.assertNull
 
 /** The empty preview's checklist and the line saying why Create is disabled (DESIGN "Plan builder"). */
 class PreviewChecklistTest {
-    private val anchor = AnchorCandidate(AnchorSource.RACE, LocalDate.of(2026, 10, 18), HALF_MARATHON_M, 5900.0, "r1")
+    private val anchor = AnchorCandidate(AnchorSource.RACE, LocalDate.of(2026, 10, 18).toKotlinLocalDate(), HALF_MARATHON_M, 5900.0, "r1")
     private val form =
         GeneratorState(
             raceDistanceM = HALF_MARATHON_M,

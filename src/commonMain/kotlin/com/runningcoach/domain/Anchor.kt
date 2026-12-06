@@ -1,7 +1,8 @@
 package com.runningcoach.domain
 
-import kotlinx.datetime.toJavaLocalDate
-import java.time.LocalDate
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
 import kotlin.math.abs
 
 /**
@@ -46,7 +47,7 @@ object AnchorSelector {
         manual: List<ManualRaceResult>,
         today: LocalDate,
     ): List<AnchorCandidate> {
-        val oldest = today.minusWeeks(LOOKBACK_WEEKS.toLong())
+        val oldest = today.minus(LOOKBACK_WEEKS, DateTimeUnit.WEEK)
         // A race-flagged ride or swim says nothing about running fitness.
         val fromActivities =
             activities
@@ -54,7 +55,7 @@ object AnchorSelector {
                 .mapNotNull(::stripRecoveries)
         val fromManual = manual.map { AnchorCandidate(AnchorSource.MANUAL, it.date, it.distanceM, it.timeSec, null) }
         return (fromActivities + fromManual)
-            .filter { !it.date.isBefore(oldest) && !it.date.isAfter(today) }
+            .filter { it.date >= oldest && it.date <= today }
             .sortedByDescending { it.date }
     }
 
@@ -121,8 +122,8 @@ object AnchorSelector {
         candidates: List<AnchorCandidate>,
         today: LocalDate,
     ): AnchorCandidate? {
-        val inWindow = candidates.filter { !it.date.isBefore(today.minusWeeks(LOOKBACK_WEEKS.toLong())) && !it.date.isAfter(today) }
-        val recent = inWindow.filter { !it.date.isBefore(today.minusWeeks(RECENT_ANCHOR_WEEKS.toLong())) }
+        val inWindow = candidates.filter { it.date >= today.minus(LOOKBACK_WEEKS, DateTimeUnit.WEEK) && it.date <= today }
+        val recent = inWindow.filter { it.date >= today.minus(RECENT_ANCHOR_WEEKS, DateTimeUnit.WEEK) }
         return recent.ifEmpty { inWindow }.maxWithOrNull(compareBy<AnchorCandidate>({ anchorVdot(it) }, { it.date }))
     }
 
@@ -149,7 +150,7 @@ object AnchorSelector {
         if (effortDistanceM <= 0.0 || effortSec <= 0.0) return null
         return AnchorCandidate(
             source = if (activity.race) AnchorSource.RACE else AnchorSource.HARD_EFFORT,
-            date = activity.startDateLocal.date.toJavaLocalDate(),
+            date = activity.startDateLocal.date,
             distanceM = effortDistanceM,
             timeSec = effortSec,
             activityId = activity.id,
@@ -182,14 +183,12 @@ object AnchorSelector {
         today: LocalDate,
         thresholdHrFloor: Double? = null,
     ): Double? {
-        val from = today.minusWeeks(EASY_PACE_WEEKS)
+        val from = today.minus(EASY_PACE_WEEKS.toInt(), DateTimeUnit.WEEK)
         val paces =
             runs
                 .filter {
                     it.type in RUN_TYPES &&
-                        it.startDateLocal.date
-                            .toJavaLocalDate()
-                            .let { d -> d >= from && d < today }
+                        it.startDateLocal.date.let { d -> d >= from && d < today }
                 }.filter { !likelyEffort(it, hardEffortIds, null, thresholdHrFloor) }
                 .filter { (it.distanceM ?: 0.0) >= METERS_PER_MILE && (it.movingTimeSec ?: 0) >= EASY_RUN_MIN_SEC }
                 .mapNotNull { it.paceSecPerMi }

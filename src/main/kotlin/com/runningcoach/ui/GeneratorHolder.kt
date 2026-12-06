@@ -46,6 +46,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate
 
@@ -289,8 +290,8 @@ class GeneratorHolder(
                         // With no race, effort or result, paces are estimated from the easy runs (QA-1), runs at
                         // threshold heart rate left out (batch A COR-3).
                         selectedAnchor =
-                            AnchorSelector.defaultAnchor(candidates, day)
-                                ?: AnchorSelector.easyRunEstimate(runs, stored.hardEffortActivityIds, day, hrFloor),
+                            AnchorSelector.defaultAnchor(candidates, day.toKotlinLocalDate())
+                                ?: AnchorSelector.easyRunEstimate(runs, stored.hardEffortActivityIds, day.toKotlinLocalDate(), hrFloor),
                         ceiling = VolumeInput(ceilingFor(athleteId, it.method, stored)),
                     )
                 withNameErrors(GeneratorDefaults.apply(form, inputs, touched))
@@ -554,7 +555,7 @@ class GeneratorHolder(
             val candidates = anchorCandidates(state.value.recentRuns, loaded.settings, day)
             // A first real anchor replaces an estimate from the easy runs (QA-1).
             val chosen = state.value.selectedAnchor?.takeUnless { it.source == AnchorSource.EASY_RUNS }
-            val anchor = chosen ?: AnchorSelector.defaultAnchor(candidates, day) ?: state.value.selectedAnchor
+            val anchor = chosen ?: AnchorSelector.defaultAnchor(candidates, day.toKotlinLocalDate()) ?: state.value.selectedAnchor
             // A first anchor is an input change: the preview is stale and the default ceiling can now be computed.
             if (anchor != state.value.selectedAnchor) {
                 edit { it.copy(candidates = candidates, selectedAnchor = anchor) }

@@ -49,6 +49,7 @@ import com.runningcoach.domain.hasLabel
 import com.runningcoach.domain.leaves
 import com.runningcoach.domain.volume
 import com.runningcoach.domain.wireText
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -64,7 +65,7 @@ object PlanFixtures {
     val TODAY: LocalDate = LocalDate.of(2027, 3, 3)
 
     /** A 25:00 5 km, entered by hand. */
-    val FIVE_K_ANCHOR = AnchorCandidate(AnchorSource.MANUAL, TODAY.minusDays(10), FIVE_K_M, 1500.0, null)
+    val FIVE_K_ANCHOR = AnchorCandidate(AnchorSource.MANUAL, TODAY.minusDays(10).toKotlinLocalDate(), FIVE_K_M, 1500.0, null)
 
     private const val EPSILON = 1e-6
 

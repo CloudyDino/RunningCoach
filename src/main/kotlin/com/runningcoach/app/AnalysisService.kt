@@ -36,6 +36,7 @@ import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.mondayOnOrBefore
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate
 
@@ -127,7 +128,7 @@ internal fun currentAnchor(
     runs: List<RunActivity>,
     settings: AthleteSettings,
     today: LocalDate,
-): AnchorCandidate? = AnchorSelector.defaultAnchor(anchorCandidates(runs, settings, today), today)
+): AnchorCandidate? = AnchorSelector.defaultAnchor(anchorCandidates(runs, settings, today), today.toKotlinLocalDate())
 
 /** The fitness anchors as of [today] among [runs] and [settings]' marked hard efforts and hand-entered results. */
 internal fun anchorCandidates(
@@ -135,7 +136,12 @@ internal fun anchorCandidates(
     settings: AthleteSettings,
     today: LocalDate,
 ): List<AnchorCandidate> =
-    AnchorSelector.candidates(runs, settings.hardEffortActivityIds, settings.manualRaceResults.map(DtoMapping::manualRace), today)
+    AnchorSelector.candidates(
+        runs,
+        settings.hardEffortActivityIds,
+        settings.manualRaceResults.map(DtoMapping::manualRace),
+        today.toKotlinLocalDate(),
+    )
 
 /** The athlete's own volume ceiling in [unit], metres or seconds; null for the default. */
 internal fun AthleteSettings.ceiling(unit: VolumeUnit): Double? =
@@ -344,7 +350,7 @@ class AnalysisService(
         val anchor =
             effort ?: record?.takeIf { it.pacesEstimated }?.let {
                 val floor = DtoMapping.runSportSettings(athlete)?.let(DtoMapping::thresholdHrFloor)
-                AnchorSelector.easyRunEstimate(runs, settings.hardEffortActivityIds, today, floor)
+                AnchorSelector.easyRunEstimate(runs, settings.hardEffortActivityIds, today.toKotlinLocalDate(), floor)
             }
         val raceDate = storedRaceDate ?: plan?.workouts?.filter { it.kind == WorkoutKind.RACE }?.minOfOrNull { it.date }
         val runsPerWeek = runsPerWeek(record, plan)

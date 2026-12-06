@@ -59,6 +59,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -2288,7 +2289,7 @@ class GeneratorHolderTest {
     @Test
     fun `AC 113 the collapsed hard-efforts rows show likely races and workouts of any date`() {
         // A 25:00 5K: VDOT about 38, whose marathon-pace band is faster than 9:30 /mi.
-        val anchor = AnchorCandidate(AnchorSource.RACE, today.minusDays(3), FIVE_K_M, 1500.0, "race")
+        val anchor = AnchorCandidate(AnchorSource.RACE, today.minusDays(3).toKotlinLocalDate(), FIVE_K_M, 1500.0, "race")
         val recentEasy = run("recentEasy", daysAgo = 2, secPerMile = 660.0, name = "Easy 5 mi")
         val recentTempo = run("recentTempo", daysAgo = 5, secPerMile = 660.0, name = "Morning Tempo Run")
         val hot = run("hot", daysAgo = 30, secPerMile = 660.0, heartRate = 170.0)
@@ -2366,7 +2367,7 @@ class GeneratorHolderTest {
 
             holder.toggleHardEffort("tt").join()
 
-            val anchor = AnchorCandidate(AnchorSource.HARD_EFFORT, day, 4989.0, 2004.0, "tt")
+            val anchor = AnchorCandidate(AnchorSource.HARD_EFFORT, day.toKotlinLocalDate(), 4989.0, 2004.0, "tt")
             val stored = bed.store.load().settings(COACHED)
             assertEquals(setOf("tt"), stored.hardEffortActivityIds)
             assertEquals(listOf(anchor), holder.state.value.candidates)

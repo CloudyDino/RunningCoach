@@ -1,5 +1,6 @@
 package com.runningcoach.domain
 
+import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -45,9 +46,9 @@ class AnchorTest {
                 run("a2", today.minusDays(5)),
                 run("a3", today.minusDays(9)),
             )
-        val manual = listOf(ManualRaceResult(today.minusDays(20), 10000.0, 3000.0))
+        val manual = listOf(ManualRaceResult(today.minusDays(20).toKotlinLocalDate(), 10000.0, 3000.0))
 
-        val candidates = AnchorSelector.candidates(activities, setOf("a3"), manual, today)
+        val candidates = AnchorSelector.candidates(activities, setOf("a3"), manual, today.toKotlinLocalDate())
 
         assertEquals(
             listOf(AnchorSource.RACE to "a1", AnchorSource.HARD_EFFORT to "a3", AnchorSource.MANUAL to null),
@@ -59,10 +60,10 @@ class AnchorTest {
     fun `unmarked easy history has no candidate (AC 42)`() {
         val easyRuns = (1..30).map { run("e$it", today.minusDays(it.toLong()), distanceM = 8000.0, movingTimeSec = 3000) }
 
-        val candidates = AnchorSelector.candidates(easyRuns, emptySet(), emptyList(), today)
+        val candidates = AnchorSelector.candidates(easyRuns, emptySet(), emptyList(), today.toKotlinLocalDate())
 
         assertTrue(candidates.isEmpty())
-        assertNull(AnchorSelector.defaultAnchor(candidates, today))
+        assertNull(AnchorSelector.defaultAnchor(candidates, today.toKotlinLocalDate()))
     }
 
     // Updated deliberately for the user decision of 2026-12-02 (.sdlc/PLAN.md "Discovered", docs/DOMAIN.md "Fitness
@@ -76,13 +77,16 @@ class AnchorTest {
                 run("mid", today.minusWeeks(10), race = true),
                 run("edge", today.minusWeeks(26), race = true),
             )
-        val manual = listOf(ManualRaceResult(today.minusWeeks(4), 5000.0, 1500.0))
+        val manual = listOf(ManualRaceResult(today.minusWeeks(4).toKotlinLocalDate(), 5000.0, 1500.0))
 
-        val candidates = AnchorSelector.candidates(activities, emptySet(), manual, today)
+        val candidates = AnchorSelector.candidates(activities, emptySet(), manual, today.toKotlinLocalDate())
 
         assertEquals(listOf(null, "mid", "edge"), candidates.map { it.activityId })
-        assertEquals(AnchorSource.MANUAL, AnchorSelector.defaultAnchor(candidates, today)?.source)
-        assertEquals(today.minusWeeks(4), AnchorSelector.defaultAnchor(candidates.reversed(), today)?.date)
+        assertEquals(AnchorSource.MANUAL, AnchorSelector.defaultAnchor(candidates, today.toKotlinLocalDate())?.source)
+        assertEquals(
+            today.minusWeeks(4).toKotlinLocalDate(),
+            AnchorSelector.defaultAnchor(candidates.reversed(), today.toKotlinLocalDate())?.date,
+        )
     }
 
     @Test
@@ -91,11 +95,11 @@ class AnchorTest {
         val fiveK = run("5k", today.minusWeeks(8), distanceM = 5000.0, movingTimeSec = 1200, race = true)
         val tenK = run("10k", today.minusWeeks(1), distanceM = 10000.0, movingTimeSec = 2880, race = true)
 
-        val candidates = AnchorSelector.candidates(listOf(tenK, fiveK), emptySet(), emptyList(), today)
+        val candidates = AnchorSelector.candidates(listOf(tenK, fiveK), emptySet(), emptyList(), today.toKotlinLocalDate())
 
         assertTrue(AnchorSelector.anchorVdot(candidates.first { it.activityId == "5k" }) > AnchorSelector.anchorVdot(candidates.first()))
-        assertEquals("5k", AnchorSelector.defaultAnchor(candidates, today)?.activityId)
-        assertEquals("5k", AnchorSelector.defaultAnchor(candidates.reversed(), today)?.activityId)
+        assertEquals("5k", AnchorSelector.defaultAnchor(candidates, today.toKotlinLocalDate())?.activityId)
+        assertEquals("5k", AnchorSelector.defaultAnchor(candidates.reversed(), today.toKotlinLocalDate())?.activityId)
     }
 
     @Test
@@ -105,33 +109,45 @@ class AnchorTest {
         val slowerOlder = run("oldest", today.minusWeeks(20), distanceM = 5000.0, movingTimeSec = 1320, race = true)
         val tooOld = run("tooOld", today.minusWeeks(27), distanceM = 5000.0, movingTimeSec = 1000, race = true)
 
-        val all = AnchorSelector.candidates(listOf(slowRecent, fastOlder, slowerOlder, tooOld), emptySet(), emptyList(), today)
-        val olderOnly = AnchorSelector.candidates(listOf(fastOlder, slowerOlder, tooOld), emptySet(), emptyList(), today)
+        val all =
+            AnchorSelector.candidates(
+                listOf(slowRecent, fastOlder, slowerOlder, tooOld),
+                emptySet(),
+                emptyList(),
+                today.toKotlinLocalDate(),
+            )
+        val olderOnly =
+            AnchorSelector.candidates(
+                listOf(fastOlder, slowerOlder, tooOld),
+                emptySet(),
+                emptyList(),
+                today.toKotlinLocalDate(),
+            )
 
         // Day 84 is still within the 12 weeks; day 91 is not.
-        assertEquals("recent", AnchorSelector.defaultAnchor(all, today)?.activityId)
-        assertEquals("older", AnchorSelector.defaultAnchor(olderOnly, today)?.activityId)
+        assertEquals("recent", AnchorSelector.defaultAnchor(all, today.toKotlinLocalDate())?.activityId)
+        assertEquals("older", AnchorSelector.defaultAnchor(olderOnly, today.toKotlinLocalDate())?.activityId)
         // A candidate list that was not windowed still never anchors on an effort past the 26 weeks.
-        val unwindowed = AnchorSelector.candidates(listOf(tooOld), emptySet(), emptyList(), today.minusWeeks(2))
-        assertNull(AnchorSelector.defaultAnchor(unwindowed, today))
+        val unwindowed = AnchorSelector.candidates(listOf(tooOld), emptySet(), emptyList(), today.minusWeeks(2).toKotlinLocalDate())
+        assertNull(AnchorSelector.defaultAnchor(unwindowed, today.toKotlinLocalDate()))
     }
 
     @Test
     fun `equally fast efforts go to the newer one, whatever their order or source (user decision 2026-12-02)`() {
         val race = run("race", today.minusWeeks(6), distanceM = 5000.0, movingTimeSec = 1350, race = true)
         val effort = run("effort", today.minusWeeks(3), distanceM = 5000.0, movingTimeSec = 1350)
-        val manual = ManualRaceResult(today.minusWeeks(9), 5000.0, 1350.0)
+        val manual = ManualRaceResult(today.minusWeeks(9).toKotlinLocalDate(), 5000.0, 1350.0)
 
-        val candidates = AnchorSelector.candidates(listOf(race, effort), setOf("effort"), listOf(manual), today)
+        val candidates = AnchorSelector.candidates(listOf(race, effort), setOf("effort"), listOf(manual), today.toKotlinLocalDate())
 
         assertEquals(3, candidates.size)
-        assertEquals("effort", AnchorSelector.defaultAnchor(candidates, today)?.activityId)
-        assertEquals("effort", AnchorSelector.defaultAnchor(candidates.reversed(), today)?.activityId)
+        assertEquals("effort", AnchorSelector.defaultAnchor(candidates, today.toKotlinLocalDate())?.activityId)
+        assertEquals("effort", AnchorSelector.defaultAnchor(candidates.reversed(), today.toKotlinLocalDate())?.activityId)
     }
 
     @Test
     fun `an effort within 5 percent of a standard distance is normalised to it (AC 45)`() {
-        val raw = AnchorCandidate(AnchorSource.MANUAL, today, 4900.0, 1470.0, null)
+        val raw = AnchorCandidate(AnchorSource.MANUAL, today.toKotlinLocalDate(), 4900.0, 1470.0, null)
 
         val normalised = AnchorSelector.normalise(raw)
 
@@ -142,7 +158,7 @@ class AnchorTest {
 
     @Test
     fun `an effort outside 5 percent of every standard distance is used as is`() {
-        val raw = AnchorCandidate(AnchorSource.MANUAL, today, 7000.0, 2200.0, null)
+        val raw = AnchorCandidate(AnchorSource.MANUAL, today.toKotlinLocalDate(), 7000.0, 2200.0, null)
 
         assertEquals(raw, AnchorSelector.normalise(raw))
     }
@@ -154,7 +170,7 @@ class AnchorTest {
         ratio: Double,
         normalised: Boolean,
     ) {
-        val raw = AnchorCandidate(AnchorSource.MANUAL, today, standard * ratio, 1000.0 * ratio, null)
+        val raw = AnchorCandidate(AnchorSource.MANUAL, today.toKotlinLocalDate(), standard * ratio, 1000.0 * ratio, null)
 
         val result = AnchorSelector.normalise(raw)
 
@@ -186,7 +202,7 @@ class AnchorTest {
                     ),
             )
 
-        val candidate = AnchorSelector.candidates(listOf(activity), emptySet(), emptyList(), today).single()
+        val candidate = AnchorSelector.candidates(listOf(activity), emptySet(), emptyList(), today.toKotlinLocalDate()).single()
 
         assertEquals(1610.0, candidate.timeSec)
         assertEquals(4950.0, candidate.distanceM)
@@ -204,7 +220,7 @@ class AnchorTest {
                 run("noTime", today.minusDays(3), movingTimeSec = null, race = true),
             )
 
-        assertTrue(AnchorSelector.candidates(activities, emptySet(), emptyList(), today).isEmpty())
+        assertTrue(AnchorSelector.candidates(activities, emptySet(), emptyList(), today.toKotlinLocalDate()).isEmpty())
     }
 
     @Test
@@ -213,7 +229,7 @@ class AnchorTest {
         val hardEffort = run("tempo", today.minusDays(2), distanceM = 10000.0, movingTimeSec = 2910, elapsedTimeSec = 3000)
         val race = run("race", today.minusDays(1), distanceM = 10000.0, movingTimeSec = 2910, elapsedTimeSec = 3000, race = true)
 
-        val candidates = AnchorSelector.candidates(listOf(hardEffort, race), setOf("tempo"), emptyList(), today)
+        val candidates = AnchorSelector.candidates(listOf(hardEffort, race), setOf("tempo"), emptyList(), today.toKotlinLocalDate())
 
         assertEquals(listOf(AnchorSource.RACE, AnchorSource.HARD_EFFORT), candidates.map { it.source })
         candidates.forEach { assertEquals(3000.0, it.timeSec, it.source.name) }
@@ -236,7 +252,7 @@ class AnchorTest {
                         List(5) { ActivityInterval("RECOVERY", 120, 0.0) },
             )
 
-        val candidate = AnchorSelector.candidates(listOf(session), setOf("6x400"), emptyList(), today).single()
+        val candidate = AnchorSelector.candidates(listOf(session), setOf("6x400"), emptyList(), today.toKotlinLocalDate()).single()
 
         assertEquals(2400.0, candidate.distanceM)
         assertEquals(600.0, candidate.timeSec)
@@ -273,7 +289,7 @@ class AnchorTest {
                 listOf(noTimeLeft, noDistanceLeft, noElapsed),
                 setOf("noTimeLeft", "noDistanceLeft", "noElapsed"),
                 emptyList(),
-                today,
+                today.toKotlinLocalDate(),
             )
 
         assertTrue(candidates.isEmpty(), "$candidates")
@@ -298,9 +314,9 @@ class AnchorTest {
                     ),
             )
 
-        val candidate = AnchorSelector.candidates(listOf(timeTrial), setOf("tt"), emptyList(), today).single()
+        val candidate = AnchorSelector.candidates(listOf(timeTrial), setOf("tt"), emptyList(), today.toKotlinLocalDate()).single()
 
-        assertEquals(AnchorCandidate(AnchorSource.HARD_EFFORT, today.minusDays(49), 4989.0, 2004.0, "tt"), candidate)
+        assertEquals(AnchorCandidate(AnchorSource.HARD_EFFORT, today.minusDays(49).toKotlinLocalDate(), 4989.0, 2004.0, "tt"), candidate)
     }
 
     @Test
@@ -314,14 +330,14 @@ class AnchorTest {
                 run("road", today.minusDays(30), race = true),
             )
 
-        val candidates = AnchorSelector.candidates(activities, setOf("ride"), emptyList(), today)
+        val candidates = AnchorSelector.candidates(activities, setOf("ride"), emptyList(), today.toKotlinLocalDate())
 
         assertEquals(listOf("trail", "virtual", "road"), candidates.map { it.activityId })
-        assertEquals("trail", AnchorSelector.defaultAnchor(candidates, today)?.activityId)
+        assertEquals("trail", AnchorSelector.defaultAnchor(candidates, today.toKotlinLocalDate())?.activityId)
     }
 
     // A 10K in 59:00: the anchor the hard-efforts list judges paces by, and the slow edge of its marathon-pace band.
-    private val tenKAnchor = AnchorCandidate(AnchorSource.RACE, today.minusDays(20), TEN_K_M, 3540.0, "10k")
+    private val tenKAnchor = AnchorCandidate(AnchorSource.RACE, today.minusDays(20).toKotlinLocalDate(), TEN_K_M, 3540.0, "10k")
     private val marathonSlowest = Vdot.zones(AnchorSelector.anchorVdot(tenKAnchor)).m.slowSecPerMi
 
     /** A named run of [miles] at [secPerMile] average pace, with [heartRate] when given. */
@@ -497,13 +513,13 @@ class AnchorTest {
                 easy("old", 60, 5.0, 300),
             )
 
-        assertEquals(600.0, AnchorSelector.typicalEasyPace(sixMileWeeks + noise, setOf("ticked"), today))
-        assertNull(AnchorSelector.typicalEasyPace(sixMileWeeks.take(2), emptySet(), today), "fewer than 3 easy runs")
+        assertEquals(600.0, AnchorSelector.typicalEasyPace(sixMileWeeks + noise, setOf("ticked"), today.toKotlinLocalDate()))
+        assertNull(AnchorSelector.typicalEasyPace(sixMileWeeks.take(2), emptySet(), today.toKotlinLocalDate()), "fewer than 3 easy runs")
     }
 
     @Test
     fun `QA-1 with no effort the estimate is the lowest VDOT whose easy band holds the typical easy pace`() {
-        val estimate = assertNotNull(AnchorSelector.easyRunEstimate(sixMileWeeks, emptySet(), today))
+        val estimate = assertNotNull(AnchorSelector.easyRunEstimate(sixMileWeeks, emptySet(), today.toKotlinLocalDate()))
 
         assertEquals(AnchorSource.EASY_RUNS, estimate.source)
         assertNull(estimate.activityId)
@@ -511,12 +527,12 @@ class AnchorTest {
         // The typical 10:00/mi is the fast edge of its easy band: any lower VDOT's band starts slower than the runner runs.
         assertEquals(600.0, Vdot.paceSecPerMi(vdot, ZonePoint.E_FAST), 0.5)
         assertTrue(Vdot.zones(vdot - 0.5).e.fastSecPerMi > 600.0)
-        assertNull(AnchorSelector.easyRunEstimate(emptyList(), emptySet(), today), "no runs, no estimate")
+        assertNull(AnchorSelector.easyRunEstimate(emptyList(), emptySet(), today.toKotlinLocalDate()), "no runs, no estimate")
     }
 
     @Test
     fun `QA-1 a ticked effort about as slow as the easy runs looks easy, a real effort does not`() {
-        val pace = AnchorSelector.typicalEasyPace(sixMileWeeks, emptySet(), today)
+        val pace = AnchorSelector.typicalEasyPace(sixMileWeeks, emptySet(), today.toKotlinLocalDate())
         val longRun = assertNotNull(AnchorSelector.stripRecoveries(easy("l0", 1, 3.0, 620, "Long Run")))
         val fiveK = assertNotNull(AnchorSelector.stripRecoveries(easy("5k", 1, 3.1, 510)))
 
@@ -529,7 +545,7 @@ class AnchorTest {
 
     @Test
     fun `batch A COR-2 a race near easy pace is never called easy, and a ticked effort is judged on its moving pace`() {
-        val pace = assertNotNull(AnchorSelector.typicalEasyPace(sixMileWeeks, emptySet(), today))
+        val pace = assertNotNull(AnchorSelector.typicalEasyPace(sixMileWeeks, emptySet(), today.toKotlinLocalDate()))
         // A 5K raced at 9:40/mi by a runner whose easy runs are 10:00/mi.
         val race = assertNotNull(AnchorSelector.stripRecoveries(easy("race", 1, 3.1, 580, "Town 5K", race = true)))
         assertFalse(AnchorSelector.looksEasy(race, pace))
@@ -549,7 +565,13 @@ class AnchorTest {
             }
         val easyHr = sixMileWeeks.map { it.copy(averageHeartrate = 140.0) }
 
-        assertEquals(600.0, AnchorSelector.typicalEasyPace(easyHr + tempos, emptySet(), today, thresholdHrFloor = 160.0))
-        assertTrue(assertNotNull(AnchorSelector.typicalEasyPace(easyHr + tempos, emptySet(), today)) < 600.0, "without the floor")
+        assertEquals(
+            600.0,
+            AnchorSelector.typicalEasyPace(easyHr + tempos, emptySet(), today.toKotlinLocalDate(), thresholdHrFloor = 160.0),
+        )
+        assertTrue(
+            assertNotNull(AnchorSelector.typicalEasyPace(easyHr + tempos, emptySet(), today.toKotlinLocalDate())) < 600.0,
+            "without the floor",
+        )
     }
 }

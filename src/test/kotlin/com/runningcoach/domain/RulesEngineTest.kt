@@ -668,7 +668,19 @@ class RulesEngineTest {
     private fun race(
         daysAgo: Long,
         source: AnchorSource = AnchorSource.RACE,
-    ) = AnchorCandidate(source, START.minusDays(daysAgo), RACE_GPS_M, RACE_SEC, if (source == AnchorSource.MANUAL) null else "a1")
+    ) = AnchorCandidate(
+        source,
+        START.minusDays(daysAgo).toKotlinLocalDate(),
+        RACE_GPS_M,
+        RACE_SEC,
+        if (source ==
+            AnchorSource.MANUAL
+        ) {
+            null
+        } else {
+            "a1"
+        },
+    )
 
     @Test
     fun `the threshold card shows its normalised anchor, VDOT, T pace, the plan's T pace and the setting (§0d AC 87)`() {
@@ -720,7 +732,10 @@ class RulesEngineTest {
                 true,
                 null,
             )
-        return AnchorSelector.defaultAnchor(AnchorSelector.candidates(listOf(activity), emptySet(), emptyList(), START), START)
+        return AnchorSelector.defaultAnchor(
+            AnchorSelector.candidates(listOf(activity), emptySet(), emptyList(), START.toKotlinLocalDate()),
+            START.toKotlinLocalDate(),
+        )
     }
 
     @Test

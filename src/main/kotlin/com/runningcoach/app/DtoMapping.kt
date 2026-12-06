@@ -222,7 +222,8 @@ object DtoMapping {
     }
 
     /** A race result the user entered, as stored in the preferences. */
-    fun manualRace(r: ManualRaceRecord): ManualRaceResult = ManualRaceResult(LocalDate.parse(r.date), r.distanceMeters, r.timeSeconds)
+    fun manualRace(r: ManualRaceRecord): ManualRaceResult =
+        ManualRaceResult(kotlinx.datetime.LocalDate.parse(r.date), r.distanceMeters, r.timeSeconds)
 
     /** A plan's progression basis as its record stores it. */
     fun progressionBasis(r: ProgressionBasisRecord): ProgressionBasis =

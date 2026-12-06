@@ -29,6 +29,7 @@ import io.ktor.http.HttpMethod
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
@@ -84,7 +85,7 @@ class GoalPrefillTest {
             holder.load().join()
 
             val loaded = holder.state.value
-            assertEquals(anchorDate, loaded.selectedAnchor?.date)
+            assertEquals(anchorDate.toKotlinLocalDate(), loaded.selectedAnchor?.date)
             assertEquals(predicted(loaded, null), loaded.goalTime, "no race date: no gain")
             assertTrue(Prefill.GOAL in loaded.prefilled)
 
@@ -189,7 +190,7 @@ class GoalPrefillTest {
     @Test
     fun `QA-14 a goal left blank says why in a short line, and a typed or predicted one has none`() {
         val day = LocalDate.of(2027, 1, 4)
-        val effort = AnchorCandidate(AnchorSource.RACE, day.minusDays(10), 5000.0, 1500.0, "a1")
+        val effort = AnchorCandidate(AnchorSource.RACE, day.minusDays(10).toKotlinLocalDate(), 5000.0, 1500.0, "a1")
         val form =
             GeneratorState(
                 today = day,

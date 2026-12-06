@@ -69,6 +69,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -404,7 +405,15 @@ class SuggestionsHolderTest {
 
     private fun vdotOf(race: ManualRaceRecord): Double =
         AnchorSelector.anchorVdot(
-            checkNotNull(AnchorSelector.candidates(emptyList(), emptySet(), listOf(DtoMapping.manualRace(race)), today).singleOrNull()),
+            checkNotNull(
+                AnchorSelector
+                    .candidates(
+                        emptyList(),
+                        emptySet(),
+                        listOf(DtoMapping.manualRace(race)),
+                        today.toKotlinLocalDate(),
+                    ).singleOrNull(),
+            ),
         )
 
     private fun paceJson(band: PaceBand) = """"pace":{"start":${band.fastSecPerMi},"end":${band.slowSecPerMi},"units":"secs/mi"}"""

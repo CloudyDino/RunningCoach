@@ -5,6 +5,7 @@ import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanValidation
 import com.runningcoach.domain.formatDisplayDate
 import com.runningcoach.domain.formatDuration
+import kotlinx.datetime.toJavaLocalDate
 import kotlin.math.roundToLong
 
 /**
@@ -53,7 +54,9 @@ fun previewChecklist(
             if (state.anchorEstimated) {
                 "estimated from your easy runs"
             } else {
-                "${distanceName(it.distanceM)} ${formatDuration(it.timeSec.roundToLong())}, ${it.date.format(Dates.dayMonth)}"
+                "${distanceName(
+                    it.distanceM,
+                )} ${formatDuration(it.timeSec.roundToLong())}, ${it.date.toJavaLocalDate().format(Dates.dayMonth)}"
             }
         }
     items += ChecklistItem("Fitness anchor", anchor, "a race result or a hard effort")

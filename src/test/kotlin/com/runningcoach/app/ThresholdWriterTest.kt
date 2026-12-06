@@ -21,6 +21,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonObject
@@ -59,7 +60,7 @@ class ThresholdWriterTest {
         SuggestionAction.WriteThreshold(
             SETTINGS_ID,
             T_PACE_SEC_PER_MI,
-            AnchorCandidate(AnchorSource.RACE, raceDay, RACE_M, RACE_SEC, RACE_ID),
+            AnchorCandidate(AnchorSource.RACE, raceDay.toKotlinLocalDate(), RACE_M, RACE_SEC, RACE_ID),
             METERS_PER_MILE / OLD_THRESHOLD_MPS,
         )
 
@@ -275,7 +276,7 @@ class ThresholdWriterTest {
         runTest {
             athleteReads()
             // The faster tempo run was a marked hard effort, and the anchor, when the card was analysed; it is unmarked now.
-            val tempo = AnchorCandidate(AnchorSource.HARD_EFFORT, today.minusDays(3), RACE_M, TEMPO_SEC, TEMPO_ID)
+            val tempo = AnchorCandidate(AnchorSource.HARD_EFFORT, today.minusDays(3).toKotlinLocalDate(), RACE_M, TEMPO_SEC, TEMPO_ID)
             val hardEffort = write.copy(anchor = tempo)
             assertEquals(AcceptResult.Stale, writer().write(COACHED, hardEffort))
 

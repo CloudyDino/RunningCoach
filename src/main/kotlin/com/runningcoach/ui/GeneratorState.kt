@@ -25,6 +25,7 @@ import com.runningcoach.domain.formatOneDecimal
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.parseGoalTime
 import com.runningcoach.domain.parseRaceTime
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -196,7 +197,9 @@ data class GeneratorState(
     }
 
     /** The athlete's typical recent easy pace in sec/mi ([AnchorSelector.typicalEasyPace]), null without one (QA-1). */
-    val typicalEasyPace: Double? by lazy { today?.let { AnchorSelector.typicalEasyPace(recentRuns, hardEffortIds, it, thresholdHrFloor) } }
+    val typicalEasyPace: Double? by lazy {
+        today?.let { AnchorSelector.typicalEasyPace(recentRuns, hardEffortIds, it.toKotlinLocalDate(), thresholdHrFloor) }
+    }
 
     /** Whether the selected anchor is estimated from the athlete's easy runs, with no race or hard effort (QA-1). */
     val anchorEstimated: Boolean get() = selectedAnchor?.source == AnchorSource.EASY_RUNS

@@ -284,7 +284,7 @@ default). Runs under 1 mi or 10 min are also hidden without a positive cue; with
 without heart rate or zones the heart-rate test.
 "Show all" lists every run. Thresholds and name hints are app defaults (no book source).
 
-Source: [Anchor.kt](/src/main/kotlin/com/runningcoach/domain/Anchor.kt)
+Source: [Anchor.kt](/src/commonMain/kotlin/com/runningcoach/domain/Anchor.kt)
 Test: [AnchorTest.kt](/src/test/kotlin/com/runningcoach/domain/AnchorTest.kt)
 
 ### Pace: Recovery stripping
@@ -298,7 +298,7 @@ intervals.icu types intervals by intensity against the athlete's threshold setti
 that setting comes back lap by lap as RECOVERY; stripping them left nothing, and a ticked effort silently gave no
 anchor. Only an activity with at least one other interval has its recoveries removed. `app default (no book source)`.
 
-Source: [Anchor.kt](/src/main/kotlin/com/runningcoach/domain/Anchor.kt)
+Source: [Anchor.kt](/src/commonMain/kotlin/com/runningcoach/domain/Anchor.kt)
 Test: [AnchorTest.kt](/src/test/kotlin/com/runningcoach/domain/AnchorTest.kt)
 
 ## Threshold setting

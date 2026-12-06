@@ -11,6 +11,7 @@ import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.ThemeMode
+import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
@@ -19,7 +20,7 @@ import kotlin.test.assertEquals
 /** The plan builder's collapsed hard-efforts list and its Show all affordance (SPEC AC 113). */
 class HardEffortsUiTest {
     private val today = LocalDate.of(2026, 6, 15)
-    private val anchor = AnchorCandidate(AnchorSource.RACE, today.minusDays(3), FIVE_K_M, 1500.0, "race")
+    private val anchor = AnchorCandidate(AnchorSource.RACE, today.minusDays(3).toKotlinLocalDate(), FIVE_K_M, 1500.0, "race")
 
     private fun run(
         id: String,
@@ -95,7 +96,7 @@ class HardEffortsUiTest {
         val first = run("first", "Morning Run")
         val second = run("second", "Evening Jog")
         // A slow estimate, whose marathon band no run reaches, so no run is a likely effort.
-        val estimate = AnchorCandidate(AnchorSource.EASY_RUNS, today, FIVE_K_M, 2400.0, null)
+        val estimate = AnchorCandidate(AnchorSource.EASY_RUNS, today.toKotlinLocalDate(), FIVE_K_M, 2400.0, null)
         val estimated = GeneratorState(recentRuns = listOf(first, second), selectedAnchor = estimate)
         assertEquals(0, estimated.hardEffortRows.shown.size)
 
