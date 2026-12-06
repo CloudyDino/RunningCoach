@@ -245,6 +245,25 @@ class CalendarSpanEditHolderTest {
         }
 
     @Test
+    fun `COR-5 the Overlaps line names a span past the month on the grid, read over the editor's own days`() =
+        runTest {
+            given(950, "HOLIDAY", LocalDate.of(2027, 4, 20), LocalDate.of(2027, 4, 22), "Lisbon")
+            val holder = loaded()
+            assertTrue(
+                holder.state.value
+                    .spans()
+                    .none { it.span.eventId == 950L },
+            )
+
+            holder.clickDay(mar(30))
+            holder.spans.setLast(LocalDate.of(2027, 4, 25))
+
+            holder.spans.state.first { it.editor?.overlaps != null }
+            assertEquals("Overlaps: Holiday · Lisbon, Tue 20 Apr – Thu 22 Apr", holder.editor().overlaps)
+            assertTrue(calendar.server.writes().isEmpty())
+        }
+
+    @Test
     fun `AC 18 Cancel or Esc closes the editor and sends nothing`() =
         runTest {
             val holder = loaded()

@@ -5,6 +5,7 @@ import com.runningcoach.app.AvailabilityService
 import com.runningcoach.app.SpanFields
 import com.runningcoach.app.SpanWriteResult
 import com.runningcoach.data.AvailabilityCategory
+import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.SECONDS_PER_MINUTE
@@ -98,8 +99,10 @@ data class SpanEditing(
 /**
  * Adds, edits and deletes the selected athlete's sick, injured and holiday events through [service] (availability SPEC
  * F1), for the calendar's drawer and Settings alike. [known] gives the spans the editor names when they overlap its days
- * (AC 17); [onResult] runs for the athlete still selected with every result of a save or removal, after the editor or
- * confirmation took it. Selecting another athlete closes both with nothing sent (AC 49).
+ * (AC 17); when [readKnown] is given, it reads the spans over the editor's own days, for that athlete, each time they
+ * change, so the line also names those [known] never read (COR-5). [onResult] runs for the athlete still selected with
+ * every result of a save or removal, after the editor or confirmation took it. Selecting another athlete closes both
+ * with nothing sent (AC 49).
  */
 class SpanEditorHolder(
     private val session: AthleteSession,
@@ -107,9 +110,13 @@ class SpanEditorHolder(
     private val service: AvailabilityService = AvailabilityService(session),
     private val known: () -> List<CalendarSpan> = { emptyList() },
     private val onResult: (SpanWriteResult) -> Unit = {},
+    private val readKnown: (suspend (athleteId: String, first: LocalDate, last: LocalDate) -> List<CalendarSpan>)? = null,
 ) {
     private val mutableState = MutableStateFlow(SpanEditing())
     val state: StateFlow<SpanEditing> = mutableState.asStateFlow()
+
+    /** The read of the spans over the editor's days in progress, which the next change of its days replaces. */
+    private var overlapRead: Job? = null
 
     init {
         session.onAthleteChange(scope) { mutableState.value = SpanEditing() }
@@ -167,13 +174,49 @@ class SpanEditorHolder(
 
     private fun open(editor: SpanEditor) {
         mutableState.value = SpanEditing(editor = editor.withOverlaps())
+        readOverlaps()
     }
 
     fun setKind(kind: SpanKind) = edit { it.copy(kind = kind) }
 
-    fun setFirst(date: LocalDate) = edit { it.copy(first = date).withOverlaps() }
+    fun setFirst(date: LocalDate) {
+        edit { it.copy(first = date).withOverlaps() }
+        readOverlaps()
+    }
 
-    fun setLast(date: LocalDate) = edit { it.copy(last = date).withOverlaps() }
+    fun setLast(date: LocalDate) {
+        edit { it.copy(last = date).withOverlaps() }
+        readOverlaps()
+    }
+
+    /**
+     * Reads the spans over the open editor's days in one read and names those it finds in the "Overlaps:" line too, while
+     * the editor is still on those days and that entry (COR-5); a read that fails leaves the line as [known] gives it.
+     */
+    private fun readOverlaps() {
+        val read = readKnown ?: return
+        val editor = state.value.editor ?: return
+        overlapRead?.cancel()
+        if (editor.last < editor.first) return
+        overlapRead =
+            scope.launch {
+                val spans =
+                    try {
+                        read(editor.athleteId, editor.first, editor.last)
+                    } catch (e: IntervalsApiException) {
+                        return@launch
+                    }
+                mutableState.update { s ->
+                    val now =
+                        s.editor?.takeIf {
+                            it.first == editor.first &&
+                                it.last == editor.last &&
+                                it.shown?.eventId == editor.shown?.eventId
+                        }
+                    s.copy(editor = now?.withOverlaps(spans) ?: s.editor)
+                }
+            }
+    }
 
     fun setAvailability(availability: Availability) = edit { it.copy(availability = availability) }
 
@@ -348,11 +391,14 @@ class SpanEditorHolder(
         ).withOverlaps()
 
     /**
-     * This editor with its "Overlaps:" line: each span [known] holds, but the one edited, that covers any of its days,
-     * by label and dates (AC 17); none when no span does.
+     * This editor with its "Overlaps:" line: each span [known] or [read] holds, but the one edited, that covers any of its
+     * days, by label and dates (AC 17); none when no span does.
      */
-    private fun SpanEditor.withOverlaps(): SpanEditor {
-        val others = known().filter { it.eventId != shown?.eventId && it.first <= last && it.last >= first }
+    private fun SpanEditor.withOverlaps(read: List<CalendarSpan> = emptyList()): SpanEditor {
+        val others =
+            (known() + read)
+                .distinctBy { it.eventId }
+                .filter { it.eventId != shown?.eventId && it.first <= last && it.last >= first }
         val line = others.joinToString("; ") { "${SpanEntry(it, it.first).label}, ${spanDates(it)}" }
         return copy(overlaps = line.takeIf { others.isNotEmpty() }?.let { "$OVERLAPS$it" })
     }

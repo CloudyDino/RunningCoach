@@ -188,18 +188,23 @@ fun Brand(
 
 /**
  * The session's calendar on [scope]: a plan written, a move saved, a workout deleted or a sick, injured or holiday entry
- * changed there marks [suggestions]' analysis out of date (availability SPEC AC 105).
+ * changed there marks [suggestions]' analysis out of date (availability SPEC AC 105); a sick, injured or holiday entry
+ * changed there also runs [reloadBuilder], so the plan builder reads the spans it plans around again (SPEC D11, COR-2).
  */
 internal fun calendarHolder(
     session: AthleteSession,
     scope: CoroutineScope,
     suggestions: SuggestionsHolder,
+    reloadBuilder: () -> Unit = {},
 ): CalendarHolder =
     CalendarHolder(
         session,
         scope,
         onDeleted = suggestions::markStale,
-        onSpansChanged = suggestions::markStale,
+        onSpansChanged = {
+            suggestions.markStale()
+            reloadBuilder()
+        },
         onMoved = suggestions::markStale,
     )
 
@@ -242,9 +247,6 @@ private fun Shell(
         }
     val dashboard = remember { DashboardHolder(session, sessionScope, analysis) }
     val summaries = remember { AthleteSummariesHolder(session, sessionScope, suggestions.pendingWritable) }
-    // A plan written, a move saved, a workout deleted or a sick, injured or holiday entry changed on another tab changes
-    // what the analysis finds; a plan the builder applied is the one to analyse next, not the one it replaced (COR-1).
-    val calendar = remember { calendarHolder(session, sessionScope, suggestions) }
     // A plan is written in the display unit (QA-6).
     val units = LocalUnits.current
     val generator =
@@ -256,6 +258,10 @@ private fun Shell(
                 }
         }
     LaunchedEffect(generator, units) { generator.setUnits(units) }
+    // A plan written, a move saved, a workout deleted or a sick, injured or holiday entry changed on another tab changes
+    // what the analysis finds; a plan the builder applied is the one to analyse next, not the one it replaced (COR-1). A
+    // sick, injured or holiday entry changed there is also time off the plan builder plans around (COR-2).
+    val calendar = remember { calendarHolder(session, sessionScope, suggestions) { generator.load() } }
     val timeOff =
         remember {
             // The plan builder's inputs, the calendar and the analysis read time off and injuries, so each change reloads the

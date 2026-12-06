@@ -302,8 +302,18 @@ class CalendarHolder(
     private var deleteStatusJob: Job? = null
     private var deleteCheckJob: Job? = null
 
-    /** The editor of the athlete's sick, injured and holiday events, which names the spans on the grid it overlaps. */
-    val spans = SpanEditorHolder(session, scope, known = { EventSpans.spans(monthEvents) + awaySpans }, onResult = ::spanWritten)
+    /**
+     * The editor of the athlete's sick, injured and holiday events, which names the spans it overlaps: those on the grid
+     * at once, then those read over its own days, which may run past the grid (COR-5).
+     */
+    val spans =
+        SpanEditorHolder(
+            session,
+            scope,
+            known = { EventSpans.spans(monthEvents) + awaySpans },
+            onResult = ::spanWritten,
+            readKnown = { athleteId, first, last -> EventSpans.spans(session.eventsOverlapping(first, last, athleteId)) },
+        )
 
     init {
         refresh()

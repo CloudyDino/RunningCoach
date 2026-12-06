@@ -19,6 +19,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
+import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -71,6 +72,24 @@ class CalendarSuggestionsWiringTest {
                 holder.state.value.delete
                     ?.outcome,
             )
+            assertTrue(suggestions.state.value.stale)
+        }
+
+    @Test
+    fun `COR-2 a span saved on the App's calendar reloads the plan builder and marks the Suggestions analysis out of date`() =
+        runTest {
+            val session = calendar.session()
+            val suggestions = suggestions(session, backgroundScope)
+            var builderReloads = 0
+            val holder = calendarHolder(session, backgroundScope, suggestions) { builderReloads++ }
+            holder.refresh().join()
+            assertFalse(suggestions.state.value.stale)
+
+            holder.clickDay(LocalDate.of(2027, 3, 20))
+            holder.spans.save()!!.join()
+
+            assertEquals(SPAN_SAVED, holder.state.value.spanReceipt)
+            assertEquals(1, builderReloads)
             assertTrue(suggestions.state.value.stale)
         }
 

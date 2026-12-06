@@ -7,12 +7,16 @@ import com.runningcoach.app.AnalysisContext
 import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
+import com.runningcoach.app.AvailabilityService
 import com.runningcoach.app.DtoMapping
 import com.runningcoach.app.PlanWriter
 import com.runningcoach.app.RevisionService
+import com.runningcoach.app.SpanFields
+import com.runningcoach.app.SpanWriteResult
 import com.runningcoach.app.ThresholdWriter
 import com.runningcoach.app.VerificationRunner
 import com.runningcoach.data.AthleteSettings
+import com.runningcoach.data.AvailabilityCategory
 import com.runningcoach.data.AwayPeriodRecord
 import com.runningcoach.data.GoalBeforeLayoffRecord
 import com.runningcoach.data.InjuryReportRecord
@@ -47,6 +51,7 @@ import com.runningcoach.domain.WorkoutSnapshot
 import com.runningcoach.domain.ZonePoint
 import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatPace
+import com.runningcoach.domain.formatShortDate
 import com.runningcoach.domain.midSecPerMi
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
@@ -65,6 +70,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -527,6 +533,79 @@ class SuggestionsHolderTest {
             val context = assertNotNull(holder.state.value.context, "${holder.state.value}")
             val rule0 = context.suggestions.filter { it.ruleId == RuleIds.rule(0) }
             assertTrue(rule0.any { "(36 days, Mon 28 Dec to Mon 1 Feb)" in it.reason }, "$rule0")
+        }
+
+    @Test
+    fun `availability AC 55 to 57 a span saved through the editor's service gives the next analysis a layoff, an Away or a Limited card`() =
+        runTest {
+            // The calendar keeps each POSTed span event as intervals.icu would, and lists it on every read after.
+            val kept = mutableListOf<JsonObject>()
+            server.on(HttpMethod.Post, "/athlete/$ATHLETE/events") {
+                val event =
+                    JsonObject(
+                        Json.parseToJsonElement(server.requests.last().body).jsonObject + ("id" to JsonPrimitive(700 + kept.size)),
+                    )
+                kept += event
+                eventsJson = JsonArray(kept).toString()
+                respondJson("$event")
+            }
+
+            suspend fun save(
+                category: AvailabilityCategory,
+                first: LocalDate,
+                last: LocalDate,
+                availability: Availability = Availability.UNAVAILABLE,
+                capSec: Int? = null,
+            ) {
+                val fields =
+                    SpanFields(
+                        category,
+                        first,
+                        last,
+                        availability,
+                        capSec,
+                        category.name.lowercase().replaceFirstChar(Char::uppercase),
+                        null,
+                    )
+                assertIs<SpanWriteResult.Saved>(AvailabilityService(lastSession).create(fields, ATHLETE, lastSession.selectionEpoch))
+            }
+
+            // AC 55: runs every day, then Sick, Unavailable over the 10 days ending 3 days ago.
+            activitiesJson =
+                (1L..150L).joinToString(",", "[", "]") { back ->
+                    """{"id":"d$back","start_date_local":"${today.minusDays(
+                        back,
+                    )}T07:00:00","type":"Run","distance":8000,"moving_time":2700}"""
+                }
+            storeRecord(goal = GOAL_SEC)
+            val holder = holder()
+            save(AvailabilityCategory.SICK, today.minusDays(12), today.minusDays(3))
+            holder.analyse().join()
+            val layoff = "(10 days, ${formatShortDate(today.minusDays(12))} to ${formatShortDate(today.minusDays(3))})"
+            assertTrue(holder.rule(0).any { layoff in it.reason }, "${holder.rule(0)}")
+
+            // AC 56: Holiday, Unavailable over the plan's weekend workouts.
+            kept.clear()
+            eventsJson = "[]"
+            val planned = overCeilingHolder()
+            save(AvailabilityCategory.HOLIDAY, folderStart.plusDays(5), folderStart.plusDays(6))
+            planned.analyse().join()
+            val away = checkNotNull(planned.state.value.context).suggestions.filter { it.ruleId == RuleIds.AWAY }
+            assertTrue(away.any { it.reason.startsWith("Away ") }, "$away")
+
+            // AC 57: Injured, Limited to 30 minutes over the Saturday easy run.
+            kept.clear()
+            eventsJson = "[]"
+            save(AvailabilityCategory.INJURED, folderStart.plusDays(5), folderStart.plusDays(5), Availability.LIMITED, 30 * 60)
+            planned.analyse().join()
+            val limited = checkNotNull(planned.state.value.context).suggestions.filter { it.ruleId == RuleIds.LIMITED }
+            assertTrue(limited.any { it.targetWorkoutId == EASY_ID && "30 min" in it.reason }, "$limited")
+        }
+
+    private fun SuggestionsHolder.rule(n: Int): List<Suggestion> =
+        checkNotNull(state.value.context).suggestions.filter {
+            it.ruleId ==
+                RuleIds.rule(n)
         }
 
     /** A run every day for 150 days but none in the [LAYOFF_DAYS] days ending 4 days ago, so rule 0 covers today. */
