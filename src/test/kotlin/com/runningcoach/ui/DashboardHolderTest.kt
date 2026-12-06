@@ -29,6 +29,7 @@ import java.nio.file.Path
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneOffset
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -227,6 +228,68 @@ class DashboardHolderTest {
             assertEquals("2026-03-01", events["oldest"])
             assertEquals("2027-04-04", events["newest"])
             assertTrue(server.writes().isEmpty())
+            session.close()
+        }
+
+    @Test
+    fun `COR-2 a replaced plan's workouts missed while sick are excused alike on the Dashboard, the switcher and the calendar`() =
+        runTest {
+            // QA-19's case: a realign replaced plan 5 with plan 7 on Wed 3 Mar; plan 5's Mon and Tue workouts fell on sick
+            // days and were not run. Plan 7's own Mon workout, missed while sick too, is missed; its Thu one is to come.
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/training-plan",
+                body =
+                    """{"training_plan_id":7,"training_plan_start_date":"2027-03-01",""" +
+                        """"training_plan":{"id":7,"name":"Synthetic plan"}}""",
+            )
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/workouts", body = "[${workoutJson(70, 0, 8000)},${workoutJson(71, 3, 8000)}]")
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$OWNER/events",
+                body =
+                    """
+                    [{"id":800,"category":"SICK","start_date_local":"2027-03-01T00:00:00","end_date_local":"2027-03-03T00:00:00","name":"Flu"},
+                     {"id":801,"category":"WORKOUT","start_date_local":"2027-03-01T00:00:00","name":"Easy","plan_folder_id":5,"plan_workout_id":51},
+                     {"id":802,"category":"WORKOUT","start_date_local":"2027-03-02T00:00:00","name":"Easy","plan_folder_id":5,"plan_workout_id":52},
+                     {"id":803,"category":"WORKOUT","start_date_local":"2027-03-04T00:00:00","name":"Easy","plan_folder_id":7,"plan_workout_id":71},
+                     {"id":804,"category":"WORKOUT","start_date_local":"2027-03-01T00:00:00","name":"Easy","plan_folder_id":7,"plan_workout_id":70}]
+                    """.trimIndent(),
+            )
+            val session = session()
+            val holder = DashboardHolder(session, backgroundScope)
+            val switcher = AthleteSummariesHolder(session, backgroundScope)
+
+            holder.refresh().join()
+            switcher.load().join()
+
+            val plan = assertNotNull(holder.state.value.plan)
+            val dashboard = weekProgress(plan.thisWeek, today, 0)
+            assertEquals(
+                mapOf(801L to EntryState.EXCUSED, 802L to EntryState.EXCUSED, 803L to EntryState.PLANNED, 804L to EntryState.MISSED),
+                plan.thisWeek.mapNotNull { e -> e.event?.takeIf { it.category == "WORKOUT" }?.let { it.id to e.state } }.toMap(),
+            )
+            assertEquals(2 to 1, dashboard.planned to dashboard.missed)
+            assertEquals("Missed 1 of 2 · 0 done", dashboard.switcherSubtitle())
+            assertEquals(
+                "Missed 1 of 2 · 0 done",
+                switcher.summaries
+                    .first { OWNER in it }
+                    .getValue(OWNER)
+                    .subtitle,
+            )
+            val week =
+                MonthGrid
+                    .build(
+                        YearMonth.of(2027, 3),
+                        session.events(LocalDate.of(2027, 3, 1), LocalDate.of(2027, 3, 7)),
+                        emptyList(),
+                        session.folderWorkouts(7).associateBy { it.id },
+                        today,
+                    ).single { it.monday == LocalDate.of(2027, 3, 1) }
+            assertEquals(dashboard.planned to dashboard.missed, week.planned to week.missed)
             session.close()
         }
 

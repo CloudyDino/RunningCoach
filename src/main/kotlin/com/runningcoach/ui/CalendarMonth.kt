@@ -82,11 +82,17 @@ data class DayEntry(
 
 /**
  * Whether this is a workout event of a plan other than the one shown (a plan replaced since): linked to a plan folder,
- * yet no workout of the shown folder, nor one a move left without its link ([moved]).
+ * yet no workout of the shown folder, nor one a move left without its link ([moved]). Read without the shown folder's
+ * workouts, as the athlete switcher reads a week, it is one linked to a folder other than [appliedFolderId].
  */
-internal fun DayEntry.ofReplacedPlan(moved: Map<Long, Long>): Boolean {
+internal fun DayEntry.ofReplacedPlan(
+    moved: Map<Long, Long>,
+    appliedFolderId: Long? = null,
+): Boolean {
     val e = event ?: return false
-    return e.category == CalendarEvent.WORKOUT && e.planFolderId != null && workout == null && e.id !in moved
+    val folder = e.planFolderId ?: return false
+    val other = if (appliedFolderId != null) folder != appliedFolderId else workout == null
+    return e.category == CalendarEvent.WORKOUT && other && e.id !in moved
 }
 
 /**
@@ -262,13 +268,8 @@ object MonthGrid {
                         val ill = covering.any { it.dimsPlannedWork }
                         val entries =
                             byDate[date].orEmpty().map { entry ->
-                                val dimmed = if (ill && entry.state.planned) entry.copy(deEmphasised = true) else entry
-                                // A replaced plan's workout not run while ill is excused, not missed (QA-19).
-                                if (ill && dimmed.state == EntryState.MISSED && dimmed.ofReplacedPlan(moved)) {
-                                    dimmed.copy(state = EntryState.EXCUSED)
-                                } else {
-                                    dimmed
-                                }
+                                val dims = entry.state.planned || entry.state == EntryState.EXCUSED
+                                if (ill && dims) entry.copy(deEmphasised = true) else entry
                             }
                         CalendarDay(date, YearMonth.from(date) == month, date == today, entries, covering.map { SpanEntry(it, date) })
                     }
@@ -290,7 +291,8 @@ object MonthGrid {
      * as a NOTE on its start date, a race marker among them (AC 27); plus one UNPLANNED chip per run paired with none of
      * [events], and one UNSHARED chip per activity without a type. A chip's workout is the one its event's plan link
      * names, or for an event without one, the one [moved] maps it to (move SPEC AC 132), its volume measured as its plan's
-     * record says ([walksCounted], COR-1).
+     * record says ([walksCounted], COR-1). A replaced plan's workout missed while ill is [excused]; without [workouts], as
+     * the athlete switcher reads a week, a replaced plan's is one linked to a folder other than [appliedFolderId].
      */
     fun entries(
         events: List<CalendarEvent>,
@@ -299,9 +301,11 @@ object MonthGrid {
         today: LocalDate,
         moved: Map<Long, Long> = emptyMap(),
         walksCounted: Boolean = false,
+        appliedFolderId: Long? = null,
     ): List<DayEntry> {
         val pairedIds = events.map { it.id }.toSet()
-        val spanIds = EventSpans.spans(events).map { it.eventId }.toSet()
+        val spans = EventSpans.spans(events)
+        val spanIds = spans.map { it.eventId }.toSet()
         val planned =
             CalendarMapper.eventStatuses(events.filter { it.id !in spanIds }, activities, today).map { status ->
                 val event = status.event
@@ -356,8 +360,28 @@ object MonthGrid {
                         activity = activity,
                     )
                 }
-        return (planned + unplanned + unshared).sortedBy { it.date }
+        return excused(planned + unplanned + unshared, spans, moved, appliedFolderId).sortedBy { it.date }
     }
+
+    /**
+     * [entries] with each workout of a replaced plan ([ofReplacedPlan]) missed on a day a SICK or INJURED span of [spans]
+     * stopped training made [EntryState.EXCUSED], neither missed nor counted (QA-19): the one rule the calendar's weeks and
+     * the Dashboard's This-week card, missed counts and athlete switcher all read (COR-2).
+     */
+    private fun excused(
+        entries: List<DayEntry>,
+        spans: List<CalendarSpan>,
+        moved: Map<Long, Long>,
+        appliedFolderId: Long?,
+    ): List<DayEntry> =
+        entries.map { entry ->
+            val ill = EventSpans.covering(spans, entry.date).any { it.dimsPlannedWork }
+            if (ill && entry.state == EntryState.MISSED && entry.ofReplacedPlan(moved, appliedFolderId)) {
+                entry.copy(state = EntryState.EXCUSED)
+            } else {
+                entry
+            }
+        }
 
     /** A chip of [workout] on [date] in [state]: its zone, race mark and volumes from the workout, [event] and [activity] as given. */
     private fun workoutEntry(

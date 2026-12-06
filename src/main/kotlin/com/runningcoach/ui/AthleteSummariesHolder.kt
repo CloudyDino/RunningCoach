@@ -75,8 +75,12 @@ class AthleteSummariesHolder(
         val monday = mondayOnOrBefore(today)
         val runs = session.activities(monday, today, athleteId = athleteId)
         val events = session.events(monday, monday.plusWeeks(1).minusDays(1), athleteId)
-        // Counting needs only the events' outcomes, not the workouts behind them.
-        val week = MonthGrid.entries(events, runs, emptyMap(), today).filter { it.date >= monday && it.date < monday.plusWeeks(1) }
+        // Counting needs only the events' outcomes, not the workouts behind them; a replaced plan's are those of another
+        // folder, excused as the calendar and the Dashboard excuse them (COR-2).
+        val week =
+            MonthGrid
+                .entries(events, runs, emptyMap(), today, appliedFolderId = plan.trainingPlanId)
+                .filter { it.date >= monday && it.date < monday.plusWeeks(1) }
         return weekProgress(week, today, runs.count { it.type in RUN_TYPES })
     }
 }
