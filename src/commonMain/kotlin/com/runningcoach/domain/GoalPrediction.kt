@@ -38,5 +38,9 @@ object GoalPrediction {
     fun withAway(
         predictedSec: Int,
         weeksAway: Int,
-    ): Int = Math.ceilDiv(predictedSec.toLong() * (PERCENT + weeksAway), PERCENT.toLong()).toInt()
+    ): Int {
+        val total = predictedSec.toLong() * (PERCENT + weeksAway)
+        val quotient = total / PERCENT
+        return (quotient + if (total % PERCENT > 0) 1 else 0).toInt()
+    }
 }

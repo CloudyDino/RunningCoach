@@ -48,6 +48,17 @@ class GoalPredictionTest {
         assertEquals(3000, GoalPrediction.withAway(3000, 0))
     }
 
+    @Test
+    fun `portable rounding matches the former JVM calculation`() {
+        val seconds = listOf(Int.MIN_VALUE, -3001, -1, 0, 1, 3001, Int.MAX_VALUE)
+        val weeks = listOf(Int.MIN_VALUE, -101, -100, -1, 0, 1, Int.MAX_VALUE)
+        for (value in seconds) {
+            for (week in weeks) {
+                assertEquals(Math.ceilDiv(value.toLong() * (100 + week), 100).toInt(), GoalPrediction.withAway(value, week))
+            }
+        }
+    }
+
     private companion object {
         // A mile faster than the race-time solver's shortest time.
         const val UNRESOLVABLE_VDOT = 200.0
