@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RunningCoach privacy policy</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="policy">
+    <header>
+      <h1><span class="brand">RunningCoach</span> privacy policy</h1>
+      <p class="lede">Last updated 6 December 2026. This covers the RunningCoach desktop app and its web demo.</p>
+    </header>
+
+    <section class="card">
+      <h2>No server, no tracking</h2>
+      <p>
+        RunningCoach has no server of its own, no analytics and no third-party scripts. Nothing you enter and none of
+        your intervals.icu data is ever sent to the developer.
+      </p>
+
+      <h2>The web demo</h2>
+      <p>
+        The web demo at <a href="./">cloudydino.github.io/RunningCoach</a> is a static page. It talks only to
+        intervals.icu, directly from your browser. Your API key, or the access token from signing in with
+        intervals.icu, stays in your browser's storage: an API key in session storage (cleared when you close the tab)
+        or, if you tick <em>Remember on this device</em>, in local storage until you press <em>Forget key</em>; a
+        sign-in token in session storage only, until you close the tab or press <em>Disconnect</em>. The data the demo
+        reads is shown on the page and not stored. The page is hosted by GitHub Pages, which, like any web host, sees
+        the requests for the page itself; see
+        <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" rel="noopener">GitHub's privacy statement</a>.
+      </p>
+
+      <h2>The desktop app</h2>
+      <p>
+        The desktop app keeps your intervals.icu API key in your operating system's secret store (the macOS Keychain,
+        Windows Credential Manager or the freedesktop Secret Service), and its settings and plan data in a local file on
+        your computer. It talks only to intervals.icu.
+      </p>
+
+      <h2>Revoking access</h2>
+      <p>
+        To revoke a sign-in, open intervals.icu's <a href="https://intervals.icu/settings" rel="noopener">Settings</a>,
+        then Apps, and remove RunningCoach (or press <em>Disconnect</em> in the web demo). To stop an API key from
+        working anywhere, regenerate it in intervals.icu's Settings under Developer Settings.
+      </p>
+
+      <h2>Contact</h2>
+      <p>
+        Questions or concerns: open an issue at
+        <a href="https://github.com/CloudyDino/RunningCoach/issues" rel="noopener">github.com/CloudyDino/RunningCoach/issues</a>.
+      </p>
+    </section>
+
+    <footer><a href="./">Back to the web demo</a></footer>
+  </main>
+</body>
+</html>
