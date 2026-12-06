@@ -42,9 +42,11 @@ class OAuthTest {
         assertFailsWith<IllegalArgumentException> {
             authorizationCode(mapOf("state" to listOf("state", "state"), "code" to listOf("code")), "state")
         }
-        assertFailsWith<IllegalArgumentException> {
-            authorizationCode(mapOf("state" to listOf("state"), "error" to listOf("access_denied")), "state")
-        }
+        val error =
+            assertFailsWith<IllegalArgumentException> {
+                authorizationCode(mapOf("state" to listOf("state"), "error" to listOf("access_denied")), "state")
+            }
+        assertTrue(error.message.orEmpty().contains("approval"))
     }
 
     @Test
@@ -78,7 +80,8 @@ class OAuthTest {
     @Test
     fun `loopback times out`() {
         OAuthLoopback(30).use { listener ->
-            assertFailsWith<IllegalStateException> { listener.receive("state") }
+            val error = assertFailsWith<IllegalStateException> { listener.receive("state") }
+            assertTrue(error.message.orEmpty().contains("pending approval"))
         }
     }
 

@@ -10,7 +10,7 @@ fun authorizationCode(
 ): String {
     require(parameters["state"]?.singleOrNull() == expectedState) { "Sign-in state did not match. Try again." }
     val error = parameters["error"]?.singleOrNull()
-    require(error == null) { "Sign-in was declined or failed. Try again." }
+    require(error == null) { "Sign-in was declined or unavailable. The app may be awaiting intervals.icu approval." }
     return parameters["code"]?.singleOrNull()?.takeIf { it.isNotBlank() }
         ?: throw IllegalArgumentException("The sign-in response did not contain a code. Try again.")
 }

@@ -43,6 +43,7 @@ data class ConnectState(
     val apiKeyInput: Secret = Secret(""),
     val ownIdInput: String = "",
     val saving: Boolean = false,
+    val oauthConnecting: Boolean = false,
     val error: String? = null,
     val session: AthleteSession? = null,
     val starting: Boolean = false,
@@ -126,7 +127,7 @@ class ConnectHolder(
             fail("OAuth is not configured in this build. Use an API key, or ask the app distributor to configure its public client id.")
             return completedJob()
         }
-        if (!claim({ it.saving }) { it.copy(saving = true, error = null, starting = false) }) return completedJob()
+        if (!claim({ it.saving }) { it.copy(saving = true, oauthConnecting = true, error = null, starting = false) }) return completedJob()
         return scope.launch {
             try {
                 val authorization = io { authorizeOAuth(oauthClientId) }
@@ -150,7 +151,13 @@ class ConnectHolder(
                     it.copy(error = error?.let { message -> "$message Revoke the unused authorization in intervals.icu Settings → Apps." })
                 }
             } catch (e: IntervalsApiException) {
-                fail("Could not complete sign-in: ${e.message}")
+                fail(
+                    if (e.path == "/oauth/token" && e.status != null) {
+                        "Sign-in failed. The app may be awaiting intervals.icu approval; use an API key in the meantime."
+                    } else {
+                        "Could not complete sign-in: ${e.message}"
+                    },
+                )
             } catch (e: IOException) {
                 fail("Could not complete sign-in: ${e.message}")
             } catch (e: IllegalArgumentException) {
@@ -158,7 +165,7 @@ class ConnectHolder(
             } catch (e: IllegalStateException) {
                 fail(e.message)
             } finally {
-                mutableState.update { it.copy(saving = false) }
+                mutableState.update { it.copy(saving = false, oauthConnecting = false) }
             }
         }
     }

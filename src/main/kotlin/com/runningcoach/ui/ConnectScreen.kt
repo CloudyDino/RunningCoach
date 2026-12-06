@@ -57,6 +57,9 @@ fun ConnectScreen(holder: ConnectHolder) {
                 kind = ButtonKind.PRIMARY,
                 busy = state.saving,
             )
+            if (state.oauthConnecting) {
+                Muted("Complete sign-in in your browser. If the app is pending approval, use an API key until it is approved.")
+            }
             Muted("Or connect with an API key:", small = false)
             Field(
                 "API key",

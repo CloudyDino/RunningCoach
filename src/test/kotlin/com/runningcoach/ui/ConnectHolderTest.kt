@@ -115,6 +115,23 @@ class ConnectHolderTest {
         }
 
     @Test
+    fun `OAuth token failure explains approval may be pending`() =
+        runTest {
+            server.onJson(HttpMethod.Post, "/api/oauth/token", HttpStatusCode.BadRequest, "{}")
+            val holder = oauthHolder(this)
+
+            holder.signInOAuth().join()
+
+            assertTrue(
+                holder.state.value.error
+                    .orEmpty()
+                    .contains("awaiting intervals.icu approval"),
+            )
+            assertFalse(holder.state.value.oauthConnecting)
+            assertNull(holder.state.value.session)
+        }
+
+    @Test
     fun `OAuth restore uses bearer and disconnect revokes then deletes token`() =
         runTest {
             PreferencesStore(prefsFile).save(AppPreferences(ownerAthleteId = "i900001", oauthSignIn = true))
