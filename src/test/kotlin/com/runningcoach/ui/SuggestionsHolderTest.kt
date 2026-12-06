@@ -1223,7 +1223,8 @@ class SuggestionsHolderTest {
         runTest {
             val record = PlanRecord(folderId = FOLDER_ID, ownerId = ATHLETE, athleteId = ATHLETE, method = MethodId.DANIELS.name)
             PreferencesStore(prefsFile).update { it.copy(plans = mapOf(FOLDER_ID.toString() to record)) }
-            server.onJson(HttpMethod.Put, "/athlete/$ATHLETE/workouts/$WORKOUT_ID", body = """{"id":$WORKOUT_ID}""")
+            // Applied as intervals.icu applies it, so the restore reads back the edit it then writes back over.
+            routeWorkoutPut()
             // Dated today and read as the edit's `before`, so the accept's staleness check passes.
             workoutsJson =
                 """[{"id":$WORKOUT_ID,"folder_id":$FOLDER_ID,"day":${folderStart.until(today).days},""" +

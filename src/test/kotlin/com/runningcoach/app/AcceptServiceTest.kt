@@ -29,6 +29,7 @@ import com.runningcoach.domain.TitleDeriver
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutSnapshot
 import com.runningcoach.testing.FakeIntervalsServer
+import com.runningcoach.testing.IcuText
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.respondJson
@@ -79,14 +80,17 @@ class AcceptServiceTest {
 
     /** A stateful stand-in for the owner's folder [FOLDER_ID] and the coached athlete's applied plan. */
     private inner class Intervals(
-        val appliedPlanId: Long? = FOLDER_ID,
-        val appliedStart: String? = FOLDER_START.toString(),
+        var appliedPlanId: Long? = FOLDER_ID,
+        var appliedStart: String? = FOLDER_START.toString(),
         private val failWorkoutPut: Boolean = false,
         var workoutDay: Int = WORKOUT_DAY,
-        private val workoutDoc: WorkoutDocDto = doc,
+        workoutDoc: WorkoutDocDto = doc,
     ) {
         var workoutName = derivedTitle
         var description: String? = null
+
+        // The steps served: as constructed, then rebuilt from each description written, as intervals.icu parses it.
+        var workoutDoc = workoutDoc
         var otherWorkout = false
         var otherWorkoutDay = 0
         var unreadablePut = false
@@ -95,16 +99,31 @@ class AcceptServiceTest {
         // The athlete's events of the edited workout: its own one, with or without its plan links, then linked copies.
         var matchingEvents = 1
         var eventLinked = true
-        var eventName = derivedTitle
-        var eventDescription: String? = null
+        var eventName: String? = derivedTitle
+        private var eventOwnDescription: String? = null
+        private var eventDescriptionSet = false
+
+        // As the plan applied it, the event holds the workout's description until it is set or the workout is written.
+        var eventDescription: String?
+            get() = if (eventDescriptionSet) eventOwnDescription else description
+            set(value) {
+                eventOwnDescription = value
+                eventDescriptionSet = true
+            }
+
+        // The event's steps, rebuilt from each description written to it.
+        var eventDoc = workoutDoc
         var otherEventServed = true
 
         // A status every event PUT answers instead of applying it, or whether an OK one is not applied.
         var eventPutStatus: HttpStatusCode? = null
         var eventPutIgnored = false
+
+        // Whether the next event PUT is applied but answered with an unreadable success body.
+        var eventPutUnreadable = false
         val eventPutStarted = CompletableDeferred<Unit>()
 
-        // Holds the first event PUT until completed.
+        // Holds the first event PUT, once applied, until completed.
         var releaseEventPut: CompletableDeferred<Unit>? = null
         var putStarted = CompletableDeferred<Unit>()
         var releasePut: CompletableDeferred<Unit>? = null
@@ -124,7 +143,7 @@ class AcceptServiceTest {
                 respondJson("""[{"id":$FOLDER_ID,"name":"Spring block","start_date_local":"${FOLDER_START}T00:00:00"}]""")
             }
             server.on(HttpMethod.Get, "/athlete/$OWNER/workouts") {
-                val docJson = IntervalsJson.encodeToString(WorkoutDocDto.serializer(), workoutDoc)
+                val docJson = IntervalsJson.encodeToString(WorkoutDocDto.serializer(), this@Intervals.workoutDoc)
                 respondJson(
                     """[{"id":$WORKOUT_ID,"folder_id":$FOLDER_ID,"day":$workoutDay,"name":"$workoutName",""" +
                         """"description":${JsonPrimitive(description)},"workout_doc":$docJson}""" +
@@ -134,10 +153,18 @@ class AcceptServiceTest {
             server.on(HttpMethod.Put, "/athlete/$OWNER/workouts/$WORKOUT_ID") {
                 val body = lastBody()
                 putStarted.complete(Unit)
+                if (!failWorkoutPut) {
+                    // The event keeps the description it was applied with.
+                    if (!eventDescriptionSet) eventDescription = description
+                    workoutName = body["name"]!!.jsonPrimitive.content
+                    body["description"]?.let {
+                        description = it.jsonPrimitive.content
+                        this@Intervals.workoutDoc = IcuText.docDto(it.jsonPrimitive.content)
+                    }
+                }
+                // Held once applied, as a request that landed before its answer came back.
                 releasePut?.await()
                 if (failWorkoutPut) return@on respondJson("{}", HttpStatusCode.ServiceUnavailable)
-                workoutName = body["name"]!!.jsonPrimitive.content
-                body["description"]?.let { description = it.jsonPrimitive.content }
                 respondJson(if (unreadablePut) "not json" else """{"id":$WORKOUT_ID}""")
             }
             server.on(HttpMethod.Get, "/athlete/$COACHED/events") {
@@ -147,15 +174,20 @@ class AcceptServiceTest {
             }
             server.on(HttpMethod.Put, "/athlete/$COACHED/events/\\d+") {
                 val body = lastBody()
+                if (eventPutStatus == null && !eventPutIgnored) {
+                    eventName = body["name"]!!.jsonPrimitive.content
+                    eventDescription = body["description"]!!.jsonPrimitive.content
+                    eventDoc = IcuText.docDto(body["description"]!!.jsonPrimitive.content)
+                }
                 releaseEventPut?.let {
                     releaseEventPut = null
                     eventPutStarted.complete(Unit)
                     it.await()
                 }
                 eventPutStatus?.let { return@on respondJson("{}", it) }
-                if (!eventPutIgnored) {
-                    eventName = body["name"]!!.jsonPrimitive.content
-                    eventDescription = body["description"]!!.jsonPrimitive.content
+                if (eventPutUnreadable) {
+                    eventPutUnreadable = false
+                    return@on respondJson("not json")
                 }
                 respondJson(eventJson(EVENT_ID, eventLinked))
             }
@@ -234,7 +266,12 @@ class AcceptServiceTest {
     private suspend fun acceptRenamedOnExternalDoc(record: PlanRecord? = null): AcceptResult {
         Intervals(workoutDoc = externalDoc)
         val analysedWorkouts = analysed(workoutDoc = externalDoc)
-        val edit = suggestion(name = "Saturday Goal Pace").copy(before = RulesEngine.snapshot(analysedWorkouts.single()))
+        // Its step keeps the outside builder's label, which intervals.icu reads back from the written text.
+        val edit =
+            suggestion(name = "Saturday Goal Pace").copy(
+                before = RulesEngine.snapshot(analysedWorkouts.single()),
+                after = WorkoutSnapshot("Saturday Goal Pace", null, "- Goal Pace 30m 9:00/mi-10:00/mi Pace"),
+            )
         return service().accept(edit, context.copy(analysedWorkouts = analysedWorkouts, analysedRecord = record))
     }
 
@@ -518,7 +555,7 @@ class AcceptServiceTest {
         }
 
     @Test
-    fun `a failed event PUT restores the workout to its text before the edit and leaves the event alone`() =
+    fun `a failed event PUT restores a workout of steps alone to its encoded steps and leaves the event alone`() =
         runTest {
             val intervals = Intervals().apply { eventPutStatus = HttpStatusCode.BadRequest }
 
@@ -536,12 +573,14 @@ class AcceptServiceTest {
                 ),
                 puts.map { it.path },
             )
-            assertEquals(derivedTitle to "", intervals.workoutName to intervals.description)
+            // Written as the app encodes its steps, from which intervals.icu rebuilds the same steps.
+            assertStepsRestored(intervals.workoutName, intervals.description, intervals.workoutDoc)
             assertEquals(derivedTitle to null, intervals.eventName to intervals.eventDescription)
+            assertEquals(doc, intervals.eventDoc)
         }
 
     @Test
-    fun `an Accept cancelled during its event PUT restores the event and the workout before it ends`() =
+    fun `an Accept cancelled during its event PUT restores the event and the workout of steps alone before it ends`() =
         runTest {
             val intervals = Intervals().apply { releaseEventPut = CompletableDeferred() }
 
@@ -559,12 +598,16 @@ class AcceptServiceTest {
                 ),
                 server.writes().map { "${it.method} ${it.path}" },
             )
-            assertEquals(derivedTitle to "", intervals.workoutName to intervals.description)
+            // The event's restore sends its name, its encoded steps and its links as it held them.
+            val restore = Json.parseToJsonElement(server.writes()[2].body).jsonObject
+            assertEquals(setOf("name", "description", "plan_folder_id", "plan_workout_id"), restore.keys)
+            assertStepsRestored(intervals.workoutName, intervals.description, intervals.workoutDoc)
+            assertStepsRestored(intervals.eventName, intervals.eventDescription, intervals.eventDoc)
             assertTrue(COACHED !in session.writes.inFlight.value)
         }
 
     @Test
-    fun `an event that does not read back as written is restored with the workout, last written first`() =
+    fun `an event that does not read back as written restores the workout and leaves the event still holding its text`() =
         runTest {
             val notes = "- Easy 35m 9:00/mi-10:00/mi Pace"
             val intervals =
@@ -580,6 +623,66 @@ class AcceptServiceTest {
 
             assertEquals("GET /athlete/$COACHED/events", result.failedCall)
             assertEquals(emptyList(), result.written)
+            // Read before its restore, the event still holds its text, so only the workout is written back.
+            assertEquals(
+                listOf(
+                    "PUT /athlete/$OWNER/workouts/$WORKOUT_ID",
+                    "PUT /athlete/$COACHED/events/$EVENT_ID",
+                    "PUT /athlete/$OWNER/workouts/$WORKOUT_ID",
+                ),
+                server.writes().map { "${it.method} ${it.path}" },
+            )
+            assertTrue("Calendar event $EVENT_ID still held the text before the edit." in result.message, result.message)
+            assertTrue("Restored workout $WORKOUT_ID" in result.message, result.message)
+            assertEquals(notes to notes, intervals.description to intervals.eventDescription)
+        }
+
+    /**
+     * That [name], [description] and [steps] are the served workout's as an analysis read it, steps alone: its name and its
+     * steps encoded as the app writes them, from which intervals.icu rebuilt the same step, label, time and pace.
+     */
+    private fun assertStepsRestored(
+        name: String?,
+        description: String?,
+        steps: WorkoutDocDto,
+    ) {
+        val before = RulesEngine.snapshot(analysed().single())
+        assertEquals(before.name to before.text, name to description)
+        val original = doc.steps.single()
+        val rebuilt = steps.steps.single()
+        assertEquals(listOf(original.text, original.duration, original.pace), listOf(rebuilt.text, rebuilt.duration, rebuilt.pace))
+    }
+
+    @Test
+    fun `a workout of steps alone whose event does not read back as written is restored to its encoded steps`() =
+        runTest {
+            val intervals = Intervals().apply { eventPutIgnored = true }
+
+            val result = assertIs<AcceptResult.Failure>(service().accept(suggestion(), context))
+
+            assertEquals("GET /athlete/$COACHED/events", result.failedCall)
+            assertEquals(emptyList(), result.written)
+            assertEquals(
+                listOf(
+                    "PUT /athlete/$OWNER/workouts/$WORKOUT_ID",
+                    "PUT /athlete/$COACHED/events/$EVENT_ID",
+                    "PUT /athlete/$OWNER/workouts/$WORKOUT_ID",
+                ),
+                server.writes().map { "${it.method} ${it.path}" },
+            )
+            assertStepsRestored(intervals.workoutName, intervals.description, intervals.workoutDoc)
+            assertEquals(doc, intervals.eventDoc)
+        }
+
+    @Test
+    fun `an event PUT that landed but failed is restored with the workout to the encoded steps, last written first`() =
+        runTest {
+            val intervals = Intervals().apply { eventPutUnreadable = true }
+
+            val result = assertIs<AcceptResult.Failure>(service().accept(suggestion(), context))
+
+            assertEquals("PUT /athlete/$COACHED/events/$EVENT_ID", result.failedCall)
+            assertEquals(emptyList(), result.written)
             assertEquals(
                 listOf(
                     "PUT /athlete/$OWNER/workouts/$WORKOUT_ID",
@@ -589,9 +692,130 @@ class AcceptServiceTest {
                 ),
                 server.writes().map { "${it.method} ${it.path}" },
             )
-            val restore = Json.parseToJsonElement(server.writes()[2].body).jsonObject
-            assertEquals(setOf("name", "description", "plan_folder_id", "plan_workout_id"), restore.keys)
-            assertEquals(notes, intervals.description)
+            assertTrue("Restored calendar event $EVENT_ID and workout $WORKOUT_ID" in result.message, result.message)
+            assertStepsRestored(intervals.eventName, intervals.eventDescription, intervals.eventDoc)
+            assertStepsRestored(intervals.workoutName, intervals.description, intervals.workoutDoc)
+        }
+
+    @Test
+    fun `an event with no name gets an empty one back, its name sent on restore rather than left out`() =
+        runTest {
+            val intervals =
+                Intervals().apply {
+                    workoutName = ""
+                    eventName = null
+                    eventPutUnreadable = true
+                }
+            val unnamed = analysed().map { it.copy(name = "") }
+            val edit = suggestion(name = "Easy run").copy(before = RulesEngine.snapshot(unnamed.single()))
+
+            assertIs<AcceptResult.Failure>(service().accept(edit, context.copy(analysedWorkouts = unnamed)))
+
+            val restore = server.writes()[2]
+            assertEquals("PUT /athlete/$COACHED/events/$EVENT_ID", "${restore.method} ${restore.path}")
+            assertEquals(
+                "",
+                Json
+                    .parseToJsonElement(restore.body)
+                    .jsonObject["name"]
+                    ?.jsonPrimitive
+                    ?.content,
+            )
+            assertEquals("" to "", intervals.eventName to intervals.workoutName)
+        }
+
+    @Test
+    fun `an Accept on the applied plan's workout of steps the encoder cannot write is refused before any write`() =
+        runTest {
+            // A distance with no unit, as intervals.icu reads one back: no text writes it exactly.
+            val unencodable = WorkoutDocDto(steps = listOf(StepDto(text = "Goal Pace", distance = 5000.0)))
+            Intervals(workoutDoc = unencodable)
+            val workouts = analysed(workoutDoc = unencodable)
+            val edit = suggestion().copy(before = RulesEngine.snapshot(workouts.single()))
+
+            val result = service().accept(edit, context.copy(analysedWorkouts = workouts))
+
+            assertEquals(AcceptResult.NotWritable(AcceptService.UNRESTORABLE_REASON), result)
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+        }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["name", "description"])
+    fun `an Accept whose calendar event was changed apart from its workout is refused before any write`(changed: String) =
+        runTest {
+            Intervals().apply {
+                if (changed == "name") eventName = "Easy, moved to the evening" else eventDescription = "- Easy 40m 9:00/mi-10:00/mi Pace"
+            }
+
+            assertEquals(AcceptResult.NotWritable(AcceptService.EVENT_CHANGED_REASON), service().accept(suggestion(), context))
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+        }
+
+    @Test
+    fun `a workout changed elsewhere before its restore is left as it is and reported as not restored`() =
+        runTest {
+            val release = CompletableDeferred<Unit>()
+            val intervals =
+                Intervals().apply {
+                    eventPutStatus = HttpStatusCode.BadRequest
+                    releaseEventPut = release
+                }
+
+            val pending = async { service().accept(suggestion(), context) }
+            intervals.eventPutStarted.await()
+            intervals.description = "Changed in intervals.icu"
+            release.complete(Unit)
+            val result = assertIs<AcceptResult.Failure>(pending.await())
+
+            assertEquals(listOf(WrittenObject(WrittenObject.WORKOUT, "$WORKOUT_ID")), result.written)
+            assertTrue("Workout $WORKOUT_ID was changed in intervals.icu since this Accept wrote it" in result.message, result.message)
+            assertEquals(
+                listOf("PUT /athlete/$OWNER/workouts/$WORKOUT_ID", "PUT /athlete/$COACHED/events/$EVENT_ID"),
+                server.writes().map { "${it.method} ${it.path}" },
+            )
+            assertEquals("Changed in intervals.icu", intervals.description)
+        }
+
+    @Test
+    fun `an Accept cancelled during a workout PUT that landed restores the workout and writes no event`() =
+        runTest {
+            val intervals = Intervals().apply { releasePut = CompletableDeferred() }
+
+            val pending = async { service().accept(suggestion(), context) }
+            intervals.putStarted.await()
+            pending.cancel()
+            // Lets the restoring PUT through; the cancelled one is never answered.
+            intervals.releasePut!!.complete(Unit)
+            pending.join()
+
+            assertEquals(
+                listOf("PUT /athlete/$OWNER/workouts/$WORKOUT_ID", "PUT /athlete/$OWNER/workouts/$WORKOUT_ID"),
+                server.writes().map { "${it.method} ${it.path}" },
+            )
+            assertStepsRestored(intervals.workoutName, intervals.description, intervals.workoutDoc)
+            assertTrue(COACHED !in session.writes.inFlight.value)
+        }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["plan", "start"])
+    fun `a plan applied by another client while the workout PUT is held restores the workout and writes no event`(changed: String) =
+        runTest {
+            val intervals = Intervals().apply { releasePut = CompletableDeferred() }
+
+            val pending = async { service().accept(suggestion(), context) }
+            intervals.putStarted.await()
+            if (changed == "plan") intervals.appliedPlanId = OTHER_FOLDER_ID else intervals.appliedStart = LATER_MONDAY
+            intervals.releasePut!!.complete(Unit)
+            val result = assertIs<AcceptResult.Failure>(pending.await())
+
+            assertEquals("GET /athlete/$COACHED/training-plan", result.failedCall)
+            assertEquals(emptyList(), result.written)
+            assertTrue("changed during the Accept" in result.message, result.message)
+            assertEquals(
+                listOf("PUT /athlete/$OWNER/workouts/$WORKOUT_ID", "PUT /athlete/$OWNER/workouts/$WORKOUT_ID"),
+                server.writes().map { "${it.method} ${it.path}" },
+            )
+            assertStepsRestored(intervals.workoutName, intervals.description, intervals.workoutDoc)
         }
 
     @ParameterizedTest
@@ -808,9 +1032,21 @@ class AcceptServiceTest {
 
             assertEquals("PUT /athlete/$OWNER/workouts/$WORKOUT_ID", result.failedCall)
             assertEquals(emptyList(), result.written)
-            // A 503 may follow a write the server applied, so the user is told to check the workout.
-            assertEquals(listOf(WrittenObject(WrittenObject.WORKOUT, WORKOUT_ID.toString())), result.uncertain)
+            // A 503 may follow a write the server applied, so the workout is read back: it still holds its text.
+            assertEquals(emptyList(), result.uncertain)
+            assertTrue("Workout $WORKOUT_ID still held the text before the edit." in result.message, result.message)
             assertEquals(MAX_ATTEMPTS, server.writes().count { it.path == "/athlete/$OWNER/workouts/$WORKOUT_ID" })
+            assertEquals(MAX_ATTEMPTS, server.writes().size, "${server.writes()}")
+        }
+
+    @Test
+    fun `AC 100 on a plan that is not applied a workout PUT failing after all retries is uncertain, nothing read back`() =
+        runTest {
+            Intervals(appliedPlanId = OTHER_FOLDER_ID, failWorkoutPut = true)
+
+            val result = assertIs<AcceptResult.Failure>(service().accept(suggestion(), context))
+
+            assertEquals(listOf(WrittenObject(WrittenObject.WORKOUT, WORKOUT_ID.toString())), result.uncertain)
             assertEquals(MAX_ATTEMPTS, server.writes().size, "${server.writes()}")
         }
 
