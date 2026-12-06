@@ -1318,6 +1318,51 @@ class RevisionServiceTest {
         }
 
     @Test
+    fun `a late calendar changed reread cannot replace another folder's analysis`() =
+        runTest {
+            val library = Library()
+            library.folders += FolderDto(SPARE_ID, "Other plan", "PLAN", "${start}T00:00:00")
+            storePrefs()
+            val holder = holder()
+            holder.analyse().join()
+            val initial = assertNotNull(holder.state.value.context)
+            val card = initial.away()
+            val shown =
+                assertNotNull(
+                    holder.state.value.replace
+                        ?.prompt,
+                )
+            assertEquals(NAME, shown.info.currentPlanName)
+            assertEquals(replacedDeletes().size, shown.info.futureWorkoutEventCount)
+
+            // Make Apply's fresh calendar count differ from the card's read, then hold its preflight read while the user
+            // selects and finishes analysing a different folder.
+            library.deletedEvents += replacedDeletes().first().substringAfterLast('/').toLong()
+            val hold = Hold()
+            heldTrainingPlan = hold
+            val applying = async { holder.accept(card).join() }
+            hold.reached.await()
+
+            holder.selectFolder(SPARE_ID).join()
+            val selected = assertNotNull(holder.state.value.context)
+            assertEquals(SPARE_ID, selected.folderId)
+            assertEquals("Other plan", selected.folders.single { it.id == SPARE_ID }.name)
+            assertNull(holder.state.value.replace)
+
+            hold.release.complete(Unit)
+            applying.await()
+
+            assertEquals(
+                SPARE_ID,
+                holder.state.value.context
+                    ?.folderId,
+            )
+            assertNull(holder.state.value.replace, "the late re-read belongs to the old plan and must not show its count or name")
+            assertNull(holder.state.value.revision)
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+        }
+
+    @Test
     fun `SPEC AC 69 an athlete switch voids the card's read, so Apply on the card shown before writes nothing`() =
         runTest {
             Library()

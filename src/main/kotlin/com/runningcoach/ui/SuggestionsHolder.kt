@@ -96,7 +96,15 @@ class SuggestionsHolder(
             { mutableState.update { it.copy(error = null, result = null, revision = null) } },
             // Not stale: a stopped revision's error stays shown; a returned result is analysed again by [showRevision].
             onApplied = { athleteId, folderId -> followApplied(athleteId, folderId, markStale = false) },
-            onReread = { athleteId, read -> mutableState.update { it.copy(replace = ReplaceRead(athleteId, read, changed = true)) } },
+            onReread = { athleteId, read ->
+                mutableState.update { current ->
+                    if (athleteId == session.selectedAthleteId.value && read.token.planId == current.context?.accept?.folderId) {
+                        current.copy(replace = ReplaceRead(athleteId, read, changed = true))
+                    } else {
+                        current
+                    }
+                }
+            },
         )
 
     // Bumped by [followApplied], so an analysis that began before it never puts back the folder it read.
@@ -359,6 +367,7 @@ class SuggestionsHolder(
 
     private fun analyseWith(methodOverride: MethodId?): Job {
         // This analysis reads the inputs as they are now, so a change marked before it is covered.
+        revisionWrite.clear()
         mutableState.update { it.copy(stale = false) }
         return loads.launch {
             // Until this analysis succeeds, the previous one's cards belong to another folder or to the plan before a write.
