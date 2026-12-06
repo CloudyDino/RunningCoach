@@ -1,5 +1,6 @@
 package com.runningcoach.ui
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -12,9 +13,14 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.PlanRecord
+import com.runningcoach.domain.DanielsMethod
+import com.runningcoach.domain.GeneratedPlan
+import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodId
+import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.TEN_K_M
+import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.ThemeMode
 import kotlinx.coroutines.test.runTest
@@ -61,6 +67,62 @@ class GeneratorFormLayoutTest {
     }
 
     private fun descendants(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::descendants)
+
+    /** The texts [PlanNoticeRows] shows for [state]. */
+    private fun noticeTexts(
+        state: GeneratorState,
+        holder: GeneratorHolder,
+    ): List<String> {
+        val scene =
+            ImageComposeScene(FORM_WIDTH, FORM_HEIGHT, Density(1f)) {
+                RunningCoachTheme(ThemeMode.DARK) {
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                        Column { PlanNoticeRows(state, holder) }
+                    }
+                }
+            }
+        try {
+            scene.render()
+            return scene.semanticsOwners
+                .flatMap { descendants(it.unmergedRootSemanticsNode) }
+                .flatMap { node ->
+                    node.config
+                        .getOrNull(SemanticsProperties.Text)
+                        .orEmpty()
+                        .map { it.text }
+                }
+        } finally {
+            scene.close()
+        }
+    }
+
+    /** A 12-week Daniels 10K for a 6 mi a week runner on 3 runs whose longest recent run is [longestMiles]. */
+    private fun sixMilePlan(longestMiles: Double): GeneratedPlan {
+        val request =
+            PlanFixtures.request(
+                DanielsMethod(),
+                runsPerWeek = 3,
+                ceiling = null,
+                currentVolume = 6.0 * METERS_PER_MILE,
+                recentLongestRun = longestMiles * METERS_PER_MILE,
+            )
+        return PlanFixtures.generate(request.copy(volumeCeiling = PlanRequestValidator.defaultCeiling(request)))
+    }
+
+    @Test
+    fun `TEST-1 the form shows QA-27's long-run note when week 1's long run starts below the recent longest, else none`() =
+        runTest {
+            val bed = GeneratorTestbed(dir)
+            bed.athlete(GeneratorTestbed.OWNER)
+            val (session, holder) = bed.holder(this)
+            val below = sixMilePlan(3.0)
+            val week1 = below.weeks.first { it.fullWeek == 1 }.index
+            val held = sixMilePlan(below.workouts.filter { it.weekIndex == week1 }.maxOf { it.volume } / METERS_PER_MILE)
+
+            assertTrue("Long runs start below your recent 3.0 mi and build up." in noticeTexts(GeneratorState(preview = below), holder))
+            assertTrue(noticeTexts(GeneratorState(preview = held), holder).none { it.startsWith("Long runs start below") })
+            session.close()
+        }
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(PlanType::class)
