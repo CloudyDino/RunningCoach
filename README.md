@@ -104,6 +104,8 @@ How the app reasons, and the book or app default behind each rule, is in [docs/D
 - JDK 21 (the Gradle toolchain is set to 21).
 - Git on the `PATH` (the test suite, and therefore `./gradlew build`, runs `git check-ignore`).
 - No Gradle installation needed; use the committed wrapper (`./gradlew`, or `gradlew.bat` on Windows).
+- Internet access on the first build to download Gradle, dependencies and the web build tools, including Node.js.
+  `./gradlew build` runs desktop tests and Wasm tests (the latter on Node.js); it does not require Chrome.
 
 ## Setup
 
@@ -157,12 +159,13 @@ How the app reasons, and the book or app default behind each rule, is in [docs/D
 ```
 
 The Kotlin Multiplatform web target is under development; the published site is a landing page. To build
-the placeholder web distribution and run its browser tests (Chrome is required), run:
+its placeholder web distribution and run the Node.js tests, run:
 
 ```bash
-./gradlew wasmJsBrowserDistribution wasmJsBrowserTest
+./gradlew wasmJsBrowserDistribution wasmJsNodeTest
 ```
 
+For the optional browser tests, install Chrome and run `./gradlew wasmJsBrowserTest -PenableBrowserTests=true`.
 Set `CHROME_BIN` to the Chrome executable if it is not found automatically.
 
 ## Lint

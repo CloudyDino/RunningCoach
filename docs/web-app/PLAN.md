@@ -1,7 +1,7 @@
 # Static web app implementation plan
 
 This plan follows [SPEC.md](SPEC.md). Deliver one independently reviewable
-phase at a time; keep the current read-only Pages probe in place until the
+phase at a time; keep the current Pages landing page in place until the
 RunningCoach web app reaches full visual and behavioral parity. The finished
 web app and desktop app are equal ways to use RunningCoach. Estimates are
 developer-days, not elapsed calendar time; update them after the first actual
@@ -47,7 +47,7 @@ tasks, desktop `./gradlew build` and test execution.
    compare desktop executed counts to baseline. Commit and report for review.
 
 Gate: desktop suite and Wasm checks pass; no code silently escapes a scan;
-current Pages workflow still publishes only `web-demo/`.
+current Pages workflow still publishes only `site/`.
 
 ## Phase 2 — Shared core and durable browser state
 
@@ -93,7 +93,7 @@ Desktop effect: shared UI changes must remain equivalent on desktop.
    and single-device/single-writer guidance in the UI and documentation.
 
 Gate: full feature matrix, visual parity and safety acceptance criteria pass;
-Pages remains the read-only probe pending phase 4.
+Pages remains the landing page pending phase 4.
 
 ## Phase 4 — Release hardening
 
@@ -106,9 +106,9 @@ Pages remains the read-only probe pending phase 4.
 4. Document storage eviction, backup/restore, single-writer limits, account
    removal and the risk of browser-stored credentials.
 5. Only after parity and explicit release approval, publish the full Wasm
-   distribution at https://cloudydino.github.io/RunningCoach/. Retire the
-   interim `web-demo/` folder, wording and workflow name; preserve the desktop
-   release workflow. Verify deployed artifacts and a rollback procedure.
+   distribution at https://cloudydino.github.io/RunningCoach/. Replace the
+   landing page, preserve the desktop release workflow, and verify deployed
+   artifacts and a rollback procedure.
 6. Update the README and user-facing documentation to present the released
    web app and desktop app as equal options.
 
