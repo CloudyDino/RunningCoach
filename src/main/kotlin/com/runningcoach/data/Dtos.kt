@@ -123,7 +123,7 @@ data class EventDto(
     /** Exclusive end of a multi-day event; absent for a single-day event. */
     @SerialName("end_date_local") val endDateLocal: String? = null,
     val description: String? = null,
-    /** NORMAL, LIMITED or UNAVAILABLE on a SICK, INJURED or HOLIDAY event. Read only, never sent. */
+    /** NORMAL, LIMITED or UNAVAILABLE on a SICK, INJURED or HOLIDAY event; written only through [AvailabilityEventDto]. */
     @SerialName("training_availability") val trainingAvailability: String? = null,
     /** Seconds. */
     @SerialName("max_training_time") val maxTrainingTime: Int? = null,
@@ -239,6 +239,28 @@ data class EventUpdateDto(
     val description: String? = null,
     @SerialName("plan_folder_id") val planFolderId: Long?,
     @SerialName("plan_workout_id") val planWorkoutId: Long?,
+)
+
+/** The only event categories the app creates or changes in place: an illness, injury or holiday span (availability SPEC AC 127). */
+@Serializable
+enum class AvailabilityCategory { SICK, INJURED, HOLIDAY }
+
+/**
+ * Body of `POST /athlete/{id}/events` and `PUT /athlete/{id}/events/{eventId}` for a span event, encoded as the app reads
+ * it back (availability SPEC D2, D3): [startDateLocal] is the first covered day at midnight and [endDateLocal] the day
+ * after the last at midnight, an exclusive end; [trainingAvailability] (NORMAL, LIMITED or UNAVAILABLE) is always sent.
+ * A null [maxTrainingTime] (seconds) or [description] is left out, and `JsonNull` sends JSON null, which clears a cap.
+ * Sport limits and plan links are never modelled, so never sent.
+ */
+@Serializable
+data class AvailabilityEventDto(
+    val category: AvailabilityCategory,
+    @SerialName("start_date_local") val startDateLocal: String,
+    @SerialName("end_date_local") val endDateLocal: String,
+    val name: String,
+    @SerialName("training_availability") val trainingAvailability: String,
+    @SerialName("max_training_time") val maxTrainingTime: JsonPrimitive? = null,
+    val description: String? = null,
 )
 
 /** Body of `PUT /athlete/{id}/training-plan`; `trainingPlanStartDate` has the form `YYYY-MM-DD`. */

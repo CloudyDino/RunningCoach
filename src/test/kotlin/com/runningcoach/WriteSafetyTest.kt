@@ -13,6 +13,7 @@ import com.runningcoach.app.RevisionService
 import com.runningcoach.app.ThresholdWriter
 import com.runningcoach.app.VerificationRunner
 import com.runningcoach.data.ApplyPlanDto
+import com.runningcoach.data.AvailabilityEventDto
 import com.runningcoach.data.EventDto
 import com.runningcoach.data.EventUpdateDto
 import com.runningcoach.data.FolderCreateDto
@@ -64,10 +65,10 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Proves that only the five write paths (plan creation, Accept, the confirmed threshold write, a workout move and a
- * workout deletion) can change intervals.icu, that the removals are plan creation's delete of a replaced plan's workouts,
- * one event at a time, and a workout deletion's of one event and one folder workout, and that library writes are always
- * under the owner.
+ * Proves that only the six write paths (plan creation, Accept, the confirmed threshold write, a workout move, a workout
+ * deletion and an availability change) can change intervals.icu, that the removals are plan creation's delete of a
+ * replaced plan's workouts, one event at a time, a workout deletion's of one event and one folder workout, and an
+ * availability change's of one span event, and that library writes are always under the owner.
  */
 class WriteSafetyTest {
     @TempDir
@@ -104,9 +105,13 @@ class WriteSafetyTest {
                 Allowed(
                     "HttpMethod.Delete",
                     "\"/athlete/\${segment(athleteId)}/events/\$eventId\", emptyMap(), null",
-                    setOf("app/PlanWriter.kt", "app/WorkoutDeleteService.kt"),
+                    setOf("app/PlanWriter.kt", "app/WorkoutDeleteService.kt", "app/AvailabilityService.kt"),
                 ),
             "updateEvent" to Allowed("put(", "\"/athlete/\${segment(athleteId)}/events/\$eventId\", body", setOf("app/MoveService.kt")),
+            "createAvailabilityEvent" to
+                Allowed("postWithDuplicateCheck(", "\"/athlete/\${segment(athleteId)}/events\", body", setOf("app/AvailabilityService.kt")),
+            "updateAvailabilityEvent" to
+                Allowed("put(", "\"/athlete/\${segment(athleteId)}/events/\$eventId\", body", setOf("app/AvailabilityService.kt")),
             "deleteWorkout" to
                 Allowed(
                     "HttpMethod.Delete",
@@ -226,7 +231,7 @@ class WriteSafetyTest {
     ): Set<String> = files.filterValues { pattern.containsMatchIn(it) }.keys
 
     @Test
-    fun `AC 105 write calls appear only in the five write paths' sources and write methods only in IntervalsClient`() {
+    fun `AC 105 write calls appear only in the six write paths' sources and write methods only in IntervalsClient`() {
         val all = sources()
 
         assertEquals(
@@ -236,6 +241,7 @@ class WriteSafetyTest {
                 "app/ThresholdWriter.kt",
                 "app/MoveService.kt",
                 "app/WorkoutDeleteService.kt",
+                "app/AvailabilityService.kt",
             ),
             matching(all, writeCall),
         )
@@ -281,7 +287,7 @@ class WriteSafetyTest {
     }
 
     @Test
-    fun `AC 14 (2a-features) no body the client sends and no client source carries a training availability field`() {
+    fun `availability AC 127 and 128 only the availability body carries availability fields, none sport limits, the client none`() {
         val client = sources("data").getValue("data/IntervalsClient.kt")
         // Every write body's schema, the types it holds included, so a field counts whatever value a caller gives it; the
         // client may send no other body type.
@@ -293,17 +299,23 @@ class WriteSafetyTest {
                 EventUpdateDto::class to EventUpdateDto.serializer().descriptor,
                 ApplyPlanDto::class to ApplyPlanDto.serializer().descriptor,
                 SportSettingsUpdateDto::class to SportSettingsUpdateDto.serializer().descriptor,
+                AvailabilityEventDto::class to AvailabilityEventDto.serializer().descriptor,
             )
         val sent = Regex("""body: (\w+Dto)\b|\b(\w+Dto)\(""").findAll(client).map { it.groupValues.drop(1).first(String::isNotEmpty) }
         assertEquals(bodies.map { it.first.simpleName }.toSet(), sent.toSet())
-        val fields = bodies.flatMap { serialNames(it.second) }.toSet()
+        val fields = bodies.associate { (type, descriptor) -> type.simpleName to serialNames(descriptor).toSet() }
         // The walk does find the fields where a DTO has them.
         assertTrue(AVAILABILITY_FIELDS.all { it in serialNames(EventDto.serializer().descriptor) })
 
-        for (field in AVAILABILITY_FIELDS) {
-            assertTrue(field !in fields, "$field in a write body: $fields")
-            assertTrue(field !in client, "$field in the client")
-        }
+        assertEquals(
+            mapOf("training_availability" to setOf("AvailabilityEventDto"), "max_training_time" to setOf("AvailabilityEventDto")),
+            AVAILABILITY_FIELDS.take(2).associateWith { field -> fields.filterValues { field in it }.keys },
+        )
+        assertTrue(fields.values.none { "can_train_sports" in it }, "$fields")
+        for (field in AVAILABILITY_FIELDS) assertTrue(field !in client, "$field in the client")
+        // Its category is one of three, however a caller builds it.
+        val category = AvailabilityEventDto.serializer().descriptor.let { it.getElementDescriptor(it.getElementIndex("category")) }
+        assertEquals(listOf("SICK", "INJURED", "HOLIDAY"), (0 until category.elementsCount).map(category::getElementName))
     }
 
     /** Every element name of [descriptor] and of the types it holds, at any depth. */
@@ -351,6 +363,7 @@ class WriteSafetyTest {
 
         assertEquals(
             listOf(
+                "app/AvailabilityService.kt: session.client.deleteEvent(athleteId, shown.eventId)",
                 "app/PlanWriter.kt: session.client.deleteEvent(athleteId, id)",
                 "app/WorkoutDeleteService.kt: session.client.deleteEvent(athleteId, event.id)",
                 "app/WorkoutDeleteService.kt: session.client.deleteWorkout(session.ownerId, workoutId)",

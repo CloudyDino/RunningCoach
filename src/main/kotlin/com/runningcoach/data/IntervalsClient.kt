@@ -215,6 +215,36 @@ class IntervalsClient(
         body: EventUpdateDto,
     ): EventDto = put("/athlete/${segment(athleteId)}/events/$eventId", body)
 
+    /**
+     * Creates a sick, injured or holiday event, the only categories [body] can carry, on [athleteId]'s calendar, with no
+     * query; a transiently failed POST is re-sent only if no event of the same category, dates, name and availability
+     * starts on its first day.
+     */
+    suspend fun createAvailabilityEvent(
+        athleteId: String,
+        body: AvailabilityEventDto,
+    ): EventDto =
+        postWithDuplicateCheck("/athlete/${segment(athleteId)}/events", body) {
+            val first = LocalDate.parse(body.startDateLocal.take(DATE_LENGTH))
+            getEvents(athleteId, first, first).firstOrNull {
+                it.category == body.category.name &&
+                    it.startDateLocal == body.startDateLocal &&
+                    it.endDateLocal == body.endDateLocal &&
+                    it.name == body.name &&
+                    it.trainingAvailability == body.trainingAvailability
+            }
+        }
+
+    /**
+     * Replaces the fields [body] carries of [athleteId]'s sick, injured or holiday event [eventId] alone, a category among
+     * them: no query is sent, so a retry can only change that same event again.
+     */
+    suspend fun updateAvailabilityEvent(
+        athleteId: String,
+        eventId: Long,
+        body: AvailabilityEventDto,
+    ): EventDto = put("/athlete/${segment(athleteId)}/events/$eventId", body)
+
     /** Applies the plan folder [folderId] to [athleteId]'s calendar from [startDate]. */
     suspend fun applyTrainingPlan(
         athleteId: String,
@@ -434,6 +464,9 @@ class IntervalsClient(
         private const val RECALC_HR_ZONES = "recalcHrZones"
         private val RETRYABLE_STATUSES = setOf(429, 500, 502, 503, 504)
         private const val JSON_INPUT_MARKER = "JSON input:"
+
+        /** `YYYY-MM-DD` prefix of a `start_date_local` timestamp. */
+        private const val DATE_LENGTH = 10
 
         /** kotlinx.serialization's "at path: $[0].id" suffix, matched only at the end so a quoted value cannot supply it. */
         private val JSON_PATH = Regex("""at path: (\$\S*)$""")

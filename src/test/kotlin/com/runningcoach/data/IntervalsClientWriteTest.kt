@@ -7,6 +7,8 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.jupiter.api.Test
 import java.io.IOException
 import java.time.LocalDate
@@ -208,6 +210,74 @@ class IntervalsClientWriteTest {
                 server.writes().map { "${it.method} ${it.path}" },
             )
             assertTrue(server.writes().all { it.query.isEmpty() && it.body.isEmpty() })
+        }
+
+    @Test
+    fun `availability AC 20 to 23 and 126 to 127 an availability event is POSTed or PUT by id with no query, as encoded`() =
+        runTest {
+            server.onJson(HttpMethod.Post, "/athlete/$ATHLETE/events", body = """{"id":88,"category":"SICK","start_date_local":"x"}""")
+            server.onJson(HttpMethod.Put, "/athlete/$ATHLETE/events/88", body = """{"id":88,"category":"HOLIDAY","start_date_local":"x"}""")
+            val body =
+                AvailabilityEventDto(
+                    AvailabilityCategory.SICK,
+                    "2026-12-07T00:00:00",
+                    "2026-12-10T00:00:00",
+                    "Sick",
+                    "LIMITED",
+                    maxTrainingTime = JsonPrimitive(2700),
+                )
+
+            assertEquals(88, client.createAvailabilityEvent(ATHLETE, body).id)
+            client.updateAvailabilityEvent(
+                ATHLETE,
+                88,
+                body.copy(
+                    category = AvailabilityCategory.HOLIDAY,
+                    trainingAvailability = "NORMAL",
+                    maxTrainingTime = JsonNull,
+                    description = "",
+                ),
+            )
+
+            assertEquals(
+                listOf("POST /athlete/$ATHLETE/events", "PUT /athlete/$ATHLETE/events/88"),
+                server.writes().map { "${it.method} ${it.path}" },
+            )
+            assertTrue(server.writes().all { it.query.isEmpty() })
+            assertEquals(
+                listOf(
+                    """{"category":"SICK","start_date_local":"2026-12-07T00:00:00",""" +
+                        """"end_date_local":"2026-12-10T00:00:00","name":"Sick",""" +
+                        """"training_availability":"LIMITED","max_training_time":2700}""",
+                    """{"category":"HOLIDAY","start_date_local":"2026-12-07T00:00:00",""" +
+                        """"end_date_local":"2026-12-10T00:00:00","name":"Sick",""" +
+                        """"training_availability":"NORMAL","max_training_time":null,"description":""}""",
+                ).map(Json::parseToJsonElement),
+                server.writes().map { Json.parseToJsonElement(it.body) },
+            )
+            // JSON null is sent as such, not left out (AC 37).
+            assertTrue("\"max_training_time\":null" in server.writes().last().body, server.writes().last().body)
+        }
+
+    @Test
+    fun `availability a failed availability POST returns the event found on its first day without re-posting`() =
+        runTest {
+            server.on(HttpMethod.Post, "/athlete/$ATHLETE/events") { throw IOException("connection reset") }
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$ATHLETE/events",
+                body =
+                    """
+                    [{"id":5,"category":"NOTE","start_date_local":"2026-12-07T00:00:00","end_date_local":"2026-12-08T00:00:00","name":"Sick"},
+                     {"id":6,"category":"SICK","start_date_local":"2026-12-07T00:00:00","end_date_local":"2026-12-08T00:00:00",
+                      "name":"Sick","training_availability":"UNAVAILABLE"}]
+                    """.trimIndent(),
+            )
+            val body = AvailabilityEventDto(AvailabilityCategory.SICK, "2026-12-07T00:00:00", "2026-12-08T00:00:00", "Sick", "UNAVAILABLE")
+
+            assertEquals(6, client.createAvailabilityEvent(ATHLETE, body).id)
+            assertEquals(1, posts().size)
+            assertEquals(mapOf("oldest" to "2026-12-07", "newest" to "2026-12-07"), server.requests.last().query)
         }
 
     private fun posts() = server.requests.filter { it.method == "POST" }
