@@ -249,6 +249,7 @@ data class UnfinishedDelete(
     val title: String,
     val date: LocalDate,
     val pending: Boolean = false,
+    val past: Boolean = false,
 )
 
 /**
@@ -301,6 +302,9 @@ class CalendarHolder(
     private var previewJob: Job? = null
     private var deleteStatusJob: Job? = null
     private var deleteCheckJob: Job? = null
+
+    // The leftover folder workouts, by athlete, plan and workout, that Retry refused as dated before today (RR-3).
+    private val pastLeftovers = mutableSetOf<Triple<String, Long, Long>>()
 
     /**
      * The editor of the athlete's sick, injured and holiday events, which names the spans it overlaps: those on the grid
@@ -902,6 +906,25 @@ class CalendarHolder(
             try {
                 val error =
                     when (val result = deletes.retry(folderId, workoutId, athleteId)) {
+                        // Its date has passed: the line says so, and Retry stays off for it (RR-3).
+                        DeleteResult.NotWritable(WorkoutDeleteService.LEFTOVER_PAST) -> {
+                            pastLeftovers += Triple(athleteId, folderId, workoutId)
+                            mutableState.update { s ->
+                                s.copy(
+                                    unfinishedDeletes =
+                                        s.unfinishedDeletes.map {
+                                            if (it.workoutId ==
+                                                workoutId
+                                            ) {
+                                                it.copy(past = true)
+                                            } else {
+                                                it
+                                            }
+                                        },
+                                )
+                            }
+                            null
+                        }
                         is DeleteResult.Success -> null
                         is DeleteResult.VerificationFailed -> checkFailed(result.report)
                         is DeleteResult.FolderFailed -> result.message
@@ -1082,7 +1105,15 @@ class CalendarHolder(
             listed.mapNotNull { w ->
                 deleted[w.id]
                     ?.takeIf { it.athleteId == athleteId && it.state != DeletionState.COMPLETE }
-                    ?.let { UnfinishedDelete(w.id, w.name, LocalDate.parse(it.date), pending = it.state == DeletionState.PENDING) }
+                    ?.let {
+                        val date = LocalDate.parse(it.date)
+                        val pending = it.state == DeletionState.PENDING
+                        // Dated before today, Retry would refuse it (RR-3).
+                        val past =
+                            !pending &&
+                                (Triple(athleteId, folderId, w.id) in pastLeftovers || state.value.today?.let(date::isBefore) == true)
+                        UnfinishedDelete(w.id, w.name, date, pending, past)
+                    }
             }
         if (state.value.selectedFolderId != folderId) return
         folderWorkouts = workouts.associateBy { it.id }

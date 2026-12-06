@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -201,6 +202,65 @@ class CalendarDeleteHolderTest {
                     .getValue(81)
                     .state,
             )
+        }
+
+    @Test
+    fun `RR-3 a leftover workout whose date has passed says to remove it in intervals icu, and its Retry is off`() =
+        runTest {
+            // Workout 80, of Tue 2 Mar, was deleted from the calendar and its folder workout left behind.
+            calendar.events.remove(calendar.event(80))
+            calendar.storeRecord(
+                calendar.record().copy(
+                    deletedWorkouts =
+                        mapOf(80L to DeletedWorkoutRecord("${calendar.date(1)}", OWNER, EVENT_OFFSET + 80, DeletionState.EVENT_REMOVED)),
+                ),
+            )
+            val holder = loaded()
+
+            val past =
+                holder.state.value.unfinishedDeletes
+                    .single { it.workoutId == 80L }
+            assertTrue(past.past)
+            assertEquals("Easy 3 mi, Tue 2 Mar, is still in the plan folder. ${WorkoutDeleteService.LEFTOVER_PAST}", unfinishedLine(past))
+
+            // Retry, called all the same, is refused and sends nothing.
+            holder.retryDelete(80)!!.join()
+            assertNull(holder.state.value.retryError)
+            assertTrue(
+                holder.state.value.unfinishedDeletes
+                    .single { it.workoutId == 80L }
+                    .past,
+            )
+            assertTrue(calendar.server.writes().isEmpty(), "${calendar.server.writes()}")
+        }
+
+    @Test
+    fun `RR-3 Retry refused for a date that has passed turns Retry off for that entry, though its stored date was later`() =
+        runTest {
+            calendar.events.remove(calendar.event(80))
+            calendar.storeRecord(
+                calendar.record().copy(
+                    deletedWorkouts =
+                        mapOf(80L to DeletedWorkoutRecord("${calendar.date(9)}", OWNER, EVENT_OFFSET + 80, DeletionState.EVENT_REMOVED)),
+                ),
+            )
+            val holder = loaded()
+            assertFalse(
+                holder.state.value.unfinishedDeletes
+                    .single { it.workoutId == 80L }
+                    .past,
+            )
+
+            holder.retryDelete(80)!!.join()
+            holder.refresh().join()
+
+            assertTrue(
+                holder.state.value.unfinishedDeletes
+                    .single { it.workoutId == 80L }
+                    .past,
+            )
+            assertNull(holder.state.value.retryError)
+            assertTrue(calendar.server.writes().isEmpty(), "${calendar.server.writes()}")
         }
 
     @Test

@@ -883,7 +883,8 @@ without a valid time zone. Past workouts stay missed; there is no skip and no un
   carry it. A folder removal that fails
   leaves the workout in the folder: the calendar page lists it with **Retry**, which reads again first and sends
   nothing while the workout's event is still there on any date (linked, mapped or with the deleted id), nor for the
-  race, a past workout or today's once run. A GET-only read-back (`delete-event`, `delete-workout`) marks the deletion
+  race, a past workout or today's once run; a leftover whose date has passed says "This workout's date has passed;
+  remove it in intervals.icu." and its Retry is off. A GET-only read-back (`delete-event`, `delete-workout`) marks the deletion
   complete only when both are gone, the event by the same read of every date. When the calendar first loads for an
   athlete, on an athlete switch and on **Check again**, a pending deletion is settled from reads alone: an event of the
   workout still there on any date means nothing was removed, none means the event was; one whose folder workout is gone

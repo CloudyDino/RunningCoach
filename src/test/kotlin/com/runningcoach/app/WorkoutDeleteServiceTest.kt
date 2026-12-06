@@ -560,7 +560,10 @@ class WorkoutDeleteServiceTest {
                 intervals.failing -= read
             }
             now = dec(9).atTime(8, 0).toInstant(ZoneOffset.UTC)
-            assertEquals(DeleteResult.NotWritable("Dates before today can't be changed."), service.retry(FOLDER_ID, 3001))
+            assertEquals(
+                DeleteResult.NotWritable("This workout's date has passed; remove it in intervals.icu."),
+                service.retry(FOLDER_ID, 3001),
+            )
 
             assertTrue(server.writes().isEmpty(), "${server.writes()}")
             assertEquals(deletions, stored().deletedWorkouts)

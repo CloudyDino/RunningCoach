@@ -7,6 +7,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import com.runningcoach.app.DeletePreview
 import com.runningcoach.app.MoveEntryStatus
+import com.runningcoach.app.WorkoutDeleteService
 import com.runningcoach.domain.VerificationReport
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
@@ -42,15 +43,15 @@ internal const val CHANGE_BUSY = "Another change is being saved; try again."
 internal fun checkFailed(report: VerificationReport): String = "Deleted, but the check failed: ${report.failing.joinToString { it.name }}."
 
 /**
- * The page's line for [unfinished]: a deleted workout its plan folder still holds (SPEC-5), or one whose deletion may not
- * have gone through, which stays in the plan meanwhile (COR-1).
+ * The page's line for [unfinished]: a deleted workout its plan folder still holds (SPEC-5), and why Retry is off once its
+ * date has passed (RR-3), or one whose deletion may not have gone through, which stays in the plan meanwhile (COR-1).
  */
 internal fun unfinishedLine(unfinished: UnfinishedDelete): String {
     val workout = "${unfinished.title}, ${unfinished.date.format(Dates.weekdayDayMonth)}"
-    return if (unfinished.pending) {
-        "Couldn't tell whether $workout was deleted; it stays in the plan until checked."
-    } else {
-        "$workout, was removed from your calendar but is still in the plan folder."
+    return when {
+        unfinished.pending -> "Couldn't tell whether $workout was deleted; it stays in the plan until checked."
+        unfinished.past -> "$workout, is still in the plan folder. ${WorkoutDeleteService.LEFTOVER_PAST}"
+        else -> "$workout, was removed from your calendar but is still in the plan folder."
     }
 }
 
@@ -131,7 +132,7 @@ internal fun UnfinishedDeleteNotice(
         if (unfinished.pending) {
             AppButton(CHECK_AGAIN, { holder.checkDeletes() }, enabled = !retrying, busy = retrying)
         } else {
-            AppButton("Retry", { holder.retryDelete(unfinished.workoutId) }, enabled = !retrying, busy = retrying)
+            AppButton("Retry", { holder.retryDelete(unfinished.workoutId) }, enabled = !retrying && !unfinished.past, busy = retrying)
         }
     }
 }

@@ -368,7 +368,8 @@ class WorkoutDeleteService(
                     .firstOrNull { it.workout.id == workoutId }
                     ?: return DeleteResult.NotWritable(NOT_FOUND)
             when {
-                workout.date < today -> return DeleteResult.NotWritable(MoveCheck.PAST)
+                // The app changes no past workout: the leftover is the user's to remove in intervals.icu (RR-3).
+                workout.date < today -> return DeleteResult.NotWritable(LEFTOVER_PAST)
                 workout.kind == WorkoutKind.RACE -> return DeleteResult.NotWritable(MoveCheck.RACE_FIXED)
                 workout.date == today && session.ranToday(today, athleteId) -> return DeleteResult.NotWritable(MoveCheck.RAN_TODAY)
             }
@@ -668,6 +669,9 @@ class WorkoutDeleteService(
         const val NOT_FROM_FOLDER = "Removed from the calendar, but not from the plan folder: "
         const val NOT_CHECKED = "Deleted, but it couldn't be read back: "
         const val NOTHING_REMOVED = "Nothing was deleted."
+
+        /** Why Retry leaves a deleted workout's folder workout whose date has passed (RR-3). */
+        const val LEFTOVER_PAST = "This workout's date has passed; remove it in intervals.icu."
     }
 }
 
