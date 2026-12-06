@@ -39,6 +39,21 @@ class WriteResultsTest {
     }
 
     @Test
+    fun `an Accept's receipt says the calendar only when it wrote the workout's event, and the folder otherwise`() {
+        val workout = WrittenObject(WrittenObject.WORKOUT, "1")
+
+        assertEquals(
+            "Applied to Alex Rivera's calendar.",
+            acceptedHeadline(listOf(workout, WrittenObject(WrittenObject.EVENT, "9")), "Alex Rivera"),
+        )
+        assertEquals(FOLDER_ONLY_HEADLINE, acceptedHeadline(listOf(workout), "Alex Rivera"))
+        assertEquals(
+            "Written to Alex Rivera's intervals.icu settings.",
+            acceptedHeadline(listOf(WrittenObject(WrittenObject.SPORT_SETTINGS, "7")), "Alex Rivera"),
+        )
+    }
+
+    @Test
     fun `the plan builder's review sheet says what the new plan adds, from its first workout to its last`() {
         val plan = PlanFixtures.generate(PlanFixtures.request(DanielsMethod()))
 

@@ -34,6 +34,23 @@ internal const val WRITE_BUSY = "Another write for this athlete is still running
 internal fun appliedHeadline(athleteName: String?): String = "Applied to ${calendarOf(athleteName)}."
 
 /**
+ * The headline of an Accept's receipt for what it [written]: [athleteName]'s settings, their calendar once it wrote the
+ * workout's calendar event, else the folder of a plan that is not applied.
+ */
+internal fun acceptedHeadline(
+    written: List<WrittenObject>,
+    athleteName: String?,
+): String =
+    when {
+        written.any { it.type == WrittenObject.SPORT_SETTINGS } -> "Written to ${athleteName ?: "the athlete"}'s intervals.icu settings."
+        written.any { it.type == WrittenObject.EVENT } -> appliedHeadline(athleteName)
+        else -> FOLDER_ONLY_HEADLINE
+    }
+
+/** The headline of an Accept that changed only the folder workout of a plan that is not applied to a calendar. */
+internal const val FOLDER_ONLY_HEADLINE = "Written to the plan's folder; it isn't applied to a calendar."
+
+/**
  * The receipt's muted line for a plan write [result]: how many workouts it wrote and, once it was applied in the place of
  * the plan the confirmed prompt [replaced] named with none left behind, from which day that plan's old workouts were
  * removed; then the checks when all pass. It gives no count of removed workouts: the write reports none, and the prompt's
@@ -130,9 +147,9 @@ internal fun folderRenamedMessage(
 internal fun renamedAfterFailureText(renamed: String): String = "The plan is now named \"$renamed\", so you can create it again."
 
 /**
- * What an Accept did: once written and verified, a receipt naming [athleteName]'s calendar and [onViewCalendar] when set;
- * else what was written before it stopped, what may have changed, and the failing checks, each listed, as they are what
- * to look at in intervals.icu.
+ * What an Accept did: once written and verified, a receipt naming what it changed ([acceptedHeadline]), with
+ * [onViewCalendar] when set and it changed the calendar; else what was written before it stopped, what may have changed,
+ * and the failing checks, each listed, as they are what to look at in intervals.icu.
  */
 @Composable
 fun AcceptResultView(
@@ -142,17 +159,10 @@ fun AcceptResultView(
 ) {
     when (result) {
         is AcceptResult.Success -> {
-            val settings = result.written.any { it.type == WrittenObject.SPORT_SETTINGS }
-            val headline =
-                if (settings) {
-                    "Written to ${athleteName ?: "the athlete"}'s intervals.icu settings."
-                } else {
-                    appliedHeadline(
-                        athleteName,
-                    )
-                }
-            Receipt(headline, acceptedDetail(result.written, result.report)) {
-                if (!settings && onViewCalendar != null) AppButton("View in Calendar", onViewCalendar, kind = ButtonKind.PRIMARY)
+            // Only an edit that wrote the workout's calendar event changed the calendar.
+            val calendar = result.written.any { it.type == WrittenObject.EVENT }
+            Receipt(acceptedHeadline(result.written, athleteName), acceptedDetail(result.written, result.report)) {
+                if (calendar && onViewCalendar != null) AppButton("View in Calendar", onViewCalendar, kind = ButtonKind.PRIMARY)
             }
             result.warning?.let { Notice(it, tone = Tone.ATTENTION) }
             if (!result.report.passed) Panel(Modifier.fillMaxWidth()) { VerificationReportView(result.report) }
