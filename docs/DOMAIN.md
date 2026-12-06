@@ -8,6 +8,9 @@ the code that implements it and the test that pins it. Sources are cited by book
 The rules engine only reads; every rule proposes edits that the athlete accepts or rejects one by one. An active
 injury report silences every rule except rule 8.
 
+Every automatic trim and rule 8 injury cut takes its reduction from running steps only; walk steps stay as written,
+even when the plan's volume measure counts walking.
+
 Decision: plans are read by their step labels, not their paces. A step's zone comes from its label (`easy`, `long`,
 `warm up`, `cool down`, `jog`, `walk`, `walk back`, `T`, `I`, `R`, `sub-T`), from rest intensity, or from a `stride`/`hill`
 label; its pace is never matched to the nearest band of a guessed anchor. A plan is fully labelled when every paced

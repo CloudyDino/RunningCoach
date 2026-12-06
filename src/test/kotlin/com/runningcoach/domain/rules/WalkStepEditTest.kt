@@ -29,7 +29,6 @@ import com.runningcoach.domain.WorkoutEncoder
 import com.runningcoach.domain.isWalk
 import com.runningcoach.domain.leaves
 import com.runningcoach.domain.midSecPerMi
-import com.runningcoach.domain.wireText
 import com.runningcoach.testing.IcuText
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -159,25 +158,28 @@ class WalkStepEditTest {
 
     @ParameterizedTest
     @EnumSource(DistanceUnit::class)
-    fun `a timed long run cut that shortens a walk written as a distance writes it in that unit at its own target`(unit: DistanceUnit) {
+    fun `a Singles cut leaves an active walk written as a distance unchanged`(unit: DistanceUnit) {
         val walkAmount = if (unit == DistanceUnit.MI) 0.25 else 0.4
         val walk = leaf(StepLabels.WALK, walkAmount, unit, S_BANDS.rest, StepIntensity.ACTIVE)
         val steps = listOf(timed(StepLabels.LONG, 80, S_BANDS.e), walk, timed(StepLabels.LONG, 10, S_BANDS.e))
 
         val (workout, cut) = cut(SINGLES, steps, unit, walksCounted = false)
 
+        val before = checkNotNull(workout.description)
         val after = checkNotNull(checkNotNull(cut.after).text)
+        val originalWalkLine = assertNotNull(before.lines().singleOrNull { "walk" in it }, before)
         val walkLine = assertNotNull(after.lines().singleOrNull { "walk" in it }, after)
-        val amount = assertNotNull(Regex("""(\d+(?:\.\d+)?)${unit.label}\b""").find(walkLine), walkLine)
-        assertTrue(amount.groupValues[1].toDouble() <= walkAmount, walkLine)
-        assertTrue(S_BANDS.rest.wireText(unit) in walkLine, walkLine)
-        // Its label, intensity and target read back as they were.
+        assertEquals(originalWalkLine, walkLine)
+        // Its label, intensity, distance and target read back as they were.
         val readWalk = IcuText.doc(after).leaves().single { it.isWalk }
-        val wroteWalk = IcuText.doc(checkNotNull(workout.description)).leaves().single { it.isWalk }
+        val wroteWalk = IcuText.doc(before).leaves().single { it.isWalk }
         assertEquals(wroteWalk.copy(distanceM = null, distanceUnit = null), readWalk.copy(distanceM = null, distanceUnit = null))
         // Read back, the workout is the time the card proposed, to within its target read in whole seconds.
         val accepted = workout.copy(description = after, doc = IcuText.doc(after))
-        assertEquals(classify(SINGLES, accepted, unit, false).workouts.single().volume, checkNotNull(cut.afterVolume), 0.5)
+        val beforeVolume = classify(SINGLES, workout, unit, false).workouts.single().volume
+        val afterVolume = classify(SINGLES, accepted, unit, false).workouts.single().volume
+        assertEquals(SINGLES.injuryLongRunCut, beforeVolume - afterVolume, 0.5)
+        assertEquals(afterVolume, checkNotNull(cut.afterVolume), 0.5)
     }
 
     companion object {

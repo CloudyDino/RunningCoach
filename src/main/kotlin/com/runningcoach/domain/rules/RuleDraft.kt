@@ -25,6 +25,7 @@ import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.WorkoutTextEditor
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.formatDecimal
+import com.runningcoach.domain.isWalk
 import com.runningcoach.domain.midSecPerMi
 import com.runningcoach.domain.statedAmount
 import com.runningcoach.domain.volume
@@ -120,8 +121,9 @@ internal fun easyOfEqualDuration(
 }
 
 /**
- * [steps] of [workout] with their top-level easy-zone steps scaled down together so the workout loses at least
- * [reduction] in the plan's unit; null when it has no easy step to take it from or the cut would leave it empty.
+ * [steps] of [workout] with their top-level easy-running steps scaled down together so the workout loses at least
+ * [reduction] in the plan's unit; walk steps are never eligible, even when active or counted in the plan's volume.
+ * Null when it has no easy-running step to take it from or the cut would leave it empty.
  * Repeats, strides and hills keep their size. What the easy steps keep is rounded down to a whole amount
  * ([ProgressionRule.roundingUnit]), and each scaled step is written as its description line states it (in that line's
  * unit) at the precision the encoder writes, its largest step taking off any rounding excess: so the volume the edit
@@ -247,7 +249,7 @@ internal class WrittenAmount private constructor(
     }
 }
 
-/** The volume of [steps]' top-level easy-zone steps in [plan]'s unit: all that [shortened] can take a cut from. */
+/** The volume of [steps]' top-level easy-running steps in [plan]'s unit: all that [shortened] can take a cut from. */
 internal fun easyVolume(
     plan: AnalysedPlan,
     steps: List<StepNode>,
@@ -256,7 +258,7 @@ internal fun easyVolume(
 private fun easyLeaves(
     plan: AnalysedPlan,
     steps: List<StepNode>,
-): List<LeafStep> = steps.filterIsInstance<LeafStep>().filter { WorkoutClassifier.leafZone(it) == Zone.E }
+): List<LeafStep> = steps.filterIsInstance<LeafStep>().filter { !it.isWalk && WorkoutClassifier.leafZone(it) == Zone.E }
 
 private const val HUNDREDTHS = 100
 
