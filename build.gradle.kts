@@ -37,6 +37,12 @@ kotlin {
         commonTest.dependencies {
             implementation(kotlin("test"))
         }
+        getByName("wasmJsMain") {
+            dependencies {
+                implementation(libs.kotlinx.datetime)
+                implementation(libs.kotlincrypto.hash.md)
+            }
+        }
         getByName("desktopMain") {
             kotlin.setSrcDirs(listOf("src/main/kotlin"))
             resources.setSrcDirs(listOf("src/main/resources"))
