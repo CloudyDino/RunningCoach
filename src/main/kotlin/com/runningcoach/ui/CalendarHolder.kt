@@ -13,6 +13,7 @@ import com.runningcoach.app.MoveSaveResult
 import com.runningcoach.app.MoveService
 import com.runningcoach.app.MovedEvents
 import com.runningcoach.app.PreferencesException
+import com.runningcoach.app.SpanWriteResult
 import com.runningcoach.app.WorkoutDeleteService
 import com.runningcoach.app.methodId
 import com.runningcoach.app.prefsIo
@@ -61,7 +62,9 @@ import java.time.YearMonth
  * drawer's workout, and [deviations] the deviations the selected plan's record stores as accepted that apply, their
  * workout on their date, by workout (move SPEC AC 114, 126). [delete] is the deletion of the drawer's workout, and
  * [unfinishedDeletes] the selected plan's deleted workouts its folder still holds, which [retrying] removes again or
- * [retryError] says why it could not (availability SPEC AC 78–105, SPEC-5).
+ * [retryError] says why it could not (availability SPEC AC 78–105, SPEC-5). [range] is a drag across empty day space
+ * in progress, [spanReceipt] what the drawer says of the span just saved, and [spanNotice] the page's line once the
+ * span edited or deleted was no longer there (availability SPEC AC 2–5, 27, 41).
  */
 data class CalendarState(
     val loading: Boolean = false,
@@ -83,6 +86,9 @@ data class CalendarState(
     val unfinishedDeletes: List<UnfinishedDelete> = emptyList(),
     val retrying: Boolean = false,
     val retryError: String? = null,
+    val range: RangeDrag? = null,
+    val spanReceipt: String? = null,
+    val spanNotice: String? = null,
 ) {
     /** The chip whose detail is open, if the selection is a chip. */
     val selected: DayEntry? get() = (selection as? CalendarSelection.Entry)?.entry
@@ -205,6 +211,18 @@ data class DeleteState(
     val open: Boolean get() = checking || preview != null || deleting
 }
 
+/**
+ * A drag across empty day space pressed on [from], the pointer now over [to], or outside every day when null
+ * (availability SPEC AC 2–4).
+ */
+data class RangeDrag(
+    val from: LocalDate,
+    val to: LocalDate?,
+) {
+    /** The days marked: from the earlier to the later of [from] and [to]; none while the pointer is outside every day (AC 3). */
+    val days: ClosedRange<LocalDate>? get() = to?.let { minOf(from, it)..maxOf(from, it) }
+}
+
 /** A deleted workout [workoutId], titled [title] and dated [date], whose calendar event is gone while its folder still holds it. */
 data class UnfinishedDelete(
     val workoutId: Long,
@@ -219,7 +237,8 @@ data class UnfinishedDelete(
  * workout is checked and written by [moves] (move SPEC C21); [onMoved] runs after a save that may have written, one
  * stopped by an exception or cancelled included. A workout's deletion is checked and sent by [deletes], which settles the
  * athlete's unfinished deletions as the calendar first loads for them (SPEC-5); [onDeleted] runs after a confirmation or
- * retry that may have removed anything.
+ * retry that may have removed anything. A click or drag on empty day space opens [spans]' editor, which adds, edits and
+ * deletes sick, injured and holiday events; [onSpansChanged] runs after any of its writes that may have changed one.
  */
 class CalendarHolder(
     private val session: AthleteSession,
@@ -227,6 +246,7 @@ class CalendarHolder(
     private val moves: MoveService = MoveService(session),
     private val deletes: WorkoutDeleteService = WorkoutDeleteService(session),
     private val onDeleted: () -> Unit = {},
+    private val onSpansChanged: () -> Unit = {},
     private val onMoved: () -> Unit = {},
 ) {
     private val mutableState = MutableStateFlow(CalendarState())
@@ -259,6 +279,9 @@ class CalendarHolder(
     private var previewJob: Job? = null
     private var deleteStatusJob: Job? = null
     private var deleteCheckJob: Job? = null
+
+    /** The editor of the athlete's sick, injured and holiday events, which names the spans on the grid it overlaps. */
+    val spans = SpanEditorHolder(session, scope, known = { EventSpans.spans(monthEvents) + awaySpans }, onResult = ::spanWritten)
 
     init {
         refresh()
@@ -424,9 +447,10 @@ class CalendarHolder(
         return folderLoads.launch { loadCalendar(id) }
     }
 
-    /** Opens [selection]'s detail, with the move of a movable workout (move SPEC AC 1–10). */
+    /** Opens [selection]'s detail, with the move of a movable workout (move SPEC AC 1–10), in place of an open editor. */
     fun select(selection: CalendarSelection) {
-        mutableState.update { it.copy(selection = selection, dismissed = false) }
+        spans.cancel()
+        mutableState.update { it.copy(selection = selection, dismissed = false, spanReceipt = null, spanNotice = null) }
         startMove((selection as? CalendarSelection.Entry)?.entry)
         startDelete((selection as? CalendarSelection.Entry)?.entry)
     }
@@ -449,19 +473,23 @@ class CalendarHolder(
      * on the overlaid detail calls it too (SPEC AC 112).
      */
     fun clearSelection() {
-        mutableState.update { it.copy(selection = null, dismissed = true) }
+        spans.cancel()
+        mutableState.update { it.copy(selection = null, dismissed = true, spanReceipt = null) }
         startMove(null)
         startDelete(null)
     }
 
     /**
-     * Esc on the calendar (move SPEC AC 70–72; availability SPEC AC 92): it closes an open delete check or move preview
-     * as Cancel does, else the open picker, else the detail; while a move is saving or a deletion sent it does nothing.
+     * Esc on the calendar (move SPEC AC 70–72; availability SPEC AC 5, 18, 92): it ends a drag across days with nothing
+     * marked, closes the span editor or a span's delete confirmation, an open delete check or move preview as Cancel
+     * does, else the open picker, else the detail; while a move is saving or a deletion sent it does nothing.
      */
     fun escape() {
         val move = state.value.move
         val delete = state.value.delete
         when {
+            state.value.range != null -> mutableState.update { it.copy(range = null) }
+            spans.state.value.open -> spans.cancel()
             move?.saving == true || delete?.deleting == true -> Unit
             delete?.open == true -> cancelDelete()
             move?.preview != null || move?.checking == true -> cancelMove()
@@ -848,6 +876,77 @@ class CalendarHolder(
             } finally {
                 mutableState.update { it.copy(retrying = false) }
             }
+        }
+    }
+
+    /** Whether a click or drag on empty day space may open the editor: not while a move or a delete check is open (AC 9). */
+    private val dayGesturesOpen: Boolean get() = state.value.move?.open != true && state.value.delete?.open != true
+
+    /** A click on [date]'s empty day space, a past day's or another month's included: the editor on that day (AC 1, 6, 9). */
+    fun clickDay(date: LocalDate) = openSpanEditor(date, date)
+
+    /** A press on [date]'s empty day space dragged past the drag slop: a range from it, [date] marked (AC 2, 3, SPEC-8). */
+    fun startRange(date: LocalDate) {
+        if (dayGesturesOpen) mutableState.update { it.copy(range = RangeDrag(date, date)) }
+    }
+
+    /** The day under the pointer of the range drag, null outside every day, which marks none (AC 3, 4). */
+    fun rangeTo(date: LocalDate?) = mutableState.update { it.copy(range = it.range?.copy(to = date)) }
+
+    /** The range drag let go: the editor over its days, or nothing outside every day; either way no day stays marked (AC 2, 4). */
+    fun endRange() {
+        val days = state.value.range?.days
+        mutableState.update { it.copy(range = null) }
+        days?.let { openSpanEditor(it.start, it.endInclusive) }
+    }
+
+    /** Opens the editor on a new entry over [first] through [last], while no move or delete check is open (AC 9, 10). */
+    private fun openSpanEditor(
+        first: LocalDate,
+        last: LocalDate,
+    ) {
+        val today = state.value.today ?: return
+        if (!dayGesturesOpen) return
+        mutableState.update { it.copy(spanReceipt = null, spanNotice = null) }
+        spans.openNew(first, last, today)
+    }
+
+    /** The drawer's Edit of the span event [span] (AC 31, 33). */
+    fun editSpan(span: CalendarSpan) {
+        mutableState.update { it.copy(spanReceipt = null, spanNotice = null) }
+        spans.openEdit(span)
+    }
+
+    /** The drawer's Delete of the span event [span], which asks first (AC 31, 44). */
+    fun deleteSpan(span: CalendarSpan) {
+        mutableState.update { it.copy(spanReceipt = null, spanNotice = null) }
+        spans.openRemoval(span)
+    }
+
+    /**
+     * What the drawer shows once a span write returned [result] (AC 27, 41, 48, 53): the saved span with its receipt,
+     * nothing once it was deleted, or nothing and a line once it was gone. The write ran
+     * under the lock, so the grid and the Dashboard read again; [onSpansChanged] runs whenever it may have written.
+     */
+    private fun spanWritten(result: SpanWriteResult) {
+        when (result) {
+            is SpanWriteResult.Saved -> {
+                select(CalendarSelection.Span(SpanEntry(result.span, result.span.first)))
+                mutableState.update { it.copy(spanReceipt = SPAN_SAVED) }
+            }
+            SpanWriteResult.Removed -> clearSelection()
+            SpanWriteResult.Gone -> {
+                clearSelection()
+                mutableState.update { it.copy(spanNotice = SPAN_GONE) }
+            }
+            else -> Unit
+        }
+        if (result is SpanWriteResult.Saved ||
+            result is SpanWriteResult.Unconfirmed ||
+            result == SpanWriteResult.Removed ||
+            result is SpanWriteResult.Failure
+        ) {
+            onSpansChanged()
         }
     }
 

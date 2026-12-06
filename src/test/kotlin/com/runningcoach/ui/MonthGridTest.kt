@@ -563,6 +563,18 @@ class MonthGridTest {
     }
 
     @Test
+    fun `availability AC 58 a span named after its type is labelled without the name`() {
+        val day = LocalDate.of(2026, 12, 8)
+        val label = { name: String, availability: Availability, capSec: Int? ->
+            SpanEntry(CalendarSpan(1, SpanKind.SICK, day, day, name, null, availability, capSec), day).label
+        }
+
+        assertEquals("Sick", label("Sick", Availability.UNAVAILABLE, null))
+        assertEquals("Sick · Limited ≤ 45 min", label(" sick ", Availability.LIMITED, 2700))
+        assertEquals("Sick · Sickness", label("Sickness", Availability.UNAVAILABLE, null))
+    }
+
+    @Test
     fun `the drawer lists each step with its zone and pace, a repeat as one N × row (SPEC AC 109)`() {
         val jog = LeafStep("jog", 180, null, null, null, StepIntensity.REST)
         val doc =

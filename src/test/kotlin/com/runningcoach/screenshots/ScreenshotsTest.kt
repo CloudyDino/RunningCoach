@@ -57,6 +57,7 @@ import com.runningcoach.data.TrainingPlanDto
 import com.runningcoach.data.WeekLevelsRecord
 import com.runningcoach.data.WorkoutDocDto
 import com.runningcoach.data.WorkoutDto
+import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CheckResult
 import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.DanielsMethod
@@ -826,6 +827,38 @@ class ScreenshotsTest {
         state.value.weeks
             .flatMap { w -> w.days.flatMap { it.entries } }
             .single { it.workout?.id == workoutId }
+
+    /**
+     * A drag across empty day space with its days marked, and the span editor it opens with Limited 45 minutes and a note
+     * (availability SPEC AC 2, 3, 10–12, 17).
+     */
+    @Test
+    fun `render a range drag across the calendar and the span editor it opens`() {
+        val first = today.plusDays(5)
+        val last = today.plusDays(8)
+        renderCalendar("dark-1440-calendar-range-drag", emptyMap()) { holder ->
+            holder.startRange(first)
+            holder.rangeTo(last)
+            assertEquals(
+                first..last,
+                holder.state.value.range
+                    ?.days,
+            )
+        }
+        renderCalendar("dark-1440-calendar-span-editor", emptyMap()) { holder ->
+            holder.startRange(first)
+            holder.rangeTo(last)
+            holder.endRange()
+            holder.spans.setAvailability(Availability.LIMITED)
+            holder.spans.setMinutes("45")
+            holder.spans.setNote("Ski trip")
+            assertEquals(
+                first to last,
+                holder.spans.state.value.editor
+                    ?.let { it.first to it.last },
+            )
+        }
+    }
 
     /**
      * Renders the owner's calendar alone, 1440 wide with the drawer docked, its [plans] stored, once [steps] have run on

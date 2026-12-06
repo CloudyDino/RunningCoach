@@ -14,9 +14,11 @@ import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.nio.file.Path
 import java.time.Clock
 import java.time.Instant
@@ -27,7 +29,8 @@ import java.time.ZoneOffset
  * A stateful synthetic intervals.icu for the calendar's move tests (move SPEC AC 1–29, 65–74, 114–117): the owner's
  * applied plan [PLAN] from Mon 1 Mar 2027 and another folder [OTHER], the athlete's calendar with the plan's workouts and
  * a note and an old plan's workout, a run done on Tue 2 Mar, and today Wed 3 Mar 2027, which holds a workout. A workout
- * or event PUT, and an event or workout removal (availability SPEC F2), changes what is read after it.
+ * or event PUT, an event or workout removal (availability SPEC F2) and a span event POST or PUT (F1) change what is read
+ * after them.
  */
 internal class MoveCalendar(
     dir: Path,
@@ -73,13 +76,21 @@ internal class MoveCalendar(
 
     class Event(
         val id: Long,
-        val category: String,
+        var category: String,
         var start: String,
         var name: String,
         var description: String?,
         val folderId: Long?,
         val workoutId: Long?,
+        var end: String? = null,
+        var availability: String? = null,
+        var cap: Int? = null,
+        var sports: List<String>? = null,
     )
+
+    // The id the next event POST is given, and how many days later than sent it stores the end, as an inclusive end would.
+    var nextEventId = 800L
+    var storedEndShift = 0L
 
     val workouts =
         mutableListOf(
@@ -198,6 +209,7 @@ internal class MoveCalendar(
                             .toLong()
                 }
             val body = lastBody()
+            val raw = rawBody()
             eventPutGate?.let {
                 eventPutReached.complete(Unit)
                 it.await()
@@ -207,6 +219,17 @@ internal class MoveCalendar(
             if (!eventPutIgnored) body["start_date_local"]?.let { event.start = it }
             body["name"]?.let { event.name = it }
             body["description"]?.let { event.description = it }
+            if ("category" in body) spanFields(event, raw)
+            respondJson(eventJson(event))
+        }
+        // An availability event POST (availability SPEC F1) adds a span event to the owner's calendar.
+        server.on(HttpMethod.Post, "/athlete/$OWNER/events") {
+            val raw = rawBody()
+            val event = Event(nextEventId++, "", "", "", null, null, null)
+            spanFields(event, raw)
+            event.end = event.end?.let { "${LocalDate.parse(it.take(DATE_LENGTH)).plusDays(storedEndShift)}T00:00:00" }
+            raw["name"]?.jsonPrimitive?.content?.let { event.name = it }
+            events += event
             respondJson(eventJson(event))
         }
         server.on(HttpMethod.Delete, "/athlete/$OWNER/events/\\d+") { request ->
@@ -220,6 +243,22 @@ internal class MoveCalendar(
             workouts.removeIf { "${it.id}" == id }
             respondJson("{}")
         }
+    }
+
+    private fun rawBody(): JsonObject = Json.parseToJsonElement(server.requests.last().body).jsonObject
+
+    /** [event] given an availability body's category, dates, availability, cap and note, a JSON null clearing the cap. */
+    private fun spanFields(
+        event: Event,
+        body: JsonObject,
+    ) {
+        val text = { key: String -> (body[key] as? JsonPrimitive)?.contentOrNull }
+        event.category = text("category")!!
+        event.start = text("start_date_local")!!
+        event.end = text("end_date_local")
+        event.availability = text("training_availability")
+        event.cap = text("max_training_time")?.toInt()
+        text("description")?.let { event.description = it }
     }
 
     private fun lastBody(): Map<String, String> =
@@ -238,7 +277,9 @@ internal class MoveCalendar(
 
     private fun eventJson(e: Event): String =
         """{"id":${e.id},"category":"${e.category}","start_date_local":"${e.start}","name":"${e.name}",""" +
-            """"description":${JsonPrimitive(e.description)},"plan_folder_id":${e.folderId},"plan_workout_id":${e.workoutId}}"""
+            """"description":${JsonPrimitive(e.description)},"plan_folder_id":${e.folderId},"plan_workout_id":${e.workoutId},""" +
+            """"end_date_local":${JsonPrimitive(e.end)},"training_availability":${JsonPrimitive(e.availability)},""" +
+            """"max_training_time":${e.cap},"can_train_sports":${e.sports?.joinToString(",", "[", "]") { "\"$it\"" }}}"""
 
     companion object {
         const val OWNER = "i900001"
@@ -250,6 +291,7 @@ internal class MoveCalendar(
         const val NOTE_ID = 600L
         const val OTHER_EVENT_ID = 700L
         const val METERS_PER_MILE = 1609.344
+        const val DATE_LENGTH = 10
         val START: LocalDate = LocalDate.of(2027, 3, 1)
         val TODAY: LocalDate = LocalDate.of(2027, 3, 3)
     }

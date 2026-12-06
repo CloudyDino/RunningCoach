@@ -224,9 +224,18 @@ private fun Shell(
         }
     val dashboard = remember { DashboardHolder(session, sessionScope, analysis) }
     val summaries = remember { AthleteSummariesHolder(session, sessionScope, suggestions.pendingWritable) }
-    // A plan written, a move saved or a workout deleted on another tab changes what the analysis finds; a plan the builder
-    // applied is the one to analyse next, not the one it replaced (COR-1).
-    val calendar = remember { CalendarHolder(session, sessionScope, onDeleted = suggestions::markStale, onMoved = suggestions::markStale) }
+    // A plan written, a move saved, a workout deleted or a sick, injured or holiday entry changed on another tab changes
+    // what the analysis finds; a plan the builder applied is the one to analyse next, not the one it replaced (COR-1).
+    val calendar =
+        remember {
+            CalendarHolder(
+                session,
+                sessionScope,
+                onDeleted = suggestions::markStale,
+                onSpansChanged = suggestions::markStale,
+                onMoved = suggestions::markStale,
+            )
+        }
     // A plan is written in the display unit (QA-6).
     val units = LocalUnits.current
     val generator =
@@ -321,7 +330,7 @@ private fun Shell(
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 when (tab) {
                     AppTab.DASHBOARD -> DashboardScreen(dashboard, suggestions, connect, onTab)
-                    AppTab.CALENDAR -> CalendarScreen(calendar, athleteName)
+                    AppTab.CALENDAR -> CalendarScreen(calendar, athleteName) { onTab(AppTab.SETTINGS) }
                     AppTab.GENERATE -> GeneratorScreen(generator, connect, realign) { onTab(AppTab.CALENDAR) }
                     AppTab.SUGGESTIONS -> SuggestionsScreen(suggestions, realign, athleteName) { onTab(AppTab.CALENDAR) }
                     AppTab.SETTINGS -> SettingsScreen(connect, display, awayPeriods)

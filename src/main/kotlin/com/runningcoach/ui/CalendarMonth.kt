@@ -109,10 +109,10 @@ data class UnappliedPlan(
 
 /**
  * A SICK, INJURED, HOLIDAY or away span on [date], one of the days it covers. Its [label] is its category, then its
- * [CalendarSpan.labelName] (an event's name, never its description, or an away period's note), then a LIMITED span's
- * cap; the detail adds the span's [availability]. Its piece of the bar [starts] and [ends] the bar on the span's first
- * and last day, and [showsLabel] on the first day and at the start of each week row it continues into. A NORMAL span is
- * [light], and an away period is [hatched] (AC 21, 22).
+ * [CalendarSpan.labelName] (an event's name, never its description, or an away period's note) unless it only repeats
+ * the category, then a LIMITED span's cap; the detail adds the span's [availability]. Its piece of the bar [starts] and
+ * [ends] the bar on the span's first and last day, and [showsLabel] on the first day and at the start of each week row it
+ * continues into. A NORMAL span is [light], and an away period is [hatched] (AC 21, 22).
  */
 data class SpanEntry(
     val span: CalendarSpan,
@@ -121,7 +121,9 @@ data class SpanEntry(
     val label: String
         get() {
             val limit = span.effectiveAvailability.takeIf { it == Availability.LIMITED }?.label(span.capSec)
-            return listOfNotNull(span.kind.displayName, span.labelName?.trim(), limit)
+            // A name that only repeats the type, as the app names what it adds, is left out (availability SPEC AC 58).
+            val name = span.labelName?.trim()?.takeUnless { it.equals(span.kind.displayName, ignoreCase = true) }
+            return listOfNotNull(span.kind.displayName, name, limit)
                 .filter { it.isNotBlank() }
                 .joinToString(" · ")
         }
