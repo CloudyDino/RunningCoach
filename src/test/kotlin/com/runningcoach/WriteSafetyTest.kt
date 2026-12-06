@@ -120,6 +120,22 @@ class WriteSafetyTest {
                 ),
         )
 
+    // AC 119's client write methods, as the spec names them: the matrix must hold exactly these, so a write the matrix
+    // left out, or one it added, fails the matrix tests rather than going unscanned.
+    private val ac119 =
+        setOf(
+            "createFolder",
+            "createWorkout",
+            "updateWorkout",
+            "applyTrainingPlan",
+            "updateSportSettings",
+            "deleteEvent",
+            "updateEvent",
+            "createAvailabilityEvent",
+            "updateAvailabilityEvent",
+            "deleteWorkout",
+        )
+
     private val writeCalls = matrix.keys.toList()
     private val writeCall = Regex("""\.(${writeCalls.joinToString("|")})\(""")
     private val writeMethod = Regex("""HttpMethod\.(Post|Put|Delete)\b""")
@@ -253,7 +269,8 @@ class WriteSafetyTest {
         val client = sources("data").getValue("data/IntervalsClient.kt")
         val bodies = clientBodies(client)
 
-        assertEquals(matrix.keys, clientWriteMethods(client))
+        assertEquals(ac119, matrix.keys)
+        assertEquals(ac119, clientWriteMethods(client))
         for ((name, allowed) in matrix) {
             val body = bodies.getValue(name)
             assertTrue(allowed.sends in body && allowed.path in body, "$name: $body")

@@ -520,6 +520,46 @@ class MoveCheckTest {
     }
 
     @Test
+    fun `availability AC 110 the next analysis raises no suggestion for a finding a deletion accepted, while its workouts stay`() {
+        val plan = weeks(listOf(3.0, 10.0), listOf(8.0, 6.0, 6.0, 10.0), listOf(3.0, 10.0), listOf(8.0, 6.0, 6.0, 10.0), listOf(8.0, 10.0))
+        val deleted = id(jan(1))
+        val share = DeleteCheck.check(deletion(plan, jan(1))).violations.single { it.label == longRunShare }
+        // As WorkoutDeleteService stores it: for its slot, on its date, with the reason "Deleted workout".
+        val without = classify(plan.workouts.map { it.workout }.filterNot { it.id == deleted }, raceDate = null)
+        val dates = without.workouts.associate { it.workout.id to it.date }
+        val accepted =
+            share.workoutIds.map { slot ->
+                AcceptedDeviation(slot, dates.getValue(slot), share.label, share.weekMonday, PlanDeviations.DELETION_REASON, share.targets)
+            }
+        val analysis =
+            AnalysisInput(
+                today = start,
+                plan = without,
+                methodKnown = true,
+                runsPerWeek = 5,
+                volumeCeiling = null,
+                activities = emptyList(),
+                activitiesFrom = start,
+                wellness = emptyList(),
+                injuryReports = emptyList(),
+                anchorVdot = null,
+                thresholdPaceSetting = null,
+                raceDate = null,
+                completedWorkouts = emptyList(),
+                rejectedFingerprints = emptySet(),
+                planIntent = PlanIntent(PlanType.BASE, levels = noRise),
+            )
+        val inWeek = { input: AnalysisInput ->
+            RulesEngine.analyse(input).filter { it.ruleId == Rule.R2.id && it.targetWorkoutId in share.targets.keys }
+        }
+
+        assertTrue(inWeek(analysis).isNotEmpty(), "unaccepted, the finding is a suggestion")
+        assertEquals(emptyList(), inWeek(analysis.copy(acceptedDeviations = accepted)))
+        // The deleted workout's date is a rest day of the plan read: nothing is planned there.
+        assertTrue(without.workouts.none { it.date == jan(1) })
+    }
+
+    @Test
     fun `availability AC 80, 81 and 97 the race, a past workout and today's after today's run are blocked`() {
         val plan = racePlan()
 

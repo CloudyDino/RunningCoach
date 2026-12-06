@@ -723,6 +723,150 @@ class WorkoutDeleteServiceTest {
             assertTrue(logged.any { "not settled" in it }, "$logged")
         }
 
+    @Test
+    fun `AC 95 and SPEC-4 any input the check was bound to, changed since, sends nothing`() =
+        runTest {
+            val intervals = Intervals()
+            val service = service()
+            val withRecord = { change: (PlanRecord) -> PlanRecord ->
+                store.update { p -> p.copy(plans = p.plans.mapValues { (_, r) -> change(r) }) }
+            }
+            // Each change, what it should give, and how it is undone; the check is shown again before each.
+            val cases =
+                listOf(
+                    Triple("the event's name", { intervals.event(friday).name += " (edited)" }, {
+                        intervals.event(friday).name = intervals.event(friday).name.removeSuffix(" (edited)")
+                    }),
+                    Triple(
+                        "another workout of its week",
+                        {
+                            val i = intervals.workouts.indexOfFirst { it.id == friday - 1 }
+                            intervals.workouts[i] = intervals.workouts[i].let { Workout(it.id, it.day, it.name, it.miles + 1, it.label) }
+                        },
+                        {
+                            val i = intervals.workouts.indexOfFirst { it.id == friday - 1 }
+                            intervals.workouts[i] = intervals.workouts[i].let { Workout(it.id, it.day, it.name, it.miles - 1, it.label) }
+                        },
+                    ),
+                    Triple(
+                        "the plan record's map",
+                        { withRecord { it.copy(movedEvents = mapOf(UNLINKED_EVENT to MovedEventRecord(3002, COACHED))) } },
+                        { withRecord { it.copy(movedEvents = emptyMap()) } },
+                    ),
+                    Triple(
+                        "the event's id",
+                        {
+                            val e = intervals.event(friday)
+                            intervals.events.remove(e)
+                            intervals.events += Event(UNLINKED_EVENT, e.category, e.start, e.name, e.folderId, e.workoutId)
+                        },
+                        {
+                            val e = intervals.events.single { it.id == UNLINKED_EVENT }
+                            intervals.events.remove(e)
+                            intervals.events += Event(friday + EVENT_OFFSET, e.category, e.start, e.name, e.folderId, e.workoutId)
+                        },
+                    ),
+                )
+            for ((case, change, undo) in cases) {
+                val preview = service.ready(friday)
+                change()
+                assertIs<DeleteResult.Stale>(service.confirm(preview), case)
+                undo()
+                assertTrue(server.writes().isEmpty(), "$case: ${server.writes()}")
+                assertEquals(emptyMap(), stored().deletedWorkouts, case)
+            }
+            // A change that blocks the deletion now: no longer the applied plan, the plan links gone, today's run done.
+            val refused =
+                listOf(
+                    Triple("the applied plan", WorkoutDeleteService.NOT_APPLIED, { on: Boolean ->
+                        intervals.appliedId =
+                            if (on) OTHER_FOLDER_ID else FOLDER_ID
+                    }),
+                    Triple(
+                        "the event's plan links",
+                        WorkoutDeleteService.NO_EVENT,
+                        { on: Boolean ->
+                            intervals.event(friday).let {
+                                it.folderId = if (on) null else FOLDER_ID
+                                it.workoutId =
+                                    if (on) null else friday
+                            }
+                        },
+                    ),
+                )
+            for ((case, reason, set) in refused) {
+                val preview = service.ready(friday)
+                set(true)
+                assertEquals(DeleteResult.NotWritable(reason), service.confirm(preview), case)
+                set(false)
+            }
+            val today = service.ready(3001)
+            intervals.runToday = true
+            assertEquals(DeleteResult.NotWritable("You've already run today; today's workout stays."), service.confirm(today))
+
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+            assertEquals(emptyMap(), stored().deletedWorkouts)
+        }
+
+    @Test
+    fun `AC 94 an event with no plan links is matched through the plan record's map, and that very event is deleted`() =
+        runTest {
+            val intervals = Intervals()
+            val linked = intervals.event(friday)
+            intervals.events.remove(linked)
+            intervals.events += Event(UNLINKED_EVENT, "WORKOUT", linked.start, linked.name, null, null)
+            // Another unlinked WORKOUT event on the date, which nothing maps, is not it.
+            intervals.events += Event(UNLINKED_EVENT + 1, "WORKOUT", linked.start, "Extra", null, null)
+            val service = service(record().copy(movedEvents = mapOf(UNLINKED_EVENT to MovedEventRecord(friday, COACHED))))
+            val preview = service.ready(friday)
+            assertEquals(UNLINKED_EVENT, preview.eventId)
+
+            assertIs<DeleteResult.Success>(service.confirm(preview))
+
+            assertEquals(
+                listOf("DELETE /athlete/$COACHED/events/$UNLINKED_EVENT", "DELETE /athlete/$OWNER/workouts/$friday"),
+                writes(),
+            )
+            assertTrue(intervals.events.any { it.id == UNLINKED_EVENT + 1 })
+            assertEquals(emptyMap(), stored().movedEvents)
+        }
+
+    @Test
+    fun `AC 79, 80, 84 and 97 the race, a past workout and an invalid time zone disable the entry with the specified words`() =
+        runTest {
+            val intervals = Intervals()
+            val race = service(record().copy(planType = "RACE", raceDate = "2027-01-01"))
+            assertEquals(MoveEntryStatus.Disabled("The race is fixed."), race.entryStatus(FOLDER_ID, friday))
+            assertEquals(MoveEntryStatus.Enabled, race.entryStatus(FOLDER_ID, friday - 1))
+
+            // Tue 8 Dec's workout, once Wed 9 Dec has come.
+            now = dec(9).atTime(8, 0).toInstant(ZoneOffset.UTC)
+            assertEquals(MoveEntryStatus.Disabled("Dates before today can't be changed."), service().entryStatus(FOLDER_ID, 3001))
+            now = dec(8).atTime(8, 0).toInstant(ZoneOffset.UTC)
+
+            intervals.timezone = "Not/A_Zone"
+            assertEquals(
+                MoveEntryStatus.Disabled("Set your time zone in intervals.icu to delete workouts."),
+                service().entryStatus(FOLDER_ID, friday),
+            )
+            intervals.timezone = "UTC"
+            intervals.runToday = true
+            assertEquals(
+                MoveEntryStatus.Disabled("You've already run today; today's workout stays."),
+                service().entryStatus(FOLDER_ID, 3001),
+            )
+            assertEquals(
+                MoveEntryStatus.Disabled("Choose this plan's method to delete its workouts."),
+                service(null).entryStatus(FOLDER_ID, friday),
+            )
+            intervals.appliedId = OTHER_FOLDER_ID
+            assertEquals(
+                MoveEntryStatus.Disabled("Only the applied plan's workouts can be deleted."),
+                service().entryStatus(FOLDER_ID, friday),
+            )
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+        }
+
     private companion object {
         const val OWNER = "i900001"
         const val COACHED = "i900002"

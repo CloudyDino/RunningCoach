@@ -3,6 +3,8 @@ package com.runningcoach.app
 import com.runningcoach.data.DeletedWorkoutRecord
 import com.runningcoach.data.DeletionState
 import com.runningcoach.domain.AcceptedDeviation
+import com.runningcoach.domain.AnalysedPlan
+import com.runningcoach.domain.AnalysisInput
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.DateStretch
 import com.runningcoach.domain.FolderSnapshot
@@ -12,11 +14,14 @@ import com.runningcoach.domain.PlanDeviations
 import com.runningcoach.domain.RealignOption
 import com.runningcoach.domain.RealignProposal
 import com.runningcoach.domain.RealignedPlan
+import com.runningcoach.domain.Revisable
+import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.folderWorkouts
 import com.runningcoach.domain.mondayOnOrBefore
+import com.runningcoach.domain.rules.LayoffRule
 import com.runningcoach.testing.IcuText
 import com.runningcoach.testing.PlanFixtures
 import org.junit.jupiter.api.Test
@@ -59,6 +64,42 @@ class PlanDeletionRecordTest {
         // A shifted realign writes the plan as read.
         assertEquals(whole.folderWorkouts().size - 1, read.folderWorkouts().size)
         assertTrue(read.folderWorkouts().none { it.date == deleted.date })
+    }
+
+    @Test
+    fun `AC 118 once its date has passed, the layoff rule counts a deleted workout's date as a plan rest day, never missed`() {
+        // Every other planned run before the day after the deleted one was run; the deleted one's date has no run.
+        val today = deleted.date.plusDays(1)
+        val runs =
+            whole.workouts
+                .filter { it.date < today && it.workout.id != deleted.workout.id }
+                .map { RunActivity("r${it.workout.id}", it.date.atTime(7, 0), "Run", 5000.0, 1800, 1800, false, null) }
+        val input = { plan: AnalysedPlan ->
+            AnalysisInput(
+                today = today,
+                plan = plan,
+                methodKnown = true,
+                runsPerWeek = 3,
+                volumeCeiling = null,
+                activities = runs,
+                activitiesFrom = plan.workouts.first().date,
+                wellness = emptyList(),
+                injuryReports = emptyList(),
+                anchorVdot = null,
+                thresholdPaceSetting = null,
+                raceDate = null,
+                completedWorkouts = emptyList(),
+                rejectedFingerprints = emptySet(),
+                revisable = Revisable.YES,
+            )
+        }
+        val missedDays = { plan: AnalysedPlan ->
+            LayoffRule.missedStretches(input(plan)).flatMap { it.first.datesUntil(it.last.plusDays(1)).toList() }
+        }
+
+        assertTrue(deleted.date !in missedDays(AnalysisService.classify(folder, written, record)))
+        // Read with the workout, its date is a planned run not done: missed.
+        assertTrue(deleted.date in missedDays(whole))
     }
 
     @Test

@@ -3,8 +3,10 @@ package com.runningcoach.ui
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.MoveEntryStatus
 import com.runningcoach.app.WorkoutDeleteService
+import com.runningcoach.data.DeletedWorkoutRecord
 import com.runningcoach.data.DeletionState
 import com.runningcoach.domain.MoveCheck
+import com.runningcoach.testing.respondJson
 import com.runningcoach.ui.MoveCalendar.Companion.COACHED
 import com.runningcoach.ui.MoveCalendar.Companion.EVENT_OFFSET
 import com.runningcoach.ui.MoveCalendar.Companion.NOTE_ID
@@ -12,6 +14,7 @@ import com.runningcoach.ui.MoveCalendar.Companion.OTHER
 import com.runningcoach.ui.MoveCalendar.Companion.OTHER_EVENT_ID
 import com.runningcoach.ui.MoveCalendar.Companion.OWNER
 import com.runningcoach.ui.MoveCalendar.Companion.PLAN
+import io.ktor.http.HttpMethod
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
@@ -318,5 +321,77 @@ class CalendarDeleteHolderTest {
             session.select(COACHED)
             second.join()
             assertNull(holder.state.value.retryError)
+        }
+
+    /** Workout [id]'s deletion of its event, recorded as [state], on its date. */
+    private fun recorded(
+        id: Long,
+        day: Int,
+        state: String = DeletionState.EVENT_REMOVED,
+    ) = id to DeletedWorkoutRecord("${calendar.date(day)}", OWNER, EVENT_OFFSET + id, state)
+
+    @Test
+    fun `AC 111 the folder view of a plan not applied leaves out a recorded deleted workout its folder still holds`() =
+        runTest {
+            // Fri 5 Mar's workout: its event gone, the folder's removal failed.
+            calendar.events.remove(calendar.event(82))
+            calendar.storeRecord(calendar.record().copy(deletedWorkouts = mapOf(recorded(82, 4))))
+            calendar.applied = OTHER
+            val holder = loaded()
+
+            holder.selectFolder(PLAN).join()
+            holder.state.first { !it.loading }
+
+            val shown = holder.entries().mapNotNull { it.workout?.id }
+            assertTrue(holder.entries().filter { it.workout != null }.all { it.notApplied }, "${holder.entries()}")
+            assertTrue(82L !in shown, "$shown")
+            assertTrue(listOf(81L, 83L, 84L).all { it in shown }, "$shown")
+        }
+
+    @Test
+    fun `AC 111 and 118 a deleted workout whose date has passed counts in no week's planned or missed totals, calendar or Dashboard`() =
+        runTest {
+            // Mon 1 Mar's workout, never run and deleted: its event gone, the folder still holding it.
+            calendar.workouts += MoveCalendar.Workout(86, PLAN, 0, "Easy 3 mi", "- 3mi easy")
+            calendar.storeRecord(calendar.record().copy(deletedWorkouts = mapOf(recorded(86, 0))))
+            calendar.server.on(HttpMethod.Get, "/athlete/$OWNER/wellness") { respondJson("[]") }
+            val holder = loaded()
+
+            // The settling as it loads may start the grid's read again.
+            val week =
+                holder.state
+                    .first { s -> !s.loading && s.weeks.isNotEmpty() }
+                    .weeks
+                    .single { it.monday == calendar.date(0) }
+            assertEquals(0, week.missed)
+            assertTrue(week.days.flatMap { it.entries }.none { it.workout?.id == 86L })
+            assertTrue(holder.entries().none { it.workout?.id == 86L })
+
+            val dashboard = DashboardHolder(session, backgroundScope)
+            dashboard.refresh().join()
+            val plan = assertNotNull(dashboard.state.value.plan, "${dashboard.state.value}")
+            assertTrue(plan.thisWeek.none { it.workout?.id == 86L }, "${plan.thisWeek}")
+            assertEquals(0, dashboard.state.value.weekProgress.missed)
+            assertEquals(plan.thisWeek.count { it.state.planned }, dashboard.state.value.weekProgress.planned)
+        }
+
+    @Test
+    fun `AC 79 a planned workout dated before today and an unplanned run offer no Delete workout`() =
+        runTest {
+            // Mon 1 Mar's workout, planned and not run; and today's run, paired with no event.
+            calendar.workouts += MoveCalendar.Workout(86, PLAN, 0, "Easy 3 mi", "- 3mi easy")
+            calendar.events +=
+                MoveCalendar.Event(EVENT_OFFSET + 86, "WORKOUT", "${calendar.date(0)}T00:00:00", "Easy 3 mi", "- 3mi easy", PLAN, 86)
+            calendar.runToday = true
+            val holder = loaded()
+
+            val past = holder.entryOf(86)
+            val unplanned = holder.entries().single { it.workout == null && it.activity?.id == "r2" }
+            for (entry in listOf(past, unplanned)) {
+                assertTrue(!holder.deletable(entry), entry.title)
+                holder.select(entry)
+                assertNull(holder.state.value.delete, entry.title)
+            }
+            assertTrue(calendar.server.writes().isEmpty())
         }
 }

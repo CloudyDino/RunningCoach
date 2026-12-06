@@ -1,6 +1,7 @@
 package com.runningcoach.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
@@ -29,12 +30,15 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.runningcoach.app.DeletePreview
 import com.runningcoach.app.MoveEntryStatus
 import com.runningcoach.app.MovePreview
 import com.runningcoach.data.AcceptedDeviationRecord
 import com.runningcoach.data.AwayPeriodRecord
+import com.runningcoach.domain.DeleteCheckResult
 import com.runningcoach.domain.MoveChange
 import com.runningcoach.domain.MoveCheckResult
+import com.runningcoach.domain.MoveViolation
 import com.runningcoach.domain.MoveWeekVolume
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.VolumeUnit
@@ -604,6 +608,90 @@ class CalendarMoveUiTest {
             onNodeWithText(MOVE_TO).assertDoesNotExist()
             onNodeWithText("Delete").assertIsEnabled()
             assertTrue(calendar.server.writes().isEmpty())
+        }
+
+    @Test
+    fun `availability AC 88 to 91 a check with no finding shows the week's volume before and after and No rule problems`() =
+        onCalendar(DOCKED) { holder, _ ->
+            holder.select(
+                holder.state.value.weeks
+                    .flatMap { w -> w.days.flatMap { it.entries } }
+                    .single { it.workout?.id == 81L },
+            )
+            awaitState(holder) { it.delete?.status == MoveEntryStatus.Enabled }
+            onNodeWithText("Delete workout").performClick()
+            awaitState(holder) { it.delete?.preview != null }
+
+            onNodeWithText("Easy 4 mi, Thu 4 Mar").assertExists()
+            onNodeWithText("Deletes it from your calendar and the plan. Can't be undone.").assertExists()
+            onNodeWithText("Week of Mon 1 Mar: 22.0 mi → 18.0 mi").assertExists()
+            onNodeWithText("No rule problems.").assertExists()
+            onNodeWithText("Delete").assertIsEnabled()
+            onNodeWithText("Cancel").assertIsEnabled()
+        }
+
+    @Test
+    fun `availability AC 88 to 91 a check shows each finding's tag and line, Delete enabled, and no No rule problems`() {
+        val calendar = MoveCalendar(dir)
+        val session = calendar.session()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val holder = CalendarHolder(session, scope)
+            val finding =
+                MoveViolation(
+                    "Long run within its share of each week",
+                    "In the week of Mon 1 Mar 2027: the 8 mi long run is 47% of the week's 17 mi.",
+                    mar(1),
+                    setOf(83),
+                    mapOf(83L to mar(7)),
+                    "Long run over its share of the week",
+                )
+            val check = DeleteCheckResult(emptyList(), MoveWeekVolume(mar(1), 35405.568, 27358.848), listOf(finding), VolumeUnit.DISTANCE_M)
+            val preview = DeletePreview(MoveCalendar.PLAN, OWNER, 0, 82, "Easy 5 mi", mar(5), 582, check, "synthetic")
+            runComposeUiTest {
+                setContent {
+                    RunningCoachTheme(ThemeMode.DARK) {
+                        Column { DeleteSection(DeleteState(MoveCalendar.PLAN, 82, "Easy 5 mi", mar(5), preview = preview), holder) }
+                    }
+                }
+                waitForIdle()
+
+                onNodeWithText("Easy 5 mi, Fri 5 Mar").assertExists()
+                onNodeWithText("Week of Mon 1 Mar: 22.0 mi → 17.0 mi").assertExists()
+                onNodeWithText("Long run over its share of the week").assertExists()
+                onNodeWithText("In the week of Mon 1 Mar 2027: the 8 mi long run is 47% of the week's 17 mi.").assertExists()
+                onNodeWithText("No rule problems.").assertDoesNotExist()
+                onNodeWithText("Delete").assertIsEnabled()
+            }
+        } finally {
+            scope.cancel()
+            session.close()
+        }
+    }
+
+    @Test
+    fun `availability AC 86 while a move is saving no Delete workout shows`() =
+        onCalendar(DOCKED) { holder, calendar ->
+            holder.select(
+                holder.state.value.weeks
+                    .flatMap { w -> w.days.flatMap { it.entries } }
+                    .single { it.workout?.id == 81L },
+            )
+            awaitState(holder) { it.delete?.status == MoveEntryStatus.Enabled && it.move?.status == MoveEntryStatus.Enabled }
+            onNodeWithText("Delete workout").assertIsEnabled()
+            runBlocking { holder.chooseMoveDate(mar(6))!!.join() }
+            awaitState(holder) { it.move?.preview != null }
+            val gate = CompletableDeferred<Unit>()
+            calendar.putGate = gate
+
+            val save = holder.saveMove()!!
+            runBlocking { withTimeout(TIMEOUT_MS) { calendar.putReached.await() } }
+            awaitState(holder) { it.savingMove }
+
+            onNodeWithText("Delete workout").assertDoesNotExist()
+            assertNull(holder.openDeleteCheck())
+            gate.complete(Unit)
+            runBlocking { withTimeout(TIMEOUT_MS) { save.join() } }
         }
 
     @Test
