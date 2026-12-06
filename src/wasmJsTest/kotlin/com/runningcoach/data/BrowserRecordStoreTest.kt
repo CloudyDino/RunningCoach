@@ -63,7 +63,7 @@ class BrowserRecordStoreTest {
                 assertEquals(listOf("700"), ready.planIds)
                 assertEquals(listOf("i2"), ready.athleteIds)
                 assertNull(store.load("i1"))
-                assertTrue(backup.importAfterConfirmation(ready))
+                assertEquals(BrowserPreferencesBackup.Import.Result.IMPORTED, importer(backup).importAfterConfirmation(ready))
                 assertEquals(preferences, store.load("i1")?.preferences)
             } finally {
                 deleteDatabase(name).await()
@@ -89,7 +89,7 @@ class BrowserRecordStoreTest {
                 val backup = BrowserPreferencesBackup(store)
                 val file = backup.export(BrowserPreferencesStore.Snapshot("source", imported), Instant.parse("2026-12-01T12:00:00Z"))
                 val review = backup.review(file, "i1", setOf("i1", "i2", "i3")) as BrowserPreferencesBackup.Review.Ready
-                assertTrue(backup.importAfterConfirmation(review))
+                assertEquals(BrowserPreferencesBackup.Import.Result.IMPORTED, importer(backup).importAfterConfirmation(review))
                 val result = requireNotNull(store.load("i1")).preferences
                 assertEquals(existing.plans + ("701" to otherPlan), result.plans)
                 assertEquals(imported.athletes, result.athletes)
@@ -136,12 +136,12 @@ class BrowserRecordStoreTest {
                 val file = backup.export(BrowserPreferencesStore.Snapshot("source", preferences), Instant.parse("2026-12-01T12:00:00Z"))
                 val reviewedEmpty = backup.review(file, "i1", setOf("i1", "i2")) as BrowserPreferencesBackup.Review.Ready
                 assertTrue(store.createAfterHistoryVerified(preferences))
-                assertFalse(backup.importAfterConfirmation(reviewedEmpty))
+                assertEquals(BrowserPreferencesBackup.Import.Result.STALE, importer(backup).importAfterConfirmation(reviewedEmpty))
                 val reviewedExisting = backup.review(file, "i1", setOf("i1", "i2")) as BrowserPreferencesBackup.Review.Ready
                 val current = requireNotNull(store.load("i1"))
                 val updated = preferences.copy(display = DisplayPrefs(theme = "DARK"))
                 assertTrue(store.replace(current, updated))
-                assertFalse(backup.importAfterConfirmation(reviewedExisting))
+                assertEquals(BrowserPreferencesBackup.Import.Result.STALE, importer(backup).importAfterConfirmation(reviewedExisting))
                 assertEquals(updated, store.load("i1")?.preferences)
             } finally {
                 deleteDatabase(name).await()
@@ -161,14 +161,14 @@ class BrowserRecordStoreTest {
                 var access = BrowserAuthorization("i1", setOf("i1", "i2"))
                 var authorizationReads = 0
                 val importer =
-                    BrowserBackupImport(backup, guard) {
+                    BrowserPreferencesBackup.Import(backup, guard) {
                         authorizationReads++
                         access
                     }
                 val file = backup.export(BrowserPreferencesStore.Snapshot("source", preferences), Instant.parse("2026-12-01T12:00:00Z"))
                 val review = importer.review(file, "i1") as BrowserPreferencesBackup.Review.Ready
                 guard.runOrBusy(setOf(BrowserWriteResources.ownerLibrary("i1")), Unit) {
-                    assertEquals(BrowserBackupImport.Result.BUSY, importer.importAfterConfirmation(review))
+                    assertEquals(BrowserPreferencesBackup.Import.Result.BUSY, importer.importAfterConfirmation(review))
                 }
                 val entered = CompletableDeferred<Unit>()
                 val release = CompletableDeferred<Unit>()
@@ -180,7 +180,7 @@ class BrowserRecordStoreTest {
                         }
                     }
                 entered.await()
-                assertEquals(BrowserBackupImport.Result.BUSY, importer.importAfterConfirmation(review))
+                assertEquals(BrowserPreferencesBackup.Import.Result.BUSY, importer.importAfterConfirmation(review))
                 assertEquals(1, authorizationReads)
                 assertNull(store.load("i1"))
                 release.complete(Unit)
@@ -194,9 +194,9 @@ class BrowserRecordStoreTest {
                 assertNull(store.load("i1"))
                 access = BrowserAuthorization("i1", setOf("i1", "i2"))
                 assertTrue(store.createAfterHistoryVerified(preferences))
-                assertEquals(BrowserBackupImport.Result.STALE, importer.importAfterConfirmation(review))
+                assertEquals(BrowserPreferencesBackup.Import.Result.STALE, importer.importAfterConfirmation(review))
                 val current = importer.review(file, "i1") as BrowserPreferencesBackup.Review.Ready
-                assertEquals(BrowserBackupImport.Result.IMPORTED, importer.importAfterConfirmation(current))
+                assertEquals(BrowserPreferencesBackup.Import.Result.IMPORTED, importer.importAfterConfirmation(current))
                 assertEquals(preferences, store.load("i1")?.preferences)
             } finally {
                 deleteDatabase(name).await()
@@ -225,7 +225,7 @@ class BrowserRecordStoreTest {
                 val review = backup.review(file, "i1", setOf("i1", "i2")) as BrowserPreferencesBackup.Review.Ready
                 val originalPut = injectQuotaFailure()
                 try {
-                    assertFails { backup.importAfterConfirmation(review) }
+                    assertFails { importer(backup).importAfterConfirmation(review) }
                 } finally {
                     restorePut(originalPut)
                 }
@@ -497,6 +497,11 @@ class BrowserRecordStoreTest {
                 deleteDatabase(name).await()
             }
         }
+}
+
+private fun importer(backup: BrowserPreferencesBackup): BrowserPreferencesBackup.Import {
+    installFakeLocksIfNeeded()
+    return BrowserPreferencesBackup.Import(backup, BrowserWriteGuard()) { BrowserAuthorization("i1", setOf("i1", "i2", "i3")) }
 }
 
 private fun installIndexedDb(

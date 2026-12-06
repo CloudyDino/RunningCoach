@@ -1,8 +1,16 @@
 package com.runningcoach.data
 
+import com.runningcoach.app.BrowserWriteGuard
+import com.runningcoach.app.BrowserWriteResources
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlin.time.Instant
+
+/** Authorization freshly read from intervals.icu for the connected account. */
+internal data class BrowserAuthorization(
+    val ownerId: String,
+    val athleteIds: Set<String>,
+)
 
 /**
  * Credential-free backup and all-or-nothing import preparation. A backup can be stale; neither its timestamp nor its
@@ -100,10 +108,45 @@ internal class BrowserPreferencesBackup(
      * Call only after explicit confirmation and while holding the relevant cross-tab guard, after revalidating athlete
      * access. False means storage changed since review; review again. If cancelled or storage fails, read back before retrying.
      */
-    suspend fun importAfterConfirmation(review: Review.Ready): Boolean {
+    private suspend fun writeReviewedImport(review: Review.Ready): Boolean {
         require(review.source === this) { "Import review belongs to another store" }
         return review.previous?.let { store.replace(it, review.result) }
             ?: store.createAfterHistoryVerified(review.result)
+    }
+
+    /**
+     * Review precedes confirmation; after confirmation, lock the affected resources and recheck authorization before
+     * attempting the revision-checked transaction. Network and UI integration supply [authorize].
+     */
+    class Import(
+        private val backup: BrowserPreferencesBackup,
+        private val guard: BrowserWriteGuard,
+        private val authorize: suspend () -> BrowserAuthorization,
+    ) {
+        enum class Result { IMPORTED, BUSY, STALE }
+
+        suspend fun review(
+            file: String,
+            ownerId: String,
+        ): Review {
+            val access = authorize()
+            check(access.ownerId == ownerId) { "Connected account does not match the backup owner" }
+            return backup.review(file, ownerId, access.athleteIds)
+        }
+
+        suspend fun importAfterConfirmation(review: Review.Ready): Result {
+            val resources =
+                setOf(BrowserWriteResources.ownerLibrary(review.ownerId)) +
+                    (review.athleteIds + review.ownerId).map(BrowserWriteResources::athlete)
+            return guard.runOrBusy(resources, Result.BUSY) {
+                val access = authorize()
+                check(access.ownerId == review.ownerId && review.ownerId in access.athleteIds) {
+                    "Connected account changed since backup review"
+                }
+                check(review.athleteIds.all { it in access.athleteIds }) { "Athlete access changed since backup review" }
+                if (backup.writeReviewedImport(review)) Result.IMPORTED else Result.STALE
+            }
+        }
     }
 
     @Serializable
