@@ -425,14 +425,17 @@ internal object GeneratorDefaults {
         loaded: LoadedInputs,
         touched: Set<Prefill>,
     ): GeneratorState {
-        if (Prefill.GOAL in touched || form.planType != PlanType.RACE) return form
+        if (Prefill.GOAL in touched || form.planType != PlanType.RACE) return form.copy(goalNote = null)
         val anchor = form.selectedAnchor
         val start = form.startDate
-        val blank = form.copy(goalTime = "").withPrefilled(Prefill.GOAL, false)
+        val blank = form.copy(goalTime = "", goalNote = null).withPrefilled(Prefill.GOAL, false)
         // A time to race for needs a real effort behind it, never an estimate from the easy runs (QA-1).
-        if (anchor == null || anchor.source == AnchorSource.EASY_RUNS || start == null || form.today == null) return blank
+        if (anchor == null || anchor.source == AnchorSource.EASY_RUNS) return blank.copy(goalNote = GOAL_NEEDS_EFFORT)
+        if (start == null || form.today == null) return blank
         val signals = loaded.readiness
-        if (signals != null && RaceReadiness.failures(form.raceDistanceM, signals, form.method).isNotEmpty()) return blank
+        if (signals != null && RaceReadiness.failures(form.raceDistanceM, signals, form.method).isNotEmpty()) {
+            return blank.copy(goalNote = GOAL_NEEDS_BASE)
+        }
         val raceDate = form.raceDate?.takeIf { it > start }
         val fullWeeks = raceDate?.let { PlanRequestValidator.fullWeeks(start, it) }
         val vdot = AnchorSelector.anchorVdot(anchor)
@@ -444,9 +447,15 @@ internal object GeneratorDefaults {
                 .filter { it.days >= GradedReturn.LAYOFF_MIN_DAYS && it.first < raceDate }
                 .sumOf { it.days / DAYS_PER_WEEK }
         return form
-            .copy(goalTime = formatDuration(GoalPrediction.withAway(predicted.timeSec, weeksAway).toLong()))
+            .copy(goalTime = formatDuration(GoalPrediction.withAway(predicted.timeSec, weeksAway).toLong()), goalNote = null)
             .withPrefilled(Prefill.GOAL, true)
     }
+
+    /** Under a goal left blank (QA-14): no race or hard effort to predict it from. */
+    const val GOAL_NEEDS_EFFORT = "No goal predicted without a race or hard effort."
+
+    /** Under a goal left blank (QA-14): the athlete is short of the distance's performance tier. */
+    const val GOAL_NEEDS_BASE = "No goal predicted until you have the base to race for time."
 
     /**
      * The availability of [goal]'s plan dates from [start] through its last day, resolved from the [loaded] spans (SPEC

@@ -206,6 +206,17 @@ class PlanRequestValidatorTest {
     }
 
     @Test
+    fun `QA-26 the safe-build warning names the plan's own peak week, as the preview's figure and the cap notice do`() {
+        for (injury in listOf(true, false)) {
+            val spec = regainSpec(recentInjury = injury)
+            val plan = PlanGenerator.generate(spec)
+            val warning = assertNotNull(PlanRequestValidator.safeBuildWarning(plan, PlanGenerator.safeRampPeak(spec)))
+            val built = plan.weeks.maxOf { it.volume }
+            assertTrue("the plan will peak at ${miles(built)}." in warning.message(miles), warning.message(miles))
+        }
+    }
+
+    @Test
     fun `no safe-build warning at the safe-ramp peak, nor within the rounding tolerance above it (AC 62)`() {
         val spec = regainSpec(recentInjury = false)
         val peak = PlanGenerator.safeRampPeak(spec)

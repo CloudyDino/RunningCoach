@@ -7,6 +7,7 @@ import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.AwayPeriodRecord
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.RaceDistanceChoiceRecord
+import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSelector
 import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.GoalPrediction
@@ -15,6 +16,7 @@ import com.runningcoach.domain.MARATHON_M
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanType
+import com.runningcoach.domain.ReadinessSignals
 import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.mondayOnOrBefore
@@ -183,6 +185,32 @@ class GoalPrefillTest {
             assertEquals("" to false, beyond.goalTime to (Prefill.GOAL in beyond.prefilled))
             session.close()
         }
+
+    @Test
+    fun `QA-14 a goal left blank says why in a short line, and a typed or predicted one has none`() {
+        val day = LocalDate.of(2027, 1, 4)
+        val effort = AnchorCandidate(AnchorSource.RACE, day.minusDays(10), 5000.0, 1500.0, "a1")
+        val form =
+            GeneratorState(
+                today = day,
+                startDate = day,
+                raceDate = day.plusWeeks(12),
+                raceDistanceM = TEN_K_M,
+                selectedAnchor = effort,
+            )
+        val ready = LoadedInputs(today = day, readiness = ReadinessSignals(60_000.0, 16_000.0, 5, 18_000.0, 12))
+        val short = LoadedInputs(today = day, readiness = ReadinessSignals(8_000.0, 3_000.0, 2, 3_000.0, 3))
+
+        assertNull(GeneratorDefaults.withGoal(form, ready, emptySet()).goalNote)
+        assertEquals(GeneratorDefaults.GOAL_NEEDS_BASE, GeneratorDefaults.withGoal(form, short, emptySet()).goalNote)
+        val estimated = form.copy(selectedAnchor = effort.copy(source = AnchorSource.EASY_RUNS, activityId = null))
+        assertEquals(GeneratorDefaults.GOAL_NEEDS_EFFORT, GeneratorDefaults.withGoal(estimated, ready, emptySet()).goalNote)
+        assertEquals(
+            GeneratorDefaults.GOAL_NEEDS_EFFORT,
+            GeneratorDefaults.withGoal(form.copy(selectedAnchor = null), ready, emptySet()).goalNote,
+        )
+        assertNull(GeneratorDefaults.withGoal(form.copy(goalTime = "45:00"), short, setOf(Prefill.GOAL)).goalNote)
+    }
 
     @Test
     fun `AC 176 Base, Maintenance and Post-race plans send no goal`() =

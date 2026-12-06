@@ -38,7 +38,6 @@ import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WeekLevels
-import com.runningcoach.domain.formatOneDecimal
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.respondJson
@@ -2625,7 +2624,9 @@ class GeneratorHolderTest {
             val above = holder.state.value
             val (safeBuild, cap) = above.checks
             assertFalse(safeBuild.passed)
-            assertEquals(above.warning?.message { formatVolumeMiles(it) }, safeBuild.detail)
+            // QA-26: the preview's notice says why, once; the Checks row only fails.
+            assertNotNull(above.warning)
+            assertEquals("", safeBuild.detail)
             // The typed ceiling is above 1.5 × history, but this short plan cannot reach that cap; only the safe-build
             // notice applies, and the Checks row agrees with the plan's actual peak.
             assertTrue(cap.passed, cap.detail)
@@ -2776,7 +2777,6 @@ class GeneratorHolderTest {
         }
 
     /** [metres] as the domain's reasons show a distance volume. */
-    private fun formatVolumeMiles(metres: Double): String = "${formatOneDecimal(metres / METERS_PER_MILE)} mi"
 
     private companion object {
         const val APPLIED_ID = 55L

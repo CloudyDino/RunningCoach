@@ -199,6 +199,10 @@ class DashboardFiguresTest {
         assertEquals("No plan applied", (null as WeekProgress?).switcherSubtitle())
         assertEquals("No runs planned this week", WeekProgress(0, 0, 0, 0, 0.0).switcherSubtitle())
         assertEquals("You · On track · 4 of 4", switcherLine(true, AthleteSummary("On track · 4 of 4", false)))
+        // QA-29: the switcher button never gives a coached athlete a count that reads as theirs.
+        assertEquals("Coached by you", athleteSubtitle(false, 2))
+        assertEquals("You · coaching 1", athleteSubtitle(true, 2))
+        assertEquals("You", athleteSubtitle(true, 1))
         assertEquals("Coached", switcherLine(false, null))
     }
 

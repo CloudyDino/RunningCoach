@@ -107,6 +107,8 @@ internal fun goalTimeError(text: String): String? =
  * it (null: it replaced none), for the receipt. [renamedTo] is the default plan name numbered anew after the shown
  * [result] failed with its name left taken in the library (null: not renamed), so Create can write again (QA-8).
  *
+ * [goalNote] says briefly why an untouched goal is left blank (QA-14), null otherwise.
+ *
  * [raceSuggestedFor] is the method an untouched race distance's readiness suggestion was made for (null: none made yet),
  * so a method switch, and a reload after it, keeps the race the runner is aiming at (QA-2).
  */
@@ -120,6 +122,7 @@ data class GeneratorState(
     val startDate: LocalDate? = null,
     val runsPerWeek: Int = 5,
     val goalTime: String = "",
+    val goalNote: String? = null,
     val unavailableDays: Set<DayOfWeek> = emptySet(),
     val longRunDay: DayOfWeek = DayOfWeek.SUNDAY,
     val limitedWeekdays: Map<DayOfWeek, Int?> = emptyMap(),

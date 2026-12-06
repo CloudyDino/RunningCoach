@@ -141,6 +141,7 @@ internal fun LongRunRow(
                     state.goalTime,
                     holder::setGoalTime,
                     placeholder = RACE_TIME_PLACEHOLDER,
+                    help = state.goalNote?.takeIf { state.goalTime.isBlank() },
                     error = state.shownErrors[GeneratorHolder.FIELD_GOAL_TIME],
                     onBlur = { holder.leave(GeneratorHolder.FIELD_GOAL_TIME) },
                 )

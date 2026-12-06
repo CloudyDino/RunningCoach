@@ -26,10 +26,12 @@ import com.runningcoach.ui.components.Tone
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.cardTitle
 
-/** What the Realign card does, under its title (SPEC §4). */
-private const val REALIGN_TEXT =
-    "Rebuilds the plan from its next day to fit your current fitness: a Race plan keeps its race and rebuilds its taper " +
-        "for the race; a Base or Maintenance plan starts again, or after missed days can move its workouts later."
+/**
+ * What the Realign card does, under its title (SPEC §4), in one line (QA-26): a Race plan's [raceKept] keeps its race;
+ * the options of a Base or Maintenance plan say the rest.
+ */
+internal fun realignText(raceKept: Boolean): String =
+    "Rebuilds the plan from its next day to fit your current fitness" + if (raceKept) ", keeping its race." else "."
 
 /**
  * The Realign card [holder] shows (SPEC AC 133–148, 226): the editable race date of a Race plan or the options of a Base
@@ -58,7 +60,7 @@ internal fun RealignCard(
             Text(chart?.title ?: "Realign the plan", style = MaterialTheme.typography.cardTitle)
             Tag("Realign", if (proposal?.acceptable == true) Tone.ATTENTION else Tone.NEUTRAL)
         }
-        Muted(REALIGN_TEXT)
+        Muted(realignText(proposal?.raceDate != null))
         state.error?.let { ErrorText(it) }
         if (proposal == null) {
             if (state.loading) Muted("Realigning…")

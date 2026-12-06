@@ -170,8 +170,12 @@ data class SafeBuildWarning(
     val recentInjury: Boolean,
     val longestWeek1Run: Double?,
     val recentLongestRun: Double?,
+    val builtPeak: Double? = null,
 ) {
-    /** The notice, each volume shown by [volume]. */
+    /**
+     * The notice, each volume shown by [volume]; the peak it names is the plan's own peak week, [builtPeak], when known,
+     * so it reads as the preview's Peak week and the new-territory notice do (QA-26), else the safe-ramp [peak].
+     */
     fun message(volume: (Double) -> String): String {
         val injury = if (recentInjury) " A recent injury rules out a faster regain of your past volume." else ""
         val perRun =
@@ -181,7 +185,7 @@ data class SafeBuildWarning(
                     " Your longest week-1 run is ${volume(longest)}; ${recent ?: "you have no recent run"}."
                 }.orEmpty()
         return "Reaching ${volume(ceiling)} from ${volume(currentVolume)} in $buildWeeks weeks exceeds the safe build rate; " +
-            "the plan will peak at ${volume(peak)}." + injury + perRun
+            "the plan will peak at ${volume(builtPeak ?: peak)}." + injury + perRun
     }
 }
 
@@ -378,6 +382,7 @@ object PlanRequestValidator {
             recentInjury = spec.basis.recentInjury,
             longestWeek1Run = plan.longestWeek1Run,
             recentLongestRun = spec.basis.recentLongestRun,
+            builtPeak = plan.weeks.maxOfOrNull { it.volume },
         )
     }
 

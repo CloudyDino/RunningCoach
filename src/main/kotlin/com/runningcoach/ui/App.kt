@@ -579,10 +579,16 @@ internal fun switcherLine(
         else -> summary.subtitle
     }
 
-private fun athleteSubtitle(
+/**
+ * The switcher button's line under the selected athlete's name, of [count] athletes in all (QA-29): the owner is "You",
+ * with how many they coach ("You · coaching 2"); a coached athlete is "Coached by you", never a count that reads as theirs.
+ */
+internal fun athleteSubtitle(
     isOwner: Boolean,
     count: Int,
-): String {
-    val who = if (isOwner) "You" else "Coached"
-    return if (count > 1) "$who · $count athletes" else who
-}
+): String =
+    when {
+        !isOwner -> "Coached by you"
+        count > 1 -> "You · coaching ${count - 1}"
+        else -> "You"
+    }

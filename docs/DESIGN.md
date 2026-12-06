@@ -69,7 +69,10 @@ date as `Mon 8 Feb` (`formatShortDate`), as those dates sit near today: "easy ru
   from the fields left and `submitted`; a date field's own typing error waits for blur the same way. While a field has
   an error Create still takes a press (`createPressable`), which writes nothing and shows every error, so it is never a
   silent dead end.
-- **The plan builder has no help lines under its fields**: only errors, the notices and the start date's week count. A
+- **The plan builder has no help lines under its fields**: only errors, the notices, the start date's week count and,
+  under a goal time it leaves blank, one short line saying why ("No goal predicted without a race or hard effort.", "No
+  goal predicted until you have the base to race for time."; QA-14). Each warning shows once: the safe-build and
+  new-territory notices say why, and their Checks rows only fail, the peak named as the plan's own peak week (QA-26). A
   blank plan name fills in from the race ("Half marathon · Mar 2027") or, for other plan types, from the type and start
   ("Base building · Dec 2026"); a coached athlete's leads with their first name ("Sam · Half marathon · Mar
   2027"), and a name a folder in the owner's library already has takes the first free number ("… (2)"). A calendar
@@ -166,7 +169,8 @@ equal-height split held to the check's height (QA-30).
 A chart comparing a plan with its change draws each current week as a dashed outline (`ChartBar.outline`) and the new
 week filled inside it in its phase's colour (`phaseColor`), an away week hatched (`ChartBar.hatched`, the `spanHatch`
 stripes on the `spanHoliday` tint), the ceiling as a dashed line; its legend reads Now, Base, Build, Peak, Taper and,
-when a week is away, Away (`LegendMark.HATCHED`). The Realign card leads with a one-line verdict in the data type (peak,
+when a week is away, Away (`LegendMark.HATCHED`). The Realign card says what it does in one line ("Rebuilds the plan from its next day to fit your current fitness,
+keeping its race."; QA-26), then leads with a one-line verdict in the data type (peak,
 race, goal), then the chart, then its three biggest changes as chips; the week-by-week table and the workout text are
 behind "Show all N weeks" and "Show workout text". Its weeks, chips and verdict come from `realignChart` (RealignWeeks.kt),
 computed by `RealignHolder`, never in a composable.
@@ -225,5 +229,7 @@ the Medium width every card stacks.
 ## Narrow windows
 
 - The page header keeps the athlete's name at every width; the detail after it, such as the plan, shortens first.
+- The athlete switcher's line under the name is "You" (with "· coaching N" when the owner coaches others) or, for a
+  coached athlete, "Coached by you" (QA-29).
 - Below the Expanded width the sidebar becomes an icon rail; its athlete button shows the avatar, the first name
   (ellipsized) and the chevron.

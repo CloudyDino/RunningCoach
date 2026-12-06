@@ -325,6 +325,12 @@ class RealignWeeksTest {
         assertEquals("Tue 12 Jan", review.days.first().label)
     }
 
+    @Test
+    fun `QA-26 the Realign card's lead is one line, keeping the race only for a Race plan`() {
+        assertEquals("Rebuilds the plan from its next day to fit your current fitness, keeping its race.", realignText(true))
+        assertEquals("Rebuilds the plan from its next day to fit your current fitness.", realignText(false))
+    }
+
     private companion object {
         const val GOAL_SEC = 2700
         const val VOLUME_CEILING = 80_000.0
