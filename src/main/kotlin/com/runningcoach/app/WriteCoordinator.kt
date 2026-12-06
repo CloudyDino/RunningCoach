@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-/** One object a write created or changed in intervals.icu; [type] is `folder`, `workout`, `training-plan` or `sport-settings`. */
+/** One object a write created or changed in intervals.icu; [type] is `folder`, `workout`, `event` or `sport-settings`. */
 data class WrittenObject(
     val type: String,
     val id: String,
@@ -14,7 +14,7 @@ data class WrittenObject(
     companion object {
         const val FOLDER = "folder"
         const val WORKOUT = "workout"
-        const val TRAINING_PLAN = "training-plan"
+        const val EVENT = "event"
         const val SPORT_SETTINGS = "sport-settings"
     }
 }
@@ -78,6 +78,14 @@ internal val IntervalsApiException.answeredSuccess: Boolean get() = status != nu
 /** Whether the write may have landed: it answered 2xx, failed in transport, or answered a server error. */
 internal val IntervalsApiException.mayHaveLanded: Boolean
     get() = answeredSuccess || status == null || status >= FIRST_SERVER_ERROR
+
+/** [block]'s value, or null when its request failed. */
+internal suspend fun <T> runCatchingApi(block: suspend () -> T): T? =
+    try {
+        block()
+    } catch (e: IntervalsApiException) {
+        null
+    }
 
 /**
  * [call] failed with [e] after [written]: [target] counts as written when the call answered 2xx, and as uncertain

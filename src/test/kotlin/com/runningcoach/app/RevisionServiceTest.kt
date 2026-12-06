@@ -295,6 +295,14 @@ class RevisionServiceTest {
                     respondJson(json(events()))
                 }
             }
+            // An event follows its workout's text, as [events] derives it, so a PUT of the same text need only answer with it.
+            server.on(HttpMethod.Put, "/athlete/$OWNER/events/\\d+") { request ->
+                val id =
+                    request.url.encodedPath
+                        .substringAfterLast('/')
+                        .toLong()
+                respondJson(json(events().single { it.id == id }))
+            }
             server.on(HttpMethod.Delete, "/athlete/$OWNER/events/\\d+") { request ->
                 deletedEvents +=
                     request.url.encodedPath
@@ -312,7 +320,8 @@ class RevisionServiceTest {
 
         /**
          * The calendar: every workout of the replaced folder, which applying another plan leaves in place (Manual check
-         * M2), and, once one is applied, the applied folder's workouts from its start; none that was deleted.
+         * M2), and, once one is applied, the applied folder's workouts from its start, each holding its workout's text; none
+         * that was deleted.
          */
         private fun events(): List<EventDto> {
             val folderStarts = folders.associate { it.id to LocalDate.parse(checkNotNull(it.startDateLocal).take(DATE_LENGTH)) }
@@ -320,7 +329,7 @@ class RevisionServiceTest {
                 .filter { it.folderId == OLD_ID || it.folderId == applied }
                 .map { w ->
                     val date = folderStarts.getValue(checkNotNull(w.folderId)).plusDays(checkNotNull(w.day).toLong())
-                    EventDto(EVENT_BASE + w.id, "WORKOUT", "${date}T00:00:00", w.name, w.folderId, w.id)
+                    EventDto(EVENT_BASE + w.id, "WORKOUT", "${date}T00:00:00", w.name, w.folderId, w.id, description = w.description)
                 }.filter { it.id !in deletedEvents }
         }
 

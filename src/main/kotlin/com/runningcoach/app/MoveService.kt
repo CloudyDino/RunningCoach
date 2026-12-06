@@ -114,7 +114,7 @@ sealed interface MoveSaveResult {
 /**
  * Moves a plan workout to another day, or swaps it with the one there, in place (move SPEC C1, REQUEST decision 2): the
  * owner's folder workout and, for the applied plan, the athlete's existing calendar event, never re-applying the plan or
- * creating or removing an event. The only caller of `IntervalsClient.updateEvent`.
+ * creating or removing an event. With AcceptService, the only caller of `IntervalsClient.updateEvent`.
  */
 class MoveService(
     private val session: AthleteSession,
@@ -347,14 +347,6 @@ class MoveService(
             acceptedDeviations = followed + deviations,
         )
     }
-
-    /** [block]'s value, or null when its GET failed. */
-    private suspend fun <T> runCatchingApi(block: suspend () -> T): T? =
-        try {
-            block()
-        } catch (e: IntervalsApiException) {
-            null
-        }
 
     /**
      * [failedCall] failed, or was not sent, as [head] says, after [written]: each of [written] restored in reverse order

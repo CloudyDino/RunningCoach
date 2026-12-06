@@ -115,7 +115,7 @@ class SuggestionsHolderTest {
             if (failPlanRead) {
                 respondJson("{}", HttpStatusCode.BadRequest)
             } else {
-                // Applied from its folder Monday, as intervals.icu reports a plan the app applied; Accept re-applies from it.
+                // Applied from its folder Monday, as intervals.icu reports a plan the app applied.
                 respondJson("""{"training_plan_id":$appliedPlanId,"training_plan_start_date":"$folderStart","timezone":"UTC"}""")
             }
         }
@@ -161,6 +161,69 @@ class SuggestionsHolderTest {
     }
 
     private lateinit var lastSession: AthleteSession
+
+    /** Plan workout [WORKOUT_ID]'s one calendar event, linked to it and holding its text as [workoutsJson] lists it. */
+    private fun workoutEventJson(): String {
+        val workout =
+            Json
+                .parseToJsonElement(workoutsJson)
+                .jsonArray
+                .single { it.jsonObject["id"]?.jsonPrimitive?.content == "$WORKOUT_ID" }
+                .jsonObject
+        val date =
+            folderStart.plusDays(
+                workout
+                    .getValue("day")
+                    .jsonPrimitive.content
+                    .toLong(),
+            )
+        val event =
+            mapOf(
+                "id" to JsonPrimitive(EVENT_ID),
+                "category" to JsonPrimitive("WORKOUT"),
+                "start_date_local" to JsonPrimitive("${date}T00:00:00"),
+                "name" to workout.getValue("name"),
+                "description" to workout.getValue("description"),
+                "plan_folder_id" to JsonPrimitive(FOLDER_ID),
+                "plan_workout_id" to JsonPrimitive(WORKOUT_ID),
+            )
+        return JsonArray(listOf(JsonObject(event))).toString()
+    }
+
+    /** Serves [workoutEventJson] and applies each PUT of that event to what later reads serve, as intervals.icu does. */
+    private fun serveWorkoutEvent() {
+        eventsJson = workoutEventJson()
+        server.on(HttpMethod.Put, "/athlete/$ATHLETE/events/$EVENT_ID") {
+            eventsJson = withLastPut(eventsJson, EVENT_ID)
+            respondJson(
+                Json
+                    .parseToJsonElement(eventsJson)
+                    .jsonArray
+                    .single()
+                    .toString(),
+            )
+        }
+    }
+
+    /** Applies each PUT of workout [WORKOUT_ID] to what later reads of [workoutsJson] serve, as intervals.icu does. */
+    private fun routeWorkoutPut() =
+        server.on(HttpMethod.Put, "/athlete/$ATHLETE/workouts/$WORKOUT_ID") {
+            workoutsJson = withLastPut(workoutsJson, WORKOUT_ID)
+            respondJson("""{"id":$WORKOUT_ID}""")
+        }
+
+    /** The JSON array [listed] with the object [id] holding every field the last request's body sent. */
+    private fun withLastPut(
+        listed: String,
+        id: Long,
+    ): String {
+        val sent = Json.parseToJsonElement(server.requests.last().body).jsonObject
+        return JsonArray(
+            Json.parseToJsonElement(listed).jsonArray.map {
+                if (it.jsonObject["id"]?.jsonPrimitive?.content == "$id") JsonObject(it.jsonObject + sent) else it
+            },
+        ).toString()
+    }
 
     @Test
     fun `AC 95 analysis with rule-triggering fixtures yields suggestions and sends no write`() =
@@ -1089,11 +1152,11 @@ class SuggestionsHolderTest {
         runTest {
             val record = PlanRecord(folderId = FOLDER_ID, ownerId = ATHLETE, athleteId = ATHLETE, method = MethodId.DANIELS.name)
             PreferencesStore(prefsFile).update { it.copy(plans = mapOf(FOLDER_ID.toString() to record)) }
-            server.onJson(HttpMethod.Put, "/athlete/$ATHLETE/workouts/$WORKOUT_ID", body = """{"id":$WORKOUT_ID}""")
-            server.on(HttpMethod.Put, "/athlete/$ATHLETE/training-plan") { respondJson(server.requests.last().body) }
+            routeWorkoutPut()
             workoutsJson =
                 """[{"id":$WORKOUT_ID,"folder_id":$FOLDER_ID,"day":${folderStart.until(today).days},""" +
                 """"name":"Easy 5.0 mi","description":"- Easy 50m"}]"""
+            serveWorkoutEvent()
             val holder = holder(athletes = listOf(ATHLETE, OTHER_ATHLETE))
             holder.analyse().join()
 
@@ -1103,7 +1166,7 @@ class SuggestionsHolderTest {
 
             val writes = server.writes().map { it.method to it.path }
             assertTrue("PUT" to "/athlete/$ATHLETE/workouts/$WORKOUT_ID" in writes, "$writes")
-            assertTrue("PUT" to "/athlete/$ATHLETE/training-plan" in writes, "$writes")
+            assertTrue("PUT" to "/athlete/$ATHLETE/events/$EVENT_ID" in writes, "$writes")
             assertTrue(server.requests.none { OTHER_ATHLETE in it.path && it.method != "GET" }, "${server.requests}")
         }
 
@@ -1131,7 +1194,7 @@ class SuggestionsHolderTest {
                 workoutsJson = served(body["name"]!!.jsonPrimitive.content, body["description"]!!.jsonPrimitive.content)
                 respondJson("""{"id":$WORKOUT_ID}""")
             }
-            server.on(HttpMethod.Put, "/athlete/$ATHLETE/training-plan") { respondJson(server.requests.last().body) }
+            serveWorkoutEvent()
             val holder = holder()
             holder.analyse().join()
             assertNull(checkNotNull(holder.state.value.context).accept)
@@ -1143,7 +1206,6 @@ class SuggestionsHolderTest {
 
             holder.accept(edit(today)).join()
 
-            // This fake serves no calendar event, so only that structural check may fail.
             val report =
                 when (val result = holder.state.value.result) {
                     is AcceptResult.Success -> result.report
@@ -1153,7 +1215,7 @@ class SuggestionsHolderTest {
             val byName = report.checks.associate { it.name to it.status }
             assertEquals(CheckStatus.INFO, byName[CheckNames.TITLE], "$report")
             assertEquals(CheckStatus.INFO, byName[CheckNames.PACE_TARGET], "$report")
-            assertEquals(setOf(CheckNames.CALENDAR), report.failing.map { it.name }.toSet(), "$report")
+            assertEquals(emptyList(), report.failing, "$report")
         }
 
     @Test
@@ -1166,16 +1228,17 @@ class SuggestionsHolderTest {
             workoutsJson =
                 """[{"id":$WORKOUT_ID,"folder_id":$FOLDER_ID,"day":${folderStart.until(today).days},""" +
                 """"name":"Easy 5.0 mi","description":"- Easy 50m"}]"""
+            eventsJson = workoutEventJson()
             val holder = holder()
             holder.analyse().join()
             val wellnessReads = { server.requests.count { it.path == "/athlete/$ATHLETE/wellness" } }
             val before = wellnessReads()
 
-            // The training-plan PUT is unrouted, so it fails after the workout PUT went through.
+            // The event PUT is unrouted, so it fails after the workout PUT went through, which is then restored.
             holder.accept(edit(today)).join()
 
-            val result = assertIs<AcceptResult.Failure>(holder.state.value.result, "${holder.state.value}")
-            assertTrue(result.written.isNotEmpty())
+            assertIs<AcceptResult.Failure>(holder.state.value.result, "${holder.state.value}")
+            assertEquals(2, server.writes().count { it.path == "/athlete/$ATHLETE/workouts/$WORKOUT_ID" }, "${server.writes()}")
             assertEquals(before + 1, wellnessReads())
         }
 
@@ -1232,8 +1295,8 @@ class SuggestionsHolderTest {
             PreferencesStore(prefsFile).update {
                 it.copy(plans = mapOf(FOLDER_ID.toString() to record), athletes = mapOf(ATHLETE to injured))
             }
-            server.onJson(HttpMethod.Put, "/athlete/$ATHLETE/workouts/$WORKOUT_ID", body = """{"id":$WORKOUT_ID}""")
-            server.on(HttpMethod.Put, "/athlete/$ATHLETE/training-plan") { respondJson(server.requests.last().body) }
+            routeWorkoutPut()
+            serveWorkoutEvent()
             val holder = holder()
             holder.analyse().join()
             val edit = checkNotNull(holder.state.value.context).suggestions.single { it.targetWorkoutId == WORKOUT_ID }
@@ -1279,6 +1342,7 @@ class SuggestionsHolderTest {
         const val FOLDER_ID = 400L
         const val OTHER_FOLDER_ID = 401L
         const val WORKOUT_ID = 4000L
+        const val EVENT_ID = 94000L
         const val INJURY_SCORE = 3
         const val LONG_RUN_M = 16000.0
         const val EASY_ID = 4001L

@@ -32,8 +32,8 @@ class WriteResultsTest {
         assertEquals("3 workouts written · 2 of 2 checks pass", createdDetail(applied.copy(applied = false), info))
         val failing = VerificationReport(listOf(CheckResult("Volume", CheckStatus.FAIL, "over")))
         assertEquals(
-            "1 workout written · plan applied again",
-            acceptedDetail(listOf(WrittenObject(WrittenObject.WORKOUT, "1"), WrittenObject(WrittenObject.TRAINING_PLAN, "i1")), failing),
+            "1 workout written · calendar event updated",
+            acceptedDetail(listOf(WrittenObject(WrittenObject.WORKOUT, "1"), WrittenObject(WrittenObject.EVENT, "9")), failing),
         )
         assertEquals("Applied to Alex Rivera's calendar.", appliedHeadline("Alex Rivera"))
     }

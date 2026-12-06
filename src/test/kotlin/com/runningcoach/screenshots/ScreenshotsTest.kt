@@ -639,7 +639,7 @@ class ScreenshotsTest {
             CreateResult.Success(FOLDER + 1, List(ADDED_COUNT) { it.toLong() }, applied = true, report = report, folderName = PLAN_NAME)
         val accepted =
             AcceptResult.Success(
-                listOf(WrittenObject(WrittenObject.WORKOUT, "1001"), WrittenObject(WrittenObject.TRAINING_PLAN, OWNER)),
+                listOf(WrittenObject(WrittenObject.WORKOUT, "1001"), WrittenObject(WrittenObject.EVENT, "9001")),
                 report,
             )
         // The sheet lists the first four replaced days, then every one on Show all, before anything is written.

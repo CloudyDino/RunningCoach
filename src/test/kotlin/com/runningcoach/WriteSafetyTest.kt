@@ -98,7 +98,7 @@ class WriteSafetyTest {
                     setOf("app/AcceptService.kt", "app/MoveService.kt"),
                 ),
             "applyTrainingPlan" to
-                Allowed("put(", "\"/athlete/\${segment(athleteId)}/training-plan\"", setOf("app/AcceptService.kt", "app/PlanWriter.kt")),
+                Allowed("put(", "\"/athlete/\${segment(athleteId)}/training-plan\"", setOf("app/PlanWriter.kt")),
             "updateSportSettings" to
                 Allowed("put(", "\"/athlete/\${segment(athleteId)}/sport-settings/\$settingsId\"", setOf("app/ThresholdWriter.kt")),
             "deleteEvent" to
@@ -107,7 +107,12 @@ class WriteSafetyTest {
                     "\"/athlete/\${segment(athleteId)}/events/\$eventId\", emptyMap(), null",
                     setOf("app/PlanWriter.kt", "app/WorkoutDeleteService.kt", "app/AvailabilityService.kt"),
                 ),
-            "updateEvent" to Allowed("put(", "\"/athlete/\${segment(athleteId)}/events/\$eventId\", body", setOf("app/MoveService.kt")),
+            "updateEvent" to
+                Allowed(
+                    "put(",
+                    "\"/athlete/\${segment(athleteId)}/events/\$eventId\", body",
+                    setOf("app/AcceptService.kt", "app/MoveService.kt"),
+                ),
             "createAvailabilityEvent" to
                 Allowed("postWithDuplicateCheck(", "\"/athlete/\${segment(athleteId)}/events\", body", setOf("app/AvailabilityService.kt")),
             "updateAvailabilityEvent" to
@@ -306,20 +311,37 @@ class WriteSafetyTest {
     }
 
     @Test
-    fun `move AC 137 and 138 the event update changes one event by id with no query, called only from MoveService`() {
+    fun `move AC 137 and 138 the event update changes one event by id with no query, called only from Move and Accept`() {
         val client = sources("data").getValue("data/IntervalsClient.kt")
 
         assertTrue("put(\"/athlete/\${segment(athleteId)}/events/\$eventId\", body)" in clientBodies(client).getValue("updateEvent"))
         // However referenced (`client.updateEvent(…)`, `client::updateEvent`, `with(client) { updateEvent(…) }`), only
-        // its definition and MoveService's send and restore name it.
+        // its definition and MoveService's and AcceptService's sends and restores name it.
         assertEquals(
             listOf(
+                "app/AcceptService.kt: runCatchingApi { session.client.updateEvent(athleteId, it.id, original) } != null",
+                "app/AcceptService.kt: session.client.updateEvent(athleteId, event.id, body)",
                 "app/MoveService.kt: restore = { session.client.updateEvent(athleteId, event.id, original) },",
                 "app/MoveService.kt: send = { session.client.updateEvent(athleteId, event.id, body) },",
                 "data/IntervalsClient.kt: suspend fun updateEvent(",
             ),
             codeLines(sources(), eventUpdateReference).sorted(),
         )
+    }
+
+    @Test
+    fun `move AC 137 a seeded event update outside MoveService and AcceptService is a caller the matrix does not allow`() {
+        val repo = dir.toFile()
+        listOf("AcceptService", "MoveService", "PlanWriter").forEach { name ->
+            File(repo, "src/main/kotlin/com/runningcoach/app/$name.kt").apply {
+                parentFile.mkdirs()
+                writeText("session.client.updateEvent(athleteId, eventId, body)")
+            }
+        }
+
+        val callers = codeLines(sources(repo = repo), eventUpdateReference).map { it.substringBefore(": ") }.toSet()
+
+        assertEquals(setOf("app/PlanWriter.kt"), callers - matrix.getValue("updateEvent").callers)
     }
 
     @Test

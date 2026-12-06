@@ -1098,19 +1098,23 @@ class MoveServiceTest {
             )
         }
 
-    @Test
-    fun `move C TEST-1 AC 153 after a saved move whose events kept their links, an Accept on the applied plan sends nothing`() =
+    @ParameterizedTest
+    @ValueSource(strings = ["KEPT", "DROPPED"])
+    fun `move C TEST-1 AC 153 after a saved move an Accept on the moved workout edits its one event in place, adding none`(kept: String) =
         runTest {
-            Intervals()
+            val intervals = Intervals().apply { link = Link.valueOf(kept) }
             val service = service()
 
             assertIs<MoveSaveResult.Success>(service.save(service.ready(3002, dec(10)), false, ""))
             val record = storedRecord()
             assertEquals(mapOf(3002L to "2026-12-10"), record.movedWorkouts)
-            assertEquals(emptyMap(), record.movedEvents)
+            // An event that kept its links needs no map; one that dropped them is found only through it (AC 101).
+            val mapped = if (kept == "DROPPED") mapOf(9002L to MovedEventRecord(3002, COACHED)) else emptyMap()
+            assertEquals(mapped, record.movedEvents)
             val moveWrites = writes()
+            val eventCount = intervals.events.size
 
-            // An edit of Wed 16 Dec's run, built from the folder and record as an analysis reads them after the move.
+            // An edit of the moved run, now Thu 10 Dec, built from the folder and record as an analysis reads them after the move.
             val workouts = session.folderWorkouts(FOLDER_ID)
             val prefs = store.load()
             val context =
@@ -1125,21 +1129,25 @@ class MoveServiceTest {
                     analysedSettings = prefs.settings(COACHED).forAccept(),
                     analysedRecord = prefs.plans.getValue(FOLDER_ID.toString()),
                 )
-            val target = workouts.single { it.id == 3005L }
+            val target = workouts.single { it.id == 3002L }
             val edit =
                 syntheticSuggestion(
                     ruleId = "§6 rule 1",
                     targetWorkoutId = target.id,
-                    targetDate = dec(16),
+                    targetDate = dec(10),
                     before = RulesEngine.snapshot(target),
                     after = WorkoutSnapshot(target.name, null, "- 4mi easy"),
                 )
 
             val result = AcceptService(session, VerificationRunner(session)).accept(edit, context, COACHED)
 
-            assertEquals(AcceptResult.NotWritable(AcceptService.MOVED_PLAN_REASON), result)
-            assertEquals(moveWrites, writes())
-            assertTrue(server.requests.none { it.path.endsWith("/training-plan") && it.method != "GET" }, "${server.writes()}")
+            assertTrue(result is AcceptResult.Success || result is AcceptResult.VerificationFailed, "$result")
+            assertEquals(moveWrites + listOf("PUT /athlete/$OWNER/workouts/3002", "PUT /athlete/$COACHED/events/9002"), writes())
+            val event = intervals.event(3002)
+            assertEquals(listOf("2026-12-10T00:00:00", "- 4mi easy"), listOf(event.start, event.description))
+            assertEquals(if (kept == "DROPPED") listOf(null, null) else listOf(FOLDER_ID, 3002L), listOf(event.folderId, event.workoutId))
+            assertEquals(eventCount, intervals.events.size)
+            assertEquals(mapped, storedRecord().movedEvents)
         }
 
     private fun movedEvents() =

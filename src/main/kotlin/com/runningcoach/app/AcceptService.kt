@@ -1,15 +1,19 @@
 package com.runningcoach.app
 
 import com.runningcoach.data.AcceptedDeviationRecord
+import com.runningcoach.data.EventDto
+import com.runningcoach.data.EventUpdateDto
 import com.runningcoach.data.IntervalsApiException
-import com.runningcoach.data.TrainingPlanDto
 import com.runningcoach.data.WorkoutUpdateDto
+import com.runningcoach.domain.CalendarEvent
+import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RulesEngine
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.VerificationScope
 import com.runningcoach.domain.WorkoutSnapshot
-import java.time.DayOfWeek
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 sealed interface AcceptResult {
@@ -59,12 +63,11 @@ class AcceptService(
 ) {
     /**
      * Writes [suggestion]'s edit for [athleteId] (the athlete [ctx] was analysed for) under its write lock: the workout
-     * PUT under the owner with the suggestion's after text, then, for the applied plan, the apply PUT with the pre-edit
-     * plan id and applied start date unless another was applied meanwhile (AC 97, 99), then the read-back. Events are
-     * never written (AC 98); the first failed request stops the sequence. Advisory, past-dated, the applied plan with
-     * no Monday applied start to re-apply it from (AC 104), or one whose record holds a moved workout or event (move SPEC
-     * AC 135) or a deleted workout (availability SPEC-6): NotWritable; inputs changed since [ctx]'s analysis: Stale.
-     * Nothing is written in any of these cases.
+     * PUT under the owner with the suggestion's after text, then, for the applied plan, the PUT of the workout's one
+     * calendar event in place ([writeEvent]), then the read-back. The plan is never re-applied, so a moved or deleted
+     * workout stays as it is; the first failed request stops the sequence. Advisory, past-dated (AC 104), or the applied
+     * plan's workout without exactly one calendar event, or whose calendar could not be read: NotWritable; inputs changed
+     * since [ctx]'s analysis: Stale. Nothing is written in any of these cases.
      */
     suspend fun accept(
         suggestion: Suggestion,
@@ -89,7 +92,8 @@ class AcceptService(
         val pre = session.trainingPlan(athleteId)
         // Checked under the lock, so a Busy accept sends nothing; today reuses the pre-edit read.
         val date = suggestion.targetDate
-        if (date == null || date < session.today(pre)) return AcceptResult.NotWritable(PAST_WORKOUT_REASON)
+        val today = session.today(pre)
+        if (date == null || date < today) return AcceptResult.NotWritable(PAST_WORKOUT_REASON)
         // An edit built from inputs that changed since [ctx]'s analysis (any workout, notes included, the athlete's settings
         // or the folder's record) must not be written, nor one whose workout no longer reads as the suggestion saw it.
         val read = session.analysedFolder(ctx, athleteId) ?: return AcceptResult.Stale
@@ -100,25 +104,19 @@ class AcceptService(
                 before.name == suggestion.before?.name &&
                 before.text == suggestion.before?.text
         if (!unchanged) return AcceptResult.Stale
-        // The applied plan is re-applied from the start it is applied at, so the edit never moves its calendar; without
-        // a Monday applied start there is no start to re-apply it from that is not a guess (docs/DOMAIN.md).
-        val appliedStart =
+        // The applied plan's calendar is edited in the workout's own event, found before anything is written.
+        val event =
             if (pre.trainingPlanId == ctx.folderId) {
-                pre.trainingPlanStartDate
-                    ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-                    ?.takeIf { it.dayOfWeek == DayOfWeek.MONDAY }
-                    ?: return AcceptResult.NotWritable(noMondayAppliedStartReason(pre.trainingPlanStartDate))
+                val events =
+                    try {
+                        workoutEvents(read, workoutId, today, athleteId)
+                    } catch (e: IntervalsApiException) {
+                        return AcceptResult.NotWritable(EVENTS_UNREAD_REASON)
+                    }
+                events.singleOrNull() ?: return AcceptResult.NotWritable(eventCountReason(events.size))
             } else {
                 null
             }
-        // Re-applying a plan whose workouts were moved by hand could add their events again (move SPEC AC 135, 153), and one
-        // with a deleted workout could bring it back (availability SPEC-6).
-        if (appliedStart != null && read.record?.let { it.movedWorkouts.isNotEmpty() || it.movedEvents.isNotEmpty() } == true) {
-            return AcceptResult.NotWritable(MOVED_PLAN_REASON)
-        }
-        if (appliedStart != null && read.record?.deletedWorkouts?.isNotEmpty() == true) {
-            return AcceptResult.NotWritable(PLAN_DELETION_REASON)
-        }
 
         val workoutCall = "PUT /athlete/$ownerId/workouts/$workoutId"
         val workout = WrittenObject(WrittenObject.WORKOUT, workoutId.toString())
@@ -127,9 +125,10 @@ class AcceptService(
         } catch (e: IntervalsApiException) {
             return writeFailure(workoutCall, emptyList(), workout, e)
         }
-        val written = mutableListOf(workout)
+        event?.let { e -> writeEvent(athleteId, current, after, e)?.let { return it } }
+        val written = listOfNotNull(workout, event?.let { WrittenObject(WrittenObject.EVENT, it.id.toString()) })
         // The record follows the written workout before the read-back, so its report neither lists nor is waived by a
-        // deviation the edit ends; failing, it stops neither the re-apply nor the read-back, and the result says so.
+        // deviation the edit ends; failing, it does not stop the read-back, and the result says so.
         val dropped =
             try {
                 dropDeviations(ctx, workoutId)
@@ -141,12 +140,154 @@ class AcceptService(
         // Once the workout is written, every later failure is reported with it rather than thrown past it.
         val result =
             try {
-                afterWorkoutPut(ctx, workoutId, athleteId, pre, appliedStart, written)
+                val report =
+                    verifier.run(
+                        ctx.folderId,
+                        ctx.expectedWorkoutCount,
+                        ctx.method,
+                        ctx.raceDate,
+                        VerificationScope.AfterAccept(workoutId, ctx.preEditLongRunFlagged, ctx.preEditStartDate),
+                        athleteId,
+                    )
+                if (report.passed) AcceptResult.Success(written, report) else AcceptResult.VerificationFailed(written, report)
             } catch (e: IntervalsApiException) {
                 val call = "${e.method} ${e.path}"
-                AcceptResult.Failure(call, written.toList(), "$call failed after the workout was written (${e.message}).")
+                AcceptResult.Failure(call, written, "$call failed after the workout was written (${e.message}).")
             }
         return if (dropped) result else result.withDeviationsUnstored()
+    }
+
+    /**
+     * [athleteId]'s WORKOUT events from [today] on of [read]'s workout [workoutId]: linked to it, or, without a plan link
+     * of their own, mapped to it by the plan record (move SPEC AC 101).
+     */
+    private suspend fun workoutEvents(
+        read: AnalysedRead,
+        workoutId: Long,
+        today: LocalDate,
+        athleteId: String,
+    ): List<EventDto> {
+        val raw = session.client.getEvents(athleteId, today, today.plusYears(FUTURE_EVENT_YEARS))
+        val mapped = MovedEvents.of(read.record, read.folder.id, session.ownerId, athleteId, raw.map(DtoMapping::event))
+        return raw.filter {
+            it.category == CalendarEvent.WORKOUT &&
+                ((it.planFolderId == read.folder.id && it.planWorkoutId == workoutId) || mapped[it.id] == workoutId)
+        }
+    }
+
+    /**
+     * Writes [after] into [event], the applied plan's calendar event of [workout] (as read before its PUT), in place, as
+     * MoveService does: the same event, its date, category and plan links kept, the links sent as it holds them. Then
+     * reads both back. Once the event PUT fails, either reads back otherwise or the Accept stops, [workout] is restored to
+     * its pre-edit text, and [event] too when it may have been written; the failure says what was restored. Null when
+     * both read back as written.
+     */
+    private suspend fun writeEvent(
+        athleteId: String,
+        workout: PlanWorkout,
+        after: WorkoutSnapshot,
+        event: EventDto,
+    ): AcceptResult.Failure? {
+        val call = "PUT /athlete/$athleteId/events/${event.id}"
+        val body =
+            EventUpdateDto(
+                name = after.name,
+                description = after.text,
+                planFolderId = event.planFolderId,
+                planWorkoutId = event.planWorkoutId,
+            )
+        try {
+            try {
+                session.client.updateEvent(athleteId, event.id, body)
+            } catch (e: IntervalsApiException) {
+                return restored(athleteId, workout, event.takeIf { e.mayHaveLanded }, call, "$call failed (${e.message}).")
+            }
+            val (readCall, what) = readBackMismatch(athleteId, workout, after, event) ?: return null
+            return restored(athleteId, workout, event, readCall, "$what did not read back as written.")
+        } catch (e: IntervalsApiException) {
+            val failed = "${e.method} ${e.path}"
+            val written = listOf(WrittenObject(WrittenObject.WORKOUT, "${workout.id}"), WrittenObject(WrittenObject.EVENT, "${event.id}"))
+            return AcceptResult.Failure(
+                failed,
+                written,
+                "The workout and its calendar event were written, but $failed failed (${e.message}).",
+            )
+        } catch (e: Throwable) {
+            // Cancelled, or stopped by anything but a failed call, it restores both before the lock is released.
+            val failure = restored(athleteId, workout, event, call, "The Accept stopped (${e::class.simpleName}).")
+            session.services.logger("Accept stopped: ${failure.message}")
+            throw e
+        }
+    }
+
+    /** The read-back call and the object, of [workout] then [event], that does not hold [after] as written, or null. */
+    private suspend fun readBackMismatch(
+        athleteId: String,
+        workout: PlanWorkout,
+        after: WorkoutSnapshot,
+        event: EventDto,
+    ): Pair<String, String>? {
+        val back = session.folderWorkouts(workout.folderId).firstOrNull { it.id == workout.id }
+        if (back?.name != after.name || back.description != after.text) {
+            return "GET /athlete/${session.ownerId}/workouts" to "workout ${workout.id}"
+        }
+        val date = DtoMapping.event(event).date
+        val read = session.client.getEvents(athleteId, date, date).firstOrNull { it.id == event.id }
+        val kept =
+            read?.category == event.category &&
+                read.startDateLocal == event.startDateLocal &&
+                read.planFolderId == event.planFolderId &&
+                read.planWorkoutId == event.planWorkoutId
+        return if (kept && read?.name == after.name && read.description == after.text) {
+            null
+        } else {
+            "GET /athlete/$athleteId/events" to "calendar event ${event.id}"
+        }
+    }
+
+    /**
+     * [failedCall] failed as [head] says after [workout]'s PUT: [event], when given, then [workout] restored to what they
+     * held before the edit, to the end even once cancelled, as MoveService restores. Whatever could not be restored is
+     * listed as written.
+     */
+    private suspend fun restored(
+        athleteId: String,
+        workout: PlanWorkout,
+        event: EventDto?,
+        failedCall: String,
+        head: String,
+    ): AcceptResult.Failure {
+        val ownerId = session.ownerId
+        // A body without a description keeps the edited one, so one that had none is restored to an empty one.
+        val left =
+            withContext(NonCancellable) {
+                val eventLeft =
+                    event?.takeUnless {
+                        val original =
+                            EventUpdateDto(
+                                name = it.name,
+                                description = it.description.orEmpty(),
+                                planFolderId = it.planFolderId,
+                                planWorkoutId = it.planWorkoutId,
+                            )
+                        runCatchingApi { session.client.updateEvent(athleteId, it.id, original) } != null
+                    }
+                val original = WorkoutUpdateDto(workout.name, workout.description.orEmpty())
+                val workoutLeft = runCatchingApi { session.client.updateWorkout(ownerId, workout.id, original) } == null
+                listOfNotNull(
+                    eventLeft?.let { WrittenObject(WrittenObject.EVENT, "${it.id}") },
+                    WrittenObject(WrittenObject.WORKOUT, "${workout.id}").takeIf { workoutLeft },
+                )
+            }
+        val restoredOnes = listOfNotNull(event?.let { "calendar event ${it.id}" }, "workout ${workout.id}")
+        val message =
+            if (left.isEmpty()) {
+                "$head Restored ${restoredOnes.joinToString(" and ")} to the text before the edit."
+            } else {
+                "$head Restoring ${left.joinToString(" and ") { "${it.type} ${it.id}" }} failed, so the workout and its calendar " +
+                    "event may disagree; check them in intervals.icu."
+            }
+        return AcceptResult.Failure(failedCall, left, message)
     }
 
     /** This result once the edited workout's accepted deviations could not be dropped from its plan record. */
@@ -183,64 +324,20 @@ class AcceptService(
         }
     }
 
-    /** The re-apply, when [appliedStart], the applied plan's start, is set, then the read-back. */
-    private suspend fun afterWorkoutPut(
-        ctx: AcceptContext,
-        workoutId: Long,
-        athleteId: String,
-        pre: TrainingPlanDto,
-        appliedStart: LocalDate?,
-        written: MutableList<WrittenObject>,
-    ): AcceptResult {
-        if (appliedStart != null) {
-            val applyCall = "PUT /athlete/$athleteId/training-plan"
-            // Another client may have applied a different plan since the pre-edit read; re-applying would undo it.
-            val current = session.trainingPlan(athleteId)
-            if (current.trainingPlanId != pre.trainingPlanId || current.trainingPlanStartDate != pre.trainingPlanStartDate) {
-                val message = "$applyCall was not sent (the applied plan changed during the edit)."
-                return AcceptResult.Failure(applyCall, written.toList(), message)
-            }
-            try {
-                session.client.applyTrainingPlan(athleteId, ctx.folderId, appliedStart)
-            } catch (e: IntervalsApiException) {
-                return writeFailure(applyCall, written.toList(), WrittenObject(WrittenObject.TRAINING_PLAN, athleteId), e)
-            }
-            written += WrittenObject(WrittenObject.TRAINING_PLAN, athleteId)
-        }
-
-        val report =
-            verifier.run(
-                ctx.folderId,
-                ctx.expectedWorkoutCount,
-                ctx.method,
-                ctx.raceDate,
-                VerificationScope.AfterAccept(workoutId, ctx.preEditLongRunFlagged, ctx.preEditStartDate),
-                athleteId,
-            )
-        val list = written.toList()
-        return if (report.passed) AcceptResult.Success(list, report) else AcceptResult.VerificationFailed(list, report)
-    }
-
     companion object {
         /** [AcceptResult.NotWritable.reason] for a workout dated before today, or undated (AC 104). */
         const val PAST_WORKOUT_REASON = "workout is dated before today"
 
-        /** [AcceptResult.NotWritable.reason] for the applied plan once a workout of it was moved (move SPEC AC 135). */
-        const val MOVED_PLAN_REASON =
-            "this plan has manually moved workouts, so re-applying it could duplicate calendar events; move it in intervals.icu or " +
-                "replace the plan"
-
-        /** Why an Accept on the applied plan is refused once a workout of it was deleted (availability SPEC-6). */
-        const val PLAN_DELETION_REASON = "this plan has a deleted workout, so re-applying it could bring it back; replace the plan instead"
+        /** [AcceptResult.NotWritable.reason] for the applied plan when the athlete's calendar could not be read. */
+        const val EVENTS_UNREAD_REASON = "the athlete's calendar couldn't be read to find this workout's event; try again"
 
         /** What an Accept says when the workout was written but its accepted deviations could not be dropped (move SPEC AC 152). */
         const val DEVIATIONS_NOT_DROPPED = "Change applied; couldn't update its accepted deviations in the preferences file."
 
-        /** [AcceptResult.NotWritable.reason] for the applied plan when its applied start, [applied], is missing or not a Monday. */
-        fun noMondayAppliedStartReason(applied: String?): String {
-            val start = if (applied == null) "has no start date" else "starts on $applied, not a Monday"
-            return "the applied plan $start, so re-applying it after the edit could move its workouts; apply it from a " +
-                "Monday in intervals.icu, then analyse again"
+        /** [AcceptResult.NotWritable.reason] for the applied plan's workout with [count] calendar events, not one. */
+        fun eventCountReason(count: Int): String {
+            val found = if (count == 0) "has no calendar event" else "has $count calendar events"
+            return "this workout $found, so the calendar can't be changed with it; check it in intervals.icu"
         }
     }
 }

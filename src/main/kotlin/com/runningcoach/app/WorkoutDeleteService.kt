@@ -520,14 +520,6 @@ class WorkoutDeleteService(
         workoutId: Long,
     ): Boolean = session.folderWorkouts(folderId).any { it.id == workoutId }
 
-    /** [block]'s value, or null when its GET failed. */
-    private suspend fun <T> runCatchingApi(block: suspend () -> T): T? =
-        try {
-            block()
-        } catch (e: IntervalsApiException) {
-            null
-        }
-
     /** Stores [transform] of folder [folderId]'s record, when there is one. */
     private suspend fun record(
         folderId: Long,

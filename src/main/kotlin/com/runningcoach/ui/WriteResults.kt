@@ -55,7 +55,7 @@ internal fun createdDetail(
     ).joinToString(" · ")
 }
 
-/** The receipt's muted line for an Accept that wrote [written]: the workout, the plan applied again, or the threshold setting. */
+/** The receipt's muted line for an Accept that wrote [written]: the workout, its calendar event, or the threshold setting. */
 internal fun acceptedDetail(
     written: List<WrittenObject>,
     report: VerificationReport,
@@ -63,7 +63,7 @@ internal fun acceptedDetail(
     val workouts = written.count { it.type == WrittenObject.WORKOUT }
     return listOfNotNull(
         workouts.takeIf { it > 0 }?.let { "${countOf(it, "workout")} written" },
-        "plan applied again".takeIf { written.any { it.type == WrittenObject.TRAINING_PLAN } },
+        "calendar event updated".takeIf { written.any { it.type == WrittenObject.EVENT } },
         "Run threshold pace changed".takeIf { written.any { it.type == WrittenObject.SPORT_SETTINGS } },
         checksPassed(report),
     ).joinToString(" · ")

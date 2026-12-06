@@ -18,6 +18,7 @@ import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.CheckNames
 import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.DanielsMethod
+import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanWorkout
@@ -78,7 +79,7 @@ class AcceptServiceTest {
 
     /** A stateful stand-in for the owner's folder [FOLDER_ID] and the coached athlete's applied plan. */
     private inner class Intervals(
-        var appliedPlanId: Long? = FOLDER_ID,
+        val appliedPlanId: Long? = FOLDER_ID,
         val appliedStart: String? = FOLDER_START.toString(),
         private val failWorkoutPut: Boolean = false,
         var workoutDay: Int = WORKOUT_DAY,
@@ -90,7 +91,21 @@ class AcceptServiceTest {
         var otherWorkoutDay = 0
         var unreadablePut = false
         var failEvents = false
-        var servedEvents = true
+
+        // The athlete's events of the edited workout: its own one, with or without its plan links, then linked copies.
+        var matchingEvents = 1
+        var eventLinked = true
+        var eventName = derivedTitle
+        var eventDescription: String? = null
+        var otherEventServed = true
+
+        // A status every event PUT answers instead of applying it, or whether an OK one is not applied.
+        var eventPutStatus: HttpStatusCode? = null
+        var eventPutIgnored = false
+        val eventPutStarted = CompletableDeferred<Unit>()
+
+        // Holds the first event PUT until completed.
+        var releaseEventPut: CompletableDeferred<Unit>? = null
         var putStarted = CompletableDeferred<Unit>()
         var releasePut: CompletableDeferred<Unit>? = null
         val verifyStarted = CompletableDeferred<Unit>()
@@ -122,18 +137,38 @@ class AcceptServiceTest {
                 releasePut?.await()
                 if (failWorkoutPut) return@on respondJson("{}", HttpStatusCode.ServiceUnavailable)
                 workoutName = body["name"]!!.jsonPrimitive.content
+                body["description"]?.let { description = it.jsonPrimitive.content }
                 respondJson(if (unreadablePut) "not json" else """{"id":$WORKOUT_ID}""")
             }
-            server.on(HttpMethod.Put, "/athlete/$COACHED/training-plan") { respondJson(server.requests.last().body) }
             server.on(HttpMethod.Get, "/athlete/$COACHED/events") {
                 if (failEvents) return@on respondJson("{}", HttpStatusCode.BadRequest)
-                if (!servedEvents) return@on respondJson("[]")
-                respondJson(
-                    """[{"id":$EVENT_ID,"category":"WORKOUT","start_date_local":"${workoutDate}T00:00:00","name":"$workoutName",""" +
-                        """"plan_folder_id":$FOLDER_ID,"plan_workout_id":$WORKOUT_ID}""" +
-                        (if (otherWorkout) ",${otherEvent()}]" else "]"),
-                )
+                val own = (0 until matchingEvents).map { eventJson(EVENT_ID + 2 * it, linked = eventLinked || it > 0) }
+                respondJson((own + listOfNotNull(otherEvent().takeIf { otherWorkout && otherEventServed })).joinToString(",", "[", "]"))
             }
+            server.on(HttpMethod.Put, "/athlete/$COACHED/events/\\d+") {
+                val body = lastBody()
+                releaseEventPut?.let {
+                    releaseEventPut = null
+                    eventPutStarted.complete(Unit)
+                    it.await()
+                }
+                eventPutStatus?.let { return@on respondJson("{}", it) }
+                if (!eventPutIgnored) {
+                    eventName = body["name"]!!.jsonPrimitive.content
+                    eventDescription = body["description"]!!.jsonPrimitive.content
+                }
+                respondJson(eventJson(EVENT_ID, eventLinked))
+            }
+        }
+
+        private fun eventJson(
+            id: Long,
+            linked: Boolean,
+        ): String {
+            val date = FOLDER_START.plusDays(workoutDay.toLong())
+            val links = if (linked) ""","plan_folder_id":$FOLDER_ID,"plan_workout_id":$WORKOUT_ID""" else ""
+            return """{"id":$id,"category":"WORKOUT","start_date_local":"${date}T00:00:00","name":${JsonPrimitive(eventName)},""" +
+                """"description":${JsonPrimitive(eventDescription)}$links}"""
         }
 
         private fun lastBody() = Json.parseToJsonElement(server.requests.last().body).jsonObject
@@ -209,7 +244,7 @@ class AcceptServiceTest {
     ) = server.requests.indexOfFirst { it.method == method && it.path == path }
 
     @Test
-    fun `AC 82 (2a-features) accepting a Limited card sends one workout PUT and the re-apply, no POST, no DELETE and no folder`() =
+    fun `AC 82 (2a-features) accepting a Limited card sends one workout PUT and its event PUT, no POST, no DELETE and no folder`() =
         runTest {
             // The served run, 30 min easy, on a day a 20 min LIMITED away period covers: shortened to its cap.
             val text = "- Easy 30m 9:00/mi-10:00/mi Pace intensity=active"
@@ -245,49 +280,52 @@ class AcceptServiceTest {
 
             assertTrue(result is AcceptResult.Success || result is AcceptResult.VerificationFailed, "$result")
             assertEquals(
-                listOf("PUT /athlete/$OWNER/workouts/$WORKOUT_ID", "PUT /athlete/$COACHED/training-plan"),
+                listOf("PUT /athlete/$OWNER/workouts/$WORKOUT_ID", "PUT /athlete/$COACHED/events/$EVENT_ID"),
                 server.writes().map { "${it.method} ${it.path}" },
             )
         }
 
     @Test
-    fun `AC 97 accept puts the workout under the owner then re-applies the coached plan with the pre-edit GET values`() =
+    fun `AC 97 accept puts the workout under the owner then the coached athlete's event in place, and never re-applies`() =
         runTest {
-            // Applied in intervals.icu a week after its folder start: re-applied there, so no workout moves (docs/DOMAIN.md).
-            Intervals(appliedStart = LATER_MONDAY)
+            val intervals = Intervals()
 
-            service().accept(suggestion(), context)
+            assertIs<AcceptResult.Success>(service().accept(suggestion(), context))
 
             val workoutPut = indexOf("PUT", "/athlete/$OWNER/workouts/$WORKOUT_ID")
-            val planPut = indexOf("PUT", "/athlete/$COACHED/training-plan")
-            val preEditGet = server.requests.take(workoutPut).indexOfLast { it.path == "/athlete/$COACHED/training-plan" }
-            assertTrue(preEditGet in 0 until workoutPut, "${server.requests}")
-            assertTrue(workoutPut < planPut, "${server.requests}")
-            val body = Json.parseToJsonElement(server.requests[planPut].body).jsonObject
-            assertEquals(FOLDER_ID.toString(), body["training_plan_id"]!!.jsonPrimitive.content)
-            assertEquals(LATER_MONDAY, body["training_plan_start_date"]!!.jsonPrimitive.content)
+            val eventPut = indexOf("PUT", "/athlete/$COACHED/events/$EVENT_ID")
+            val eventsGet = server.requests.take(workoutPut).indexOfLast { it.path == "/athlete/$COACHED/events" }
+            assertTrue(eventsGet in 0 until workoutPut, "${server.requests}")
+            assertTrue(workoutPut < eventPut, "${server.requests}")
+            // The event keeps its id, date and category; only its name and description change, its links sent as held.
+            val body = Json.parseToJsonElement(server.requests[eventPut].body).jsonObject
+            assertEquals(setOf("name", "description", "plan_folder_id", "plan_workout_id"), body.keys)
+            assertEquals(
+                listOf("$FOLDER_ID", "$WORKOUT_ID"),
+                listOf("plan_folder_id", "plan_workout_id").map { body[it]!!.jsonPrimitive.content },
+            )
+            assertEquals(derivedTitle to "- Easy 30m 9:00/mi-10:00/mi Pace", intervals.eventName to intervals.eventDescription)
+            assertTrue(server.writes().none { it.path.endsWith("/training-plan") || it.method != "PUT" }, "${server.writes()}")
+        }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["none", "2027-03-03", LATER_MONDAY])
+    fun `accept on the applied plan edits in place whatever its applied start, Monday, another day or none`(applied: String) =
+        runTest {
+            Intervals(appliedStart = applied.takeUnless { it == "none" })
+
+            val result = service().accept(suggestion(), context)
+
+            // The read-back may report the applied start; the edit itself never depends on it.
+            assertTrue(result is AcceptResult.Success || result is AcceptResult.VerificationFailed, "$result")
+            assertEquals(
+                listOf("PUT /athlete/$OWNER/workouts/$WORKOUT_ID", "PUT /athlete/$COACHED/events/$EVENT_ID"),
+                server.writes().map { "${it.method} ${it.path}" },
+            )
         }
 
     @Test
-    fun `accept on the applied plan with no applied start date is not writable and sends no write`() =
-        runTest { assertNoReapplyGuess(applied = null) }
-
-    @Test
-    fun `accept on the applied plan applied from a day other than Monday is not writable and sends no write`() =
-        runTest { assertNoReapplyGuess(applied = FOLDER_START.plusDays(2).toString()) }
-
-    /** An accept on the plan applied from [applied] refuses to guess a start to re-apply it from, before any write. */
-    private suspend fun assertNoReapplyGuess(applied: String?) {
-        Intervals(appliedStart = applied)
-
-        val result = service().accept(suggestion(), context)
-
-        assertEquals(AcceptResult.NotWritable(AcceptService.noMondayAppliedStartReason(applied)), result)
-        assertTrue(server.writes().isEmpty(), "${server.writes()}")
-    }
-
-    @Test
-    fun `AC 141 accept on a plan started on a Wednesday dates the edit from the folder Monday and re-applies from it`() =
+    fun `AC 141 accept on a plan started on a Wednesday dates the edit from the folder Monday and edits its event in place`() =
         runTest {
             // The app applied the plan it created from its folder Monday (PlanWriter), so that is its applied start.
             Intervals(appliedStart = FOLDER_START.toString())
@@ -314,8 +352,10 @@ class AcceptServiceTest {
             val edit = suggestion().copy(targetDate = targetDate)
             val result = assertIs<AcceptResult.Success>(service().accept(edit, context.copy(analysedRecord = record)))
 
-            val body = Json.parseToJsonElement(server.requests[indexOf("PUT", "/athlete/$COACHED/training-plan")].body).jsonObject
-            assertEquals(FOLDER_START.toString(), body["training_plan_start_date"]!!.jsonPrimitive.content)
+            assertEquals(
+                listOf("PUT /athlete/$OWNER/workouts/$WORKOUT_ID", "PUT /athlete/$COACHED/events/$EVENT_ID"),
+                server.writes().map { "${it.method} ${it.path}" },
+            )
             assertEquals(
                 CheckStatus.PASS,
                 result.report.checks
@@ -355,14 +395,20 @@ class AcceptServiceTest {
     @Test
     fun `AC 138 an accept's read-back does not report a plan day before the stored start date missing from the calendar`() =
         runTest {
-            // The calendar has no event for the edited workout's day, which falls before the stored Friday start.
-            Intervals().servedEvents = false
+            // The calendar has no event for the edited workout's day's other run, which falls before the stored Friday start.
+            Intervals().apply {
+                otherWorkout = true
+                otherWorkoutDay = WORKOUT_DAY
+                otherEventServed = false
+            }
             val friday = FOLDER_START.plusDays(4)
             check(workoutDate < friday)
             val record = record(requestedStartDate = friday.toString())
             PreferencesStore(dir.resolve("preferences.json")).update { it.copy(plans = mapOf(FOLDER_ID.toString() to record)) }
+            val other = PlanWorkout(OTHER_WORKOUT_ID, FOLDER_ID, WORKOUT_DAY, "Easy", null, null)
+            val analysedTwo = context.copy(expectedWorkoutCount = 2, analysedWorkouts = analysed() + other, analysedRecord = record)
 
-            val result = assertIs<AcceptResult.Success>(service().accept(suggestion(), context.copy(analysedRecord = record)))
+            val result = assertIs<AcceptResult.Success>(service().accept(suggestion(), analysedTwo))
 
             val calendar = result.report.checks.single { it.name == CheckNames.CALENDAR }
             assertEquals(CheckStatus.PASS, calendar.status, calendar.detail)
@@ -379,15 +425,19 @@ class AcceptServiceTest {
         )
 
     @Test
-    fun `AC 98 accept sends no write to any events path`() =
+    fun `AC 98 accept writes no event but the edited workout's own, by id, and creates or removes none`() =
         runTest {
-            Intervals()
+            Intervals().otherWorkout = true
 
-            service().accept(suggestion(), context)
+            service().accept(suggestion(), context.copy(expectedWorkoutCount = 2, analysedWorkouts = analysed() + otherWorkout()))
 
-            assertTrue(server.writes().isNotEmpty())
-            assertTrue(server.writes().none { "/events" in it.path }, "${server.writes()}")
+            val eventWrites = server.writes().filter { "/events" in it.path }
+            assertEquals(listOf("PUT /athlete/$COACHED/events/$EVENT_ID"), eventWrites.map { "${it.method} ${it.path}" })
+            assertTrue(eventWrites.all { it.query.isEmpty() }, "$eventWrites")
         }
+
+    /** The workout [Intervals] serves beside the edited one once its `otherWorkout` is set, on day 0. */
+    private fun otherWorkout() = PlanWorkout(OTHER_WORKOUT_ID, FOLDER_ID, 0, "Easy", null, null)
 
     @Test
     fun `AC 99 accept on a folder that is not the applied plan sends the workout PUT and no training-plan PUT`() =
@@ -402,7 +452,7 @@ class AcceptServiceTest {
 
     @ParameterizedTest
     @ValueSource(strings = ["moved workout", "moved event"])
-    fun `move AC 135 and 153 an Accept on the applied plan whose record holds a moved workout or event sends nothing`(moved: String) =
+    fun `an Accept on the applied plan whose record holds a moved workout or event edits in place and re-applies nothing`(moved: String) =
         runTest {
             Intervals()
             val record =
@@ -413,31 +463,177 @@ class AcceptServiceTest {
                 }
             PreferencesStore(dir.resolve("preferences.json")).update { it.copy(plans = mapOf(FOLDER_ID.toString() to record)) }
 
-            val result = service().accept(suggestion(), context.copy(analysedRecord = record))
+            assertIs<AcceptResult.Success>(service().accept(suggestion(), context.copy(analysedRecord = record)))
 
-            assertEquals(AcceptResult.NotWritable(AcceptService.MOVED_PLAN_REASON), result)
             assertEquals(
-                "this plan has manually moved workouts, so re-applying it could duplicate calendar events; move it in intervals.icu " +
-                    "or replace the plan",
-                AcceptService.MOVED_PLAN_REASON,
+                listOf("PUT /athlete/$OWNER/workouts/$WORKOUT_ID", "PUT /athlete/$COACHED/events/$EVENT_ID"),
+                server.writes().map { "${it.method} ${it.path}" },
             )
+        }
+
+    @Test
+    fun `an Accept on a moved workout whose event dropped its links finds it by the record's map and edits it, adding none`() =
+        runTest {
+            val intervals = Intervals().apply { eventLinked = false }
+            val record = record(null).copy(movedEvents = mapOf(EVENT_ID to MovedEventRecord(WORKOUT_ID, COACHED)))
+            PreferencesStore(dir.resolve("preferences.json")).update { it.copy(plans = mapOf(FOLDER_ID.toString() to record)) }
+
+            val result = assertIs<AcceptResult.Success>(service().accept(suggestion(), context.copy(analysedRecord = record)))
+
+            assertEquals(
+                listOf("PUT /athlete/$OWNER/workouts/$WORKOUT_ID", "PUT /athlete/$COACHED/events/$EVENT_ID"),
+                server.writes().map { "${it.method} ${it.path}" },
+            )
+            // Sent as it holds them: no links to send, so none are added.
+            assertEquals(setOf("name", "description"), Json.parseToJsonElement(server.writes().last().body).jsonObject.keys)
+            assertEquals("- Easy 30m 9:00/mi-10:00/mi Pace", intervals.eventDescription)
+            assertEquals(
+                CheckStatus.PASS,
+                result.report.checks
+                    .single { it.name == CheckNames.CALENDAR }
+                    .status,
+                "${result.report}",
+            )
+        }
+
+    @ParameterizedTest
+    @ValueSource(ints = [0, 2])
+    fun `an Accept on the applied plan whose workout has no calendar event or two is refused before any write`(count: Int) =
+        runTest {
+            Intervals().matchingEvents = count
+
+            val result = service().accept(suggestion(), context)
+
+            assertEquals(AcceptResult.NotWritable(AcceptService.eventCountReason(count)), result)
             assertTrue(server.writes().isEmpty(), "${server.writes()}")
         }
 
     @Test
-    fun `availability SPEC-6 an Accept on the applied plan whose record holds a deletion sends nothing, the deleted workout gone or not`() =
+    fun `an Accept on the applied plan whose calendar cannot be read is refused before any write`() =
+        runTest {
+            Intervals().failEvents = true
+
+            assertEquals(AcceptResult.NotWritable(AcceptService.EVENTS_UNREAD_REASON), service().accept(suggestion(), context))
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+        }
+
+    @Test
+    fun `a failed event PUT restores the workout to its text before the edit and leaves the event alone`() =
+        runTest {
+            val intervals = Intervals().apply { eventPutStatus = HttpStatusCode.BadRequest }
+
+            val result = assertIs<AcceptResult.Failure>(service().accept(suggestion(), context))
+
+            assertEquals("PUT /athlete/$COACHED/events/$EVENT_ID", result.failedCall)
+            assertEquals(emptyList(), result.written)
+            assertTrue("Restored workout $WORKOUT_ID" in result.message, result.message)
+            val puts = server.writes().filter { it.method == "PUT" }
+            assertEquals(
+                listOf(
+                    "/athlete/$OWNER/workouts/$WORKOUT_ID",
+                    "/athlete/$COACHED/events/$EVENT_ID",
+                    "/athlete/$OWNER/workouts/$WORKOUT_ID",
+                ),
+                puts.map { it.path },
+            )
+            assertEquals(derivedTitle to "", intervals.workoutName to intervals.description)
+            assertEquals(derivedTitle to null, intervals.eventName to intervals.eventDescription)
+        }
+
+    @Test
+    fun `an Accept cancelled during its event PUT restores the event and the workout before it ends`() =
+        runTest {
+            val intervals = Intervals().apply { releaseEventPut = CompletableDeferred() }
+
+            val pending = async { service().accept(suggestion(), context) }
+            intervals.eventPutStarted.await()
+            pending.cancel()
+            pending.join()
+
+            assertEquals(
+                listOf(
+                    "PUT /athlete/$OWNER/workouts/$WORKOUT_ID",
+                    "PUT /athlete/$COACHED/events/$EVENT_ID",
+                    "PUT /athlete/$COACHED/events/$EVENT_ID",
+                    "PUT /athlete/$OWNER/workouts/$WORKOUT_ID",
+                ),
+                server.writes().map { "${it.method} ${it.path}" },
+            )
+            assertEquals(derivedTitle to "", intervals.workoutName to intervals.description)
+            assertTrue(COACHED !in session.writes.inFlight.value)
+        }
+
+    @Test
+    fun `an event that does not read back as written is restored with the workout, last written first`() =
+        runTest {
+            val notes = "- Easy 35m 9:00/mi-10:00/mi Pace"
+            val intervals =
+                Intervals().apply {
+                    description = notes
+                    eventDescription = notes
+                    eventPutIgnored = true
+                }
+            val edit = suggestion().copy(before = WorkoutSnapshot(derivedTitle, null, notes))
+
+            val result =
+                assertIs<AcceptResult.Failure>(service().accept(edit, context.copy(analysedWorkouts = analysed(description = notes))))
+
+            assertEquals("GET /athlete/$COACHED/events", result.failedCall)
+            assertEquals(emptyList(), result.written)
+            assertEquals(
+                listOf(
+                    "PUT /athlete/$OWNER/workouts/$WORKOUT_ID",
+                    "PUT /athlete/$COACHED/events/$EVENT_ID",
+                    "PUT /athlete/$COACHED/events/$EVENT_ID",
+                    "PUT /athlete/$OWNER/workouts/$WORKOUT_ID",
+                ),
+                server.writes().map { "${it.method} ${it.path}" },
+            )
+            val restore = Json.parseToJsonElement(server.writes()[2].body).jsonObject
+            assertEquals(setOf("name", "description", "plan_folder_id", "plan_workout_id"), restore.keys)
+            assertEquals(notes, intervals.description)
+        }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["MI", "KM"])
+    fun `an Accept writes the plan's own unit into the event as into the workout, mi or km`(unit: String) =
+        runTest {
+            val intervals = Intervals()
+            val text = if (unit == "KM") "- Easy 5km 5:35/km-6:13/km Pace" else "- Easy 3.1mi 9:00/mi-10:00/mi Pace"
+            val record = record(null).copy(distanceUnit = DistanceUnit.KM.name.takeIf { unit == "KM" })
+            PreferencesStore(dir.resolve("preferences.json")).update { it.copy(plans = mapOf(FOLDER_ID.toString() to record)) }
+            val edit = suggestion().copy(after = WorkoutSnapshot(derivedTitle, null, text))
+
+            val result = service().accept(edit, context.copy(analysedRecord = record))
+
+            assertTrue(result is AcceptResult.Success || result is AcceptResult.VerificationFailed, "$result")
+            val (workoutBody, eventBody) =
+                server.writes().map {
+                    Json
+                        .parseToJsonElement(
+                            it.body,
+                        ).jsonObject["description"]!!
+                        .jsonPrimitive.content
+                }
+            assertEquals(listOf(text, text, text), listOf(workoutBody, eventBody, intervals.eventDescription))
+        }
+
+    @ParameterizedTest
+    @ValueSource(strings = [DeletionState.EVENT_REMOVED, DeletionState.COMPLETE])
+    fun `an Accept on the applied plan whose record holds a deletion edits in place, the deleted workout gone or not`(state: String) =
         runTest {
             Intervals()
-            for (state in listOf(DeletionState.EVENT_REMOVED, DeletionState.COMPLETE)) {
-                val deleted = DeletedWorkoutRecord("$workoutDate", COACHED, EVENT_ID + 1, state)
-                val record = record(null).copy(deletedWorkouts = mapOf(OTHER_WORKOUT_ID to deleted))
-                PreferencesStore(dir.resolve("preferences.json")).update { it.copy(plans = mapOf(FOLDER_ID.toString() to record)) }
+            val deleted = DeletedWorkoutRecord("$workoutDate", COACHED, EVENT_ID + 1, state)
+            val record = record(null).copy(deletedWorkouts = mapOf(OTHER_WORKOUT_ID to deleted))
+            PreferencesStore(dir.resolve("preferences.json")).update { it.copy(plans = mapOf(FOLDER_ID.toString() to record)) }
 
-                val result = service().accept(suggestion(), context.copy(analysedRecord = record))
+            assertIs<AcceptResult.Success>(service().accept(suggestion(), context.copy(analysedRecord = record)))
 
-                assertEquals(AcceptResult.NotWritable(AcceptService.PLAN_DELETION_REASON), result)
-                assertTrue(server.writes().isEmpty(), "${server.writes()}")
-            }
+            // Nothing re-applies the plan, so nothing can bring the deleted workout back.
+            assertEquals(
+                listOf("PUT /athlete/$OWNER/workouts/$WORKOUT_ID", "PUT /athlete/$COACHED/events/$EVENT_ID"),
+                server.writes().map { "${it.method} ${it.path}" },
+            )
         }
 
     @Test
@@ -551,7 +747,7 @@ class AcceptServiceTest {
 
             assertEquals(null, result.warning)
             assertEquals(
-                listOf("PUT /athlete/$OWNER/workouts/$WORKOUT_ID", "PUT /athlete/$COACHED/training-plan"),
+                listOf("PUT /athlete/$OWNER/workouts/$WORKOUT_ID", "PUT /athlete/$COACHED/events/$EVENT_ID"),
                 server.writes().map { "${it.method} ${it.path}" },
             )
             assertEquals(
@@ -565,7 +761,7 @@ class AcceptServiceTest {
         }
 
     @Test
-    fun `move AC 152 a preferences failure dropping the edited workout's deviations still re-applies and verifies, and says so`() =
+    fun `move AC 152 a preferences failure dropping the edited workout's deviations still verifies, and says so`() =
         runTest {
             Intervals()
             val edited = AcceptedDeviationRecord(WORKOUT_ID, workoutDate.toString(), "Back-to-back hard days", null, "Club night")
@@ -585,12 +781,12 @@ class AcceptServiceTest {
             val success = assertIs<AcceptResult.Success>(result)
             assertEquals(AcceptService.DEVIATIONS_NOT_DROPPED, success.warning)
             assertEquals(
-                listOf("PUT /athlete/$OWNER/workouts/$WORKOUT_ID", "PUT /athlete/$COACHED/training-plan"),
+                listOf("PUT /athlete/$OWNER/workouts/$WORKOUT_ID", "PUT /athlete/$COACHED/events/$EVENT_ID"),
                 server.writes().map { "${it.method} ${it.path}" },
             )
             assertTrue(success.report.checks.isNotEmpty())
             assertEquals(
-                listOf(WrittenObject(WrittenObject.WORKOUT, "$WORKOUT_ID"), WrittenObject(WrittenObject.TRAINING_PLAN, COACHED)),
+                listOf(WrittenObject(WrittenObject.WORKOUT, "$WORKOUT_ID"), WrittenObject(WrittenObject.EVENT, "$EVENT_ID")),
                 success.written,
             )
             assertEquals(
@@ -604,7 +800,7 @@ class AcceptServiceTest {
         }
 
     @Test
-    fun `AC 100 a workout PUT failing after all retries is a failure naming the call and no training-plan PUT`() =
+    fun `AC 100 a workout PUT failing after all retries is a failure naming the call and no event PUT`() =
         runTest {
             Intervals(failWorkoutPut = true)
 
@@ -615,7 +811,7 @@ class AcceptServiceTest {
             // A 503 may follow a write the server applied, so the user is told to check the workout.
             assertEquals(listOf(WrittenObject(WrittenObject.WORKOUT, WORKOUT_ID.toString())), result.uncertain)
             assertEquals(MAX_ATTEMPTS, server.writes().count { it.path == "/athlete/$OWNER/workouts/$WORKOUT_ID" })
-            assertTrue(server.writes().none { it.path.endsWith("/training-plan") }, "${server.writes()}")
+            assertEquals(MAX_ATTEMPTS, server.writes().size, "${server.writes()}")
         }
 
     @Test
@@ -712,23 +908,6 @@ class AcceptServiceTest {
         }
 
     @Test
-    fun `an applied plan changed by another client during the edit is not re-applied over`() =
-        runTest {
-            val intervals = Intervals().apply { releasePut = CompletableDeferred() }
-            val accept = service()
-
-            val pending = async { accept.accept(suggestion(), context) }
-            intervals.putStarted.await()
-            intervals.appliedPlanId = OTHER_FOLDER_ID
-            intervals.releasePut!!.complete(Unit)
-
-            val result = assertIs<AcceptResult.Failure>(pending.await())
-            assertEquals("PUT /athlete/$COACHED/training-plan", result.failedCall)
-            assertEquals(listOf(WrittenObject(WrittenObject.WORKOUT, WORKOUT_ID.toString())), result.written)
-            assertTrue(server.writes().none { it.path.endsWith("/training-plan") }, "${server.writes()}")
-        }
-
-    @Test
     fun `a folder changed by another client since the analysis is not overwritten`() =
         runTest {
             val intervals = Intervals()
@@ -818,17 +997,23 @@ class AcceptServiceTest {
         }
 
     @Test
-    fun `a read failing after the writes is a failure listing what was written`() =
+    fun `a read failing after the writes is a failure listing what was written, restoring nothing`() =
         runTest {
-            Intervals().apply { failEvents = true }
+            Intervals()
+            // The read before the edit is answered; every later one fails.
+            server.onJson(HttpMethod.Get, "/athlete/$COACHED/events", body = "{}", status = HttpStatusCode.BadRequest)
 
             val result = assertIs<AcceptResult.Failure>(service().accept(suggestion(), context))
 
             assertEquals("GET /athlete/$COACHED/events", result.failedCall)
             assertEquals(
-                listOf(WrittenObject(WrittenObject.WORKOUT, WORKOUT_ID.toString()), WrittenObject(WrittenObject.TRAINING_PLAN, COACHED)),
+                listOf(
+                    WrittenObject(WrittenObject.WORKOUT, WORKOUT_ID.toString()),
+                    WrittenObject(WrittenObject.EVENT, EVENT_ID.toString()),
+                ),
                 result.written,
             )
+            assertEquals(2, server.writes().size, "${server.writes()}")
         }
 
     @Test
@@ -870,7 +1055,7 @@ class AcceptServiceTest {
         }
 
     @Test
-    fun `AC 102 the accept result lists the workout and the re-applied training plan`() =
+    fun `AC 102 the accept result lists the workout and its calendar event`() =
         runTest {
             Intervals()
 
@@ -879,7 +1064,7 @@ class AcceptServiceTest {
             assertEquals(
                 listOf(
                     WrittenObject(WrittenObject.WORKOUT, WORKOUT_ID.toString()),
-                    WrittenObject(WrittenObject.TRAINING_PLAN, COACHED),
+                    WrittenObject(WrittenObject.EVENT, EVENT_ID.toString()),
                 ),
                 result.written,
             )
@@ -902,10 +1087,10 @@ class AcceptServiceTest {
             assertEquals(result.report.failing.map { it.name }, result.failingChecks)
             assertEquals(2, result.written.size)
             assertEquals(
-                listOf("PUT" to "/athlete/$OWNER/workouts/$WORKOUT_ID", "PUT" to "/athlete/$COACHED/training-plan"),
+                listOf("PUT" to "/athlete/$OWNER/workouts/$WORKOUT_ID", "PUT" to "/athlete/$COACHED/events/$EVENT_ID"),
                 server.writes().map { it.method to it.path },
             )
-            val afterWrites = server.requests.drop(indexOf("PUT", "/athlete/$COACHED/training-plan") + 1)
+            val afterWrites = server.requests.drop(indexOf("PUT", "/athlete/$COACHED/events/$EVENT_ID") + 1)
             assertTrue(afterWrites.any { it.path == "/athlete/$OWNER/folders" }, "$afterWrites")
             assertTrue(afterWrites.all { it.method == "GET" }, "$afterWrites")
         }
