@@ -19,7 +19,7 @@ val DayEntry.look: ChipLook
         when (state) {
             EntryState.COMPLETED, EntryState.UNPLANNED -> ChipLook.DONE
             EntryState.MISSED -> ChipLook.MISSED
-            EntryState.PLANNED, EntryState.NOTE, EntryState.UNSHARED -> ChipLook.PLANNED
+            EntryState.PLANNED, EntryState.EXCUSED, EntryState.NOTE, EntryState.UNSHARED -> ChipLook.PLANNED
         }
 
 /**
@@ -34,6 +34,7 @@ fun DayEntry.chipMeta(
     val figure =
         when {
             state == EntryState.MISSED && !singleLine -> "missed"
+            state == EntryState.EXCUSED && !singleLine -> EXCUSED
             look == ChipLook.DONE && activity?.distanceM != null -> units.distanceWithUnit(activity.distanceM)
             plannedDistanceM != null -> units.distanceWithUnit(plannedDistanceM)
             plannedTimeSec != null -> formatMinutes(plannedTimeSec)
@@ -41,6 +42,12 @@ fun DayEntry.chipMeta(
         }
     return if (notApplied) listOfNotNull(figure, NOT_APPLIED).joinToString(" · ") else figure
 }
+
+/** How a chip marks a replaced plan's workout not run while ill ([EntryState.EXCUSED], QA-19). */
+const val EXCUSED = "excused"
+
+/** What the drawer says of an [EntryState.EXCUSED] workout. */
+const val EXCUSED_DETAIL = "Not run on a day you were sick or injured, from a plan since replaced; not counted as missed."
 
 /** The title of an activity the intervals.icu API shares without its type: a Strava import. */
 const val UNSHARED_TITLE = "Strava activity"

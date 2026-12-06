@@ -225,6 +225,10 @@ the Medium width every card stacks.
   its main-zone steps (`paceMissSecPerMi`, CalendarMonth.kt) is off target: its chip shows a small warning triangle in
   `attentionText` after its check, the chip's tooltip adds the miss ("12 s/mi fast"), and the drawer adds a neutral tag
   led by the triangle beside "Done".
+- A week's planned, done and missed counts and its planned distance read the same chips: a workout of a plan replaced
+  since (a realign's or a revision's old plan) counts with its event's planned distance, and one not run on a day a
+  SICK or INJURED span stopped training is "excused", outlined and dimmed, neither missed nor counted (QA-19). While a
+  move is previewed, the week column's planned distance follows the moved sessions (QA-20).
 - An activity the intervals.icu API shares without its type (a Strava import) is a "Strava activity" chip, outlined in
   the theme's `outline` with no figure or check, so it never reads as a run; its tooltip and the drawer say its details
   aren't shared through the API.

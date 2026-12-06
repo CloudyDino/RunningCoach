@@ -37,6 +37,12 @@ enum class EntryState(
     PLANNED(true),
     COMPLETED(true),
     MISSED(true),
+
+    /**
+     * A workout of a plan replaced since (a realign's or a revision's old plan), not run on a day a SICK or INJURED span
+     * stopped training (QA-19): neither missed nor counted in the week's totals.
+     */
+    EXCUSED(false),
     UNPLANNED(false),
     NOTE(false),
     UNSHARED(false),
@@ -72,6 +78,15 @@ data class DayEntry(
             notApplied -> other.notApplied && other.workout?.id == workout?.id
             else -> activity != null && other.event == null && other.activity?.id == activity.id
         }
+}
+
+/**
+ * Whether this is a workout event of a plan other than the one shown (a plan replaced since): linked to a plan folder,
+ * yet no workout of the shown folder, nor one a move left without its link ([moved]).
+ */
+internal fun DayEntry.ofReplacedPlan(moved: Map<Long, Long>): Boolean {
+    val e = event ?: return false
+    return e.category == CalendarEvent.WORKOUT && e.planFolderId != null && workout == null && e.id !in moved
 }
 
 /**
@@ -243,7 +258,16 @@ object MonthGrid {
                         val date = monday.plusDays(offset)
                         val covering = EventSpans.covering(spans, date)
                         val ill = covering.any { it.dimsPlannedWork }
-                        val entries = byDate[date].orEmpty().map { if (ill && it.state.planned) it.copy(deEmphasised = true) else it }
+                        val entries =
+                            byDate[date].orEmpty().map { entry ->
+                                val dimmed = if (ill && entry.state.planned) entry.copy(deEmphasised = true) else entry
+                                // A replaced plan's workout not run while ill is excused, not missed (QA-19).
+                                if (ill && dimmed.state == EntryState.MISSED && dimmed.ofReplacedPlan(moved)) {
+                                    dimmed.copy(state = EntryState.EXCUSED)
+                                } else {
+                                    dimmed
+                                }
+                            }
                         CalendarDay(date, YearMonth.from(date) == month, date == today, entries, covering.map { SpanEntry(it, date) })
                     }
                 val scheduled = days.flatMap { it.entries }.filter { it.state.planned }
@@ -346,7 +370,11 @@ object MonthGrid {
             state = state,
             zone = workout?.let { WorkoutClassifier.mainZone(it.doc?.steps.orEmpty()) },
             race = workout?.let(WorkoutClassifier::isLabelledRace) ?: event?.category?.startsWith("RACE") ?: false,
-            plannedDistanceM = workout?.let { volume(it, leaves, VolumeUnit.DISTANCE_M) { leaf -> leaf.distanceM } },
+            // A workout of another folder, as a replaced plan's, is read from its event's planned distance, so the week's
+            // planned distance counts every workout its planned count does (QA-19).
+            plannedDistanceM =
+                workout?.let { volume(it, leaves, VolumeUnit.DISTANCE_M) { leaf -> leaf.distanceM } }
+                    ?: event?.takeIf { it.category == CalendarEvent.WORKOUT }?.let { it.distanceM ?: it.distanceTargetM },
             plannedTimeSec = workout?.let { volume(it, leaves, VolumeUnit.TIME_SEC) { leaf -> leaf.durationSec } },
             event = event,
             workout = workout,

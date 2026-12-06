@@ -724,6 +724,7 @@ private fun WorkoutDetail(
             when (entry.state) {
                 EntryState.COMPLETED -> Tag("Done", Tone.SUCCESS)
                 EntryState.MISSED -> Tag("Missed", Tone.DANGER)
+                EntryState.EXCUSED -> Tag("Excused")
                 EntryState.PLANNED -> Tag(if (entry.notApplied) NOT_APPLIED else "Planned")
                 EntryState.UNPLANNED -> Tag("Not in the plan")
                 EntryState.NOTE -> Tag("Calendar note")
@@ -756,6 +757,7 @@ private fun WorkoutDetail(
         }
         if (entry.state == EntryState.MISSED) Muted("Not completed by the end of its day.")
         if (entry.state == EntryState.UNSHARED) Muted(UNSHARED_DETAIL)
+        if (entry.state == EntryState.EXCUSED) Muted(EXCUSED_DETAIL)
         CalendarHolder.activityUrl(entry)?.let { url ->
             AppButton("Open in intervals.icu", { uriHandler.openUri(url) }, kind = ButtonKind.GHOST)
         }

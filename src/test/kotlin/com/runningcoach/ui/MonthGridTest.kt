@@ -116,6 +116,28 @@ class MonthGridTest {
     }
 
     @Test
+    fun `QA-19 a replaced plan's workouts not run while sick are excused, and the week counts what it shows`() {
+        // A realign on Mon 7 Dec replaced plan 99: its Thu 3 Dec workout fell on a sick day; Fri 4 Dec's was missed.
+        val sick = CalendarEvent(30, "SICK", LocalDate.of(2026, 12, 3), "Flu", null, null)
+        val oldSick = CalendarEvent(31, CalendarEvent.WORKOUT, LocalDate.of(2026, 12, 3), "Easy 3.8 mi", 99, 555, distanceM = 6100.0)
+        val oldMissed = CalendarEvent(32, CalendarEvent.WORKOUT, LocalDate.of(2026, 12, 4), "Easy 3.7 mi", 99, 556, distanceM = 6000.0)
+        val current = event(33, LocalDate.of(2026, 12, 8), easy.id)
+        val weeks =
+            MonthGrid.build(YearMonth.of(2026, 12), listOf(sick, oldSick, oldMissed, current), emptyList(), mapOf(easy.id to easy), today)
+
+        val entries = weeks.flatMap { w -> w.days.flatMap { it.entries } }.associateBy { it.event?.id }
+        assertEquals(EntryState.EXCUSED, entries.getValue(31).state)
+        assertEquals("excused", entries.getValue(31).chipMeta(Units.MILES))
+        assertEquals(EntryState.MISSED, entries.getValue(32).state, "a replaced plan's workout missed while well stays missed")
+        val week = weeks.single { it.monday == LocalDate.of(2026, 11, 30) }
+        // Counted: Fri 4 Dec's missed workout only, its distance read from its event.
+        assertEquals(1, week.planned)
+        assertEquals(1, week.missed)
+        assertEquals(0, week.done)
+        assertEquals(6000.0, week.plannedDistanceM, 1e-6)
+    }
+
+    @Test
     fun `QA-20 while a move is shown, the week column's planned distance follows the moved session`() {
         // An 8 km easy run on Thu 10 Dec moves to Mon 14 Dec, the next week.
         val easyEvent = event(12, LocalDate.of(2026, 12, 10), easy.id)
