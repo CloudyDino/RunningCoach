@@ -878,7 +878,9 @@ without a valid time zone. Past workouts stay missed; there is no skip and no un
   the deletion is recorded (workout id, date, athlete, event id), the workout's moved entries and the deviations
   involving it are dropped, and each finding the check listed is stored as an accepted deviation with the reason
   "Deleted workout", so the same suggestion does not return; a finding about no workout (rule 5's peak) is stored for
-  the plan's next workout and keeps its card away while that workout stays on its date. A folder removal that fails
+  the plan's next workout and keeps its card away while that workout stays on its date, and only the card of the
+  check it names, the plan's own taper's; a Realign that changes the plan type, the taper or the goal race does not
+  carry it. A folder removal that fails
   leaves the workout in the folder: the calendar page lists it with **Retry**, which reads again first and sends
   nothing while the workout's event is still there on any date (linked, mapped or with the deleted id), nor for the
   race, a past workout or today's once run. A GET-only read-back (`delete-event`, `delete-workout`) marks the deletion

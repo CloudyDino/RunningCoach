@@ -9,6 +9,8 @@ import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /** Accepted deviations through a revision (move SPEC AC 126, 147–152) on a synthetic week from Mon 7 Dec 2026. */
 class PlanDeviationTest {
@@ -43,6 +45,22 @@ class PlanDeviationTest {
         val w = plan.workouts.single { it.workout.id == id }
         val day = ChronoUnit.DAYS.between(folderStart, w.date).toInt()
         return FolderWorkout(day, w.date, name ?: w.workout.name, w.workout.description.orEmpty())
+    }
+
+    @Test
+    fun `RR-2 a rule 5 deviation acknowledges only the check of the plan's own taper, and a revision changing it drops it`() {
+        val twoWeeks = PlanIntent(taperWeeks = 2)
+        val threeWeeks = PlanIntent(taperWeeks = 3)
+        val peak = deviation(3, dec(13), checkNotNull(Rule.R5.checkName(twoWeeks)))
+
+        assertTrue(PlanDeviations.acknowledges(listOf(peak), Rule.R5, null, null, twoWeeks))
+        assertFalse(PlanDeviations.acknowledges(listOf(peak), Rule.R5, null, null, threeWeeks))
+        assertFalse(PlanDeviations.acknowledges(listOf(peak), Rule.R5, null, null))
+
+        val revisedFolder = listOf(revised(3, start))
+        assertEquals(listOf(IndexedValue(0, peak)), PlanDeviations.carry(listOf(peak), plan, revisedFolder).carried)
+        val changed = PlanDeviations.carry(listOf(peak), plan, revisedFolder) { it == Rule.R5.checkName(threeWeeks) }
+        assertEquals(DeviationCarry(emptyList(), listOf(peak)), changed)
     }
 
     @Test

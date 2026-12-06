@@ -13,11 +13,13 @@ import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.FolderWorkout
 import com.runningcoach.domain.GradedReturn
 import com.runningcoach.domain.PlanDeviations
+import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanRevision
 import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.RealignProposal
 import com.runningcoach.domain.RealignedPlan
 import com.runningcoach.domain.RevisionNames
+import com.runningcoach.domain.Rule
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.WorkoutClassifier
@@ -148,9 +150,34 @@ class RevisionService(
                     is RealignedPlan.Shifted ->
                         FolderToWrite.of(realigned.plan, raceDate = null) { shiftedRecord(replaced, proposal, it, athleteId, ownerId) }
                 }
-            val carry = PlanDeviations.carry(DtoMapping.acceptedDeviations(replaced), analysed(ctx, folder, replaced), written.workouts)
+            val carry =
+                PlanDeviations.carry(
+                    DtoMapping.acceptedDeviations(replaced),
+                    analysed(ctx, folder, replaced),
+                    written.workouts,
+                    keepsPlanCheck(replaced, written.record(replaced.folderId)),
+                )
             written.copy(deviations = carry.carried, deviationSlots = carry.heldAt)
         }
+    }
+
+    /**
+     * Whether a plan-wide deviation labelled as given still answers for the plan [after] that realigns [before] (RR-2):
+     * only while the plan type, the taper and the goal race are the same and it names the realigned plan's own rule 5
+     * check, as the analysis names it (an external plan's intent being none).
+     */
+    private fun keepsPlanCheck(
+        before: PlanRecord,
+        after: PlanRecord,
+    ): (String) -> Boolean {
+        val intent = { r: PlanRecord -> r.takeUnless { it.external }?.let(DtoMapping::planIntent) ?: PlanIntent.NONE }
+        val was = intent(before)
+        val now = intent(after)
+        val same =
+            was.planType == now.planType &&
+                was.peakWeeksBeforeRace == now.peakWeeksBeforeRace &&
+                before.goalRaceDate == after.goalRaceDate
+        return { label -> same && label == Rule.R5.checkName(now) }
     }
 
     /**

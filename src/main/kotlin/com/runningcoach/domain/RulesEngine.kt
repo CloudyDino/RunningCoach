@@ -190,7 +190,9 @@ object RulesEngine {
             it(input)
         }.filterNot { draft ->
             val about = draft.about
-            Rule.of(draft.ruleId)?.let { PlanDeviations.acknowledges(live, it, about?.workout?.id, about?.date ?: draft.date) } == true
+            Rule.of(draft.ruleId)?.let {
+                PlanDeviations.acknowledges(live, it, about?.workout?.id, about?.date ?: draft.date, input.planIntent)
+            } == true
         }
     }
 

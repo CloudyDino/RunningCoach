@@ -85,17 +85,19 @@ object PlanDeviations {
      * [date] (move SPEC AC 120–125, 145): rule 1's for any workout of the deviation's week, the others' for the workouts
      * it covers ([AcceptedDeviation.covered]) only, each by the labels that answer for it. A plan-check finding about no
      * workout (rule 5's, on the plan as a whole) is acknowledged by one of its rule's that targets none, for the same
-     * week, or for none when the finding has none (availability AC 110, COR-2). A finding of any other rule is never
-     * acknowledged.
+     * week, or for none when the finding has none (availability AC 110, COR-2). Rule 5's is acknowledged only by a
+     * deviation named exactly as the check of the plan's [intent] is, its own taper's, never another's (RR-2). A finding
+     * of any other rule is never acknowledged.
      */
     fun acknowledges(
         live: List<AcceptedDeviation>,
         rule: Rule,
         workoutId: Long?,
         date: LocalDate?,
+        intent: PlanIntent? = null,
     ): Boolean =
         live.any { d ->
-            answersFor(rule, d.label) &&
+            answersFor(rule, d.label, intent) &&
                 when {
                     rule == Rule.R1 -> date != null && mondayOnOrBefore(date) == (d.weekMonday ?: mondayOnOrBefore(d.date))
                     workoutId != null -> workoutId in d.covered
@@ -105,17 +107,18 @@ object PlanDeviations {
 
     /**
      * Whether a move violation labelled [label], once accepted, answers for [rule]'s findings: its own check (rule 5's
-     * under any taper's name), and the move's own checks of the same kind; an unavailable day answers only for an Away
-     * card, a limited day only for a Limited one.
+     * as the plan of [intent] names it), and the move's own checks of the same kind; an unavailable day answers only for
+     * an Away card, a limited day only for a Limited one.
      */
     private fun answersFor(
         rule: Rule,
         label: String,
+        intent: PlanIntent?,
     ): Boolean =
         when (rule) {
             Rule.R1, Rule.R2, Rule.R3, Rule.R6 -> label == rule.checkName
             Rule.R4 -> label == rule.checkName || label == MoveCheck.RACE_TAPER
-            Rule.R5 -> Rule.namesPeakCheck(label)
+            Rule.R5 -> intent != null && label == rule.checkName(intent)
             Rule.AWAY -> label == MoveCheck.UNAVAILABLE_DAY
             Rule.LIMITED -> label == MoveCheck.LIMITED_DAY
             else -> false
@@ -124,12 +127,15 @@ object PlanDeviations {
     /**
      * [plan]'s live [deviations] through a revision to [revised]: a deviation goes with its sessions when revised workouts
      * hold each unchanged, on the same date with the same name and description, whose steps, classification and volume
-     * follow from them; a new workout id alone changes nothing (AC 147–149). Every other live one is dropped (AC 150–152).
+     * follow from them; a new workout id alone changes nothing (AC 147–149). A plan-wide one, rule 5's, whose sessions
+     * stand for no finding of their own, goes only while [keepsPlanCheck] holds for its label, so a revision that changes
+     * the plan's intent or check drops it (RR-2). Every other live one is dropped (AC 150–152).
      */
     fun carry(
         deviations: List<AcceptedDeviation>,
         plan: AnalysedPlan,
         revised: List<FolderWorkout>,
+        keepsPlanCheck: (label: String) -> Boolean = { true },
     ): DeviationCarry {
         val sessions = plan.workouts.associateBy { it.workout.id }
         // Each revised workout holds at most one replaced workout's session.
@@ -152,6 +158,10 @@ object PlanDeviations {
         val dropped = mutableListOf<AcceptedDeviation>()
         val heldAt = mutableMapOf<Long, Int>()
         for (d in live(deviations, plan)) {
+            if (Rule.namesPeakCheck(d.label) && !keepsPlanCheck(d.label)) {
+                dropped += d
+                continue
+            }
             val indexes = d.involved.keys.associateWith(held)
             val index = indexes[d.workoutId]
             if (index == null || indexes.values.any { it == null }) {

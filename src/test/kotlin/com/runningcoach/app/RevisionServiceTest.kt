@@ -1541,6 +1541,39 @@ class RevisionServiceTest {
         }
 
     @Test
+    fun `RR-2 Realign drops a plan-wide rule 5 deviation named for another taper, though its anchor session is unchanged`() =
+        runTest {
+            val library = Library()
+            layoff()
+            storePrefs()
+            storeAnchor()
+            revisions()
+            val proposed = checkNotNull(analyse().realignCard().proposal.plan).workouts
+            val unchanged =
+                oldWorkouts.filter { oldDate(it.id) >= firstDay() }.first { w ->
+                    proposed.any { it.date == oldDate(w.id) && it.name == w.name && it.description == w.description }
+                }
+            val kept = deviationOf(unchanged.id, "Back-to-back hard days")
+            val otherTaper = deviationOf(unchanged.id, "Volume peaks 9 weeks out, then falls every week")
+            storePrefs(replacedRecord.copy(acceptedDeviations = listOf(kept, otherTaper)))
+
+            assertIs<CreateResult.Success>(realigned(revisions(), analyse()).second)
+
+            val newId =
+                library.workouts
+                    .single { it.folderId == REVISED_ID && revisedStart.plusDays(checkNotNull(it.day).toLong()) == oldDate(unchanged.id) }
+                    .id
+            assertEquals(
+                listOf(kept.copy(workoutId = newId)),
+                store
+                    .load()
+                    .plans
+                    .getValue("$REVISED_ID")
+                    .acceptedDeviations,
+            )
+        }
+
+    @Test
     fun `AC 146 a taken realigned name gets the first free number, and a proposal failing its checks writes nothing`() =
         runTest {
             val library = Library()
