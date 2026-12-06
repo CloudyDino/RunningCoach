@@ -36,16 +36,17 @@ plan adjustments that you can accept or reject.
 - **Realignment**: after a layoff, **Suggestions** offers a Realign card, and the **Plan** screen's **Realign** action
   opens the same card for a Race, Base building or Maintenance plan. A race plan keeps its race (you can move its
   date), returns from the time away first and is rebuilt to it; a Base or Maintenance plan is rebuilt from today or
-  moved later by whole weeks. Accepting writes a new plan folder from today and applies it after you confirm the
-  replace prompt; if you've already run today, today's workout stays and the new plan starts tomorrow.
-- **Replacing a plan**: applying a plan in place of the applied one, from the **Plan** screen, an Away card or a
-  Realign card, asks first in a review that says what it adds and how many of the old plan's planned workouts will be
-  deleted. Once the new plan is
+  moved later by whole weeks. The card says how many planned workouts Apply replaces; Apply writes a new plan folder
+  from today and applies it; if you've already run today, today's workout stays and the new plan starts tomorrow.
+- **Replacing a plan**: applying a new plan from the **Plan** screen in place of the applied one asks first in a review
+  that says what it adds and how many of the old plan's planned workouts will be deleted. An Away or Realign card shows
+  its changes and that count on the card itself, and its **Apply** writes at once; if your calendar changed since the
+  card was shown, nothing is written and the card shows the new count to check before you Apply again. Once the new plan is
   applied, those workouts from today on are deleted from intervals.icu; if you've already run today, today's workout
   stays. Besides **Delete workout** below and a sick, injured or holiday entry you delete yourself, that is all
   RunningCoach deletes: earlier workouts, completed activities, races, notes, sick, injured and holiday days, and other
   plans' workouts stay, as do the old plan's folder and its
-  workouts in your library. When the athlete's time zone is unknown to intervals.icu nothing is deleted, and the prompt says so.
+  workouts in your library. When the athlete's time zone is unknown to intervals.icu nothing is deleted, and the review or card says so.
 - **Moving workouts**: in the **Calendar**, open a planned workout of the selected plan and choose **Move to…**, or
   drag its chip onto another day. Dropping it on a day that holds another workout of the plan swaps the two. A preview
   lists the dates, each affected week's volume before and after, anything that blocks the move (a past date, a day

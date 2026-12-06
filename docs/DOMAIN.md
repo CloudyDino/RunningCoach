@@ -724,12 +724,12 @@ Method. Every item names its book source (author, book and chapter) or is marked
 - **Race exemption**: the race workout is exempt from every away, limited-day and return-window rule: it stays on race
   day as written, is never removed, moved, capped or converted, and counts as neither a long run nor a session. app
   default (no book source)
-- **Revised folders**: accepting an Away card or a Realign card writes a new folder and applies it through the same
-  replace prompt as a new plan; the folder starts on the Monday on or before today and holds workouts from today on, so
+- **Revised folders**: applying an Away card or a Realign card writes a new folder and applies it in place of the
+  current plan, replacing what the card shows it replaces; the folder starts on the Monday on or before today and holds workouts from today on, so
   nothing before today changes. Once the athlete has a run dated today, today's planned workout is kept as it is and
   the new plan starts tomorrow. The replaced folder and its record are never touched or deleted; once the new plan is
   applied, the replaced plan's planned workouts from the new plan's first day on are deleted from the calendar (see the
-  trap on replacing a plan), which the card and the prompt say. Each written plan gets a fresh record whose stored
+  trap on replacing a plan), which the card says, with their count. Each written plan gets a fresh record whose stored
   levels let rule 1 judge it. app default (no book source)
 - **Recovery labels**: a recovery after 20 s strides or 8 s hill sprints is labelled `walk back`, and every other
   walked recovery, such as between Singles sub-threshold reps, is labelled `walk`. app default (no book source)
@@ -1126,14 +1126,16 @@ workout's event whose link a move dropped, which the plan record maps to the pla
 fallback") and which is deleted on the same terms, once. Races, notes, SICK,
 INJURED and HOLIDAY events, other plans' workouts and anything before today are never deleted by a replace, and
 completed activities are not events. Once the athlete has a run dated today, today's planned workout is kept too, and the
-count starts tomorrow. The replace prompt counts these workouts and names their first day. After the apply the
-calendar is read again and only events the prompt counted that still match are deleted, so the deletions never
-exceed the count shown. Each is deleted on its own with `DELETE /athlete/{id}/events/{eventId}`, never with its
+count starts tomorrow. The replace prompt, or an Away or Realign card, counts these workouts and names their first day.
+A card's count is read as the card is built, so before its write the calendar is read again under the athlete's write
+lock, and the write goes ahead only while the workouts to delete are exactly those it counted; otherwise nothing is
+written and the card shows the new count. After the apply the calendar is read again and only events the prompt or card
+counted that still match are deleted, so the deletions never exceed the count shown. Each is deleted on its own with `DELETE /athlete/{id}/events/{eventId}`, never with its
 `others` or `notBefore` options, which reach other events added with it, nor with the bulk or date-range deletes. A
 failed delete stops the deletions, and the new plan stays applied; the result says how many were left to remove in
 intervals.icu. "Today" is judged only in the athlete's own `timezone` from `/training-plan`, never the computer's:
-when it is missing or names no known zone, the prompt counts nothing and says the old workouts won't be deleted, and
-nothing is deleted.
+when it is missing or names no known zone, the prompt or card counts nothing and says the old workouts won't be deleted,
+and nothing is deleted.
 
 Source: [PlanWriter.kt](/src/main/kotlin/com/runningcoach/app/PlanWriter.kt)
 Test: [PlanWriterTest.kt](/src/test/kotlin/com/runningcoach/app/PlanWriterTest.kt)

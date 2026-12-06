@@ -45,7 +45,7 @@ literals: `Spacing` for every padding and gap, `IconSize.inline` for an icon set
 sheet), `Elevation.lifted` for a calendar chip lifted off the grid while it is dragged or moved (the chip a drag hovers to swap
 with, a swap's two chips, a moved chip on its new day), which moves in `Motion.swap`. `Strokes.hairline` is every hairline: the border of panels, insets, notices, receipts, pills and group cards, and
 the divider. `Hatch.stub` is the height of a hatched chart bar with no volume, `TriageSize` the fixed sizes of the
-suggestions list and its review sheet (the keyboard hint's corner, the sheet's width, the week and day label columns), and `StripSize` the Dashboard's strips
+suggestions list and the review sheet (the keyboard hint's corner, the sheet's width, the week and day label columns), and `StripSize` the Dashboard's strips
 (the workout profile, the season ribbon and its marker, a readiness range bar and its columns, the verdict badge). The
 season strip's countdown is set in `Typography.countdown`. `FormSize` holds the plan form's input height and stepper
 buttons, `ChecklistSize` the empty preview's checklist marks, and `ShortcutSize` the keyboard shortcut list.
@@ -122,8 +122,8 @@ Single keys never fire while a text field has focus (`TextFocus`, which every `I
 held. While a dialog or sheet is open (`OpenDialogs`, which `ConfirmDialog`, the date picker and the review sheet report
 to through `DialogShown`) no key is a shortcut: Esc goes to the dialog, which it closes, and nothing behind it moves,
 rejects or refreshes. The list's key logic (`TriageListState`, SuggestionTriage.kt) is plain state, tested without a
-window. Rejecting the card a review sheet or threshold confirmation was raised for drops that prompt, and leaving the
-page drops any prompt, so nothing rejected or out of sight stays ready to write. Each page header shows a "⌘ / shortcuts" hint from the Medium width, which opens the list too.
+window. Rejecting the card a threshold confirmation was raised for drops that confirmation, and leaving the page drops
+any prompt, so nothing rejected or out of sight stays ready to write. Each page header shows a "⌘ / shortcuts" hint from the Medium width, which opens the list too.
 
 ## Accessibility
 
@@ -155,14 +155,19 @@ Away card's Realign action shows To review, where the Realign card sits.
 
 ## Review before writing
 
-Every write that replaces the applied plan (a new, revised or realigned plan) first shows `ReplaceReviewSheet`: a caption
-("Realign · review before applying"), "Apply the realigned plan to Alex Rivera's calendar?", then its facts, `+` what it
-adds, the warning triangle with the deletion sentence, `i` the goal it moves, and,
-when the days are known, the replaced days as struck-through chips → new chips (`WorkoutChange`), dated `Tue 12 Jan`, the first four, then
-Show all. A new plan's deletion sentence is the replace's (`replacePlanText`: "… 80 planned workouts from Sat 5 Dec on will
-be deleted from intervals.icu."). A revision of the applied plan, an Away or Realign card's, says what it changes and that
-the plan is rewritten, with the exact count the write deletes (`revisionReplaceText`, QA-5): "Removes 5 workouts and eases
-5; the plan is rewritten in intervals.icu from Sat 5 Dec (80 planned workouts replaced)." Its primary button names the athlete ("Apply to Alex's calendar"); Cancel is ghost. A successful write shows a
+A new plan from the plan builder that replaces the applied one first shows `ReplaceReviewSheet`: a caption ("New plan ·
+review before applying"), "Apply the new plan to Alex Rivera's calendar?", then its facts, `+` what it adds and the
+warning triangle with the deletion sentence (`replacePlanText`: "… 80 planned workouts from Sat 5 Dec on will be deleted
+from intervals.icu."). Its primary button names the athlete ("Apply to Alex's calendar"); Cancel is ghost.
+
+An Away or Realign card that revises the applied plan is its own review, with no sheet: its diff, then one line of what
+Apply rewrites (`applyRewritesText`): "Applying rewrites "Spring Half" from Wed 9 Dec in Alex Rivera's intervals.icu: 74
+planned workouts replaced." That count and its `ReplaceToken` come from a read made as the card is built (with the
+analysis for an Away card, as the Realign card opens), bound to that athlete, and Apply, the primary button, writes with
+that token. `PlanWriter` reads again under the athlete's write lock and writes only while the workouts it would delete
+are exactly the token's; otherwise nothing is written and the card updates in place with the new count under an
+attention note ("Your calendar changed since this was shown. Check the updated card, then Apply."). When the read fails,
+Apply is off and the card says "Couldn't read your calendar; Analyse again." A successful write shows a
 `Receipt`, a `Notice` frame in the success tone ("Applied to Alex Rivera's calendar.", what was written, "Old workouts
 from Thu 10 Dec on removed" without a count, since the write reports none, and View in Calendar), the same for a new,
 revised or realigned plan; a failure, a verification failure and old workouts left behind stay listed in full, as they
