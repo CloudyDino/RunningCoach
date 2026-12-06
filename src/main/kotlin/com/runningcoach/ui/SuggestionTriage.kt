@@ -174,14 +174,22 @@ internal fun trimBatchTitle(
 internal const val TRIM_BATCH_NOTE =
     "Accept each on its own: accepting one changes its week, so RunningCoach works the others out again."
 
-/** The line under the batch row's title: the volume problem the trims address, by the drafts' specific limits. */
-internal fun trimBatchProblem(suggestions: List<Suggestion>): String =
-    suggestions
-        .mapNotNull { it.problem }
-        .distinct()
-        .takeIf { it.isNotEmpty() }
-        ?.joinToString("; ")
-        ?: Rule.R1.violation.orEmpty()
+/**
+ * The line under the batch row's title: the volume problem the trims address, by the drafts' specific limits, with the
+ * weekly limits named once ("Weekly volume above the ceiling and the safe build rate") rather than once per week.
+ */
+internal fun trimBatchProblem(suggestions: List<Suggestion>): String {
+    val problems = suggestions.mapNotNull { it.problem }.distinct()
+    if (problems.isEmpty()) return Rule.R1.violation.orEmpty()
+    val weekly = problems.filter { it.startsWith(WEEKLY_VOLUME_ABOVE) }
+    val limits = listOf(CEILING, SAFE_BUILD_RATE).filter { limit -> weekly.any { it.contains(limit) } }
+    val merged = limits.takeIf { it.isNotEmpty() }?.let { "$WEEKLY_VOLUME_ABOVE ${it.joinToString(" and ")}" }
+    return (listOfNotNull(merged) + (problems - weekly.toSet())).joinToString("; ")
+}
+
+private const val WEEKLY_VOLUME_ABOVE = "Weekly volume above"
+private const val CEILING = "the ceiling"
+private const val SAFE_BUILD_RATE = "the safe build rate"
 
 /** [s]'s date tag on its row: an Away card's stretch ("12–15 Dec"), else its workout's date, else none. */
 internal fun rowTag(s: Suggestion): String? {

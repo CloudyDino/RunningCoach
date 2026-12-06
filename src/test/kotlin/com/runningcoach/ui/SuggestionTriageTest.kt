@@ -180,6 +180,14 @@ class SuggestionTriageTest {
         val specificProblem = group.suggestions.map { it.copy(problem = "Weekly volume above the safe build rate") }
         assertEquals("Weekly volume above the safe build rate", trimBatchProblem(specificProblem))
         assertEquals(Rule.R1.violation, trimBatchProblem(group.suggestions))
+        // Weeks over different limits name each limit once, not once per week.
+        val mixedLimits =
+            listOf(
+                "Weekly volume above the safe build rate",
+                "Weekly volume above the ceiling and the safe build rate",
+                "Weekly volume above the ceiling",
+            ).zip(group.suggestions) { problem, s -> s.copy(problem = problem) }
+        assertEquals("Weekly volume above the ceiling and the safe build rate", trimBatchProblem(mixedLimits))
         assertNull(trimBatch(group.copy(suggestions = group.suggestions.take(1))))
         assertNull(trimBatch(group.copy(kind = "Quality")))
         // A trim whose run before is unknown leaves the cut out; a batch with a harder run counts "runs".
