@@ -50,6 +50,7 @@ import com.runningcoach.ui.components.ChartBar
 import com.runningcoach.ui.components.ChipLook
 import com.runningcoach.ui.components.Hairline
 import com.runningcoach.ui.components.LegendItem
+import com.runningcoach.ui.components.LegendMark
 import com.runningcoach.ui.components.MiniFigure
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Notice
@@ -215,12 +216,19 @@ internal fun PlanPreview(
     if (plan.spec.anchorEstimated) Notice(ESTIMATED_PACES_TEXT)
     val phases = phasesFor(plan)
     val colors = ext
+    val timeOffWeeks = timeOffWeekFlags(plan)
     BarChart(
         weeks.mapIndexed {
             i,
             v,
             ->
-            ChartBar("${shown(v).roundToLong()}", shown(v), BarKind.PAST, color = weekBarColor(plan.weeks[i], colors))
+            ChartBar(
+                "${shown(v).roundToLong()}",
+                shown(v),
+                BarKind.PAST,
+                color = weekBarColor(plan.weeks[i], colors),
+                hatched = timeOffWeeks[i] && !plan.weeks[i].downWeek,
+            )
         },
         { "${it.roundToLong()}" },
         height = 180.dp,
@@ -232,6 +240,7 @@ internal fun PlanPreview(
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.l)) {
         PlanPhaseName.entries.filter { it in phases }.forEach { LegendItem(phaseLabel(it), phaseColor(it, colors)) }
         if (showsDownWeeks(plan)) LegendItem("Down week", colors.hairline)
+        if (timeOffWeeks.any { it }) LegendItem("Time off", colors.spanHoliday, LegendMark.HATCHED)
     }
     Hairline()
     WeekPeek(plan, selectedWeek, ::volume, volumeUnit)
@@ -245,7 +254,7 @@ private val PeekDayWidth = 52.dp
 
 /**
  * Week [week] of [plan], day by day from its start through its race: each workout's chip and, for one of several steps,
- * those steps as the calendar lists them, or Rest; a lead-in with no run says so instead.
+ * those steps as the calendar lists them, or Away, Limited or Rest; a lead-in with no run says so instead.
  */
 @Composable
 private fun WeekPeek(
@@ -278,7 +287,9 @@ private fun WeekPeek(
                 Cap(date.format(Dates.weekdayDay), Modifier.width(PeekDayWidth).padding(top = Spacing.xs))
                 val day = workouts.filter { it.date == date }
                 if (day.isEmpty()) {
-                    Muted("Rest", Modifier.padding(top = Spacing.xxs))
+                    val heldLabel =
+                        timeOffDayLabel(plan, date) { "${volume(it)} $volumeUnit" }
+                    Muted(heldLabel ?: "Rest", Modifier.padding(top = Spacing.xxs))
                     return@Row
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {

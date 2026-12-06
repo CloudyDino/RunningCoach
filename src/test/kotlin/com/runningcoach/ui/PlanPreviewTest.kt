@@ -1,6 +1,7 @@
 package com.runningcoach.ui
 
 import com.runningcoach.domain.DanielsMethod
+import com.runningcoach.domain.DateStretch
 import com.runningcoach.domain.FIVE_K_M
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.SinglesMethod
@@ -35,5 +36,42 @@ class PlanPreviewTest {
     fun `a lead-in with a run, or a plan with no lead-in, has no rest label`() {
         assertNull(emptyLeadInLabel(plan(DanielsMethod(), DayOfWeek.SATURDAY)))
         assertNull(emptyLeadInLabel(plan(SinglesMethod(), DayOfWeek.MONDAY)))
+    }
+
+    @Test
+    fun `empty days in away and limited stretches explain why they are not runs`() {
+        val generated = plan(DanielsMethod(), DayOfWeek.MONDAY)
+        val awayDate =
+            generated.spec.folderStart
+                .plusWeeks(AWAY_WEEK_INDEX.toLong())
+                .with(DayOfWeek.THURSDAY)
+        val limitedDate = awayDate.plusWeeks(LIMITED_WEEK_OFFSET.toLong())
+        val away =
+            generated.copy(
+                intent = generated.intent.copy(awayStretches = listOf(DateStretch(awayDate, awayDate))),
+            )
+        val limited =
+            generated.copy(
+                intent =
+                    generated.intent
+                        .copy(
+                            limitedStretches = listOf(DateStretch(limitedDate, limitedDate)),
+                            runCaps = mapOf(limitedDate to 2.5),
+                        ),
+            )
+        val uncappedLimited =
+            limited.copy(
+                intent = limited.intent.copy(runCaps = emptyMap()),
+            )
+
+        assertEquals("Away", timeOffDayLabel(away, awayDate) { "$it mi" })
+        assertEquals("Limited · ≤ 2.5 mi", timeOffDayLabel(limited, limitedDate) { "$it mi" })
+        assertEquals("Limited", timeOffDayLabel(uncappedLimited, limitedDate) { "$it mi" })
+        assertNull(timeOffDayLabel(generated, awayDate) { "$it mi" })
+    }
+
+    private companion object {
+        const val AWAY_WEEK_INDEX = 2
+        const val LIMITED_WEEK_OFFSET = 1
     }
 }

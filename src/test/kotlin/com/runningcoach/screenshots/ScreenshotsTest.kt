@@ -62,9 +62,12 @@ import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CheckResult
 import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.DanielsMethod
+import com.runningcoach.domain.DayAvailability
 import com.runningcoach.domain.HALF_MARATHON_M
 import com.runningcoach.domain.MARATHON_M
 import com.runningcoach.domain.METERS_PER_MILE
+import com.runningcoach.domain.PlanAvailability
+import com.runningcoach.domain.PlanGenerator
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.Rule
 import com.runningcoach.domain.TEN_K_M
@@ -125,6 +128,7 @@ import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Clock
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -1017,15 +1021,30 @@ class ScreenshotsTest {
      * and the scene has nothing left to draw, for [SETTLED_FRAMES] frames in a row. Without [settle], the first frame.
      */
     @Test
-    fun `render the plan preview in both themes`() {
-        val plan =
+    fun `render the plan preview with an away week in both themes`() {
+        val initial =
             PlanFixtures.plan(PlanFixtures.request(DanielsMethod(), weeks = 16, raceDistanceM = HALF_MARATHON_M), ceilingFactor = 1.5)
+        val awayWeek = initial.spec.folderStart.plusWeeks(TIME_OFF_WEEK_INDEX.toLong())
+        val awayFirst = awayWeek.with(DayOfWeek.THURSDAY)
+        val awayLast = awayWeek.with(DayOfWeek.SUNDAY)
+        val awayDays = awayFirst.datesUntil(awayLast.plusDays(1)).toList()
+        val plan =
+            PlanGenerator.generate(
+                initial.spec.copy(
+                    availability =
+                        PlanAvailability(
+                            days = awayDays.associateWith { DayAvailability(Availability.UNAVAILABLE) },
+                        ),
+                ),
+            )
         for (theme in ThemeMode.entries.filter { it != ThemeMode.SYSTEM }) {
             val scene =
                 ImageComposeScene(640, 900, Density(1f)) {
                     RunningCoachTheme(theme) {
                         Surface(color = MaterialTheme.colorScheme.background) {
-                            Panel(Modifier.padding(Spacing.l)) { PlanPreview(plan, selectedWeek = 0, onSelectWeek = {}) }
+                            Panel(Modifier.padding(Spacing.l)) {
+                                PlanPreview(plan, selectedWeek = TIME_OFF_WEEK_INDEX, onSelectWeek = {})
+                            }
                         }
                     }
                 }
@@ -1350,6 +1369,7 @@ class ScreenshotsTest {
         const val FOLDER = 7L
         const val PLAN_NAME = "Spring Half"
         const val WEEKS = 16
+        const val TIME_OFF_WEEK_INDEX = 2
         val PLAN_START: LocalDate = LocalDate.of(2026, 11, 30)
         val INJURY_START: LocalDate = LocalDate.of(2026, 12, 12)
         const val INJURY_DAYS = 4L

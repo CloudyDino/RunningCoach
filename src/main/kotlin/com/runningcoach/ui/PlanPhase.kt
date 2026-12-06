@@ -5,9 +5,33 @@ import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.PlanPhaseName
 import com.runningcoach.domain.PlannedWeek
 import com.runningcoach.ui.theme.ExtendedColors
+import java.time.LocalDate
 
 /** Each of [plan]'s weeks' phase as the preview's bars show it (SPEC AC 116): the generator's own, a lead-in's Base. */
 fun phasesFor(plan: GeneratedPlan): List<PlanPhaseName> = plan.weeks.map { it.phase ?: PlanPhaseName.BASE }
+
+/** Weeks the generator held around away, limited or return-window days. */
+internal fun timeOffWeekFlags(plan: GeneratedPlan): List<Boolean> {
+    val held = plan.intent.heldWeekIndexes(plan.spec.folderStart, plan.spec.startDate)
+    return plan.weeks.indices.map { it in held }
+}
+
+/**
+ * The short label for an empty day held by [plan]'s intent, or null when it is ordinary rest. [volume] formats a
+ * limited day's cap in the preview's units.
+ */
+internal fun timeOffDayLabel(
+    plan: GeneratedPlan,
+    date: LocalDate,
+    volume: (Double) -> String,
+): String? {
+    val intent = plan.intent
+    if (intent.awayStretches.any { date in it.first..it.last }) return "Away"
+    if (intent.limitedWeekdays.containsKey(date.dayOfWeek) || intent.limitedStretches.any { date in it.first..it.last }) {
+        return intent.runCaps?.get(date)?.let { "Limited · ≤ ${volume(it)}" } ?: "Limited"
+    }
+    return null
+}
 
 /** A plan phase's bar colour from [colors]: base, build and peak borrow the E, T and I zone colours; taper is the violet data colour. */
 internal fun phaseColor(

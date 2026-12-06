@@ -16,15 +16,15 @@ colour is kept for data, and a meaning never rests on colour alone: an off-targe
 
 | Role | Purpose |
 |---|---|
-| `hairline` | 1 dp borders and dividers instead of shadows; the Material `outline` slot takes the same colour. Also the plan preview's down-week bar (`weekBarColor`), so a down week reads as a gap in the phase colours |
+| `hairline` | 1 dp borders and dividers instead of shadows; the Material `outline` slot takes the same colour. Also the plan preview's down-week bar (`weekBarColor`), so a down week reads as a gap in the phase colours, distinct from a hatched Time off week |
 | `attention`, `success` | Bright warning and success colours for data: dots, chip and tag tints, outlines, bars and range bands |
 | `attentionText`, `successText` | The same roles as words or a meaningful icon: notice and tag text and icons, a receipt's check, check marks, a diff's added words, an off-target triangle. In dark they equal `attention` and `success`; in light they are darker shades of the same hue, at least 4.5:1 on every light surface (ThemeContrastTest) |
 | `scrim` (Material) | The backdrop behind a panel laid over the page, such as the calendar's overlaid drawer |
 | `spanInjured` | An INJURED calendar span: a tinted bar across every day it covers |
 | `spanSick` | A SICK calendar span: a tinted bar across every day it covers |
-| `spanHoliday` | A HOLIDAY calendar span, or an away period kept in the app: a tinted bar across every day it covers |
+| `spanHoliday` | A HOLIDAY calendar span, an away period kept in the app, or the base tint of a hatched Time off week in the plan preview |
 | `spanLightAlpha` | The lighter tint of a span whose training availability is NORMAL, about half the usual span tint, since it restricts nothing |
-| `spanHatch` | Diagonal stripes over an away period kept in the app, drawn on its `spanHoliday` bar so it reads apart from a HOLIDAY event |
+| `spanHatch` | Diagonal stripes over an away period kept in the app or a Time off week in the plan preview, drawn on its `spanHoliday` tint |
 
 A span bar is the role's colour tinted at `SPAN_TINT_ALPHA` (Theme.kt), or at `spanLightAlpha`, defined there as half
 of it, for a NORMAL span, behind its label ("Injured · Calf strain"). `spanHatch` is `spanHoliday` itself at a fixed
@@ -95,6 +95,10 @@ before them, why they cannot write yet (`createBlockedReason`) or, when they can
 the athlete's calendar: at the card's foot while it is empty, and right under its header once a built preview makes the
 card tall, so they stay in reach without scrolling. What Create did, its receipt or its error, shows right under them
 in the card, never below the preview (QA-8). Creating over an applied plan still goes through the review sheet.
+
+The built preview hatches weeks held around dated away or limited stretches and return windows, with a "Time off" legend
+only when one exists; the down-week bar keeps its separate hairline style. In the week detail, an empty away day says
+"Away", a limited day says "Limited" with its cap when known, and ordinary empty days remain "Rest".
 
 The plan is built and written in the display units (QA-6): with Kilometres its titles in the preview, on calendar chips,
 in the drawer and in the Dashboard's Next 7 days read `Easy 7.2 km`, `Long Run 16 km` or `Easy 5.8 km + 6 Strides` over

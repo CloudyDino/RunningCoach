@@ -1,15 +1,20 @@
 package com.runningcoach.ui
 
 import com.runningcoach.domain.DanielsMethod
+import com.runningcoach.domain.DateStretch
+import com.runningcoach.domain.GradedReturn
 import com.runningcoach.domain.HALF_MARATHON_M
 import com.runningcoach.domain.PlanPhaseName
 import com.runningcoach.domain.PlannedWeek
 import com.runningcoach.domain.SinglesMethod
+import com.runningcoach.domain.weekIndexFrom
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.ui.theme.DarkExtended
 import com.runningcoach.ui.theme.LightExtended
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import java.time.DayOfWeek
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -62,5 +67,50 @@ class PlanPhasesTest {
         }
         assertFalse(showsDownWeeks(unflagged))
         assertTrue(showsDownWeeks(flagged))
+    }
+
+    @Test
+    fun `time off week flags include away, return-window and dated limited weeks`() {
+        val plan = plan(DanielsMethod())
+        val awayWeekIndex = AWAY_WEEK_INDEX
+        val awayMonday = plan.spec.folderStart.plusWeeks(awayWeekIndex.toLong())
+        val awayFirst = awayMonday.with(DayOfWeek.THURSDAY)
+        val away = DateStretch(awayFirst, awayFirst.plusDays((GradedReturn.LAYOFF_MIN_DAYS - 1).toLong()))
+        val limitedWeekIndex = LIMITED_WEEK_INDEX
+        val limitedFirst =
+            plan.spec.folderStart
+                .plusWeeks(limitedWeekIndex.toLong())
+                .with(DayOfWeek.TUESDAY)
+        val limited = DateStretch(limitedFirst, limitedFirst)
+        val held =
+            plan.copy(
+                intent = plan.intent.copy(awayStretches = listOf(away), limitedStretches = listOf(limited)),
+            )
+        val flags = timeOffWeekFlags(held)
+        val returnLast =
+            held.intent
+                .returnWindows(plan.spec.startDate)
+                .single()
+                .last
+        val finalReturnWeekIndex = weekIndexFrom(plan.spec.folderStart, returnLast)
+
+        val expected =
+            held.weeks.indices.map {
+                it in
+                    held.intent
+                        .heldWeekIndexes(
+                            held.spec.folderStart,
+                            held.spec.startDate,
+                        )
+            }
+        assertEquals(expected, flags)
+        (awayWeekIndex..finalReturnWeekIndex).forEach { assertTrue(flags[it]) }
+        assertTrue(flags[limitedWeekIndex])
+        assertFalse(timeOffWeekFlags(plan).any { it })
+    }
+
+    private companion object {
+        const val AWAY_WEEK_INDEX = 2
+        const val LIMITED_WEEK_INDEX = 8
     }
 }
