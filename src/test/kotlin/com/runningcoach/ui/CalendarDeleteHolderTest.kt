@@ -218,7 +218,9 @@ class CalendarDeleteHolderTest {
             val holder = loaded()
 
             val past =
-                holder.state.value.unfinishedDeletes
+                holder.state
+                    .first { s -> s.unfinishedDeletes.any { it.workoutId == 80L } }
+                    .unfinishedDeletes
                     .single { it.workoutId == 80L }
             assertTrue(past.past)
             assertEquals("Easy 3 mi, Tue 2 Mar, is still in the plan folder. ${WorkoutDeleteService.LEFTOVER_PAST}", unfinishedLine(past))
@@ -245,20 +247,14 @@ class CalendarDeleteHolderTest {
                 ),
             )
             val holder = loaded()
-            assertFalse(
-                holder.state.value.unfinishedDeletes
-                    .single { it.workoutId == 80L }
-                    .past,
-            )
+            // The unfinished deletes are settled in the background after the load, so wait for them.
+            val listed = holder.state.first { s -> s.unfinishedDeletes.any { it.workoutId == 80L } }
+            assertFalse(listed.unfinishedDeletes.single { it.workoutId == 80L }.past)
 
             holder.retryDelete(80)!!.join()
             holder.refresh().join()
 
-            assertTrue(
-                holder.state.value.unfinishedDeletes
-                    .single { it.workoutId == 80L }
-                    .past,
-            )
+            holder.state.first { s -> s.unfinishedDeletes.singleOrNull { it.workoutId == 80L }?.past == true }
             assertNull(holder.state.value.retryError)
             assertTrue(calendar.server.writes().isEmpty(), "${calendar.server.writes()}")
         }
