@@ -294,6 +294,62 @@ class BrowserRecordStoreTest {
         }
 
     @Test
+    fun invalidSafetyHistoryDatesAreRejectedOnCreationAndLoad() =
+        runTest {
+            installIndexedDb(indexedDB, IDBObjectStore)
+            val name = "runningcoach-test-${Uuid.random()}"
+            try {
+                val store = BrowserPreferencesStore(name)
+                val plan = preferences.plans.getValue("700")
+                val invalidPlans =
+                    listOf(
+                        plan.copy(raceDate = "not-a-date"),
+                        plan.copy(requestedStartDate = "2026-02-30"),
+                        plan.copy(builtOn = "bad"),
+                        plan.copy(stretches = listOf(StretchRecord("2026-02-02", "2026-02-01", "UNAVAILABLE"))),
+                        plan.copy(runCaps = mapOf("bad" to 10.0)),
+                        plan.copy(realignedLayoff = DateRangeRecord("2026-02-02", "2026-02-01")),
+                        plan.copy(goalBeforeLayoff = GoalBeforeLayoffRecord("2026-02-02", 100, "2026-02-01")),
+                    )
+                invalidPlans.forEach { invalid ->
+                    assertFails { store.createAfterHistoryVerified(preferences.copy(plans = mapOf("700" to invalid))) }
+                }
+                val invalidSettings =
+                    listOf(
+                        AthleteSettings(awayPeriods = listOf(AwayPeriodRecord("2026-02-02", "2026-02-01"))),
+                        AthleteSettings(manualRaceResults = listOf(ManualRaceRecord("bad", 5000.0, 1200.0))),
+                        AthleteSettings(injuryReports = listOf(InjuryReportRecord("2026-02-01", "", "bad"))),
+                    )
+                invalidSettings.forEach { invalid ->
+                    assertFails { store.createAfterHistoryVerified(preferences.copy(athletes = mapOf("i2" to invalid))) }
+                }
+                assertNull(store.load("i1"))
+
+                val valid =
+                    preferences.copy(
+                        athletes =
+                            mapOf(
+                                "i2" to
+                                    AthleteSettings(
+                                        awayPeriods =
+                                            listOf(
+                                                AwayPeriodRecord(
+                                                    "2026-02-01",
+                                                    "2026-02-02",
+                                                ),
+                                            ),
+                                    ),
+                            ),
+                    )
+                val payload = BrowserPreferencesCodec.encode(valid).replace("\"first\":\"2026-02-01\"", "\"first\":\"2026-02-03\"")
+                assertTrue(BrowserRecordStore(name).create(payload))
+                assertFails { store.load("i1") }
+            } finally {
+                deleteDatabase(name).await()
+            }
+        }
+
+    @Test
     fun explicitCreateAndReload() =
         runTest {
             installIndexedDb(indexedDB, IDBObjectStore)
