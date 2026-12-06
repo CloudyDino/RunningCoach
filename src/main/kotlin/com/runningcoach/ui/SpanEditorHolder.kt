@@ -32,6 +32,9 @@ internal const val SPAN_CHANGED = "This changed in intervals.icu; check it and s
 /** What shows once the event edited or deleted is no longer in intervals.icu (AC 41). */
 internal const val SPAN_GONE = "This entry is no longer in intervals.icu."
 
+/** What the editor says when Check again found no entry as it was sent, so Save may send it again (SEC-1). */
+internal const val SPAN_NOT_THERE = "It isn't in intervals.icu as sent; check the calendar, then save again."
+
 /** The field error for more covered days than [MAX_SPAN_DAYS] (AC 15). */
 internal const val TOO_MANY_DAYS = "Keep it to 366 days or fewer."
 
@@ -48,7 +51,9 @@ internal fun removalQuestion(
  * The span editor, open for [athleteId] as selected at selection epoch [selection], on a new entry or on the span event
  * [shown] as it opened (availability SPEC AC 10–18, 33): the typed values, the [overlaps] line, field errors, whether it
  * is [saving], and the last save's [notice] (the event changed, or the entry is there already) or [error]. [minutesTouched]
- * is set once the max minutes are typed in, so an untouched Limited cap is kept as it was (AC 38).
+ * is set once the max minutes are typed in, so an untouched Limited cap is kept as it was (AC 38). [unconfirmed] holds a
+ * new entry as sent once its save was not confirmed and no event is known to edit: Save is blocked until Check again
+ * reads whether it is there (SEC-1).
  */
 data class SpanEditor(
     val athleteId: String,
@@ -66,6 +71,7 @@ data class SpanEditor(
     val saving: Boolean = false,
     val notice: String? = null,
     val error: String? = null,
+    val unconfirmed: SpanFields? = null,
 ) {
     /** Whether the max minutes field applies: only a Limited entry has a cap (AC 12). */
     val maxMinutesEnabled: Boolean get() = availability == Availability.LIMITED
@@ -190,7 +196,33 @@ class SpanEditorHolder(
      * it was named after the old type (AC 39).
      */
     fun save(): Job? {
+        val editor = state.value.editor?.takeUnless { it.saving || it.unconfirmed != null } ?: return null
+        val fields = fields(editor) ?: return null
+        val shown = editor.shown
+        return send(editor, fields) {
+            if (shown == null) {
+                service.create(fields, editor.athleteId, editor.selection)
+            } else {
+                service.update(shown, fields, editor.athleteId, editor.selection)
+            }
+        }
+    }
+
+    /**
+     * Reads whether the new entry whose save was not confirmed is there as sent (SEC-1): found, the editor closes as
+     * saved; not found, Save may send it again.
+     */
+    fun checkAgain(): Job? {
         val editor = state.value.editor?.takeUnless { it.saving } ?: return null
+        val fields = editor.unconfirmed ?: return null
+        return send(editor, fields) { service.recheck(fields, editor.athleteId, editor.selection) }
+    }
+
+    /**
+     * The fields [editor] saves, after its checks (AC 13–16): dates out of order, more than [MAX_SPAN_DAYS] days, or
+     * Limited minutes other than blank or a whole 1–600 show a field error and give null.
+     */
+    private fun fields(editor: SpanEditor): SpanFields? {
         val shown = editor.shown
         val keptCap = shown != null && !editor.minutesTouched && editor.maxMinutesEnabled && shown.availability == Availability.LIMITED
         val minutes = editor.minutes.trim().takeIf { editor.maxMinutesEnabled && !keptCap && it.isNotEmpty() }
@@ -212,43 +244,56 @@ class SpanEditorHolder(
                 editor.kind != shown.kind && shown.name.trim().equals(shown.kind.displayName, ignoreCase = true) -> editor.kind.displayName
                 else -> shown.name
             }
-        val fields =
-            SpanFields(
-                AvailabilityCategory.valueOf(editor.kind.name),
-                editor.first,
-                editor.last,
-                editor.availability,
-                if (keptCap) shown.capSec else minutes?.let { it.toInt() * SECONDS_PER_MINUTE },
-                name,
-                editor.note.trim().ifEmpty { null },
-            )
+        return SpanFields(
+            AvailabilityCategory.valueOf(editor.kind.name),
+            editor.first,
+            editor.last,
+            editor.availability,
+            if (keptCap) shown.capSec else minutes?.let { it.toInt() * SECONDS_PER_MINUTE },
+            name,
+            editor.note.trim().ifEmpty { null },
+        )
+    }
+
+    /** Runs [write] of [fields] for [editor], which shows it saving meanwhile and takes its result. */
+    private fun send(
+        editor: SpanEditor,
+        fields: SpanFields,
+        write: suspend () -> SpanWriteResult,
+    ): Job {
         mutableState.update { s -> s.copy(editor = s.editor?.copy(saving = true, notice = null, error = null)) }
         return scope.launch {
             val result =
                 try {
-                    if (shown == null) {
-                        service.create(fields, editor.athleteId, editor.selection)
-                    } else {
-                        service.update(shown, fields, editor.athleteId, editor.selection)
-                    }
+                    write()
                 } finally {
                     mutableState.update { s -> s.copy(editor = s.editor?.copy(saving = false)) }
                 }
             if (session.selectedAthleteId.value != editor.athleteId) return@launch
-            mutableState.update { s -> s.copy(editor = s.editor?.saved(result)) }
+            mutableState.update { s -> s.copy(editor = s.editor?.saved(result, fields)) }
             onResult(result)
         }
     }
 
-    /** This editor once its save returned [result]: closed once saved or gone, else open with what it said (SPEC-2). */
-    private fun SpanEditor.saved(result: SpanWriteResult): SpanEditor? =
+    /**
+     * This editor once its save or Check again of [sent] returned [result]: closed once saved or gone, else open with
+     * what it said (SPEC-2). An entry not confirmed edits the event written from then on; with none known, a new one is
+     * blocked until Check again tells whether it is there (SEC-1).
+     */
+    private fun SpanEditor.saved(
+        result: SpanWriteResult,
+        sent: SpanFields,
+    ): SpanEditor? =
         when (result) {
             is SpanWriteResult.Saved, SpanWriteResult.Gone, SpanWriteResult.Removed -> null
+            // Check again found no entry as sent: Save may send it again.
+            SpanWriteResult.NotThere -> copy(unconfirmed = null, notice = SPAN_NOT_THERE)
             // Written though not as sent: it edits the event as read now, and names the dates intervals.icu shows.
             is SpanWriteResult.Unconfirmed -> {
                 val read = result.span
                 val dates = read?.takeIf { it.first != first || it.last != last }?.let { " intervals.icu shows ${spanDates(it)}." }
-                copy(shown = read ?: shown, error = result.message + dates.orEmpty())
+                val pending = if (read == null && shown == null) sent else null
+                copy(shown = read ?: shown, error = result.message + dates.orEmpty(), unconfirmed = pending)
             }
             SpanWriteResult.AlreadyThere -> copy(notice = ALREADY_THERE)
             is SpanWriteResult.Changed ->
@@ -284,12 +329,12 @@ class SpanEditorHolder(
     /** This confirmation once its removal returned [result] (AC 46–48). */
     private fun SpanRemoval.removed(result: SpanWriteResult): SpanRemoval? =
         when (result) {
-            SpanWriteResult.Removed, SpanWriteResult.Gone, is SpanWriteResult.Saved -> null
+            // Answered but not read back: asking to delete it again would mislead, so the page says what is known (COR-8).
+            SpanWriteResult.Removed, SpanWriteResult.Gone, is SpanWriteResult.Saved, is SpanWriteResult.Unconfirmed -> null
             is SpanWriteResult.Changed -> copy(span = result.fresh, notice = SPAN_CHANGED)
             is SpanWriteResult.NotWritable -> copy(error = result.reason)
             is SpanWriteResult.Failure -> copy(error = result.message)
-            is SpanWriteResult.Unconfirmed -> copy(error = result.message)
-            SpanWriteResult.AlreadyThere -> this
+            SpanWriteResult.AlreadyThere, SpanWriteResult.NotThere -> this
             SpanWriteResult.Busy -> copy(error = CHANGE_BUSY)
         }
 

@@ -60,7 +60,12 @@ internal fun SpanEditorSection(
         editor.notice?.let { Notice(it, tone = Tone.ATTENTION) }
         editor.error?.let { Notice(it, tone = Tone.DANGER) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.m), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
-            AppButton("Save", { holder.save() }, kind = ButtonKind.PRIMARY, enabled = !editor.saving, busy = editor.saving)
+            // A new entry saved but not confirmed, with no event known to edit, is read again before Save may resend it (SEC-1).
+            if (editor.unconfirmed != null) {
+                AppButton(CHECK_AGAIN, { holder.checkAgain() }, kind = ButtonKind.PRIMARY, enabled = !editor.saving, busy = editor.saving)
+            } else {
+                AppButton("Save", { holder.save() }, kind = ButtonKind.PRIMARY, enabled = !editor.saving, busy = editor.saving)
+            }
             AppButton("Cancel", holder::cancel, kind = ButtonKind.GHOST, enabled = !editor.saving)
         }
     }

@@ -413,6 +413,101 @@ class CalendarSpanEditHolderTest {
         }
 
     @Test
+    fun `TEST-2 SPEC-1 a failed fresh read keeps the editor and the confirmation open with the error, and a retry then writes`() =
+        runTest {
+            given(900, "SICK", mar(10), mar(12), "Flu")
+            val holder = loaded()
+            holder.editSpan(holder.span(900))
+            holder.spans.setNote("Worse")
+
+            calendar.failEventReads = true
+            holder.spans.save()!!.join()
+            assertTrue(
+                holder
+                    .editor()
+                    .error
+                    .orEmpty()
+                    .startsWith(AvailabilityService.COULD_NOT_READ),
+                holder.editor().error,
+            )
+            assertEquals("Worse", holder.editor().note)
+            calendar.failEventReads = false
+            holder.spans.save()!!.join()
+            assertNull(holder.spans.state.value.editor)
+
+            holder.state.first { s -> s.spans().any { it.span.eventId == 900L && it.span.note == "Worse" } }
+            holder.deleteSpan(holder.span(900))
+            calendar.failEventReads = true
+            holder.spans.confirmRemoval()!!.join()
+            val removal = assertNotNull(holder.spans.state.value.removal)
+            assertTrue(removal.error.orEmpty().startsWith(AvailabilityService.COULD_NOT_READ), removal.error)
+            calendar.failEventReads = false
+            holder.spans.confirmRemoval()!!.join()
+            assertNull(holder.spans.state.value.removal)
+
+            assertEquals(
+                listOf("PUT /athlete/$OWNER/events/900", "DELETE /athlete/$OWNER/events/900"),
+                calendar.server.writes().map { "${it.method} ${it.path}" },
+            )
+        }
+
+    @Test
+    fun `TEST-3 AC 30 a failed POST keeps the editor open with its values and says why`() =
+        runTest {
+            calendar.refuseSpanPost = true
+            val holder = loaded()
+            holder.clickDay(mar(10))
+            holder.spans.setAvailability(Availability.LIMITED)
+            holder.spans.setMinutes("45")
+            holder.spans.setNote("Lisbon")
+
+            holder.spans.save()!!.join()
+
+            val editor = holder.editor()
+            assertEquals("Couldn't save: POST /athlete/$OWNER/events failed: HTTP 400", editor.error)
+            assertEquals(
+                listOf(SpanKind.HOLIDAY, mar(10), mar(10), Availability.LIMITED, "45", "Lisbon", null),
+                listOf(editor.kind, editor.first, editor.last, editor.availability, editor.minutes, editor.note, editor.shown),
+            )
+            assertNull(holder.state.value.spanReceipt)
+        }
+
+    @Test
+    fun `SEC-1 a create not confirmed with no event known stays new, blocks Save until Check again reads, and never re-posts unread`() =
+        runTest {
+            calendar.spanPostLost = true
+            val holder = loaded()
+            holder.clickDay(mar(10))
+            holder.spans.save()!!.join()
+
+            assertEquals(AvailabilityService.NOT_FOUND_BACK, holder.editor().error)
+            assertNull(holder.editor().shown)
+            assertNotNull(holder.editor().unconfirmed)
+            // Save is blocked: no second POST.
+            assertNull(holder.spans.save())
+            assertEquals(1, posts().size)
+
+            // Read again and not there as sent: Save may send it.
+            holder.spans.checkAgain()!!.join()
+            assertEquals(SPAN_NOT_THERE, holder.editor().notice)
+            assertNull(holder.editor().unconfirmed)
+            calendar.spanPostLost = false
+            holder.spans.save()!!.join()
+            assertEquals(2, posts().size)
+            assertNull(holder.spans.state.value.editor)
+
+            // Read again and there exactly as sent: the editor closes as saved.
+            calendar.spanPostLost = true
+            holder.clickDay(mar(20))
+            holder.spans.save()!!.join()
+            given(950, "HOLIDAY", mar(20), mar(20), "Holiday")
+            holder.spans.checkAgain()!!.join()
+            assertNull(holder.spans.state.value.editor)
+            assertEquals(SPAN_SAVED, holder.state.value.spanReceipt)
+            assertEquals(3, posts().size)
+        }
+
+    @Test
     fun `AC 49 selecting another athlete closes the editor and the delete confirmation, sending nothing`() =
         runTest {
             given(900, "HOLIDAY", mar(10), mar(12), "Lisbon")

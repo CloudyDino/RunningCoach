@@ -106,6 +106,10 @@ internal class MoveCalendar(
     var nextEventId = 800L
     var storedEndShift = 0L
 
+    // Whether a span event POST is refused with a 400, or answered as a NOTE and stored nowhere (availability SEC-1).
+    var refuseSpanPost = false
+    var spanPostLost = false
+
     val workouts =
         mutableListOf(
             Workout(80, PLAN, 1, "Easy 3 mi", "- 3mi easy"),
@@ -239,6 +243,13 @@ internal class MoveCalendar(
         }
         // An availability event POST (availability SPEC F1) adds a span event to the owner's calendar.
         server.on(HttpMethod.Post, "/athlete/$OWNER/events") {
+            if (refuseSpanPost) return@on respondJson("{}", HttpStatusCode.BadRequest)
+            // Answered as no span event, and kept nowhere: what was written is not known.
+            if (spanPostLost) {
+                return@on respondJson(
+                    """{"id":${nextEventId++},"category":"NOTE","start_date_local":"2027-03-01T00:00:00"}""",
+                )
+            }
             val raw = rawBody()
             val event = Event(nextEventId++, "", "", "", null, null, null)
             spanFields(event, raw)

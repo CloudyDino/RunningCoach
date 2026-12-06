@@ -21,6 +21,7 @@ import kotlinx.serialization.MissingFieldException
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.serializer
 import java.io.Closeable
@@ -217,21 +218,26 @@ class IntervalsClient(
 
     /**
      * Creates a sick, injured or holiday event, the only categories [body] can carry, on [athleteId]'s calendar, with no
-     * query; a transiently failed POST is re-sent only if no event of the same category, dates, name and availability
-     * starts on its first day.
+     * query; a transiently failed POST is re-sent only if no event starting on its first day holds every field [body]
+     * sends (category, dates, name, availability, cap and description, a blank one as none) other than the events
+     * [existing] names, which were there before the POST, so one of those never stands in for it (SEC-1, COR-4).
      */
     suspend fun createAvailabilityEvent(
         athleteId: String,
         body: AvailabilityEventDto,
+        existing: Set<Long> = emptySet(),
     ): EventDto =
         postWithDuplicateCheck("/athlete/${segment(athleteId)}/events", body) {
             val first = LocalDate.parse(body.startDateLocal.take(DATE_LENGTH))
             getEvents(athleteId, first, first).firstOrNull {
-                it.category == body.category.name &&
+                it.id !in existing &&
+                    it.category == body.category.name &&
                     it.startDateLocal == body.startDateLocal &&
                     it.endDateLocal == body.endDateLocal &&
                     it.name == body.name &&
-                    it.trainingAvailability == body.trainingAvailability
+                    it.trainingAvailability == body.trainingAvailability &&
+                    it.maxTrainingTime == body.maxTrainingTime?.intOrNull &&
+                    it.description.orEmpty() == body.description.orEmpty()
             }
         }
 

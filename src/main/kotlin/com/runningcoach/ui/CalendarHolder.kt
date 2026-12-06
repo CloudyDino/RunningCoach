@@ -64,7 +64,8 @@ import java.time.YearMonth
  * [unfinishedDeletes] the selected plan's deletions its folder still holds or whose outcome is not known, which
  * [retrying] removes or checks again or [retryError] says why it could not (availability SPEC AC 78–105, SPEC-5, COR-1).
  * [range] is a drag across empty day space in progress, [spanReceipt] what the drawer says of the span just saved, and
- * [spanNotice] the page's line once the span edited or deleted was no longer there (availability SPEC AC 2–5, 27, 41).
+ * [spanNotice] the page's line once the span edited or deleted was no longer there, or its deletion was not read back
+ * (availability SPEC AC 2–5, 27, 41; COR-8).
  */
 data class CalendarState(
     val loading: Boolean = false,
@@ -984,7 +985,7 @@ class CalendarHolder(
 
     /**
      * What the drawer shows once a span write returned [result] (AC 27, 41, 48, 53): the saved span with its receipt,
-     * nothing once it was deleted, or nothing and a line once it was gone. The write ran under the lock, so the grid and
+     * nothing once it was deleted, or nothing and a line once it was gone or its deletion was not read back. The write ran under the lock, so the grid and
      * the Dashboard read again; [onSpansChanged] runs whenever it may have written.
      */
     private fun spanWritten(result: SpanWriteResult) {
@@ -998,6 +999,12 @@ class CalendarHolder(
                 clearSelection()
                 mutableState.update { it.copy(spanNotice = SPAN_GONE) }
             }
+            // A removal answered but not read back closed its confirmation; the page says what is known (COR-8).
+            is SpanWriteResult.Unconfirmed ->
+                if (spans.state.value.editor == null) {
+                    clearSelection()
+                    mutableState.update { it.copy(spanNotice = result.message) }
+                }
             else -> Unit
         }
         if (result.mayHaveWritten) onSpansChanged()

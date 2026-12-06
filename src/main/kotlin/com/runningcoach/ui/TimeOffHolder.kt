@@ -252,7 +252,13 @@ class TimeOffHolder(
      * event gone from intervals.icu says so (AC 41, 64, 75).
      */
     private fun spanWritten(result: SpanWriteResult) {
-        mutableState.update { it.copy(error = SPAN_GONE.takeIf { result == SpanWriteResult.Gone }) }
+        val said =
+            when {
+                result == SpanWriteResult.Gone -> SPAN_GONE
+                result is SpanWriteResult.Unconfirmed && spans.state.value.editor == null -> result.message
+                else -> null
+            }
+        mutableState.update { it.copy(error = said) }
         if (result !is SpanWriteResult.Changed && result !is SpanWriteResult.NotWritable && result != SpanWriteResult.Busy) load()
         if (result.mayHaveWritten) onChanged()
     }

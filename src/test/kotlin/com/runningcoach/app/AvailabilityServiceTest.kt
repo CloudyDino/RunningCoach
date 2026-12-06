@@ -16,6 +16,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -47,14 +49,22 @@ class AvailabilityServiceTest {
     private var nextId = 900L
 
     // How the fake answers: the next event reads fail, a POST or a removal is refused with a 400, a removal lands though
-    // refused, the stored end is shifted by a day (as an inclusive end would read), or every POST is stored under another
-    // id than it answers with.
+    // refused, the stored end is shifted by a day (as an inclusive end would read), every POST is stored under another
+    // id than it answers with, a write is stored with other fields than sent ([storeWith]), or reads after the first
+    // [failReadsAfter] fail.
     private var failReads = 0
     private var refusePost = false
     private var refuseRemoval = false
     private var removalLandsAnyway = false
     private var storeEndPlusOne = false
     private var answerOtherId = false
+    private var storeWith: Map<String, JsonElement> = emptyMap()
+    private var failReadsAfter: Int? = null
+    private var reads = 0
+
+    // The next POSTs that answer 503: those that [postLandsAnyway] are stored first, as one whose answer was lost.
+    private var postUnavailable = 0
+    private var postLandsAnyway = false
 
     // Runs as the first event read arrives, as a selection change between Save and the write would.
     private var onFirstRead: (() -> Unit)? = null
@@ -67,6 +77,8 @@ class AvailabilityServiceTest {
             server.on(HttpMethod.Get, "/athlete/$athlete/events") { request ->
                 onFirstRead?.invoke()
                 onFirstRead = null
+                reads++
+                if (failReadsAfter?.let { reads > it } == true) return@on respondJson("{}", HttpStatusCode.BadRequest)
                 if (failReads > 0) {
                     failReads--
                     return@on respondJson("{}", HttpStatusCode.BadRequest)
@@ -78,6 +90,11 @@ class AvailabilityServiceTest {
             }
             server.on(HttpMethod.Post, "/athlete/$athlete/events") {
                 if (refusePost) return@on respondJson("{}", HttpStatusCode.BadRequest)
+                if (postUnavailable > 0) {
+                    postUnavailable--
+                    if (postLandsAnyway) nextId++.let { stored[it] = stored(it, lastBody()) }
+                    return@on respondJson("{}", HttpStatusCode.ServiceUnavailable)
+                }
                 val id = nextId++
                 val kept = if (answerOtherId) id + OTHER_ID_OFFSET else id
                 stored[kept] = stored(kept, lastBody())
@@ -116,7 +133,9 @@ class AvailabilityServiceTest {
     ): JsonObject {
         val end = body["end_date_local"]?.jsonPrimitive?.content
         val shifted = end?.takeIf { storeEndPlusOne }?.let { "${LocalDate.parse(it.take(10)).plusDays(1)}T00:00:00" }
-        return JsonObject(body + ("id" to JsonPrimitive(id)) + listOfNotNull(shifted?.let { "end_date_local" to JsonPrimitive(it) }))
+        return JsonObject(
+            body + ("id" to JsonPrimitive(id)) + listOfNotNull(shifted?.let { "end_date_local" to JsonPrimitive(it) }) + storeWith,
+        )
     }
 
     private val JsonObject.start: String get() = getValue("start_date_local").jsonPrimitive.content.take(10)
@@ -162,6 +181,12 @@ class AvailabilityServiceTest {
         athlete: String = OWNER,
     ) = "GET /athlete/$athlete/events {newest=$to, oldest=$from}"
 
+    /** The read that finds by id an event covering [from] through [to]: a year either side of its days (SEC-2). */
+    private fun around(
+        from: LocalDate,
+        to: LocalDate,
+    ) = events(from.minusDays(AvailabilityService.ID_MARGIN_DAYS), to.plusDays(AvailabilityService.ID_MARGIN_DAYS))
+
     @Test
     fun `AC 19 to 24 and 27 a new entry is a GET, one POST of exactly its encoding with no query, and a GET read-back`() =
         runTest {
@@ -173,7 +198,7 @@ class AvailabilityServiceTest {
 
             assertIs<SpanWriteResult.Saved>(saved)
             assertEquals(
-                listOf(events(at(7), at(9)), "POST /athlete/$OWNER/events {}", events(at(7), at(9))),
+                listOf(events(at(7), at(9)), "POST /athlete/$OWNER/events {}", around(at(7), at(9))),
                 requests().take(3),
             )
             val (first, second) = server.writes().map { Json.parseToJsonElement(it.body) }
@@ -265,7 +290,10 @@ class AvailabilityServiceTest {
             val service = AvailabilityService(session)
 
             answerOtherId = true
-            assertEquals(SpanWriteResult.Unconfirmed(AvailabilityService.NOT_FOUND_BACK, null), service.create(fields(), OWNER, 0))
+            val missing = assertIs<SpanWriteResult.Unconfirmed>(service.create(fields(), OWNER, 0))
+            // The event as the POST answered, so the editor goes on editing the event written, never posting it again (COR-3).
+            assertEquals(AvailabilityService.NOT_FOUND_BACK, missing.message)
+            assertEquals(900L, missing.span?.eventId)
             answerOtherId = false
             storeEndPlusOne = true
             val differs = assertIs<SpanWriteResult.Unconfirmed>(service.create(fields(first = at(14), last = at(16)), OWNER, 0))
@@ -325,7 +353,7 @@ class AvailabilityServiceTest {
 
             val span = assertIs<SpanWriteResult.Saved>(result).span
             assertEquals(SpanKind.INJURED to (at(5) to at(8)), span.kind to (span.first to span.last))
-            assertEquals(listOf(events(at(5), at(9)), "PUT /athlete/$OWNER/events/5 {}", events(at(5), at(9))), requests())
+            assertEquals(listOf(around(at(5), at(9)), "PUT /athlete/$OWNER/events/5 {}", around(at(5), at(9))), requests())
             // A cap only for LIMITED, else JSON null, and a blank note as "" (AC 36, 37).
             assertEquals(
                 Json.parseToJsonElement(
@@ -398,7 +426,7 @@ class AvailabilityServiceTest {
 
             assertEquals(SpanWriteResult.Removed, AvailabilityService(session).remove(shown, OWNER, 0))
 
-            assertEquals(listOf(events(at(7), at(9)), "DELETE /athlete/$OWNER/events/5 {}", events(at(7), at(9))), requests())
+            assertEquals(listOf(around(at(7), at(9)), "DELETE /athlete/$OWNER/events/5 {}", around(at(7), at(9))), requests())
             assertTrue(
                 server
                     .writes()
@@ -484,12 +512,196 @@ class AvailabilityServiceTest {
             session.close()
         }
 
+    @Test
+    fun `TEST-1 AC 29 and 43 a read-back differing in type, availability, cap or note names exactly those, for a create and an edit`() =
+        runTest {
+            val shown = given(SICK_EVENT)!!
+            val session = session()
+            val service = AvailabilityService(session)
+            val sent = fields(availability = Availability.LIMITED, capSec = 2700, note = "Flu")
+            val cases =
+                listOf(
+                    mapOf("category" to JsonPrimitive("INJURED")) to "type",
+                    mapOf("training_availability" to JsonPrimitive("UNAVAILABLE")) to "availability",
+                    mapOf("max_training_time" to JsonPrimitive(1800)) to "cap",
+                    mapOf("max_training_time" to JsonNull) to "cap",
+                    mapOf("description" to JsonPrimitive("Cold")) to "note",
+                    mapOf("category" to JsonPrimitive("HOLIDAY"), "description" to JsonPrimitive("Cold")) to "type, note",
+                )
+
+            for ((stored, named) in cases) {
+                storeWith = stored
+                val created = assertIs<SpanWriteResult.Unconfirmed>(service.create(sent, OWNER, 0), named)
+                val edited = assertIs<SpanWriteResult.Unconfirmed>(service.update(shown, sent, OWNER, 0), named)
+
+                for (result in listOf(created, edited)) {
+                    assertEquals("Saved, but intervals.icu shows it differently: $named.", result.message)
+                    // The event as intervals.icu holds it, which the editor shows.
+                    val span = result.span!!
+                    assertEquals(stored(span.eventId, span), span)
+                }
+                events.getValue(OWNER)[5] = Json.parseToJsonElement(SICK_EVENT).jsonObject
+            }
+            session.close()
+        }
+
+    /** [span] as the fake holds event [id] now, read as the app reads it. */
+    private fun stored(
+        id: Long,
+        span: CalendarSpan,
+    ): CalendarSpan =
+        EventSpans
+            .spans(listOf(DtoMapping.event(Json.decodeFromString("${events.getValue(OWNER).getValue(id)}"))))
+            .singleOrNull() ?: span
+
+    @Test
+    fun `TEST-3 AC 30 a failed POST says why in full and sends nothing more`() =
+        runTest {
+            refusePost = true
+            val session = session()
+
+            val result = assertIs<SpanWriteResult.Failure>(AvailabilityService(session).create(fields(), OWNER, 0))
+
+            assertEquals("Couldn't save: $REFUSED_POST", result.message)
+            assertEquals(1, server.writes().size)
+            session.close()
+        }
+
+    @Test
+    fun `TEST-4 AC 50 another athlete selected before, or while, an edit runs sends no PUT`() =
+        runTest {
+            val shown = given(SICK_EVENT)!!
+            val session = session()
+            val service = AvailabilityService(session)
+
+            // Selected again, but at a later epoch (A→B→A).
+            session.select(COACHED)
+            session.select(OWNER)
+            assertEquals(
+                SpanWriteResult.NotWritable(WorkoutDeleteService.OTHER_ATHLETE),
+                service.update(shown, fields(note = "Flu"), OWNER, 0),
+            )
+            // Another athlete selected while the fresh read runs.
+            val epoch = session.selectionEpoch
+            onFirstRead = { session.select(COACHED) }
+            assertEquals(
+                SpanWriteResult.NotWritable(WorkoutDeleteService.OTHER_ATHLETE),
+                service.update(shown, fields(note = "Flu"), OWNER, epoch),
+            )
+
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+            session.close()
+        }
+
+    @Test
+    fun `SEC-1 and COR-4 a retried POST is never answered by an event there before it, nor by one differing in note or cap`() =
+        runTest {
+            // The same type, days, name and availability, made in intervals.icu with another note and cap.
+            given(
+                """{"id":5,"category":"INJURED","start_date_local":"2026-12-07T00:00:00","end_date_local":"2026-12-10T00:00:00",""" +
+                    """"name":"Injured","description":"knee","training_availability":"LIMITED","max_training_time":1800}""",
+            )
+            val session = session()
+            val service = AvailabilityService(session)
+            val sent = fields(AvailabilityCategory.INJURED, availability = Availability.LIMITED, capSec = 2700, note = "ankle")
+
+            // The POST failed before it landed: it is sent again, and the knee entry is not taken for it.
+            postUnavailable = 1
+            val saved = assertIs<SpanWriteResult.Saved>(service.create(sent, OWNER, 0))
+            assertEquals(listOf("POST", "POST"), server.writes().map { it.method })
+            assertTrue(saved.span.eventId != 5L)
+            // The POST landed though its answer failed: the duplicate check finds the one it made, and nothing is sent again.
+            postUnavailable = 1
+            postLandsAnyway = true
+            val landed = assertIs<SpanWriteResult.Saved>(service.create(sent.copy(first = at(14), last = at(16)), OWNER, 0))
+            assertEquals(3, server.writes().size)
+            assertTrue(landed.span.eventId !in setOf(5L, saved.span.eventId))
+            assertEquals(
+                "knee",
+                events
+                    .getValue(OWNER)
+                    .getValue(5)["description"]
+                    ?.jsonPrimitive
+                    ?.content,
+            )
+            session.close()
+        }
+
+    @Test
+    fun `SEC-2 an event moved in intervals icu to start earlier is still found by id, and a create stored on other days is named`() =
+        runTest {
+            val shown = given(SICK_EVENT)!!
+            val session = session()
+            val service = AvailabilityService(session)
+
+            // Moved three weeks earlier: it changed, rather than being gone.
+            val moved = given(SICK_EVENT.replace("2026-12-07", "2026-11-16").replace("2026-12-10", "2026-11-19"))!!
+            assertEquals(SpanWriteResult.Changed(moved), service.update(shown, fields(), OWNER, 0))
+            assertEquals(SpanWriteResult.Changed(moved), service.remove(shown, OWNER, 0))
+            assertTrue(server.writes().isEmpty())
+            assertEquals(SpanWriteResult.Removed, service.remove(moved, OWNER, 0))
+
+            // Stored starting two days before the days sent: the read-back finds it and says where it is.
+            storeWith = mapOf("start_date_local" to JsonPrimitive("2026-12-12T00:00:00"))
+            val shifted = assertIs<SpanWriteResult.Unconfirmed>(service.create(fields(first = at(14), last = at(16)), OWNER, 0))
+            assertEquals("Saved, but intervals.icu shows it differently: dates.", shifted.message)
+            assertEquals(at(12) to at(16), shifted.span!!.first to shifted.span!!.last)
+            session.close()
+        }
+
+    @Test
+    fun `SEC-3 sport limits set after the editor opened refuse the edit by themselves, and the event can still be removed`() =
+        runTest {
+            val shown = given(SICK_EVENT)!!
+            val session = session()
+            val service = AvailabilityService(session)
+
+            // Given sport limits in intervals.icu, and renamed too: the limits refuse it, not the changed name.
+            val limited = given(SICK_EVENT.replace("\"Sick\"", "\"Flu\"").replace("}", ",\"can_train_sports\":[\"Ride\"]}"))!!
+            assertEquals(SpanWriteResult.NotWritable(AvailabilityService.SPORT_LIMITS), service.update(shown, fields(), OWNER, 0))
+            assertEquals(SpanWriteResult.NotWritable(AvailabilityService.SPORT_LIMITS), service.update(limited, fields(), OWNER, 0))
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+            assertEquals(SpanWriteResult.Removed, service.remove(limited, OWNER, 0))
+            session.close()
+        }
+
+    @Test
+    fun `SEC-1 Check again finds an entry exactly as sent, and otherwise says it is not there, sending nothing`() =
+        runTest {
+            given(SICK_EVENT)
+            val session = session()
+            val service = AvailabilityService(session)
+
+            val found = assertIs<SpanWriteResult.Saved>(service.recheck(fields(), OWNER, 0))
+            assertEquals(5L, found.span.eventId)
+            assertEquals(SpanWriteResult.NotThere, service.recheck(fields(note = "Flu"), OWNER, 0))
+            assertTrue(server.writes().isEmpty())
+            session.close()
+        }
+
+    @Test
+    fun `COR-8 a removal answered but not read back is unconfirmed, not a failure to delete`() =
+        runTest {
+            val shown = given(SICK_EVENT)!!
+            val session = session()
+            failReadsAfter = 1
+
+            val result = assertIs<SpanWriteResult.Unconfirmed>(AvailabilityService(session).remove(shown, OWNER, 0))
+
+            assertTrue(result.message.startsWith(AvailabilityService.NOT_CHECKED), result.message)
+            assertEquals(listOf("DELETE"), server.writes().map { it.method })
+            session.close()
+        }
+
     private fun lastWrite(): JsonObject = Json.parseToJsonElement(server.writes().last().body).jsonObject
 
     private companion object {
         const val OWNER = "i900001"
         const val COACHED = "i900002"
         const val OTHER_ID_OFFSET = 1000L
+
+        /** How the client words the fake's refused POST. */
+        const val REFUSED_POST = "POST /athlete/$OWNER/events failed: HTTP 400"
 
         /** A sick span of Mon 7 to Wed 9 Dec 2026 made in intervals.icu. */
         const val SICK_EVENT =

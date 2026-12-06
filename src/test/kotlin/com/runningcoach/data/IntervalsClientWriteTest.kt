@@ -280,6 +280,38 @@ class IntervalsClientWriteTest {
             assertEquals(mapOf("oldest" to "2026-12-07", "newest" to "2026-12-07"), server.requests.last().query)
         }
 
+    @Test
+    fun `availability SEC-1 a failed POST is re-sent rather than answered by an event there before it or differing in note or cap`() =
+        runTest {
+            server.on(HttpMethod.Post, "/athlete/$ATHLETE/events") { throw IOException("connection reset") }
+            server.onJson(HttpMethod.Post, "/athlete/$ATHLETE/events", body = """{"id":9,"category":"SICK","start_date_local":"x"}""")
+            val same =
+                """"category":"SICK","start_date_local":"2026-12-07T00:00:00",""" +
+                    """"end_date_local":"2026-12-08T00:00:00","name":"Sick","""
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$ATHLETE/events",
+                body =
+                    """[{"id":6,$same"training_availability":"LIMITED","max_training_time":2700,"description":"Flu"},""" +
+                        """{"id":7,$same"training_availability":"LIMITED","max_training_time":1800,"description":"Flu"},""" +
+                        """{"id":8,$same"training_availability":"LIMITED","max_training_time":2700,"description":"Cold"}]""",
+            )
+            val body =
+                AvailabilityEventDto(
+                    AvailabilityCategory.SICK,
+                    "2026-12-07T00:00:00",
+                    "2026-12-08T00:00:00",
+                    "Sick",
+                    "LIMITED",
+                    maxTrainingTime = JsonPrimitive(2700),
+                    description = "Flu",
+                )
+
+            // Event 6 matches every field, but was there before the POST.
+            assertEquals(9, client.createAvailabilityEvent(ATHLETE, body, existing = setOf(6)).id)
+            assertEquals(2, posts().size)
+        }
+
     private fun posts() = server.requests.filter { it.method == "POST" }
 
     private companion object {
