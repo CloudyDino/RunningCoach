@@ -865,17 +865,24 @@ without a valid time zone. Past workouts stay missed; there is no skip and no un
   athlete's `WORKOUT` event on the workout's date whose `plan_folder_id` and `plan_workout_id` name it, or, for an
   event a move left without a link, the one the plan record maps to it; with none, nothing is sent. app default (no
   book source)
-- **Order and recovery**: the plan record first stores the deletion as pending. Then
-  `DELETE /athlete/{athlete}/events/{eventId}`, then `DELETE /athlete/{owner}/workouts/{workoutId}`, each by id with
-  no query and no body, never the `others` or `notBefore` options. A failed removal is read once: the event still there
-  stops everything and drops the pending entry; gone, it goes on. Once the event is gone the deletion is recorded
-  (workout id, date, athlete, event id), the workout's moved entries and the deviations involving it are dropped, and
-  each finding the check listed is stored as an accepted deviation with the reason "Deleted workout", so the same
-  suggestion does not return. A folder removal that fails leaves the workout in the folder: the calendar page lists it
-  with **Retry**. A GET-only read-back (`delete-event`, `delete-workout`) marks the deletion complete only when both are
-  gone. When the calendar first loads for an athlete, a pending deletion is settled from reads alone: its event still
-  there means nothing was removed, gone means the event was. app default (no book source)
-- **Everywhere else**: a recorded deleted workout is left out of the plan by the analysis, the Dashboard, the
+- **Order and recovery**: the plan record first stores the deletion as pending, with the deviations its check
+  accepts. Then `DELETE /athlete/{athlete}/events/{eventId}`, then `DELETE /athlete/{owner}/workouts/{workoutId}`, each
+  by id with no query and no body, never the `others` or `notBefore` options. While it is sent, the plan picker and the
+  athlete switcher are locked ("Deleting…"). A failed removal is read once: the event still there stops everything and
+  drops the pending entry; gone, it goes on; unreadable, the deletion stays pending and its workout stays in the plan
+  everywhere, while the calendar page offers **Check again**. Once the event is known gone, whichever read finds it,
+  the deletion is recorded (workout id, date, athlete, event id), the workout's moved entries and the deviations
+  involving it are dropped, and each finding the check listed is stored as an accepted deviation with the reason
+  "Deleted workout", so the same suggestion does not return; a finding about no workout (rule 5's peak) is stored for
+  the plan's next workout and keeps its card away while that workout stays on its date. A folder removal that fails
+  leaves the workout in the folder: the calendar page lists it with **Retry**, which reads again first and sends
+  nothing while the workout's event is still there on any date (linked, mapped or with the deleted id), nor for the
+  race, a past workout or today's once run. A GET-only read-back (`delete-event`, `delete-workout`) marks the deletion
+  complete only when both are gone. When the calendar first loads for an athlete, on an athlete switch and on **Check
+  again**, a pending deletion is settled from reads alone: an event of the workout still there on any date means
+  nothing was removed, none means the event was; a settling that changes anything marks Suggestions out of date. app
+  default (no book source)
+- **Everywhere else**: a recorded deleted workout (its event gone) is left out of the plan by the analysis, the Dashboard, the
   calendar's folder view, moves (a move onto its date is a move, not a swap), Realign and the verifier, whether or not
   its folder still holds it, so its date is a rest day and it is never missed. Accepting a suggestion on the applied
   plan is refused once its record holds a deletion, as re-applying the plan could bring the workout back. A revised or

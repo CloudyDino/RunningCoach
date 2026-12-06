@@ -57,7 +57,9 @@ plan adjustments that you can accept or reject.
   choose **Delete workout**. The check shows the week's volume with and without it and any training rule its absence
   breaks, then asks once: it deletes the workout from your calendar and from the plan, and can't be undone. The race,
   past workouts (they stay missed) and today's workout once you've run today can't be deleted. If the plan folder's
-  copy can't be removed, the calendar lists it with **Retry**. Once a workout of the applied plan has been deleted,
+  copy can't be removed, the calendar lists it with **Retry**. If RunningCoach can't tell whether a delete went through
+  (intervals.icu out of reach), the workout stays in the plan and the calendar offers **Check again**. Once a workout of
+  the applied plan has been deleted,
   **Suggestions** won't re-apply that plan; replace the plan instead.
 - **Race distance and readiness**: the race date, name and distance prefill from your next goal race on the
   intervals.icu calendar; without one, the plan name fills in from the race distance and month ("Half marathon · Mar
