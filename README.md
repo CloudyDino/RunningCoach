@@ -109,10 +109,9 @@ How the app reasons, and the book or app default behind each rule, is in [docs/D
 
 ### Sign in with intervals.icu
 
-The desktop app can use OAuth with PKCE. The app distributor must first configure the public client id in
-`OAUTH_CLIENT_ID` in `src/main/kotlin/com/runningcoach/data/DesktopOAuth.kt`; it is empty in this source tree until
-the registered id is supplied. The id is public and can be committed; **never put the client secret in the repo,
-CI, or the app**. A distributed binary cannot keep it confidential.
+The desktop app can use OAuth with PKCE. The public client id is `2225`, configured as `OAUTH_CLIENT_ID` in
+`src/main/kotlin/com/runningcoach/data/DesktopOAuth.kt`; forks can substitute their own. The id is public and can be
+committed; **never put the client secret in the repo, CI, or the app**. A distributed binary cannot keep it confidential.
 
 In the intervals.icu application management page, enable **Public Client** and **Require PKCE** and register
 `http://127.0.0.1/` (the port is ignored) and `https://cloudydino.github.io/RunningCoach/` for the future web app.

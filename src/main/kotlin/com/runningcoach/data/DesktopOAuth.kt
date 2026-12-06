@@ -13,8 +13,8 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 
-/** Public identifier only. Set this to the registered intervals.icu client id before releasing. */
-const val OAUTH_CLIENT_ID = ""
+/** Public identifier of the registered intervals.icu application. */
+const val OAUTH_CLIENT_ID = "2225"
 
 internal fun randomOAuthValue(): String {
     val bytes = ByteArray(32)
