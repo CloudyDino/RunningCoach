@@ -294,6 +294,22 @@ class MoveCheckTest {
     }
 
     @Test
+    fun `QA-22 a rule-table violation's line names its week and the figures behind it`() {
+        val violation = check(input(racePlan(), dec(22), dec(17))).violations.filterNot { it.label.startsWith("Volume peaks") }.single()
+        assertTrue(Regex("""\d""").containsMatchIn(violation.reason.removePrefix("In the week of Mon 14 Dec 2026")), violation.reason)
+
+        assertEquals("In the week of Mon 14 Dec 2026", MoveCheck.violationLine(dec(14), emptyList()))
+        assertEquals("Across the plan's weeks", MoveCheck.violationLine(null, emptyList()))
+        assertEquals(
+            "Week of Mon 8 Feb plans 48.2 mi, over the 37.5 mi ceiling",
+            MoveCheck.violationLine(
+                dec(14),
+                listOf("Week of Mon 8 Feb plans 48.2 mi, over the 37.5 mi ceiling: the easy runs share the cut"),
+            ),
+        )
+    }
+
+    @Test
     fun `AC 57 a rule the current plan already breaks in that week lists no violation`() {
         val second = on(dec(14), session(2, tRep()), "Second session")
 
@@ -518,7 +534,9 @@ class MoveCheckTest {
         assertTrue(Rule.entries.filter { it.checkName != null }.all { it.violation != null && it.violation != it.checkName })
         assertEquals("Weekly volume above its limits", Rule.problemOf(checkNotNull(Rule.R1.checkName)))
         assertEquals("Long run over its share of the week", Rule.problemOf(longRunShare))
-        assertEquals(Rule.R5.violation, Rule.problemOf(checkNotNull(Rule.R5.checkName(intent))), "rule 5's, for its taper")
+        // QA-22: rule 5's keeps its taper, as the move preview's tag words it.
+        assertEquals(Rule.R5.violation(intent), Rule.problemOf(checkNotNull(Rule.R5.checkName(intent))), "rule 5's, for its taper")
+        assertEquals(Rule.R5.violation, Rule.problemOf(checkNotNull(Rule.R5.checkName)), "rule 5's generic check name")
         assertEquals("Back-to-back hard days", Rule.problemOf("Back-to-back hard days"))
     }
 

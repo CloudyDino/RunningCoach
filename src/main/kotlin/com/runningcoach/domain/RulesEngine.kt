@@ -118,6 +118,7 @@ object RulesEngine {
         val checked = Rule.entries.filter { it.checks(plan.method.id, intent.planType) }.toSet()
         val targets = linkedMapOf<PlanFinding, MutableMap<Long, LocalDate>>()
         val problems = mutableMapOf<PlanFinding, MutableSet<String>>()
+        val reasons = mutableMapOf<PlanFinding, MutableSet<String>>()
         val input = planInput(plan, today, runsPerWeek, ceiling, raceDate, basis, planBasis, intent).copy(downWeeksExempt = downWeeksExempt)
         drafts(input)
             .filter { draft -> draft.target.let { it == null || it.date >= today } }
@@ -127,8 +128,11 @@ object RulesEngine {
                 val workouts = targets.getOrPut(finding) { mutableMapOf() }
                 draft.about?.let { workouts[it.workout.id] = it.date }
                 draft.problem?.let { problems.getOrPut(finding) { linkedSetOf() } += it }
+                reasons.getOrPut(finding) { linkedSetOf() } += draft.reason
             }
-        return targets.mapValues { (finding, workouts) -> FindingDetail(workouts, problems[finding].orEmpty()) }
+        return targets.mapValues { (finding, workouts) ->
+            FindingDetail(workouts, problems[finding].orEmpty(), reasons[finding].orEmpty().toList())
+        }
     }
 
     /** The input [planChecks] and [planFindings] judge [plan] with: the plan alone, with no history. */

@@ -89,6 +89,33 @@ object MoveCheck {
     const val RAN_TODAY = "You've already run today; today's workout stays."
     const val NO_TIME_ZONE = "Set your time zone in intervals.icu to move workouts."
     const val PAST = "Dates before today can't be changed."
+
+    /** The most finding reasons a rule-table violation's line lists (QA-22). */
+    private const val MAX_REASONS = 2
+
+    /**
+     * A rule-table violation's line under its tag (QA-22): the week it is in, then the figures behind it, the first clause
+     * of each of its findings' [reasons] (at most [MAX_REASONS]); a reason that names its week stands alone, and a finding
+     * on the plan as a whole is "Across the plan's weeks".
+     */
+    internal fun violationLine(
+        monday: LocalDate?,
+        reasons: List<String>,
+    ): String {
+        val week = monday?.let { "In the week of ${formatDisplayDate(it)}" } ?: "Across the plan's weeks"
+        val figures =
+            reasons
+                .map { it.substringBefore(": ") }
+                .distinct()
+                .take(MAX_REASONS)
+                .joinToString("; ")
+        return when {
+            figures.isEmpty() -> week
+            figures.startsWith("Week of") -> figures
+            else -> "$week: ${figures.replaceFirstChar(Char::lowercase)}"
+        }
+    }
+
     private const val CROWDED = "That day has more than one workout; choose another day."
     private const val NOT_IN_PLAN = "That workout is not in this plan."
     private const val NO_START = "This plan's folder has no start date."
@@ -408,7 +435,7 @@ object MoveCheck {
                 val detail = after.getValue(finding)
                 MoveViolation(
                     checkNotNull(finding.rule.checkName(input.intent)),
-                    monday?.let { "In the week of ${formatDisplayDate(it)}" } ?: "Across the plan's weeks",
+                    violationLine(monday, detail.reasons),
                     monday,
                     inWeek.map { it.workout.id }.toSet(),
                     detail.workouts,

@@ -149,13 +149,16 @@ enum class Rule(
         fun of(id: String): Rule? = byId[id]
 
         /**
-         * The problem a stored violation [label] names (user feedback 2026-12-05): a rule's check name, rule 5's for any
-         * taper, as that rule's [violation]; any other label, a move's own check, already names one and is kept.
+         * The problem a stored violation [label] names (user feedback 2026-12-05): a rule's check name as that rule's
+         * [violation], rule 5's for its own taper as [violation] of that intent words it, so a receipt reads as the move
+         * preview's tag did (QA-22); any other label, a move's own check, already names one and is kept.
          */
         fun problemOf(label: String): String {
-            val rule =
-                entries.firstOrNull { it.checkName == label } ?: R5.takeIf { label.startsWith(PEAK_START) && label.endsWith(PEAK_END) }
-            return rule?.violation ?: label
+            // Rule 5's label names its taper ("… 1 week out …"), and its problem keeps it, as the preview's tag did (QA-22).
+            if (label.startsWith(PEAK_START) && label.endsWith(PEAK_END)) {
+                return "Volume does not peak${label.removePrefix(PEAK_START).removeSuffix(PEAK_END)}, then fall"
+            }
+            return entries.firstOrNull { it.checkName == label }?.violation ?: label
         }
     }
 }
@@ -181,9 +184,11 @@ data class PlanFinding(
 
 /**
  * What a [PlanFinding]'s suggestions say beyond its rule and week: the [workouts] they are about, workout id to date,
- * and the [problems] they name (`RuleDraft.problem`), in the order found; none where the rule's [Rule.violation] says it.
+ * and the [problems] they name (`RuleDraft.problem`), in the order found; none where the rule's [Rule.violation] says it;
+ * and their [reasons], the figures behind them, distinct, in the order found (QA-22).
  */
 data class FindingDetail(
     val workouts: Map<Long, LocalDate>,
     val problems: Set<String>,
+    val reasons: List<String> = emptyList(),
 )
