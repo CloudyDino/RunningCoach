@@ -655,6 +655,79 @@ class WorkoutDeleteServiceTest {
         }
 
     @Test
+    fun `RR-1 an event moved to another date while its removal failed is not taken for gone, and its folder workout stays`() =
+        runTest {
+            val intervals = Intervals()
+            intervals.eventRemovals += Removal.REFUSED
+            // Moved in intervals.icu, three years on, as the removal goes out.
+            intervals.beforeEventRemoval = {
+                val event = intervals.event(friday)
+                intervals.events.remove(event)
+                intervals.events += Event(event.id, "WORKOUT", "2030-01-04T00:00:00", event.name, FOLDER_ID, friday)
+            }
+            val service = service()
+
+            val result = assertIs<DeleteResult.Failure>(service.confirm(service.ready(friday)))
+
+            assertTrue(result.message.startsWith(WorkoutDeleteService.COULD_NOT_REMOVE), result.message)
+            assertEquals(listOf("DELETE /athlete/$COACHED/events/${friday + EVENT_OFFSET}"), writes())
+            assertTrue(intervals.workouts.any { it.id == friday })
+            assertEquals(emptyMap(), stored().deletedWorkouts)
+        }
+
+    @Test
+    fun `RR-1 the folder workout stays while another event of the workout is anywhere, or while no read can tell`() =
+        runTest {
+            val intervals = Intervals()
+            // Another event linked to the workout, far from its date.
+            intervals.events += Event(9999, "WORKOUT", "2029-06-01T00:00:00", "Easy 6.0 mi", FOLDER_ID, friday)
+            val service = service()
+
+            val linked = assertIs<DeleteResult.FolderFailed>(service.confirm(service.ready(friday)))
+
+            assertEquals(WorkoutDeleteService.EVENT_STILL_THERE, linked.message)
+            assertEquals(DeletionState.EVENT_REMOVED, stored().deletedWorkouts.getValue(friday).state)
+            // A retry, and a settling, finish nothing while it is there.
+            assertEquals(DeleteResult.NotWritable(WorkoutDeleteService.EVENT_STILL_THERE), service.retry(FOLDER_ID, friday))
+            assertFalse(service.reconcile())
+
+            // The removal answered, but no read tells whether any event of the workout is left: it stays pending.
+            val other = 3012L
+            intervals.beforeEventRemoval = { intervals.failEventReads = true }
+            val unread = assertIs<DeleteResult.Failure>(service.confirm(service.ready(other)))
+            assertTrue(unread.message.startsWith(WorkoutDeleteService.NOT_KNOWN), unread.message)
+            assertEquals(DeletionState.PENDING, stored().deletedWorkouts.getValue(other).state)
+
+            assertEquals(
+                listOf(
+                    "DELETE /athlete/$COACHED/events/${friday + EVENT_OFFSET}",
+                    "DELETE /athlete/$COACHED/events/${other + EVENT_OFFSET}",
+                ),
+                writes(),
+            )
+            assertTrue(intervals.workouts.any { it.id == friday } && intervals.workouts.any { it.id == other })
+        }
+
+    @Test
+    fun `RR-1 a pending deletion whose event moved years ahead is dropped, and a removed one is not completed while it is there`() =
+        runTest {
+            val intervals = Intervals()
+            val event = intervals.event(friday)
+            intervals.events.remove(event)
+            intervals.events += Event(event.id, "WORKOUT", "2029-12-28T00:00:00", event.name, FOLDER_ID, friday)
+            val deletions = mapOf(intervals.deletion(friday, DeletionState.PENDING), intervals.deletion(3001, DeletionState.EVENT_REMOVED))
+            intervals.workouts.removeIf { it.id == 3001L }
+            val service = service(record().copy(deletedWorkouts = deletions))
+
+            assertTrue(service.reconcile())
+
+            // Friday's event is there, moved: nothing was removed. 3001's event is still there too, so its deletion is not
+            // complete, though its folder workout is gone.
+            assertEquals(mapOf(3001L to DeletionState.EVENT_REMOVED), stored().deletedWorkouts.mapValues { it.value.state })
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+        }
+
+    @Test
     fun `SPEC-1 any read under the lock failing before the event removal sends nothing and stores nothing`() =
         runTest {
             val intervals = Intervals()
