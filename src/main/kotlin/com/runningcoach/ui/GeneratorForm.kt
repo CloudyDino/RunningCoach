@@ -147,7 +147,8 @@ internal fun FormCard(
                 trailing = "VDOT ${formatOneDecimal(AnchorSelector.anchorVdot(c))}",
             )
             // A ticked run as slow as the athlete's easy running would set every pace too slow (QA-1).
-            if (AnchorSelector.looksEasy(c, state.typicalEasyPace)) Notice(AnchorSelector.LOOKS_EASY_WARNING, tone = Tone.ATTENTION)
+            val run = state.recentRuns.firstOrNull { it.id == c.activityId }
+            if (AnchorSelector.looksEasy(c, state.typicalEasyPace, run)) Notice(AnchorSelector.LOOKS_EASY_WARNING, tone = Tone.ATTENTION)
         }
         ManualRaceForm(holder)
         Hairline()

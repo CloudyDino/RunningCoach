@@ -325,12 +325,19 @@ class AnalysisService(
         val athlete = session.athlete()
 
         // Current fitness, only for advice about the athlete (the threshold pace setting); the plan is read by its labels.
-        val anchor = currentAnchor(runs, settings, today)
-        val currentVdot = anchor?.let(AnchorSelector::anchorVdot)
+        val effort = currentAnchor(runs, settings, today)
+        val currentVdot = effort?.let(AnchorSelector::anchorVdot)
         val workouts = folder?.let { session.folderWorkouts(it.id) }.orEmpty()
         val fullyLabelled = WorkoutClassifier.isFullyLabelled(workouts)
         val storedRaceDate = record?.goalRaceDate?.let(LocalDate::parse)
         val plan = folder?.let { classify(it, workouts, record, method) }
+        // A plan built from paces estimated from the easy runs is realigned from the same estimate while there is still
+        // no race or effort (batch A COR-1); the threshold card keeps to a real effort (it reads [currentVdot]).
+        val anchor =
+            effort ?: record?.takeIf { it.pacesEstimated }?.let {
+                val floor = DtoMapping.runSportSettings(athlete)?.let(DtoMapping::thresholdHrFloor)
+                AnchorSelector.easyRunEstimate(runs, settings.hardEffortActivityIds, today, floor)
+            }
         val raceDate = storedRaceDate ?: plan?.workouts?.filter { it.kind == WorkoutKind.RACE }?.minOfOrNull { it.date }
         val runsPerWeek = runsPerWeek(record, plan)
         val unit = method.volumeUnit

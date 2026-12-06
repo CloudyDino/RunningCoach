@@ -5,6 +5,8 @@ import com.runningcoach.data.MovedEventRecord
 import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
+import com.runningcoach.domain.AnchorCandidate
+import com.runningcoach.domain.AnchorSource
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.FolderSnapshot
@@ -36,6 +38,7 @@ import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -72,6 +75,46 @@ class AnalysisServiceIntentTest {
             assertEquals(emptyList(), rule1(PlanOrigin.GENERATED).map { it.reason }, "the record's Post-race intent (AC 180)")
             // An external record's intent is never read, so the week over the stored peak is cut as for any plan.
             assertEquals(listOf(1L), rule1(PlanOrigin.EXTERNAL).map { it.targetWorkoutId })
+        }
+
+    @Test
+    fun `batch A COR-1 a plan built from estimated paces is realigned from the easy-run estimate while no effort exists`() =
+        runTest {
+            // Three weeks of 5 km easy runs at 10:00/mi, no race and no marked effort.
+            val runs =
+                (1..9).joinToString(",", "[", "]") { n ->
+                    val day = today.minusDays(n * 2L)
+                    """{"id":"e$n","start_date_local":"${day}T07:00:00","type":"Run","distance":5000,""" +
+                        """"moving_time":1864,"elapsed_time":1864,"name":"Morning Run"}"""
+                }
+            appliedFolderOverItsCeiling(runs)
+            val base =
+                PlanRecord(
+                    APPLIED_ID,
+                    OWNER,
+                    OWNER,
+                    MethodId.DANIELS.name,
+                    peakCeiling = PEAK_M,
+                    origin = PlanOrigin.GENERATED,
+                    planType = PlanType.BASE.name,
+                    runDays = listOf("TUESDAY", "THURSDAY", "SUNDAY"),
+                    longRunDay = "SUNDAY",
+                )
+
+            suspend fun anchor(record: PlanRecord): AnchorCandidate? {
+                store.update { it.copy(plans = mapOf("$APPLIED_ID" to record)) }
+                val services =
+                    AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler))
+                val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
+                try {
+                    return AnalysisService(session).analyse(null, null).realignableInput?.anchor
+                } finally {
+                    session.close()
+                }
+            }
+
+            assertEquals(AnchorSource.EASY_RUNS, anchor(base.copy(pacesEstimated = true))?.source)
+            assertNull(anchor(base), "a plan built from a real effort never falls back to an estimate")
         }
 
     @Test
@@ -200,11 +243,14 @@ class AnalysisServiceIntentTest {
             planType = PlanType.POST_RACE.name,
         )
 
-    /** The owner's applied folder from this Monday, whose week from today holds an 8 km easy run and a 14 km long run: over a 20 km stored peak. */
-    private fun appliedFolderOverItsCeiling() {
+    /**
+     * The owner's applied folder from this Monday, whose week from today holds an 8 km easy run and a 14 km long run: over
+     * a 20 km stored peak; the owner's [activities] as listed.
+     */
+    private fun appliedFolderOverItsCeiling(activities: String = "[]") {
         val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"training_plan_id":$APPLIED_ID,"timezone":"UTC"}""")
-        server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = "[]")
+        server.onJson(HttpMethod.Get, "/athlete/$OWNER/activities", body = activities)
         server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", body = "[]")
         server.onJson(HttpMethod.Get, "/athlete/$OWNER/wellness", body = "[]")
         server.onJson(HttpMethod.Get, "/athlete/$OWNER", body = """{"id":"$OWNER"}""")

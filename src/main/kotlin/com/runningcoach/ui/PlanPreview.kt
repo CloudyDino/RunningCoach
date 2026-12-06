@@ -375,3 +375,11 @@ internal fun emptyLeadInLabel(plan: GeneratedPlan): String? {
 internal const val ESTIMATED_PACES_TEXT =
     "Paces are estimated from your easy runs. Enter a race result or tick a hard effort on the Plan page to set them from a " +
         "real effort."
+
+/**
+ * The Dashboard's line under an applied plan built from estimated paces (batch A COR-4): a tick changes no written
+ * workout, so it says what does, a new plan or Realign once there is a race or hard effort.
+ */
+internal const val APPLIED_ESTIMATED_PACES_TEXT =
+    "This plan's paces were estimated from your easy runs. Once you have a race result or a hard effort, a new plan or " +
+        "Realign sets them from it."

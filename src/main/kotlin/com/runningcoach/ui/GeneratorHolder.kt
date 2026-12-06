@@ -270,6 +270,7 @@ class GeneratorHolder(
             inputVersion++
             // The anchors and ceiling may have changed, so an open replace prompt for the old preview is void.
             planWrite.clear()
+            val hrFloor = profile?.let(DtoMapping::runSportSettings)?.let(DtoMapping::thresholdHrFloor)
             mutableState.update {
                 val form =
                     it.copy(
@@ -283,12 +284,13 @@ class GeneratorHolder(
                         recentRuns = runs,
                         today = day,
                         hardEffortIds = stored.hardEffortActivityIds,
-                        thresholdHrFloor = profile?.let(DtoMapping::runSportSettings)?.let(DtoMapping::thresholdHrFloor),
+                        thresholdHrFloor = hrFloor,
                         candidates = candidates,
-                        // With no race, effort or result, paces are estimated from the easy runs (QA-1).
+                        // With no race, effort or result, paces are estimated from the easy runs (QA-1), runs at
+                        // threshold heart rate left out (batch A COR-3).
                         selectedAnchor =
                             AnchorSelector.defaultAnchor(candidates, day)
-                                ?: AnchorSelector.easyRunEstimate(runs, stored.hardEffortActivityIds, day),
+                                ?: AnchorSelector.easyRunEstimate(runs, stored.hardEffortActivityIds, day, hrFloor),
                         ceiling = VolumeInput(ceilingFor(athleteId, it.method, stored)),
                     )
                 withNameErrors(GeneratorDefaults.apply(form, inputs, touched))

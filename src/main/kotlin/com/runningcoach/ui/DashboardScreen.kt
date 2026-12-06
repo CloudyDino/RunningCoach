@@ -409,7 +409,7 @@ private fun PacesCard(plan: PlanContext?) {
             )
         }
         // Paces with no race or hard effort behind them say so (QA-1).
-        if (plan?.pacesEstimated == true) Muted(ESTIMATED_PACES_TEXT)
+        if (plan?.pacesEstimated == true) Muted(APPLIED_ESTIMATED_PACES_TEXT)
         card.rows.forEach { row ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
                 ZoneDot(ext.zone(row.zone))

@@ -162,8 +162,8 @@ object AnchorSelector {
     private const val EASY_PACE_MIN_RUNS = 3
     private const val EASY_RUN_MIN_SEC = 600
 
-    // App default (no book source): how near the athlete's typical easy pace an effort's average pace, and how far past
-    // it its anchor's easy band, mark the effort as an easy run (QA-1).
+    // App default (no book source): how near the athlete's typical easy pace a ticked effort's moving pace marks it as an
+    // easy run (QA-1, batch A COR-2): 30 s/mi, about 19 s/km.
     private const val EASY_LOOKALIKE_SEC_PER_MI = 30.0
 
     /** The warning beside an anchor that [looksEasy] (QA-1). */
@@ -171,19 +171,21 @@ object AnchorSelector {
 
     /**
      * The athlete's typical recent easy pace in sec/mi: the median moving pace of the runs of the last [EASY_PACE_WEEKS]
-     * weeks before [today] that are not likely efforts (races, marked hard efforts, workout names; [likelyEffort] with no
-     * anchor or heart-rate floor), each at least a mile and 10 minutes long; null with fewer than 3 of them.
+     * weeks before [today] that are not likely efforts (races, marked hard efforts, workout names, or an average heart
+     * rate at or above [thresholdHrFloor]; [likelyEffort] with no anchor, batch A COR-3), each at least a mile and 10
+     * minutes long; null with fewer than 3 of them.
      */
     fun typicalEasyPace(
         runs: List<RunActivity>,
         hardEffortIds: Set<String>,
         today: LocalDate,
+        thresholdHrFloor: Double? = null,
     ): Double? {
         val from = today.minusWeeks(EASY_PACE_WEEKS)
         val paces =
             runs
                 .filter { it.type in RUN_TYPES && it.startDateLocal.toLocalDate().let { d -> d >= from && d < today } }
-                .filter { !likelyEffort(it, hardEffortIds, null, null) }
+                .filter { !likelyEffort(it, hardEffortIds, null, thresholdHrFloor) }
                 .filter { (it.distanceM ?: 0.0) >= METERS_PER_MILE && (it.movingTimeSec ?: 0) >= EASY_RUN_MIN_SEC }
                 .mapNotNull { it.paceSecPerMi }
                 .sorted()
@@ -197,32 +199,37 @@ object AnchorSelector {
      * VDOT whose easy band holds their [typicalEasyPace], taken on the conservative side, the lowest such VDOT, whose
      * band's fast edge is that pace (Daniels DRF ch. 4 puts E running at about 59 to 74% of VO2max, ch. 5 sets the band
      * by VDOT; ch. 2 and ch. 11 set paces by races, else by a conservative estimate). Expressed as the 5K that VDOT
-     * predicts, dated [today], so every VDOT reading of an anchor reads it alike; null without a typical easy pace.
+     * predicts, dated [today], so every VDOT reading of an anchor reads it alike; null without a typical easy pace. Runs
+     * at or above [thresholdHrFloor] are left out of the easy runs.
      */
     fun easyRunEstimate(
         runs: List<RunActivity>,
         hardEffortIds: Set<String>,
         today: LocalDate,
+        thresholdHrFloor: Double? = null,
     ): AnchorCandidate? {
-        val pace = typicalEasyPace(runs, hardEffortIds, today) ?: return null
+        val pace = typicalEasyPace(runs, hardEffortIds, today, thresholdHrFloor) ?: return null
         val vdot = Vdot.fromPace(pace, ZonePoint.E_FAST)
         val time = Vdot.raceTimeSecOrNull(vdot, FIVE_K_M) ?: return null
         return AnchorCandidate(AnchorSource.EASY_RUNS, today, FIVE_K_M, time, null)
     }
 
     /**
-     * Whether [candidate], a race or hard effort from an activity, looks like an easy run (QA-1): its average pace is
-     * within [EASY_LOOKALIKE_SEC_PER_MI] of the athlete's [easyPace], or slower, and its VDOT's easy band starts more than
-     * that much slower than [easyPace], so paces set from it would be slower than the athlete's own easy running.
+     * Whether [candidate], a run the athlete ticked as a hard effort, looks like an easy run (QA-1): its moving pace is
+     * within [EASY_LOOKALIKE_SEC_PER_MI] of the athlete's moving [easyPace], or slower, so paces set from it would be
+     * slower than their own easy running. Never a race (race-flagged or entered by hand): a novice's race can be run near
+     * their easy pace (batch A COR-2). The effort's moving pace is [run]'s when the candidate is the whole activity, like
+     * the easy pace's, else the candidate's own once recoveries are taken off.
      */
     fun looksEasy(
         candidate: AnchorCandidate,
         easyPace: Double?,
+        run: RunActivity? = null,
     ): Boolean {
-        if (easyPace == null || candidate.activityId == null || candidate.source == AnchorSource.EASY_RUNS) return false
-        val effortPace = candidate.timeSec / (candidate.distanceM / METERS_PER_MILE)
-        val easyBandStart = Vdot.paceSecPerMi(anchorVdot(candidate), ZonePoint.E_FAST)
-        return effortPace >= easyPace - EASY_LOOKALIKE_SEC_PER_MI && easyBandStart > easyPace + EASY_LOOKALIKE_SEC_PER_MI
+        if (easyPace == null || candidate.activityId == null || candidate.source != AnchorSource.HARD_EFFORT) return false
+        val whole = run?.takeIf { it.id == candidate.activityId && it.distanceM == candidate.distanceM }
+        val effortPace = whole?.paceSecPerMi ?: (candidate.timeSec / (candidate.distanceM / METERS_PER_MILE))
+        return effortPace >= easyPace - EASY_LOOKALIKE_SEC_PER_MI
     }
 
     /** The standard race distance within 5% of [distanceM], or null when none is (SPEC AC 151). */

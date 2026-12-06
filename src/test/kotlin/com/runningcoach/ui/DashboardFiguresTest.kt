@@ -145,6 +145,8 @@ class DashboardFiguresTest {
         assertTrue(listOf(404, 429, 503).none { "attempts" in loadErrorText(api(it)) || "/athlete" in loadErrorText(api(it)) })
 
         assertEquals("The plan couldn't be analysed. Refresh to try again.", emptySummaryText(SuggestionsState(error = "x")))
+        // Batch A COR-4: an applied plan's estimated paces are not changed by a tick, so the Dashboard never says they are.
+        assertFalse("tick" in APPLIED_ESTIMATED_PACES_TEXT, APPLIED_ESTIMATED_PACES_TEXT)
         assertEquals("Not analysed yet.", emptySummaryText(SuggestionsState()))
     }
 

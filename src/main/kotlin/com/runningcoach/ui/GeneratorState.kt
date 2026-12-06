@@ -197,7 +197,7 @@ data class GeneratorState(
     }
 
     /** The athlete's typical recent easy pace in sec/mi ([AnchorSelector.typicalEasyPace]), null without one (QA-1). */
-    val typicalEasyPace: Double? by lazy { today?.let { AnchorSelector.typicalEasyPace(recentRuns, hardEffortIds, it) } }
+    val typicalEasyPace: Double? by lazy { today?.let { AnchorSelector.typicalEasyPace(recentRuns, hardEffortIds, it, thresholdHrFloor) } }
 
     /** Whether the selected anchor is estimated from the athlete's easy runs, with no race or hard effort (QA-1). */
     val anchorEstimated: Boolean get() = selectedAnchor?.source == AnchorSource.EASY_RUNS

@@ -525,4 +525,30 @@ class AnchorTest {
         assertFalse(AnchorSelector.looksEasy(longRun, null), "no easy pace to compare")
         assertFalse(AnchorSelector.looksEasy(longRun.copy(source = AnchorSource.MANUAL, activityId = null), pace), "a typed result")
     }
+
+    @Test
+    fun `batch A COR-2 a race near easy pace is never called easy, and a ticked effort is judged on its moving pace`() {
+        val pace = assertNotNull(AnchorSelector.typicalEasyPace(sixMileWeeks, emptySet(), today))
+        // A 5K raced at 9:40/mi by a runner whose easy runs are 10:00/mi.
+        val race = assertNotNull(AnchorSelector.stripRecoveries(easy("race", 1, 3.1, 580, "Town 5K", race = true)))
+        assertFalse(AnchorSelector.looksEasy(race, pace))
+        // A ticked 3 mi tempo at 8:50/mi moving, with 3 minutes stopped at lights: its elapsed pace is 9:50/mi.
+        val tempo = easy("tempo", 1, 3.0, 530).let { it.copy(elapsedTimeSec = checkNotNull(it.movingTimeSec) + 180) }
+        val ticked = assertNotNull(AnchorSelector.stripRecoveries(tempo))
+        assertFalse(AnchorSelector.looksEasy(ticked, pace, tempo), "moving 8:50 against easy 10:00")
+        assertTrue(AnchorSelector.looksEasy(ticked, pace), "judged on its elapsed 9:50, it would look easy")
+    }
+
+    @Test
+    fun `batch A COR-3 runs at or above the threshold heart-rate floor are left out of the easy pace`() {
+        // Three unnamed tempo runs a week at 8:45/mi and 165 bpm beside the easy runs.
+        val tempos =
+            (0 until 8).flatMap { w ->
+                listOf(2L, 4L, 6L).map { d -> easy("x$w$d", 7L * w + d, 4.0, 525).copy(averageHeartrate = 165.0) }
+            }
+        val easyHr = sixMileWeeks.map { it.copy(averageHeartrate = 140.0) }
+
+        assertEquals(600.0, AnchorSelector.typicalEasyPace(easyHr + tempos, emptySet(), today, thresholdHrFloor = 160.0))
+        assertTrue(assertNotNull(AnchorSelector.typicalEasyPace(easyHr + tempos, emptySet(), today)) < 600.0, "without the floor")
+    }
 }

@@ -240,21 +240,26 @@ proportion to its time, so a slightly long course does not understate fitness.
 
 Decision (user, QA report 2026-12-05): a Race plan needs no race result or hard effort. With no candidate, the plan
 builder estimates the paces from the athlete's easy running. Their typical easy pace is the median moving pace of the
-last 8 weeks' runs that are not likely efforts (races, marked hard efforts, workout names), each at least a mile and 10
+last 8 weeks' runs that are not likely efforts (races, marked hard efforts, workout names, or an average heart rate at or
+above the threshold heart-rate floor, batch A COR-3), each at least a mile and 10
 minutes, from at least 3 of them; the estimate is the lowest VDOT whose easy band holds that pace, so the pace is the
 band's fast edge and the conservative side is taken. Daniels DRF ch. 4 puts E running at about 59 to 74% of VO2max and
 ch. 5 sets the E band by VDOT, while ch. 2 and ch. 11 set paces from races and, without one, from a conservative
 estimate. The estimate is the 5K that VDOT predicts, dated today, and always marked: the anchor section and the
 checklist say "estimated from your easy runs", the preview shows the VDOT as estimated with a note, the plan record
-stores it, and the Dashboard's Current paces says so. No goal time prefills from an estimate, a race result entered or
-a hard effort ticked replaces it, and neither the threshold card nor a Realign rebuild reads it (a Realign card on such
-a plan needs a race or hard effort). The 8 weeks, 3 runs, mile and 10 minutes are app defaults (no book source).
+stores it, and the Dashboard's Current paces says so, and that a new plan or Realign sets them from a race or hard
+effort once there is one (a tick changes no written workout; batch A COR-4). No goal time prefills from an estimate, a
+race result entered or a hard effort ticked replaces it, and the threshold card never reads it. A Realign rebuild of a
+plan built from an estimate reads the same estimate while there is still no race or effort, so its card can be
+accepted, the rebuilt plan marked as estimated too; a real race or effort, once there, takes precedence (batch A
+COR-1). The 8 weeks, 3 runs, mile and 10 minutes are app defaults (no book source).
 
-Decision (user, QA report 2026-12-05): a race or ticked hard effort that looks like an easy run shows "This run looks
-like an easy run; paces from it may be too slow." beside it in the anchor list: its average pace is within 30 s/mi of
-the athlete's typical easy pace or slower, and its VDOT's easy band starts more than 30 s/mi slower than that pace, as a
-ticked 3 mi long run at 10:20/mi does for a runner whose easy runs are at 10:00/mi (VDOT 27.9, easy from 12:36/mi). It
-only warns; the athlete's choice stands. The 30 s/mi margins are an app default (no book source).
+Decision (user, QA report 2026-12-05): a ticked hard effort that looks like an easy run shows "This run looks like an
+easy run; paces from it may be too slow." beside it in the anchor list: its moving pace is within 30 s/mi (about 19
+s/km) of the athlete's typical easy pace, also a moving pace, or slower, as a ticked 3 mi long run at 10:20/mi is for a
+runner whose easy runs are at 10:00/mi (VDOT 27.9, easy from 12:36/mi). A race, flagged or entered by hand, never
+warns: a novice's race can be run near their easy pace (batch A COR-2). It only warns; the athlete's choice stands. The
+30 s/mi margin is an app default (no book source).
 
 Decision (user, 2026-12-02): the default anchor is the best recent effort. Among the races, marked hard efforts and
 hand-entered results of the last 12 weeks it is the one with the highest VDOT; with none there, the highest of the last
