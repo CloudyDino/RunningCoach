@@ -16,12 +16,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinTimeZone
 import java.io.Closeable
 import java.time.Clock
-import java.time.DateTimeException
 import java.time.LocalDate
-import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.time.toKotlinInstant
 
 /** Weeks of activity history the dashboard shows, ending today. */
 const val DASHBOARD_WEEKS = 12
@@ -33,17 +34,7 @@ const val FUTURE_EVENT_YEARS = 10L
 fun todayFor(
     timezone: String?,
     clock: Clock,
-): LocalDate = LocalDate.now(clock.withZone(zoneOf(timezone) ?: clock.zone))
-
-/** [timezone] as a zone, null when it is absent or names no zone this JVM knows. */
-fun zoneOf(timezone: String?): ZoneId? =
-    timezone?.let {
-        try {
-            ZoneId.of(it)
-        } catch (e: DateTimeException) {
-            null
-        }
-    }
+): LocalDate = athleteDateAtOrFallback(timezone, clock.instant().toKotlinInstant(), clock.zone.toKotlinTimeZone()).toJavaLocalDate()
 
 /**
  * One connected intervals.icu account. Athlete-scoped reads go to the [selectedAthleteId] (AC 77); folders and
@@ -124,7 +115,8 @@ class AthleteSession(
      * Today in [plan]'s timezone, null when it is absent or invalid, never the computer's: what a delete is judged by, so
      * a coach in another zone never takes the athlete's today for tomorrow (REQUEST 13).
      */
-    fun athleteToday(plan: TrainingPlanDto): LocalDate? = zoneOf(plan.timezone)?.let { LocalDate.now(services.clock.withZone(it)) }
+    fun athleteToday(plan: TrainingPlanDto): LocalDate? =
+        athleteDateAt(plan.timezone, services.clock.instant().toKotlinInstant())?.toJavaLocalDate()
 
     /**
      * The first day [athleteId]'s plan may be changed on [today], their own today: [today], or tomorrow once they have a

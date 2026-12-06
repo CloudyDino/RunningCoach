@@ -43,6 +43,29 @@ class AthleteSessionTest {
     private fun session(vararg coached: String) = AthleteSession(testClient(server), OWNER, listOf(OWNER, *coached), services())
 
     @Test
+    fun `shared athlete dates match Java clocks across zones and transitions`() {
+        val instants =
+            listOf(
+                java.time.Instant.parse("2026-03-08T06:59:59Z"),
+                java.time.Instant.parse("2026-03-08T07:00:00Z"),
+                java.time.Instant.parse("2026-11-01T06:00:00Z"),
+            )
+        val zones = listOf("UTC", "America/New_York", "Pacific/Auckland", "+05:30", null, "Not/AZone", "")
+        for (instant in instants) {
+            val fixed = Clock.fixed(instant, chicago)
+            for (name in zones) {
+                val zone =
+                    try {
+                        name?.let(ZoneId::of) ?: chicago
+                    } catch (e: java.time.DateTimeException) {
+                        chicago
+                    }
+                assertEquals(LocalDate.now(fixed.withZone(zone)), todayFor(name, fixed), "$instant $name")
+            }
+        }
+    }
+
+    @Test
     fun `AC 76 the switcher lists the owner then every coached id with none repeated`() =
         runTest {
             listOf(OWNER, COACHED, OTHER).forEach { server.onJson(HttpMethod.Get, "/athlete/$it", body = """{"id":"$it"}""") }
