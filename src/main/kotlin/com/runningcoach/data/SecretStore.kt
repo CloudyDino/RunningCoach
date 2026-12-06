@@ -3,41 +3,6 @@ package com.runningcoach.data
 import com.github.javakeyring.Keyring
 import com.github.javakeyring.PasswordAccessException
 
-/** Secret-store account under which the intervals.icu API key is kept. */
-const val API_KEY_ACCOUNT = "intervals-api-key"
-const val OAUTH_TOKEN_ACCOUNT = "intervals-oauth-token"
-
-/** Holds secrets outside every app file; there is deliberately no plaintext-file implementation. */
-interface SecretStore {
-    /** Where the secrets are kept, as Settings names it: "macOS Keychain", for example. */
-    val locationLabel: String
-
-    /** Returns the secret stored for [account], or null when there is none. */
-    fun read(account: String): String?
-
-    fun write(
-        account: String,
-        secret: String,
-    )
-
-    /** Removes the secret stored for [account]; does nothing when there is none. */
-    fun delete(account: String)
-}
-
-/** A secret held in memory, such as a typed API key; `toString()` never reveals it, so a data class holding one never logs it. */
-@JvmInline
-value class Secret(
-    val value: String,
-) {
-    override fun toString(): String = "***"
-}
-
-/** The secret store could not be used; the message never contains the secret. */
-class SecretStoreException(
-    message: String,
-    cause: Throwable?,
-) : Exception(message, cause)
-
 /** [SecretStore] backed by the OS keychain, Windows Credential Manager or freedesktop Secret Service. */
 class KeyringSecretStore internal constructor(
     private val service: String,
