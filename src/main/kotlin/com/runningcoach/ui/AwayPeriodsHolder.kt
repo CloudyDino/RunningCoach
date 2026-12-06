@@ -19,14 +19,16 @@ import java.time.LocalDate
 
 /**
  * A stored away period as Settings lists it: its [span], as every consumer reads the period, with its [dates] and
- * availability [label]. [index] is its place in the stored list, so an edit or delete touches that period alone, even
- * beside an identical one.
+ * availability [label]. [index] is its place in the stored list, which an edit touches; [id] is its stable id
+ * ([AwayPeriodRecord.stableId]), by which a delete removes that period alone, even beside an identical one or after
+ * another delete moved it in the list (SEC-4).
  */
 data class AwayPeriodRow(
     val index: Int,
     val span: CalendarSpan,
     val dates: String,
     val label: String,
+    val id: String,
 )
 
 /** The away period being added, or edited when [index] is set; [maxMinutes] and [note] are the typed text. */
@@ -153,8 +155,11 @@ class AwayPeriodsHolder(
         }
     }
 
-    /** Deletes [row]'s period, and only that one, even beside an identical one (AC 3; availability SPEC AC 66). */
-    fun delete(row: AwayPeriodRow): Job = store { periods -> periods.filterIndexed { i, _ -> i != row.index } }
+    /**
+     * Deletes [row]'s period by its stable id, and only that one, even beside an identical one (AC 3; availability SPEC
+     * AC 66, SEC-4); one already gone leaves the others as they are.
+     */
+    fun delete(row: AwayPeriodRow): Job = store { periods -> periods.filterIndexed { i, p -> p.stableId(i) != row.id } }
 
     private fun editDraft(transform: (AwayPeriodDraft) -> AwayPeriodDraft) =
         mutableState.update { s -> s.copy(draft = s.draft?.let(transform)) }
@@ -202,7 +207,7 @@ class AwayPeriodsHolder(
         private fun rows(periods: List<AwayPeriodRecord>): List<AwayPeriodRow> =
             DtoMapping
                 .awaySpans(periods)
-                .mapIndexed { i, span -> AwayPeriodRow(i, span, dates(span), label(span)) }
+                .mapIndexed { i, span -> AwayPeriodRow(i, span, dates(span), label(span), periods[i].stableId(i)) }
                 .sortedWith(compareBy({ it.span.first }, { it.span.last }))
 
         /** [span]'s covered days as Settings lists them: one day, or its first through its last, each with its year. */

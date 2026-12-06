@@ -239,6 +239,94 @@ class TimeOffHolderTest {
             session.close()
         }
 
+    @Test
+    fun `COR-1 an event gone from intervals icu before its Delete or Save says so on the list after the list reads again`() =
+        runTest {
+            val (session, holder) = holder()
+
+            holder.delete(holder.rows().single { it.type == "Sick" })
+            events.removeAt(0)
+            holder.spans.confirmRemoval()!!.join()
+            testScheduler.advanceUntilIdle()
+            assertEquals(SPAN_GONE, holder.state.value.notice)
+            assertNull(holder.spans.state.value.removal)
+
+            // The same through Edit and Save.
+            events.add(0, events.first().replace("\"id\":12", "\"id\":16").replace("INJURED", "SICK"))
+            holder.load().join()
+            holder.edit(holder.rows().first { it.type == "Sick" })
+            assertNull(holder.state.value.notice)
+            events.removeAt(0)
+            holder.spans.save()!!.join()
+            testScheduler.advanceUntilIdle()
+            assertEquals(SPAN_GONE, holder.state.value.notice)
+            assertTrue(server.writes().isEmpty(), "${server.writes()}")
+            session.close()
+        }
+
+    @Test
+    fun `COR-6 preferences that cannot be read leave intervals icu's entries listed and editable, each error on its own`() =
+        runTest {
+            val (session, holder) = holder()
+            dir.resolve("preferences.json").toFile().writeText("{ not json")
+
+            holder.load().join()
+            holder.away.load().join()
+
+            assertEquals(
+                listOf("Holiday", "Injured", "Sick"),
+                holder.rows().map { it.type }.filter { it != "Injury report" && it != "Away" },
+            )
+            assertTrue(holder.state.value.reportsError != null)
+            assertNull(holder.state.value.eventsError)
+            assertTrue(holder.away.state.value.error != null)
+            session.close()
+        }
+
+    @Test
+    fun `COR-8 an unreadable intervals icu is named once in the list's line`() =
+        runTest {
+            failReads = true
+            val (session, holder) = holder()
+
+            assertEquals(
+                "Couldn't read intervals.icu: it refused the API key (HTTP 403). Check it in Settings, then refresh.",
+                holder.state.value.eventsError,
+            )
+            session.close()
+        }
+
+    @Test
+    fun `SEC-4 a confirmation opened before another delete was stored removes the entry it names, never the one now in its place`() =
+        runTest {
+            val ski = AwayPeriodRecord("2027-01-04", "2027-01-08", note = "Ski")
+            val camp = AwayPeriodRecord("2027-02-01", "2027-02-03", note = "Camp")
+            val shin = InjuryReportRecord("2026-10-01", "Shin", resolvedOn = "2026-10-09")
+            val (session, holder) = holder(away = listOf(trip, ski, camp), reports = listOf(calf, knee, shin))
+            val before = holder.rows()
+
+            holder.delete(before.single { it.note == "Trip" })
+            holder.confirmRemoval().join()
+            holder.delete(before.single { it.note == "Calf" })
+            holder.confirmRemoval().join()
+            // Opened on the list as it was, each now one place earlier in the stored list.
+            holder.delete(before.single { it.note == "Ski" })
+            holder.confirmRemoval().join()
+            holder.delete(before.single { it.note == "Knee" })
+            holder.confirmRemoval().join()
+
+            assertEquals(listOf("Camp"), stored().awayPeriods.map { it.note })
+            assertEquals(listOf(shin), stored().injuryReports)
+
+            // A report changed since its row was read is neither removed nor saved over.
+            store.updateAthlete(OWNER) { it.copy(injuryReports = listOf(shin.copy(note = "Shin, better"))) }
+            holder.delete(before.single { it.note == "Shin" })
+            holder.confirmRemoval().join()
+            assertEquals(TimeOffHolder.REPORT_CHANGED, holder.state.value.error)
+            assertEquals(listOf(shin.copy(note = "Shin, better")), stored().injuryReports)
+            session.close()
+        }
+
     private companion object {
         const val OWNER = "i900001"
     }

@@ -28,9 +28,10 @@ import com.runningcoach.ui.components.Tone
 import com.runningcoach.ui.theme.Spacing
 
 /**
- * Settings → Time off and injuries (availability SPEC AC 59–75): where entries are added, why intervals.icu's could not
- * be read, one row per entry with Edit and Delete, then the open form or delete confirmation. It reads the list again
- * whenever it is shown.
+ * Settings → Time off and injuries (availability SPEC AC 59–75): where entries are added, why intervals.icu's or the
+ * app's could not be read, each on its own (COR-6), the line once an entry changed was gone, one row per entry with Edit
+ * and Delete, and the open form or delete confirmation right under its row (COR-7). It reads the list again whenever it
+ * is shown.
  */
 @Composable
 fun TimeOffSection(holder: TimeOffHolder) {
@@ -39,8 +40,10 @@ fun TimeOffSection(holder: TimeOffHolder) {
     val editing by holder.spans.state.collectAsState()
     LaunchedEffect(holder) { holder.load() }
     Muted(TimeOffHolder.ADD_FROM_CALENDAR)
-    state.eventsError?.let { Notice(it, tone = Tone.ATTENTION) }
+    listOfNotNull(state.eventsError, state.reportsError).forEach { Notice(it, tone = Tone.ATTENTION) }
+    state.notice?.let { Notice(it, tone = Tone.ATTENTION) }
     val rows = timeOffRows(state.events, awayState.rows, state.reports)
+    val opened = rows.filter { opensAt(it, state, awayState, editing) }
     if (rows.isEmpty()) {
         Muted("No time off or injuries.")
     } else {
@@ -48,22 +51,67 @@ fun TimeOffSection(holder: TimeOffHolder) {
         Column {
             rows.forEach { row ->
                 TimeOffRowView(row, holder)
+                if (row in opened) OpenAtRow(row, holder, state, awayState, editing)
                 Hairline()
             }
         }
     }
-    editing.editor?.let { SpanEditorSection(it, holder.spans) }
-    editing.removal?.let { SpanRemovalSection(it, holder.spans) }
-    AwayPeriodForm(holder.away)
-    state.report?.let { InjuryReportForm(it, state.fieldErrors, holder) }
-    state.removal?.let { row ->
-        Text(removalQuestion(row.type, row.dates), style = MaterialTheme.typography.bodyMedium)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.m), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
-            AppButton("Delete", { holder.confirmRemoval() }, kind = ButtonKind.DANGER_FILLED)
-            AppButton("Cancel", holder::closeAll, kind = ButtonKind.GHOST)
+    // A form whose entry is no longer listed, and a failure with none open, show below the list.
+    if (opened.isEmpty()) {
+        editing.editor?.let { SpanEditorSection(it, holder.spans) }
+        editing.removal?.let { SpanRemovalSection(it, holder.spans) }
+        AwayPeriodForm(holder.away)
+        state.report?.let { InjuryReportForm(it, state.fieldErrors, holder) }
+        listOfNotNull(state.error, awayState.error).forEach { ErrorText(it) }
+    }
+}
+
+/** Whether [row]'s entry has the open span editor, its removal, the away or injury report form, or a delete confirmation. */
+private fun opensAt(
+    row: TimeOffRow,
+    state: TimeOffState,
+    awayState: AwayPeriodsState,
+    editing: SpanEditing,
+): Boolean =
+    state.removal == row ||
+        when (val entry = row.entry) {
+            is TimeOffEntry.Event ->
+                editing.editor?.shown?.eventId == entry.span.eventId || editing.removal?.span?.eventId == entry.span.eventId
+            is TimeOffEntry.Away -> awayState.draft?.index == entry.row.index
+            is TimeOffEntry.Report -> state.report?.index == entry.index
+        }
+
+/** What is open for [row]'s entry, under it: its form or delete confirmation, then why the last change failed (COR-7). */
+@Composable
+private fun OpenAtRow(
+    row: TimeOffRow,
+    holder: TimeOffHolder,
+    state: TimeOffState,
+    awayState: AwayPeriodsState,
+    editing: SpanEditing,
+) {
+    Column(Modifier.padding(bottom = Spacing.m), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+        when (row.entry) {
+            is TimeOffEntry.Event -> {
+                editing.editor?.let { SpanEditorSection(it, holder.spans) }
+                editing.removal?.let { SpanRemovalSection(it, holder.spans) }
+            }
+            is TimeOffEntry.Away -> if (state.removal != row) AwayPeriodForm(holder.away)
+            is TimeOffEntry.Report -> if (state.removal != row) state.report?.let { InjuryReportForm(it, state.fieldErrors, holder) }
+        }
+        if (state.removal == row) {
+            Text(removalQuestion(row.type, row.dates), style = MaterialTheme.typography.bodyMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.m), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                AppButton("Delete", { holder.confirmRemoval() }, kind = ButtonKind.DANGER_FILLED)
+                AppButton("Cancel", holder::closeAll, kind = ButtonKind.GHOST)
+            }
+        }
+        when (row.entry) {
+            is TimeOffEntry.Event -> Unit
+            is TimeOffEntry.Away -> awayState.error?.let { ErrorText(it) }
+            is TimeOffEntry.Report -> state.error?.let { ErrorText(it) }
         }
     }
-    listOfNotNull(state.error, awayState.error).forEach { ErrorText(it) }
 }
 
 /**

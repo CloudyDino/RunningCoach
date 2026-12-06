@@ -7,6 +7,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import com.runningcoach.app.AvailabilityService
 import com.runningcoach.data.AwayPeriodRecord
 import com.runningcoach.ui.MoveCalendar.Companion.OWNER
 import com.runningcoach.ui.theme.RunningCoachTheme
@@ -227,6 +229,36 @@ class CalendarSpanEditUiTest {
             onNodeWithText("Edit").assertDoesNotExist()
             onNodeWithText(MANAGE_IN_SETTINGS).performClick()
             assertEquals(1, managed)
+        }
+
+    @Test
+    fun `TEST-5 SPEC-3 a span event with sport limits shows Delete, Edit disabled and why, and its Delete is the only write`() =
+        onCalendar({ calendar ->
+            calendar.events +=
+                MoveCalendar.Event(
+                    900,
+                    "HOLIDAY",
+                    "2027-03-22T00:00:00",
+                    "Lisbon",
+                    null,
+                    null,
+                    null,
+                    "2027-03-24T00:00:00",
+                    "LIMITED",
+                    sports = listOf("Ride"),
+                )
+        }) { holder, calendar ->
+            onNodeWithText("Holiday · Lisbon", substring = true).performClick()
+            waitForIdle()
+
+            onNodeWithText("Edit").assertIsNotEnabled()
+            onNodeWithText(AvailabilityService.SPORT_LIMITS).assertExists()
+            onNodeWithText("Delete").assertIsEnabled().performClick()
+            waitForIdle()
+            onNodeWithText("This can't be undone.", substring = true).assertExists()
+            runBlocking { holder.spans.confirmRemoval()!!.join() }
+
+            assertEquals(listOf("DELETE /athlete/$OWNER/events/900"), calendar.server.writes().map { "${it.method} ${it.path}" })
         }
 
     private companion object {

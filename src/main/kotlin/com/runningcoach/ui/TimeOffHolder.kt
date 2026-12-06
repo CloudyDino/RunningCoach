@@ -32,7 +32,10 @@ sealed interface TimeOffEntry {
         val row: AwayPeriodRow,
     ) : TimeOffEntry
 
-    /** An injury report kept in the app, at [index] in the stored list, so an edit or delete touches it alone. */
+    /**
+     * An injury report kept in the app, [report], at [index] in the stored list as read: an edit or delete touches one
+     * record equal to it, the one at [index] while it still is, so never another report (SEC-4).
+     */
     data class Report(
         val index: Int,
         val report: InjuryReportRecord,
@@ -63,18 +66,22 @@ data class InjuryReportDraft(
 
 /**
  * The selected athlete's span [events] from intervals.icu, or [eventsError] when they could not be read (AC 74), their
- * injury [reports], calendar [today], and the open injury report form ([report], [fieldErrors]) or delete confirmation
- * of an app entry ([removal]), and what the last change said ([error]).
+ * injury [reports], or [reportsError] when the preferences could not be read (COR-6), calendar [today], and the open
+ * injury report form ([report], [fieldErrors]) or delete confirmation of an app entry ([removal]); what the last change
+ * of an app entry said when it failed ([error]), and the list's line once a span event changed was gone or its deletion
+ * was not read back ([notice], AC 41, COR-1).
  */
 data class TimeOffState(
     val events: List<CalendarSpan> = emptyList(),
     val eventsError: String? = null,
     val reports: List<InjuryReportRecord> = emptyList(),
+    val reportsError: String? = null,
     val today: LocalDate? = null,
     val report: InjuryReportDraft? = null,
     val fieldErrors: Map<String, String> = emptyMap(),
     val removal: TimeOffRow? = null,
     val error: String? = null,
+    val notice: String? = null,
 )
 
 /**
@@ -92,7 +99,9 @@ class TimeOffHolder(
     private val mutableState = MutableStateFlow(TimeOffState())
     val state: StateFlow<TimeOffState> = mutableState.asStateFlow()
 
-    private val loads = LoadRunner(scope) { _, error -> mutableState.update { it.copy(error = error) } }
+    // Each source's failure is caught and shown on its own as it is read, so a load reports nothing here, and never
+    // clears what the last change said (COR-1, COR-6).
+    private val loads = LoadRunner(scope) { _, _ -> }
 
     /** The away periods' form and store. */
     val away = AwayPeriodsHolder(session, scope, onChanged)
@@ -113,6 +122,9 @@ class TimeOffHolder(
     /** The report write in progress; another while it runs returns it rather than writing twice. */
     private var write: Job? = null
 
+    /** The injury report as it read when its form opened, which a save replaces (SEC-4). */
+    private var reportShown: InjuryReportRecord? = null
+
     init {
         session.onAthleteChange(scope) {
             // The previous athlete's rows and open form never apply to the new selection.
@@ -122,15 +134,20 @@ class TimeOffHolder(
     }
 
     /**
-     * Reads the athlete's injury reports, away periods and span events again; events that cannot be read leave the app's
-     * rows listed and say why (AC 74).
+     * Reads the athlete's injury reports, away periods and span events again, each on its own: events that cannot be
+     * read leave the app's rows listed and say why (AC 74), and preferences that cannot be read leave the events listed
+     * and say why (COR-6).
      */
     fun load(): Job {
         away.load()
         return loads.launch {
             val athleteId = session.selectedAthleteId.value
-            val reports = session.services.prefsIo("read") { it.load().settings(athleteId).injuryReports }
-            mutableState.update { it.copy(reports = reports) }
+            try {
+                val reports = session.services.prefsIo("read") { it.load().settings(athleteId).injuryReports }
+                if (athleteId == session.selectedAthleteId.value) mutableState.update { it.copy(reports = reports, reportsError = null) }
+            } catch (e: PreferencesException) {
+                if (athleteId == session.selectedAthleteId.value) mutableState.update { it.copy(reportsError = e.message) }
+            }
             val (today, events) =
                 try {
                     val today = session.today()
@@ -140,7 +157,10 @@ class TimeOffHolder(
                         mutableState.update {
                             it.copy(
                                 events = emptyList(),
-                                eventsError = "${AvailabilityService.COULD_NOT_READ}${loadErrorText(e)}",
+                                // "intervals.icu" once (COR-8).
+                                eventsError = "${AvailabilityService.COULD_NOT_READ}${loadErrorText(
+                                    e,
+                                ).replaceFirst("intervals.icu ", "it ")}",
                             )
                         }
                     }
@@ -157,10 +177,12 @@ class TimeOffHolder(
         when (val entry = row.entry) {
             is TimeOffEntry.Event -> spans.openEdit(entry.span)
             is TimeOffEntry.Away -> away.startEdit(entry.row)
-            is TimeOffEntry.Report ->
+            is TimeOffEntry.Report -> {
+                reportShown = entry.report
                 mutableState.update {
                     it.copy(report = InjuryReportDraft(entry.index, entry.report.start, entry.report.note, entry.report.resolved))
                 }
+            }
         }
     }
 
@@ -177,15 +199,23 @@ class TimeOffHolder(
     fun closeAll() {
         spans.cancel()
         away.cancel()
-        mutableState.update { it.copy(report = null, removal = null, fieldErrors = emptyMap()) }
+        mutableState.update { it.copy(report = null, removal = null, fieldErrors = emptyMap(), error = null, notice = null) }
     }
 
-    /** Removes the app entry the confirmation names, and only it, even beside an identical one (AC 66, 72). */
+    /**
+     * Removes the app entry the confirmation names, and only it, even beside an identical one or after another delete
+     * moved it in the list (AC 66, 72, SEC-4): an away period by its stable id, an injury report as it read. The
+     * confirmation stays open until the removal is stored, and says why when it is not.
+     */
     fun confirmRemoval(): Job {
         val row = state.value.removal ?: return completedJob()
         return when (val entry = row.entry) {
-            is TimeOffEntry.Away -> away.delete(entry.row).also { mutableState.update { it.copy(removal = null) } }
-            is TimeOffEntry.Report -> storeReports { reports -> reports.filterIndexed { i, _ -> i != entry.index } }
+            is TimeOffEntry.Away ->
+                scope.launch {
+                    away.delete(entry.row).join()
+                    if (away.state.value.error == null) mutableState.update { s -> s.copy(removal = s.removal?.takeUnless { it == row }) }
+                }
+            is TimeOffEntry.Report -> storeReports { reports -> reports.replacing(entry.index, entry.report, null) }
             is TimeOffEntry.Event -> completedJob()
         }
     }
@@ -219,27 +249,40 @@ class TimeOffHolder(
         mutableState.update { it.copy(fieldErrors = errors) }
         if (errors.isNotEmpty()) return completedJob()
         val record = InjuryReportRecord(draft.start.toString(), draft.note.trim(), resolved?.toString())
-        return storeReports { reports -> reports.mapIndexed { i, r -> if (i == draft.index) record else r } }
+        val shown = reportShown ?: return completedJob()
+        return storeReports { reports -> reports.replacing(draft.index, shown, record) }
     }
 
     /**
      * Writes [transform] of the athlete's stored injury reports, then lists them and closes the form and confirmation;
-     * a failure shows why and keeps them open.
+     * a failure, or a [transform] that finds the report changed (null), shows why and keeps them open.
      */
-    private fun storeReports(transform: (List<InjuryReportRecord>) -> List<InjuryReportRecord>): Job {
+    private fun storeReports(transform: (List<InjuryReportRecord>) -> List<InjuryReportRecord>?): Job {
         write?.takeIf { it.isActive }?.let { return it }
         val athleteId = session.selectedAthleteId.value
         return scope
             .launch {
+                var changed = false
                 val saved =
                     try {
                         session.services.prefsIo("use") { store ->
-                            store.updateAthlete(athleteId) { it.copy(injuryReports = transform(it.injuryReports)) }.injuryReports
+                            store
+                                .updateAthlete(athleteId) { s ->
+                                    transform(s.injuryReports)?.let { s.copy(injuryReports = it) } ?: s.also { changed = true }
+                                }.injuryReports
                         }
                     } catch (e: PreferencesException) {
                         if (athleteId == session.selectedAthleteId.value) mutableState.update { it.copy(error = e.message) }
                         return@launch
                     }
+                if (changed) {
+                    if (athleteId ==
+                        session.selectedAthleteId.value
+                    ) {
+                        mutableState.update { it.copy(reports = saved, error = REPORT_CHANGED) }
+                    }
+                    return@launch
+                }
                 if (athleteId == session.selectedAthleteId.value) {
                     mutableState.update { it.copy(reports = saved, report = null, removal = null, fieldErrors = emptyMap(), error = null) }
                     onChanged()
@@ -249,7 +292,8 @@ class TimeOffHolder(
 
     /**
      * After a span write returned [result]: the list is read again, and the others told whenever it may have written; an
-     * event gone from intervals.icu says so (AC 41, 64, 75).
+     * event gone from intervals.icu, or a deletion not read back, says so on the list, which no reload clears (AC 41, 64,
+     * 75, COR-1, COR-8).
      */
     private fun spanWritten(result: SpanWriteResult) {
         val said =
@@ -258,7 +302,7 @@ class TimeOffHolder(
                 result is SpanWriteResult.Unconfirmed && spans.state.value.editor == null -> result.message
                 else -> null
             }
-        mutableState.update { it.copy(error = said) }
+        mutableState.update { it.copy(notice = said) }
         if (result !is SpanWriteResult.Changed && result !is SpanWriteResult.NotWritable && result != SpanWriteResult.Busy) load()
         if (result.mayHaveWritten) onChanged()
     }
@@ -276,12 +320,28 @@ class TimeOffHolder(
         const val RESOLVED_AFTER_TODAY = "The resolved date can't be after today."
         const val RESOLVED_BEFORE_START = "The resolved date is before the start."
 
+        /** What a report's save or delete says when the report no longer reads as it did (SEC-4). */
+        const val REPORT_CHANGED = "This report changed; check it and try again."
+
         /** The list's line saying where entries are added (AC 63). */
         const val ADD_FROM_CALENDAR = "Add from the Calendar: click a day or drag across days."
     }
 }
 
 private val InjuryReportRecord.start: LocalDate get() = LocalDate.parse(startDate)
+
+/**
+ * These reports with one record equal to [shown] replaced by [by], or removed when [by] is null: the one at [index] while
+ * it still is [shown], else the first equal to it, as equal records cannot be told apart; null when none is (SEC-4).
+ */
+private fun List<InjuryReportRecord>.replacing(
+    index: Int,
+    shown: InjuryReportRecord,
+    by: InjuryReportRecord?,
+): List<InjuryReportRecord>? {
+    val at = index.takeIf { getOrNull(it) == shown } ?: indexOf(shown).takeIf { it >= 0 } ?: return null
+    return if (by == null) filterIndexed { i, _ -> i != at } else mapIndexed { i, r -> if (i == at) by else r }
+}
 
 private val InjuryReportRecord.resolved: LocalDate? get() = resolvedOn?.let(LocalDate::parse)
 

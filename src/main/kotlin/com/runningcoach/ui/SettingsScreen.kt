@@ -86,12 +86,8 @@ fun SettingsScreen(
         }
         Hairline()
         timeOff?.let { holder ->
-            Section(
-                "Time off and injuries",
-                "Sick, injured and holiday days from intervals.icu, and the away periods and injury reports kept here; plans " +
-                    "and suggestions follow them.",
-                stacked,
-            ) {
+            // One line (COR-8).
+            Section("Time off and injuries", "Time off from intervals.icu and this app.", stacked) {
                 TimeOffSection(holder)
             }
             Hairline()
