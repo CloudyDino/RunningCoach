@@ -105,6 +105,9 @@ Pages remains the landing page pending phase 4.
 
 1. Test supported browsers, accessibility, touch, focus, shortcuts, narrow
    screens, load time and Wasm resource paths under the Pages subpath.
+   The currently pinned Wasm time-zone package contains IANA data 2025b;
+   update the compatible js-joda dependencies and verify affected zones
+   against current data before release.
 2. Review CSP, dependency and credential handling; validate no secrets or
    personal data enter logs, exports, artifacts or public commits.
 3. Verify API-key and OAuth access, provider approval, redirect and token

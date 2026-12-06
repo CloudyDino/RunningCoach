@@ -33,15 +33,22 @@ kotlin {
         commonMain.dependencies {
             implementation(compose.runtime)
             implementation(libs.kotlinx.serialization.json)
+            implementation(libs.kotlinx.datetime)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
         }
         getByName("wasmJsMain") {
             dependencies {
-                implementation(libs.kotlinx.datetime)
                 implementation(libs.kotlincrypto.hash.md)
                 implementation(libs.kotlinx.coroutines.core)
+                implementation(
+                    npm(
+                        "@js-joda/timezone",
+                        libs.versions.js.joda.timezone
+                            .get(),
+                    ),
+                )
             }
         }
         getByName("wasmJsTest") {
