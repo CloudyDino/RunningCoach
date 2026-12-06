@@ -59,7 +59,7 @@ class VerificationRunner(
                 acceptedDeviations = record?.let(DtoMapping::acceptedDeviations).orEmpty(),
                 distanceUnit = record.planUnit,
                 walksCounted = record.walksCountedIn,
-                deletedWorkoutIds = record?.deletedWorkouts?.keys.orEmpty(),
+                deletedWorkoutIds = record?.recordedDeletions.orEmpty(),
             ),
         )
     }

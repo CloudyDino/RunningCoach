@@ -17,6 +17,7 @@ import kotlinx.serialization.json.longOrNull
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.time.LocalDate
 import java.util.UUID
 
 private val PreferencesJson =
@@ -178,8 +179,8 @@ object PlanOrigin {
  * null in a record from before it was stored, whose plan returns from every layoff. [pacesEstimated] marks a plan
  * whose paces were estimated from the athlete's easy runs, with no race or hard effort to set them (QA-1).
  * [deletedWorkouts] maps each workout the calendar's "Delete workout" deleted, or is deleting, to its
- * [DeletedWorkoutRecord] (availability SPEC AC 106); every reader of the plan leaves those workouts out, and a revised
- * or shifted plan's record holds none.
+ * [DeletedWorkoutRecord] (availability SPEC AC 106); every reader of the plan leaves out those whose event is known to
+ * be gone ([recordedDeletions]), and a revised or shifted plan's record holds none.
  */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
@@ -241,6 +242,13 @@ data class PlanRecord(
         return movedEvents.filter { (id, moved) -> moved.athleteId == athleteId && id in read }.mapValues { it.value.workoutId }
     }
 
+    /**
+     * The workouts of [deletedWorkouts] whose calendar event is known to be gone, which every reader of the plan leaves
+     * out (AC 111–118). A [DeletionState.PENDING] one, its outcome not yet known, stays in the plan as the calendar
+     * still shows it (COR-1), until a read settles it.
+     */
+    val recordedDeletions: Set<Long> get() = deletedWorkouts.filterValues { it.state != DeletionState.PENDING }.keys
+
     /** Whether the folder is verified as an external plan (rule differences INFO); any origin but [PlanOrigin.GENERATED] is. */
     val external: Boolean get() = origin != PlanOrigin.GENERATED
 
@@ -291,7 +299,9 @@ object DeletionState {
 
 /**
  * A deleted workout of [PlanRecord.deletedWorkouts]: dated [date] (`YYYY-MM-DD`) on athlete [athleteId]'s calendar,
- * whose calendar event was [eventId], and how far its deletion got ([state]).
+ * whose calendar event was [eventId], and how far its deletion got ([state]). A [DeletionState.PENDING] one holds the
+ * deviations its confirmed check accepts ([accepted], AC 110), stored with the plan's once the event is gone, whichever
+ * read finds that out (COR-3); a later state holds none.
  */
 @Serializable
 data class DeletedWorkoutRecord(
@@ -299,6 +309,7 @@ data class DeletedWorkoutRecord(
     val athleteId: String,
     val eventId: Long,
     val state: String,
+    val accepted: List<AcceptedDeviationRecord> = emptyList(),
 )
 
 /** The days [first] through [last] (`YYYY-MM-DD`), as `DateStretch` holds them. */
@@ -369,7 +380,8 @@ data class ProgressionBasisRecord(
  * - a `movedWorkouts` entry that is not a workout id to a date text, or an `acceptedDeviations` entry missing a field
  *   it needs or whose `targets` are not workout ids to date texts, is dropped, so one bad entry never keeps the rest of
  *   the file from loading; so is a `deletedWorkouts` entry that is not a workout id to a deletion with every field of
- *   its type and a known state (availability SPEC AC 107).
+ *   its type, a date that reads as one and a known state (availability SPEC AC 107, SEC-2), and a malformed deviation
+ *   its `accepted` list holds.
  */
 internal object StoredPlanRecordSerializer : JsonTransformingSerializer<PlanRecord>(PlanRecord.serializer()) {
     override fun transformDeserialize(element: JsonElement): JsonElement {
@@ -392,17 +404,33 @@ internal object StoredPlanRecordSerializer : JsonTransformingSerializer<PlanReco
             fields["acceptedDeviations"] = JsonArray(accepted.filter(::isDeviation))
         }
         (fields["deletedWorkouts"] as? JsonObject)?.let { deleted ->
-            fields["deletedWorkouts"] = JsonObject(deleted.filter { (id, entry) -> id.toLongOrNull() != null && isDeletion(entry) })
+            fields["deletedWorkouts"] =
+                JsonObject(
+                    deleted
+                        .filter { (id, entry) -> id.toLongOrNull() != null && isDeletion(entry) }
+                        .mapValues { (_, entry) -> withValidAccepted(entry as JsonObject) },
+                )
         }
         return JsonObject(fields)
     }
 
-    /** Whether [entry] holds every field a [DeletedWorkoutRecord] needs, each of its type, with a known state. */
+    /**
+     * Whether [entry] holds every field a [DeletedWorkoutRecord] needs, each of its type, with a date that reads as one
+     * (SEC-2), a known state, and no `accepted` but a list.
+     */
     private fun isDeletion(entry: JsonElement): Boolean =
         entry is JsonObject &&
             listOf("date", "athleteId").all { entry[it].isText() } &&
+            runCatching { LocalDate.parse((entry["date"] as JsonPrimitive).content) }.isSuccess &&
             (entry["eventId"] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull != null &&
-            (entry["state"] as? JsonPrimitive)?.takeIf { it.isString }?.content in DeletionState.ALL
+            (entry["state"] as? JsonPrimitive)?.takeIf { it.isString }?.content in DeletionState.ALL &&
+            entry["accepted"].let { it.isAbsent() || it is JsonArray }
+
+    /** [entry] with only the well-formed deviations of its `accepted` list, as a plan's own are read. */
+    private fun withValidAccepted(entry: JsonObject): JsonObject {
+        val accepted = entry["accepted"] as? JsonArray ?: return entry
+        return JsonObject(entry + ("accepted" to JsonArray(accepted.filter(::isDeviation))))
+    }
 
     /** Removes [legacy] from [fields], its value moving to [key] when that holds none. */
     private fun moved(

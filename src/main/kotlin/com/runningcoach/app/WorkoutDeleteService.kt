@@ -1,5 +1,6 @@
 package com.runningcoach.app
 
+import com.runningcoach.data.AcceptedDeviationRecord
 import com.runningcoach.data.DeletedWorkoutRecord
 import com.runningcoach.data.DeletionState
 import com.runningcoach.data.EventDto
@@ -21,6 +22,7 @@ import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.sha256Hex
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -193,23 +195,27 @@ class WorkoutDeleteService(
         if (fresh.preview != preview) return DeleteResult.Stale(fresh.preview)
         val folderId = read.folder.id
         val workoutId = preview.workoutId
-        // Stored before the first removal, so one that lands without the app learning it is found on the next load (SPEC-5).
-        record(folderId) { it.copy(deletedWorkouts = it.deletedWorkouts + (workoutId to deletion(preview, event, DeletionState.PENDING))) }
+        // Stored before the first removal, with what the check accepts, so one that lands without the app learning it is
+        // settled, its bookkeeping done, by the next read that finds the event gone (SPEC-5, COR-3).
+        val pending = deletion(preview, event, DeletionState.PENDING, accepted(preview, read))
+        record(folderId) { it.copy(deletedWorkouts = it.deletedWorkouts + (workoutId to pending)) }
         // Once the event is removed it cannot be put back, so the sequence then finishes, even once cancelled (D17).
-        return withContext(NonCancellable) { remove(read, fresh.preview, event, athleteId) }
+        return withContext(NonCancellable) { remove(folderId, fresh.preview, event, pending, athleteId) }
     }
 
     /**
-     * The removals of [preview]'s deletion of the [event]: the event, unless another athlete was selected since the check;
-     * then, once it is gone, the deletion recorded with the check's findings, the folder workout and the read-back.
+     * The removals of [preview]'s deletion of the [event], stored as [pending] in folder [folderId]'s record: the event,
+     * unless another athlete was selected since the check; then, once it is gone, the deletion recorded with the check's
+     * findings, the folder workout and the read-back. A failed event removal whose outcome no read tells keeps the
+     * pending deletion, whose workout every reader still shows, for a later read to settle (COR-1).
      */
     private suspend fun remove(
-        read: PlanRead,
+        folderId: Long,
         preview: DeletePreview,
         event: EventDto,
+        pending: DeletedWorkoutRecord,
         athleteId: String,
     ): DeleteResult {
-        val folderId = read.folder.id
         val workoutId = preview.workoutId
         val dropPending =
             suspend {
@@ -224,13 +230,20 @@ class WorkoutDeleteService(
         } catch (e: IntervalsApiException) {
             // A removal that failed may have landed on an earlier attempt; read once, it goes on only when the event is gone.
             val there = runCatchingApi { eventOnDate(athleteId, preview.date, event.id) }
-            if (there != false) {
-                // Unread, the pending deletion stays, so the next load finds out whether it landed (SPEC-5).
-                if (there == true) dropPending()
-                return DeleteResult.Failure("$COULD_NOT_REMOVE${e.message}")
+            when (there) {
+                true -> {
+                    dropPending()
+                    return DeleteResult.Failure("$COULD_NOT_REMOVE${e.message}")
+                }
+                // Unread, the pending deletion stays, and the calendar offers to check again (SPEC-5, COR-1).
+                null -> return DeleteResult.Failure("$NOT_KNOWN${e.message}")
+                false -> Unit
             }
         }
-        recordQuietly(folderId) { removed(it, preview, read, event) }
+        recordQuietly(folderId) { r ->
+            val held = if (workoutId in r.deletedWorkouts) r else r.copy(deletedWorkouts = r.deletedWorkouts + (workoutId to pending))
+            held.settled(workoutId, DeletionState.EVENT_REMOVED)
+        }
         return removeFromFolder(folderId, workoutId, athleteId, preview.date, event.id)
     }
 
@@ -277,7 +290,7 @@ class WorkoutDeleteService(
                 return DeleteResult.Failure("$NOT_CHECKED${e.message}")
             }
         if (!report.passed) return DeleteResult.VerificationFailed(report)
-        recordQuietly(folderId) { it.withState(workoutId, DeletionState.COMPLETE) }
+        recordQuietly(folderId) { it.settled(workoutId, DeletionState.COMPLETE) }
         return DeleteResult.Success(report)
     }
 
@@ -289,8 +302,11 @@ class WorkoutDeleteService(
 
     /**
      * Removes again the folder workout [workoutId] of [athleteId]'s applied plan [folderId], whose calendar event is gone
-     * (SPEC-5), under their write lock; it fails closed on any read failing first, and sends nothing for a workout the
-     * folder no longer holds, only reading it back.
+     * (SPEC-5), under their write lock, from reads made now that fail closed (SPEC-1): the plan as a deletion's check
+     * reads it; the workout still deletable, not the race nor past nor today's once run; and no WORKOUT event of the
+     * athlete's, on any date of the deletion's event read, linked to the workout, mapped to it by the plan record or
+     * holding the deleted event's id (SEC-1). For a workout the folder no longer holds it sends nothing, only reading it
+     * back.
      */
     suspend fun retry(
         folderId: Long,
@@ -299,22 +315,7 @@ class WorkoutDeleteService(
     ): DeleteResult =
         session.writes.runOrBusy(athleteId, DeleteResult.Busy) {
             try {
-                val read = session.readPlan(folderId, athleteId) ?: return@runOrBusy DeleteResult.NotWritable(NOT_FOUND)
-                read.refusal?.let { return@runOrBusy DeleteResult.NotWritable(it) }
-                val deletion =
-                    read.record
-                        ?.deletedWorkouts
-                        ?.get(workoutId)
-                        ?.takeIf { it.state == DeletionState.EVENT_REMOVED && it.athleteId == athleteId }
-                        ?: return@runOrBusy DeleteResult.NotWritable(NOT_FOUND)
-                val date = LocalDate.parse(deletion.date)
-                withContext(NonCancellable) {
-                    if (read.workouts.any { it.id == workoutId }) {
-                        removeFromFolder(folderId, workoutId, athleteId, date, deletion.eventId)
-                    } else {
-                        verified(folderId, workoutId, athleteId, date, deletion.eventId)
-                    }
-                }
+                retryExclusive(folderId, workoutId, athleteId)
             } catch (e: IntervalsApiException) {
                 DeleteResult.Failure("${e.message} $NOTHING_REMOVED")
             } catch (e: PreferencesException) {
@@ -322,45 +323,157 @@ class WorkoutDeleteService(
             }
         }
 
+    /** [retry] under the lock. */
+    private suspend fun retryExclusive(
+        folderId: Long,
+        workoutId: Long,
+        athleteId: String,
+    ): DeleteResult {
+        val read = session.readPlan(folderId, athleteId) ?: return DeleteResult.NotWritable(NOT_FOUND)
+        read.refusal?.let { return DeleteResult.NotWritable(it) }
+        val record = checkNotNull(read.record) { "A plan with no refusal has a record" }
+        val today = checkNotNull(read.today) { "A plan with no refusal has the athlete's today" }
+        val deletion =
+            record.deletedWorkouts[workoutId]
+                ?.takeIf { it.state == DeletionState.EVENT_REMOVED && it.athleteId == athleteId }
+                ?: return DeleteResult.NotWritable(NOT_FOUND)
+        val date = LocalDate.parse(deletion.date)
+        val listed = read.workouts.any { it.id == workoutId }
+        if (listed) {
+            // The workout as the plan held it before its deletion was recorded, to judge it as a check would.
+            val workout =
+                AnalysisService
+                    .classify(read.folder, read.workouts, record.copy(deletedWorkouts = record.deletedWorkouts - workoutId))
+                    .workouts
+                    .firstOrNull { it.workout.id == workoutId }
+                    ?: return DeleteResult.NotWritable(NOT_FOUND)
+            when {
+                workout.date < today -> return DeleteResult.NotWritable(MoveCheck.PAST)
+                workout.kind == WorkoutKind.RACE -> return DeleteResult.NotWritable(MoveCheck.RACE_FIXED)
+                workout.date == today && session.ranToday(today, athleteId) -> return DeleteResult.NotWritable(MoveCheck.RAN_TODAY)
+            }
+        }
+        if (eventsOf(
+                record,
+                folderId,
+                workoutId,
+                deletion,
+                athleteId,
+                today,
+            ).isNotEmpty()
+        ) {
+            return DeleteResult.NotWritable(EVENT_STILL_THERE)
+        }
+        return withContext(NonCancellable) {
+            if (listed) {
+                removeFromFolder(folderId, workoutId, athleteId, date, deletion.eventId)
+            } else {
+                verified(folderId, workoutId, athleteId, date, deletion.eventId)
+            }
+        }
+    }
+
     /**
-     * Settles [athleteId]'s unfinished deletions in every plan record, under their write lock, from GET reads only
-     * (SPEC-5): a pending one whose event is still on its date never happened and is dropped, one whose event is gone is
-     * recorded as removed from the calendar; one whose folder workout is gone too is complete. One whose read fails is
-     * left as it is. Nothing is done while another write runs, nor when none is unfinished or the preferences cannot be
-     * read.
+     * Settles [athleteId]'s unfinished deletions in every plan record, each under their write lock and from GET reads
+     * only (SPEC-5): a pending one whose event the deletion's event read still finds, on any date, never happened and is
+     * dropped; one whose event it does not find is recorded as removed from the calendar, with its bookkeeping (AC
+     * 108–110, COR-3); one whose folder workout is gone too is complete. One whose reads fail, or that fails in any other
+     * way, is logged and left as it is (SEC-2). Nothing is done while another write runs, nor when none is unfinished or
+     * the preferences cannot be read. Returns whether any deletion changed, so the plan read now differs (COR-6).
      */
-    suspend fun reconcile(athleteId: String = session.selectedAthleteId.value) {
+    suspend fun reconcile(athleteId: String = session.selectedAthleteId.value): Boolean {
         val prefs =
             try {
                 session.services.prefsIo("read") { it.load() }
             } catch (e: PreferencesException) {
                 session.services.logger("Workout deletions not settled: ${e.message}")
-                return
+                return false
             }
         val unfinished =
             prefs.plans.values
                 .filter { it.ownerId == session.ownerId }
                 .flatMap { r -> r.deletedWorkouts.map { (id, d) -> Triple(r.folderId, id, d) } }
                 .filter { (_, _, d) -> d.athleteId == athleteId && d.state != DeletionState.COMPLETE }
-        if (unfinished.isEmpty()) return
-        session.writes.runOrBusy(athleteId, Unit) {
-            for ((folderId, workoutId, deletion) in unfinished) {
-                val date = LocalDate.parse(deletion.date)
-                var state = deletion.state
-                if (state == DeletionState.PENDING) {
-                    when (runCatchingApi { eventOnDate(athleteId, date, deletion.eventId) }) {
-                        true -> recordQuietly(folderId) { it.copy(deletedWorkouts = it.deletedWorkouts - workoutId) }
-                        false -> state = DeletionState.EVENT_REMOVED
-                        null -> Unit
-                    }
+        if (unfinished.isEmpty()) return false
+        return session.writes.runOrBusy(athleteId, false) {
+            var changed = false
+            for ((folderId, workoutId) in unfinished) {
+                try {
+                    if (settle(folderId, workoutId, athleteId)) changed = true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    session.services.logger("Workout $workoutId's deletion in plan $folderId not settled: ${e.message ?: e}")
                 }
-                if (state == DeletionState.EVENT_REMOVED && runCatchingApi { inFolder(folderId, workoutId) } == false) {
-                    state = DeletionState.COMPLETE
-                }
-                if (state != deletion.state) recordQuietly(folderId) { it.withState(workoutId, state) }
             }
+            changed
         }
     }
+
+    /** [reconcile]'s settling of folder [folderId]'s deletion of workout [workoutId], as read now; whether it changed. */
+    private suspend fun settle(
+        folderId: Long,
+        workoutId: Long,
+        athleteId: String,
+    ): Boolean {
+        val read = session.readPlan(folderId, athleteId) ?: return false
+        val record = read.record ?: return false
+        val deletion =
+            record.deletedWorkouts[workoutId]?.takeIf { it.athleteId == athleteId && it.state != DeletionState.COMPLETE }
+                ?: return false
+        var state = deletion.state
+        if (state == DeletionState.PENDING) {
+            val today = read.today ?: LocalDate.parse(deletion.date)
+            if (eventsOf(record, folderId, workoutId, deletion, athleteId, today).isNotEmpty()) {
+                record(folderId) { it.copy(deletedWorkouts = it.deletedWorkouts - workoutId) }
+                return true
+            }
+            state = DeletionState.EVENT_REMOVED
+        }
+        if (read.workouts.none { it.id == workoutId }) state = DeletionState.COMPLETE
+        if (state == deletion.state) return false
+        record(folderId) { it.settled(workoutId, state) }
+        if (deletion.state == DeletionState.PENDING) {
+            session.services.logger(
+                "Workout $workoutId's pending deletion in plan $folderId settled as $state: its calendar event is gone; " +
+                    "${deletion.accepted.size} finding(s) accepted",
+            )
+        }
+        return true
+    }
+
+    /**
+     * [athleteId]'s WORKOUT events of folder [folderId]'s workout [workoutId], whose [deletion] is stored in [record]: one
+     * linked to the workout, one the record maps to it, or one holding the deleted event's id. They are read from as far
+     * back as a deletion's check reads ([eventsFrom]) to [EVENTS_AHEAD_DAYS] after the later of the deletion's date and
+     * [today], so one moved to another date in intervals.icu is found too (SEC-1).
+     */
+    private suspend fun eventsOf(
+        record: PlanRecord,
+        folderId: Long,
+        workoutId: Long,
+        deletion: DeletedWorkoutRecord,
+        athleteId: String,
+        today: LocalDate,
+    ): List<EventDto> {
+        val date = LocalDate.parse(deletion.date)
+        val raw = session.client.getEvents(athleteId, eventsFrom(today, date), maxOf(date, today).plusDays(EVENTS_AHEAD_DAYS))
+        val mapped = MovedEvents.of(record, folderId, session.ownerId, athleteId, raw.map(DtoMapping::event))
+        return raw.filter { e ->
+            e.category == CalendarEvent.WORKOUT &&
+                ((e.planFolderId == folderId && e.planWorkoutId == workoutId) || e.id == deletion.eventId || mapped[e.id] == workoutId)
+        }
+    }
+
+    /**
+     * The first day of a deletion's event reads for a workout on [date] when the athlete's today is [today]: as far back
+     * as the analysis reads, and a span's lookback before that, so an external plan's history basis sees the same spans
+     * as a move's.
+     */
+    private fun eventsFrom(
+        today: LocalDate,
+        date: LocalDate,
+    ): LocalDate = minOf(today.minusDays(ANALYSIS_EVENTS_BACK_DAYS), date).minusDays(EventSpans.READ_LOOKBACK_DAYS)
 
     /** Whether [athleteId]'s events on [date] hold [eventId]. */
     private suspend fun eventOnDate(
@@ -412,54 +525,32 @@ class WorkoutDeleteService(
         }
     }
 
-    /** [preview]'s deletion of [event], as the plan record stores it in [state]. */
+    /** [preview]'s deletion of [event], as the plan record stores it in [state], with the deviations it [accepted]. */
     private fun deletion(
         preview: DeletePreview,
         event: EventDto,
         state: String,
-    ) = DeletedWorkoutRecord(preview.date.toString(), preview.athleteId, event.id, state)
-
-    /** This record with workout [workoutId]'s deletion in [state]. */
-    private fun PlanRecord.withState(
-        workoutId: Long,
-        state: String,
-    ): PlanRecord =
-        deletedWorkouts[workoutId]?.let { copy(deletedWorkouts = deletedWorkouts + (workoutId to it.copy(state = state))) } ?: this
+        accepted: List<AcceptedDeviationRecord>,
+    ) = DeletedWorkoutRecord(preview.date.toString(), preview.athleteId, event.id, state, accepted)
 
     /**
-     * [record] once [preview]'s [event] is removed (AC 106–110): the deletion removed from the calendar; the workout's
-     * moved entry and the event's moved-event entry gone, and the deviations involving the workout; each finding the
-     * check listed accepted for the workout it is stored for, on its date in [read], with the reason
-     * [PlanDeviations.DELETION_REASON], replacing one stored for the same slot, date and label.
+     * Each finding [preview]'s check listed, accepted for the workout it is stored for, on its date in [read], with the
+     * reason [PlanDeviations.DELETION_REASON] (AC 110).
      */
-    private fun removed(
-        record: PlanRecord,
+    private fun accepted(
         preview: DeletePreview,
         read: PlanRead,
-        event: EventDto,
-    ): PlanRecord {
-        val workoutId = preview.workoutId
+    ): List<AcceptedDeviationRecord> {
         val dates = read.plan.workouts.associate { it.workout.id to it.date }
-        val accepted =
-            preview.check.violations.flatMap { v ->
-                v.workoutIds.mapNotNull { id ->
-                    dates[id]?.let { date ->
-                        DtoMapping.acceptedDeviationRecord(
-                            AcceptedDeviation(id, date, v.label, v.weekMonday, PlanDeviations.DELETION_REASON, v.targets),
-                        )
-                    }
+        return preview.check.violations.flatMap { v ->
+            v.workoutIds.mapNotNull { id ->
+                dates[id]?.let { date ->
+                    DtoMapping.acceptedDeviationRecord(
+                        AcceptedDeviation(id, date, v.label, v.weekMonday, PlanDeviations.DELETION_REASON, v.targets),
+                    )
                 }
             }
-        val kept =
-            record.acceptedDeviations
-                .filterNot { d -> d.workoutId == workoutId || workoutId in d.targets }
-                .filterNot { d -> accepted.any { it.workoutId == d.workoutId && it.date == d.date && it.label == d.label } }
-        return record.copy(
-            deletedWorkouts = record.deletedWorkouts + (workoutId to deletion(preview, event, DeletionState.EVENT_REMOVED)),
-            movedWorkouts = record.movedWorkouts - workoutId,
-            movedEvents = record.movedEvents - event.id,
-            acceptedDeviations = kept + accepted,
-        )
+        }
     }
 
     /** Why [this] plan's workouts may not be deleted, if so (AC 82–84): only the athlete's own applied plan's may. */
@@ -497,9 +588,7 @@ class WorkoutDeleteService(
         val plan = read.plan
         val workout = plan.workouts.firstOrNull { it.workout.id == workoutId } ?: return null
         val date = workout.date
-        // As far back as the analysis reads, so an external plan's history basis sees the same spans as a move's.
-        val first = minOf(today.minusDays(ANALYSIS_EVENTS_BACK_DAYS), date)
-        val raw = session.client.getEvents(athleteId, first.minusDays(EventSpans.READ_LOOKBACK_DAYS), maxOf(date, today))
+        val raw = session.client.getEvents(athleteId, eventsFrom(today, date), maxOf(date, today))
         val events = raw.map(DtoMapping::event)
         val mapped = MovedEvents.of(record, read.folder.id, session.ownerId, athleteId, events)
         val event =
@@ -543,8 +632,40 @@ class WorkoutDeleteService(
         const val OTHER_ATHLETE = "This was opened for another athlete; open it again."
         const val NO_EVENT = "This workout's calendar event wasn't found on its date; check it in intervals.icu."
         const val COULD_NOT_REMOVE = "Couldn't delete the workout: "
+        const val NOT_KNOWN = "Couldn't tell whether the workout was deleted; check again above the calendar. "
+        const val EVENT_STILL_THERE = "This workout's calendar event is still there; check it in intervals.icu."
         const val NOT_FROM_FOLDER = "Removed from the calendar, but not from the plan folder: "
         const val NOT_CHECKED = "Deleted, but it couldn't be read back: "
         const val NOTHING_REMOVED = "Nothing was deleted."
+
+        /** How far after a deletion's date, or today when later, a retry or a settling reads for its event (SEC-1; D25's span). */
+        const val EVENTS_AHEAD_DAYS = 730L
     }
+}
+
+/**
+ * This record with workout [workoutId]'s deletion in [state]. A pending one leaving [DeletionState.PENDING], its event
+ * known gone, is recorded as a confirmed deletion is, whichever read found that out (AC 106–110, COR-3): the workout's
+ * moved entry and its event's moved-event entry dropped, the deviations involving the workout dropped, and the ones its
+ * check accepted stored, each replacing one stored for the same slot, date and label.
+ */
+private fun PlanRecord.settled(
+    workoutId: Long,
+    state: String,
+): PlanRecord {
+    val deletion = deletedWorkouts[workoutId] ?: return this
+    if (deletion.state != DeletionState.PENDING || state == DeletionState.PENDING) {
+        return copy(deletedWorkouts = deletedWorkouts + (workoutId to deletion.copy(state = state)))
+    }
+    val accepted = deletion.accepted
+    val kept =
+        acceptedDeviations
+            .filterNot { d -> d.workoutId == workoutId || workoutId in d.targets }
+            .filterNot { d -> accepted.any { it.workoutId == d.workoutId && it.date == d.date && it.label == d.label } }
+    return copy(
+        deletedWorkouts = deletedWorkouts + (workoutId to deletion.copy(state = state, accepted = emptyList())),
+        movedWorkouts = movedWorkouts - workoutId,
+        movedEvents = movedEvents - deletion.eventId,
+        acceptedDeviations = kept + accepted,
+    )
 }

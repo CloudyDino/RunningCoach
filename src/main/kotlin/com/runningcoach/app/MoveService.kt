@@ -443,7 +443,7 @@ class MoveService(
             VerificationInput(
                 folder = read.folder,
                 workouts = workoutsBack,
-                expectedWorkoutCount = read.workouts.count { it.id !in recorded.deletedWorkouts },
+                expectedWorkoutCount = read.workouts.count { it.id !in recorded.recordedDeletions },
                 method = read.plan.method,
                 appliedPlan = read.appliedPlan,
                 requestedStartDate = recorded.requestedStartDate?.let(LocalDate::parse),
@@ -462,7 +462,7 @@ class MoveService(
                 acceptedDeviations = DtoMapping.acceptedDeviations(recorded),
                 distanceUnit = recorded.planUnit,
                 walksCounted = recorded.walksCountedIn,
-                deletedWorkoutIds = recorded.deletedWorkouts.keys,
+                deletedWorkoutIds = recorded.recordedDeletions,
             )
         val expectedEvents =
             moves.mapNotNull { m ->

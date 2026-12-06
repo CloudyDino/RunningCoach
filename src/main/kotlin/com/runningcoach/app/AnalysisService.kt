@@ -502,7 +502,7 @@ class AnalysisService(
         ): AnalysedPlan =
             WorkoutClassifier.classify(
                 folder,
-                workouts.filterNot { it.id in record?.deletedWorkouts.orEmpty() },
+                workouts.filterNot { it.id in record?.recordedDeletions.orEmpty() },
                 method,
                 record?.goalRaceDate?.let(LocalDate::parse),
                 requestedStartDate = record?.requestedStartDate?.let(LocalDate::parse),

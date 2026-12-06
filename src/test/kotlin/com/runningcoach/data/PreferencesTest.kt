@@ -593,6 +593,44 @@ class PreferencesTest {
     }
 
     @Test
+    fun `availability SEC-2 a deletion whose date does not read as one is dropped, as is a malformed deviation it accepts`() {
+        Files.createDirectories(file.parent)
+        file.writeText(
+            """
+            {"plans": {"720": {"folderId": 720, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "origin": "GENERATED",
+              "deletedWorkouts": {
+                "3001": {"date": "2026-12-09", "athleteId": "i900002", "eventId": 9001, "state": "PENDING",
+                  "accepted": [
+                    {"workoutId": 3002, "date": "2026-12-10", "label": "Limited day", "reason": "Deleted workout"},
+                    {"workoutId": "3003", "date": "2026-12-10", "label": "Limited day", "reason": "Id as text"}
+                  ]},
+                "3002": {"date": "", "athleteId": "i900002", "eventId": 9002, "state": "EVENT_REMOVED"},
+                "3003": {"date": "2026-13-40", "athleteId": "i900002", "eventId": 9003, "state": "EVENT_REMOVED"},
+                "3004": {"date": "2026-12-12", "athleteId": "i900002", "eventId": 9004, "state": "PENDING", "accepted": "none"}
+              }}},
+             "athleteNames": {"i900002": "Bea"}}
+            """.trimIndent(),
+        )
+
+        val prefs = PreferencesStore(file).load()
+
+        assertEquals(
+            mapOf(
+                3001L to
+                    DeletedWorkoutRecord(
+                        "2026-12-09",
+                        "i900002",
+                        9001,
+                        DeletionState.PENDING,
+                        listOf(AcceptedDeviationRecord(3002, "2026-12-10", "Limited day", reason = "Deleted workout")),
+                    ),
+            ),
+            prefs.plans.getValue("720").deletedWorkouts,
+        )
+        assertEquals("Bea", prefs.athleteNames["i900002"])
+    }
+
+    @Test
     fun `a malformed moved workout or accepted deviation is left out, and the rest of the file loads`() {
         Files.createDirectories(file.parent)
         file.writeText(

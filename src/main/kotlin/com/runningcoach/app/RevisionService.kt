@@ -54,7 +54,7 @@ class RevisionService(
         val replaced = checkNotNull(ctx.analysedRecord) { "a writable Away card's plan has a record" }
         // Built from what the analysis read; the preflight under the lock refuses it unless that is what is there now. A
         // deleted workout still in the folder is not revised back onto the calendar (availability SPEC AC 117).
-        val workouts = ctx.analysedWorkouts.filterNot { it.id in replaced.deletedWorkouts }
+        val workouts = ctx.analysedWorkouts.filterNot { it.id in replaced.recordedDeletions }
         val ownerId = session.ownerId
         return replace(ctx, athleteId, REVISED, token) { folder, first, today ->
             val dated =
@@ -107,7 +107,7 @@ class RevisionService(
     ): AnalysedPlan =
         WorkoutClassifier.classify(
             folder.copy(startDate = ctx.preEditStartDate),
-            ctx.analysedWorkouts.filterNot { it.id in replaced.deletedWorkouts },
+            ctx.analysedWorkouts.filterNot { it.id in replaced.recordedDeletions },
             ctx.method,
             ctx.raceDate,
             requestedStartDate = replaced.requestedStartDate?.let(LocalDate::parse),
