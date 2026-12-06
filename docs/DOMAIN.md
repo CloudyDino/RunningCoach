@@ -1045,10 +1045,18 @@ have chosen in intervals.icu, not from the folder start. An Accept on the applie
 which could also add a moved workout's event again or bring a deleted one back: under the athlete's write lock it reads
 the athlete's events from today on and finds the workout's one WORKOUT event, linked to the folder and workout or, with
 no link of its own, mapped to it by the plan record. With none, two or more, or an unreadable calendar, it is refused
-before anything is written. It PUTs the folder workout, then that event in place with the new name and description,
-its id, date and category kept and its plan links sent as it holds them, and reads both back. A failed event PUT, or
-either not reading back as written, restores the workout to its text before the edit, and the event when it may have
-been written, last written first. An Accept on a plan that is not applied edits the folder workout only. See
+before anything is written; so is an event whose name or description no longer matches the workout the user previewed
+("this workout was changed in intervals.icu; analyse again"), and a workout of steps alone that the encoder cannot
+write exactly, as it could not be restored. It PUTs the folder workout, re-reads the applied plan, then PUTs that event
+in place with the new name and description, its id, date and category kept and its plan links sent as it holds them,
+and reads both back. A workout PUT that failed but may have landed (5xx, transport, unreadable 2xx), a plan applied or
+restarted since the first read, a failed event PUT, a read-back that reports a mismatch, or a cancellation restores
+what was written, last written first, under `NonCancellable`. A restore reads each object first and writes back the
+exact text it was read with (its description, or its steps encoded as the app writes them, from which intervals.icu
+rebuilds them), its name always sent, only while it still holds what the Accept wrote; one changed since is left and
+reported as not restored. A read-back GET that fails restores nothing: both objects are reported as written but
+unverified, in a Failure naming that GET. An Accept on a plan that is not applied edits the folder workout only, and
+its receipt names the folder, not the calendar. See
 [AcceptService.kt](/src/main/kotlin/com/runningcoach/app/AcceptService.kt) and
 [AcceptServiceTest.kt](/src/test/kotlin/com/runningcoach/app/AcceptServiceTest.kt).
 
