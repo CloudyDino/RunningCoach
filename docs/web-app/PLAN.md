@@ -1,10 +1,12 @@
 # Static web app implementation plan
 
 This plan follows [SPEC.md](SPEC.md). Deliver one independently reviewable
-phase at a time; keep the existing GitHub Pages demo published until full
-parity. The estimates are developer-days, not elapsed calendar time; update
-them after the first actual Wasm builds. Report commits after each phase and
-rebase subsequent phases on the reviewed main branch.
+phase at a time; keep the current read-only Pages probe in place until the
+RunningCoach web app reaches full visual and behavioral parity. The finished
+web app and desktop app are equal ways to use RunningCoach. Estimates are
+developer-days, not elapsed calendar time; update them after the first actual
+Wasm builds. Report commits after each phase and rebase subsequent phases on
+the reviewed main branch.
 
 | Milestone | Effort | Deliverable |
 |---|---:|---|
@@ -90,8 +92,8 @@ Desktop effect: shared UI changes must remain equivalent on desktop.
    failure, two tabs and persistence failure. Record external-writer limits
    and single-device/single-writer guidance in the UI and documentation.
 
-Gate: full feature matrix and safety acceptance criteria pass; Pages remains
-the read-only demo pending phase 4.
+Gate: full feature matrix, visual parity and safety acceptance criteria pass;
+Pages remains the read-only probe pending phase 4.
 
 ## Phase 4 — Release hardening
 
@@ -103,9 +105,12 @@ the read-only demo pending phase 4.
    where available, without using real credentials in automated tests.
 4. Document storage eviction, backup/restore, single-writer limits, account
    removal and the risk of browser-stored credentials.
-5. Only after parity and explicit release approval, modify Pages CI to publish
-   the full Wasm distribution. Verify deployed artifacts and rollback to the
-   unchanged demo; preserve the desktop release workflow.
+5. Only after parity and explicit release approval, publish the full Wasm
+   distribution at https://cloudydino.github.io/RunningCoach/. Retire the
+   interim `web-demo/` folder, wording and workflow name; preserve the desktop
+   release workflow. Verify deployed artifacts and a rollback procedure.
+6. Update the README and user-facing documentation to present the released
+   web app and desktop app as equal options.
 
 Gate: desktop build/tests, Wasm build/tests, browser parity and safety
 verification all pass, and the owner approves release.

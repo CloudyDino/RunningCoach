@@ -6,11 +6,17 @@ site, with data on one browser/device and no application server.
 
 ## Goals and release
 
-Deliver the full RunningCoach desktop experience in a browser using Compose
-Multiplatform Wasm and direct intervals.icu API access. Preserve desktop
-behavior, existing files, keyring, tests and installers. GitHub Pages continues
-to publish `web-demo/` until full parity and the safety gates below are met;
-no partial product replaces the demo. Work can be tested locally and in CI.
+Deliver the full RunningCoach experience in a browser using Compose
+Multiplatform Wasm and direct intervals.icu API access. The RunningCoach web
+app and desktop app are equal ways to use the product: the web app must look
+and behave like desktop. Preserve desktop behavior, existing files, keyring,
+tests and installers.
+
+The current site is an interim read-only API probe, not the finished web app.
+It remains at [cloudydino.github.io/RunningCoach/](https://cloudydino.github.io/RunningCoach/)
+until full parity and the safety gates below are met. At release, replace it
+with the full web app at that URL and retire the interim `web-demo/` folder,
+wording and workflow name. Work can be tested locally and in CI before release.
 
 Non-goals: a backend, cloud sync, automatic sharing between devices,
 concurrent editing from multiple browsers/devices or offline writes. The
@@ -123,8 +129,10 @@ by the lock.
 | Access | API key, coached athletes | API key and authorized coached athletes |
 | Platform | JVM windows, shortcuts and installers | WasmGC-capable browsers, responsive and accessible controls; platform-appropriate shortcuts |
 
-Parity means behavior and safety, not identical rendering or identical
-browser-reserved keyboard shortcuts. `README.md`, `docs/DOMAIN.md` and
+Parity includes the desktop's visual design, behavior and safety. Browser
+platform differences, including reserved keyboard shortcuts, require equivalent
+accessible alternatives rather than a different product experience.
+`README.md`, `docs/DOMAIN.md` and
 `docs/DESIGN.md` are the behavioral baseline, including manual checks M4/M5.
 
 ## Portability inventory
@@ -175,9 +183,15 @@ Wasm.
 7. Supported browsers pass responsive, touch, keyboard and accessibility
    checks; unsupported browsers get an actionable message. Coach permissions,
    401/403/429 and network/CORS failures are explicit.
-8. GitHub Pages publishes the existing demo unchanged until full parity and
-   manual release approval. A production Wasm distribution works at the Pages
-   repository subpath, with correct resource loading, CSP and cache behavior.
+8. GitHub Pages publishes the existing read-only probe until full parity and
+   manual release approval. The released web app replaces it at the existing
+   URL; the interim folder, wording and workflow name are retired. The Wasm
+   distribution works at the Pages repository subpath, with correct resource
+   loading, CSP and cache behavior.
+9. Browser and desktop screens match visually and behave equivalently across
+   the parity matrix. At release the README presents the web app and desktop
+   app as equal choices, without implying the current read-only probe already
+   has full functionality.
 
 ## Estimate and risks
 

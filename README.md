@@ -6,7 +6,8 @@ plan adjustments that you can accept or reject.
 
 Download the installers for macOS (Apple Silicon), Windows and Linux from the
 [latest release](https://github.com/CloudyDino/RunningCoach/releases/latest).
-A web app is coming soon; the [website](https://cloudydino.github.io/RunningCoach/) will host it.
+The RunningCoach web app is in development as an alternative to the desktop app. The
+[website](https://cloudydino.github.io/RunningCoach/) will host it when it reaches desktop parity.
 
 ![Dashboard: race countdown, weekly running distance, today's workout, readiness and suggestions](docs/screenshots/dashboard.png)
 
@@ -155,7 +156,7 @@ How the app reasons, and the book or app default behind each rule, is in [docs/D
 ./gradlew test
 ```
 
-The Kotlin Multiplatform web target is under development; the published site remains the read-only demo. To build
+The Kotlin Multiplatform web target is under development; the published site is a landing page. To build
 the placeholder web distribution and run its browser tests (Chrome is required), run:
 
 ```bash
