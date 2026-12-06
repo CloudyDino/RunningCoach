@@ -350,6 +350,7 @@ object DtoMapping {
             levels = record.levels?.let { WeekLevels(it.beforeWeek1, it.weeks, it.leadIn, it.beforeLeadIn) },
             realignedLayoff = record.realignedLayoff?.let { DateStretch(LocalDate.parse(it.first), LocalDate.parse(it.last)) },
             builtOn = record.builtOn?.let(LocalDate::parse),
+            recoveryFrom = record.raceDate?.takeIf { record.planType == PlanType.POST_RACE.name }?.let(LocalDate::parse),
         )
     }
 

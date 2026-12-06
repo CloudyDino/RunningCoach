@@ -121,6 +121,7 @@ object PlanGenerator {
                 runCaps = layout.plan.runCaps(),
                 levels = WeekLevels(spec.currentVolume, levels),
                 builtOn = spec.builtOn,
+                recoveryFrom = (spec.goal as? PlanGoal.PostRace)?.race?.raceDate,
             )
         val laterRaceNote = LaterRaceNote.of(spec, intent.returnWindows(spec.startDate))
         return GeneratedPlan(spec, layout.plan.bands, workouts, weeks, longestWeek1Run, intent, laterRaceNote)

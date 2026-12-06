@@ -37,7 +37,8 @@ missed, and so is one holding only a Strava stub (below): it may hide a run, but
 layoff card the athlete can reject is the safer mistake.
 
 Decision (user, QA report 2026-12-05): a day the applied plan built here prescribes as rest is not missed when the
-athlete did the planned runs around it. From the plan's first day (its requested start, else its first workout), a day
+athlete did the planned runs around it. From the plan's first day (its requested start, else its first workout; for a
+Post-race plan the day after its race, as the recovery's run-free days start there, batch A COR-5), a day
 holding no workout of the plan is kept rest when the plan's workout before it, if any, has a counted run on its day,
 and so has the one after it, unless that one is due today or later. A Post-race plan's run-free first days and every
 rest day of a plan followed as written therefore never make a layoff, while a planned run not done leaves itself and

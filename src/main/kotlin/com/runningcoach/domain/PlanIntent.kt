@@ -17,7 +17,8 @@ import java.time.LocalDate
  * a run to, in the method's unit ([runCaps], null in a record from before they were stored), which [capsRun] reads; the
  * progression [levels] rule 1 holds it to (AC 218); a realigned plan's layoff (AC 224); and the day it was built or
  * revised from the athlete's fitness ([builtOn], null in a record from before it was stored), after which no earlier
- * layoff is returned from again ([builtAfter]).
+ * layoff is returned from again ([builtAfter]); and a Post-race plan's race day ([recoveryFrom], null for any other
+ * plan), whose run-free days before the plan's first day are its prescribed rest too (batch A COR-5).
  */
 data class PlanIntent(
     val planType: PlanType = PlanType.RACE,
@@ -34,6 +35,7 @@ data class PlanIntent(
     val levels: WeekLevels? = null,
     val realignedLayoff: DateStretch? = null,
     val builtOn: LocalDate? = null,
+    val recoveryFrom: LocalDate? = null,
 ) {
     /** How many weeks before race week a race plan's volume peaks: its taper weeks, then race week. */
     val peakWeeksBeforeRace: Int get() = (taperWeeks ?: TaperShape.LEGACY_WEEKS) + 1

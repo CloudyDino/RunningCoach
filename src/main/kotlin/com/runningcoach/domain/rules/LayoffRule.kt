@@ -144,9 +144,10 @@ internal object LayoffRule {
      * The days before today the applied plan built here ([Revisable.YES]) prescribes as rest and the athlete kept to
      * (QA-7): each day from the plan's first day (its requested start, else its first workout) that holds no workout,
      * when the planned workout before it in the plan, if any, was run (a counted run on its day, among [runDays]) and so
-     * was the one after it, unless that one is not due yet (today or later). A Post-race plan's run-free days, and any
-     * other day the plan leaves empty, are then not missed; a planned run not done leaves the empty days beside it
-     * missed, so a real layoff counts in full.
+     * was the one after it, unless that one is not due yet (today or later). A Post-race plan's prescribed rest starts
+     * the day after its race ([PlanIntent.recoveryFrom]), so the run-free days between the race and a plan starting
+     * later are kept rest too (batch A COR-5). A Post-race plan's run-free days, and any other day the plan leaves empty,
+     * are then not missed; a planned run not done leaves the empty days beside it missed, so a real layoff counts in full.
      */
     private fun prescribedRest(
         input: AnalysisInput,
@@ -155,7 +156,11 @@ internal object LayoffRule {
         val plan = input.plan?.takeIf { input.revisable == Revisable.YES } ?: return emptySet()
         val planned = plan.workouts.map { it.date }.toSortedSet()
         if (planned.isEmpty()) return emptySet()
-        val first = plan.requestedStartDate ?: planned.first()
+        val start = plan.requestedStartDate ?: planned.first()
+        val first =
+            input.planIntent.recoveryFrom
+                ?.plusDays(1)
+                ?.takeIf { it < start } ?: start
         val yesterday = input.today.minusDays(1)
         val done = { day: LocalDate -> day >= input.today || day in runDays }
         return generateSequence(first) { it.plusDays(1) }

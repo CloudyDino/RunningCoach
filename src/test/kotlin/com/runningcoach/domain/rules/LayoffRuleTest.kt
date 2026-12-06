@@ -9,6 +9,7 @@ import com.runningcoach.domain.GoalBeforeLayoff
 import com.runningcoach.domain.GoalUpdate
 import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.PlanIntent
+import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.Revisable
 import com.runningcoach.domain.RuleFixtures
 import com.runningcoach.domain.RuleFixtures.D_BANDS
@@ -639,6 +640,32 @@ class LayoffRuleTest {
         assertEquals(emptyList(), analyseApplied(plan, done, march(13)).map { it.reason })
         // A plan not built here, or not applied, gets no such reading: 4 to 9 Mar are 6 missed days.
         assertTrue(analyseApplied(plan, done, march(13), Revisable.NOT_BUILT_HERE).any { "Back from 6 missed days" in it.reason })
+    }
+
+    @Test
+    fun `batch A COR-5 a Post-race plan starting days after its race keeps the days since the race as rest`() {
+        // The race was the last pre-break run, Wed 3 Mar; the recovery plan starts a week later, Wed 10 Mar, running
+        // Wed 10, Fri 12 and Mon 15, and the athlete ran nothing from 4 to 9 Mar, as the recovery says.
+        val march = { day: Int -> LocalDate.of(2027, 3, day) }
+        val plan = applied(march(10), listOf(march(10), march(12), march(15)))
+        val done = preBreak + run(march(10)) + run(march(12))
+        val recovery = PlanIntent(planType = PlanType.POST_RACE, recoveryFrom = march(3))
+        val analyse = { intent: PlanIntent ->
+            RulesEngine
+                .analyse(
+                    input(plan, march(13)).copy(
+                        activities = done,
+                        activitiesFrom = preFrom,
+                        runsPerWeek = 4,
+                        revisable = Revisable.YES,
+                        planIntent = intent,
+                    ),
+                ).filter { it.ruleId == RuleIds.rule(0) }
+        }
+
+        assertEquals(emptyList(), analyse(recovery).map { it.reason })
+        // Without the race day, the 6 days before the plan's first day are missed.
+        assertTrue(analyse(PlanIntent(planType = PlanType.POST_RACE)).any { "Back from 6 missed days" in it.reason })
     }
 
     @Test
