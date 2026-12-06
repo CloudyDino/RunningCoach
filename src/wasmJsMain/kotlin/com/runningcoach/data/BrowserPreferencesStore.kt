@@ -1,0 +1,103 @@
+package com.runningcoach.data
+
+import kotlinx.serialization.json.Json
+
+/**
+ * Browser preferences are deliberately stricter than desktop's legacy reader: any change or loss during decoding
+ * rejects the record. A missing record is returned as null, never silently replaced with empty safety history. This
+ * cannot prove that a well-formed record contains the complete history; callers must establish that separately.
+ */
+internal class BrowserPreferencesStore(
+    databaseName: String,
+) {
+    private val records = BrowserRecordStore(databaseName)
+
+    data class Snapshot(
+        val revision: String,
+        val preferences: AppPreferences,
+    )
+
+    suspend fun load(ownerId: String): Snapshot? {
+        require(ownerId.isNotBlank())
+        val snapshot = records.load() ?: return null
+        val preferences = BrowserPreferencesCodec.decode(snapshot.payload, ownerId)
+        return Snapshot(snapshot.revision, preferences)
+    }
+
+    /**
+     * Only call after independently establishing that creating a new record will not discard needed history.
+     * A false result means a record already exists and must be loaded and checked instead.
+     */
+    suspend fun createAfterHistoryVerified(preferences: AppPreferences): Boolean =
+        records.create(BrowserPreferencesCodec.encode(preferences))
+
+    /** A false result means the snapshot is stale or missing; the caller must reload instead of overwriting it. */
+    suspend fun replace(
+        snapshot: Snapshot,
+        preferences: AppPreferences,
+    ): Boolean {
+        require(snapshot.preferences.ownerAthleteId == preferences.ownerAthleteId) { "Cannot change preference owner" }
+        return records.replace(snapshot.revision, BrowserPreferencesCodec.encode(preferences))
+    }
+}
+
+/**
+ * Version 1 stores only this encoder's exact output. Re-encoding before use catches unknown or missing fields, legacy
+ * transformations that discard history, duplicate keys and non-canonical input. Future formats need explicit migrations.
+ */
+internal object BrowserPreferencesCodec {
+    private val json = Json { encodeDefaults = true }
+
+    fun encode(preferences: AppPreferences): String {
+        val normalized = preferences.withAwayPeriodIds()
+        validate(normalized, requireNotNull(normalized.ownerAthleteId))
+        return json.encodeToString(AppPreferences.serializer(), normalized)
+    }
+
+    fun decode(
+        payload: String,
+        ownerId: String,
+    ): AppPreferences {
+        val preferences = json.decodeFromString(AppPreferences.serializer(), payload)
+        require(json.encodeToString(AppPreferences.serializer(), preferences) == payload) {
+            "Browser preferences are not a canonical, lossless version 1 record"
+        }
+        validate(preferences, ownerId)
+        return preferences
+    }
+
+    private fun validate(
+        preferences: AppPreferences,
+        ownerId: String,
+    ) {
+        require(ownerId.isNotBlank() && preferences.ownerAthleteId == ownerId) { "Browser preferences owner does not match" }
+        preferences.athletes.forEach { (athleteId, settings) ->
+            require(athleteId.isNotBlank()) { "Browser athlete identity is invalid" }
+            val awayIds = settings.awayPeriods.map { it.id }
+            require(awayIds.all { !it.isNullOrBlank() } && awayIds.distinct().size == awayIds.size) {
+                "Browser away-period identifiers are invalid"
+            }
+        }
+        preferences.plans.forEach { (key, plan) ->
+            require(key == plan.folderId.toString() && plan.ownerId == ownerId && plan.athleteId.isNotBlank()) {
+                "Browser plan identity is invalid"
+            }
+            require(plan.movedEvents.values.all { it.athleteId.isNotBlank() }) { "Moved event has no athlete" }
+            require(plan.movedWorkouts.values.all(::isValidStoredDate)) { "Moved workout has an invalid date" }
+            require(plan.acceptedDeviations.all(::validDeviation)) { "Accepted deviation is invalid" }
+            require(
+                plan.deletedWorkouts.values.all {
+                    it.athleteId.isNotBlank() &&
+                        isValidStoredDate(it.date) &&
+                        it.state in DeletionState.ALL &&
+                        it.accepted.all(::validDeviation)
+                },
+            ) { "Deleted workout is invalid" }
+        }
+    }
+
+    private fun validDeviation(deviation: AcceptedDeviationRecord): Boolean =
+        isValidStoredDate(deviation.date) &&
+            (deviation.weekMonday == null || isValidStoredDate(deviation.weekMonday)) &&
+            deviation.targets.values.all(::isValidStoredDate)
+}
