@@ -35,6 +35,7 @@ import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.Zone
 import com.runningcoach.ui.components.BarKind
 import com.runningcoach.ui.theme.Spacing
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import java.time.Instant
 import java.time.LocalDate
@@ -72,8 +73,9 @@ class DashboardFiguresTest {
 
     @Test
     fun `a wellness tile's baseline is the mean of the 21 days before the latest value and the change reads in the field's terms`() {
-        val points = (0..30L).map { today.minusDays(30 - it) to 50.0 } + (today.plusDays(1) to 60.0)
-        val sleep = (0..5L).map { today.minusDays(5 - it) to 27000.0 } + (today.plusDays(1) to 26280.0)
+        val points = (0..30L).map { today.minusDays(30 - it).toKotlinLocalDate() to 50.0 } + (today.plusDays(1).toKotlinLocalDate() to 60.0)
+        val sleep =
+            (0..5L).map { today.minusDays(5 - it).toKotlinLocalDate() to 27000.0 } + (today.plusDays(1).toKotlinLocalDate() to 26280.0)
         val tiles =
             wellnessSummaries(
                 listOf(WellnessSeries("restingHR", points), WellnessSeries("sleepSecs", sleep), WellnessSeries("hrv", emptyList())),
@@ -92,7 +94,7 @@ class DashboardFiguresTest {
 
     @Test
     fun `a tile with one value has no baseline`() {
-        val tile = wellnessSummaries(listOf(WellnessSeries("hrv", listOf(today to 55.0)))).single()
+        val tile = wellnessSummaries(listOf(WellnessSeries("hrv", listOf(today.toKotlinLocalDate() to 55.0)))).single()
 
         assertNull(tile.baseline)
         assertNull(tile.changeText)

@@ -22,6 +22,7 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
@@ -215,7 +216,7 @@ class DashboardHolderTest {
             assertEquals(listOf(LocalDate.of(2027, 3, 7), LocalDate.of(2027, 3, 20)), fitness.projected.map { it.date })
             assertEquals(sat, fitness.current?.date)
             // The tiles and readiness stop at today, whatever intervals.icu holds after it.
-            assertEquals(sat, state.wellness.flatMap { it.points }.maxOf { it.first })
+            assertEquals(sat.toKotlinLocalDate(), state.wellness.flatMap { it.points }.maxOf { it.first })
             assertTrue(state.wellness.none { it.field == "restingHR" })
             session.close()
         }

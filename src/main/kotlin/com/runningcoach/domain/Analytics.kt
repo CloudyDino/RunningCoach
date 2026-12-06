@@ -1,5 +1,6 @@
 package com.runningcoach.domain
 
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlin.math.roundToInt
@@ -24,12 +25,6 @@ data class RunPattern(
     val runsPerWeek: Int,
     val runDays: Set<DayOfWeek>,
     val longRunDay: DayOfWeek,
-)
-
-/** One wellness field's values by date, oldest first. */
-data class WellnessSeries(
-    val field: String,
-    val points: List<Pair<LocalDate, Double>>,
 )
 
 /** Dashboard figures computed from activities and wellness records. */
@@ -83,7 +78,7 @@ object Analytics {
         return sorted
             .flatMap { it.values.keys }
             .toSortedSet()
-            .map { field -> WellnessSeries(field, sorted.mapNotNull { r -> r.values[field]?.let { r.date to it } }) }
+            .map { field -> WellnessSeries(field, sorted.mapNotNull { r -> r.values[field]?.let { r.date.toKotlinLocalDate() to it } }) }
     }
 
     /**

@@ -1,5 +1,6 @@
 package com.runningcoach.domain
 
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
@@ -75,7 +76,7 @@ class AnalyticsTest {
         val series = Analytics.wellnessSeries(records)
 
         assertEquals(listOf("hrv", "restingHR", "sleepScore", "sleepSecs"), series.map { it.field })
-        assertEquals(listOf(monday to 50.0, monday.plusDays(1) to 52.0), series.first().points)
+        assertEquals(listOf(monday.toKotlinLocalDate() to 50.0, monday.plusDays(1).toKotlinLocalDate() to 52.0), series.first().points)
     }
 
     @Test

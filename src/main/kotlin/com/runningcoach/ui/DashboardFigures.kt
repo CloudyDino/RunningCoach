@@ -29,6 +29,8 @@ import com.runningcoach.ui.components.BarKind
 import com.runningcoach.ui.components.CellKind
 import com.runningcoach.ui.components.ChartBar
 import com.runningcoach.ui.theme.Spacing
+import kotlinx.datetime.daysUntil
+import kotlinx.datetime.toJavaLocalDate
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -107,8 +109,9 @@ fun wellnessSummaries(series: List<WellnessSeries>): List<WellnessSummary> =
     WELLNESS_FIELDS.mapNotNull { field ->
         val points = series.firstOrNull { it.field == field.key }?.points?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
         val (lastDate, last) = points.last()
-        val before = points.filter { (d, _) -> d < lastDate && ChronoUnit.DAYS.between(d, lastDate) <= BASELINE_DAYS }
-        WellnessSummary(field, lastDate, last, before.takeIf { it.isNotEmpty() }?.map { it.second }?.average(), points.takeLast(SPARK_DAYS))
+        val before = points.filter { (d, _) -> d < lastDate && d.daysUntil(lastDate) <= BASELINE_DAYS }
+        val spark = points.takeLast(SPARK_DAYS).map { (date, value) -> date.toJavaLocalDate() to value }
+        WellnessSummary(field, lastDate.toJavaLocalDate(), last, before.takeIf { it.isNotEmpty() }?.map { it.second }?.average(), spark)
     }
 
 /**

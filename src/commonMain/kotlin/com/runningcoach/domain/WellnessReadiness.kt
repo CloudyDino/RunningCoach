@@ -1,6 +1,8 @@
 package com.runningcoach.domain
 
-import java.time.LocalDate
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
 import kotlin.math.sqrt
 
 /**
@@ -17,6 +19,12 @@ enum class WellnessMetric(
     RESTING_HR("restingHR", lowerIsBetter = true, minSpread = 2.0),
     SLEEP("sleepSecs", lowerIsBetter = false, minSpread = 20 * 60.0),
 }
+
+/** One wellness field's values by date, oldest first. */
+data class WellnessSeries(
+    val field: String,
+    val points: List<Pair<LocalDate, Double>>,
+)
 
 /**
  * The athlete's normal range of a wellness field: its baseline [mean] less and plus one standard deviation, or the
@@ -114,8 +122,8 @@ object WellnessReadiness {
         points: List<Pair<LocalDate, Double>>,
         today: LocalDate,
     ): MetricReading {
-        val recentFrom = today.minusDays(RECENT_DAYS - 1)
-        val baselineFrom = recentFrom.minusDays(BASELINE_DAYS)
+        val recentFrom = today.minus(RECENT_DAYS - 1, DateTimeUnit.DAY)
+        val baselineFrom = recentFrom.minus(BASELINE_DAYS, DateTimeUnit.DAY)
         val recent = points.filter { (d, _) -> d in recentFrom..today }.map { it.second }
         val baseline = points.filter { (d, _) -> d >= baselineFrom && d < recentFrom }.map { it.second }
         return MetricReading(

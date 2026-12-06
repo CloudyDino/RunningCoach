@@ -10,6 +10,7 @@ import com.runningcoach.domain.WellnessMetric
 import com.runningcoach.domain.WellnessReadiness
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.Zone
+import kotlinx.datetime.toKotlinLocalDate
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -49,7 +50,7 @@ val DashboardState.readiness: ReadinessView?
                         .orEmpty(),
                 )
             }
-        return readinessView(WellnessReadiness.assess(wellness, day), zone)
+        return readinessView(WellnessReadiness.assess(wellness, day.toKotlinLocalDate()), zone)
     }
 
 /**
