@@ -208,9 +208,10 @@ object WorkoutTextEditor {
         leaf: LeafStep,
         unit: DistanceUnit?,
     ): LeafStep? {
-        // The same one estimate the rules measure volume with, so written amounts agree with them.
+        // The same one estimate the rules measure volume with, so written amounts agree with them. A walk is written as
+        // the distance it covers, though no running distance counts it (QA-24): this is the step's amount, not volume.
         val seconds = leaf.volume(VolumeUnit.TIME_SEC).takeIf { it > 0.0 }?.roundToInt()
-        val metres = leaf.volume(VolumeUnit.DISTANCE_M).takeIf { it > 0.0 }
+        val metres = leaf.volume(VolumeUnit.DISTANCE_M, walksCounted = true).takeIf { it > 0.0 }
         return when {
             unit == null -> seconds?.let { leaf.copy(durationSec = it, distanceM = null, distanceUnit = null) }
             else -> metres?.let { leaf.copy(distanceM = it, distanceUnit = unit, durationSec = null) }

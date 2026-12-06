@@ -1,9 +1,14 @@
 package com.runningcoach.domain
 
+import com.runningcoach.testing.IcuText
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class WorkoutTextEditorTest {
     private val easy = PaceBand(560.0, 580.0)
@@ -195,6 +200,94 @@ class WorkoutTextEditorTest {
 
         val expected = lines.map { if (it.startsWith("- long ")) "- long 8mi 9:00/mi-9:30/mi Pace intensity=active" else it }
         assertEquals(expected.joinToString("\n"), edited)
+    }
+
+    /**
+     * Easy running with strides and a walk in [unit]: the walk back and the walk are written as distances, which no
+     * running distance counts (QA-24), with paces per [unit].
+     */
+    private fun walksIn(unit: DistanceUnit): Pair<String, List<StepNode>> {
+        val inUnit = { label: String?, amount: Double, pace: PaceBand, intensity: StepIntensity ->
+            val metres = amount * unit.metres
+            LeafStep(label, (metres / METERS_PER_MILE * pace.midSecPerMi).toInt(), metres, null, pace, intensity)
+        }
+        val (easyAmount, walkBack, walkAmount) = if (unit == DistanceUnit.MI) listOf(3.0, 0.1, 0.25) else listOf(5.0, 0.2, 0.4)
+        val written =
+            listOf(
+                inUnit(null, easyAmount, easy, StepIntensity.ACTIVE).copy(durationSec = null, distanceUnit = unit),
+                RepeatBlock(
+                    6,
+                    listOf(
+                        readBack(StepLabels.STRIDES, 20, sprint, StepIntensity.INTERVAL).copy(distanceM = null),
+                        inUnit(StepLabels.WALK_BACK, walkBack, walk, StepIntensity.REST).copy(durationSec = null, distanceUnit = unit),
+                    ),
+                ),
+                inUnit(StepLabels.WALK, walkAmount, walk, StepIntensity.REST).copy(durationSec = null, distanceUnit = unit),
+            )
+        val doc =
+            listOf(
+                inUnit(null, easyAmount, easy, StepIntensity.ACTIVE),
+                RepeatBlock(
+                    6,
+                    listOf(
+                        readBack(StepLabels.STRIDES, 20, sprint, StepIntensity.INTERVAL),
+                        inUnit(StepLabels.WALK_BACK, walkBack, walk, StepIntensity.REST),
+                    ),
+                ),
+                inUnit(StepLabels.WALK, walkAmount, walk, StepIntensity.REST),
+            )
+        return WorkoutEncoder.encode(written, unit) to doc
+    }
+
+    @ParameterizedTest
+    @EnumSource(DistanceUnit::class)
+    fun `a walk written as a distance is rewritten as that distance and its new target, the other lines untouched`(unit: DistanceUnit) {
+        val (description, doc) = walksIn(unit)
+        val slower = PaceBand(780.0, 900.0)
+        val repaced = { leaf: StepNode -> if (leaf is LeafStep && leaf.isWalk) leaf.copy(pace = slower) else leaf }
+        val after =
+            doc.map { node ->
+                if (node is RepeatBlock) node.copy(steps = node.steps.map { repaced(it) as LeafStep }) else repaced(node)
+            }
+
+        val edited = assertNotNull(WorkoutTextEditor.edit(description, doc, after, unit))
+
+        val lines = description.lines()
+        val walkLines = lines.indices.filter { "walk" in lines[it] }
+        assertEquals(2, walkLines.size)
+        val editedLines = edited.lines()
+        assertEquals(lines.size, editedLines.size)
+        lines.indices.filter { it !in walkLines }.forEach { assertEquals(lines[it], editedLines[it]) }
+        // Each walk keeps the amount its line wrote, in its unit, at the new target per that unit.
+        walkLines.forEach { i ->
+            val amount = lines[i].split(" ").first { it.endsWith(unit.label) && it.first().isDigit() }
+            val target = slower.wireText(unit)
+            assertEquals(lines[i].replace(walk.wireText(unit), target), editedLines[i])
+            assertTrue(amount in editedLines[i] && target in editedLines[i], editedLines[i])
+        }
+        // Read back, every step but the walks' targets is as it was.
+        val read = { text: String -> WorkoutDoc(IcuText.doc(text).steps).leaves().map { it.copy(pace = null) } }
+        assertEquals(read(description), read(edited))
+    }
+
+    @ParameterizedTest
+    @EnumSource(DistanceUnit::class)
+    fun `a walk written as a distance is written as that distance alone`(unit: DistanceUnit) {
+        val (description, doc) = walksIn(unit)
+
+        val written = assertNotNull(WorkoutTextEditor.asWritten(description, doc))
+
+        val walkStep = assertNotNull(written[2])
+        assertEquals(unit, walkStep.distanceUnit)
+        assertEquals((doc[2] as LeafStep).distanceM, walkStep.distanceM)
+        assertNull(walkStep.durationSec)
+        // Normalised for display, the walk lines are written as the encoder writes them, still in their unit.
+        val shown = assertNotNull(WorkoutTextEditor.normalised(description, doc))
+        assertTrue(
+            shown.lines().filter { "walk" in it }.all { line ->
+                line.split(" ").any { it.endsWith(unit.label) && it.first().isDigit() }
+            },
+        )
     }
 
     @Test

@@ -947,10 +947,13 @@ Test: [TitleDeriverTest.kt](/src/test/kotlin/com/runningcoach/domain/TitleDerive
 wrote, so re-encoding read-back steps turns `3mi` into `1710s`. An edit to an existing workout rewrites its own
 description, copying every untouched line byte for byte and writing a changed step in its line's unit and pace unit
 (an inserted step in its neighbour's, else the description's, else the plan's); a description that cannot be edited
-that way makes the suggestion advisory.
+that way makes the suggestion advisory. A walk is written as the distance or time it covers, though running distance
+counts none of it (QA-24): a walk step on a `mi` or `km` line is rewritten as that distance at its own target, in any
+plan, whether or not its measure counts walks.
 
 Source: [WorkoutTextEditor.kt](/src/main/kotlin/com/runningcoach/domain/WorkoutTextEditor.kt)
-Test: [WorkoutTextEditorTest.kt](/src/test/kotlin/com/runningcoach/domain/WorkoutTextEditorTest.kt)
+Test: [WorkoutTextEditorTest.kt](/src/test/kotlin/com/runningcoach/domain/WorkoutTextEditorTest.kt),
+[WalkStepEditTest.kt](/src/test/kotlin/com/runningcoach/domain/rules/WalkStepEditTest.kt)
 
 ### Trap: The `folder` filter leaks
 
