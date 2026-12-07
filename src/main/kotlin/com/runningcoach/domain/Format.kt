@@ -13,17 +13,6 @@ private const val AMOUNT_MAX_DECIMALS = 2
 /** Shown wherever a figure or value is missing. */
 const val MISSING = "–"
 
-/** [volume] in [method]'s unit for a reason line, a distance in the plan's [unit]: `4.2 mi`, `6.8 km` or `35 min`. */
-internal fun formatVolume(
-    method: TrainingMethod,
-    volume: Double,
-    unit: DistanceUnit = DistanceUnit.MI,
-): String =
-    when (method.volumeUnit) {
-        VolumeUnit.DISTANCE_M -> "${formatOneDecimal(volume / unit.metres)} ${unit.label}"
-        VolumeUnit.TIME_SEC -> formatMinutes(volume)
-    }
-
 /** [value] rounded half-up to at most two decimal places, without trailing zeros (`5`, `0.4`, `2.25`). */
 actual fun formatDecimal(value: Double): String =
     BigDecimal
