@@ -137,9 +137,9 @@ data class SpanEntry(
 
     val hatched: Boolean get() = span.kind == SpanKind.AWAY
 
-    val starts: Boolean get() = date == span.first
+    val starts: Boolean get() = date.toKotlinLocalDate() == span.first
 
-    val ends: Boolean get() = date == span.last
+    val ends: Boolean get() = date.toKotlinLocalDate() == span.last
 
     val showsLabel: Boolean get() = starts || date.dayOfWeek == DayOfWeek.MONDAY
 
@@ -153,9 +153,11 @@ data class SpanEntry(
     val dates: String
         get() =
             if (span.first == span.last) {
-                span.first.format(Dates.weekdayDayMonth)
+                span.first.toJavaLocalDate().format(Dates.weekdayDayMonth)
             } else {
-                "${span.first.format(Dates.weekdayDayMonth)} – ${span.last.format(Dates.weekdayDayMonth)}"
+                "${span.first.toJavaLocalDate().format(
+                    Dates.weekdayDayMonth,
+                )} – ${span.last.toJavaLocalDate().format(Dates.weekdayDayMonth)}"
             }
 }
 
@@ -268,7 +270,7 @@ object MonthGrid {
                 val days =
                     (0L until DayOfWeek.entries.size).map { offset ->
                         val date = monday.plusDays(offset)
-                        val covering = EventSpans.covering(spans, date)
+                        val covering = EventSpans.covering(spans, date.toKotlinLocalDate())
                         val ill = covering.any { it.dimsPlannedWork }
                         val entries =
                             byDate[date].orEmpty().map { entry ->
@@ -379,7 +381,7 @@ object MonthGrid {
         appliedFolderId: Long?,
     ): List<DayEntry> =
         entries.map { entry ->
-            val ill = EventSpans.covering(spans, entry.date).any { it.dimsPlannedWork }
+            val ill = EventSpans.covering(spans, entry.date.toKotlinLocalDate()).any { it.dimsPlannedWork }
             if (ill && entry.state == EntryState.MISSED && entry.ofReplacedPlan(moved, appliedFolderId)) {
                 entry.copy(state = EntryState.EXCUSED)
             } else {

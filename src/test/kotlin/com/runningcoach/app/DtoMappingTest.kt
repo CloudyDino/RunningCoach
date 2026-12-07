@@ -155,7 +155,7 @@ class DtoMappingTest {
 
         val span = EventSpans.spans(listOf(event)).single()
 
-        assertEquals(LocalDate.of(2027, 1, 1), span.last)
+        assertEquals(LocalDate.of(2027, 1, 1), span.last.toJavaLocalDate())
         assertEquals("No running", span.note)
     }
 
@@ -233,7 +233,7 @@ class DtoMappingTest {
         assertEquals(Availability.LIMITED, span.availability)
         assertEquals(2700, span.capSec)
         assertEquals(listOf("Run", "Ride"), span.canTrainSports)
-        assertEquals(LocalDate.of(2027, 3, 4), span.last)
+        assertEquals(LocalDate.of(2027, 3, 4), span.last.toJavaLocalDate())
     }
 
     @Test
@@ -358,7 +358,12 @@ class DtoMappingTest {
         assertEquals(3, spans.map { it.eventId }.toSet().size)
         assertTrue(spans.all { it.kind == SpanKind.AWAY && it.name == "" })
         assertEquals(listOf(Availability.LIMITED, Availability.UNAVAILABLE, Availability.NORMAL), spans.map { it.availability })
-        assertEquals(listOf(LocalDate.of(2027, 4, 9), LocalDate.of(2027, 3, 12), LocalDate.of(2027, 3, 11)), spans.map { it.last })
+        assertEquals(
+            listOf(LocalDate.of(2027, 4, 9), LocalDate.of(2027, 3, 12), LocalDate.of(2027, 3, 11)),
+            spans.map {
+                it.last.toJavaLocalDate()
+            },
+        )
         assertEquals(listOf(1800, null, null), spans.map { it.capSec })
         assertEquals("Course", spans.first().note)
         // A period added before the others in time keeps every existing span's id.

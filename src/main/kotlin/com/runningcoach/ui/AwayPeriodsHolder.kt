@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.datetime.toJavaLocalDate
 import java.time.LocalDate
 
 /**
@@ -95,8 +96,8 @@ class AwayPeriodsHolder(
         val draft =
             AwayPeriodDraft(
                 index = row.index,
-                first = span.first,
-                last = span.last,
+                first = span.first.toJavaLocalDate(),
+                last = span.last.toJavaLocalDate(),
                 availability = span.availability,
                 maxMinutes = span.capSec?.let { (it / SECONDS_PER_MINUTE).toString() }.orEmpty(),
                 note = span.note.orEmpty(),
@@ -213,9 +214,11 @@ class AwayPeriodsHolder(
         /** [span]'s covered days as Settings lists them: one day, or its first through its last, each with its year. */
         internal fun dates(span: CalendarSpan): String =
             if (span.first == span.last) {
-                span.first.format(Dates.weekdayDayMonthYear)
+                span.first.toJavaLocalDate().format(Dates.weekdayDayMonthYear)
             } else {
-                "${span.first.format(Dates.weekdayDayMonthYear)} – ${span.last.format(Dates.weekdayDayMonthYear)}"
+                "${span.first.toJavaLocalDate().format(
+                    Dates.weekdayDayMonthYear,
+                )} – ${span.last.toJavaLocalDate().format(Dates.weekdayDayMonthYear)}"
             }
 
         /** The availability, with a Limited period's cap in minutes. */

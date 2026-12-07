@@ -49,6 +49,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 import java.time.YearMonth
@@ -1026,7 +1027,7 @@ class CalendarHolder(
     private fun spanWritten(result: SpanWriteResult) {
         when (result) {
             is SpanWriteResult.Saved -> {
-                select(CalendarSelection.Span(SpanEntry(result.span, result.span.first)))
+                select(CalendarSelection.Span(SpanEntry(result.span, result.span.first.toJavaLocalDate())))
                 mutableState.update { it.copy(spanReceipt = SPAN_SAVED) }
             }
             SpanWriteResult.Removed -> clearSelection()

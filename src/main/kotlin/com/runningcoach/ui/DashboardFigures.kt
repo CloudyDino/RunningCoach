@@ -187,7 +187,7 @@ fun othersFlagged(
 
 /** The headline sentence under this week's distance, in [units], led by any injury or illness covering today (AC 39). */
 fun WeekProgress.sentence(units: Units): String {
-    val since = activeSpan?.let { "${it.kind.displayName} since ${it.first.format(Dates.weekdayDayMonth)}. " }.orEmpty()
+    val since = activeSpan?.let { "${it.kind.displayName} since ${it.first.toJavaLocalDate().format(Dates.weekdayDayMonth)}. " }.orEmpty()
     if (planned == 0) {
         return since + if (runs == 0) "No runs yet this week." else "${countOf(runs, "run")} so far this week."
     }

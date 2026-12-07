@@ -719,7 +719,10 @@ class MoveService(
         val raw = session.client.getEvents(athleteId, first.minusDays(EventSpans.READ_LOOKBACK_DAYS), maxOf(sourceDate, destination))
         val events = raw.map(DtoMapping::event)
         // Only the moved sessions' dates are judged for availability, and only the destination for a race.
-        val spans = (EventSpans.spans(events) + DtoMapping.awaySpans(read.settings.awayPeriods)).filter { s -> dates.any(s::covers) }
+        val spans =
+            (EventSpans.spans(events) + DtoMapping.awaySpans(read.settings.awayPeriods)).filter { s ->
+                dates.any { s.covers(it.toKotlinLocalDate()) }
+            }
         val races = events.filter { it.category in RACE_CATEGORIES && destination.toKotlinLocalDate() in it.date..it.lastDate }
         val slots =
             plan.workouts

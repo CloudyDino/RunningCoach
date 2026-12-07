@@ -141,7 +141,7 @@ class DashboardFiguresTest {
     fun `an injury or illness covering today leads the week sentence with its kind and first day (§0b AC 39)`() {
         val first = LocalDate.of(2026, 11, 23)
         val injured = CalendarSpan(70, SpanKind.INJURED, first, first.plusDays(10), "Calf strain", null)
-        val sick = injured.copy(kind = SpanKind.SICK, first = first.plusDays(2))
+        val sick = injured.copy(kind = SpanKind.SICK, first = first.plusDays(2).toKotlinLocalDate())
 
         assertEquals(
             "Injured since Mon 23 Nov. 1 of 4 planned runs done.",

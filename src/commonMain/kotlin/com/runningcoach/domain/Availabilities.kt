@@ -1,6 +1,8 @@
 package com.runningcoach.domain
 
-import java.time.LocalDate
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
 
 /** Resolves intervals.icu training availability (SPEC D12) from plain spans; read-only, nothing here is ever written. */
 object Availabilities {
@@ -24,7 +26,7 @@ object Availabilities {
         from: LocalDate,
         to: LocalDate,
     ): Map<LocalDate, DayAvailability> =
-        generateSequence(from) { it.plusDays(1) }
+        generateSequence(from) { it.plus(1, DateTimeUnit.DAY) }
             .takeWhile { it <= to }
             .map { it to resolve(spans, it) }
             .filter { it.second.availability != Availability.NORMAL }

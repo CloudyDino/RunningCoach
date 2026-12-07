@@ -1,17 +1,19 @@
 package com.runningcoach.domain
 
-import org.junit.jupiter.api.Test
-import java.time.LocalDate
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
+import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class AvailabilityTest {
-    private val monday = LocalDate.of(2027, 3, 1)
+    private val monday = LocalDate(2027, 3, 1)
 
     private fun span(
         availability: Availability,
         first: LocalDate = monday,
-        last: LocalDate = monday.plusDays(6),
+        last: LocalDate = monday.plus(6, DateTimeUnit.DAY),
         capSec: Int? = null,
         sports: List<String>? = null,
         kind: SpanKind = SpanKind.HOLIDAY,
@@ -28,14 +30,14 @@ class AvailabilityTest {
     @Test
     fun `a date takes the most restrictive covering span and is NORMAL when none covers it (AC 11)`() {
         val normal = span(Availability.NORMAL)
-        val limited = span(Availability.LIMITED, monday.plusDays(2), monday.plusDays(4))
-        val away = span(Availability.UNAVAILABLE, monday.plusDays(4), monday.plusDays(5), kind = SpanKind.AWAY)
+        val limited = span(Availability.LIMITED, monday.plus(2, DateTimeUnit.DAY), monday.plus(4, DateTimeUnit.DAY))
+        val away = span(Availability.UNAVAILABLE, monday.plus(4, DateTimeUnit.DAY), monday.plus(5, DateTimeUnit.DAY), kind = SpanKind.AWAY)
         val spans = listOf(normal, limited, away)
 
         assertEquals(DayAvailability.NORMAL, Availabilities.resolve(spans, monday))
-        assertEquals(DayAvailability(Availability.LIMITED), Availabilities.resolve(spans, monday.plusDays(2)))
-        assertEquals(DayAvailability(Availability.UNAVAILABLE), Availabilities.resolve(spans, monday.plusDays(4)))
-        assertEquals(DayAvailability.NORMAL, Availabilities.resolve(spans, monday.plusDays(7)))
+        assertEquals(DayAvailability(Availability.LIMITED), Availabilities.resolve(spans, monday.plus(2, DateTimeUnit.DAY)))
+        assertEquals(DayAvailability(Availability.UNAVAILABLE), Availabilities.resolve(spans, monday.plus(4, DateTimeUnit.DAY)))
+        assertEquals(DayAvailability.NORMAL, Availabilities.resolve(spans, monday.plus(7, DateTimeUnit.DAY)))
         assertEquals(DayAvailability.NORMAL, Availabilities.resolve(emptyList(), monday))
     }
 
@@ -56,12 +58,12 @@ class AvailabilityTest {
     @Test
     fun `a limited day's cap is the smallest among its LIMITED spans, none when none has one (AC 13)`() {
         val loose = span(Availability.LIMITED, capSec = 3600)
-        val tight = span(Availability.LIMITED, monday.plusDays(1), monday.plusDays(2), capSec = 1800)
+        val tight = span(Availability.LIMITED, monday.plus(1, DateTimeUnit.DAY), monday.plus(2, DateTimeUnit.DAY), capSec = 1800)
         val uncapped = span(Availability.LIMITED)
 
         assertEquals(
             DayAvailability(Availability.LIMITED, 1800),
-            Availabilities.resolve(listOf(loose, tight, uncapped), monday.plusDays(1)),
+            Availabilities.resolve(listOf(loose, tight, uncapped), monday.plus(1, DateTimeUnit.DAY)),
         )
         assertEquals(DayAvailability(Availability.LIMITED, 3600), Availabilities.resolve(listOf(loose, uncapped), monday))
         assertEquals(DayAvailability(Availability.LIMITED), Availabilities.resolve(listOf(uncapped), monday))
@@ -82,14 +84,18 @@ class AvailabilityTest {
 
     @Test
     fun `a range holds only the dates that are not NORMAL`() {
-        val spans = listOf(span(Availability.NORMAL), span(Availability.LIMITED, monday.plusDays(3), monday.plusDays(4), capSec = 2700))
+        val spans =
+            listOf(
+                span(Availability.NORMAL),
+                span(Availability.LIMITED, monday.plus(3, DateTimeUnit.DAY), monday.plus(4, DateTimeUnit.DAY), capSec = 2700),
+            )
 
         assertEquals(
             mapOf(
-                monday.plusDays(3) to DayAvailability(Availability.LIMITED, 2700),
-                monday.plusDays(4) to DayAvailability(Availability.LIMITED, 2700),
+                monday.plus(3, DateTimeUnit.DAY) to DayAvailability(Availability.LIMITED, 2700),
+                monday.plus(4, DateTimeUnit.DAY) to DayAvailability(Availability.LIMITED, 2700),
             ),
-            Availabilities.resolveRange(spans, monday, monday.plusDays(10)),
+            Availabilities.resolveRange(spans, monday, monday.plus(10, DateTimeUnit.DAY)),
         )
     }
 

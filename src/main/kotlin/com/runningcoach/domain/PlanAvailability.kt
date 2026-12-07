@@ -1,5 +1,6 @@
 package com.runningcoach.domain
 
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 
@@ -61,8 +62,17 @@ data class PlanAvailability(
             last: LocalDate,
             away: Collection<LocalDate> = emptyList(),
         ): PlanAvailability {
-            val planDays = Availabilities.resolveRange(spans, start, last)
-            val before = Availabilities.resolveRange(spans, from, start.minusDays(1))
+            val planDays =
+                Availabilities
+                    .resolveRange(
+                        spans,
+                        start.toKotlinLocalDate(),
+                        last.toKotlinLocalDate(),
+                    ).mapKeys { it.key.toJavaLocalDate() }
+            val before =
+                Availabilities.resolveRange(spans, from.toKotlinLocalDate(), start.minusDays(1).toKotlinLocalDate()).mapKeys {
+                    it.key.toJavaLocalDate()
+                }
             val unavailable = (before + planDays).filterValues { it.availability == Availability.UNAVAILABLE }.keys
             val earlier =
                 stretchesOf((unavailable + away.filter { it < start }).map { it.toKotlinLocalDate() })

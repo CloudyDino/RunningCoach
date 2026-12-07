@@ -15,6 +15,7 @@ import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -300,7 +301,7 @@ class AvailabilityServiceTest {
 
             assertEquals("Saved, but intervals.icu shows it differently: dates.", differs.message)
             // The dates intervals.icu shows, which the editor names.
-            assertEquals(at(14) to at(17), differs.span!!.first to differs.span!!.last)
+            assertEquals(at(14) to at(17), differs.span!!.first.toJavaLocalDate() to differs.span!!.last.toJavaLocalDate())
             assertEquals(2, server.writes().size)
             session.close()
         }
@@ -352,7 +353,7 @@ class AvailabilityServiceTest {
                 )
 
             val span = assertIs<SpanWriteResult.Saved>(result).span
-            assertEquals(SpanKind.INJURED to (at(5) to at(8)), span.kind to (span.first to span.last))
+            assertEquals(SpanKind.INJURED to (at(5) to at(8)), span.kind to (span.first.toJavaLocalDate() to span.last.toJavaLocalDate()))
             assertEquals(listOf(around(at(5), at(9)), "PUT /athlete/$OWNER/events/5 {}", around(at(5), at(9))), requests())
             // A cap only for LIMITED, else JSON null, and a blank note as "" (AC 36, 37).
             assertEquals(
@@ -645,7 +646,7 @@ class AvailabilityServiceTest {
             storeWith = mapOf("start_date_local" to JsonPrimitive("2026-12-12T00:00:00"))
             val shifted = assertIs<SpanWriteResult.Unconfirmed>(service.create(fields(first = at(14), last = at(16)), OWNER, 0))
             assertEquals("Saved, but intervals.icu shows it differently: dates.", shifted.message)
-            assertEquals(at(12) to at(16), shifted.span!!.first to shifted.span!!.last)
+            assertEquals(at(12) to at(16), shifted.span!!.first.toJavaLocalDate() to shifted.span!!.last.toJavaLocalDate())
             session.close()
         }
 

@@ -21,6 +21,7 @@ import com.runningcoach.ui.components.Panel
 import com.runningcoach.ui.components.Segmented
 import com.runningcoach.ui.components.Tone
 import com.runningcoach.ui.theme.Spacing
+import kotlinx.datetime.toJavaLocalDate
 
 /** The types an entry may take, as the editor offers them (availability SPEC AC 11). */
 private val SPAN_KINDS = listOf(SpanKind.SICK, SpanKind.INJURED, SpanKind.HOLIDAY)
@@ -78,7 +79,7 @@ internal fun SpanRemovalSection(
     holder: SpanEditorHolder,
 ) {
     val span = removal.span
-    Text(removalQuestion(SpanEntry(span, span.first).label, spanDates(span)), style = MaterialTheme.typography.bodyMedium)
+    Text(removalQuestion(SpanEntry(span, span.first.toJavaLocalDate()).label, spanDates(span)), style = MaterialTheme.typography.bodyMedium)
     removal.notice?.let { Notice(it, tone = Tone.ATTENTION) }
     removal.error?.let { Notice(it, tone = Tone.DANGER) }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.m), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {

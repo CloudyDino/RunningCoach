@@ -11,6 +11,7 @@ import com.runningcoach.ui.MoveCalendar.Companion.OWNER
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -289,7 +290,7 @@ class CalendarSpanEditHolderTest {
             assertNull(holder.spans.state.value.editor)
             assertEquals(SPAN_SAVED, holder.state.value.spanReceipt)
             val saved = assertNotNull(holder.state.value.selection as? CalendarSelection.Span).entry.span
-            assertEquals(Triple(SpanKind.HOLIDAY, mar(10), "Lisbon"), Triple(saved.kind, saved.first, saved.note))
+            assertEquals(Triple(SpanKind.HOLIDAY, mar(10), "Lisbon"), Triple(saved.kind, saved.first.toJavaLocalDate(), saved.note))
             assertEquals(1, changed)
             // The write refreshes the grid.
             holder.state.first { s -> s.spans().any { it.span.eventId == saved.eventId } }
@@ -413,12 +414,12 @@ class CalendarSpanEditHolderTest {
             given(900, "HOLIDAY", mar(10), mar(12), "Lisbon")
             val holder = loaded()
             val span = holder.span(900)
-            holder.select(CalendarSelection.Span(SpanEntry(span, span.first)))
+            holder.select(CalendarSelection.Span(SpanEntry(span, span.first.toJavaLocalDate())))
 
             holder.deleteSpan(span)
             assertEquals(
                 "Delete Holiday · Lisbon, Wed 10 Mar – Fri 12 Mar? This can't be undone.",
-                removalQuestion(SpanEntry(span, span.first).label, spanDates(span)),
+                removalQuestion(SpanEntry(span, span.first.toJavaLocalDate()).label, spanDates(span)),
             )
             holder.spans.cancel()
             assertTrue(calendar.server.writes().isEmpty())

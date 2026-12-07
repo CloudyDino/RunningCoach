@@ -191,7 +191,7 @@ object Analytics {
             reports.map { it.startDate to (it.resolvedOn ?: today) } +
                 spans
                     .filter { it.kind == SpanKind.INJURED && it.restricts }
-                    .map { it.first to it.last }
+                    .map { it.first.toJavaLocalDate() to it.last.toJavaLocalDate() }
         return injuries.any { (first, last) -> first <= today && last >= from }
     }
 
@@ -286,7 +286,7 @@ object Analytics {
     private fun restricted(
         spans: List<CalendarSpan>,
         weekStart: LocalDate,
-    ): Boolean = spans.any { it.restricts && overlapsWeek(it.first, it.last, weekStart) }
+    ): Boolean = spans.any { it.restricts && overlapsWeek(it.first.toJavaLocalDate(), it.last.toJavaLocalDate(), weekStart) }
 
     /** Whether [first] through [last] shares a day with the Monday–Sunday week from [weekStart]. */
     private fun overlapsWeek(

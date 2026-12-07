@@ -191,7 +191,7 @@ internal fun realignChart(
     val away =
         input.calendarSpans
             .filter { it.kind == SpanKind.AWAY || it.effectiveAvailability == Availability.UNAVAILABLE }
-            .map { DateStretch(it.first.toKotlinLocalDate(), it.last.toKotlinLocalDate()) }
+            .map { DateStretch(it.first, it.last) }
     val from = if (first == input.today) "today" else "tomorrow"
     return RealignChart(
         title = "Realign ${applied.folder.name} from $from",

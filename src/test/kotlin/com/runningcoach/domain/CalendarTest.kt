@@ -142,18 +142,32 @@ class CalendarTest {
         val ended = CalendarSpan(5, SpanKind.INJURED, monday, day.minusDays(1), "Shin", null)
         val spans = listOf(sick, holiday, oldInjury, newInjury, ended)
 
-        assertEquals(listOf(4L, 3L, 1L, 2L), EventSpans.covering(spans, day).map { it.eventId })
+        assertEquals(listOf(4L, 3L, 1L, 2L), EventSpans.covering(spans, day.toKotlinLocalDate()).map { it.eventId })
         // The last covered day counts, the day after it does not.
-        assertEquals(listOf(2L), EventSpans.covering(spans, day.plusDays(3)).map { it.eventId })
+        assertEquals(listOf(2L), EventSpans.covering(spans, day.plusDays(3).toKotlinLocalDate()).map { it.eventId })
     }
 
     @Test
     fun `a span's days are its covered days clipped to the dates asked for`() {
         val span = CalendarSpan(1, SpanKind.SICK, monday, monday.plusDays(4), "Flu", null)
 
-        assertEquals(listOf(monday.plusDays(3), monday.plusDays(4)), span.days(monday.plusDays(3), monday.plusDays(9)))
-        assertEquals(listOf(monday, monday.plusDays(1)), span.days(monday.minusDays(9), monday.plusDays(1)))
-        assertEquals(emptyList(), span.days(monday.plusDays(5), monday.plusDays(9)))
-        assertTrue(span.covers(monday) && span.covers(monday.plusDays(4)) && !span.covers(monday.plusDays(5)))
+        assertEquals(
+            listOf(monday.plusDays(3), monday.plusDays(4)).map {
+                it.toKotlinLocalDate()
+            },
+            span.days(monday.plusDays(3).toKotlinLocalDate(), monday.plusDays(9).toKotlinLocalDate()),
+        )
+        assertEquals(
+            listOf(monday, monday.plusDays(1)).map {
+                it.toKotlinLocalDate()
+            },
+            span.days(monday.minusDays(9).toKotlinLocalDate(), monday.plusDays(1).toKotlinLocalDate()),
+        )
+        assertEquals(emptyList(), span.days(monday.plusDays(5).toKotlinLocalDate(), monday.plusDays(9).toKotlinLocalDate()))
+        assertTrue(
+            span.covers(monday.toKotlinLocalDate()) &&
+                span.covers(monday.plusDays(4).toKotlinLocalDate()) &&
+                !span.covers(monday.plusDays(5).toKotlinLocalDate()),
+        )
     }
 }

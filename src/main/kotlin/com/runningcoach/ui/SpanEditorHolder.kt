@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import kotlin.math.roundToInt
@@ -159,8 +161,8 @@ class SpanEditorHolder(
                 session.selectionEpoch,
                 span,
                 span.kind,
-                span.first,
-                span.last,
+                span.first.toJavaLocalDate(),
+                span.last.toJavaLocalDate(),
                 span.availability,
             ).loaded(span),
         )
@@ -334,7 +336,11 @@ class SpanEditorHolder(
             // Written though not as sent: it edits the event as read now, and names the dates intervals.icu shows.
             is SpanWriteResult.Unconfirmed -> {
                 val read = result.span
-                val dates = read?.takeIf { it.first != first || it.last != last }?.let { " intervals.icu shows ${spanDates(it)}." }
+                val dates =
+                    read
+                        ?.takeIf {
+                            it.first != first.toKotlinLocalDate() || it.last != last.toKotlinLocalDate()
+                        }?.let { " intervals.icu shows ${spanDates(it)}." }
                 val pending = if (read == null && shown == null) sent else null
                 copy(shown = read ?: shown, error = result.message + dates.orEmpty(), unconfirmed = pending)
             }
@@ -342,8 +348,8 @@ class SpanEditorHolder(
             is SpanWriteResult.Changed ->
                 copy(
                     kind = result.fresh.kind,
-                    first = result.fresh.first,
-                    last = result.fresh.last,
+                    first = result.fresh.first.toJavaLocalDate(),
+                    last = result.fresh.last.toJavaLocalDate(),
                     availability = result.fresh.availability,
                 ).loaded(result.fresh)
                     .copy(notice = SPAN_CHANGED)
@@ -398,8 +404,8 @@ class SpanEditorHolder(
         val others =
             (known() + read)
                 .distinctBy { it.eventId }
-                .filter { it.eventId != shown?.eventId && it.first <= last && it.last >= first }
-        val line = others.joinToString("; ") { "${SpanEntry(it, it.first).label}, ${spanDates(it)}" }
+                .filter { it.eventId != shown?.eventId && it.first <= last.toKotlinLocalDate() && it.last >= first.toKotlinLocalDate() }
+        val line = others.joinToString("; ") { "${SpanEntry(it, it.first.toJavaLocalDate()).label}, ${spanDates(it)}" }
         return copy(overlaps = line.takeIf { others.isNotEmpty() }?.let { "$OVERLAPS$it" })
     }
 
@@ -417,7 +423,7 @@ internal val SpanWriteResult.mayHaveWritten: Boolean
             this is SpanWriteResult.Failure
 
 /** [span]'s covered days as the calendar's span detail shows them. */
-internal fun spanDates(span: CalendarSpan): String = SpanEntry(span, span.first).dates
+internal fun spanDates(span: CalendarSpan): String = SpanEntry(span, span.first.toJavaLocalDate()).dates
 
 /**
  * The event category the editor writes for [kind]. Mapped explicitly rather than by `valueOf`, whose reflective lookup

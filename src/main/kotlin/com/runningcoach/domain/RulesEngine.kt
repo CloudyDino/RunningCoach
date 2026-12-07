@@ -9,6 +9,8 @@ import com.runningcoach.domain.rules.RealignRule
 import com.runningcoach.domain.rules.RuleDraft
 import com.runningcoach.domain.rules.VolumeRules
 import com.runningcoach.domain.rules.runningVolume
+import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 
 /**
@@ -206,9 +208,9 @@ object RulesEngine {
         input.calendarSpans
             .filter { span ->
                 span.stopsTraining &&
-                    span.covers(input.today) &&
-                    input.injuryReports.none { it.active && span.covers(it.startDate) }
-            }.map { InjuryReport(it.first, it.name, resolvedOn = null, fromCalendar = true) }
+                    span.covers(input.today.toKotlinLocalDate()) &&
+                    input.injuryReports.none { it.active && span.covers(it.startDate.toKotlinLocalDate()) }
+            }.map { InjuryReport(it.first.toJavaLocalDate(), it.name, resolvedOn = null, fromCalendar = true) }
 
     /** A draft's edit of [target] to [afterSteps], in the analysed [plan]. */
     private class Targeted(

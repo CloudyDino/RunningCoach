@@ -69,7 +69,10 @@ internal object AwayRule {
         // A NORMAL span has no planning effect (SPEC AC 83).
         val spans = input.calendarSpans.filter { it.restricts }
         if (plan.workouts.isEmpty() || spans.isEmpty()) return emptyList()
-        val availability = PlanAvailability(Availabilities.resolveRange(spans, spans.minOf { it.first }, spans.maxOf { it.last }))
+        val availability =
+            PlanAvailability(
+                Availabilities.resolveRange(spans, spans.minOf { it.first }, spans.maxOf { it.last }).mapKeys { it.key.toJavaLocalDate() },
+            )
         val recorded = input.planIntent
         val away =
             Away(

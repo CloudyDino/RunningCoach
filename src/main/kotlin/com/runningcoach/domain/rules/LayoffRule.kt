@@ -129,8 +129,11 @@ internal object LayoffRule {
         val illDays =
             input.calendarSpans
                 .filter { it.stopsTraining }
-                .flatMap { it.days(input.activitiesFrom, yesterday) }
-                .toSet()
+                .flatMap {
+                    it.days(input.activitiesFrom.toKotlinLocalDate(), yesterday.toKotlinLocalDate()).map { day ->
+                        day.toJavaLocalDate()
+                    }
+                }.toSet()
         val intent = input.planIntent
         val planned = { day: LocalDate ->
             intent.awayStretches.any { day.toKotlinLocalDate() in it.first..it.last } &&

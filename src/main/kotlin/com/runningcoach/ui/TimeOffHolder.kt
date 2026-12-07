@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.datetime.toJavaLocalDate
 import java.time.LocalDate
 
 /** What a Settings "Time off and injuries" row is, and what its Edit and Delete act on (availability SPEC AC 59–72). */
@@ -366,7 +367,7 @@ internal fun timeOffRows(
             val status = span.effectiveAvailability.label(span.capSec, separator = " · ")
             TimeOffRow(
                 span.kind.displayName,
-                span.first,
+                span.first.toJavaLocalDate(),
                 AwayPeriodsHolder.dates(span),
                 FROM_INTERVALS,
                 status,
@@ -376,7 +377,15 @@ internal fun timeOffRows(
         }
     val awayRows =
         away.map { row ->
-            TimeOffRow(SpanKind.AWAY.displayName, row.span.first, row.dates, FROM_APP, row.label, row.span.noteText, TimeOffEntry.Away(row))
+            TimeOffRow(
+                SpanKind.AWAY.displayName,
+                row.span.first.toJavaLocalDate(),
+                row.dates,
+                FROM_APP,
+                row.label,
+                row.span.noteText,
+                TimeOffEntry.Away(row),
+            )
         }
     val reportRows =
         reports.mapIndexed { i, report ->

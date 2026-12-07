@@ -257,7 +257,7 @@ class DashboardHolder(
                 },
             paces = WorkoutClassifier.labelledPaces(workouts),
             // Any SICK or INJURED span is named, whatever its availability: the headline says what the calendar holds.
-            activeSpan = EventSpans.covering(EventSpans.spans(events), today).firstOrNull { it.kind.illness },
+            activeSpan = EventSpans.covering(EventSpans.spans(events), today.toKotlinLocalDate()).firstOrNull { it.kind.illness },
             planWeek =
                 trainingPlan.trainingPlanStartDate?.let { start ->
                     workouts.maxOfOrNull { it.day }?.let {

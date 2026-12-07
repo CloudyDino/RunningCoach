@@ -734,7 +734,7 @@ Method. Every item names its book source (author, book and chapter) or is marked
 - **Recovery labels**: a recovery after 20 s strides or 8 s hill sprints is labelled `walk back`, and every other
   walked recovery, such as between Singles sub-threshold reps, is labelled `walk`. app default (no book source)
 
-Source: [Availabilities.kt](/src/main/kotlin/com/runningcoach/domain/Availabilities.kt),
+Source: [Availabilities.kt](/src/commonMain/kotlin/com/runningcoach/domain/Availabilities.kt),
 [GradedReturn.kt](/src/commonMain/kotlin/com/runningcoach/domain/GradedReturn.kt),
 [DownWeeks.kt](/src/main/kotlin/com/runningcoach/domain/DownWeeks.kt),
 [HeldDays.kt](/src/main/kotlin/com/runningcoach/domain/HeldDays.kt),
@@ -1060,7 +1060,7 @@ its receipt names the folder, not the calendar. See
 [AcceptService.kt](/src/main/kotlin/com/runningcoach/app/AcceptService.kt) and
 [AcceptServiceTest.kt](/src/test/kotlin/com/runningcoach/app/AcceptServiceTest.kt).
 
-Source: [Calendar.kt](/src/main/kotlin/com/runningcoach/domain/Calendar.kt), [CalendarEvent.kt](/src/commonMain/kotlin/com/runningcoach/domain/CalendarEvent.kt), [CalendarMath.kt](/src/commonMain/kotlin/com/runningcoach/domain/CalendarMath.kt), [DateStretch.kt](/src/commonMain/kotlin/com/runningcoach/domain/DateStretch.kt), [EventStatus.kt](/src/commonMain/kotlin/com/runningcoach/domain/EventStatus.kt)
+Source: [Calendar.kt](/src/main/kotlin/com/runningcoach/domain/Calendar.kt), [CalendarEvent.kt](/src/commonMain/kotlin/com/runningcoach/domain/CalendarEvent.kt), [CalendarSpan.kt](/src/commonMain/kotlin/com/runningcoach/domain/CalendarSpan.kt), [CalendarMath.kt](/src/commonMain/kotlin/com/runningcoach/domain/CalendarMath.kt), [DateStretch.kt](/src/commonMain/kotlin/com/runningcoach/domain/DateStretch.kt), [EventStatus.kt](/src/commonMain/kotlin/com/runningcoach/domain/EventStatus.kt)
 Test: [CalendarTest.kt](/src/test/kotlin/com/runningcoach/domain/CalendarTest.kt)
 
 ### Trap: Whole seconds, never fractional minutes

@@ -7,6 +7,8 @@ import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.EventSpans
+import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import java.time.LocalDate
@@ -136,8 +138,8 @@ class AvailabilityService(
         selection: Long,
     ): SpanWriteResult {
         if (!shown.canTrainSports.isNullOrEmpty()) return SpanWriteResult.NotWritable(SPORT_LIMITS)
-        val first = minOf(shown.first, fields.first)
-        val last = maxOf(shown.last, fields.last)
+        val first = minOf(shown.first.toJavaLocalDate(), fields.first)
+        val last = maxOf(shown.last.toJavaLocalDate(), fields.last)
         val (from, to) = around(first, last)
         return locked(athleteId, selection) {
             val events = session.client.getEvents(athleteId, from, to)
@@ -165,7 +167,7 @@ class AvailabilityService(
         selection: Long,
     ): SpanWriteResult =
         locked(athleteId, selection) {
-            val (from, to) = around(shown.first, shown.last)
+            val (from, to) = around(shown.first.toJavaLocalDate(), shown.last.toJavaLocalDate())
             val events = session.client.getEvents(athleteId, from, to)
             unchanged(events, shown, editing = false)?.let { return@locked it }
             if (!selected(athleteId, selection)) return@locked SpanWriteResult.NotWritable(WorkoutDeleteService.OTHER_ATHLETE)
@@ -262,7 +264,14 @@ class AvailabilityService(
         last: LocalDate,
     ): SpanWriteResult {
         val answered = EventSpans.spans(listOf(DtoMapping.event(written))).singleOrNull()
-        val (from, to) = around(minOf(first, answered?.first ?: first), maxOf(last, answered?.last ?: last))
+        val (from, to) =
+            around(
+                minOf(first, answered?.first?.toJavaLocalDate() ?: first),
+                maxOf(
+                    last,
+                    answered?.last?.toJavaLocalDate() ?: last,
+                ),
+            )
         val events =
             try {
                 session.client.getEvents(athleteId, from, to)
@@ -286,7 +295,7 @@ class AvailabilityService(
     ): List<String> =
         listOfNotNull(
             TYPE.takeIf { span.kind.name != fields.category.name },
-            DATES.takeIf { span.first != fields.first || span.last != fields.last },
+            DATES.takeIf { span.first != fields.first.toKotlinLocalDate() || span.last != fields.last.toKotlinLocalDate() },
             AVAILABILITY.takeIf { span.availability != fields.availability },
             CAP.takeIf { fields.availability == Availability.LIMITED && span.capSec != fields.cap },
             NOTE.takeIf { span.note?.trim().orEmpty() != fields.note.orEmpty() },

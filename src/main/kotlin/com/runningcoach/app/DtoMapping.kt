@@ -419,8 +419,8 @@ object DtoMapping {
             CalendarSpan(
                 eventId = awaySpanId(period.stableId(i)),
                 kind = SpanKind.AWAY,
-                first = LocalDate.parse(period.first),
-                last = LocalDate.parse(period.last),
+                first = LocalDate.parse(period.first).toKotlinLocalDate(),
+                last = LocalDate.parse(period.last).toKotlinLocalDate(),
                 name = "",
                 note = period.note,
                 availability = AvailabilityRules.parse(period.availability),

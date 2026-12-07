@@ -21,6 +21,7 @@ import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.toJavaLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
@@ -691,8 +692,8 @@ class CalendarHolderTest {
             // Opening the span closed the workout's detail; the refresh re-pointed the span's.
             assertNull(state.selected)
             val open = assertIs<CalendarSelection.Span>(state.selection).entry
-            assertEquals(LocalDate.of(2027, 2, 24), open.span.first)
-            assertEquals(LocalDate.of(2027, 3, 3), open.span.last)
+            assertEquals(LocalDate.of(2027, 2, 24), open.span.first.toJavaLocalDate())
+            assertEquals(LocalDate.of(2027, 3, 3), open.span.last.toJavaLocalDate())
             assertEquals("Physio on Friday", open.note)
             assertEquals("Wed 24 Feb – Wed 3 Mar", open.dates)
 
@@ -838,7 +839,7 @@ class CalendarHolderTest {
             assertEquals(Availability.LIMITED, span.effectiveAvailability)
             assertEquals(1800, span.capSec)
             assertEquals("Conference", span.note)
-            assertEquals(LocalDate.of(2027, 3, 8) to LocalDate.of(2027, 3, 10), span.first to span.last)
+            assertEquals(LocalDate.of(2027, 3, 8) to LocalDate.of(2027, 3, 10), span.first.toJavaLocalDate() to span.last.toJavaLocalDate())
             assertTrue(spans.all { it.hatched })
 
             session.select(COACHED)

@@ -296,9 +296,13 @@ object MoveCheck {
     ): List<MoveViolation> {
         val date = session.date
         val title = session.workout.name
-        val day = Availabilities.resolve(input.calendarSpans, date)
+        val day = Availabilities.resolve(input.calendarSpans, date.toKotlinLocalDate())
         if (day.availability == Availability.UNAVAILABLE) {
-            val span = EventSpans.covering(input.calendarSpans, date).first { it.effectiveAvailability == Availability.UNAVAILABLE }
+            val span =
+                EventSpans.covering(input.calendarSpans, date.toKotlinLocalDate()).first {
+                    it.effectiveAvailability ==
+                        Availability.UNAVAILABLE
+                }
             val name = if (span.kind == SpanKind.AWAY) span.note ?: AWAY_NAME else span.name
             return listOf(
                 MoveViolation(UNAVAILABLE_DAY, "$title on ${formatDisplayDate(date)}, in $name", workoutIds = setOf(session.workout.id)),
