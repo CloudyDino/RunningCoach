@@ -166,7 +166,7 @@ object Realigner {
     ): ProgressionBasis {
         val todays = input.athleteBasis
         val window = layoff?.let(GradedReturn::window) ?: return todays
-        val vPre = LayoffRule.preBreakMean(input, method, layoff.first.toJavaLocalDate()) ?: return todays
+        val vPre = LayoffRule.preBreakMean(input, method, layoff.first) ?: return todays
         val returning = vPre * checkNotNull(GradedReturn.share(window, window.first))
         val current = todays.currentVolume
         return if (current != null && current >= returning) todays else todays.copy(currentVolume = returning)
@@ -235,7 +235,7 @@ object Realigner {
                 .mapNotNull { stretch ->
                     val known =
                         if (layoff != null && stretch.first <= layoff.last && stretch.last >= layoff.first) {
-                            LayoffRule.preBreakMean(input, plan.method, layoff.first.toJavaLocalDate())
+                            LayoffRule.preBreakMean(input, plan.method, layoff.first)
                         } else {
                             plannedVPre(plan, input.planIntent, held, stretch)
                         }
