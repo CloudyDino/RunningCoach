@@ -106,6 +106,101 @@ class BrowserRecordStoreTest {
         }
 
     @Test
+    fun pendingWriteSurvivesReloadAndBlocksUpdatesUntilExplicitlyReconciled() =
+        runTest {
+            installIndexedDb(indexedDB, IDBObjectStore)
+            val name = "runningcoach-test-${Uuid.random()}"
+            try {
+                val store = BrowserPreferencesStore(name)
+                val records = BrowserRecordStore(name)
+                assertTrue(store.createAfterHistoryVerified(preferences))
+                val original = requireNotNull(records.load())
+                val intent = """{"operation":"synthetic","id":"write-1"}"""
+                assertFalse(records.beginPending("stale", intent))
+                assertTrue(records.beginPending(original.revision, intent))
+
+                val afterReload = requireNotNull(BrowserRecordStore(name).load())
+                assertEquals(intent, afterReload.pending)
+                assertEquals(original.payload, afterReload.payload)
+                assertFalse(records.replace(afterReload.revision, original.payload))
+                assertFalse(records.beginPending(afterReload.revision, """{"id":"write-2"}"""))
+                assertFalse(records.finishPending(original.revision, intent))
+                assertFalse(records.finishPending(afterReload.revision, "wrong intent"))
+                val changed = preferences.copy(display = DisplayPrefs(theme = "DARK"))
+                val changedPayload = BrowserPreferencesCodec.encode(changed)
+                assertFalse(records.replacePending(afterReload.revision, changedPayload, "wrong intent"))
+                assertTrue(records.replacePending(afterReload.revision, changedPayload, intent))
+                val afterUpdate = requireNotNull(BrowserRecordStore(name).load())
+                assertEquals(intent, afterUpdate.pending)
+                assertFalse(records.finishPending(afterReload.revision, intent))
+                val access = BrowserPreferencesAccess(BrowserPreferencesStore(name), "i1")
+                val failure = assertFailsWith<PreferencesAccessException> { access.load() }
+                assertTrue("reconciled" in failure.message.orEmpty())
+                assertFailsWith<PreferencesAccessException> { access.update { it } }
+
+                assertTrue(records.finishPending(afterUpdate.revision, intent))
+                assertNull(requireNotNull(records.load()).pending)
+                assertEquals(changed, access.load())
+            } finally {
+                deleteDatabase(name).await()
+            }
+        }
+
+    @Test
+    fun legacyRecordCanAddAndResolveAnIntentWithoutLosingPreferences() =
+        runTest {
+            installIndexedDb(indexedDB, IDBObjectStore)
+            val name = "runningcoach-test-${Uuid.random()}"
+            try {
+                writeLegacyRecord(name, BrowserPreferencesCodec.encode(preferences)).await<JsAny?>()
+                val records = BrowserRecordStore(name)
+                val before = requireNotNull(records.load())
+                assertNull(before.pending)
+                assertTrue(records.beginPending(before.revision, "synthetic intent"))
+                val pending = requireNotNull(records.load())
+                assertEquals("synthetic intent", pending.pending)
+                assertTrue(records.finishPending(pending.revision, "synthetic intent"))
+                assertEquals(preferences, BrowserPreferencesStore(name).load("i1")?.preferences)
+            } finally {
+                deleteDatabase(name).await()
+            }
+        }
+
+    @Test
+    fun competingTabsCannotBeginTwoWritesFromTheSameRevision() =
+        runTest {
+            installIndexedDb(indexedDB, IDBObjectStore)
+            val name = "runningcoach-test-${Uuid.random()}"
+            try {
+                val records = BrowserRecordStore(name)
+                assertTrue(BrowserPreferencesStore(name).createAfterHistoryVerified(preferences))
+                val revision = requireNotNull(records.load()).revision
+                val first = async { BrowserRecordStore(name).beginPending(revision, "first") }
+                val second = async { BrowserRecordStore(name).beginPending(revision, "second") }
+                assertEquals(1, listOf(first.await(), second.await()).count { it })
+                assertTrue(requireNotNull(records.load()).pending in setOf("first", "second"))
+            } finally {
+                deleteDatabase(name).await()
+            }
+        }
+
+    @Test
+    fun malformedPendingMarkerCannotBeReadOrReplaced() =
+        runTest {
+            installIndexedDb(indexedDB, IDBObjectStore)
+            val name = "runningcoach-test-${Uuid.random()}"
+            try {
+                writeMalformedPending(name, BrowserPreferencesCodec.encode(preferences)).await<JsAny?>()
+                val access = BrowserPreferencesAccess(BrowserPreferencesStore(name), "i1")
+                assertFailsWith<PreferencesAccessException> { access.load() }
+                assertFailsWith<PreferencesAccessException> { access.update { it } }
+                assertFailsWith<BrowserStorageException> { BrowserRecordStore(name).finishPending("x", "synthetic") }
+            } finally {
+                deleteDatabase(name).await()
+            }
+        }
+
+    @Test
     fun backupRestoresEmptyBrowserAfterReviewAndRejectsUnauthorizedAthletes() =
         runTest {
             installIndexedDb(indexedDB, IDBObjectStore)
@@ -610,6 +705,48 @@ private fun writeMalformed(name: String): Promise<JsAny?> =
                 const db = request.result;
                 const tx = db.transaction("records", "readwrite");
                 tx.objectStore("records").put({version: 1, revision: "x", payload: 42}, "preferences");
+                tx.oncomplete = () => { db.close(); resolve(null); };
+                tx.onabort = () => { db.close(); reject(tx.error); };
+            };
+        })
+        """,
+    )
+
+private fun writeLegacyRecord(
+    name: String,
+    payload: String,
+): Promise<JsAny?> =
+    js(
+        """
+        new Promise((resolve, reject) => {
+            const request = indexedDB.open(name, 1);
+            request.onupgradeneeded = () => request.result.createObjectStore("records");
+            request.onerror = () => reject(request.error);
+            request.onsuccess = () => {
+                const db = request.result;
+                const tx = db.transaction("records", "readwrite");
+                tx.objectStore("records").put({version: 1, revision: "legacy", payload}, "preferences");
+                tx.oncomplete = () => { db.close(); resolve(null); };
+                tx.onabort = () => { db.close(); reject(tx.error); };
+            };
+        })
+        """,
+    )
+
+private fun writeMalformedPending(
+    name: String,
+    payload: String,
+): Promise<JsAny?> =
+    js(
+        """
+        new Promise((resolve, reject) => {
+            const request = indexedDB.open(name, 1);
+            request.onupgradeneeded = () => request.result.createObjectStore("records");
+            request.onerror = () => reject(request.error);
+            request.onsuccess = () => {
+                const db = request.result;
+                const tx = db.transaction("records", "readwrite");
+                tx.objectStore("records").put({version: 2, revision: "x", payload, pending: 42}, "preferences");
                 tx.oncomplete = () => { db.close(); resolve(null); };
                 tx.onabort = () => { db.close(); reject(tx.error); };
             };

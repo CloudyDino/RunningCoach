@@ -39,6 +39,8 @@ internal class BrowserPreferencesAccess(
                 throw PreferencesAccessException("Browser safety history is invalid; writes cannot continue", e)
             } catch (e: BrowserStorageException) {
                 throw PreferencesAccessException("Browser storage is unavailable or invalid; safety history cannot be read", e)
+            } catch (e: BrowserPendingWriteException) {
+                throw PreferencesAccessException("An earlier browser write must be reconciled before continuing", e)
             }
         return snapshot ?: throw PreferencesAccessException("Browser safety history is missing; writes cannot continue")
     }

@@ -21,6 +21,7 @@ internal class BrowserPreferencesStore(
     suspend fun load(ownerId: String): Snapshot? {
         require(ownerId.isNotBlank())
         val snapshot = records.load() ?: return null
+        if (snapshot.pending != null) throw BrowserPendingWriteException()
         val preferences = BrowserPreferencesCodec.decode(snapshot.payload, ownerId)
         return Snapshot(snapshot.revision, preferences)
     }
@@ -41,6 +42,8 @@ internal class BrowserPreferencesStore(
         return records.replace(snapshot.revision, BrowserPreferencesCodec.encode(preferences))
     }
 }
+
+internal class BrowserPendingWriteException : Exception("An earlier browser write must be reconciled before continuing")
 
 /**
  * Version 1 stores only this encoder's exact output. Re-encoding before use catches unknown or missing fields, legacy
