@@ -6,6 +6,7 @@ import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CheckResult
 import com.runningcoach.domain.CheckStatus
+import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.LooseEditCheck
 import com.runningcoach.domain.LooseEditInput
 import com.runningcoach.domain.LooseEdits
@@ -406,8 +407,8 @@ class CalendarWorkoutEditService(
 
     /**
      * [athleteId]'s event [eventId] on [date] and what its move to [destination], or deletion, is checked against, read
-     * now: today in their own time zone and whether they have run today, their events from [date] to
-     * [destination], and the events the applied plan's record maps to its moved workouts. Null when the event is not on
+     * now: today in their own time zone and whether they have run today, their events from a year before the
+     * earlier of [date] and [destination] to the later, and the events the applied plan's record maps to its moved workouts. Null when the event is not on
      * [date].
      */
     private suspend fun read(
@@ -419,7 +420,8 @@ class CalendarWorkoutEditService(
         val planDto = session.trainingPlan(athleteId)
         val today = session.athleteToday(planDto)
         val dates = listOfNotNull(date, destination)
-        val raw = session.client.getEvents(athleteId, dates.min(), dates.max())
+        // A year back, as a plan move reads, so a race that began earlier and still covers a date is seen (AC 148).
+        val raw = session.client.getEvents(athleteId, dates.min().minusDays(EventSpans.READ_LOOKBACK_DAYS), dates.max())
         val events = raw.map(DtoMapping::event)
         val dto = raw.firstOrNull { it.id == eventId && DtoMapping.event(it).date == date } ?: return null
         val event = DtoMapping.event(dto)

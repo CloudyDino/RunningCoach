@@ -53,11 +53,14 @@ class CalendarWorkoutEditsTest {
         assertEquals(listOf(MoveCheck.RAN_TODAY), check(today, ranToday = true).hardBlocks)
         assertEquals(listOf(MoveCheck.RAN_TODAY), check(friday, event = run(1, today, "Easy Run"), ranToday = true).hardBlocks)
         assertEquals(listOf(MoveCheck.NO_TIME_ZONE), check(friday.plusDays(1), today = null).hardBlocks)
-        assertEquals(listOf(LooseEdits.NO_TIME_ZONE_DELETE), check(null, today = null).hardBlocks)
         assertEquals(listOf(LooseEdits.SAME_DAY), check(friday).hardBlocks)
         val raceDay = friday.plusDays(2)
         val race = CalendarEvent(5, CalendarEvent.RACE_B, raceDay, "Spring 10K", null, null, type = "Run")
         assertEquals(listOf("Race day (Spring 10K)"), check(raceDay, race).hardBlocks)
+        // A multi-day race that began before the destination still covers it (LEC-2).
+        val weekend =
+            CalendarEvent(8, CalendarEvent.RACE_A, raceDay.minusDays(1), "Trail weekend", null, null, lastDate = raceDay.plusDays(1))
+        assertEquals(listOf("Race day (Trail weekend)"), check(raceDay.plusDays(1), weekend).hardBlocks)
         // A run named a race is that race: its day is blocked, and it is fixed itself.
         val raceRun = run(6, raceDay, "Parkrun race")
         assertEquals(listOf("Race day (Parkrun race)"), check(raceDay, raceRun).hardBlocks)
@@ -90,6 +93,24 @@ class CalendarWorkoutEditsTest {
     }
 
     @Test
+    fun `a swap's partner is held to the blocks of the day it lands on, the workout's own day (LEC-1)`() {
+        val day = friday.plusDays(1)
+        val partner = run(2, day, "Tempo Run")
+        // A race workout, a plan workout or another workout beside the moved one on its own day.
+        assertEquals(listOf("Race day (Parkrun race)"), check(day, partner, run(3, friday, "Parkrun race")).hardBlocks)
+        assertEquals(listOf(LooseEdits.PLAN_SWAP), check(day, partner, run(3, friday, "Long Run", folder = 40, workout = 400)).hardBlocks)
+        assertEquals(listOf(LooseEdits.PLAN_SWAP), check(day, partner, run(3, friday, "Long Run"), planned = setOf(3)).hardBlocks)
+        assertEquals(listOf(LooseEdits.OCCUPIED), check(day, partner, run(3, friday, "Strides")).hardBlocks)
+        // A race event of any type covering the workout's day, one that began earlier included.
+        val ride = CalendarEvent(4, CalendarEvent.RACE_B, friday.minusDays(1), "Gran fondo", null, null, type = "Ride", lastDate = friday)
+        assertEquals(listOf("Race day (Gran fondo)"), check(day, partner, ride).hardBlocks)
+        // A plain move leaves the workout's day as it is.
+        assertEquals(emptyList(), check(day.plusDays(1), run(3, friday, "Parkrun race")).hardBlocks)
+        // Today once run, as the partner would land on it.
+        assertEquals(listOf(MoveCheck.RAN_TODAY), check(day, partner, event = run(1, today, "Easy Run"), ranToday = true).hardBlocks)
+    }
+
+    @Test
     fun `a deletion is blocked only for the past, today once run, a race, no time zone or a plan workout`() {
         assertEquals(emptyList(), check(null).hardBlocks)
         assertEquals(emptyList(), check(null).changes)
@@ -97,6 +118,9 @@ class CalendarWorkoutEditsTest {
         assertEquals(listOf(MoveCheck.RAN_TODAY), check(null, event = run(1, today, "Easy Run"), ranToday = true).hardBlocks)
         assertEquals(emptyList(), check(null, event = run(1, today, "Easy Run")).hardBlocks)
         assertEquals(listOf(MoveCheck.RACE_FIXED), check(null, event = run(1, friday, "Race")).hardBlocks)
+        assertEquals(listOf(LooseEdits.NO_TIME_ZONE_DELETE), check(null, today = null).hardBlocks)
+        assertEquals(listOf(LooseEdits.NOT_LOOSE), check(null, planned = setOf(1)).hardBlocks)
+        assertEquals(listOf(LooseEdits.NOT_LOOSE), check(null, event = run(1, friday, "Long Run", folder = 40, workout = 400)).hardBlocks)
     }
 
     @Test

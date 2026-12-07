@@ -1034,7 +1034,9 @@ book source) for each decision below.
   race, or on a race event's day, as the analysis reads it) is fixed: "The race is fixed.". One that is no longer loose
   when read again is refused.
 - **Swaps**: decision (request 2026-12-07, its recommended default): a day holding exactly one other loose workout, not
-  a race, swaps the two, each event moving to the other's date; a day holding a plan workout is refused ("That day holds
+  a race, swaps the two, each event moving to the other's date. The partner lands on the workout's own day, which is held
+  to the same blocks as a destination (review LEC-1): no race event or race workout there, and no WORKOUT but the two.
+  A day holding a plan workout is refused ("That day holds
   a plan workout, which a calendar workout can't swap with yet; choose another day."), as is one holding any other
   WORKOUT or more than one ("That day already has a workout; choose another day.").
 - **Warnings**: the preview lists each finding of the calendar-workout checks (Calendar workouts, "Rules applied") that
@@ -1046,10 +1048,13 @@ book source) for each decision below.
   "Accept deviation" and no reason: a calendar workout has no plan record to keep a reason in, and once the edit is
   saved Suggestions lists what to change, so Save stays enabled whatever they say. The preview also shows the planned
   distance of each week it touches before and after, as the calendar's week column reads it.
-- **Move write**: under the athlete's write lock the event (and a swap's partner), the dates it leaves and enters,
-  today, today's run and the plan record's map are read again; a hard block now refuses it, and any other difference
+- **Move write**: under the athlete's write lock the event (and a swap's partner), the dates it leaves and enters
+  (with the events of a year before them, as a plan move reads, so a race that began earlier and still covers a date is
+  seen; review LEC-2), today, today's run and the plan record's map are read again; a hard block now refuses it, and any other difference
   from what the preview read sends nothing and shows the preview checked again ("This changed since you looked; check it
-  again."). Then one `PUT /athlete/{athlete}/events/{eventId}` per event carries its `start_date_local` (and an
+  again."). Then one `PUT /athlete/{athlete}/events/{eventId}` per event (the client's own retries of that same request
+  on a 429, a 5xx or a transport failure aside; the app never issues it again once the client gives up; review LEC-4)
+  carries its `start_date_local` (and an
   `end_date_local` it has) the same days later at the same time of day, and nothing else: no name, description,
   category or plan link. A swap writes the moved event first, then its partner. A PUT that fails, or whose answer is
   lost, is read once: an event that holds the move is put back on its old date, one on its old date was not moved, one
@@ -1060,11 +1065,13 @@ book source) for each decision below.
   restores what it may have written before the lock goes.
 - **Delete write**: under the write lock the event is read again and must match the preview, as for a move; an event
   already gone sends nothing ("This workout is no longer on your calendar on that day; refresh the calendar."). Then one
-  `DELETE /athlete/{athlete}/events/{eventId}`, by id with no query and no body, and, answered or not, one read of the
-  athlete's events ten years either side of today and its date: gone is deleted, still there is not, and a read that
-  fails says it couldn't tell. It is never sent again.
+  `DELETE /athlete/{athlete}/events/{eventId}`, by id with no query and no body (the client's own retries of that same
+  request aside), and, answered or not, one read of the athlete's events ten years either side of today and its date:
+  gone is deleted, still there (on any date) is not, and a read that fails says it couldn't tell. The app never issues
+  it again once the client gives up.
 - **Browser**: the web app shows both actions disabled, "Coming soon in the browser…", until it can recover an
-  interrupted write (web SPEC "Calendar workouts"); `AppServices.calendarWorkoutEdits` is off there.
+  interrupted write (web SPEC "Calendar workouts"). `AppServices.calendarWorkoutEdits` is off unless a platform turns it
+  on, and only the desktop's `Main.kt` does (review LEC-3), so a new platform fails closed.
 
 Source: [CalendarWorkoutEdits.kt](/src/main/kotlin/com/runningcoach/domain/CalendarWorkoutEdits.kt),
 [CalendarWorkoutEditService.kt](/src/main/kotlin/com/runningcoach/app/CalendarWorkoutEditService.kt),

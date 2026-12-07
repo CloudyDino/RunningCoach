@@ -140,7 +140,9 @@ Moving and deleting a calendar workout that is not part of a plan (DOMAIN
 "Moving and deleting calendar workouts", 7 December 2026) ships on desktop
 first. In the browser both drawer actions stay visible but disabled, saying
 "Coming soon in the browser", and the service refuses them, until browser
-recovery exists (`AppServices.calendarWorkoutEdits` is false there). A
+recovery exists. `AppServices.calendarWorkoutEdits` defaults to false and only
+the desktop's `Main.kt` sets it to true, so the browser's services get false
+by leaving it out. A
 follow-up adds that recovery with the existing move and delete journal
 pattern: record each date PUT, swap and event removal durably before sending
 it, settle an uncertain one from reads alone after a reload or a crashed tab,

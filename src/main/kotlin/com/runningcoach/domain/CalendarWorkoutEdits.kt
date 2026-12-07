@@ -58,7 +58,8 @@ object LooseEdits {
      * [input] checked: without a time zone nothing else is judged; else the workout must still be loose and not a race,
      * neither it nor the destination before today, neither today once the athlete has run, and the destination no
      * RACE_A/B/C day, no race workout's day and holding no WORKOUT but one loose workout, which it swaps with. A plan
-     * workout there is refused: a loose workout swaps only with another loose one (decision, request 2026-12-07).
+     * workout there is refused: a loose workout swaps only with another loose one (decision, request 2026-12-07). The
+     * partner of a swap lands on the workout's own day, which is held to the same blocks as a destination (review LEC-1).
      */
     fun check(input: LooseEditInput): LooseEditCheck {
         val event = input.event
@@ -73,19 +74,24 @@ object LooseEdits {
                 if (input.ranToday && (event.date == today || to == today)) add(MoveCheck.RAN_TODAY)
                 if (to == null) return@buildList
                 if (to == event.date) add(SAME_DAY)
-                input.events
-                    .filter { it.category in RACE_CATEGORIES && to in it.date..it.lastDate }
-                    .forEach { add("Race day (${it.name})") }
-                val holders = input.events.filter { it.category == CalendarEvent.WORKOUT && it.date == to && it.id != event.id }
-                val races = holders.filter { it.type in RUN_TYPES && isRace(it, input.events) }
-                races.forEach { add("Race day (${it.name})") }
-                val single = holders.singleOrNull()
+                val landing = landing(input, to, setOf(event.id))
+                addAll(landing.blocks)
+                val single = landing.holders.singleOrNull()
                 when {
-                    holders.isEmpty() || races.isNotEmpty() -> Unit
+                    landing.holders.isEmpty() || landing.races -> Unit
                     single != null && CalendarWorkouts.isLoose(single, input.planned) -> partner = single
-                    single != null && (single.planFolderId != null || single.planWorkoutId != null || single.id in input.planned) ->
-                        add(PLAN_SWAP)
+                    single != null && isPlanned(single, input.planned) -> add(PLAN_SWAP)
                     else -> add(OCCUPIED)
+                }
+                // The partner lands on the workout's own day, which must take it as a destination would, with only the two moving.
+                partner?.let { p ->
+                    val back = landing(input, event.date, setOf(event.id, p.id))
+                    addAll(back.blocks)
+                    when {
+                        back.holders.isEmpty() || back.races -> Unit
+                        back.holders.any { isPlanned(it, input.planned) } -> add(PLAN_SWAP)
+                        else -> add(OCCUPIED)
+                    }
                 }
             }.distinct()
         val changes =
@@ -96,6 +102,34 @@ object LooseEdits {
                 }.orEmpty()
         return LooseEditCheck(blocks, partner, changes)
     }
+
+    /**
+     * What [day] holds for a workout landing on it, the events in [moving] left out: a "Race day (…)" block for each
+     * RACE_A/B/C event covering it and each race workout on it, whether any race workout is there ([races]), and its other
+     * WORKOUTs ([holders]).
+     */
+    private fun landing(
+        input: LooseEditInput,
+        day: LocalDate,
+        moving: Set<Long>,
+    ): Landing {
+        val raceEvents = input.events.filter { it.category in RACE_CATEGORIES && day in it.date..it.lastDate }
+        val holders = input.events.filter { it.category == CalendarEvent.WORKOUT && it.date == day && it.id !in moving }
+        val races = holders.filter { it.type in RUN_TYPES && isRace(it, input.events) }
+        return Landing((raceEvents + races).map { "Race day (${it.name})" }, races.isNotEmpty(), holders)
+    }
+
+    private class Landing(
+        val blocks: List<String>,
+        val races: Boolean,
+        val holders: List<CalendarEvent>,
+    )
+
+    /** Whether [event] is a plan's: linked to one, or mapped by its record to a moved workout ([planned]). */
+    private fun isPlanned(
+        event: CalendarEvent,
+        planned: Set<Long>,
+    ): Boolean = event.planFolderId != null || event.planWorkoutId != null || event.id in planned
 
     private fun noTimeZone(input: LooseEditInput): String = if (input.destination == null) NO_TIME_ZONE_DELETE else MoveCheck.NO_TIME_ZONE
 

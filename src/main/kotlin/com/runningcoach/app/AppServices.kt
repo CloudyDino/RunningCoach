@@ -17,7 +17,8 @@ import java.time.Clock
  * `MockEngine` factory, an in-memory secret store, a temp-dir [prefs] and a fixed [clock]. Use one instance per app,
  * so [prefs] stays the single store whose updates are serialised. Blocking secret-store and preferences I/O runs on
  * [ioDispatcher], never on the UI thread, except through [prefsBlocking]. [calendarWorkoutEdits] is whether this platform
- * moves and deletes calendar workouts that are not part of a plan: the desktop does; the browser does not until it can
+ * moves and deletes calendar workouts that are not part of a plan. It is off unless a platform turns it on, so a new
+ * one never sends a write it cannot recover: the desktop's `Main.kt` turns it on; the browser leaves it off until it can
  * recover an interrupted write (web SPEC "Calendar workouts").
  */
 class AppServices(
@@ -28,7 +29,7 @@ class AppServices(
     val delayMillis: suspend (Long) -> Unit,
     val logger: (String) -> Unit,
     val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    val calendarWorkoutEdits: Boolean = true,
+    val calendarWorkoutEdits: Boolean = false,
 ) {
     /** A new intervals.icu client on a fresh engine; the caller owns and closes it. */
     fun clientFor(

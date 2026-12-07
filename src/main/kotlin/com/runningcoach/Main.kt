@@ -35,6 +35,7 @@ fun main() {
             Clock.systemDefaultZone(),
             { delay(it) },
             { System.err.println(it) },
+            calendarWorkoutEdits = true,
         )
     setDockIcon()
     val shortcuts = ShortcutRouter()
