@@ -58,7 +58,7 @@ header from browser code. Use same DTOs and preserve error/retry semantics.
   mismatched callbacks and remove callback parameters from browser history
   promptly. Never put tokens, API keys or the verifier into URLs, logs,
   exports or the public bundle. Default browser credential storage to the
-  tab/session; persistent remembering must be opt-in with a clear warning.
+  tab/session; persistent remembering must be opt-in.
 - A browser has no OS keyring. Browser storage and memory are accessible to
   same-origin scripts; persistent browser credentials are weaker than desktop keychain
   storage. A compromised deployment, XSS, malicious extension or shared device
@@ -84,14 +84,15 @@ header from browser code. Use same DTOs and preserve error/retry semantics.
   (`https://cloudydino.github.io/RunningCoach/` on Pages), removes the
   callback with `history.replaceState` before checking state, age (10
   minutes) and page, and only then exchanges the code. Credentials and the
-  account's ids live in `sessionStorage`; "Remember me on this browser" also
-  copies them to `localStorage` and turning it off, or disconnecting with
-  local data removed, deletes every remembered copy.
-- Every GitHub Pages project of `cloudydino.github.io` shares one origin, so
-  any page published there can read this app's `sessionStorage` (in the same
-  tab) and `localStorage`. The remember warning covers same-origin scripts;
-  publishing no other script-bearing project on that origin, or moving to a
-  dedicated origin, is a release decision.
+  account's ids live in `sessionStorage` by default. The opt-in "Remember me
+  on this device" checkbox (off by default, for API-key and OAuth sign-in)
+  also copies them to `localStorage`; unticking it removes every saved copy,
+  and disconnecting removes the credential from both and revokes OAuth
+  best-effort.
+- All GitHub Pages project sites of one account share a single origin and so
+  share browser storage; a remembered credential is readable by any script
+  served from that origin. The owner accepts this risk, so the option carries
+  no in-app warning.
 - Handle 429 and `Retry-After`, Cloudflare errors and unavailable data
   explicitly. The API does not expose Strava-sourced data and its Garmin
   policy can change; see the provider's API guide.
@@ -224,8 +225,7 @@ Wasm.
    plan outputs, reviews, write ordering, read-back and explicit error states.
    Never write simply because a screen loaded.
 3. API keys, OAuth tokens and PKCE verifiers are never in source, URLs, logs,
-   exported files or build artifacts; persistent storage is opt-in with
-   disclosure. Forget removes browser copies. OAuth callbacks reject invalid
+   exported files or build artifacts; persistent storage is opt-in. Forget removes browser copies. OAuth callbacks reject invalid
    state and are cleaned from browser history.
 4. Durable safety records survive refresh and browser restart, import/export
    round trips preserve all safety fields, and storage failure or ambiguous

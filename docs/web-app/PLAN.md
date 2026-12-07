@@ -90,7 +90,7 @@ Desktop effect: shared UI changes must remain equivalent on desktop.
 1. Add direct browser HTTP with API-key Basic and OAuth Bearer sign-in.
    Reuse the shared public-client PKCE flow when available, adapting its
    redirect callback for the browser and validating state. Default credentials
-   to session-only, with opt-in persistence and explicit security warnings.
+   to session-only, with opt-in persistence.
    Use fake upstream responses in automated tests; retain status/error and
    retry semantics.
 2. Port Compose resources, shell, navigation, settings, athlete/coach selection

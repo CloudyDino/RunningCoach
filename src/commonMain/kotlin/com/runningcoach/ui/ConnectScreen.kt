@@ -28,13 +28,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.runningcoach.ui.components.AppButton
-import com.runningcoach.ui.components.AppIcons
 import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.ErrorText
 import com.runningcoach.ui.components.Field
 import com.runningcoach.ui.components.Muted
 import com.runningcoach.ui.components.Notice
-import com.runningcoach.ui.components.Tone
 import com.runningcoach.ui.components.topGlow
 import com.runningcoach.ui.theme.Spacing
 
@@ -45,7 +43,7 @@ private val FormButtonHeight = 42.dp
 /**
  * The connect form: OAuth sign-in, or a masked API key and own athlete id. Coached athletes are added in Settings once
  * connected. [brand] heads it; [keyHelp] says where the key is kept and [connectingHelp] what to do while OAuth sign-in
- * waits. Where the platform offers it, a "remember" choice follows the key, with the risk of keeping it said in full.
+ * waits. Where the platform offers it, an opt-in "remember" choice follows the key; it covers OAuth sign-in too.
  */
 @Composable
 fun ConnectScreen(
@@ -118,13 +116,6 @@ fun ConnectScreen(
     }
 }
 
-/** What remembering a sign-in in this browser risks; shown whenever the choice is offered. */
-const val REMEMBER_WARNING =
-    "Remembering keeps your intervals.icu API key or sign-in token in this browser's storage until you disconnect. " +
-        "Browser storage is not a keychain: anyone using this browser profile, a malicious extension, or any script " +
-        "running on this site's address, including other pages published there, could read it and your training data. " +
-        "Only remember on a private device you trust."
-
 /** Off by default: credentials then last only until the tab closes. */
 @Composable
 private fun RememberChoice(
@@ -132,24 +123,17 @@ private fun RememberChoice(
     enabled: Boolean,
     onChange: (Boolean) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
-        Row(
-            Modifier.fillMaxWidth().toggleable(remember, enabled = enabled, role = Role.Checkbox, onValueChange = onChange),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.m),
-        ) {
-            Checkbox(
-                checked = remember,
-                onCheckedChange = null,
-                enabled = enabled,
-                colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary),
-            )
-            Text("Remember me on this browser", style = MaterialTheme.typography.bodyMedium)
-        }
-        Notice(
-            if (remember) REMEMBER_WARNING else "Not remembered: you stay signed in only until this tab closes. $REMEMBER_WARNING",
-            tone = if (remember) Tone.ATTENTION else Tone.NEUTRAL,
-            icon = if (remember) AppIcons.Warning else AppIcons.Info,
+    Row(
+        Modifier.fillMaxWidth().toggleable(remember, enabled = enabled, role = Role.Checkbox, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+    ) {
+        Checkbox(
+            checked = remember,
+            onCheckedChange = null,
+            enabled = enabled,
+            colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary),
         )
+        Text("Remember me on this device", style = MaterialTheme.typography.bodyMedium)
     }
 }

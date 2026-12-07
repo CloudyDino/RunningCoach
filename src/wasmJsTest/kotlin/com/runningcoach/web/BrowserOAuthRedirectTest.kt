@@ -115,7 +115,7 @@ class BrowserOAuthRedirectTest {
         started()
         val refused =
             assertIs<OAuthRedirect.Refused>(
-                callback("code=synthetic-code&state=synthetic-state", "https://cloudydino.github.io/OtherProject/").consume(),
+                callback("code=synthetic-code&state=synthetic-state", "https://cloudydino.github.io/another-page/").consume(),
             )
         assertEquals(BrowserOAuthRedirect.STALE_MESSAGE, refused.message)
     }

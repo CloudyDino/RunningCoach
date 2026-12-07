@@ -50,7 +50,7 @@ private fun storageRemove(
  * Browser credentials and the account's ids, kept in [session] (the tab's `sessionStorage`, gone when the tab closes)
  * and, only once the user opts in to [remember], also in [persistent] (`localStorage`, until they disconnect or opt
  * out). Opting out removes every persistent copy at once. Same-origin scripts can read both areas, so this is weaker
- * than a keychain; the connect form says so. Nothing here logs or exports a secret.
+ * than a keychain. Nothing here logs or exports a secret.
  */
 internal class BrowserCredentialStore(
     private val session: KeyValueStore,
