@@ -62,6 +62,20 @@ class IntervalsClientTest {
         }
 
     @Test
+    fun `folder update sends the complete document to the owner without a query`() =
+        runTest {
+            val body = """{"id":42,"name":"Plan","owner":{"name":"Runner"},"visibility":"PRIVATE","description":"New"}"""
+            server.onJson(HttpMethod.Put, "/athlete/$ATHLETE/folders/42", body = body)
+            val document = IntervalsJson.parseToJsonElement(body).jsonObject
+
+            assertEquals(document, client.updateFolderDocument(ATHLETE, 42, document))
+            val request = server.requests.single()
+            assertEquals("PUT" to "/athlete/$ATHLETE/folders/42", request.method to request.path)
+            assertEquals(emptyMap(), request.query)
+            assertEquals(document, IntervalsJson.parseToJsonElement(request.body).jsonObject)
+        }
+
+    @Test
     fun `every request carries basic auth and the app user agent`() =
         runTest {
             server.onJson(HttpMethod.Get, "/athlete/$ATHLETE", body = athleteJson)

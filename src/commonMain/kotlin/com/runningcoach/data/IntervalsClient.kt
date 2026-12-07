@@ -197,6 +197,13 @@ class IntervalsClient(
             getFolders(ownerId).firstOrNull { it.name == body.name }
         }
 
+    /** Writes a complete folder document; callers must retain and verify its unedited fields. */
+    internal suspend fun updateFolderDocument(
+        ownerId: String,
+        folderId: Long,
+        body: JsonObject,
+    ): JsonObject = put("/athlete/${segment(ownerId)}/folders/$folderId", body)
+
     /**
      * Creates a workout under [ownerId]; a transiently failed POST is re-sent only if the folder holds no workout
      * with the same day and name.

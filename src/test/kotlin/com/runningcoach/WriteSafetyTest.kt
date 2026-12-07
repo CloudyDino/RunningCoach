@@ -106,6 +106,12 @@ class WriteSafetyTest {
                     "\"/athlete/\${segment(ownerId)}/folders\"",
                     setOf("app/PlanWriter.kt"),
                 ),
+            "updateFolderDocument" to
+                Allowed(
+                    "put(",
+                    "\"/athlete/\${segment(ownerId)}/folders/\$folderId\"",
+                    emptySet(),
+                ),
             "createWorkout" to
                 Allowed(
                     "postWithDuplicateCheck(",
@@ -153,6 +159,7 @@ class WriteSafetyTest {
             "exchangeOAuthCode",
             "revokeOAuth",
             "createFolder",
+            "updateFolderDocument",
             "createWorkout",
             "updateWorkout",
             "applyTrainingPlan",
@@ -220,7 +227,7 @@ class WriteSafetyTest {
         Regex("""\b(?:put|post\w*|delete\w*)\s*[<(]|HttpMethod\.(?:Post|Put|Delete)\b""")
 
     /**
-     * The public functions of the client source [text] whose bodies (up to the next member function) match [sends], by
+     * The public or internal functions of the client source [text] whose bodies (up to the next member function) match [sends], by
      * default a POST, PUT or DELETE, directly or through member functions that do, private ones included: the client's
      * write methods, derived from its source rather than listed by hand.
      */
@@ -240,18 +247,18 @@ class WriteSafetyTest {
         return writers intersect clientBodies(text).keys
     }
 
-    /** Each public function of the client source [text] by name, with its body up to the next member function. */
-    private fun clientBodies(text: String): Map<String, String> = memberBodies(text, publicOnly = true)
+    /** Each externally callable function of the client source [text], with its body up to the next member function. */
+    private fun clientBodies(text: String): Map<String, String> = memberBodies(text, accessibleOnly = true)
 
     /** Each member function of the client source [text] by name, with its body up to the next member function. */
     private fun memberBodies(
         text: String,
-        publicOnly: Boolean = false,
+        accessibleOnly: Boolean = false,
     ): Map<String, String> {
         val functions = clientFunction.findAll(text).toList()
         return functions
             .withIndex()
-            .filter { (_, f) -> !publicOnly || f.groupValues[1].isEmpty() }
+            .filter { (_, f) -> !accessibleOnly || f.groupValues[1] in setOf("", "internal") }
             .associate { (i, f) ->
                 val end = functions.getOrNull(i + 1)?.range?.first ?: text.length
                 f.groupValues[2] to text.substring(f.range.last + 1, end)
@@ -616,9 +623,15 @@ class WriteSafetyTest {
         val newPost =
             "    suspend fun addNote(\n        id: String,\n    ): NoteDto =\n        postWithDuplicateCheck(\"/n\", id) { null }\n"
         val read = "    suspend fun getAthlete(id: String): AthleteDto = get(\"/athlete/\$id\")\n"
+        val internalWrite = "    internal suspend fun updateFolder(id: String, body: Any) = put<FolderDto>(\"/folder/\$id\", body)\n"
         val helper =
             "    private suspend inline fun <reified T : Any> put(\n        path: String,\n    ): T = withRetry(HttpMethod.Put, path)\n"
-        assertEquals(setOf("updateAthlete", "addNote"), clientWriteMethods(newWrite + read + newPost + helper))
+        assertEquals(
+            setOf("updateAthlete", "addNote", "updateFolder"),
+            clientWriteMethods(
+                newWrite + read + newPost + internalWrite + helper,
+            ),
+        )
         assertTrue(writeMethod.containsMatchIn("HttpMethod.Put"))
         assertTrue(removal.containsMatchIn("HttpMethod.Delete"))
         // However the method is spelled, and however the removal is referenced.
