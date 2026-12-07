@@ -3,11 +3,11 @@ package com.runningcoach.testing
 import kotlin.test.Test
 
 /**
- * The write-path matrix run against [ReferenceMoveWrite]. Copy this class for each ported write service, replacing the
- * adapter; keep one `@Test` per scenario.
+ * The write-path matrix run against [ReferenceSwapWrite]. Copy this class for each ported write service, replacing the
+ * adapter; keep one `@Test` per scenario. The separate-document lock scenario is in [BrowserOnlyWritePathTest].
  */
 class WritePathMatrixTest {
-    private val matrix = WritePathMatrix(ReferenceMoveWrite())
+    private val matrix = WritePathMatrix(ReferenceSwapWrite())
 
     @Test
     fun succeeds() = runHarnessTest { matrix.succeeds() }
@@ -16,20 +16,20 @@ class WritePathMatrixTest {
     fun concurrentWritesInTwoTabsCannotOverlap() = runHarnessTest { matrix.concurrentWritesInTwoTabsCannotOverlap() }
 
     @Test
-    fun lockHeldByAnotherBrowsingContextBlocksTheWrite() = runHarnessTest { matrix.lockHeldByAnotherBrowsingContextBlocksTheWrite() }
-
-    @Test
     fun staleReviewIsRefusedWithoutWriting() = runHarnessTest { matrix.staleReviewIsRefusedWithoutWriting() }
 
     @Test
-    fun readBackMismatchIsNotSuccess() = runHarnessTest { matrix.readBackMismatchIsNotSuccess() }
+    fun readBackMismatchIsUncertain() = runHarnessTest { matrix.readBackMismatchIsUncertain() }
 
     @Test
-    fun everyRejectedWriteStopsWithoutSuccess() = runHarnessTest { matrix.everyRejectedWriteStopsWithoutSuccess() }
+    fun everyRejectedWriteIsJudgedByWhatLanded() = runHarnessTest { matrix.everyRejectedWriteIsJudgedByWhatLanded() }
 
     @Test
     fun everyLandedWriteWithALostResponseIsReconciledOrUncertain() =
         runHarnessTest { matrix.everyLandedWriteWithALostResponseIsReconciledOrUncertain() }
+
+    @Test
+    fun crashAfterCommitIsRecordedAndReconciled() = runHarnessTest { matrix.crashAfterCommitIsRecordedAndReconciled() }
 
     @Test
     fun persistenceFailureIsNeverSuccess() = runHarnessTest { matrix.persistenceFailureIsNeverSuccess() }

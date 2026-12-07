@@ -74,6 +74,13 @@ object Faults {
             FakeIntervalsUpstream.error(status)
         }
 
+    /** The write lands, then a Cloudflare edge error page (HTML) replaces the response, as with a 524 origin timeout. */
+    fun landThenCloudflare(status: Int = 524) =
+        UpstreamBehavior {
+            proceed()
+            UpstreamResponse(status, "<html><body>synthetic cloudflare $status</body></html>", mapOf("Content-Type" to "text/html"))
+        }
+
     /** The write lands, then the connection drops before the response arrives. */
     fun landThenDisconnect(message: String = "synthetic disconnect after commit") =
         UpstreamBehavior {

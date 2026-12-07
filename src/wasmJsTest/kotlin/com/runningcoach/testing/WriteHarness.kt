@@ -126,11 +126,6 @@ internal class WriteHarness(
             releaseFrameLock(handle).await<JsAny?>()
         }
     }
-
-    private companion object {
-        /** Must match the lock-name prefix of [BrowserWriteGuard]. */
-        const val LOCK_PREFIX = "RunningCoach:"
-    }
 }
 
 /**
@@ -145,6 +140,20 @@ internal suspend fun <T> withWriteHarness(
     installIndexedDbIfNeeded(indexedDB, IDBObjectStore)
     installFakeLocksIfNeeded()
     val harness = WriteHarness(upstream, "runningcoach-harness-${Uuid.random()}", credential)
+    // Synthetic ids are fixed, so a lock leaked by an earlier test would turn later writes BUSY.
+    // Locks are released asynchronously, so allow a few macrotasks before calling one leaked.
+    val resources =
+        (
+            upstream.state.athletes.keys
+                .map(BrowserWriteResources::athlete) +
+                upstream.state.credentials.map { BrowserWriteResources.ownerLibrary(it.ownerId) }
+        ).distinct()
+    var leaked = resources
+    eventually {
+        leaked = resources.filterNot { lockIsFree("$LOCK_PREFIX$it").await<JsBoolean>().toBoolean() }
+        leaked.isEmpty()
+    }
+    check(leaked.isEmpty()) { "Write locks leaked by an earlier test are still held: $leaked" }
     try {
         return upstream.serveFetch { harness.block() }
     } finally {
@@ -173,6 +182,11 @@ internal suspend fun eventually(
     }
     return condition()
 }
+
+/** Must match the lock-name prefix of [BrowserWriteGuard]. */
+private const val LOCK_PREFIX = "RunningCoach:"
+
+private fun lockIsFree(name: String): Promise<JsBoolean> = js("navigator.locks.request(name, {ifAvailable: true}, lock => !!lock)")
 
 private fun hasDocument(): Boolean = js("typeof document !== 'undefined'")
 
