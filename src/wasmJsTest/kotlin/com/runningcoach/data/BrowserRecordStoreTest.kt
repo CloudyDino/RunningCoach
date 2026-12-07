@@ -3,7 +3,9 @@ package com.runningcoach.data
 import com.runningcoach.app.BrowserWriteGuard
 import com.runningcoach.app.BrowserWriteResources
 import com.runningcoach.app.installFakeLocksIfNeeded
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.await
 import kotlinx.coroutines.test.runTest
@@ -85,6 +87,21 @@ class BrowserRecordStoreTest {
                 assertTrue("invalid" in invalid.message.orEmpty())
             } finally {
                 deleteDatabase(name).await()
+            }
+        }
+
+    @Test
+    fun preferencesAccessPropagatesCancellationWhileStorageIsPending() =
+        runTest {
+            installIndexedDb(indexedDB, IDBObjectStore)
+            val originalOpen = hangDatabaseOpen()
+            try {
+                val access = BrowserPreferencesAccess(BrowserPreferencesStore("runningcoach-test-${Uuid.random()}"), "i1")
+                val load = async(start = CoroutineStart.UNDISPATCHED) { access.load() }
+                load.cancel()
+                assertFailsWith<CancellationException> { load.await() }
+            } finally {
+                restoreDatabaseOpen(originalOpen)
             }
         }
 
@@ -599,6 +616,19 @@ private fun writeMalformed(name: String): Promise<JsAny?> =
         })
         """,
     )
+
+private fun hangDatabaseOpen(): JsAny =
+    js(
+        """
+        (() => {
+            const original = globalThis.indexedDB.open;
+            globalThis.indexedDB.open = () => ({});
+            return original;
+        })()
+        """,
+    )
+
+private fun restoreDatabaseOpen(original: JsAny): Unit = js("{ globalThis.indexedDB.open = original; }")
 
 private fun injectQuotaFailure(): JsAny =
     js(
