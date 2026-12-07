@@ -662,6 +662,46 @@ class ScreenshotsTest {
     }
 
     /**
+     * The same AI week, every run read, with two more easy runs, so it is over the athlete's weekly limit (DOMAIN "§6 rule 1"): its one
+     * week card, opened, lists each workout it shortens with its cut and the week total, and Accept writes them all.
+     */
+    @Test
+    fun `render a calendar week over its limit with its week card open`() {
+        val e = DanielsMethod().bands(Vdot.vdot(TEN_K_M, MANUAL_TEN_K_SEC)).e.wireText()
+        val monday = today.plusWeeks(1).with(DayOfWeek.MONDAY)
+        val extra =
+            listOf(0 to 8010L, 2 to 8012L).map { (day, id) ->
+                val text = "- Easy 7mi $e Pace"
+                EventDto(
+                    id,
+                    "WORKOUT",
+                    "${monday.plusDays(day.toLong())}T00:00:00",
+                    "Easy Run",
+                    description = text,
+                    type = "Run",
+                    workoutDoc = IcuText.docDto(text, bothAmounts = true),
+                )
+            }
+        for ((name, width, theme) in listOf(Triple("dark-1440", 1440, "DARK"), Triple("light-720", 720, "LIGHT"))) {
+            var shown = false
+            render(
+                "$name-suggestions-calendar-week",
+                width,
+                AWAY_CARD_HEIGHT,
+                theme,
+                AppTab.SUGGESTIONS,
+                ownerSettings = anchored,
+                // Without its unreadable recovery run, as a week is judged for volume only once every run in it is read.
+                events = aiWeek().filterNot { it.name == "Recovery Run" } + extra,
+                applied = false,
+                steps = listOf { it.click(it.bounds("Review").center) },
+                inspect = { shown = it.mentions("scheduled,") && it.has("Accept") && it.mentions("Week total") },
+            )
+            assertTrue(shown, name)
+        }
+    }
+
+    /**
      * Next week's runs from an outside AI tool, as their own calendar events with no plan link: an easy run on the family
      * trip, a tempo then an interval session on consecutive days, a recovery run with no steps to read, an easy run paced
      * well beyond the athlete's 48:30 10K, and a long run past their recent longest.
