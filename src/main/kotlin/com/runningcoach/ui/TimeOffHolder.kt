@@ -154,14 +154,13 @@ class TimeOffHolder(
                     today to session.eventsOverlapping(today.minusDays(DAYS_BACK), today.plusDays(DAYS_AHEAD), athleteId)
                 } catch (e: IntervalsApiException) {
                     if (athleteId == session.selectedAthleteId.value) {
+                        val detail = loadErrorText(e, session)
                         mutableState.update {
                             it.copy(
                                 events = emptyList(),
-                                // "intervals.icu" once (COR-8).
-                                eventsError = "${AvailabilityService.COULD_NOT_READ}${loadErrorText(
-                                    e,
-                                    session,
-                                ).replaceFirst("intervals.icu ", "it ")}",
+                                eventsError =
+                                    AvailabilityService.COULD_NOT_READ +
+                                        if (session.client.oauth) detail else detail.replaceFirst("intervals.icu ", "it "),
                             )
                         }
                     }

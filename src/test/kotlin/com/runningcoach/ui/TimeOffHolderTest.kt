@@ -3,10 +3,12 @@ package com.runningcoach.ui
 import com.runningcoach.app.AppServices
 import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.AvailabilityService
+import com.runningcoach.data.ApiCredentials
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.AwayPeriodRecord
 import com.runningcoach.data.InjuryReportRecord
+import com.runningcoach.data.IntervalsClient
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
@@ -128,6 +130,49 @@ class TimeOffHolderTest {
                 holder.state.value.eventsError
                     .orEmpty()
                     .startsWith(AvailabilityService.COULD_NOT_READ),
+            )
+            session.close()
+        }
+
+    @Test
+    fun `OAuth revoked sign in guidance remains intact in time off`() =
+        runTest {
+            val server = FakeIntervalsServer()
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"timezone":"UTC"}""")
+            server.onJson(HttpMethod.Get, "/athlete/$OWNER/events", HttpStatusCode.Unauthorized, "{}")
+            val services =
+                AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler))
+            val client = IntervalsClient(server.engine, ApiCredentials("synthetic-token", true), IntervalsClient.BASE_URL, {}, {})
+            val session = AthleteSession(client, OWNER, listOf(OWNER), services)
+            val holder = TimeOffHolder(session, backgroundScope)
+            holder.load().join()
+
+            assertEquals(
+                "Couldn't read intervals.icu: Your sign-in expired or was revoked. Disconnect in Settings → Account, then sign in again.",
+                holder.state.value.eventsError,
+            )
+            session.close()
+        }
+
+    @Test
+    fun `OAuth coached athlete opt in guidance remains intact in time off`() =
+        runTest {
+            val athlete = "i900002"
+            val server = FakeIntervalsServer()
+            server.onJson(HttpMethod.Get, "/athlete/$athlete/training-plan", body = """{"timezone":"UTC"}""")
+            server.onJson(HttpMethod.Get, "/athlete/$athlete/events", HttpStatusCode.Forbidden, "{}")
+            val services =
+                AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler))
+            val client = IntervalsClient(server.engine, ApiCredentials("synthetic-token", true), IntervalsClient.BASE_URL, {}, {})
+            val session = AthleteSession(client, OWNER, listOf(OWNER, athlete), services) { if (it == athlete) "Alex" else it }
+            session.select(athlete)
+            val holder = TimeOffHolder(session, backgroundScope)
+            holder.load().join()
+
+            assertEquals(
+                "Couldn't read intervals.icu: Alex hasn't allowed apps used by their coach to see their data. " +
+                    "They can turn it on in intervals.icu Settings → Apps.",
+                holder.state.value.eventsError,
             )
             session.close()
         }

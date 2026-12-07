@@ -78,7 +78,7 @@ class DashboardHolderTest {
             yield()
             holder.refresh().join()
             assertEquals(
-                "Your intervals.icu sign-in has expired or was revoked. Sign in again. Disconnect in Settings → Account first.",
+                "Your sign-in expired or was revoked. Disconnect in Settings → Account, then sign in again.",
                 holder.state.value.error,
             )
             assertFalse(

@@ -449,7 +449,7 @@ class ConnectHolder(
         if (e.status == 403 && state.value.oauth) {
             "intervals.icu refused athlete $id (HTTP 403). Ask them to allow their coach's apps to access their data in Settings → Apps."
         } else if (e.status == 401 && state.value.oauth) {
-            "Your intervals.icu sign-in has expired or was revoked. Sign in again. Disconnect in Settings → Account first."
+            OAUTH_SIGN_IN_EXPIRED
         } else if (e.status in REJECTED_STATUSES && state.value.oauth) {
             "intervals.icu refused athlete id $id (HTTP ${e.status}). Check the id, or that this sign-in can read that athlete."
         } else if (e.status in REJECTED_STATUSES) {

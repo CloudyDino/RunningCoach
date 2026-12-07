@@ -70,7 +70,7 @@ internal fun loadErrorText(
         }
     return when {
         session?.client?.oauth == true && status == HTTP_UNAUTHORIZED ->
-            "Your intervals.icu sign-in has expired or was revoked. Sign in again. Disconnect in Settings → Account first."
+            OAUTH_SIGN_IN_EXPIRED
         session?.client?.oauth == true && status == HTTP_FORBIDDEN && athlete != null ->
             "${session.athleteName(athlete)} hasn't allowed apps used by their coach to see their data. " +
                 "They can turn it on in intervals.icu Settings → Apps."
@@ -88,6 +88,7 @@ private const val HTTP_UNAUTHORIZED = 401
 private const val HTTP_FORBIDDEN = 403
 private const val HTTP_TOO_MANY_REQUESTS = 429
 private const val HTTP_SERVER_ERROR = 500
+internal const val OAUTH_SIGN_IN_EXPIRED = "Your sign-in expired or was revoked. Disconnect in Settings → Account, then sign in again."
 
 /** A load step that failed outside intervals.icu; [message] is shown to the user. */
 internal class LoadException(

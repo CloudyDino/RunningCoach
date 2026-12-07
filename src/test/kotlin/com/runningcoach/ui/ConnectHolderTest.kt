@@ -425,6 +425,24 @@ class ConnectHolderTest {
         }
 
     @Test
+    fun `OAuth add athlete with revoked sign in explains how to reconnect`() =
+        runTest {
+            PreferencesStore(prefsFile).save(AppPreferences(ownerAthleteId = "i900001", oauthSignIn = true))
+            secrets.entries[OAUTH_TOKEN_ACCOUNT] = "synthetic-oauth-token"
+            server.onJson(HttpMethod.Get, "/athlete/i900002", HttpStatusCode.Unauthorized, "{}")
+            val holder = holder(this)
+            holder.restore().join()
+            holder.onAddAthleteInput("i900002")
+            holder.addCoached().join()
+            assertEquals(
+                "Your sign-in expired or was revoked. Disconnect in Settings → Account, then sign in again.",
+                holder.state.value.athleteError,
+            )
+            holder.state.value.session
+                ?.close()
+        }
+
+    @Test
     fun `replace key refuses an OAuth session`() =
         runTest {
             PreferencesStore(prefsFile).save(AppPreferences(ownerAthleteId = "i900001", oauthSignIn = true))
