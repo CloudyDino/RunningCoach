@@ -6,6 +6,8 @@ import com.runningcoach.data.DeletionState
 import com.runningcoach.data.EventDto
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.PlanRecord
+import com.runningcoach.data.PreferenceResources
+import com.runningcoach.data.loadScoped
 import com.runningcoach.domain.AcceptedDeviation
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CheckNames
@@ -592,7 +594,8 @@ class WorkoutDeleteService(
     /**
      * The browser's [reconcile], for every athlete: their pending deletions settled ([reconcilePending]), then the
      * unfinished ones the plan records hold without a browser reservation, as on desktop, each reserved while it is
-     * settled and released however that ends. Preferences can be read for that only once no browser write is pending.
+     * settled and released however that ends. Each plan's record is read on its own, scoped to that plan, so a pending
+     * write elsewhere does not stop it; a plan with a pending write of its own waits for that write to settle.
      */
     private suspend fun reconcileRecovered(recovery: WorkoutDeleteRecovery): Boolean {
         var changed = false
@@ -604,14 +607,24 @@ class WorkoutDeleteService(
                 else -> Unit
             }
         }
-        val prefs =
+        val folders =
             try {
-                session.verificationPreferences.preferencesIo("read") { it.load() }
-            } catch (e: PreferencesException) {
+                session.ownerFolders().map { it.id }
+            } catch (e: IntervalsApiException) {
                 session.calendarEditLog("Workout deletions not settled: ${e.message}")
                 return changed
             }
-        for ((athleteId, deletions) in unfinished(prefs.plans.values).groupBy({ it.first }, { it.second })) {
+        val records =
+            folders.mapNotNull { folderId ->
+                val scope = setOf(PreferenceResources.plan("$folderId"), WriteReservations.plan(session.ownerId, folderId))
+                try {
+                    session.verificationPreferences.preferencesIo("read") { it.loadScoped(scope) }.plans["$folderId"]
+                } catch (e: PreferencesException) {
+                    session.calendarEditLog("Workout deletions in plan $folderId not settled: ${e.message}")
+                    null
+                }
+            }
+        for ((athleteId, deletions) in unfinished(records).groupBy({ it.first }, { it.second })) {
             val settled =
                 session.writes.runOrBusy(athleteId, false) {
                     var any = false

@@ -260,6 +260,55 @@ class BrowserCalendarEditsTest {
         }
 
     @Test
+    fun pendingEditsForAnotherAthleteOrPlanDoNotBlockAPreview() =
+        runHarnessTest {
+            withEdits { session, journal ->
+                val moves = BrowserMoveRecovery(journal)
+                val deletes = BrowserWorkoutDeleteRecovery(journal)
+                val edits = BrowserCalendarEdits(session, journal)
+                val previews =
+                    suspend {
+                        assertEquals(MoveEntryStatus.Enabled, edits.moves.entryStatus(PLAN_FOLDER, EDITED_WORKOUT, RUNNER))
+                        edits.moves.ready(MOVE_DESTINATION)
+                        assertEquals(MoveEntryStatus.Enabled, edits.deletes.entryStatus(PLAN_FOLDER, EDITED_WORKOUT, RUNNER))
+                        edits.deletes.ready()
+                    }
+                // Another athlete's pending move.
+                val other = assertNotNull(moves.begin(BLOCKING_RUNNER, COACH, OTHER_FOLDER, 5_101L, TODAY, listOf(5_101L)))
+                previews()
+                assertTrue(moves.finish(other))
+                // The same athlete's pending deletion in another plan.
+                val elsewhere = assertNotNull(deletes.begin(RUNNER, COACH, OTHER_FOLDER, 5_101L, null))
+                previews()
+                assertTrue(deletes.finish(elsewhere))
+                // A pending move in this plan does hold its preview back.
+                val here =
+                    assertNotNull(moves.begin(RUNNER, COACH, PLAN_FOLDER, SWAPPED_WORKOUT, SWAP_DESTINATION, listOf(SWAPPED_WORKOUT)))
+                assertIs<MovePreviewResult.Failure>(edits.moves.preview(PLAN_FOLDER, EDITED_WORKOUT, MOVE_DESTINATION, RUNNER))
+                assertIs<DeletePreviewResult.Failure>(edits.deletes.check(PLAN_FOLDER, EDITED_WORKOUT, RUNNER))
+                assertTrue(moves.finish(here))
+            }
+        }
+
+    @Test
+    fun anImportedDeletionIsSettledWhileAnotherAthletesWriteIsPending() =
+        runHarnessTest {
+            withEdits { session, journal ->
+                val pending = DeletedWorkoutRecord("2026-12-08", RUNNER, EDITED_EVENT, DeletionState.PENDING)
+                BrowserPreferencesAccess(BrowserPreferencesStore(databaseName), COACH).update { p ->
+                    val record = p.plans.getValue("$PLAN_FOLDER")
+                    p.copy(plans = p.plans + ("$PLAN_FOLDER" to record.copy(deletedWorkouts = mapOf(EDITED_WORKOUT to pending))))
+                }
+                val threshold = BrowserThresholdRecovery(journal)
+                val held = assertNotNull(threshold.begin(BLOCKING_RUNNER, RUN_SETTINGS + 2, 4.0))
+                // Its event is still there, so nothing was removed and the pending deletion is dropped.
+                assertTrue(BrowserCalendarEdits(session, journal).deletes.reconcile(RUNNER))
+                assertTrue(threshold.finish(held))
+                assertNull(storedRecord().deletedWorkouts[EDITED_WORKOUT])
+            }
+        }
+
+    @Test
     fun recordingFailuresBeforeTheFirstRequestReleaseTheReservation() =
         runHarnessTest {
             withEdits { session, journal ->

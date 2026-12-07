@@ -192,7 +192,8 @@ user, and recording the writes only after the first has landed.
 `BrowserCalendarEditsTest` covers the explicit "I checked intervals.icu"
 release, settling a landed move, mapping an event that lost its plan link,
 Busy from another tab while a write is in flight, every athlete's pending
-edits, releasing a reservation that sent nothing, and the browser default that
+edits, previews and imported deletions unaffected by another athlete's or
+plan's pending write, releasing a reservation that sent nothing, and the browser default that
 refuses to send.
 
 ## Running

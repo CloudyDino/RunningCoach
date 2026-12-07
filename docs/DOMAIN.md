@@ -825,16 +825,17 @@ move again under the athlete's write lock and stops, with a fresh preview, if an
   added twice. app default (no book source)
 
 **Browser recovery.** A move is reserved in the browser's write journal before its first read: its plan slots' folder
-workouts and the plan record, the only preferences it writes. Once checked, the reservation adds each event it writes, by
-its plan link, and records every PUT with the fields it sends and replaces, before the first is sent; if that record
+workouts and the plan record, the only preferences it writes. Once checked, the reservation adds each event it writes,
+by its plan link, and records every PUT with the fields it sends and replaces, before the first is sent; if that record
 fails, the reservation is released, as nothing was sent. A PUT that fails is read once: shown landed, the move goes on;
-otherwise nothing is restored or sent again, and the move stays pending, blocking any other write to those slots,
-events and plan record. A swap is four PUTs, so it can stop part-way. The next review settles every athlete's pending
-moves, each under that athlete's write lock, from GET requests alone: nothing sent releases it, and every write reading
-back as sent records the move (moved workouts, deviations and the event map, applied once) and releases it. Anything
-else stays pending until the user checks intervals.icu and confirms; the app then maps any written event that lost its
-plan link, releases the move with no write, lists each object as moved, as before or changed, and warns that the
-original request could still arrive. Desktop keeps the restore behaviour above. app default (no book source)
+otherwise nothing is restored or sent again, and the move stays pending, blocking any other write to those slots, events
+and plan record and that plan's previews; previews of other plans and athletes go on. A swap is four PUTs, so it can
+stop part-way. The next review settles every athlete's pending moves, each under that athlete's write lock, from GET
+requests alone: nothing sent releases it, and every write reading back as sent records the move (moved workouts,
+deviations and the event map, applied once) and releases it. Anything else stays pending until the user checks
+intervals.icu and confirms; the app then maps any written event that lost its plan link, releases the move with no
+write, lists each object as moved, as before or changed, and warns that the original request could still arrive. Desktop
+keeps the restore behaviour above. app default (no book source)
 
 **Manual check M3** (for the user to run in intervals.icu, on a scratch synthetic athlete only; never run by the tests):
 apply a small plan built by the app, then (1) move one future workout to an empty date and confirm the event keeps its
@@ -920,18 +921,18 @@ without a valid time zone. Past workouts stay missed; there is no skip and no un
 
 **Browser recovery.** A deletion is reserved in the browser's write journal before its first read: the folder workout,
 its calendar event by its plan link, and the plan record. Before each removal is sent the journal records which one may
-be in flight, the calendar event's or the folder workout's; if recording the first fails, the reservation is released, as
-nothing was sent. A removal whose outcome stays unknown is never sent again: it stays pending, and an event still there
-no longer drops the pending deletion, since the request could still arrive. Nothing runs past a cancellation; the
+be in flight, the calendar event's or the folder workout's; if recording the first fails, the reservation is released,
+as nothing was sent. A removal whose outcome stays unknown is never sent again: it stays pending, and an event still
+there no longer drops the pending deletion, since the request could still arrive. Nothing runs past a cancellation; the
 recorded phase covers a closed or crashed tab instead. The next review settles every athlete's pending deletions, each
 under that athlete's write lock, from GET requests alone: nothing sent releases it, an event found gone records the
 deletion as above (then **Retry** removes the folder workout), and a folder workout found gone completes it. Anything
 else stays pending until the user checks intervals.icu and confirms: an event still there then drops the pending
 deletion, a folder workout still there is left for Retry, and the app warns that the original request could still
-arrive. Unfinished deletions the plan records hold without a browser reservation, such as one imported from desktop,
-are then settled as on desktop, each reserved while it is read and released however that ends. While any browser write
-is still pending, the browser preferences store refuses plain reads, so those are settled only once every pending move
-and deletion is settled or confirmed. app default (no book source)
+arrive. Unfinished deletions the plan records hold without a browser reservation, such as one imported from desktop, are
+then settled as on desktop, each reserved while it is read and released however that ends. Each plan's record is read on
+its own for that, so a pending write elsewhere does not hold it back; a plan with a pending write of its own waits for
+it. app default (no book source)
 
 **Manual check M5, items 6 and 7** (for the user to run in intervals.icu, on a scratch synthetic athlete only; never run
 by the tests): (6) delete a future workout of an applied app plan and confirm both the calendar event and the folder
