@@ -16,7 +16,9 @@ import java.time.Clock
  * Everything the app reaches outside itself. Only `Main.kt` builds the production instance, so tests supply a
  * `MockEngine` factory, an in-memory secret store, a temp-dir [prefs] and a fixed [clock]. Use one instance per app,
  * so [prefs] stays the single store whose updates are serialised. Blocking secret-store and preferences I/O runs on
- * [ioDispatcher], never on the UI thread, except through [prefsBlocking].
+ * [ioDispatcher], never on the UI thread, except through [prefsBlocking]. [calendarWorkoutEdits] is whether this platform
+ * moves and deletes calendar workouts that are not part of a plan: the desktop does; the browser does not until it can
+ * recover an interrupted write (web SPEC "Calendar workouts").
  */
 class AppServices(
     val engineFactory: () -> HttpClientEngine,
@@ -26,6 +28,7 @@ class AppServices(
     val delayMillis: suspend (Long) -> Unit,
     val logger: (String) -> Unit,
     val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    val calendarWorkoutEdits: Boolean = true,
 ) {
     /** A new intervals.icu client on a fresh engine; the caller owns and closes it. */
     fun clientFor(
