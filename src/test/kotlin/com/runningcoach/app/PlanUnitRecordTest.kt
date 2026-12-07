@@ -13,6 +13,7 @@ import com.runningcoach.domain.PlanVerifier
 import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.testing.IcuText
 import com.runningcoach.testing.PlanFixtures
+import kotlinx.datetime.toJavaLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
@@ -44,7 +45,7 @@ class PlanUnitRecordTest {
         record: PlanRecord,
         paceUnits: String? = null,
     ) = AnalysisService.classify(
-        FolderSnapshot(FOLDER_ID, plan.spec.name, plan.spec.folderStart),
+        FolderSnapshot(FOLDER_ID, plan.spec.name, plan.spec.folderStart.toJavaLocalDate()),
         IcuText.readBack(plan, paceUnits).map { it.copy(folderId = FOLDER_ID) },
         record,
     )
@@ -104,7 +105,7 @@ class PlanUnitRecordTest {
             {"ownerAthleteId": "$OWNER", "coachedAthleteIds": [],
              "plans": {"$FOLDER_ID": {"folderId": $FOLDER_ID, "ownerId": "$OWNER", "athleteId": "$ATHLETE", "method": "DANIELS",
                                       "raceDate": "${plan.spec.raceDate}", "raceDistanceMeters": 10000.0,
-                                      "requestedStartDate": "${plan.spec.startDate}", "origin": "GENERATED"}},
+                                      "requestedStartDate": "${plan.spec.startDate.toJavaLocalDate()}", "origin": "GENERATED"}},
              "display": {"units": "KILOMETRES", "theme": "DARK"}}
             """.trimIndent(),
         )

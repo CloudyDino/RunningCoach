@@ -28,7 +28,7 @@ class GenerateNeverThrowsTest {
             )
         val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec
 
-        assertEquals(LocalDate.of(2027, 3, 8), spec.startDate)
+        assertEquals(LocalDate.of(2027, 3, 8), spec.startDate.toJavaLocalDate())
         val plan = PlanGenerator.generate(spec)
         plan.workouts.filter { it.kind == WorkoutKind.EASY || it.kind == WorkoutKind.LONG }.forEach {
             assertTrue(PlanFixtures.leaves(it).first().volume(method.volumeUnit) >= method.easyRunMinimum - EPSILON, "AC 39 $it")

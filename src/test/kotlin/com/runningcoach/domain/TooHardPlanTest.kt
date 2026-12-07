@@ -81,7 +81,13 @@ class TooHardPlanTest {
 
     private fun analysed(plan: GeneratedPlan): AnalysedPlan {
         val spec = plan.spec
-        return WorkoutClassifier.classify(plan.previewFolder, plan.written(), method, spec.raceDate, requestedStartDate = spec.startDate)
+        return WorkoutClassifier.classify(
+            plan.previewFolder,
+            plan.written(),
+            method,
+            spec.raceDate,
+            requestedStartDate = spec.startDate.toJavaLocalDate(),
+        )
     }
 
     /**
@@ -195,7 +201,7 @@ class TooHardPlanTest {
         assertEquals(listOf(RealignOption.REBUILD), proposal.options, "no layoff, no shift")
         assertEquals(RealignOption.REBUILD, proposal.option)
         val rebuilt = assertNotNull(proposal.plan, "${proposal.failingChecks}").spec
-        assertEquals(today, rebuilt.startDate)
+        assertEquals(today, rebuilt.startDate.toJavaLocalDate())
         assertEquals(Analytics.volumeBasis(history, today, unit, emptyList(), emptyList()).currentVolume, rebuilt.currentVolume)
         assertTrue(card.writable, "${proposal.failingChecks}")
     }
@@ -208,7 +214,7 @@ class TooHardPlanTest {
         val card = realignCards(input(plan, history)).single()
 
         assertEquals(tooHardReason("tomorrow", ran(40)), card.reason)
-        assertEquals(today.plusDays(1), assertNotNull(proposalOf(card).plan).spec.startDate)
+        assertEquals(today.plusDays(1), assertNotNull(proposalOf(card).plan).spec.startDate.toJavaLocalDate())
     }
 
     @Test
@@ -651,7 +657,7 @@ class TooHardPlanTest {
                 plan.written().filterNot { it.day in 7..13 },
                 method,
                 plan.spec.raceDate,
-                requestedStartDate = plan.spec.startDate,
+                requestedStartDate = plan.spec.startDate.toJavaLocalDate(),
             )
         assertEquals(0.0, emptied.weekVolume(1))
         val history = pre + followed(emptied, 0.4, today)

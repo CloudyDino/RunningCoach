@@ -9,6 +9,7 @@ import com.runningcoach.domain.rules.RealignRule
 import com.runningcoach.domain.rules.RuleDraft
 import com.runningcoach.domain.rules.VolumeRules
 import com.runningcoach.domain.rules.runningVolume
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 
@@ -58,7 +59,7 @@ object RulesEngine {
                 plan.written(),
                 spec.method,
                 spec.raceDate,
-                requestedStartDate = spec.startDate,
+                requestedStartDate = spec.startDate.toJavaLocalDate(),
                 distanceUnit = spec.distanceUnit,
             )
         return planChecks(analysed, today, spec.runsPerWeek, spec.volumeCeiling, spec.raceDate, spec.basis, plan.intent)

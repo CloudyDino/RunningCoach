@@ -7,6 +7,7 @@ import com.runningcoach.testing.PlanFixtures.day
 import com.runningcoach.testing.PlanFixtures.plans
 import com.runningcoach.testing.PlanFixtures.spec
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
@@ -54,7 +55,7 @@ class AwayPlanTest {
                 val plan = PlanGenerator.generate(spec)
                 AwayChecks.assertAwayPlan(plan, PlanGenerator.generate(spec.copy(availability = PlanAvailability.NONE)))
             } catch (e: AssertionError) {
-                throw AssertionError("start ${spec.startDate.dayOfWeek}: ${e.message}", e)
+                throw AssertionError("start ${spec.startDate.toJavaLocalDate().dayOfWeek}: ${e.message}", e)
             }
         }
     }
@@ -284,7 +285,16 @@ class AwayPlanTest {
                         day(0, SUNDAY)..day(0, SUNDAY),
                     ),
             )
-        val thursday = spec(request).let { it.copy(startDate = it.startDate.with(TemporalAdjusters.nextOrSame(THURSDAY))) }
+        val thursday =
+            spec(request).let {
+                it.copy(
+                    startDate =
+                        it.startDate
+                            .toJavaLocalDate()
+                            .with(TemporalAdjusters.nextOrSame(THURSDAY))
+                            .toKotlinLocalDate(),
+                )
+            }
         val plan = PlanGenerator.generate(thursday)
         val noAway = PlanGenerator.generate(thursday.copy(availability = PlanAvailability.NONE))
         val leadIn = { p: GeneratedPlan -> p.workouts.filter { it.weekIndex == 0 } }

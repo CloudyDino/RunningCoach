@@ -153,7 +153,18 @@ class PlanGeneratorPropertiesTest {
         val current = checkNotNull(request.basis.currentVolume)
         val base = PlanFixtures.planAt(request, minOf(case.ceiling * current, PlanFixtures.GENEROUS_CEILING)).spec
         // A start after the base's Monday has the race date and full weeks of the plan started the next Monday.
-        val nextMonday = PlanGenerator.generate(base.copy(startDate = base.startDate.plusWeeks(1), weeks = base.weeks - 1))
+        val nextMonday =
+            PlanGenerator.generate(
+                base.copy(
+                    startDate =
+                        base.startDate
+                            .toJavaLocalDate()
+                            .plusWeeks(1)
+                            .toKotlinLocalDate(),
+                    weeks =
+                        base.weeks - 1,
+                ),
+            )
 
         PlanFixtures.forEachStartWeekday(base) { spec ->
             try {
@@ -170,7 +181,7 @@ class PlanGeneratorPropertiesTest {
                     assertEquals(taperAndRaceWeeks(nextMonday), taperAndRaceWeeks(plan), "AC 135 taper and race weeks")
                 }
             } catch (e: AssertionError) {
-                throw AssertionError("start ${spec.startDate.dayOfWeek}: ${e.message}", e)
+                throw AssertionError("start ${spec.startDate.toJavaLocalDate().dayOfWeek}: ${e.message}", e)
             }
         }
     }
@@ -199,7 +210,7 @@ class PlanGeneratorPropertiesTest {
                 DownWeekChecks.assertDownWeeks(plan, PlanGenerator.generate(spec.copy(downWeekEvery = null)))
                 PlanFixtures.assertIntentHolds(plan)
             } catch (e: AssertionError) {
-                throw AssertionError("start ${spec.startDate.dayOfWeek}: ${e.message}", e)
+                throw AssertionError("start ${spec.startDate.toJavaLocalDate().dayOfWeek}: ${e.message}", e)
             }
         }
     }
@@ -225,7 +236,7 @@ class PlanGeneratorPropertiesTest {
                 )
             }
         val plainSpec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(plain)).spec
-        val stretches = AWAY_STRETCHES.getValue(case.stretch)(plainSpec.peakWeekIndex + 1, plainSpec.endDate)
+        val stretches = AWAY_STRETCHES.getValue(case.stretch)(plainSpec.peakWeekIndex + 1, plainSpec.endDate.toJavaLocalDate())
         val request = plain.copy(availability = PlanFixtures.away(*stretches.toTypedArray()))
         val base = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request), "AC 48").spec
 
@@ -236,7 +247,7 @@ class PlanGeneratorPropertiesTest {
                     PlanGenerator.generate(spec.copy(availability = PlanAvailability.NONE)),
                 )
             } catch (e: AssertionError) {
-                throw AssertionError("start ${spec.startDate.dayOfWeek}: ${e.message}", e)
+                throw AssertionError("start ${spec.startDate.toJavaLocalDate().dayOfWeek}: ${e.message}", e)
             }
         }
     }
@@ -280,7 +291,7 @@ class PlanGeneratorPropertiesTest {
                     assertEquals(downWeeks(noLimitedWeekday), downWeeks(plan), "AC 197 down weeks with a limited weekday")
                 }
             } catch (e: AssertionError) {
-                throw AssertionError("start ${spec.startDate.dayOfWeek}: ${e.message}", e)
+                throw AssertionError("start ${spec.startDate.toJavaLocalDate().dayOfWeek}: ${e.message}", e)
             }
         }
     }
@@ -350,7 +361,9 @@ class PlanGeneratorPropertiesTest {
         assertEquals(case.planType, plan.intent.planType)
         assertNull(plan.laterRaceNote, "AC 49")
         assertTrue(plan.workouts.none { it.kind == WorkoutKind.RACE }, "no race")
-        plan.workouts.forEach { assertTrue(it.date in spec.startDate..spec.endDate, "AC 128 outside the plan: $it") }
+        plan.workouts.forEach {
+            assertTrue(it.date in spec.startDate.toJavaLocalDate()..spec.endDate.toJavaLocalDate(), "AC 128 outside the plan: $it")
+        }
         assertEquals(plan.workouts.sortedBy { it.day }, plan.workouts, "workouts in day order")
         assertEquals(List(spec.leadInWeeks) { null } + List(spec.fullWeeks) { PlanPhaseName.BASE }, plan.weeks.map { it.phase }, "phases")
         plan.workouts.filter { it.kind == WorkoutKind.EASY || it.kind == WorkoutKind.LONG }.forEach {
@@ -537,12 +550,15 @@ class PlanGeneratorPropertiesTest {
         val raceWeek = spec.weeks - 1
         val nonRace = plan.workouts.filter { it.kind != WorkoutKind.RACE }
         val weekVolume = { week: Int -> PlanFixtures.weekStepVolume(plan, week, unit) }
-        val folder = spec.folderStart
+        val folder = spec.folderStart.toJavaLocalDate()
         val lead = leadInWeeks(spec)
 
         assertEquals(DayOfWeek.MONDAY, folder.dayOfWeek, "AC 129 folder start")
-        assertTrue(!folder.isAfter(spec.startDate) && folder.plusWeeks(1).isAfter(spec.startDate), "AC 129 $folder for ${spec.startDate}")
-        plan.workouts.forEach { assertTrue(!it.date.isBefore(spec.startDate), "AC 131 before the start: $it") }
+        assertTrue(
+            !folder.isAfter(spec.startDate.toJavaLocalDate()) && folder.plusWeeks(1).isAfter(spec.startDate.toJavaLocalDate()),
+            "AC 129 $folder for ${spec.startDate.toJavaLocalDate()}",
+        )
+        plan.workouts.forEach { assertTrue(!it.date.isBefore(spec.startDate.toJavaLocalDate()), "AC 131 before the start: $it") }
         plan.workouts.forEach { assertEquals(ChronoUnit.DAYS.between(folder, it.date).toInt(), it.day, "AC 131 day offset of $it") }
         assertEquals(plan.workouts.sortedBy { it.day }, plan.workouts, "workouts in day order")
         plan.workouts.forEach { assertEquals(PlanFixtures.stepVolume(it, unit), it.volume, 1e-6, "reported volume of $it") }
@@ -557,7 +573,7 @@ class PlanGeneratorPropertiesTest {
         val runDays = plan.workouts.filter { it.weekIndex == lead }.map { it.date.dayOfWeek }
         assertEquals(case.runsPerWeek, runDays.size, "AC 58 runs in full week 1")
         val started = { week: Int, day: DayOfWeek ->
-            !folder.plusWeeks(week.toLong()).with(TemporalAdjusters.nextOrSame(day)).isBefore(spec.startDate)
+            !folder.plusWeeks(week.toLong()).with(TemporalAdjusters.nextOrSame(day)).isBefore(spec.startDate.toJavaLocalDate())
         }
         for (week in 0 until raceWeek) {
             val workouts = plan.workouts.filter { it.weekIndex == week }
@@ -650,7 +666,7 @@ class PlanGeneratorPropertiesTest {
     }
 
     /** 1 when [spec] starts after its folder Monday, so week 0 is a partial lead-in week, else 0. */
-    private fun leadInWeeks(spec: PlanSpec): Int = if (spec.startDate.dayOfWeek == DayOfWeek.MONDAY) 0 else 1
+    private fun leadInWeeks(spec: PlanSpec): Int = if (spec.startDate.toJavaLocalDate().dayOfWeek == DayOfWeek.MONDAY) 0 else 1
 
     /**
      * AC 44-46, 51, 53-56, 81 and 133: week 1 and the lead-in, the rise from week to week, the per-run guard, the
@@ -1186,7 +1202,17 @@ class PlanGeneratorPropertiesTest {
 
         val belowMinimum = PlanFixtures.minimumCeiling(request) - ProgressionRule.volumeStep(spec.method.volumeUnit)
 
-        assertThrows<IllegalArgumentException> { PlanGenerator.generate(spec.copy(startDate = spec.startDate.plusWeeks(1))) }
+        assertThrows<IllegalArgumentException> {
+            PlanGenerator.generate(
+                spec.copy(
+                    startDate =
+                        spec.startDate
+                            .toJavaLocalDate()
+                            .plusWeeks(1)
+                            .toKotlinLocalDate(),
+                ),
+            )
+        }
         assertThrows<IllegalArgumentException> { PlanGenerator.generate(spec.copy(weeks = spec.weeks + 1)) }
         assertThrows<IllegalArgumentException> { PlanGenerator.generate(spec.copy(volumeCeiling = belowMinimum)) }
     }
@@ -1195,9 +1221,23 @@ class PlanGeneratorPropertiesTest {
     fun `the safe-ramp peak of a plan too short for a build week is its current volume, without throwing`() {
         val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(PlanFixtures.request(DanielsMethod()))).spec
         // A marathon's race week and two taper weeks from a Monday, and the same weeks after a Tuesday lead-in: no build week.
-        val race = PlanGoal.Race(spec.startDate.plusDays(12).toKotlinLocalDate(), MARATHON_M)
+        val race =
+            PlanGoal.Race(
+                spec.startDate
+                    .toJavaLocalDate()
+                    .plusDays(12)
+                    .toKotlinLocalDate(),
+                MARATHON_M,
+            )
         val monday = spec.copy(goal = race, weeks = 3)
-        val tuesday = monday.copy(startDate = monday.startDate.plusDays(1))
+        val tuesday =
+            monday.copy(
+                startDate =
+                    monday.startDate
+                        .toJavaLocalDate()
+                        .plusDays(1)
+                        .toKotlinLocalDate(),
+            )
 
         for (short in listOf(monday, tuesday)) {
             assertEquals(0, short.buildWeeks, "${short.startDate}")

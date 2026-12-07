@@ -49,6 +49,7 @@ import com.runningcoach.domain.hasLabel
 import com.runningcoach.domain.leaves
 import com.runningcoach.domain.volume
 import com.runningcoach.domain.wireText
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -317,8 +318,18 @@ object PlanFixtures {
         base: PlanSpec,
         block: (PlanSpec) -> Unit,
     ) {
-        require(base.startDate.dayOfWeek == DayOfWeek.MONDAY) { "Base start ${base.startDate} is not a Monday" }
-        DayOfWeek.entries.forEach { block(base.copy(startDate = base.startDate.with(TemporalAdjusters.nextOrSame(it)))) }
+        require(base.startDate.dayOfWeek == kotlinx.datetime.DayOfWeek.MONDAY) { "Base start ${base.startDate} is not a Monday" }
+        DayOfWeek.entries.forEach {
+            block(
+                base.copy(
+                    startDate =
+                        base.startDate
+                            .toJavaLocalDate()
+                            .with(TemporalAdjusters.nextOrSame(it))
+                            .toKotlinLocalDate(),
+                ),
+            )
+        }
     }
 
     /** The plan for [request] with its ceiling set to [ceilingFactor] × the plan's minimum ceiling. */
@@ -414,7 +425,7 @@ object PlanFixtures {
         val steps =
             existing?.steps?.let { listOf(amount(it.first() as LeafStep)) + it.drop(1) }
                 ?: listOf(amount(LeafStep(StepLabels.EASY, null, null, null, plan.bands.e, StepIntensity.ACTIVE)))
-        val day = ChronoUnit.DAYS.between(plan.spec.folderStart, date).toInt()
+        val day = ChronoUnit.DAYS.between(plan.spec.folderStart.toJavaLocalDate(), date).toInt()
         val run =
             PlannedWorkout(
                 day = day,
@@ -449,7 +460,7 @@ object PlanFixtures {
                         plan.written(),
                         spec.method,
                         raceDate,
-                        requestedStartDate = spec.startDate,
+                        requestedStartDate = spec.startDate.toJavaLocalDate(),
                     ),
                 methodKnown = true,
                 runsPerWeek = spec.runsPerWeek,

@@ -64,6 +64,7 @@ import com.runningcoach.ui.theme.IconSize
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.Strokes
 import com.runningcoach.ui.theme.ext
+import kotlinx.datetime.toJavaLocalDate
 import java.time.DayOfWeek
 import kotlin.math.roundToLong
 
@@ -93,7 +94,11 @@ internal fun PreviewCard(
     Panel(Modifier.fillMaxWidth()) {
         PanelHeader(
             "Preview",
-            plan?.let { "${it.spec.startDate.format(Dates.dayMonthYear)} – ${it.spec.endDate.format(Dates.dayMonthYear)}" },
+            plan?.let {
+                "${it.spec.startDate.toJavaLocalDate().format(
+                    Dates.dayMonthYear,
+                )} – ${it.spec.endDate.toJavaLocalDate().format(Dates.dayMonthYear)}"
+            },
         )
         (state.validation as? PlanValidation.Blocked)?.let { Notice(it.message, tone = Tone.DANGER) }
         if (plan == null) {
@@ -265,7 +270,7 @@ private fun WeekPeek(
 ) {
     val units = LocalUnits.current
     val spec = plan.spec
-    val monday = spec.folderStart.plusWeeks(week.toLong())
+    val monday = spec.folderStart.toJavaLocalDate().plusWeeks(week.toLong())
     val workouts = plan.workouts.filter { it.weekIndex == week }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
@@ -282,7 +287,8 @@ private fun WeekPeek(
             Muted(leadIn)
             return@Column
         }
-        DayOfWeek.entries.map(monday::with).filter { it in spec.startDate..spec.endDate }.forEach { date ->
+        val planDates = spec.startDate.toJavaLocalDate()..spec.endDate.toJavaLocalDate()
+        DayOfWeek.entries.map(monday::with).filter { it in planDates }.forEach { date ->
             Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(Spacing.l)) {
                 Cap(date.format(Dates.weekdayDay), Modifier.width(PeekDayWidth).padding(top = Spacing.xs))
                 val day = workouts.filter { it.date == date }
@@ -314,7 +320,7 @@ private fun AllWeeks(
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.ml)) {
         emptyLeadInLabel(plan)?.let { label ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
-                Cap("Week 1 · ${plan.spec.startDate.format(Dates.dayMonth)}")
+                Cap("Week 1 · ${plan.spec.startDate.toJavaLocalDate().format(Dates.dayMonth)}")
                 Muted(label)
             }
         }
@@ -378,7 +384,7 @@ private fun ChecksCard(checks: List<CheckRow>) {
 internal fun emptyLeadInLabel(plan: GeneratedPlan): String? {
     val spec = plan.spec
     if (spec.leadInWeeks == 0 || plan.workouts.any { it.weekIndex == 0 }) return null
-    val firstMonday = spec.folderStart.plusWeeks(spec.weekIndex(1).toLong())
+    val firstMonday = spec.folderStart.toJavaLocalDate().plusWeeks(spec.weekIndex(1).toLong())
     return "Lead-in: rest, plan starts Monday ${firstMonday.format(Dates.dayMonth)}"
 }
 

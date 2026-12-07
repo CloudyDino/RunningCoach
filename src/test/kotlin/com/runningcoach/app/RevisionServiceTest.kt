@@ -77,6 +77,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -127,7 +128,7 @@ class RevisionServiceTest {
 
     // The applied plan, by default the Race plan; [useBasePlan] makes it a Base plan from the same Monday.
     private var plan: GeneratedPlan = racePlan
-    private val start = plan.spec.folderStart
+    private val start = plan.spec.folderStart.toJavaLocalDate()
     private var today: LocalDate = start.plusWeeks(3).plusDays(2)
     private val tomorrow: LocalDate get() = today.plusDays(1)
     private val revisedStart: LocalDate get() = mondayOnOrBefore(tomorrow)
@@ -180,7 +181,7 @@ class RevisionServiceTest {
             )
         val goal = assertIs<PlanGoalInput.Race>(request.goal).copy(distanceM = raceDistanceM)
         plan = PlanFixtures.generate(request.copy(goal = goal))
-        check(plan.spec.folderStart == start)
+        check(plan.spec.folderStart.toJavaLocalDate() == start)
         replacedRecord = recordOf(plan)
         oldWorkouts = workoutsOf(plan)
     }
@@ -202,9 +203,9 @@ class RevisionServiceTest {
                         ceiling = race.volumeCeiling,
                         recentLongestRun = race.basis.recentLongestRun,
                         downWeekEvery = 3,
-                    ).copy(startDate = race.startDate.toKotlinLocalDate()),
+                    ).copy(startDate = race.startDate),
             )
-        check(plan.spec.folderStart == start)
+        check(plan.spec.folderStart.toJavaLocalDate() == start)
         replacedRecord = recordOf(plan)
         oldWorkouts = workoutsOf(plan)
     }
@@ -749,7 +750,7 @@ class RevisionServiceTest {
                 oldWorkouts.map(DtoMapping::workout),
                 method,
                 plan.spec.raceDate,
-                requestedStartDate = plan.spec.startDate,
+                requestedStartDate = plan.spec.startDate.toJavaLocalDate(),
             )
         val accepted = SuggestionAction.ReviseForAway(DateStretch(awayFirst, awayLast), emptyList(), null)
         // The revised folder runs through this workout's day.
@@ -769,7 +770,7 @@ class RevisionServiceTest {
                 oldWorkouts.map(DtoMapping::workout),
                 method,
                 plan.spec.raceDate,
-                requestedStartDate = plan.spec.startDate,
+                requestedStartDate = plan.spec.startDate.toJavaLocalDate(),
             )
         val accepted = SuggestionAction.ReviseForAway(DateStretch(awayFirst, awayLast), emptyList(), null)
         val lastRun = listOf(FolderWorkout(7, revisedStart.plusWeeks(1), "Easy", "- E 3mi"))
@@ -2142,7 +2143,13 @@ class RevisionServiceTest {
                 holder.open().join()
                 testScheduler.advanceUntilIdle()
                 val yesterdays = known(assertNotNull(holder.state.value.proposal))
-                assertEquals(today, yesterdays.plan?.spec?.startDate)
+                assertEquals(
+                    today,
+                    yesterdays.plan
+                        ?.spec
+                        ?.startDate
+                        ?.toJavaLocalDate(),
+                )
 
                 today = today.plusDays(1)
                 holder.accept().join()
@@ -2154,7 +2161,13 @@ class RevisionServiceTest {
                 )
                 assertTrue(server.writes().isEmpty(), "${server.writes()}")
                 val todays = known(assertNotNull(holder.state.value.proposal, "proposed again"))
-                assertEquals(firstDay(), todays.plan?.spec?.startDate)
+                assertEquals(
+                    firstDay(),
+                    todays.plan
+                        ?.spec
+                        ?.startDate
+                        ?.toJavaLocalDate(),
+                )
                 assertEquals(yesterdays.raceDate, todays.raceDate)
 
                 val shown =
@@ -2259,7 +2272,13 @@ class RevisionServiceTest {
                 )
                 assertTrue(server.writes().isEmpty(), "${server.writes()}")
                 val todays = known(assertNotNull(holder.state.value.proposal, "proposed again"))
-                assertEquals(firstDay(), todays.plan?.spec?.startDate)
+                assertEquals(
+                    firstDay(),
+                    todays.plan
+                        ?.spec
+                        ?.startDate
+                        ?.toJavaLocalDate(),
+                )
             }
 
         @Test
@@ -2291,7 +2310,13 @@ class RevisionServiceTest {
                 assertTrue(server.writes().none { it.method == "PUT" || it.method == "DELETE" }, "${server.writes()}")
                 assertEquals(OLD_ID, library.applied)
                 val todays = known(assertNotNull(holder.state.value.proposal, "proposed again"))
-                assertEquals(firstDay(), todays.plan?.spec?.startDate)
+                assertEquals(
+                    firstDay(),
+                    todays.plan
+                        ?.spec
+                        ?.startDate
+                        ?.toJavaLocalDate(),
+                )
             }
 
         @Test

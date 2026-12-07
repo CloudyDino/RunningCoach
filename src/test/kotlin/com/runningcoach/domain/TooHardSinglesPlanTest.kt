@@ -5,6 +5,7 @@ import com.runningcoach.app.realignInput
 import com.runningcoach.app.revisable
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.testing.PlanFixtures
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
@@ -61,7 +62,13 @@ class TooHardSinglesPlanTest {
     ): List<RunActivity> = plan.workouts.filter { it.date < until }.map { run(it.date, it.volume * share) }
 
     private fun analysed(plan: GeneratedPlan): AnalysedPlan =
-        WorkoutClassifier.classify(plan.previewFolder, plan.written(), method, null, requestedStartDate = plan.spec.startDate)
+        WorkoutClassifier.classify(
+            plan.previewFolder,
+            plan.written(),
+            method,
+            null,
+            requestedStartDate = plan.spec.startDate.toJavaLocalDate(),
+        )
 
     /** A Base plan for an athlete with [history], from their basis then or a typed [current] volume, to [ceiling] or the default. */
     private fun plan(

@@ -30,6 +30,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -223,7 +224,7 @@ class PlanWriterTest {
             val body = Json.parseToJsonElement(server.writes().first().body).jsonObject
             assertEquals("PLAN", body["type"]!!.jsonPrimitive.content)
             val start = body["start_date_local"]!!.jsonPrimitive.content
-            assertEquals("${plan.spec.startDate}T00:00:00", start)
+            assertEquals("${plan.spec.startDate.toJavaLocalDate()}T00:00:00", start)
             assertEquals(DayOfWeek.MONDAY, LocalDate.parse(start.take(DATE_LENGTH)).dayOfWeek)
             assertEquals(listOf("Run"), body["activity_types"]!!.jsonArray.map { it.jsonPrimitive.content })
             assertEquals(listOf("PACE"), body["workout_targets"]!!.jsonArray.map { it.jsonPrimitive.content })
@@ -326,8 +327,18 @@ class PlanWriterTest {
             val body = Json.parseToJsonElement(put.body).jsonObject
             assertEquals(setOf("training_plan_id", "training_plan_start_date"), body.keys)
             assertEquals(FOLDER_ID, body["training_plan_id"]!!.jsonPrimitive.long)
-            assertEquals(plan.spec.startDate.toString(), body["training_plan_start_date"]!!.jsonPrimitive.content)
-            assertEquals(DayOfWeek.MONDAY, plan.spec.startDate.dayOfWeek)
+            assertEquals(
+                plan.spec.startDate
+                    .toJavaLocalDate()
+                    .toString(),
+                body["training_plan_start_date"]!!.jsonPrimitive.content,
+            )
+            assertEquals(
+                DayOfWeek.MONDAY,
+                plan.spec.startDate
+                    .toJavaLocalDate()
+                    .dayOfWeek,
+            )
         }
 
     @Test
@@ -1066,7 +1077,7 @@ class PlanWriterTest {
                     method = "DANIELS",
                     raceDate = spec.raceDate.toString(),
                     raceDistanceMeters = assertIs<PlanGoal.Race>(spec.goal).distanceM,
-                    requestedStartDate = spec.startDate.toString(),
+                    requestedStartDate = spec.startDate.toJavaLocalDate().toString(),
                     runsPerWeek = spec.runsPerWeek,
                     peakCeiling = spec.volumeCeiling,
                     basis =

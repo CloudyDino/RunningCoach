@@ -117,6 +117,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonArray
@@ -1079,7 +1080,10 @@ class ScreenshotsTest {
     fun `render the plan preview with an away week in both themes`() {
         val initial =
             PlanFixtures.plan(PlanFixtures.request(DanielsMethod(), weeks = 16, raceDistanceM = HALF_MARATHON_M), ceilingFactor = 1.5)
-        val awayWeek = initial.spec.folderStart.plusWeeks(TIME_OFF_WEEK_INDEX.toLong())
+        val awayWeek =
+            initial.spec.folderStart
+                .toJavaLocalDate()
+                .plusWeeks(TIME_OFF_WEEK_INDEX.toLong())
         val awayFirst = awayWeek.with(DayOfWeek.THURSDAY)
         val awayLast = awayWeek.with(DayOfWeek.SUNDAY)
         val awayDays = awayFirst.datesUntil(awayLast.plusDays(1)).toList()

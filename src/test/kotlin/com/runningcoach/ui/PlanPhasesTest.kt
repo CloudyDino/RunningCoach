@@ -12,7 +12,6 @@ import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.ui.theme.DarkExtended
 import com.runningcoach.ui.theme.LightExtended
 import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
@@ -75,12 +74,16 @@ class PlanPhasesTest {
     fun `time off week flags include away, return-window and dated limited weeks`() {
         val plan = plan(DanielsMethod())
         val awayWeekIndex = AWAY_WEEK_INDEX
-        val awayMonday = plan.spec.folderStart.plusWeeks(awayWeekIndex.toLong())
+        val awayMonday =
+            plan.spec.folderStart
+                .toJavaLocalDate()
+                .plusWeeks(awayWeekIndex.toLong())
         val awayFirst = awayMonday.with(DayOfWeek.THURSDAY)
         val away = DateStretch(awayFirst, awayFirst.plusDays((GradedReturn.LAYOFF_MIN_DAYS - 1).toLong()))
         val limitedWeekIndex = LIMITED_WEEK_INDEX
         val limitedFirst =
             plan.spec.folderStart
+                .toJavaLocalDate()
                 .plusWeeks(limitedWeekIndex.toLong())
                 .with(DayOfWeek.TUESDAY)
         val limited = DateStretch(limitedFirst, limitedFirst)
@@ -91,18 +94,18 @@ class PlanPhasesTest {
         val flags = timeOffWeekFlags(held)
         val returnLast =
             held.intent
-                .returnWindows(plan.spec.startDate.toKotlinLocalDate())
+                .returnWindows(plan.spec.startDate)
                 .single()
                 .last
-        val finalReturnWeekIndex = weekIndexFrom(plan.spec.folderStart, returnLast.toJavaLocalDate())
+        val finalReturnWeekIndex = weekIndexFrom(plan.spec.folderStart.toJavaLocalDate(), returnLast.toJavaLocalDate())
 
         val expected =
             held.weeks.indices.map {
                 it in
                     held.intent
                         .heldWeekIndexes(
-                            held.spec.folderStart.toKotlinLocalDate(),
-                            held.spec.startDate.toKotlinLocalDate(),
+                            held.spec.folderStart,
+                            held.spec.startDate,
                         )
             }
         assertEquals(expected, flags)

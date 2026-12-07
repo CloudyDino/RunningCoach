@@ -83,7 +83,7 @@ class PlanRequestValidatorTest {
         assertEquals(monday, PlanRequestValidator.defaultStartDate(wednesday))
         assertEquals(monday.plusWeeks(1), PlanRequestValidator.defaultStartDate(monday))
         val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(PlanFixtures.request(daniels))).spec
-        assertEquals(PlanRequestValidator.defaultStartDate(TODAY), spec.startDate)
+        assertEquals(PlanRequestValidator.defaultStartDate(TODAY), spec.startDate.toJavaLocalDate())
     }
 
     @Test
@@ -93,7 +93,7 @@ class PlanRequestValidatorTest {
 
         val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec
 
-        assertEquals(monday, spec.startDate)
+        assertEquals(monday, spec.startDate.toJavaLocalDate())
     }
 
     @Test
@@ -111,8 +111,8 @@ class PlanRequestValidatorTest {
 
         val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request.copy(startDate = wednesday.toKotlinLocalDate()))).spec
 
-        assertEquals(wednesday, spec.startDate)
-        assertEquals(monday, spec.folderStart)
+        assertEquals(wednesday, spec.startDate.toJavaLocalDate())
+        assertEquals(monday, spec.folderStart.toJavaLocalDate())
         assertEquals(
             PlanRequestValidator.planWeeks(monday, assertNotNull(assertIs<PlanGoalInput.Race>(request.goal).date).toJavaLocalDate()),
             spec.weeks,

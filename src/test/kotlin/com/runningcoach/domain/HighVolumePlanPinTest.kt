@@ -1,6 +1,7 @@
 package com.runningcoach.domain
 
 import com.runningcoach.testing.PlanFixtures
+import kotlinx.datetime.toJavaLocalDate
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
 import java.security.MessageDigest
@@ -64,7 +65,7 @@ class HighVolumePlanPinTest {
 
     private fun render(plan: GeneratedPlan): String =
         buildString {
-            appendLine("start ${plan.spec.startDate}")
+            appendLine("start ${plan.spec.startDate.toJavaLocalDate()}")
             // An unflagged week's line is as it was before down weeks (SPEC AC 103).
             plan.weeks.forEach {
                 appendLine(

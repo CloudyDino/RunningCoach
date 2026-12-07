@@ -1,6 +1,7 @@
 package com.runningcoach.domain
 
 import com.runningcoach.testing.PlanFixtures
+import kotlinx.datetime.toJavaLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -213,7 +214,7 @@ class TaperByDistanceTest {
                 plan.written(),
                 singles,
                 plan.spec.raceDate,
-                requestedStartDate = plan.spec.startDate,
+                requestedStartDate = plan.spec.startDate.toJavaLocalDate(),
             )
         assertEquals(WorkoutKind.LONG, analysed.workouts.single { it.date == long.date }.kind)
         PlanFixtures.assertIntentHolds(plan)

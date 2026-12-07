@@ -41,7 +41,7 @@ class PlanDeletionRecordTest {
             PlanFixtures.requestAtMiles(DanielsMethod(), miles = 20, weeks = 12, runsPerWeek = 3, raceDistanceM = TEN_K_M),
             20 * METERS_PER_MILE,
         )
-    private val folder = FolderSnapshot(FOLDER_ID, plan.spec.name, plan.spec.folderStart)
+    private val folder = FolderSnapshot(FOLDER_ID, plan.spec.name, plan.spec.folderStart.toJavaLocalDate())
     private val written = IcuText.readBack(plan).map { it.copy(folderId = FOLDER_ID) }
     private val generated = DtoMapping.planRecord(plan, FOLDER_ID, OWNER, ATHLETE)
     private val whole = AnalysisService.classify(folder, written, generated)
@@ -118,7 +118,10 @@ class PlanDeletionRecordTest {
     @Test
     fun `AC 117 a revised or shifted plan's record holds no deletion, and no preview lists a dropped Deleted workout deviation`() {
         val read = AnalysisService.classify(folder, written, record)
-        val first = plan.spec.startDate.plusWeeks(4)
+        val first =
+            plan.spec.startDate
+                .toJavaLocalDate()
+                .plusWeeks(4)
         val accepted = SuggestionAction.ReviseForAway(DateStretch(first.plusDays(2), first.plusDays(4)), emptyList(), null)
         val revised =
             RevisionService.revisedRecord(

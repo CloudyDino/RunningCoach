@@ -14,6 +14,7 @@ import com.runningcoach.domain.RuleFixtures.singlesSession
 import com.runningcoach.domain.RuleFixtures.tRep
 import com.runningcoach.domain.RuleFixtures.workout
 import com.runningcoach.testing.PlanFixtures
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -803,7 +804,14 @@ class MoveCheckTest {
         val spec = generated.spec
         val raceDate = checkNotNull(spec.raceDate)
         val plan =
-            WorkoutClassifier.classify(generated.previewFolder, generated.written(), method, generated.bands, raceDate, spec.startDate)
+            WorkoutClassifier.classify(
+                generated.previewFolder,
+                generated.written(),
+                method,
+                generated.bands,
+                raceDate,
+                spec.startDate.toJavaLocalDate(),
+            )
         val move = { source: ClassifiedWorkout, destination: LocalDate ->
             MoveCheck.check(
                 MoveCheckInput(
@@ -829,7 +837,11 @@ class MoveCheckTest {
         val window = method.qualityMinDaysBeforeRace
 
         assertTrue(sessions.isNotEmpty(), "race week carries a session: ${plan.workouts.filter { it.weekIndex == spec.weeks - 1 }}")
-        val raceWeekDays = (1L..6L).map { raceDate.minusDays(it) }.filter { weekIndexFrom(spec.folderStart, it) == spec.weeks - 1 }
+        val raceWeekDays =
+            (1L..6L).map { raceDate.minusDays(it) }.filter {
+                weekIndexFrom(spec.folderStart.toJavaLocalDate(), it) ==
+                    spec.weeks - 1
+            }
         for (session in sessions) {
             for (day in raceWeekDays - session.date) {
                 // Its week keeps its volume and sessions, so no rule-table check moves: only the window judges the day.
@@ -865,14 +877,22 @@ class MoveCheckTest {
         val raceDate = checkNotNull(spec.raceDate)
         // Read back as intervals.icu holds it, at the text's whole-second paces, so its peak weeks sit a hair over the ceiling.
         val written = generated.written().map { it.copy(doc = WorkoutDoc(PlanFixtures.atWirePaces(checkNotNull(it.doc).steps))) }
-        val plan = WorkoutClassifier.classify(generated.previewFolder, written, DANIELS, generated.bands, raceDate, spec.startDate)
+        val plan =
+            WorkoutClassifier.classify(
+                generated.previewFolder,
+                written,
+                DANIELS,
+                generated.bands,
+                raceDate,
+                spec.startDate.toJavaLocalDate(),
+            )
         val long = plan.workouts.single { it.weekIndex == from && it.kind == WorkoutKind.LONG }
         val input =
             MoveCheckInput(
                 plan = plan,
                 sourceWorkoutId = long.workout.id,
-                destination = spec.folderStart.plusWeeks(from + 1L),
-                today = spec.folderStart,
+                destination = spec.folderStart.toJavaLocalDate().plusWeeks(from + 1L),
+                today = spec.folderStart.toJavaLocalDate(),
                 timeZoneValid = true,
                 completedRunToday = false,
                 calendarSpans = emptyList(),
@@ -896,7 +916,12 @@ class MoveCheckTest {
         val (result, _) = qa4Move(peak)
 
         val volume = result.violations.single { it.label == Rule.R1.checkName }
-        assertEquals(generated.spec.folderStart.plusWeeks(peak + 1L), volume.weekMonday)
+        assertEquals(
+            generated.spec.folderStart
+                .toJavaLocalDate()
+                .plusWeeks(peak + 1L),
+            volume.weekMonday,
+        )
         assertTrue("ceiling" in volume.problem, volume.problem)
     }
 
@@ -908,7 +933,12 @@ class MoveCheckTest {
         val (result, _) = qa4Move(down - 1)
 
         val volume = result.violations.single { it.label == Rule.R1.checkName }
-        assertEquals(generated.spec.folderStart.plusWeeks(down.toLong()), volume.weekMonday)
+        assertEquals(
+            generated.spec.folderStart
+                .toJavaLocalDate()
+                .plusWeeks(down.toLong()),
+            volume.weekMonday,
+        )
         assertEquals("Weekly volume above the safe build rate", volume.problem)
     }
 

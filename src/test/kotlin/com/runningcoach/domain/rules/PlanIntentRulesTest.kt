@@ -25,6 +25,7 @@ import com.runningcoach.domain.formatVolume
 import com.runningcoach.domain.hasLabel
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.withBasis
+import kotlinx.datetime.toJavaLocalDate
 import org.junit.jupiter.api.Test
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -130,7 +131,7 @@ class PlanIntentRulesTest {
     fun `rules 4 and 5 judge nothing in a Base, Maintenance or Post-race plan, even with a race-dated workout (AC 183)`() {
         // A 10-week Daniels Base plan whose T sessions are hand-edited to I, judged against a race on its last Sunday.
         val base = PlanFixtures.generate(request(daniels, planType = PlanType.BASE))
-        val raceDate = base.spec.endDate
+        val raceDate = base.spec.endDate.toJavaLocalDate()
         val intervals =
             base.copy(
                 workouts =
@@ -340,9 +341,21 @@ class PlanIntentRulesTest {
     private fun monday(
         week: Int,
         plan: GeneratedPlan = plain,
-    ): LocalDate = plan.spec.folderStart.plusWeeks(week.toLong())
+    ): LocalDate =
+        plan.spec.folderStart
+            .toJavaLocalDate()
+            .plusWeeks(week.toLong())
 
-    private fun weekOf(date: LocalDate): Int = ((date.toEpochDay() - plain.spec.folderStart.toEpochDay()) / DayOfWeek.entries.size).toInt()
+    private fun weekOf(date: LocalDate): Int =
+        (
+            (
+                date.toEpochDay() -
+                    plain.spec.folderStart
+                        .toJavaLocalDate()
+                        .toEpochDay()
+            ) /
+                DayOfWeek.entries.size
+        ).toInt()
 
     private fun request(
         method: TrainingMethod,

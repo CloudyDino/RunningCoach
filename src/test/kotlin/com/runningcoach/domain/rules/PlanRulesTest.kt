@@ -58,6 +58,7 @@ import com.runningcoach.domain.hasLabel
 import com.runningcoach.domain.midSecPerMi
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.withBasis
+import kotlinx.datetime.toJavaLocalDate
 import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.function.ThrowingSupplier
@@ -424,9 +425,16 @@ class PlanRulesTest {
                 val steps = if (wirePaces) PlanFixtures.atWirePaces(w.steps) else w.steps
                 PlanWorkout(i + 1L, RuleFixtures.FOLDER_ID, w.day, w.name, w.description, WorkoutDoc(steps))
             }
-        val folder = FolderSnapshot(RuleFixtures.FOLDER_ID, spec.name, spec.folderStart)
-        val plan = WorkoutClassifier.classify(folder, workouts, spec.method, spec.raceDate, requestedStartDate = spec.startDate)
-        return input(plan, today = spec.folderStart).copy(
+        val folder = FolderSnapshot(RuleFixtures.FOLDER_ID, spec.name, spec.folderStart.toJavaLocalDate())
+        val plan =
+            WorkoutClassifier.classify(
+                folder,
+                workouts,
+                spec.method,
+                spec.raceDate,
+                requestedStartDate = spec.startDate.toJavaLocalDate(),
+            )
+        return input(plan, today = spec.folderStart.toJavaLocalDate()).copy(
             runsPerWeek = spec.runsPerWeek,
             volumeCeiling = spec.volumeCeiling,
             planIntent = generated.intent,

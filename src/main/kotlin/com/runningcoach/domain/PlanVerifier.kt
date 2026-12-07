@@ -238,7 +238,7 @@ object PlanVerifier {
             plan.previewFolder,
             plan.written(),
             spec.method,
-            spec.startDate,
+            spec.startDate.toJavaLocalDate(),
             spec.raceDate,
             today,
             plan.bands,

@@ -2,6 +2,7 @@ package com.runningcoach.domain
 
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.withBasis
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
@@ -456,12 +457,12 @@ class PlanVerifierTest {
             val report =
                 PlanVerifier.verify(
                     VerificationInput(
-                        folder = FolderSnapshot(FOLDER_ID, plan.spec.name, plan.spec.folderStart),
+                        folder = FolderSnapshot(FOLDER_ID, plan.spec.name, plan.spec.folderStart.toJavaLocalDate()),
                         workouts = written,
                         expectedWorkoutCount = written.size,
                         method = method,
                         appliedPlan = null,
-                        requestedStartDate = plan.spec.startDate,
+                        requestedStartDate = plan.spec.startDate.toJavaLocalDate(),
                         raceDate = null,
                         futureEvents = null,
                         today = PlanFixtures.TODAY,

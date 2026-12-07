@@ -3,6 +3,7 @@ package com.runningcoach.domain
 import com.runningcoach.domain.rules.VolumeRules
 import com.runningcoach.testing.PlanFixtures
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -187,7 +188,7 @@ class WorkoutClassifierTest {
                 expectedWorkoutCount = plan.workouts.size,
                 method = plan.spec.method,
                 appliedPlan = null,
-                requestedStartDate = plan.spec.startDate,
+                requestedStartDate = plan.spec.startDate.toJavaLocalDate(),
                 raceDate = plan.spec.raceDate,
                 futureEvents = null,
                 today = PlanFixtures.TODAY,
@@ -203,7 +204,16 @@ class WorkoutClassifierTest {
     fun `a Sunday lead-in long run takes no exception, so accepted edits verify with no rule 2 flag, as on Monday (AC 134)`() {
         // At twice the minimum ceiling a week's easy runs are long enough that trimming them to a mile breaks the share.
         val mondayPlan = PlanFixtures.plan(PlanFixtures.request(method, longRunDay = DayOfWeek.SUNDAY), 2.0)
-        val sundayPlan = PlanGenerator.generate(mondayPlan.spec.copy(startDate = mondayPlan.spec.startDate.plusDays(6)))
+        val sundayPlan =
+            PlanGenerator.generate(
+                mondayPlan.spec.copy(
+                    startDate =
+                        mondayPlan.spec.startDate
+                            .toJavaLocalDate()
+                            .plusDays(6)
+                            .toKotlinLocalDate(),
+                ),
+            )
         // The Sunday lead-in is its long run alone: 100 % of its week.
         assertEquals(listOf(WorkoutKind.LONG), sundayPlan.workouts.filter { it.weekIndex == 0 }.map { it.kind })
         // Accepted rule-1 trims of full weeks' easy runs, enough that the Monday plan then has the 2 violating full weeks
@@ -215,12 +225,15 @@ class WorkoutClassifierTest {
         val outcomes =
             listOf(mondayPlan, sundayPlan).map { plan ->
                 val (folder, workouts) = readBack(plan)
-                val day = plan.spec.startDate.dayOfWeek
+                val day =
+                    plan.spec.startDate
+                        .toJavaLocalDate()
+                        .dayOfWeek
                 val pre = trims.dropLast(1).fold(workouts) { edited, week -> trimEasy(plan, edited, week) }
                 val post = trimEasy(plan, pre, trims.last())
                 val preCount = WorkoutClassifier.longRunShareViolations(analysed(folder, pre, plan)).size
                 val scope = VerificationScope.AfterAccept(post.first { it !in pre }.id, preCount, folder.startDate?.toJavaLocalDate())
-                val start = plan.spec.startDate
+                val start = plan.spec.startDate.toJavaLocalDate()
                 val input =
                     VerificationInput(
                         folder,
@@ -260,7 +273,7 @@ class WorkoutClassifierTest {
         folder: FolderSnapshot,
         workouts: List<PlanWorkout>,
         plan: GeneratedPlan,
-    ) = WorkoutClassifier.classify(folder, workouts, method, plan.spec.raceDate, requestedStartDate = plan.spec.startDate)
+    ) = WorkoutClassifier.classify(folder, workouts, method, plan.spec.raceDate, requestedStartDate = plan.spec.startDate.toJavaLocalDate())
 
     /** [workouts] with full week [fullWeek]'s easy runs of [plan] trimmed to 1 mi each and retitled to match. */
     private fun trimEasy(
@@ -461,7 +474,7 @@ class WorkoutClassifierTest {
 
         /** [plan] as intervals.icu returns it: dated from its folder Monday, ids ascending in day order, steps parsed back unchanged. */
         fun readBack(plan: GeneratedPlan): Pair<FolderSnapshot, List<PlanWorkout>> =
-            FolderSnapshot(FOLDER_ID, plan.spec.name, plan.spec.folderStart) to
+            FolderSnapshot(FOLDER_ID, plan.spec.name, plan.spec.folderStart.toJavaLocalDate()) to
                 plan.workouts.mapIndexed {
                     index,
                     w,

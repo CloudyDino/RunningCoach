@@ -20,6 +20,7 @@ import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.testing.PlanFixtures
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
@@ -134,6 +135,7 @@ class RealignWeeksTest {
     private val applied: GeneratedPlan = PlanFixtures.generate(PlanFixtures.request(DanielsMethod(), weeks = 14))
     private val today: LocalDate =
         applied.spec.startDate
+            .toJavaLocalDate()
             .plusWeeks(3)
             .with(DayOfWeek.THURSDAY)
     private val realigned: GeneratedPlan =
@@ -152,7 +154,7 @@ class RealignWeeksTest {
                 applied.written(),
                 applied.spec.method,
                 applied.spec.raceDate,
-                requestedStartDate = applied.spec.startDate,
+                requestedStartDate = applied.spec.startDate.toJavaLocalDate(),
             ),
         methodKnown = true,
         runsPerWeek = applied.spec.runsPerWeek,
@@ -189,7 +191,13 @@ class RealignWeeksTest {
 
     @Test
     fun `the chart sets each week in the realigned plan's phase for it, a lead-in week included, from today`() {
-        assertEquals(DayOfWeek.THURSDAY, realigned.spec.startDate.dayOfWeek, "the realigned plan has a lead-in week")
+        assertEquals(
+            DayOfWeek.THURSDAY,
+            realigned.spec.startDate
+                .toJavaLocalDate()
+                .dayOfWeek,
+            "the realigned plan has a lead-in week",
+        )
 
         val chart = assertNotNull(realignChart(input(), proposal()))
 

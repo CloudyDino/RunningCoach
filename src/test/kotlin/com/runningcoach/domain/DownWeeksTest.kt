@@ -3,6 +3,7 @@ package com.runningcoach.domain
 import com.runningcoach.testing.DownWeekChecks
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.PlanFixtures.spec
+import kotlinx.datetime.toJavaLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -46,7 +47,7 @@ class DownWeeksTest {
         val spec = spec(request(methodFor(id), weeks, every))
         val (plan, off) = withOff(spec)
 
-        assertEquals(DayOfWeek.MONDAY, spec.startDate.dayOfWeek)
+        assertEquals(DayOfWeek.MONDAY, spec.startDate.toJavaLocalDate().dayOfWeek)
         assertEquals(expected, DownWeeks.candidates(spec))
         assertEquals(expected, plan.weeks.filter { it.downWeek }.map { it.fullWeek })
         DownWeekChecks.assertDownWeeks(plan, off)
@@ -97,8 +98,11 @@ class DownWeeksTest {
     fun `a plan of 8 weeks or fewer has no down week from any start weekday (AC 90)`(method: TrainingMethod) {
         for (weeks in 6..8) {
             PlanFixtures.forEachStartWeekday(spec(request(method, weeks, every = 3))) { spec ->
-                assertEquals(emptyList(), DownWeeks.candidates(spec), "$weeks weeks from ${spec.startDate.dayOfWeek}")
-                assertTrue(PlanGenerator.generate(spec).weeks.none { it.downWeek }, "$weeks weeks from ${spec.startDate.dayOfWeek}")
+                assertEquals(emptyList(), DownWeeks.candidates(spec), "$weeks weeks from ${spec.startDate.toJavaLocalDate().dayOfWeek}")
+                assertTrue(
+                    PlanGenerator.generate(spec).weeks.none { it.downWeek },
+                    "$weeks weeks from ${spec.startDate.toJavaLocalDate().dayOfWeek}",
+                )
             }
         }
     }
@@ -148,9 +152,9 @@ class DownWeeksTest {
                 p.workouts.filter { it.weekIndex !in down }.map { listOf(it.day, it.name, it.description, it.volume) }
             }
 
-            assertTrue(down.isNotEmpty(), "${spec.startDate.dayOfWeek}")
-            assertEquals(same(off), same(plan), "${spec.startDate.dayOfWeek}")
-            assertEquals(off.weeks.map { it.phase }, plan.weeks.map { it.phase }, "${spec.startDate.dayOfWeek}")
+            assertTrue(down.isNotEmpty(), "${spec.startDate.toJavaLocalDate().dayOfWeek}")
+            assertEquals(same(off), same(plan), "${spec.startDate.toJavaLocalDate().dayOfWeek}")
+            assertEquals(off.weeks.map { it.phase }, plan.weeks.map { it.phase }, "${spec.startDate.toJavaLocalDate().dayOfWeek}")
         }
     }
 
@@ -169,8 +173,11 @@ class DownWeeksTest {
             val after = plan.weeks.filter { it.downWeek }.map { it.index + 1 }
 
             // The premise: the guard binds, so a week after a down week runs past the as-built guard, within the intended one.
-            assertTrue(after.any { longest(it) > asBuilt[it] + 1e-6 }, "${spec.startDate.dayOfWeek}: no week after a down week binds")
-            after.forEach { assertTrue(longest(it) <= intended[it] + 1e-6, "${spec.startDate.dayOfWeek} week $it") }
+            assertTrue(
+                after.any { longest(it) > asBuilt[it] + 1e-6 },
+                "${spec.startDate.toJavaLocalDate().dayOfWeek}: no week after a down week binds",
+            )
+            after.forEach { assertTrue(longest(it) <= intended[it] + 1e-6, "${spec.startDate.toJavaLocalDate().dayOfWeek} week $it") }
             DownWeekChecks.assertDownWeeks(plan, off)
             PlanFixtures.assertIntentHolds(plan)
         }

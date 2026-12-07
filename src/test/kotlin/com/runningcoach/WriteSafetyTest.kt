@@ -44,6 +44,7 @@ import io.ktor.http.HttpMethod
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.int
@@ -779,7 +780,7 @@ class WriteSafetyTest {
             val storedRecord = prefs.plans[CREATED_FOLDER_ID.toString()]
             val context =
                 acceptContext(CREATED_FOLDER_ID).copy(
-                    preEditStartDate = plan.spec.startDate,
+                    preEditStartDate = plan.spec.startDate.toJavaLocalDate(),
                     analysedWorkouts = session.folderWorkouts(CREATED_FOLDER_ID),
                     analysedRecord = storedRecord,
                 )
@@ -802,7 +803,19 @@ class WriteSafetyTest {
         runTest {
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/folders", body = "[]")
             server.onJson(HttpMethod.Get, "/athlete/$OWNER/training-plan", body = """{"timezone":"UTC"}""")
-            val session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services(clockAt(plan.spec.startDate.plusDays(1))))
+            val session =
+                AthleteSession(
+                    testClient(server),
+                    OWNER,
+                    listOf(OWNER),
+                    services(
+                        clockAt(
+                            plan.spec.startDate
+                                .toJavaLocalDate()
+                                .plusDays(1),
+                        ),
+                    ),
+                )
 
             val result = PlanWriter(session, VerificationRunner(session)).create(plan, CreateMode.CREATE_ONLY)
 

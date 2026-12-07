@@ -7,6 +7,7 @@ import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.SinglesMethod
 import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.testing.PlanFixtures
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import java.time.DayOfWeek
@@ -26,7 +27,10 @@ class PlanPreviewTest {
     fun `a lead-in with no runs reads as rest until the first full week's Monday (RR-1)`() {
         // Singles 5 mi over 5 runs: a run's share of week 1 is 10 min, under 20 min, so the Saturday lead-in keeps none.
         val plan = plan(SinglesMethod(), DayOfWeek.SATURDAY)
-        val monday = plan.spec.folderStart.plusWeeks(1)
+        val monday =
+            plan.spec.folderStart
+                .toJavaLocalDate()
+                .plusWeeks(1)
 
         assertEquals(emptyList(), plan.workouts.filter { it.weekIndex == 0 })
         assertEquals(DayOfWeek.MONDAY, monday.dayOfWeek)
@@ -44,6 +48,7 @@ class PlanPreviewTest {
         val generated = plan(DanielsMethod(), DayOfWeek.MONDAY)
         val awayDate =
             generated.spec.folderStart
+                .toJavaLocalDate()
                 .plusWeeks(AWAY_WEEK_INDEX.toLong())
                 .with(DayOfWeek.THURSDAY)
         val limitedDate = awayDate.plusWeeks(LIMITED_WEEK_OFFSET.toLong())

@@ -4,6 +4,7 @@ import com.runningcoach.testing.DownWeekChecks
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.PlanFixtures.spec
 import com.runningcoach.testing.withBasis
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -26,11 +27,17 @@ class NonRacePlanTest {
         PlanFixtures.forEachValidatedStartWeekday(base(method)) { spec ->
             val plan = PlanGenerator.generate(spec)
 
-            assertEquals(spec.leadInWeeks + BASE_WEEKS, plan.weeks.size, "${spec.startDate}")
+            assertEquals(spec.leadInWeeks + BASE_WEEKS, plan.weeks.size, "${spec.startDate.toJavaLocalDate()}")
             assertEquals(List(spec.leadInWeeks) { null } + List(BASE_WEEKS) { PlanPhaseName.BASE }, plan.weeks.map { it.phase })
             assertTrue(plan.workouts.none { it.kind == WorkoutKind.RACE })
-            assertEquals(spec.folderStart.plusWeeks(spec.weeks.toLong()).minusDays(1), spec.endDate)
-            assertTrue(plan.workouts.all { it.date in spec.startDate..spec.endDate })
+            assertEquals(
+                spec.folderStart
+                    .toJavaLocalDate()
+                    .plusWeeks(spec.weeks.toLong())
+                    .minusDays(1),
+                spec.endDate.toJavaLocalDate(),
+            )
+            assertTrue(plan.workouts.all { it.date in spec.startDate.toJavaLocalDate()..spec.endDate.toJavaLocalDate() })
             assertEquals(PlanType.BASE, plan.intent.planType)
             PlanFixtures.assertIntentHolds(plan)
         }

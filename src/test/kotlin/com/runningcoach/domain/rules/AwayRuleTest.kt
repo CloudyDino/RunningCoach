@@ -820,7 +820,7 @@ class AwayRuleTest {
         val spec = limited.spec
         assertEquals(
             intent.downWeekIndexes + intent.downWeekIndexes.map { it + 1 },
-            intent.exemptWeekIndexes(spec.folderStart.toKotlinLocalDate(), spec.startDate.toKotlinLocalDate()),
+            intent.exemptWeekIndexes(spec.folderStart, spec.startDate),
         )
     }
 }

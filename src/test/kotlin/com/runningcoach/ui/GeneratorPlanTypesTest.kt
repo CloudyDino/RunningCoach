@@ -132,7 +132,7 @@ class GeneratorPlanTypesTest {
             val plan = assertNotNull(state.preview, "${state.fieldErrors}")
             assertEquals(listOf(sick), plan.spec.availability.awayStretches())
             assertEquals(listOf(sick), plan.intent.awayStretches)
-            val window = plan.intent.returnWindows(plan.spec.startDate.toKotlinLocalDate()).single()
+            val window = plan.intent.returnWindows(plan.spec.startDate).single()
             val shares = (15..29).associate { it to GradedReturn.share(window, kotlinx.datetime.LocalDate(2027, 3, it)) }
             assertEquals((15..21).associateWith { 0.5 } + (22..28).associateWith { 0.75 } + mapOf(29 to null), shares)
             // The goal moves by the stretch's 2 full weeks (AC 217).
@@ -473,7 +473,7 @@ class GeneratorPlanTypesTest {
             holder.setPostRaceDate(bed.today.minusDays(2))
             waitForPreview()
             val recovery = assertNotNull(holder.state.value.preview, "${holder.state.value.validation}")
-            assertEquals(bed.today.plusDays(1), recovery.spec.startDate)
+            assertEquals(bed.today.plusDays(1), recovery.spec.startDate.toJavaLocalDate())
             assertIs<PlanGoal.PostRace>(recovery.spec.goal)
 
             // Ten days after a 10K, whose recovery is 7 days, recovery is over.

@@ -39,7 +39,7 @@ sealed interface PlanValidation {
 data class PlanSpec(
     val name: String,
     val method: TrainingMethod,
-    val startDate: LocalDate,
+    val startDate: kotlinx.datetime.LocalDate,
     val goal: PlanGoal,
     val weeks: Int,
     val runsPerWeek: Int,
@@ -56,7 +56,7 @@ data class PlanSpec(
     /** The weekly volume a load-following taper is sized from instead of the plan's peak (0: the shortest taper); null for the peak. */
     val taperLoad: Double? = null,
     /** The day the request was validated ([PlanRequest.today]), which the plan's intent keeps as [PlanIntent.builtOn]. */
-    val builtOn: LocalDate? = null,
+    val builtOn: kotlinx.datetime.LocalDate? = null,
     /** Whether [anchorVdot] is estimated from the athlete's easy runs ([AnchorSource.EASY_RUNS]), not a real effort (QA-1). */
     val anchorEstimated: Boolean = false,
     /**
@@ -69,7 +69,7 @@ data class PlanSpec(
     val raceDate: LocalDate? get() = (goal as? PlanGoal.Race)?.date?.toJavaLocalDate()
 
     /** The Monday on or before [startDate]: intervals.icu dates every plan workout from it (SPEC AC 129). */
-    val folderStart: LocalDate get() = mondayOnOrBefore(startDate)
+    val folderStart: kotlinx.datetime.LocalDate get() = mondayOnOrBefore(startDate)
 
     /** 1 when [startDate] is not a Monday, so week 0 is a partial lead-in before full week 1, else 0 (SPEC AC 144). */
     val leadInWeeks: Int get() = leadInWeeks(folderStart, startDate)
@@ -115,7 +115,7 @@ data class PlanSpec(
      * The plan's last day: race day, a Post-race plan's last recovery day (AC 128), or the Sunday of the last full week of
      * any other plan without a race.
      */
-    val endDate: LocalDate get() = goal.lastDay(startDate.toKotlinLocalDate()).toJavaLocalDate()
+    val endDate: kotlinx.datetime.LocalDate get() = goal.lastDay(startDate)
 
     /** The week index, in weeks from [folderStart], of full week [fullWeek] (week 1 is the first). */
     fun weekIndex(fullWeek: Int): Int = leadInWeeks + fullWeek - 1
@@ -473,7 +473,7 @@ object PlanRequestValidator {
             PlanSpec(
                 name = req.name,
                 method = req.method,
-                startDate = start,
+                startDate = start.toKotlinLocalDate(),
                 goal = checkNotNull(goal),
                 weeks = checkNotNull(weeks),
                 runsPerWeek = req.runsPerWeek,
@@ -487,7 +487,7 @@ object PlanRequestValidator {
                 downWeekEvery = req.downWeekEvery.takeIf { downWeeks },
                 availability = req.availability,
                 limitedWeekdays = req.limitedWeekdays.mapKeys { DayOfWeek.valueOf(it.key.name) },
-                builtOn = today,
+                builtOn = req.today,
                 anchorEstimated = anchor.source == AnchorSource.EASY_RUNS,
                 distanceUnit = req.distanceUnit,
             ),

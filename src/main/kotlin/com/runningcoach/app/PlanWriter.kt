@@ -123,8 +123,8 @@ data class FolderToWrite(
             val spec = plan.spec
             return FolderToWrite(
                 name = spec.name,
-                folderStart = spec.folderStart,
-                startDate = spec.startDate,
+                folderStart = spec.folderStart.toJavaLocalDate(),
+                startDate = spec.startDate.toJavaLocalDate(),
                 workouts = plan.folderWorkouts(),
                 method = spec.method,
                 raceDate = spec.raceDate,

@@ -37,6 +37,7 @@ import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.schedule
 import com.runningcoach.testing.PlanFixtures
+import kotlinx.datetime.toJavaLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
@@ -117,7 +118,7 @@ class PlanRecordMappingTest {
                 method = "DANIELS",
                 raceDate = spec.raceDate.toString(),
                 raceDistanceMeters = assertIs<PlanGoal.Race>(spec.goal).distanceM,
-                requestedStartDate = spec.startDate.toString(),
+                requestedStartDate = spec.startDate.toJavaLocalDate().toString(),
                 runsPerWeek = spec.runsPerWeek,
                 peakCeiling = spec.volumeCeiling,
                 basis = ProgressionBasisRecord(spec.currentVolume, recentLongestRun = spec.basis.recentLongestRun),

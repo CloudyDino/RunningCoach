@@ -25,7 +25,7 @@ data class LaterRaceNote(
         ): LaterRaceNote? {
             // A plan without a race never shows the note (SPEC AC 49).
             val raceDate = spec.raceDate ?: return null
-            return of(raceDate, spec.folderStart.plusWeeks(spec.peakWeekIndex.toLong()), windows)
+            return of(raceDate, spec.folderStart.toJavaLocalDate().plusWeeks(spec.peakWeekIndex.toLong()), windows)
         }
 
         /**

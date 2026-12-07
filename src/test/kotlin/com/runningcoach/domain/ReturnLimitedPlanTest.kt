@@ -58,7 +58,7 @@ class ReturnLimitedPlanTest {
         val (plan, plain) = plans(athleteRequest(DanielsMethod(), availability = PlanFixtures.away(first, second)))
 
         assertEquals(listOf(DateStretch(first.start, second.endInclusive)), plan.intent.awayStretches)
-        val window = plan.intent.returnWindows(plan.spec.startDate.toKotlinLocalDate()).single()
+        val window = plan.intent.returnWindows(plan.spec.startDate).single()
         assertEquals(
             LocalDate.of(2027, 3, 17) to LocalDate.of(2027, 3, 23),
             window.first.toJavaLocalDate() to window.last.toJavaLocalDate(),
@@ -73,7 +73,7 @@ class ReturnLimitedPlanTest {
     fun `a 2-day stretch adds no return window, so the week after it is as without it (AC 31)`(method: TrainingMethod) {
         val (plan, plain) = plans(athleteRequest(method, availability = PlanFixtures.away(day(3, TUESDAY)..day(3, WEDNESDAY))))
 
-        assertEquals(emptyList(), plan.intent.returnWindows(plan.spec.startDate.toKotlinLocalDate()))
+        assertEquals(emptyList(), plan.intent.returnWindows(plan.spec.startDate))
         assertEquals(week(plain, 4), week(plan, 4))
         AwayChecks.assertAwayPlan(plan, plain)
     }
@@ -83,7 +83,7 @@ class ReturnLimitedPlanTest {
     fun `the window after a 4-day stretch runs easy only, its session moved off it (AC 32, 42)`(method: TrainingMethod) {
         // Thursday to Sunday of week 3: the window runs Monday to Thursday of week 4.
         val (plan, plain) = plans(athleteRequest(method, availability = PlanFixtures.away(day(3, THURSDAY)..day(3, SUNDAY))))
-        val window = assertNotNull(plan.intent.returnWindows(plan.spec.startDate.toKotlinLocalDate()).singleOrNull())
+        val window = assertNotNull(plan.intent.returnWindows(plan.spec.startDate).singleOrNull())
         val inWindow = { p: GeneratedPlan -> p.workouts.filter { window.covers(it.date.toKotlinLocalDate()) } }
 
         assertEquals(ReturnKind.EASY_ONLY, window.kind)
@@ -113,7 +113,7 @@ class ReturnLimitedPlanTest {
         val vPre = PlanFixtures.weekStepVolume(plan, 4, method.volumeUnit)
 
         assertTrue(vPre > plan.spec.currentVolume, "week 4 is above the current volume")
-        assertCaps(plan, plan.intent.returnWindows(plan.spec.startDate.toKotlinLocalDate()).single(), vPre, listOf(0.50, 0.75))
+        assertCaps(plan, plan.intent.returnWindows(plan.spec.startDate).single(), vPre, listOf(0.50, 0.75))
         assertEquals(plain.bands, plan.bands, "AC 36")
         AwayChecks.assertAwayPlan(plan, plain)
     }
@@ -123,7 +123,7 @@ class ReturnLimitedPlanTest {
     fun `the window after a 35-day stretch caps its runs in thirds, with Daniels strides only in the last (AC 34)`(method: TrainingMethod) {
         val away = PlanFixtures.away(day(1, MONDAY)..day(5, SUNDAY))
         val (plan, plain) = plans(athleteRequest(method, weeks = 18, ceilingFactor = UNCAPPED, availability = away))
-        val window = plan.intent.returnWindows(plan.spec.startDate.toKotlinLocalDate()).single()
+        val window = plan.intent.returnWindows(plan.spec.startDate).single()
 
         assertEquals(ReturnKind.THIRDS, window.kind)
         assertCaps(plan, window, PlanFixtures.weekStepVolume(plan, 0, method.volumeUnit), listOf(0.33, 0.50, 0.75))
@@ -156,7 +156,7 @@ class ReturnLimitedPlanTest {
         assertEquals(4, plan.weeks[3].fullWeek)
         assertTrue(plan.weeks[3].downWeek, "full week 4 is a down week")
         assertTrue(PlanFixtures.weekStepVolume(plan, 3, unit) < vPre, "the down week is under the week it replaced")
-        assertCaps(plan, plan.intent.returnWindows(plan.spec.startDate.toKotlinLocalDate()).single(), vPre, listOf(0.50, 0.75))
+        assertCaps(plan, plan.intent.returnWindows(plan.spec.startDate).single(), vPre, listOf(0.50, 0.75))
         AwayChecks.assertAwayPlan(plan, plain)
     }
 
@@ -170,7 +170,7 @@ class ReturnLimitedPlanTest {
 
         assertCaps(
             plan,
-            plan.intent.returnWindows(plan.spec.startDate.toKotlinLocalDate()).single(),
+            plan.intent.returnWindows(plan.spec.startDate).single(),
             plan.spec.currentVolume,
             listOf(0.50, 0.75),
         )
@@ -191,7 +191,7 @@ class ReturnLimitedPlanTest {
         val vPre = PlanFixtures.weekStepVolume(plan, 3, unit)
 
         assertTrue(PlanFixtures.weekStepVolume(plan, 4, unit) > vPre, "the limited week is above the clean week")
-        assertCaps(plan, plan.intent.returnWindows(plan.spec.startDate.toKotlinLocalDate()).single(), vPre, listOf(0.50, 0.75))
+        assertCaps(plan, plan.intent.returnWindows(plan.spec.startDate).single(), vPre, listOf(0.50, 0.75))
         AwayChecks.assertAwayPlan(plan, plain)
     }
 
@@ -207,7 +207,7 @@ class ReturnLimitedPlanTest {
             plans(
                 athleteRequest(method, weeks = 18, ceilingFactor = UNCAPPED, availability = PlanFixtures.away(first, second)),
             )
-        val windows = plan.intent.returnWindows(plan.spec.startDate.toKotlinLocalDate())
+        val windows = plan.intent.returnWindows(plan.spec.startDate)
         val vPre = PlanFixtures.weekStepVolume(plan, 0, method.volumeUnit)
         val overlap = (26L..28L).map { firstWindow.first.toJavaLocalDate().plusDays(it) }
         val runs = plan.workouts.filter { it.date in overlap }
@@ -228,11 +228,11 @@ class ReturnLimitedPlanTest {
         val limited = PlanFixtures.away(day(2, MONDAY)..day(3, WEDNESDAY), availability = Availability.LIMITED)
         val (plan, plain) = plans(athleteRequest(method, availability = limited))
 
-        assertEquals(emptyList(), plan.intent.returnWindows(plan.spec.startDate.toKotlinLocalDate()))
+        assertEquals(emptyList(), plan.intent.returnWindows(plan.spec.startDate))
         assertEquals(listOf(DateStretch(day(2, MONDAY), day(3, WEDNESDAY))), plan.intent.limitedStretches)
         assertEquals(
             setOf(2, 3),
-            plan.intent.exemptWeekIndexes(plan.spec.folderStart.toKotlinLocalDate(), plan.spec.startDate.toKotlinLocalDate()),
+            plan.intent.exemptWeekIndexes(plan.spec.folderStart, plan.spec.startDate),
         )
         val after = (1L..7L).map { day(3, WEDNESDAY).plusDays(it) }
         assertTrue(plan.workouts.any { it.date in after && it.kind != WorkoutKind.EASY }, "a long run or session right after")
@@ -249,7 +249,7 @@ class ReturnLimitedPlanTest {
         assertEquals(
             LocalDate.of(2027, 6, 6),
             plan.intent
-                .returnWindows(plan.spec.startDate.toKotlinLocalDate())
+                .returnWindows(plan.spec.startDate)
                 .single()
                 .last
                 .toJavaLocalDate(),
@@ -436,7 +436,7 @@ class ReturnLimitedPlanTest {
         // Only the dated span's week is held; the limited weekday holds none and moves no down week.
         assertEquals(
             setOf(5),
-            plan.intent.heldWeekIndexes(plan.spec.folderStart.toKotlinLocalDate(), plan.spec.startDate.toKotlinLocalDate()),
+            plan.intent.heldWeekIndexes(plan.spec.folderStart, plan.spec.startDate),
         )
         assertEquals(unlimited.weeks.filter { it.downWeek }.map { it.index }, plan.weeks.filter { it.downWeek }.map { it.index })
         AwayChecks.assertAwayPlan(plan, PlanGenerator.generate(plan.spec.copy(availability = PlanAvailability.NONE)))
@@ -630,7 +630,7 @@ class ReturnLimitedPlanTest {
         // Thursday to Sunday of full week 2 away: its easy-only window holds Monday to Thursday of full week 3 and nothing else.
         val away = PlanFixtures.away(day(1, THURSDAY)..day(1, SUNDAY))
         val (plan, plain) = plans(athleteRequest(DanielsMethod(), weeks = 18, downWeekEvery = 3, availability = away))
-        val window = plan.intent.returnWindows(plan.spec.startDate.toKotlinLocalDate()).single()
+        val window = plan.intent.returnWindows(plan.spec.startDate).single()
 
         assertEquals(day(2, MONDAY) to day(2, THURSDAY), window.first.toJavaLocalDate() to window.last.toJavaLocalDate())
         assertEquals(listOf(4, 8, 12), plain.weeks.filter { it.downWeek }.map { it.fullWeek }, "candidate 4 is a down week without it")
@@ -651,14 +651,21 @@ class ReturnLimitedPlanTest {
             )
         for ((stretch, kind) in cases) {
             val base = spec(athleteRequest(method, availability = PlanFixtures.away(stretch)))
-            val spec = base.copy(startDate = base.startDate.with(TemporalAdjusters.nextOrSame(TUESDAY)))
+            val spec =
+                base.copy(
+                    startDate =
+                        base.startDate
+                            .toJavaLocalDate()
+                            .with(TemporalAdjusters.nextOrSame(TUESDAY))
+                            .toKotlinLocalDate(),
+                )
             val plan = PlanGenerator.generate(spec)
             val plain = PlanGenerator.generate(spec.copy(availability = PlanAvailability.NONE))
 
             assertEquals(
                 kind,
                 plan.intent
-                    .returnWindows(spec.startDate.toKotlinLocalDate())
+                    .returnWindows(spec.startDate)
                     .singleOrNull()
                     ?.kind,
                 "$stretch",

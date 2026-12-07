@@ -15,6 +15,7 @@ import com.runningcoach.domain.Zone
 import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.wholeMinutes
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 import kotlin.math.abs
@@ -186,8 +187,16 @@ internal fun realignChart(
             .orEmpty()
     val phases =
         generated
-            ?.let { plan -> plan.weeks.associate { mondayOnOrBefore(plan.spec.folderStart.plusWeeks(it.index.toLong())) to it.phase } }
-            .orEmpty()
+            ?.let { plan ->
+                plan.weeks.associate {
+                    mondayOnOrBefore(
+                        plan.spec.folderStart
+                            .toJavaLocalDate()
+                            .plusWeeks(it.index.toLong()),
+                    ) to
+                        it.phase
+                }
+            }.orEmpty()
     val away =
         input.calendarSpans
             .filter { it.kind == SpanKind.AWAY || it.effectiveAvailability == Availability.UNAVAILABLE }

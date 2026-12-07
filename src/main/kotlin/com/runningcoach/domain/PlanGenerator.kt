@@ -55,7 +55,7 @@ data class GeneratedPlan(
     fun weekVolume(weekIndex: Int): Double = workouts.volumeIn(weekIndex)
 
     /** The folder the plan will be written to, as the preview reads it before any folder exists. */
-    val previewFolder: FolderSnapshot get() = FolderSnapshot(PREVIEW_FOLDER_ID, spec.name, spec.folderStart.toKotlinLocalDate())
+    val previewFolder: FolderSnapshot get() = FolderSnapshot(PREVIEW_FOLDER_ID, spec.name, spec.folderStart)
 
     /** The workouts as [previewFolder] holds them once written: ids from 1 in day order. */
     fun written(): List<PlanWorkout> =
@@ -84,7 +84,7 @@ object PlanGenerator {
     fun generate(spec: PlanSpec): GeneratedPlan {
         // `R/AGENTS.md` §7: a builder refuses a plan whose start, race date and length disagree.
         val raceDate = spec.raceDate
-        require(raceDate == null || spec.weeks == PlanRequestValidator.planWeeks(spec.startDate, raceDate)) {
+        require(raceDate == null || spec.weeks == planWeeks(spec.startDate, raceDate.toKotlinLocalDate())) {
             "Plan start ${spec.startDate}, race $raceDate and ${spec.weeks} weeks disagree"
         }
         val layout = layout(spec)
@@ -120,10 +120,10 @@ object PlanGenerator {
                 limitedWeekdays = spec.limitedWeekdays.mapKeys { kotlinx.datetime.DayOfWeek.valueOf(it.key.name) },
                 runCaps = layout.plan.runCaps().mapKeys { it.key.toKotlinLocalDate() },
                 levels = WeekLevels(spec.currentVolume, levels),
-                builtOn = spec.builtOn?.toKotlinLocalDate(),
+                builtOn = spec.builtOn,
                 recoveryFrom = (spec.goal as? PlanGoal.PostRace)?.race?.raceDate,
             )
-        val laterRaceNote = LaterRaceNote.of(spec, intent.returnWindows(spec.startDate.toKotlinLocalDate()))
+        val laterRaceNote = LaterRaceNote.of(spec, intent.returnWindows(spec.startDate))
         return GeneratedPlan(spec, layout.plan.bands, workouts, weeks, longestWeek1Run, intent, laterRaceNote)
     }
 
@@ -384,10 +384,10 @@ internal class PlanContext(
         )
 
     /** The week indexes holding a day of an away or limited stretch or a return window ([PlanIntent.heldWeekIndexes]). */
-    private val heldWeeks = intent.heldWeekIndexes(spec.folderStart.toKotlinLocalDate(), spec.startDate.toKotlinLocalDate())
+    private val heldWeeks = intent.heldWeekIndexes(spec.folderStart, spec.startDate)
 
     /** The return window after each away stretch (SPEC AC 30–34, 213). */
-    private val returnWindows = intent.returnWindows(spec.startDate.toKotlinLocalDate())
+    private val returnWindows = intent.returnWindows(spec.startDate)
 
     /**
      * Each full week's volume as the last pass of [progressionWeeks] builds it, a down week's the week it replaced, and
@@ -734,7 +734,7 @@ internal class PlanContext(
     private fun started(
         weekIndex: Int,
         day: DayOfWeek,
-    ): Boolean = !dateIn(weekIndex, day).isBefore(spec.startDate)
+    ): Boolean = !dateIn(weekIndex, day).isBefore(spec.startDate.toJavaLocalDate())
 
     /** Whole units in [volume], such as a run limit, an exact multiple kept whole ([VolumeMath.wholeUnits]). */
     private fun wholeUnits(volume: Double): Int = VolumeMath.wholeUnits(volume, unit)
@@ -999,7 +999,8 @@ internal class PlanContext(
                             .filter { (_, date) -> date.dayOfWeek in schedule.runDays }
                     val kept = scheduled.takeLast(PostRace.maxRuns(distance, r) ?: scheduled.size)
                     kept.mapNotNull { (day, date) ->
-                        val share = PostRace.share(distance, day)?.takeIf { date >= spec.startDate } ?: return@mapNotNull null
+                        val share =
+                            PostRace.share(distance, day)?.takeIf { date >= spec.startDate.toJavaLocalDate() } ?: return@mapNotNull null
                         date to GradedReturn.cap(share, spec.currentVolume, kept.size, volumeUnit, spec.distanceUnit)
                     }
                 }.toMap()
@@ -1009,7 +1010,7 @@ internal class PlanContext(
                 val limit = wholeUnits(perRunLimit(earlier))
                 val guarded =
                     formula
-                        .filterKeys { weekIndexFrom(spec.folderStart, it) == index }
+                        .filterKeys { weekIndexFrom(spec.folderStart, it.toKotlinLocalDate()) == index }
                         .map { (date, units) -> date to minOf(units, limit) }
                         .filter { it.second >= shakeoutUnits }
                 // The week's own run days, without time away: a held day caps its run, one capped under the minimum holds none.
@@ -1306,7 +1307,8 @@ internal class PlanContext(
     /** Each plan day's run cap in the method's unit, as [PlanIntent.runCaps] records it ([HeldDays.hold]). */
     fun runCaps(): Map<LocalDate, Double> =
         spec.startDate
-            .datesUntil(spec.endDate.plusDays(1))
+            .toJavaLocalDate()
+            .datesUntil(spec.endDate.toJavaLocalDate().plusDays(1))
             .toList()
             .mapNotNull { date -> heldDays.hold(date)?.capUnits?.let { date to it * unit } }
             .toMap()
@@ -1487,7 +1489,11 @@ internal class PlanContext(
     fun dateIn(
         weekIndex: Int,
         day: DayOfWeek,
-    ): LocalDate = spec.folderStart.plusWeeks(weekIndex.toLong()).with(TemporalAdjusters.nextOrSame(day))
+    ): LocalDate =
+        spec.folderStart
+            .toJavaLocalDate()
+            .plusWeeks(weekIndex.toLong())
+            .with(TemporalAdjusters.nextOrSame(day))
 
     private fun draft(
         date: LocalDate,
@@ -1500,9 +1506,9 @@ internal class PlanContext(
     fun planned(draft: Draft): PlannedWorkout {
         val encoded = WorkoutEncoder.encode(draft.steps, spec.distanceUnit)
         return PlannedWorkout(
-            day = ChronoUnit.DAYS.between(spec.folderStart, draft.date).toInt(),
+            day = ChronoUnit.DAYS.between(spec.folderStart.toJavaLocalDate(), draft.date).toInt(),
             date = draft.date,
-            weekIndex = ChronoUnit.WEEKS.between(spec.folderStart, draft.date).toInt(),
+            weekIndex = ChronoUnit.WEEKS.between(spec.folderStart.toJavaLocalDate(), draft.date).toInt(),
             kind = draft.kind,
             steps = draft.steps,
             name = TitleDeriver.derive(WorkoutDoc(draft.steps), null, spec.method.titleStyle, spec.distanceUnit),

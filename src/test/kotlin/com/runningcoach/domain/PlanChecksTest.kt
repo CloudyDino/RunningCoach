@@ -1,6 +1,7 @@
 package com.runningcoach.domain
 
 import com.runningcoach.testing.PlanFixtures
+import kotlinx.datetime.toJavaLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -134,7 +135,10 @@ class PlanChecksTest {
         // Race week's training raised above the half's taper week F-1, still under the peak, spread over its easy runs so
         // none passes the per-run guard (rule 1): race week's share counts the half, so its runs are short.
         val week = plan.spec.peakWeekIndex + 2
-        val day = plan.spec.folderStart.plusWeeks(week.toLong())
+        val day =
+            plan.spec.folderStart
+                .toJavaLocalDate()
+                .plusWeeks(week.toLong())
         val easy = plan.workouts.filter { it.weekIndex == week && it.kind == WorkoutKind.EASY }
         val raise = training(plan, week - 1) - training(plan, week) + 0.05 * peak
         val raised = easy.fold(plan) { p, run -> PlanFixtures.withRun(p, run.date, run.volume + raise / easy.size) }
@@ -193,7 +197,7 @@ class PlanChecksTest {
                     volumes[it + 1] > volumes[it] + tolerance
             }
         val raised = lengthenedEasyRun(plan, week, 3 * tolerance)
-        val day = spec.folderStart.plusWeeks(week.toLong())
+        val day = spec.folderStart.toJavaLocalDate().plusWeeks(week.toLong())
         val intended = raised.copy(intent = PlanIntent(awayStretches = listOf(DateStretch(day, day))))
 
         assertEquals(emptyList(), walkedRule1(plan), "the walk takes the plan as generated")
@@ -205,7 +209,11 @@ class PlanChecksTest {
     fun `AC 181 rule 5 leaves a taper week out as the week compared against, and an exempt peak sets no ceiling`() {
         val plan = planAtDefault(DanielsMethod(), HALF_MARATHON_M)
         val peak = plan.spec.peakWeekIndex
-        val dayIn = { week: Int -> plan.spec.folderStart.plusWeeks(week.toLong()) }
+        val dayIn = { week: Int ->
+            plan.spec.folderStart
+                .toJavaLocalDate()
+                .plusWeeks(week.toLong())
+        }
         val exempting = {
             p: GeneratedPlan,
             week: Int,
@@ -262,7 +270,7 @@ class PlanChecksTest {
                         plan.written(),
                         spec.method,
                         spec.raceDate,
-                        requestedStartDate = spec.startDate,
+                        requestedStartDate = spec.startDate.toJavaLocalDate(),
                     ),
                 methodKnown = true,
                 runsPerWeek = spec.runsPerWeek,

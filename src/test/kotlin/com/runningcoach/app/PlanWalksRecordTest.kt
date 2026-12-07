@@ -36,6 +36,7 @@ import com.runningcoach.domain.volume
 import com.runningcoach.testing.IcuText
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.ui.MonthGrid
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -96,7 +97,7 @@ class PlanWalksRecordTest {
         record: PlanRecord?,
     ): AnalysedPlan =
         AnalysisService.classify(
-            FolderSnapshot(FOLDER_ID, plan.spec.name, plan.spec.folderStart),
+            FolderSnapshot(FOLDER_ID, plan.spec.name, plan.spec.folderStart.toJavaLocalDate()),
             IcuText.readBack(plan).map { it.copy(folderId = FOLDER_ID) },
             record,
         )
@@ -189,7 +190,10 @@ class PlanWalksRecordTest {
     @Test
     fun `COR-1 an Away revision and a shift keep the replaced plan's measure, as they keep its workouts`() {
         val generated = DtoMapping.planRecord(plan, FOLDER_ID, OWNER, ATHLETE)
-        val first = plan.spec.startDate.plusWeeks(4)
+        val first =
+            plan.spec.startDate
+                .toJavaLocalDate()
+                .plusWeeks(4)
         val accepted = SuggestionAction.ReviseForAway(DateStretch(first.plusDays(2), first.plusDays(4)), emptyList(), null)
         val lastRun = listOf(FolderWorkout(7, first.plusWeeks(1), "Easy", "- E 3mi"))
         for (replaced in listOf(generated.copy(walksCounted = null), generated)) {

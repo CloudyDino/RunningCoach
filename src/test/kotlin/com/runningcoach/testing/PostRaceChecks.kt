@@ -96,7 +96,7 @@ object PostRaceChecks {
 
         assertEquals(PlanType.POST_RACE, plan.intent.planType)
         assertNull(plan.laterRaceNote, "AC 49")
-        assertEquals(lastDay, spec.endDate, "AC 122 end")
+        assertEquals(lastDay, spec.endDate.toJavaLocalDate(), "AC 122 end")
         assertTrue(plan.weeks.none { it.downWeek }, "AC 126 no down week")
         plan.weeks.forEach { assertEquals(if (it.fullWeek == null) null else PlanPhaseName.BASE, it.phase, "AC 126 phase $it") }
 
@@ -116,8 +116,8 @@ object PostRaceChecks {
                 .mapNotNull { (day, runs) ->
                     val date = raceDate.plusDays(day.toLong())
                     val share = share(distance, day) ?: return@mapNotNull null
-                    if (date < spec.startDate) return@mapNotNull null
-                    val guard = floorToStep(guards[ChronoUnit.WEEKS.between(spec.folderStart, date).toInt()] + EPSILON)
+                    if (date < spec.startDate.toJavaLocalDate()) return@mapNotNull null
+                    val guard = floorToStep(guards[ChronoUnit.WEEKS.between(spec.folderStart.toJavaLocalDate(), date).toInt()] + EPSILON)
                     date to minOf(floorToStep(vRace * share / runs), guard)
                 }.toMap()
 
@@ -133,7 +133,7 @@ object PostRaceChecks {
             assertEquals(WorkoutKind.EASY, workout.kind, "AC 126 $workout")
             assertTrue(leaves.first().hasLabel(StepLabels.EASY) && leaves.first().pace == plan.bands.e, "AC 126 $workout")
             leaves.drop(1).forEach { leaf -> assertTrue(STRIDE_LABELS.any { leaf.hasLabel(it) }, "AC 126 $leaf in $workout") }
-            assertTrue(workout.date >= spec.startDate && workout.date <= lastDay, "AC 128 $workout")
+            assertTrue(workout.date >= spec.startDate.toJavaLocalDate() && workout.date <= lastDay, "AC 128 $workout")
             assertTrue(day >= 1 && share(distance, day) != null, "AC 123 day $day: $workout")
             assertTrue(leaves.first().volume(unit) >= method.easyRunMinimum - EPSILON, "AC 124 minimum $workout")
 

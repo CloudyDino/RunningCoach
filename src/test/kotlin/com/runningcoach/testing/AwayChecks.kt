@@ -69,7 +69,7 @@ object AwayChecks {
                 .map { it.toJavaLocalDate() }
                 .toSet() -
                 setOfNotNull(spec.raceDate)
-        val windows = PlanIntent(awayStretches = availability.awayStretches()).returnWindows(spec.startDate.toKotlinLocalDate())
+        val windows = PlanIntent(awayStretches = availability.awayStretches()).returnWindows(spec.startDate)
         val inWindow = { date: LocalDate -> windows.any { it.covers(date.toKotlinLocalDate()) } }
         val limited = { date: LocalDate -> date in datedLimited || (date != spec.raceDate && date.dayOfWeek in spec.limitedWeekdays) }
         val blocked = { date: LocalDate -> date in awayDates || limited(date) || inWindow(date) }
@@ -80,7 +80,7 @@ object AwayChecks {
                 windows.any { GradedReturn.share(it, date.toKotlinLocalDate()) != null }
         }
         val raceWeek = spec.weeks - 1
-        val datesOf = { week: Int -> DayOfWeek.entries.map { PlanFixtures.day(week, it, spec.folderStart) } }
+        val datesOf = { week: Int -> DayOfWeek.entries.map { PlanFixtures.day(week, it, spec.folderStart.toJavaLocalDate()) } }
         // A week built around time away, which AC 39 holds and AC 182 leaves out; a weekday-limited date is none (AC 233).
         val held = { week: Int -> datesOf(week).any { it in awayDates || it in datedLimited || inWindow(it) } }
         val others = { p: GeneratedPlan, week: Int -> p.workouts.filter { it.weekIndex == week && it.kind != WorkoutKind.RACE } }
@@ -119,7 +119,7 @@ object AwayChecks {
 
         for (week in spec.leadInWeeks..raceWeek) {
             val days = if (raced && week == raceWeek) schedule.raceWeekEasyDays else schedule.runDays
-            val away = days.filter { PlanFixtures.day(week, it, spec.folderStart) in awayDates }
+            val away = days.filter { PlanFixtures.day(week, it, spec.folderStart.toJavaLocalDate()) in awayDates }
             if (away.isNotEmpty()) {
                 val bound = volume(others(target(week), week)) * (days.size - away.size) / days.size
                 assertTrue(volume(others(plan, week)) <= bound + EPSILON, "AC 29, 209 week $week ${volume(others(plan, week))} over $bound")
@@ -191,18 +191,22 @@ object AwayChecks {
             assertTrue(!blocked(workout.date), "AC 41, 42, 50 ${workout.kind} on a held day: $workout")
         }
         for (long in plan.workouts.filter { it.kind == WorkoutKind.LONG && it.weekIndex >= spec.leadInWeeks }) {
-            val ownDay = PlanFixtures.day(long.weekIndex, spec.longRunDay, spec.folderStart)
+            val ownDay = PlanFixtures.day(long.weekIndex, spec.longRunDay, spec.folderStart.toJavaLocalDate())
             if (long.date == ownDay) continue
             assertTrue(blocked(ownDay), "AC 41 long run moved off an open day: $long")
-            val open = schedule.runDays.filterNot { blocked(PlanFixtures.day(long.weekIndex, it, spec.folderStart)) }
+            val open = schedule.runDays.filterNot { blocked(PlanFixtures.day(long.weekIndex, it, spec.folderStart.toJavaLocalDate())) }
             val nearest = open.minWith(compareBy({ abs(it.value - spec.longRunDay.value) }, { it.value }))
             assertEquals(nearest, long.date.dayOfWeek, "AC 41 nearest open day in week ${long.weekIndex}")
         }
 
         // AC 46: the later-race note shows exactly when a return window reaches the peak week, a taper week or race week.
         if (raced) {
-            val peakMonday = spec.folderStart.plusWeeks(peak.toLong())
-            val raceWeekSunday = spec.folderStart.plusWeeks(raceWeek.toLong()).plusDays(DayOfWeek.entries.size - 1L)
+            val peakMonday = spec.folderStart.toJavaLocalDate().plusWeeks(peak.toLong())
+            val raceWeekSunday =
+                spec.folderStart
+                    .toJavaLocalDate()
+                    .plusWeeks(raceWeek.toLong())
+                    .plusDays(DayOfWeek.entries.size - 1L)
             val intoPeak = windows.any { it.last >= peakMonday.toKotlinLocalDate() && it.first <= raceWeekSunday.toKotlinLocalDate() }
             assertEquals(intoPeak, plan.laterRaceNote != null, "AC 46 later-race note ${plan.laterRaceNote}")
         } else {
@@ -323,7 +327,7 @@ object AwayChecks {
         val unit = spec.method.volumeUnit
         val guards = PlanFixtures.perRunGuards(plan)
         for (week in spec.leadInWeeks until spec.weeks - 1) {
-            val dates = DayOfWeek.entries.map { PlanFixtures.day(week, it, spec.folderStart) }
+            val dates = DayOfWeek.entries.map { PlanFixtures.day(week, it, spec.folderStart.toJavaLocalDate()) }
             val covering = windows.filter { w -> dates.any { w.covers(it.toKotlinLocalDate()) } }
             if (!held(week) || covering.any { it.kind != ReturnKind.EASY_ONLY }) continue
             if (dates.any { it in awayDates || it in datedLimited || it.dayOfWeek in spec.limitedWeekdays }) continue
@@ -345,7 +349,7 @@ object AwayChecks {
         held: (Int) -> Boolean,
     ): Double {
         val spec = plan.spec
-        val before = weekIndexFrom(spec.folderStart, window.stretch.first.toJavaLocalDate())
+        val before = weekIndexFrom(spec.folderStart.toJavaLocalDate(), window.stretch.first.toJavaLocalDate())
         val week = (spec.leadInWeeks until before).lastOrNull { !held(it) } ?: return spec.currentVolume
         return PlanFixtures.plannedWeekVolume(if (plan.weeks[week].downWeek) off else plan, week, spec.method.volumeUnit)
     }

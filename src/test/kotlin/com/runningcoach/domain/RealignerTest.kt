@@ -100,7 +100,7 @@ class RealignerTest {
                     plan.written(),
                     method,
                     spec.raceDate,
-                    requestedStartDate = spec.startDate,
+                    requestedStartDate = spec.startDate.toJavaLocalDate(),
                 ),
             methodKnown = true,
             runsPerWeek = spec.runsPerWeek,
@@ -144,7 +144,7 @@ class RealignerTest {
         val spec = realigned.spec
         val built = plan.spec
         // From today, not yet run (REQUEST 14).
-        assertEquals(today, spec.startDate)
+        assertEquals(today, spec.startDate.toJavaLocalDate())
         assertEquals(built.raceDate, spec.raceDate)
         assertEquals(built.raceDate, proposal.raceDate)
         assertEquals(PlanGoal.Race(checkNotNull(built.raceDate).toKotlinLocalDate(), TEN_K_M), spec.goal)
@@ -430,9 +430,9 @@ class RealignerTest {
 
         val notRunPlan = assertNotNull(notRun.plan)
         val ranPlan = assertNotNull(ran.plan)
-        assertEquals(today, notRunPlan.spec.startDate)
+        assertEquals(today, notRunPlan.spec.startDate.toJavaLocalDate())
         assertTrue(notRunPlan.workouts.all { it.date >= today })
-        assertEquals(tomorrow, ranPlan.spec.startDate)
+        assertEquals(tomorrow, ranPlan.spec.startDate.toJavaLocalDate())
         assertTrue(ranPlan.workouts.all { it.date > today }, "today's planned workout stays once run")
     }
 
@@ -556,9 +556,9 @@ class RealignerTest {
     fun `AC 143 Rebuild from this week keeps a Base plan's last full week, else 6 weeks, and gives Maintenance 16`() {
         val base = Realigner.propose(input(plan(PlanType.BASE, baseWeeks = 12)), option = RealignOption.REBUILD)
         val spec = assertNotNull(base.plan).spec
-        assertEquals(today, spec.startDate)
+        assertEquals(today, spec.startDate.toJavaLocalDate())
         // The 12-week plan from 15 Feb ends on Sunday 9 May.
-        assertEquals(LocalDate.of(2027, 5, 9), spec.endDate)
+        assertEquals(LocalDate.of(2027, 5, 9), spec.endDate.toJavaLocalDate())
 
         val short = Realigner.propose(input(plan(PlanType.BASE, baseWeeks = 6)), option = RealignOption.REBUILD)
         assertEquals(PlanGoal.Base(PlanRequestValidator.BASE_WEEKS.first), assertNotNull(short.plan).spec.goal)

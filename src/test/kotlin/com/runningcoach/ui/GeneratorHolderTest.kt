@@ -59,6 +59,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
@@ -2160,7 +2161,7 @@ class GeneratorHolderTest {
             waitForPreview()
             val state = holder.state.value
             assertEquals(emptyMap(), state.fieldErrors)
-            assertEquals(wednesday, assertNotNull(state.preview, "${state.validation}").spec.startDate)
+            assertEquals(wednesday, assertNotNull(state.preview, "${state.validation}").spec.startDate.toJavaLocalDate())
             session.close()
         }
 
