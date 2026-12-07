@@ -161,7 +161,9 @@ meant to catch each one fails.
 `PlanReplacePath` runs the production `PlanWriter` through `browserPlanWriting`: it replaces the runner's applied plan
 with a three-workout folder in seven writes (folder, workouts, apply, two removals). `AwayRevisionPath` applies an Away
 card through `RevisionService` in five. With a write pending, a fresh attempt resumes it, as **Check again** does.
-`PlanWritePathTest` runs every matrix scenario for both. The matrix's `cancelledWriteReleasesItsGuards` expects a
+`PlanWritePathTest` runs every matrix scenario for both, and `BrowserOnlyPlanWritePathTest` the lock held by another
+document; `RevisionService` reads the folders and today before taking the lock, as on desktop, so for the revision
+that scenario checks only that no write is sent. The matrix's `cancelledWriteReleasesItsGuards` expects a
 create to finish without another write, but a plan write sends its remaining steps once a cut-short one is found, so
 `PlanWriteScenarios` adds:
 

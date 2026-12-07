@@ -101,7 +101,7 @@ internal class AwayRevisionPath : WritePathUnderTest<AwayRevisionPath.Review> {
                 if (pending.isEmpty()) {
                     writing.revisions.acceptAway(reviewed.card, reviewed.ctx, RUNNER, reviewed.token)
                 } else {
-                    writing.writer.resume(RUNNER, pending.single().id)
+                    writing.writer.resume(pending.single().id)
                 }
             when {
                 result is CreateResult.Failure && result.message in STALE_MESSAGES -> WriteOutcome.STALE

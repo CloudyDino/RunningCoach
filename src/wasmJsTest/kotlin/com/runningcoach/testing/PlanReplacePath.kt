@@ -82,7 +82,7 @@ internal class PlanReplacePath(
                 if (pending.isEmpty()) {
                     writer.write(folder(), CreateMode.CREATE_AND_APPLY, RUNNER, reviewed)
                 } else {
-                    writer.resume(RUNNER, pending.single().id, retry)
+                    writer.resume(pending.single().id, retry)
                 }
             outcome(result)
         }

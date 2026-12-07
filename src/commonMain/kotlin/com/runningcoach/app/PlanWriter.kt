@@ -61,6 +61,11 @@ class PlanWriter(
      * with [REVISION_NEW_DAY] (SPEC AC 225, REQUEST 14). That today, in the athlete's own time zone, and today's run
      * are read just before the first write and again just before the apply PUT; refused there, or when the zone is unknown
      * or the runs can't be read, the revision is not applied and its created folder stays unapplied ([UNAPPLIED_NOTICE]).
+     *
+     * With a [recovery] (the browser), the same checks and requests are made, but each step is recorded first so an
+     * interrupted write is finished by [resume] rather than sent again, and a write whose last request is unresolved
+     * fails with [CreateResult.Failure.pendingWriteId], replaced events left to remove included (docs/DOMAIN.md, "Plan
+     * writes in the browser").
      */
     suspend fun write(
         folder: FolderToWrite,
@@ -85,43 +90,50 @@ class PlanWriter(
         recovery?.pending()?.filter { it.athleteId == athleteId }.orEmpty()
 
     /**
-     * Finishes the unfinished plan write [id] of [athleteId] under the athlete's write lock: fresh reads first establish
-     * whether its last request landed, and then only the steps not yet done are sent. A request not found stays
-     * unresolved, nothing more is sent and its [CreateResult.Failure.pendingWriteId] remains, as the first may still
-     * arrive; only once the user has checked intervals.icu may [retryUnresolved] send it again, accepting that the
-     * first could still arrive later and duplicate it. A write that never sent anything is cleared instead.
+     * Finishes the unfinished plan write [id], whichever athlete it is for, under that athlete's write lock: fresh reads
+     * first establish whether its last request landed, and then only the steps not yet done are sent. A request not
+     * found stays unresolved, nothing more is sent and its [CreateResult.Failure.pendingWriteId] remains, as the first
+     * may still arrive; only once the user has checked intervals.icu may [retryUnresolved] send it again, accepting that
+     * the first could still arrive later and duplicate it. A write that never sent anything is cleared instead.
      */
     suspend fun resume(
-        athleteId: String,
         id: String,
         retryUnresolved: Boolean = false,
-    ): CreateResult =
-        session.writes.runOrBusy(athleteId, CreateResult.Busy) {
-            val recovery = recovery ?: return@runOrBusy CreateResult.Failure(PREFLIGHT_CALL, NOT_PENDING)
+    ): CreateResult {
+        val recovery = recovery ?: return CreateResult.Failure(PREFLIGHT_CALL, NOT_PENDING)
+        val athleteId =
+            try {
+                pendingWrite(recovery, id)?.athleteId
+            } catch (e: PlanWriteRecoveryException) {
+                return CreateResult.Failure(PREFLIGHT_CALL, e.message.orEmpty())
+            } ?: return CreateResult.Failure(PREFLIGHT_CALL, NOT_PENDING)
+        return session.writes.runOrBusy(athleteId, CreateResult.Busy) {
             val pending =
                 try {
-                    recovery.pending().firstOrNull { it.id == id && it.athleteId == athleteId }
+                    pendingWrite(recovery, id)
                 } catch (e: PlanWriteRecoveryException) {
                     return@runOrBusy CreateResult.Failure(PREFLIGHT_CALL, e.message.orEmpty())
                 } ?: return@runOrBusy CreateResult.Failure(PREFLIGHT_CALL, NOT_PENDING)
             Progress(recovery, pending).resume(retryUnresolved)
         }
+    }
 
     /**
-     * Releases the unfinished plan write [id] of [athleteId] without sending anything, only once the user has checked
-     * intervals.icu: whatever it created stays there, and its last request may still arrive. A folder already holding
-     * all its workouts keeps its record first, so a late apply leaves a plan the app knows.
+     * Releases the unfinished plan write [id] without sending anything, under its athlete's write lock, only once the
+     * user has checked intervals.icu: whatever it created stays there, and its last request may still arrive. A folder
+     * already holding all its workouts keeps its record first, so a late apply leaves a plan the app knows.
      */
-    suspend fun abandon(
-        athleteId: String,
-        id: String,
-    ): PlanAbandonResult =
-        session.writes.runOrBusy(athleteId, PlanAbandonResult.Busy) {
-            val recovery = recovery ?: return@runOrBusy PlanAbandonResult.NotPending
+    suspend fun abandon(id: String): PlanAbandonResult {
+        val recovery = recovery ?: return PlanAbandonResult.NotPending
+        val athleteId =
             try {
-                val pending =
-                    recovery.pending().firstOrNull { it.id == id && it.athleteId == athleteId }
-                        ?: return@runOrBusy PlanAbandonResult.NotPending
+                pendingWrite(recovery, id)?.athleteId
+            } catch (e: PlanWriteRecoveryException) {
+                return PlanAbandonResult.Failure(e.message.orEmpty())
+            } ?: return PlanAbandonResult.NotPending
+        return session.writes.runOrBusy(athleteId, PlanAbandonResult.Busy) {
+            try {
+                val pending = pendingWrite(recovery, id) ?: return@runOrBusy PlanAbandonResult.NotPending
                 if (pending.folderId != null && pending.workoutIds.size == pending.workouts.size && pending.toRemove == null) {
                     recovery.withPending(pending) { storeRecord(pending) }
                 }
@@ -133,6 +145,12 @@ class PlanWriter(
                 PlanAbandonResult.Failure("${e.message}; the plan write is still kept.")
             }
         }
+    }
+
+    private suspend fun pendingWrite(
+        recovery: PlanWriteRecovery,
+        id: String,
+    ): PendingPlanWrite? = recovery.pending().firstOrNull { it.id == id }
 
     /**
      * Runs [folder]'s preflight, then [checkBeforeWrites] and, when nothing refuses, [write], holding the owner's
@@ -609,8 +627,13 @@ class PlanWriter(
     /** What an abandoned [pending] may have left in intervals.icu. */
     private fun abandoned(pending: PendingPlanWrite): String {
         val maybe = if (pending.sent) " Its last request may still arrive." else ""
-        val left = pending.toRemove.orEmpty().count { it !in pending.removed }
-        val old = if (pending.applied && left > 0) " $left old workouts may remain; remove them in intervals.icu." else ""
+        // Before the record step nothing was removed, so every workout the prompt counted may remain once applied.
+        val applying = pending.applied || (pending.step == PlanWriteStep.APPLY && pending.sent)
+        val left =
+            pending.toRemove?.count { it !in pending.removed }
+                ?: pending.confirmedEvents.size.takeIf { pending.replacesApplied }
+                ?: 0
+        val old = if (applying && left > 0) " Up to $left old workouts may remain; remove them in intervals.icu." else ""
         return "The plan write was released. ${created(pending)}$maybe$old"
     }
 
@@ -641,6 +664,9 @@ class PlanWriter(
         private var stored: PendingPlanWrite,
     ) {
         private val athleteId get() = stored.athleteId
+
+        /** Whether the apply about to be sent repeats one whose outcome is unknown, as the user allowed. */
+        private var resendingApply = false
         private val ownerId get() = stored.ownerId
 
         /** Sends [first], a write just checked, from its folder on; [releaseNameLock] once its folder POST is answered. */
@@ -734,8 +760,11 @@ class PlanWriter(
                 }
             if (current.trainingPlanId == folderId) return Found(p.copy(applied = true))
             val expected = if (p.replacesApplied) p.confirmedPlan else null
+            // Sending an unresolved apply again was allowed, but the first may still arrive, so the write is kept.
+            val retrying = resendingApply
             if (current.trainingPlanId != expected) {
                 val changed = "the applied plan changed from ${expected ?: "none"} to ${current.trainingPlanId ?: "none"}"
+                if (retrying) return Stop(unresolved(p, call, "was not sent again ($changed); the first may still arrive"))
                 return Stop(closed(p, failure(call, folderId, p.workoutIds, "was not sent ($changed)")))
             }
             if (p.revises != null) {
@@ -746,6 +775,9 @@ class PlanWriter(
                     } catch (e: IntervalsApiException) {
                         DayRefusal("today's run couldn't be checked (${e.message})")
                     }
+                if (refusal != null && retrying) {
+                    return Stop(unresolved(p, call, "was not sent again (${refusal.message}); the first may still arrive"))
+                }
                 if (refusal != null) return Stop(closed(p, unapplied(call, folderId, p.workoutIds, refusal)))
             }
             val sent = markSent(p) ?: return Stop(notRecorded(p))
@@ -829,7 +861,7 @@ class PlanWriter(
             p: PendingPlanWrite,
             retry: Boolean,
         ): Next {
-            val again = if (retry) Found(p.copy(sent = false)) else null
+            val again = if (retry) Found(p.copy(sent = false)).also { resendingApply = p.step == PlanWriteStep.APPLY } else null
             return try {
                 when (p.step) {
                     PlanWriteStep.FOLDER -> {
