@@ -141,6 +141,53 @@ class BrowserAvailabilityServiceTest {
         }
 
     @Test
+    fun browserEditsAndDeletesFailClosedUntilTheirRecoveryIsWired() =
+        runHarnessTest {
+            withWriteHarness {
+                seedPreferences(AppPreferences(ownerAthleteId = COACH))
+                upstream.serveFetchWithClientEngine { engine ->
+                    val client = IntervalsClient(engine(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                    val service = AvailabilityService(session(client), BrowserSpanCreateRecovery(BrowserWriteJournal(databaseName, COACH)))
+                    try {
+                        val saved = assertIs<SpanWriteResult.Saved>(service.create(fields, RUNNER, 0, "intent-1"))
+                        val before = upstream.requests.size
+                        assertIs<SpanWriteResult.NotWritable>(service.update(saved.span, fields.copy(note = "Changed"), RUNNER, 0))
+                        assertIs<SpanWriteResult.NotWritable>(service.remove(saved.span, RUNNER, 0))
+                        assertEquals(before, upstream.requests.size)
+                    } finally {
+                        client.close()
+                    }
+                }
+            }
+        }
+
+    @Test
+    fun ambiguousUpdateAndDeleteResponsesAreNotReportedAsDefiniteFailures() =
+        runHarnessTest {
+            for (method in listOf("PUT", "DELETE")) {
+                val upstream = SyntheticIntervals.upstream()
+                upstream.serveFetchWithClientEngine { engine ->
+                    val client = IntervalsClient(engine(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                    val service = AvailabilityService(session(client), null)
+                    try {
+                        val saved = assertIs<SpanWriteResult.Saved>(service.create(fields, RUNNER, 0))
+                        upstream.script(method = method, behavior = Faults.landThenFail(422))
+                        val result =
+                            if (method == "PUT") {
+                                service.update(saved.span, fields.copy(note = "Changed"), RUNNER, 0)
+                            } else {
+                                service.remove(saved.span, RUNNER, 0)
+                            }
+                        assertIs<SpanWriteResult.Unconfirmed>(result)
+                        assertEquals(1, upstream.requests.count { it.method == method })
+                    } finally {
+                        client.close()
+                    }
+                }
+            }
+        }
+
+    @Test
     fun cancelledCreateBlocksItsTargetButNotAnUnrelatedWriteAndReconcilesByIdentity() =
         runHarnessTest {
             withWriteHarness {

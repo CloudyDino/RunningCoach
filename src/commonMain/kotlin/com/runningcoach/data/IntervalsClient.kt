@@ -214,8 +214,8 @@ class IntervalsClient(
     ): WorkoutDto = put("/athlete/${segment(ownerId)}/workouts/$workoutId", body)
 
     /**
-     * Changes the fields [body] carries of [athleteId]'s calendar event [eventId] alone: no query is sent, so a retry can
-     * only change that same event again.
+     * Changes the fields [body] carries of [athleteId]'s calendar event [eventId] alone. Desktop retries target the same
+     * event; a browser never automatically replays an uncertain write.
      */
     suspend fun updateEvent(
         athleteId: String,
@@ -250,7 +250,7 @@ class IntervalsClient(
 
     /**
      * Replaces the fields [body] carries of [athleteId]'s sick, injured or holiday event [eventId] alone, a category among
-     * them: no query is sent, so a retry can only change that same event again.
+     * them: no query is sent. A browser never automatically replays an uncertain write.
      */
     suspend fun updateAvailabilityEvent(
         athleteId: String,
@@ -343,7 +343,7 @@ class IntervalsClient(
     /**
      * Sends a request up to [MAX_ATTEMPTS] times, retrying 429/5xx statuses and transport failures with a linear
      * backoff, and returns [parse] applied to the first successful response body. On desktop [findExisting] runs after
-     * each create's backoff and may prevent a replay. On the browser, a failed or unreadable create is reported as
+     * each create's backoff and may prevent a replay. On the browser, a failed or unreadable write is reported as
      * uncertain without a duplicate check or retry. Every response sets CONNECTED, each retry wait RECONNECTING, and
      * a network failure with no retry left OFFLINE.
      */
@@ -355,6 +355,7 @@ class IntervalsClient(
         parse: (String) -> R,
         findExisting: (suspend (Outcome.Failure) -> R?)? = null,
     ): R {
+        val uncertainBrowserWrite = !replayUncertainWrites && method != HttpMethod.Get
         var attempt = 1
         while (true) {
             val outcome = send(method, path, query, body)
@@ -365,12 +366,12 @@ class IntervalsClient(
                         try {
                             return parseOrThrow(method, path, outcome, parse)
                         } catch (e: IntervalsApiException) {
-                            if (findExisting == null || replayUncertainCreates) throw e
+                            if (!uncertainBrowserWrite) throw e
                             throw IntervalsApiException(
                                 method.value,
                                 path,
                                 outcome.status,
-                                "POST $path has an uncertain outcome because its response was unreadable; check intervals.icu before retrying",
+                                "${method.value} $path has an uncertain outcome because its response was unreadable; check intervals.icu before retrying",
                                 e,
                                 writeOutcomeUncertain = true,
                             )
@@ -378,13 +379,13 @@ class IntervalsClient(
                     }
                     is Outcome.Failure -> outcome
                 }
-            if (findExisting != null && !replayUncertainCreates) {
+            if (uncertainBrowserWrite) {
                 if (failure.cause != null) mutableStatus.value = ConnectionStatus.OFFLINE
                 throw IntervalsApiException(
                     method.value,
                     path,
                     failure.status,
-                    "POST $path has an uncertain outcome (${failure.summary}); check intervals.icu before retrying",
+                    "${method.value} $path has an uncertain outcome (${failure.summary}); check intervals.icu before retrying",
                     failure.cause,
                     writeOutcomeUncertain = true,
                 )

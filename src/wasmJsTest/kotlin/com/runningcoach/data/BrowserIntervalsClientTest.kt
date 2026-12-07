@@ -7,7 +7,9 @@ import com.runningcoach.testing.upstream.Faults
 import com.runningcoach.testing.upstream.SyntheticIntervals
 import com.runningcoach.testing.upstream.SyntheticIntervals.API_KEY
 import com.runningcoach.testing.upstream.SyntheticIntervals.COACH
+import com.runningcoach.testing.upstream.SyntheticIntervals.HOLIDAY_EVENT
 import com.runningcoach.testing.upstream.SyntheticIntervals.OAUTH_TOKEN
+import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -149,6 +151,68 @@ class BrowserIntervalsClientTest {
                 assertEquals(listOf("POST"), upstream.requests.map { it.method })
                 assertTrue(delays.isEmpty())
             }
+        }
+
+    @Test
+    fun uncertainUpdatesAndDeletesAreNotAutomaticallyReplayed() =
+        runHarnessTest {
+            for (method in listOf("PUT", "DELETE")) {
+                for (fault in listOf(Faults.landThenFail(422), Faults.landThenDisconnect(), Faults.serverError(500))) {
+                    val upstream = SyntheticIntervals.upstream()
+                    val route = "/athlete/$RUNNER/events/$HOLIDAY_EVENT"
+                    upstream.script(method = method, route = route, behavior = fault)
+                    val delays = mutableListOf<Long>()
+                    upstream.serveFetchWithClientEngine { engine ->
+                        val client = IntervalsClient(engine(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, { delays += it }, {})
+                        try {
+                            val failure =
+                                assertFailsWith<IntervalsApiException> {
+                                    if (method == "PUT") {
+                                        client.updateEvent(
+                                            RUNNER,
+                                            HOLIDAY_EVENT,
+                                            EventUpdateDto(name = "Synthetic change", planFolderId = null, planWorkoutId = null),
+                                        )
+                                    } else {
+                                        client.deleteEvent(RUNNER, HOLIDAY_EVENT)
+                                    }
+                                }
+                            assertTrue(failure.writeOutcomeUncertain)
+                            assertTrue(failure.message.orEmpty().contains("uncertain outcome"))
+                        } finally {
+                            client.close()
+                        }
+                    }
+                    assertEquals(listOf(method), upstream.requests.map { it.method })
+                    assertTrue(delays.isEmpty())
+                }
+            }
+        }
+
+    @Test
+    fun unreadableUpdateResponseIsReportedAsUncertain() =
+        runHarnessTest {
+            val upstream = SyntheticIntervals.upstream()
+            upstream.script(method = "PUT", route = "/athlete/$RUNNER/events/$HOLIDAY_EVENT", behavior = Faults.unreadableBody())
+            upstream.serveFetchWithClientEngine { engine ->
+                val client = IntervalsClient(engine(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val failure =
+                        assertFailsWith<IntervalsApiException> {
+                            client.updateEvent(
+                                RUNNER,
+                                HOLIDAY_EVENT,
+                                EventUpdateDto(name = "Synthetic change", planFolderId = null, planWorkoutId = null),
+                            )
+                        }
+                    assertTrue(failure.writeOutcomeUncertain)
+                    assertEquals(200, failure.status)
+                } finally {
+                    client.close()
+                }
+            }
+            assertEquals(listOf("PUT"), upstream.requests.map { it.method })
+            assertEquals(1, upstream.landedWrites().size)
         }
 
     @Test

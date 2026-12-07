@@ -151,11 +151,7 @@ class AvailabilityService(
         val last = maxOf(shown.last, fields.last)
         val (from, to) = around(first, last)
         return locked(athleteId, selection) {
-            if (createRecovery?.find(athleteId, shown.first, shown.last, null) != null ||
-                createRecovery?.find(athleteId, fields.first, fields.last, null) != null
-            ) {
-                return@locked SpanWriteResult.NotWritable(PENDING_CREATE)
-            }
+            if (createRecovery != null) return@locked SpanWriteResult.NotWritable(CHANGE_RECOVERY_UNAVAILABLE)
             val events = session.client.getEvents(athleteId, from, to)
             unchanged(events, shown, editing = true)?.let { return@locked it }
             if (!selected(athleteId, selection)) return@locked SpanWriteResult.NotWritable(OTHER_SELECTED_ATHLETE)
@@ -163,6 +159,7 @@ class AvailabilityService(
                 try {
                     session.client.updateAvailabilityEvent(athleteId, shown.eventId, body(fields, update = true))
                 } catch (e: IntervalsApiException) {
+                    if (e.writeOutcomeUncertain) return@locked SpanWriteResult.Unconfirmed(UNCERTAIN_CHANGE, shown)
                     return@locked SpanWriteResult.Failure("$COULD_NOT_SAVE${e.message}")
                 }
             readBack(athleteId, written, fields, first, last)
@@ -181,9 +178,7 @@ class AvailabilityService(
         selection: Long,
     ): SpanWriteResult =
         locked(athleteId, selection) {
-            if (createRecovery?.find(athleteId, shown.first, shown.last, null) != null) {
-                return@locked SpanWriteResult.NotWritable(PENDING_CREATE)
-            }
+            if (createRecovery != null) return@locked SpanWriteResult.NotWritable(CHANGE_RECOVERY_UNAVAILABLE)
             val (from, to) = around(shown.first, shown.last)
             val events = session.client.getEvents(athleteId, from, to)
             unchanged(events, shown, editing = false)?.let { return@locked it }
@@ -193,6 +188,7 @@ class AvailabilityService(
                     session.client.deleteEvent(athleteId, shown.eventId)
                     null
                 } catch (e: IntervalsApiException) {
+                    if (e.writeOutcomeUncertain) return@locked SpanWriteResult.Unconfirmed(UNCERTAIN_CHANGE, shown)
                     e
                 }
             val there =
@@ -353,6 +349,8 @@ class AvailabilityService(
             "An earlier create may still arrive. Check intervals.icu and reconcile it before retrying."
         const val NO_PENDING_CREATE = "There is no pending create to reconcile."
         const val MISSING_INTENT = "This browser write needs a stable recovery identity; no change was sent."
+        const val UNCERTAIN_CHANGE = "The change may still arrive. Check intervals.icu before trying again."
+        const val CHANGE_RECOVERY_UNAVAILABLE = "Browser recovery for this change is unavailable; no change was sent."
 
         /**
          * How many days before and after an event's own days a read for it by id reaches (SEC-2): an event moved or stored

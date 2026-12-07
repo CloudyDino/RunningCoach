@@ -144,7 +144,8 @@ key, not as permission to retry; if the provider does not return that identity,
 the result stays unresolved. The explicit missing-result action must warn that
 the original request can still land and a later retry can create a duplicate.
 Other write services and the user-facing recovery flow must be wired and tested
-before the web app can be released.
+before the web app can be released. Availability edits and deletions currently
+fail closed in the browser until their durable recovery is implemented.
 
 Before any destructive action re-read relevant data under the guard, compare
 the reviewed snapshot and refuse stale changes; retain the desktop preview,
