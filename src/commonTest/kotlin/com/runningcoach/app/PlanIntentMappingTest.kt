@@ -1,6 +1,8 @@
 package com.runningcoach.app
 
+import com.runningcoach.data.GoalBeforeLayoffRecord
 import com.runningcoach.data.PlanRecord
+import com.runningcoach.data.ProgressionBasisRecord
 import com.runningcoach.domain.DateStretch
 import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanType
@@ -35,5 +37,15 @@ class PlanIntentMappingTest {
         val written = PlanIntentMapping.withIntent(initial, intent, listOf(limited to 1200))
         assertEquals(listOf(1, 3), written.downWeekIndexes)
         assertEquals(intent, PlanIntentMapping.planIntent(written))
+    }
+
+    @Test
+    fun `older layoff and progression records preserve defaults`() {
+        val record = GoalBeforeLayoffRecord("2026-03-01", 1200)
+        val goal = PlanIntentMapping.goalBeforeLayoff(record)
+        assertEquals(LocalDate(2026, 3, 1), goal.layoffLast)
+        assertEquals("2026-03-01", PlanIntentMapping.goalBeforeLayoffRecord(goal).layoffLast)
+        val basis = ProgressionBasisRecord(20.0, 30.0, recentInjury = true, recentLongestRun = 8.0)
+        assertEquals(basis, PlanIntentMapping.progressionBasisRecord(PlanIntentMapping.progressionBasis(basis)))
     }
 }

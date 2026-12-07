@@ -1,15 +1,19 @@
 package com.runningcoach.app
 
 import com.runningcoach.data.DateRangeRecord
+import com.runningcoach.data.GoalBeforeLayoffRecord
 import com.runningcoach.data.PlanRecord
+import com.runningcoach.data.ProgressionBasisRecord
 import com.runningcoach.data.StretchRecord
 import com.runningcoach.data.WeekLevelsRecord
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.AvailabilityRules
 import com.runningcoach.domain.DateStretch
+import com.runningcoach.domain.GoalBeforeLayoff
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanType
+import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.WeekLevels
 import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.stretchesOf
@@ -75,4 +79,26 @@ internal object PlanIntentMapping {
     ): StretchRecord = StretchRecord(dates.first.toString(), dates.last.toString(), availability.name, capSec)
 
     fun stretch(record: StretchRecord): DateStretch = DateStretch(LocalDate.parse(record.first), LocalDate.parse(record.last))
+
+    fun progressionBasis(record: ProgressionBasisRecord): ProgressionBasis =
+        ProgressionBasis(
+            record.currentVolume,
+            record.establishedVolume,
+            record.recentInjury,
+            record.recentLongestRun,
+            record.currentVolumeEdited,
+        )
+
+    fun progressionBasisRecord(basis: ProgressionBasis): ProgressionBasisRecord? =
+        basis.currentVolume?.let {
+            ProgressionBasisRecord(it, basis.establishedVolume, basis.recentInjury, basis.recentLongestRun, basis.currentVolumeEdited)
+        }
+
+    fun goalBeforeLayoff(record: GoalBeforeLayoffRecord): GoalBeforeLayoff {
+        val start = LocalDate.parse(record.layoffStart)
+        return GoalBeforeLayoff(start, record.goalTimeSec, record.layoffLast?.let(LocalDate::parse) ?: start)
+    }
+
+    fun goalBeforeLayoffRecord(goal: GoalBeforeLayoff): GoalBeforeLayoffRecord =
+        GoalBeforeLayoffRecord(goal.layoffStart.toString(), goal.goalSec, goal.layoffLast.toString())
 }

@@ -43,7 +43,6 @@ import com.runningcoach.domain.WeekLevels
 import com.runningcoach.domain.WellnessRecord
 import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.schedule
-import kotlinx.datetime.toKotlinLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate
 
@@ -105,34 +104,20 @@ object DtoMapping {
     fun thresholdHrFloor(record: SportSettingsDto): Double? = AthleteMapping.thresholdHrFloor(record)
 
     /** A race result the user entered, as stored in the preferences. */
-    fun manualRace(r: ManualRaceRecord): ManualRaceResult =
-        ManualRaceResult(kotlinx.datetime.LocalDate.parse(r.date), r.distanceMeters, r.timeSeconds)
+    fun manualRace(r: ManualRaceRecord): ManualRaceResult = AthleteMapping.manualRace(r)
 
     /** A plan's progression basis as its record stores it. */
-    fun progressionBasis(r: ProgressionBasisRecord): ProgressionBasis =
-        ProgressionBasis(r.currentVolume, r.establishedVolume, r.recentInjury, r.recentLongestRun, r.currentVolumeEdited)
+    fun progressionBasis(r: ProgressionBasisRecord): ProgressionBasis = PlanIntentMapping.progressionBasis(r)
 
-    fun goalBeforeLayoff(r: GoalBeforeLayoffRecord): GoalBeforeLayoff {
-        val start = LocalDate.parse(r.layoffStart)
-        return GoalBeforeLayoff(
-            start.toKotlinLocalDate(),
-            r.goalTimeSec,
-            (r.layoffLast?.let(LocalDate::parse) ?: start).toKotlinLocalDate(),
-        )
-    }
+    fun goalBeforeLayoff(r: GoalBeforeLayoffRecord): GoalBeforeLayoff = PlanIntentMapping.goalBeforeLayoff(r)
 
-    fun goalBeforeLayoffRecord(g: GoalBeforeLayoff): GoalBeforeLayoffRecord =
-        GoalBeforeLayoffRecord(g.layoffStart.toString(), g.goalSec, g.layoffLast.toString())
+    fun goalBeforeLayoffRecord(g: GoalBeforeLayoff): GoalBeforeLayoffRecord = PlanIntentMapping.goalBeforeLayoffRecord(g)
 
     /** [basis] as a record stores it; null without a current volume, which rule 1 then takes from the athlete's basis. */
-    fun progressionBasisRecord(basis: ProgressionBasis): ProgressionBasisRecord? =
-        basis.currentVolume?.let {
-            ProgressionBasisRecord(it, basis.establishedVolume, basis.recentInjury, basis.recentLongestRun, basis.currentVolumeEdited)
-        }
+    fun progressionBasisRecord(basis: ProgressionBasis): ProgressionBasisRecord? = PlanIntentMapping.progressionBasisRecord(basis)
 
     /** An injury report as stored in the preferences; it is active while `resolvedOn` is unset. */
-    fun injuryReport(r: InjuryReportRecord): InjuryReport =
-        InjuryReport(LocalDate.parse(r.startDate).toKotlinLocalDate(), r.note, r.resolvedOn?.let(LocalDate::parse)?.toKotlinLocalDate())
+    fun injuryReport(r: InjuryReportRecord): InjuryReport = AthleteMapping.injuryReport(r)
 
     /**
      * The record of [plan] written to folder [folderId] for [athleteId] under [ownerId] (SPEC AC 131, 185): its spec's

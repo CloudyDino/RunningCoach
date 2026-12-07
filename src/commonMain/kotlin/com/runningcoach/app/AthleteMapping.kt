@@ -1,11 +1,16 @@
 package com.runningcoach.app
 
 import com.runningcoach.data.AthleteDto
+import com.runningcoach.data.InjuryReportRecord
+import com.runningcoach.data.ManualRaceRecord
 import com.runningcoach.data.SportSettingsDto
 import com.runningcoach.domain.AvailabilityRules
 import com.runningcoach.domain.DayAvailability
+import com.runningcoach.domain.InjuryReport
 import com.runningcoach.domain.METERS_PER_MILE
+import com.runningcoach.domain.ManualRaceResult
 import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.LocalDate
 
 /** Maps an athlete's standing availability and run sport settings. */
 internal object AthleteMapping {
@@ -47,4 +52,10 @@ internal object AthleteMapping {
         val zone = record.hrZoneNames?.indexOfFirst { it.contains("threshold", ignoreCase = true) } ?: return null
         return tops.getOrNull(zone - 1)?.let { it + 1.0 }
     }
+
+    fun manualRace(record: ManualRaceRecord): ManualRaceResult =
+        ManualRaceResult(LocalDate.parse(record.date), record.distanceMeters, record.timeSeconds)
+
+    fun injuryReport(record: InjuryReportRecord): InjuryReport =
+        InjuryReport(LocalDate.parse(record.startDate), record.note, record.resolvedOn?.let(LocalDate::parse))
 }

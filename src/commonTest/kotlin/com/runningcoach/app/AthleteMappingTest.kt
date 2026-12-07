@@ -2,10 +2,13 @@ package com.runningcoach.app
 
 import com.runningcoach.data.AthleteDto
 import com.runningcoach.data.AthleteTrainingAvailabilityDto
+import com.runningcoach.data.InjuryReportRecord
+import com.runningcoach.data.ManualRaceRecord
 import com.runningcoach.data.SportSettingsDto
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.METERS_PER_MILE
 import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -40,5 +43,13 @@ class AthleteMappingTest {
         assertEquals(121.0, AthleteMapping.thresholdHrFloor(settings))
         assertNull(AthleteMapping.thresholdPaceSecPerMi(settings.copy(thresholdPace = 0.0)))
         assertNull(AthleteMapping.thresholdHrFloor(settings.copy(hrZoneNames = listOf("threshold"))))
+    }
+
+    @Test
+    fun `stored injury and manual race dates survive mapping`() {
+        val injury = AthleteMapping.injuryReport(InjuryReportRecord("2026-03-01", "rest", "2026-03-04"))
+        assertEquals(LocalDate(2026, 3, 1), injury.startDate)
+        assertEquals(LocalDate(2026, 3, 4), injury.resolvedOn)
+        assertEquals(LocalDate(2024, 2, 29), AthleteMapping.manualRace(ManualRaceRecord("2024-02-29", 5000.0, 1200.0)).date)
     }
 }
