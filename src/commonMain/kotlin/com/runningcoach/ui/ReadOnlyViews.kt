@@ -6,6 +6,8 @@ import com.runningcoach.app.MovedEvents
 import com.runningcoach.app.walksCountedIn
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.IntervalsApiException
+import com.runningcoach.data.PlanDetailsBlock
+import com.runningcoach.data.PlanDetailsRead
 import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.CalendarEventRanges
 import com.runningcoach.domain.EventSpans
@@ -45,6 +47,16 @@ internal class ReadOnlyViews(
         val planId = trainingPlan.trainingPlanId
         val prefs = preferences(athleteId, planId)
         val record = planId?.let { prefs?.plans?.get(it.toString()) }
+        val details =
+            record ?: planId?.let { id ->
+                try {
+                    val folder = reads.ownerFolders().firstOrNull { it.id == id }
+                    (PlanDetailsBlock.read(folder?.description, reads.ownerId, athleteId, id) as? PlanDetailsRead.Found)?.record
+                } catch (e: IntervalsApiException) {
+                    println("Plan details read failed: IntervalsApiException HTTP ${e.status ?: "network"}")
+                    null
+                }
+            }
         var planFailure: String? = null
         val workouts =
             try {
@@ -99,15 +111,15 @@ internal class ReadOnlyViews(
                                         .sumOf { it.plannedDistanceM ?: 0.0 }
                             }
                         },
-                    paces = if (planId != null && record == null) emptyMap() else WorkoutClassifier.labelledPaces(workouts),
+                    paces = if (planId != null && details == null) emptyMap() else WorkoutClassifier.labelledPaces(workouts),
                     activeSpan = EventSpans.covering(EventSpans.spans(events), today).firstOrNull { it.kind.illness },
                     planWeek =
-                        record?.let { trainingPlan.trainingPlanStartDate }?.let { start ->
+                        details?.let { trainingPlan.trainingPlanStartDate }?.let { start ->
                             workouts.maxOfOrNull { it.day }?.let {
-                                planWeek(LocalDate.parse(start), it, today, record?.requestedStartDate?.let(LocalDate::parse))
+                                planWeek(LocalDate.parse(start), it, today, details.requestedStartDate?.let(LocalDate::parse))
                             }
                         },
-                    pacesEstimated = record?.pacesEstimated == true,
+                    pacesEstimated = details?.pacesEstimated == true,
                 )
             }
         return ReadOnlyDashboard(
