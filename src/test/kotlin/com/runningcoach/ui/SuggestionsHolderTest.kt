@@ -578,7 +578,7 @@ class SuggestionsHolderTest {
             val week1 = 30000.0 - injured.sumOf { 15000.0 - checkNotNull((checkNotNull(it.after?.steps).single() as LeafStep).distanceM) }
             val allowed = 20000.0 + 2 * METERS_PER_MILE
             assertTrue(week1 <= allowed && week1 > allowed - ProgressionRule.roundingTolerance(VolumeUnit.DISTANCE_M), "$week1")
-            assertTrue("allows after 12.4 mi" in injured.first().reason, injured.first().reason)
+            assertTrue("weekly level going in is 12.4 mi" in injured.first().reason, injured.first().reason)
         }
 
     @Test

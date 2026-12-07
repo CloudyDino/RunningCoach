@@ -220,7 +220,7 @@ class CalendarWorkoutsTest {
 
         val trim = suggestions.single { it.ruleId == RuleIds.rule(1) }
         assertEquals(40L, trim.targetWorkoutId)
-        assertTrue("61.0 km, 5.0 km over the 56.0 km your plan already holds that week" in trim.reason, trim.reason)
+        assertTrue("61.0 km scheduled, 5.0 km over the 56.0 km your plan already holds that week" in trim.reason, trim.reason)
         assertTrue(suggestions.all { it.targetWorkoutId == null || it.targetWorkoutId == 40L })
     }
 

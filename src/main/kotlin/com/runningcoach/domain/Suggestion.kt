@@ -386,7 +386,8 @@ private fun nonEmpty(range: IntRange): List<IntRange> = if (range.isEmpty()) emp
  * a plan revision changes and [notes] what else the card says, such as its goal line (SPEC AC 62, 214).
  * [advisoryReason] says why an advisory card cannot be accepted when the rule's usual notice does not (an Away card on a
  * plan RunningCoach does not revise, SPEC AC 61, 75). [calendarWorkout] marks a suggestion about the athlete's calendar
- * workouts that are not part of a plan, whose target is a calendar event (DOMAIN "Calendar workouts").
+ * workouts that are not part of a plan, whose target is a calendar event (DOMAIN "Calendar workouts"). [title] is an
+ * advisory's own card title, when it has one.
  */
 data class Suggestion(
     val ruleId: String,
@@ -413,6 +414,7 @@ data class Suggestion(
     val walksCounted: Boolean = false,
     val problem: String? = null,
     val calendarWorkout: Boolean = false,
+    val title: String? = null,
 ) {
     /** Line diff of title plus workout text as shown ([WorkoutSnapshot.shown]), before against after; empty without both (AC 64). */
     fun diff(): List<DiffLine> {

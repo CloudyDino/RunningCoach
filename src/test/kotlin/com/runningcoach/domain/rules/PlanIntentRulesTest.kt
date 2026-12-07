@@ -180,7 +180,7 @@ class PlanIntentRulesTest {
                 .map { it.reason }
                 .toSet()
         }
-        val allowsAfter = { level: Double -> "allows after ${formatVolume(daniels, level)}" }
+        val allowsAfter = { level: Double -> "weekly level going in is ${formatVolume(daniels, level)}" }
 
         assertTrue(plain.intent.levels?.beforeWeek1 == plain.spec.currentVolume, "the generator stores the basis's volume")
         assertTrue(after(plain.intent).isNotEmpty() && after(plain.intent).all { allowsAfter(plain.spec.currentVolume) in it })

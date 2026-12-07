@@ -347,6 +347,7 @@ object RulesEngine {
             walksCounted = targeted?.plan?.walksCounted ?: false,
             problem = draft.problem,
             calendarWorkout = calendar,
+            title = draft.title,
         )
     }
 

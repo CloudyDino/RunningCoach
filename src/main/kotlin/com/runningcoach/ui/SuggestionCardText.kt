@@ -96,7 +96,8 @@ internal fun cardButton(s: Suggestion): CardButton =
  * [s]'s plain-language title, on its card and in the dashboard preview, with volumes in the user's display [units]
  * (SPEC AC 117): the verb of the change it proposes, the target's weekday and kind, and the key change, as in "Trim
  * Tuesday's easy run to 3.4 mi". A threshold card states the pace change, an Away card its stretch ("Away 10 Mar – 16
- * Mar", SPEC AC 62); a suggestion with no proposed workout states its value change, else the reason's first sentence.
+ * Mar", SPEC AC 62); an advisory with its own [Suggestion.title] states it; a suggestion with no proposed workout
+ * states its value change, else the reason's first sentence.
  */
 internal fun cardTitle(
     s: Suggestion,
@@ -106,6 +107,7 @@ internal fun cardTitle(
     (s.action as? SuggestionAction.ReviseForAway)?.stretch?.let { (first, last) ->
         return "Away ${first.format(DAY_MONTH)} – ${last.format(DAY_MONTH)}"
     }
+    s.title?.let { return it }
     val after = s.after
     if (s.before == null || after == null) {
         return if (s.currentValue != null && s.proposedValue != null) "${s.currentValue} → ${s.proposedValue}" else shortReason(s)

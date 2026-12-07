@@ -433,7 +433,7 @@ class CalendarWorkoutsServiceTest {
 
             val trim = context.suggestions.single { it.calendarWorkout && it.ruleId == RuleIds.rule(1) }
             assertEquals(LooseCalendar.EVENT_ID, trim.targetWorkoutId)
-            assertTrue("plans 57.0 km, 5.0 km over the 52.0 km your plan allows that week" in trim.reason, trim.reason)
+            assertTrue("has 57.0 km scheduled, 5.0 km over the 52.0 km your plan allows that week" in trim.reason, trim.reason)
             // The plan's own analysis passes its week.
             assertTrue(context.suggestions.none { !it.calendarWorkout && it.ruleId == RuleIds.rule(1) && it.targetWorkoutId != null })
         }
