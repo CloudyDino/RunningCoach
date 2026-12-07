@@ -1166,6 +1166,28 @@ not applied edits the folder workout only, and its receipt names the folder, not
 [AcceptService.kt](/src/commonMain/kotlin/com/runningcoach/app/AcceptService.kt) and
 [AcceptServiceTest.kt](/src/test/kotlin/com/runningcoach/app/AcceptServiceTest.kt).
 
+**Browser recovery.** An Accept is reserved in the browser's write journal before its first read: the folder workout,
+the plan record, the only preferences it writes, and the analysis calendar window. Once checked as above, the
+reservation adds the calendar event it edits, by its plan link (or, for one the plan record maps, by the workout it
+maps to), and records both PUTs with the fields they send and replace, before the first is sent; if that record fails,
+the reservation is released, as nothing was sent. A PUT that fails is read once: shown landed, the Accept goes on;
+otherwise nothing is restored or sent again and the Accept stays pending, blocking other writes to that workout, event,
+plan record and calendar window. An event that already holds the edit when read again is not written; that is recorded
+instead, so every event PUT sent starts from the event as before and a read showing the edit shows it landed. A
+read-back that differs leaves the Accept pending too. Only a plan applied since, or an applied plan or event that
+cannot be read again, or an event changed since, once the workout PUT is known to have landed and before the event PUT
+is sent, puts the workout back as above, and the restore is recorded before it is sent; restored, already as before, or
+changed since, nothing more can arrive and the Accept is released. A stopped or crashed tab leaves the recorded state.
+The next review settles every athlete's pending Accepts, each under that athlete's write lock, from GET requests alone:
+nothing sent releases it; both objects reading back as written drop the workout's deviations and release it; a restored
+workout reading as before releases it. Anything else stays pending until the user checks intervals.icu and confirms;
+the app then releases it with no write, drops the workout's deviations only when it reads as written and no restore was
+recorded, lists each object as written, as before or changed, and warns that the original request could still arrive.
+Desktop keeps the restore behaviour above. See
+[BrowserAcceptRecovery.kt](/src/wasmJsMain/kotlin/com/runningcoach/app/BrowserAcceptRecovery.kt) and
+[AcceptWritePathTest.kt](/src/wasmJsTest/kotlin/com/runningcoach/testing/AcceptWritePathTest.kt). app default (no book
+source)
+
 Source: [Calendar.kt](/src/main/kotlin/com/runningcoach/domain/Calendar.kt), [FolderCalendar.kt](/src/commonMain/kotlin/com/runningcoach/domain/FolderCalendar.kt), [CalendarEvent.kt](/src/commonMain/kotlin/com/runningcoach/domain/CalendarEvent.kt), [CalendarSpan.kt](/src/commonMain/kotlin/com/runningcoach/domain/CalendarSpan.kt), [CalendarMath.kt](/src/commonMain/kotlin/com/runningcoach/domain/CalendarMath.kt), [DateStretch.kt](/src/commonMain/kotlin/com/runningcoach/domain/DateStretch.kt), [EventStatus.kt](/src/commonMain/kotlin/com/runningcoach/domain/EventStatus.kt)
 Test: [CalendarTest.kt](/src/test/kotlin/com/runningcoach/domain/CalendarTest.kt)
 

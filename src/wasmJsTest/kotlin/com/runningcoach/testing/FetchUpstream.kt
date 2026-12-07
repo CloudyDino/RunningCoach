@@ -86,10 +86,34 @@ suspend fun <T> FakeIntervalsUpstream.serveFetch(
 suspend fun <T> FakeIntervalsUpstream.serveFetchWithClientEngine(block: suspend (() -> HttpClientEngine) -> T): T =
     serveFetch {
         val fakeFetch = captureFetch()
-        block { Js.create { fetch = { input, init -> callFetch(fakeFetch, input, init) } } }
+        block { fakeFetchEngine(fakeFetch) }
     }
 
+/**
+ * For a mutant only: the browser engine on the captured fake fetch, sending a failed or unanswered PUT once more at
+ * once, as an unsafe HTTP retry would. Call it inside [serveFetch].
+ */
+internal fun retryingPutEngine(): HttpClientEngine = fakeFetchEngine(retryingPuts(captureFetch()))
+
+/** The browser engine on [fakeFetch], the one place a real engine is built. */
+private fun fakeFetchEngine(fakeFetch: JsAny): HttpClientEngine = Js.create { fetch = { input, init -> callFetch(fakeFetch, input, init) } }
+
 private fun captureFetch(): JsAny = js("globalThis.fetch")
+
+/** [fetch], sending a PUT that failed or was not answered once more at once. */
+private fun retryingPuts(fetch: JsAny): JsAny =
+    js(
+        """async (input, init) => {
+            const put = init && String(init.method).toUpperCase() === 'PUT';
+            try {
+                const response = await fetch(input, init);
+                return put && !response.ok ? await fetch(input, init) : response;
+            } catch (e) {
+                if (put) return await fetch(input, init);
+                throw e;
+            }
+        }""",
+    )
 
 private fun callFetch(
     fetch: JsAny,

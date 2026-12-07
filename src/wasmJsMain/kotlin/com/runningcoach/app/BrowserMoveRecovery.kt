@@ -198,13 +198,13 @@ private suspend fun retried(
 private fun BrowserScopedWriteIntent.overlaps(other: BrowserScopedWriteIntent): Boolean =
     resources.any { mine -> other.resources.any { WriteReservations.conflicts(mine, it) } }
 
-private suspend fun BrowserWriteJournal.beginRetried(intent: BrowserScopedWriteIntent): Boolean =
+internal suspend fun BrowserWriteJournal.beginRetried(intent: BrowserScopedWriteIntent): Boolean =
     retried({ begin(intent) }) { pending().none { it.id == intent.id || it.overlaps(intent) } }
 
-private suspend fun BrowserWriteJournal.finishRetried(intent: BrowserScopedWriteIntent): Boolean =
+internal suspend fun BrowserWriteJournal.finishRetried(intent: BrowserScopedWriteIntent): Boolean =
     retried({ finish(intent) }) { intent in pending() }
 
-private suspend fun BrowserWriteJournal.expandRetried(
+internal suspend fun BrowserWriteJournal.expandRetried(
     previous: BrowserScopedWriteIntent,
     next: BrowserScopedWriteIntent,
 ): Boolean =

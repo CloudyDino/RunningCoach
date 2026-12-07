@@ -52,6 +52,7 @@ import com.runningcoach.testing.upstream.UpstreamBehavior
 import com.runningcoach.testing.upstream.UpstreamExchange
 import com.runningcoach.testing.upstream.UpstreamRequest
 import com.runningcoach.testing.upstream.UpstreamState
+import io.ktor.client.engine.HttpClientEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.datetime.DateTimeUnit
@@ -278,6 +279,9 @@ internal abstract class CalendarEditPath<P>(
 
     protected fun journal(harness: WriteHarness) = BrowserWriteJournal(harness.databaseName, COACH)
 
+    /** The browser engine the tab's client sends through; a mutant may wrap it. */
+    protected open fun engine(harness: WriteHarness): HttpClientEngine = harness.engineFactory()
+
     /** Runs [record] only once the next upstream write has landed, before its answer reaches the caller, for the mutant. */
     protected suspend fun <T> deferredUntilFirstWrite(
         harness: WriteHarness,
@@ -300,7 +304,7 @@ internal abstract class CalendarEditPath<P>(
         tab: HarnessTab,
         block: suspend (IntervalsClient) -> T,
     ): T {
-        val client = IntervalsClient(tab.harness.engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+        val client = IntervalsClient(engine(tab.harness), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
         return try {
             block(client)
         } finally {
@@ -343,7 +347,7 @@ internal fun assertNoUnsafeResend(
 }
 
 /** Whether this exchange is a successful GET of [write]'s collection whose body shows [write] not applied. */
-private fun UpstreamExchange.showsNotApplied(write: UpstreamRequest): Boolean {
+internal fun UpstreamExchange.showsNotApplied(write: UpstreamRequest): Boolean {
     if (request.method != "GET" || request.path != write.path.substringBeforeLast('/')) return false
     if (status !in 200..299 || failure != null) return false
     val listed =
