@@ -347,7 +347,7 @@ class WorkoutDeleteService(
     suspend fun reconcile(athleteId: String = session.selectedAthleteId.value): Boolean {
         val prefs =
             try {
-                session.services.prefsIo("read") { it.load() }
+                session.services.preferencesIo("read") { it.load() }
             } catch (e: PreferencesException) {
                 session.services.logger("Workout deletions not settled: ${e.message}")
                 return false
@@ -467,7 +467,7 @@ class WorkoutDeleteService(
         transform: (PlanRecord) -> PlanRecord,
     ) {
         val key = folderId.toString()
-        session.services.prefsIo("write") { store ->
+        session.services.preferencesIo("write") { store ->
             store.update { p ->
                 val record = p.plans[key] ?: return@update p
                 p.copy(plans = p.plans + (key to transform(record)))

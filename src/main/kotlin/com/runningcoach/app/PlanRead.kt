@@ -40,7 +40,7 @@ internal suspend fun AthleteSession.readPlan(
     val planDto = trainingPlan(athleteId)
     val folder = ownerFolders().firstOrNull { it.id == folderId } ?: return null
     val workouts = folderWorkouts(folderId)
-    val prefs = services.prefsIo("read") { it.load() }
+    val prefs = services.preferencesIo("read") { it.load() }
     // A record kept for another account's folder of the same id is no record of this one.
     val record = prefs.plans[folderId.toString()]?.takeIf { it.ownerId == ownerId }
     val sharedWith = athleteIds.filter { it != athleteId }.firstOrNull { trainingPlan(it).trainingPlanId == folderId }

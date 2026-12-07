@@ -4,6 +4,7 @@ import com.runningcoach.data.ApiCredentials
 import com.runningcoach.data.DesktopPreferencesAccess
 import com.runningcoach.data.IntervalsClient
 import com.runningcoach.data.PreferencesAccess
+import com.runningcoach.data.PreferencesAccessException
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.data.SecretStore
 import io.ktor.client.engine.HttpClientEngine
@@ -54,6 +55,21 @@ suspend fun <T> AppServices.prefsIo(
     verb: String,
     block: (PreferencesStore) -> T,
 ): T = withContext(ioDispatcher) { prefsBlocking(verb, block) }
+
+/** Asynchronous counterpart for services that can use platform-backed preferences. */
+suspend fun <T> AppServices.preferencesIo(
+    verb: String,
+    block: suspend (PreferencesAccess) -> T,
+): T =
+    try {
+        block(preferences)
+    } catch (e: IOException) {
+        throw PreferencesException("Could not $verb the preferences file: ${e.message}", e)
+    } catch (e: SerializationException) {
+        throw PreferencesException("Could not $verb the preferences file: ${e.message}", e)
+    } catch (e: PreferencesAccessException) {
+        throw PreferencesException(e.message ?: "Preferences are unavailable", e)
+    }
 
 /** [prefsIo] on the calling thread; it blocks on file I/O. */
 fun <T> AppServices.prefsBlocking(

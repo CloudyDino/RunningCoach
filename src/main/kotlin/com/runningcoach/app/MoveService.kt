@@ -229,7 +229,7 @@ class MoveService(
     ): String? {
         val key = folderId.toString()
         return try {
-            session.services.prefsIo("write") { store ->
+            session.services.preferencesIo("write") { store ->
                 store.update { p ->
                     val record = p.plans[key] ?: return@update p
                     p.copy(plans = p.plans + (key to movedRecord(record, changes, violations, reason)))
@@ -465,7 +465,7 @@ class MoveService(
         val key = folderId.toString()
         val moved = events.mapValues { (_, workoutId) -> MovedEventRecord(workoutId, athleteId) }
         return try {
-            session.services.prefsIo("write") { store ->
+            session.services.preferencesIo("write") { store ->
                 store.update { p ->
                     val record = p.plans[key] ?: return@update p
                     p.copy(plans = p.plans + (key to record.copy(movedEvents = record.movedEvents + moved)))

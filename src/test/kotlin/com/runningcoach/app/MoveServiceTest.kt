@@ -1,12 +1,16 @@
 package com.runningcoach.app
 
 import com.runningcoach.data.AcceptedDeviationRecord
+import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AwayPeriodRecord
 import com.runningcoach.data.DeletedWorkoutRecord
 import com.runningcoach.data.DeletionState
+import com.runningcoach.data.DesktopPreferencesAccess
 import com.runningcoach.data.MovedEventRecord
 import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
+import com.runningcoach.data.PreferencesAccess
+import com.runningcoach.data.PreferencesAccessException
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.CheckNames
 import com.runningcoach.domain.CheckStatus
@@ -26,6 +30,7 @@ import com.runningcoach.testing.testClient
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.toJavaLocalDate
@@ -288,14 +293,18 @@ class MoveServiceTest {
 
     private lateinit var session: AthleteSession
 
-    private fun service(record: PlanRecord? = record()): MoveService {
+    private fun service(
+        record: PlanRecord? = record(),
+        preferences: PreferencesAccess = DesktopPreferencesAccess(store, Dispatchers.IO),
+    ): MoveService {
         store.update {
             it.copy(
                 plans = listOfNotNull(record).associateBy { r -> r.folderId.toString() },
                 athleteNames = mapOf(OWNER to "Ada Owner", COACHED to "Bea Coached"),
             )
         }
-        val services = AppServices({ server.engine }, InMemorySecretStore(), store, clockIn(ZoneOffset.UTC), {}, {})
+        val services =
+            AppServices({ server.engine }, InMemorySecretStore(), store, clockIn(ZoneOffset.UTC), {}, {}, preferences = preferences)
         session = AthleteSession(testClient(server), OWNER, listOf(OWNER, COACHED), services)
         session.select(COACHED)
         return MoveService(session)
@@ -313,6 +322,47 @@ class MoveServiceTest {
     private fun writes() = server.writes().map { it.line() }
 
     private fun dec(day: Int) = LocalDate.of(2026, 12, day)
+
+    @Test
+    fun `missing safety history after preview refuses the move before any write`() =
+        runTest {
+            Intervals()
+            val backing = DesktopPreferencesAccess(store, Dispatchers.IO)
+            var unavailable = false
+            val access =
+                object : PreferencesAccess by backing {
+                    override suspend fun load(): AppPreferences {
+                        if (unavailable) throw PreferencesAccessException("safety history is missing")
+                        return backing.load()
+                    }
+                }
+            val service = service(preferences = access)
+            val preview = service.ready(3002, dec(10))
+            unavailable = true
+            val failure = assertIs<MoveSaveResult.Failure>(service.save(preview, accepted = false, reason = ""))
+            assertEquals(PREFERENCES_CALL, failure.failedCall)
+            assertTrue("safety history is missing" in failure.message)
+            assertTrue(writes().isEmpty())
+        }
+
+    @Test
+    fun `a stale safety record after the move is reported as written but not stored`() =
+        runTest {
+            Intervals()
+            val backing = DesktopPreferencesAccess(store, Dispatchers.IO)
+            val access =
+                object : PreferencesAccess by backing {
+                    override suspend fun update(transform: (AppPreferences) -> AppPreferences): AppPreferences =
+                        throw PreferencesAccessException("safety history changed")
+                }
+            val service = service(preferences = access)
+            val preview = service.ready(3002, dec(10))
+            val failure = assertIs<MoveSaveResult.Failure>(service.save(preview, accepted = false, reason = ""))
+            assertEquals(PREFERENCES_CALL, failure.failedCall)
+            assertTrue("move was written" in failure.message)
+            assertTrue("safety history changed" in failure.message)
+            assertTrue(writes().isNotEmpty())
+        }
 
     @Test
     fun `AC 76 to 78, 84 to 86 and 141 a move sends the owner's workout PUT then the athlete's event PUT, and nothing else`() =

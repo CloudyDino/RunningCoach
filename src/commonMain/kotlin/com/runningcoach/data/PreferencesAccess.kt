@@ -6,3 +6,8 @@ interface PreferencesAccess {
 
     suspend fun update(transform: (AppPreferences) -> AppPreferences): AppPreferences
 }
+
+/** Safety history is unavailable or changed concurrently; the operation must be reviewed again. */
+class PreferencesAccessException(
+    message: String,
+) : Exception(message)

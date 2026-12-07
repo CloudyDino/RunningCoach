@@ -417,7 +417,7 @@ class AcceptService(
             return
         }
         val key = ctx.folderId.toString()
-        session.services.prefsIo("write") { store ->
+        session.services.preferencesIo("write") { store ->
             store.update { p ->
                 val record = p.plans[key] ?: return@update p
                 p.copy(plans = p.plans + (key to record.copy(acceptedDeviations = record.acceptedDeviations.filterNot(involves))))

@@ -91,7 +91,7 @@ class AnalysisService(
         val today = session.today(planDto)
         val folders = session.ownerFolders()
         val folder = folders.firstOrNull { it.id == (folderId ?: planDto.trainingPlanId) }
-        val prefs = session.services.prefsIo("read") { it.load() }
+        val prefs = session.services.preferencesIo("read") { it.load() }
         val settings = prefs.settings(athleteId)
         val record = folder?.let { f -> prefs.plans[f.id.toString()] ?: methodOverride?.let { storeMethod(f.id, athleteId, it) } }
         val methodId = record?.methodId
@@ -229,7 +229,7 @@ class AnalysisService(
      */
     suspend fun realignable(athleteId: String): Boolean {
         val applied = session.trainingPlan(athleteId).trainingPlanId ?: return false
-        val prefs = session.services.prefsIo("read") { it.load() }
+        val prefs = session.services.preferencesIo("read") { it.load() }
         val generated = prefs.plans[applied.toString()]?.takeUnless { it.external }
         return realignInput(generated, applied = true, athleteId, session.ownerId) != null
     }
@@ -268,7 +268,7 @@ class AnalysisService(
                 method = method.name,
                 origin = PlanOrigin.EXTERNAL,
             )
-        session.services.prefsIo("use") { it.update { p -> p.copy(plans = p.plans + (folderId.toString() to record)) } }
+        session.services.preferencesIo("use") { it.update { p -> p.copy(plans = p.plans + (folderId.toString() to record)) } }
         return record
     }
 
