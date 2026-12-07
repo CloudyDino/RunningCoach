@@ -1,0 +1,70 @@
+package com.runningcoach.app
+
+import com.runningcoach.data.AppPreferences
+import com.runningcoach.data.BrowserPreferenceResources
+import com.runningcoach.data.BrowserScopedWriteIntent
+import com.runningcoach.data.BrowserWriteJournal
+import com.runningcoach.testing.runHarnessTest
+import com.runningcoach.testing.upstream.SyntheticIntervals.COACH
+import com.runningcoach.testing.upstream.SyntheticIntervals.PLAN_FOLDER
+import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
+import com.runningcoach.testing.withWriteHarness
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class BrowserPlanDetailsRecoveryTest {
+    @Test
+    fun folderReservationSurvivesReloadAndDoesNotStoreFolderMetadata() =
+        runHarnessTest {
+            withWriteHarness {
+                seedPreferences(AppPreferences(ownerAthleteId = COACH))
+                val journal = BrowserWriteJournal(databaseName, COACH)
+                val recovery = BrowserPlanDetailsRecovery(journal)
+                val pending = assertNotNull(recovery.begin(RUNNER, COACH, PLAN_FOLDER))
+                val conflicting =
+                    BrowserScopedWriteIntent(
+                        "other",
+                        "other",
+                        listOf(WriteReservations.libraryWorkout(COACH, PLAN_FOLDER, 12)),
+                        "unrelated",
+                    )
+                assertFalse(journal.begin(conflicting))
+                val localEdit =
+                    BrowserScopedWriteIntent(
+                        "local",
+                        "local",
+                        listOf(BrowserPreferenceResources.plan(PLAN_FOLDER.toString())),
+                        "local edit",
+                    )
+                assertTrue(journal.begin(localEdit))
+                assertTrue(journal.finish(localEdit))
+                val sending = assertNotNull(recovery.markSending(pending))
+                assertFailsWith<PlanDetailsRecoveryException> { recovery.markSending(sending) }
+                assertEquals(listOf(sending), BrowserPlanDetailsRecovery(BrowserWriteJournal(databaseName, COACH)).pending())
+                val details = journal.pending().single().details
+                assertEquals(
+                    setOf("id", "athleteId", "ownerId", "folderId", "sending"),
+                    Json.parseToJsonElement(details).jsonObject.keys,
+                )
+                assertFalse(recovery.finish(pending))
+                assertTrue(recovery.finish(sending))
+                assertTrue(journal.begin(conflicting))
+                assertTrue(journal.finish(conflicting))
+            }
+        }
+
+    @Test
+    fun missingHistoryCannotReserveAWrite() =
+        runHarnessTest {
+            withWriteHarness {
+                val recovery = BrowserPlanDetailsRecovery(BrowserWriteJournal(databaseName, COACH))
+                assertFailsWith<PlanDetailsRecoveryException> { recovery.begin(RUNNER, COACH, PLAN_FOLDER) }
+            }
+        }
+}

@@ -1,0 +1,72 @@
+package com.runningcoach.app
+
+import com.runningcoach.data.BrowserPendingWriteContext
+import com.runningcoach.data.BrowserPendingWriteException
+import com.runningcoach.data.BrowserScopedWriteIntent
+import com.runningcoach.data.BrowserStorageException
+import com.runningcoach.data.BrowserWriteJournal
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlin.uuid.Uuid
+
+internal class BrowserPlanDetailsRecovery(
+    private val journal: BrowserWriteJournal,
+) : PlanDetailsRecovery {
+    override suspend fun pending(): List<PendingPlanDetails> =
+        checked { journal.pending().filter { it.operation == OPERATION }.map(::decode) }
+
+    override suspend fun begin(
+        athleteId: String,
+        ownerId: String,
+        folderId: Long,
+    ): PendingPlanDetails? =
+        checked {
+            val pending = PendingPlanDetails(Uuid.random().toString(), athleteId, ownerId, folderId)
+            pending.takeIf { journal.beginRetried(record(it)) }
+        }
+
+    override suspend fun markSending(pending: PendingPlanDetails): PendingPlanDetails? =
+        checked {
+            require(!pending.sending)
+            val next = pending.copy(sending = true)
+            next.takeIf { journal.expandRetried(record(pending), record(it)) }
+        }
+
+    override suspend fun finish(pending: PendingPlanDetails): Boolean = checked { journal.finishRetried(record(pending)) }
+
+    override suspend fun <T> withPending(
+        pending: PendingPlanDetails,
+        block: suspend () -> T,
+    ): T = withContext(BrowserPendingWriteContext(record(pending))) { block() }
+
+    private fun decode(intent: BrowserScopedWriteIntent): PendingPlanDetails {
+        val pending = Json.decodeFromString(PendingPlanDetails.serializer(), intent.details)
+        require(intent == record(pending)) { "The saved plan-details intent is invalid" }
+        return pending
+    }
+
+    private fun record(pending: PendingPlanDetails): BrowserScopedWriteIntent {
+        require(pending.id.isNotBlank() && pending.athleteId.isNotBlank() && pending.ownerId.isNotBlank())
+        return BrowserScopedWriteIntent(
+            id = pending.id,
+            operation = OPERATION,
+            resources = listOf(WriteReservations.libraryFolder(pending.ownerId, pending.folderId)),
+            details = Json.encodeToString(PendingPlanDetails.serializer(), pending),
+        )
+    }
+
+    private suspend fun <T> checked(block: suspend () -> T): T =
+        try {
+            block()
+        } catch (e: BrowserStorageException) {
+            throw PlanDetailsRecoveryException("Browser safety history is unavailable; the operation cannot continue.", e)
+        } catch (e: BrowserPendingWriteException) {
+            throw PlanDetailsRecoveryException("An earlier browser write must be reconciled first.", e)
+        } catch (e: IllegalArgumentException) {
+            throw PlanDetailsRecoveryException("Browser safety history is invalid; the operation cannot continue.", e)
+        }
+
+    private companion object {
+        const val OPERATION = "plan-details"
+    }
+}
