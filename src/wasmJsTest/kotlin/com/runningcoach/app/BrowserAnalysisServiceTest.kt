@@ -16,6 +16,7 @@ import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
+import com.runningcoach.domain.VerificationScope
 import com.runningcoach.domain.WorkoutSnapshot
 import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.mondayOnOrBefore
@@ -32,6 +33,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
+import kotlinx.datetime.plus
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -44,9 +46,10 @@ class BrowserAnalysisServiceTest {
     fun analysisReadsSyntheticAthleteAndPersistsAnExplicitMethod() =
         runHarnessTest {
             withWriteHarness {
-                seedPreferences(AppPreferences(ownerAthleteId = COACH))
+                seedPreferences(AppPreferences(ownerAthleteId = COACH, athleteNames = mapOf(COACH to "Coach", RUNNER to "Runner")))
                 val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
                 val preferences = BrowserPreferencesAccess(BrowserPreferencesStore(databaseName), COACH)
+                var sharedPlan = false
                 val session =
                     object : PlanWriteSession, ThresholdSession, AcceptSession {
                         override val client = client
@@ -65,7 +68,8 @@ class BrowserAnalysisServiceTest {
                                 override val preferences = preferences
                             }
 
-                        override suspend fun verificationTrainingPlan(athleteId: String) = client.getTrainingPlan(athleteId)
+                        override suspend fun verificationTrainingPlan(athleteId: String) =
+                            client.getTrainingPlan(if (sharedPlan && athleteId == COACH) RUNNER else athleteId)
 
                         override fun verificationToday(plan: TrainingPlanDto) = TODAY
 
@@ -136,14 +140,40 @@ class BrowserAnalysisServiceTest {
                     assertEquals(TODAY, result.today)
                     assertEquals(PLAN_FOLDER, result.folderId)
                     assertTrue(result.methodKnown)
-                    assertNotNull(result.accept)
+                    val context = assertNotNull(result.accept)
                     assertEquals("a15", session.analysisCurrentThresholdAnchor(RUNNER)?.activityId)
                     val read = assertNotNull(session.sharedPlanRead(PLAN_FOLDER, RUNNER))
                     assertEquals(TODAY, read.today)
                     assertTrue(read.applied)
                     assertEquals(RUNNER, read.record?.athleteId)
+                    assertEquals(mapOf(RUNNER to "Runner"), read.names)
+                    assertNotNull(session.analysedFolder(context, RUNNER))
+                    val verification = VerificationRunner(session)
+                    val verify: suspend () -> Unit = {
+                        assertTrue(
+                            verification
+                                .run(
+                                    PLAN_FOLDER,
+                                    context.expectedWorkoutCount,
+                                    context.method,
+                                    context.raceDate,
+                                    VerificationScope.AfterCreate,
+                                    RUNNER,
+                                ).checks
+                                .isNotEmpty(),
+                        )
+                    }
+                    verify()
+                    AnalysisService(session).realignable(RUNNER)
+                    assertNotNull(PlanWriter(session, verification).replacePrompt(RUNNER))
                     assertEquals(listOf(independent), journal.pending())
                     assertTrue(journal.finish(independent))
+                    sharedPlan = true
+                    assertEquals("Coach", assertNotNull(session.sharedPlanRead(PLAN_FOLDER, RUNNER)).names[COACH])
+                    assertTrue(journal.begin(independent))
+                    assertFailsWith<PreferencesException> { session.sharedPlanRead(PLAN_FOLDER, RUNNER) }
+                    assertTrue(journal.finish(independent))
+                    sharedPlan = false
                     val conflicting =
                         BrowserScopedWriteIntent(
                             "same-plan",
@@ -153,7 +183,73 @@ class BrowserAnalysisServiceTest {
                         )
                     assertTrue(journal.begin(conflicting))
                     assertFailsWith<PreferencesException> { session.sharedPlanRead(PLAN_FOLDER, RUNNER) }
+                    assertFailsWith<PreferencesException> { AnalysisService(session).analyse(null, null) }
+                    assertFailsWith<PreferencesException> { session.analysedFolder(context, RUNNER) }
+                    assertFailsWith<PreferencesException> { verify() }
+                    assertFailsWith<PreferencesException> { AnalysisService(session).realignable(RUNNER) }
+                    assertFailsWith<PreferencesException> { PlanWriter(session, verification).replacePrompt(RUNNER) }
                     assertTrue(journal.finish(conflicting))
+                    val athleteConflict =
+                        BrowserScopedWriteIntent(
+                            "same-athlete",
+                            "synthetic",
+                            listOf(BrowserPreferenceResources.athlete(RUNNER)),
+                            "synthetic",
+                        )
+                    assertTrue(journal.begin(athleteConflict))
+                    assertFailsWith<PreferencesException> { AnalysisService(session).analyse(null, null) }
+                    assertFailsWith<PreferencesException> { session.sharedPlanRead(PLAN_FOLDER, RUNNER) }
+                    assertFailsWith<PreferencesException> { session.analysedFolder(context, RUNNER) }
+                    assertFailsWith<PreferencesException> { verify() }
+                    assertFailsWith<PreferencesException> { AnalysisService(session).realignable(RUNNER) }
+                    assertFailsWith<PreferencesException> { PlanWriter(session, verification).replacePrompt(RUNNER) }
+                    assertFailsWith<PreferencesException> { session.analysisCurrentThresholdAnchor(RUNNER) }
+                    assertTrue(journal.finish(athleteConflict))
+                    val outside =
+                        BrowserScopedWriteIntent(
+                            "outside-window",
+                            "synthetic",
+                            listOf(
+                                WriteReservations.availabilitySpan(
+                                    RUNNER,
+                                    TODAY.plus(400, DateTimeUnit.DAY),
+                                    TODAY.plus(401, DateTimeUnit.DAY),
+                                ),
+                            ),
+                            "synthetic",
+                        )
+                    assertTrue(journal.begin(outside))
+                    AnalysisService(session).analyse(null, null)
+                    assertNotNull(session.analysedFolder(context, RUNNER))
+                    assertTrue(journal.finish(outside))
+                    val away =
+                        BrowserScopedWriteIntent(
+                            "away-in-window",
+                            "synthetic",
+                            listOf(
+                                WriteReservations.availabilitySpan(
+                                    RUNNER,
+                                    TODAY.minus(100, DateTimeUnit.DAY),
+                                    TODAY.minus(99, DateTimeUnit.DAY),
+                                ),
+                            ),
+                            "synthetic",
+                        )
+                    assertTrue(journal.begin(away))
+                    assertFailsWith<PreferencesException> { AnalysisService(session).analyse(null, null) }
+                    assertFailsWith<PreferencesException> { session.analysedFolder(context, RUNNER) }
+                    assertTrue(journal.finish(away))
+                    val otherAway =
+                        BrowserScopedWriteIntent(
+                            "other-away",
+                            "synthetic",
+                            listOf(WriteReservations.availabilitySpan(COACH, TODAY, TODAY)),
+                            "synthetic",
+                        )
+                    assertTrue(journal.begin(otherAway))
+                    AnalysisService(session).analyse(null, null)
+                    assertNotNull(session.analysedFolder(context, RUNNER))
+                    assertTrue(journal.finish(otherAway))
                     assertEquals(
                         MethodId.DANIELS.name,
                         preferences

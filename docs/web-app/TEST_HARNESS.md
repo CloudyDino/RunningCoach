@@ -91,6 +91,12 @@ must declare the partitions it changes; its compare-and-set preserves unrelated
 pending intents and refuses conflicting ones. Read-only views degrade to
 unavailable history when their scope conflicts, rather than blocking the view.
 Legacy unscoped pending writes remain exclusive.
+
+Analysis and Accept's pre-write recheck reserve the athlete's full calendar
+read window, including the lookback for spans starting earlier. An Accept
+context without an analysis date conservatively covers all availability dates.
+Shared plan reads include the selected athlete and any shared-plan or recorded
+plan owner whose name they return.
 Use the exact current intent in `BrowserPendingWriteContext` and to finish it.
 
 `src/wasmJsTest/.../testing/` provides `withWriteHarness { }`. It gives each
