@@ -46,6 +46,7 @@ import kotlin.math.roundToInt
  * deviation for that workout answers for as it does for a [target] (move SPEC AC 120, 122); it is never written.
  * [problem] names the limit it breaks where its rule's [Rule.violation] cannot say which: rule 1's. [title] is the card's
  * own title, as rule 1's week card names its week; [edits] are the workouts such a card changes, with no [target].
+ * [finding] is what a plan check quotes of it when its reason also describes its changes: the problem alone.
  */
 internal data class RuleDraft(
     val ruleId: String,
@@ -68,6 +69,7 @@ internal data class RuleDraft(
     val problem: String? = null,
     val title: String? = null,
     val edits: List<WeekCut> = emptyList(),
+    val finding: String? = null,
 ) {
     /** The workout the draft is about: its [target], else its [subject]. */
     val about: ClassifiedWorkout? get() = target ?: subject

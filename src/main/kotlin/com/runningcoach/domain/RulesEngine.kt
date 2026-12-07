@@ -197,7 +197,7 @@ object RulesEngine {
                 draft.about?.let { workouts[it.workout.id] = it.date }
                 draft.edits.forEach { workouts[it.run.workout.id] = it.run.date }
                 draft.problem?.let { problems.getOrPut(finding) { linkedSetOf() } += it }
-                reasons.getOrPut(finding) { linkedSetOf() } += draft.reason
+                reasons.getOrPut(finding) { linkedSetOf() } += draft.finding ?: draft.reason
             }
         return targets.mapValues { (finding, workouts) ->
             FindingDetail(workouts, problems[finding].orEmpty(), reasons[finding].orEmpty().toList())

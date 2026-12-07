@@ -421,6 +421,11 @@ internal object VolumeRules {
                 "the long run keeps the length a later week's long run steps up from".takeIf { spread.chainHeld },
                 spread.unreadable.takeIf { it > 0 }?.let { "${countOf(it, "run")} can't be read or edited here" },
             ).joinToString(", and ")
+        val problemText =
+            listOfNotNull(
+                "Week of ${formatShortDate(weekStart)} has ${v(volume)} scheduled, ${v(shown(volume) - shown(limit))} over ${bound.text}.",
+                bound.why,
+            ).joinToString(" ")
         val left =
             when {
                 n == 0 -> "None of its runs can be shortened: $stuck. To fix it, drop a run or shorten a session yourself."
@@ -431,14 +436,8 @@ internal object VolumeRules {
             }
         return RuleDraft(
             ruleId = RuleIds.rule(1),
-            reason =
-                listOfNotNull(
-                    "Week of ${formatShortDate(weekStart)} has ${v(volume)} scheduled, ${v(shown(volume) - shown(limit))} over " +
-                        "${bound.text}.",
-                    bound.why,
-                    changes,
-                    left,
-                ).joinToString(" "),
+            reason = listOfNotNull(problemText, changes, left).joinToString(" "),
+            finding = problemText,
             citation = bound.citation,
             target = null,
             afterSteps = null,
