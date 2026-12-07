@@ -18,10 +18,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
-import java.util.Collections
-
-/** Whether a new plan is only written to the owner's library or also applied to the selected athlete's calendar. */
-enum class CreateMode { CREATE_ONLY, CREATE_AND_APPLY }
 
 /**
  * The plan applying a new one would replace, and how many of its planned workouts, dated [deleteFrom] or later, the
@@ -34,18 +30,6 @@ data class ReplaceInfo(
     val futureWorkoutEventCount: Int,
     val deleteFrom: LocalDate?,
 )
-
-/**
- * One replace prompt as it was raised: the applied plan [planId] it named and the workout events [eventIds] it counted
- * for deleting. Confirming that prompt passes it back to [PlanWriter.write], so the replace deletes only what this
- * prompt announced, whatever other prompts were raised for the athlete since.
- */
-class ReplaceToken internal constructor(
-    val planId: Long,
-    eventIds: Collection<Long>,
-) {
-    val eventIds: Set<Long> = Collections.unmodifiableSet(LinkedHashSet(eventIds))
-}
 
 sealed interface CreateResult {
     /**
