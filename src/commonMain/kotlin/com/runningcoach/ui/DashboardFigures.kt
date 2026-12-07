@@ -1,6 +1,5 @@
 package com.runningcoach.ui
 
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.runningcoach.domain.Analytics

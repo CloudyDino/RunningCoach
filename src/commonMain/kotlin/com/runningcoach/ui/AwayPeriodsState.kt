@@ -1,6 +1,5 @@
 package com.runningcoach.ui
 
-import androidx.compose.runtime.getValue
 import com.runningcoach.data.AwayPeriodRecord
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CalendarSpan

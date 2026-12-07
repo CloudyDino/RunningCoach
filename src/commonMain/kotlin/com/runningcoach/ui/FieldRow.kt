@@ -1,7 +1,6 @@
 package com.runningcoach.ui
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import com.runningcoach.ui.components.DateField
 import com.runningcoach.ui.components.Labelled
 import com.runningcoach.ui.components.Split

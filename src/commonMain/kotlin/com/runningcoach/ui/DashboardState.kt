@@ -1,6 +1,5 @@
 package com.runningcoach.ui
 
-import androidx.compose.runtime.getValue
 import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.RunActivity

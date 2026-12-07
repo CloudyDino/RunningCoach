@@ -1,6 +1,5 @@
 package com.runningcoach.ui
 
-import androidx.compose.runtime.getValue
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanType
 

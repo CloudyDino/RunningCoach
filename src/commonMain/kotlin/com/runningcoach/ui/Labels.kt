@@ -1,6 +1,5 @@
 package com.runningcoach.ui
 
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.MethodId

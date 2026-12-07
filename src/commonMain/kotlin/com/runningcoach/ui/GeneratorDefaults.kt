@@ -1,6 +1,5 @@
 package com.runningcoach.ui
 
-import androidx.compose.runtime.getValue
 import com.runningcoach.app.DtoMapping
 import com.runningcoach.app.methodId
 import com.runningcoach.data.AthleteSettings
