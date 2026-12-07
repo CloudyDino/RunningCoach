@@ -16,17 +16,16 @@ data class RunPattern(
 /** Dashboard figures computed from activities and wellness records. */
 object Analytics {
     /** Completed weeks current volume and the recent longest run are taken from (AC 40, 56). */
-    const val CURRENT_VOLUME_WEEKS = 4L
+    const val CURRENT_VOLUME_WEEKS = VolumeHistory.CURRENT_VOLUME_WEEKS
 
     /** Completed weeks race readiness takes the longest run from (SPEC AC 153): app default (no book source). */
     const val READINESS_LONGEST_RUN_WEEKS = 8L
 
     /** Completed weeks established volume is looked for in (AC 43); a caller reads this much history for it. */
-    const val ESTABLISHED_LOOKBACK_WEEKS = 52L
-    private const val ESTABLISHED_RUN_WEEKS = 3
+    const val ESTABLISHED_LOOKBACK_WEEKS = VolumeHistory.ESTABLISHED_LOOKBACK_WEEKS
 
     /** Weeks back from today an injury rules out regain (AC 150): app default (no book source). */
-    const val RECENT_INJURY_WEEKS = 12L
+    const val RECENT_INJURY_WEEKS = VolumeHistory.RECENT_INJURY_WEEKS
 
     /** Completed weeks the run pattern is read from, and the fewest usable ones it needs: app default (no book source). */
     const val RUN_PATTERN_WEEKS = 8L
@@ -69,14 +68,7 @@ object Analytics {
         unit: VolumeUnit,
         reports: List<InjuryReport>,
         spans: List<CalendarSpan>,
-    ): ProgressionBasis =
-        ProgressionBasis(
-            currentVolume = currentVolume(activities, today, unit, spans, reports),
-            establishedVolume = establishedVolume(activities, today, unit),
-            recentInjury = recentInjury(reports, spans, today),
-            recentLongestRun = recentLongestRun(activities, today, unit),
-            peakWeek = peakWeek12(activities, today, unit),
-        )
+    ): ProgressionBasis = VolumeHistory.basis(activities, today.toKotlinLocalDate(), unit, reports, spans)
 
     /**
      * Current weekly volume in [unit]: the mean of the [CURRENT_VOLUME_WEEKS] completed weeks before [today]'s week. A
@@ -91,16 +83,7 @@ object Analytics {
         unit: VolumeUnit,
         spans: List<CalendarSpan>,
         reports: List<InjuryReport>,
-    ): Double? {
-        val currentWeek = mondayOnOrBefore(today)
-        val weeks = weeklyVolumes(activities, currentWeek.minusWeeks(CURRENT_VOLUME_WEEKS), currentWeek.minusWeeks(1))
-        if (weeks.none { it.runCount > 0 }) return null
-        return weeks
-            .filterNot { week -> leftOutOfCurrentVolume(week, unit, spans, reports, today) }
-            .map { it.volume(unit) }
-            .takeIf { it.isNotEmpty() }
-            ?.average()
-    }
+    ): Double? = VolumeHistory.currentVolume(activities, today.toKotlinLocalDate(), unit, spans, reports)
 
     /**
      * Whether [currentVolume] leaves [week] out as saying nothing of capacity: it overlaps a LIMITED or UNAVAILABLE one of
@@ -113,18 +96,7 @@ object Analytics {
         spans: List<CalendarSpan>,
         reports: List<InjuryReport>,
         today: LocalDate,
-    ): Boolean =
-        restricted(spans, week.weekStart.toJavaLocalDate()) ||
-            (
-                week.volume(unit) == 0.0 &&
-                    reports.any {
-                        overlapsWeek(
-                            it.startDate.toJavaLocalDate(),
-                            it.resolvedOn?.toJavaLocalDate() ?: today,
-                            week.weekStart.toJavaLocalDate(),
-                        )
-                    }
-            )
+    ): Boolean = VolumeHistory.leftOut(week, unit, spans, reports, today.toKotlinLocalDate())
 
     /**
      * Established prior volume in [unit]: over the [ESTABLISHED_LOOKBACK_WEEKS] completed weeks before [today]'s week,
@@ -134,13 +106,7 @@ object Analytics {
         activities: List<RunActivity>,
         today: LocalDate,
         unit: VolumeUnit,
-    ): Double? {
-        val currentWeek = mondayOnOrBefore(today)
-        return weeklyVolumes(activities, currentWeek.minusWeeks(ESTABLISHED_LOOKBACK_WEEKS), currentWeek.minusWeeks(1))
-            .windowed(ESTABLISHED_RUN_WEEKS)
-            .maxOfOrNull { window -> window.minOf { it.volume(unit) } }
-            ?.takeIf { it > 0.0 }
-    }
+    ): Double? = VolumeHistory.establishedVolume(activities, today.toKotlinLocalDate(), unit)
 
     /**
      * The athlete's biggest week in [unit]: the largest volume of the [ESTABLISHED_LOOKBACK_WEEKS] completed weeks
@@ -151,12 +117,7 @@ object Analytics {
         activities: List<RunActivity>,
         today: LocalDate,
         unit: VolumeUnit,
-    ): Double? {
-        val currentWeek = mondayOnOrBefore(today)
-        return weeklyVolumes(activities, currentWeek.minusWeeks(ESTABLISHED_LOOKBACK_WEEKS), currentWeek.minusWeeks(1))
-            .maxOfOrNull { it.volume(unit) }
-            ?.takeIf { it > 0.0 }
-    }
+    ): Double? = VolumeHistory.peakWeek(activities, today.toKotlinLocalDate(), unit)
 
     /**
      * Whether an injury touches the [RECENT_INJURY_WEEKS] weeks up to [today]: a report from its `startDate` through
@@ -177,7 +138,7 @@ object Analytics {
         activities: List<RunActivity>,
         today: LocalDate,
         unit: VolumeUnit,
-    ): Double? = longestRun(activities, today, CURRENT_VOLUME_WEEKS, unit)
+    ): Double? = VolumeHistory.longestRun(activities, today.toKotlinLocalDate(), CURRENT_VOLUME_WEEKS.toInt(), unit)
 
     /**
      * The longest single counted run in [unit] (distance or moving time) of the [weeks] completed weeks before [today]'s
@@ -260,12 +221,5 @@ object Analytics {
     private fun restricted(
         spans: List<CalendarSpan>,
         weekStart: LocalDate,
-    ): Boolean = spans.any { it.restricts && overlapsWeek(it.first.toJavaLocalDate(), it.last.toJavaLocalDate(), weekStart) }
-
-    /** Whether [first] through [last] shares a day with the Monday–Sunday week from [weekStart]. */
-    private fun overlapsWeek(
-        first: LocalDate,
-        last: LocalDate,
-        weekStart: LocalDate,
-    ): Boolean = first < weekStart.plusWeeks(1) && last >= weekStart
+    ): Boolean = VolumeHistory.restricted(spans, weekStart.toKotlinLocalDate())
 }

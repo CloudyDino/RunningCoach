@@ -504,6 +504,7 @@ Source: [ProgressionRule.kt](/src/commonMain/kotlin/com/runningcoach/domain/Prog
 [NewTerritory.kt](/src/main/kotlin/com/runningcoach/domain/NewTerritory.kt),
 [Analytics.kt](/src/main/kotlin/com/runningcoach/domain/Analytics.kt),
 [WeekVolume.kt](/src/commonMain/kotlin/com/runningcoach/domain/WeekVolume.kt),
+[VolumeHistory.kt](/src/commonMain/kotlin/com/runningcoach/domain/VolumeHistory.kt),
 [PlanGenerator.kt](/src/main/kotlin/com/runningcoach/domain/PlanGenerator.kt),
 [TrainingMethod.kt](/src/commonMain/kotlin/com/runningcoach/domain/TrainingMethod.kt)
 Test: [ProgressionTest.kt](/src/test/kotlin/com/runningcoach/domain/ProgressionTest.kt),
