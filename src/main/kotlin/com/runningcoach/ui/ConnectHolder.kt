@@ -42,7 +42,8 @@ import java.io.IOException
  * [athleteNames] maps athlete ids to their intervals.icu names. [addAthleteInput], [athleteError] and [athleteBusy]
  * belong to adding and removing coached athletes, which only Settings does: the connect form never edits the coached
  * list. [lookupName] is the name the add-athlete lookup found for the id typed now, and [lookupError] why it found none.
- * [replacingKey], [keyError] and [keyReplaced] belong to replacing the API key, which the state never holds.
+ * [replacingKey], [keyError] and [keyReplaced] belong to replacing the API key. [oauth] records the credential type,
+ * [oauthConnecting] tracks an in-progress sign-in, and [oauthRevoked] prevents a repeated revocation after deletion fails.
  */
 data class ConnectState(
     val apiKeyInput: Secret = Secret(""),
@@ -64,6 +65,7 @@ data class ConnectState(
     val keyReplaced: Boolean = false,
     val oauth: Boolean = false,
     val oauthRevoked: Boolean = false,
+    val oauthRevokeWarning: String? = null,
 ) {
     /** [id]'s intervals.icu name, or the id itself while no name is known. */
     fun nameOf(id: String): String = athleteNames[id] ?: id
@@ -96,7 +98,7 @@ const val WRITE_RUNNING_LOGOUT_MESSAGE = "A plan write is still running. Log out
 const val REPLACING_KEY_LOGOUT_MESSAGE = "The API key is being replaced. Log out once it finishes."
 
 /**
- * Connects to intervals.icu: checks the own athlete id with a GET, then stores the API key in the OS secret store and
+ * Connects to intervals.icu: checks the own athlete id with a GET, then stores the API key or token in the OS secret store and
  * only the ids in the preferences file. Nothing is persisted unless the id checks out and the key is stored. The
  * coached athletes saved for that owner are kept as they are; Settings adds and removes them.
  *
@@ -128,6 +130,8 @@ class ConnectHolder(
     fun onApiKey(v: String) = mutableState.update { it.copy(apiKeyInput = Secret(v)) }
 
     fun onOwnId(v: String) = mutableState.update { it.copy(ownIdInput = v) }
+
+    fun dismissOAuthRevokeWarning() = mutableState.update { it.copy(oauthRevokeWarning = null) }
 
     fun signInOAuth(): Job {
         if (oauthClientId.isBlank()) {
@@ -172,6 +176,13 @@ class ConnectHolder(
                             token.accessToken,
                             token.athlete.id,
                             oauth = true,
+                            checkError = { e ->
+                                if (e.status in REJECTED_STATUSES) {
+                                    "intervals.icu refused the signed-in account (HTTP ${e.status}). Try again, or use an API key."
+                                } else {
+                                    "Could not check the signed-in account: ${e.message}"
+                                }
+                            },
                             beforeOAuthPersistence = {
                                 val context = currentCoroutineContext()
                                 synchronized(oauthLock) {
@@ -208,11 +219,9 @@ class ConnectHolder(
                         if (!revoked) {
                             mutableState.update {
                                 it.copy(
-                                    error =
-                                        listOfNotNull(
-                                            it.error,
+                                    oauthRevokeWarning =
+                                        "Sign-in stopped without revoking the access it granted. " +
                                             "Revoke RunningCoach in intervals.icu Settings → Apps.",
-                                        ).joinToString(" "),
                                 )
                             }
                         }
@@ -329,7 +338,9 @@ class ConnectHolder(
                 return fail("Could not read the $credential from the secret store: ${e.message}")
             } ?: return
         replaceSession(
-            AthleteSession(services.clientFor(key, oauth), ownId, AthleteSession.athleteIds(ownId, prefs.coachedAthleteIds), services),
+            AthleteSession(services.clientFor(key, oauth), ownId, AthleteSession.athleteIds(ownId, prefs.coachedAthleteIds), services) {
+                state.value.nameOf(it)
+            },
             oauth,
         )
     }
@@ -437,6 +448,10 @@ class ConnectHolder(
     ): String =
         if (e.status == 403 && state.value.oauth) {
             "intervals.icu refused athlete $id (HTTP 403). Ask them to allow their coach's apps to access their data in Settings → Apps."
+        } else if (e.status == 401 && state.value.oauth) {
+            "Your intervals.icu sign-in has expired or was revoked. Sign in again. Disconnect in Settings → Account first."
+        } else if (e.status in REJECTED_STATUSES && state.value.oauth) {
+            "intervals.icu refused athlete id $id (HTTP ${e.status}). Check the id, or that this sign-in can read that athlete."
         } else if (e.status in REJECTED_STATUSES) {
             "intervals.icu refused athlete id $id (HTTP ${e.status}). Check the id, or that this key can read that athlete."
         } else {
@@ -525,11 +540,12 @@ class ConnectHolder(
     }
 
     /**
-     * Logs out: deletes the API key from the OS secret store, stops the session's work and closes its client. With
+     * Logs out: attempts OAuth revocation when applicable, deletes the credential from the OS secret store, stops the
+     * session's work and closes its client. With
      * [clearLocalData] the preferences file is reset too, keeping only display settings; otherwise the athletes and
      * settings stay for the next connect. Refused, with the reason in [ConnectState.error], while a plan write is
      * running, so a write is never cut off halfway, and while the key is being replaced (it is not queued); a failed key
-     * deletion keeps the session and reports the error.
+     * credential deletion keeps the session and reports the error.
      */
     fun logout(clearLocalData: Boolean): Job {
         val current = state.value
@@ -577,9 +593,14 @@ class ConnectHolder(
             val error = listOfNotNull(prefsError, warning).joinToString(" ").ifEmpty { null }
             mutableState.value =
                 if (clearLocalData) {
-                    ConnectState(error = error)
+                    ConnectState(error = error, oauthRevokeWarning = state.value.oauthRevokeWarning)
                 } else {
-                    ConnectState(ownIdInput = session.ownerId, athleteNames = state.value.athleteNames, error = error)
+                    ConnectState(
+                        ownIdInput = session.ownerId,
+                        athleteNames = state.value.athleteNames,
+                        error = error,
+                        oauthRevokeWarning = state.value.oauthRevokeWarning,
+                    )
                 }
         }
     }
@@ -651,7 +672,10 @@ class ConnectHolder(
                 }
                 val saved = persistIds(ownId, names, previousKey, account, oauth).getOrElse { return@withContext it.message }
                 mutableState.update { it.copy(athleteNames = it.athleteNames + names) }
-                val session = AthleteSession(client, ownId, AthleteSession.athleteIds(ownId, saved.coachedAthleteIds), services)
+                val session =
+                    AthleteSession(client, ownId, AthleteSession.athleteIds(ownId, saved.coachedAthleteIds), services) {
+                        state.value.nameOf(it)
+                    }
                 selected?.takeIf { it in session.athleteIds }?.let(session::select)
                 replaceSession(session, oauth)
                 handedOff = true

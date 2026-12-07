@@ -42,7 +42,7 @@ object AppInfo {
     const val USER_AGENT = "$NAME/$VERSION"
 }
 
-/** The intervals.icu API key; `toString()` never reveals it. */
+/** An intervals.icu API key or OAuth token; `toString()` never reveals it. */
 class ApiCredentials(
     val apiKey: String,
     val oauth: Boolean = false,
@@ -106,7 +106,7 @@ class IntervalsClient(
     private val logger: (String) -> Unit,
 ) : Closeable {
     private val http = HttpClient(engine)
-    private val oauth = credentials.oauth
+    val oauth = credentials.oauth
     private val authorization =
         if (credentials.oauth) {
             "Bearer ${credentials.apiKey}"

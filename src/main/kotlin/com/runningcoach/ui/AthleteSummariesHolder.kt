@@ -33,7 +33,7 @@ class AthleteSummariesHolder(
     scope: CoroutineScope,
     pendingWritable: StateFlow<Map<String, Int>> = MutableStateFlow(emptyMap()),
 ) {
-    private val loads = LoadRunner(scope) { _, _ -> }
+    private val loads = LoadRunner(scope, session) { _, _ -> }
 
     // Each athlete's week progress as last read, null for one with no plan applied; an athlete never read is absent.
     private val progress = MutableStateFlow<Map<String, WeekProgress?>>(emptyMap())

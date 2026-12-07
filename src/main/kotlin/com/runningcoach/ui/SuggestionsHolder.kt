@@ -81,7 +81,7 @@ class SuggestionsHolder(
 ) {
     private val mutableState = MutableStateFlow(SuggestionsState())
     val state: StateFlow<SuggestionsState> = mutableState.asStateFlow()
-    private val loads = LoadRunner(scope) { loading, error -> mutableState.update { it.copy(loading = loading, error = error) } }
+    private val loads = LoadRunner(scope, session) { loading, error -> mutableState.update { it.copy(loading = loading, error = error) } }
     private val writable = MutableStateFlow<Map<String, Int>>(emptyMap())
 
     // An Away card's revised plan, written in the place of what its card shows it replaces (SPEC AC 69).

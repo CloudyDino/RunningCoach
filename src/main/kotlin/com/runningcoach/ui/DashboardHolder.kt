@@ -105,7 +105,7 @@ class DashboardHolder(
 ) {
     private val mutableState = MutableStateFlow(DashboardState())
     val state: StateFlow<DashboardState> = mutableState.asStateFlow()
-    private val loads = LoadRunner(scope) { loading, error -> mutableState.update { it.copy(loading = loading, error = error) } }
+    private val loads = LoadRunner(scope, session) { loading, error -> mutableState.update { it.copy(loading = loading, error = error) } }
 
     init {
         refresh()

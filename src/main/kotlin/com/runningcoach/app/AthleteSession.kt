@@ -56,6 +56,7 @@ class AthleteSession(
     val ownerId: String,
     athleteIds: List<String>,
     val services: AppServices,
+    val athleteName: (String) -> String = { it },
 ) : Closeable {
     init {
         requireValidIds(athleteIds)

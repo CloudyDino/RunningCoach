@@ -66,7 +66,7 @@ class GeneratorHolder(
     private val mutableState = MutableStateFlow(GeneratorState())
     val state: StateFlow<GeneratorState> = mutableState.asStateFlow()
     private val loads =
-        LoadRunner(scope) { loading, error ->
+        LoadRunner(scope, session) { loading, error ->
             // A load never hides the shown write's error; both are listed.
             val text = listOfNotNull(error, shownWrite?.error).joinToString("\n").ifEmpty { null }
             mutableState.update { it.copy(loading = loading, error = text) }

@@ -23,6 +23,17 @@ import kotlin.test.assertTrue
 
 class OAuthTest {
     @Test
+    fun `OAuth forbidden athlete request explains coach app access`() =
+        runTest {
+            val server = FakeIntervalsServer()
+            server.onJson(HttpMethod.Get, "/athlete/i900002", HttpStatusCode.Forbidden, "{}")
+            IntervalsClient(server.engine, ApiCredentials("synthetic-token", true), IntervalsClient.BASE_URL, {}, {}).use { client ->
+                val error = assertFailsWith<IntervalsApiException> { client.getAthlete("i900002") }
+                assertTrue(error.message.orEmpty().contains("coach's apps"))
+            }
+        }
+
+    @Test
     fun `PKCE follows RFC 7636 and generates distinct valid verifiers`() {
         assertEquals(
             "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",

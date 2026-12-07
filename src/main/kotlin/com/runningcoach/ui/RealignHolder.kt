@@ -72,7 +72,7 @@ class RealignHolder(
 ) {
     private val mutableState = MutableStateFlow(RealignState())
     val state: StateFlow<RealignState> = mutableState.asStateFlow()
-    private val loads = LoadRunner(scope) { loading, error -> mutableState.update { it.copy(loading = loading, error = error) } }
+    private val loads = LoadRunner(scope, session) { loading, error -> mutableState.update { it.copy(loading = loading, error = error) } }
 
     /** An analysis whose applied plan can be realigned, with the [input] that realigns it. */
     private class Realignable(
