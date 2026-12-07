@@ -222,12 +222,18 @@ their event and affected date targets; an unresolved request remains blocked
 even if a read appears to show its result. Only an explicit user reconciliation
 after checking intervals.icu may release it, with a warning that the original
 request could still arrive later.
+The web shell wires availability writes in Settings → Time off and injuries and on the calendar, with the desktop
+editor, list grouping, drawer and receipts. Pending creates, edits and deletions are listed on load and on Refresh,
+each with Check again and an explicit release after checking intervals.icu. Away periods and injury reports are kept
+in the browser's record; those kept only on desktop are not known there, and the list says so.
 Threshold-pace writes likewise reserve their athlete and sport-settings record.
 They also reserve the athlete's preference partition before checking the
 anchor, allowing unrelated pending preference partitions to proceed.
 After an uncertain threshold PUT, the same record remains blocked until explicit
 reconciliation; a fresh read alone cannot establish that the earlier request has
-finished. The UI must warn that it can arrive after reconciliation.
+finished. The UI must warn that it can arrive after reconciliation. Suggestions lists pending threshold changes the same way.
+The threshold card's Accept calls `WebThreshold.write` only after the shared confirmation; the card itself is wired
+with Suggestions.
 The shared plan writer records browser plan writes step by step, finishes an
 interrupted one from fresh reads, and needs explicit user reconciliation before
 sending a request that was not found again; its browser screens stay disabled
