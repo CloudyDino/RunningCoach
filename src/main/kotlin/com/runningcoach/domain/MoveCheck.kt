@@ -92,9 +92,6 @@ object MoveCheck {
     const val NO_TIME_ZONE = "Set your time zone in intervals.icu to move workouts."
     const val PAST = "Dates before today can't be changed."
 
-    /** The most finding reasons a rule-table violation's line lists (QA-22). */
-    private const val MAX_REASONS = 2
-
     /**
      * A rule-table violation's line under its tag (QA-22): the week it is in, then the figures behind it, the first clause
      * of each of its findings' [reasons] (at most [MAX_REASONS]); a reason that names its week stands alone, and a finding
@@ -103,20 +100,7 @@ object MoveCheck {
     internal fun violationLine(
         monday: LocalDate?,
         reasons: List<String>,
-    ): String {
-        val week = monday?.let { "In the week of ${formatDisplayDate(it)}" } ?: "Across the plan's weeks"
-        val figures =
-            reasons
-                .map { it.substringBefore(": ") }
-                .distinct()
-                .take(MAX_REASONS)
-                .joinToString("; ")
-        return when {
-            figures.isEmpty() -> week
-            figures.startsWith("Week of") -> figures
-            else -> "$week: ${figures.replaceFirstChar(Char::lowercase)}"
-        }
-    }
+    ): String = moveViolationLine(monday?.toKotlinLocalDate(), reasons)
 
     private const val CROWDED = "That day has more than one workout; choose another day."
     internal const val NOT_IN_PLAN = "That workout is not in this plan."
