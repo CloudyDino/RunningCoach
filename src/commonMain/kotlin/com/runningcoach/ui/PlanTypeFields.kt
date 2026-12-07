@@ -14,7 +14,7 @@ import com.runningcoach.ui.components.Segmented
 @Composable
 internal fun PlanTypeSelector(
     state: GeneratorState,
-    holder: GeneratorHolder,
+    holder: GeneratorActions,
 ) {
     Labelled("Plan type") {
         Segmented(PlanType.entries, state.planType, { it.displayName }, holder::setPlanType)
@@ -29,7 +29,7 @@ internal fun PlanTypeSelector(
 @Composable
 internal fun PlanTypeFields(
     state: GeneratorState,
-    holder: GeneratorHolder,
+    holder: GeneratorActions,
 ) {
     val errors = state.shownErrors
     val units = LocalUnits.current
@@ -38,8 +38,8 @@ internal fun PlanTypeFields(
             "Plan name",
             state.name,
             holder::setName,
-            error = errors[GeneratorHolder.FIELD_NAME],
-            onBlur = { holder.leave(GeneratorHolder.FIELD_NAME) },
+            error = errors[GeneratorFields.NAME],
+            onBlur = { holder.leave(GeneratorFields.NAME) },
         )
     }
     val start: @Composable () -> Unit = {
@@ -127,7 +127,7 @@ internal fun PlanTypeFields(
 @Composable
 internal fun LongRunRow(
     state: GeneratorState,
-    holder: GeneratorHolder,
+    holder: GeneratorActions,
     longRunDay: @Composable () -> Unit,
 ) {
     when (state.planType) {
@@ -139,8 +139,8 @@ internal fun LongRunRow(
                     holder::setGoalTime,
                     placeholder = RACE_TIME_PLACEHOLDER,
                     help = state.goalNote?.takeIf { state.goalTime.isBlank() },
-                    error = state.shownErrors[GeneratorHolder.FIELD_GOAL_TIME],
-                    onBlur = { holder.leave(GeneratorHolder.FIELD_GOAL_TIME) },
+                    error = state.shownErrors[GeneratorFields.GOAL_TIME],
+                    onBlur = { holder.leave(GeneratorFields.GOAL_TIME) },
                 )
             }
             FieldRow({ DownWeeksSelect(state, holder) }) {}
@@ -153,7 +153,7 @@ internal fun LongRunRow(
 @Composable
 private fun DownWeeksSelect(
     state: GeneratorState,
-    holder: GeneratorHolder,
+    holder: GeneratorActions,
 ) {
     Labelled("Down weeks", error = state.shownErrors[PlanRequestValidator.FIELD_DOWN_WEEKS]) {
         Dropdown(DOWN_WEEK_OPTIONS, state.downWeekEvery, ::downWeeksLabel, holder::setDownWeeks, fillWidth = true)

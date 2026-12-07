@@ -50,7 +50,7 @@ import kotlin.math.roundToLong
 @Composable
 internal fun FormCard(
     state: GeneratorState,
-    holder: GeneratorHolder,
+    holder: GeneratorActions,
 ) {
     val errors = state.shownErrors
     val units = LocalUnits.current
@@ -123,7 +123,7 @@ internal fun FormCard(
 @Composable
 private fun VolumeFields(
     state: GeneratorState,
-    holder: GeneratorHolder,
+    holder: GeneratorActions,
 ) {
     val units = LocalUnits.current
     val unit = methodFor(state.method).volumeUnit
@@ -139,8 +139,8 @@ private fun VolumeFields(
                 { holder.setCurrentVolumeIn(it, perUnit) },
                 placeholder = state.currentVolumeHint(perUnit),
                 suffix = suffix,
-                error = state.shownErrors[GeneratorHolder.FIELD_CURRENT_VOLUME],
-                onBlur = { holder.leave(GeneratorHolder.FIELD_CURRENT_VOLUME) },
+                error = state.shownErrors[GeneratorFields.CURRENT_VOLUME],
+                onBlur = { holder.leave(GeneratorFields.CURRENT_VOLUME) },
             )
         },
         {
@@ -163,7 +163,7 @@ private fun VolumeFields(
 
 /** A hand-entered race result: date, standard distance and finish time (`h:mm:ss` or `m:ss`). */
 @Composable
-private fun ManualRaceForm(holder: GeneratorHolder) {
+private fun ManualRaceForm(holder: GeneratorActions) {
     var open by remember { mutableStateOf(false) }
     val date = remember { mutableStateOf<LocalDate?>(null) }
     var distanceM by remember { mutableStateOf(FIVE_K_M) }

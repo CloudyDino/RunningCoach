@@ -22,7 +22,7 @@ import com.runningcoach.ui.theme.Spacing
 @Composable
 internal fun PlanNoticeRows(
     state: GeneratorState,
-    holder: GeneratorHolder,
+    holder: GeneratorActions,
 ) {
     state.handOff?.let { notice ->
         Notice(PlanNotes.handOff(notice.lastRecoveryDay)) {

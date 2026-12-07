@@ -32,7 +32,7 @@ import kotlinx.datetime.format
 @Composable
 internal fun PreviewCard(
     state: GeneratorState,
-    holder: GeneratorHolder,
+    holder: GeneratorActions,
     athleteName: String?,
     onViewCalendar: (() -> Unit)? = null,
 ) {
@@ -83,7 +83,7 @@ internal fun PreviewCard(
 @Composable
 private fun CreateActions(
     state: GeneratorState,
-    holder: GeneratorHolder,
+    holder: GeneratorActions,
     reason: String?,
     athleteName: String?,
 ) {
