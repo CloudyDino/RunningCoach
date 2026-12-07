@@ -43,12 +43,13 @@ sealed interface TimeOffEntry {
 }
 
 /**
- * One row of the list: its [type], first day [first], [dates], [source], [status] (an availability, or whether an
- * injury report is open) and [note], for [entry] (AC 61, 62).
+ * One row of the list: its [type], first day [first], last day [last] (null for an open injury report), [dates],
+ * [source], [status] (an availability, or whether an injury report is open) and [note], for [entry] (AC 61, 62).
  */
 data class TimeOffRow(
     val type: String,
     val first: LocalDate,
+    val last: LocalDate?,
     val dates: String,
     val source: String,
     val status: String,
@@ -68,8 +69,8 @@ data class InjuryReportDraft(
  * The selected athlete's span [events] from intervals.icu, or [eventsError] when they could not be read (AC 74), their
  * injury [reports], or [reportsError] when the preferences could not be read (COR-6), calendar [today], and the open
  * injury report form ([report], [fieldErrors]) or delete confirmation of an app entry ([removal]); what the last change
- * of an app entry said when it failed ([error]), and the list's line once a span event changed was gone or its deletion
- * was not read back ([notice], AC 41, COR-1).
+ * of an app entry said when it failed ([error]), the list's line once a span event changed was gone or its deletion
+ * was not read back ([notice], AC 41, COR-1), and whether the entries that ended long ago are shown ([showOlder]).
  */
 data class TimeOffState(
     val events: List<CalendarSpan> = emptyList(),
@@ -82,6 +83,17 @@ data class TimeOffState(
     val removal: TimeOffRow? = null,
     val error: String? = null,
     val notice: String? = null,
+    val showOlder: Boolean = false,
+)
+
+/**
+ * The list's rows in their groups, each in the list's order: [current] ends today or later, or is an open injury report;
+ * [recent] ended within the last [TimeOffHolder.RECENT_DAYS] days; [older] ended before that, behind "Show older".
+ */
+data class TimeOffGroups(
+    val current: List<TimeOffRow>,
+    val recent: List<TimeOffRow>,
+    val older: List<TimeOffRow>,
 )
 
 /**
@@ -136,9 +148,21 @@ class TimeOffHolder(
     /**
      * Reads the athlete's injury reports, away periods and span events again, each on its own: events that cannot be
      * read leave the app's rows listed and say why (AC 74), and preferences that cannot be read leave the events listed
-     * and say why (COR-6).
+     * and say why (COR-6). The older entries collapse again.
      */
     fun load(): Job {
+        mutableState.update { it.copy(showOlder = false) }
+        return read()
+    }
+
+    /** Shows or hides the entries that ended more than [RECENT_DAYS] days ago. */
+    fun toggleOlder() = mutableState.update { it.copy(showOlder = !it.showOlder) }
+
+    /** The athlete's today as the list last read it, or the computer's before then. */
+    fun today(): LocalDate = state.value.today ?: todayFor(null, session.services.clock)
+
+    /** [load] without collapsing the older entries, so a row just edited among them stays in view. */
+    private fun read(): Job {
         away.load()
         return loads.launch {
             val athleteId = session.selectedAthleteId.value
@@ -235,7 +259,7 @@ class TimeOffHolder(
      */
     fun saveReport(): Job {
         val draft = state.value.report ?: return completedJob()
-        val today = state.value.today ?: todayFor(null, session.services.clock)
+        val today = today()
         val resolved = draft.resolvedOn
         val errors =
             buildMap {
@@ -303,7 +327,7 @@ class TimeOffHolder(
                 else -> null
             }
         mutableState.update { it.copy(notice = said) }
-        if (result !is SpanWriteResult.Changed && result !is SpanWriteResult.NotWritable && result != SpanWriteResult.Busy) load()
+        if (result !is SpanWriteResult.Changed && result !is SpanWriteResult.NotWritable && result != SpanWriteResult.Busy) read()
         if (result.mayHaveWritten) onChanged()
     }
 
@@ -311,6 +335,18 @@ class TimeOffHolder(
         /** How far before and after today the list reads span events (availability SPEC D25). */
         const val DAYS_BACK = 365L
         const val DAYS_AHEAD = 730L
+
+        /** How many days an entry that has ended stays listed before it goes behind "Show older". */
+        const val RECENT_DAYS = 90L
+
+        const val CURRENT_HEADING = "Current and upcoming"
+        const val RECENT_HEADING = "Past $RECENT_DAYS days"
+
+        /** The older entries' toggle, with their [count]. */
+        fun olderToggle(
+            count: Int,
+            shown: Boolean,
+        ): String = "${if (shown) "Hide" else "Show"} older ($count)"
 
         /** [TimeOffState.fieldErrors] keys of the injury report form. */
         const val FIELD_START = "start"
@@ -367,6 +403,7 @@ internal fun timeOffRows(
             TimeOffRow(
                 span.kind.displayName,
                 span.first,
+                span.last,
                 AwayPeriodsHolder.dates(span),
                 FROM_INTERVALS,
                 status,
@@ -376,7 +413,16 @@ internal fun timeOffRows(
         }
     val awayRows =
         away.map { row ->
-            TimeOffRow(SpanKind.AWAY.displayName, row.span.first, row.dates, FROM_APP, row.label, row.span.noteText, TimeOffEntry.Away(row))
+            TimeOffRow(
+                SpanKind.AWAY.displayName,
+                row.span.first,
+                row.span.last,
+                row.dates,
+                FROM_APP,
+                row.label,
+                row.span.noteText,
+                TimeOffEntry.Away(row),
+            )
         }
     val reportRows =
         reports.mapIndexed { i, report ->
@@ -387,6 +433,7 @@ internal fun timeOffRows(
             TimeOffRow(
                 INJURY_REPORT,
                 report.start,
+                resolved,
                 dates,
                 FROM_APP,
                 status,
@@ -397,6 +444,27 @@ internal fun timeOffRows(
     return (eventRows + awayRows + reportRows).sortedWith(
         compareByDescending<TimeOffRow> { it.first }.thenBy { TYPE_ORDER.indexOf(it.type) },
     )
+}
+
+/**
+ * [rows] in their groups against [today], keeping their order: a row whose last day is today or later, or an open injury
+ * report, is current; one that ended at most [TimeOffHolder.RECENT_DAYS] days ago is recent; any other is older.
+ */
+internal fun timeOffGroups(
+    rows: List<TimeOffRow>,
+    today: LocalDate,
+): TimeOffGroups {
+    val recentFrom = today.minusDays(TimeOffHolder.RECENT_DAYS)
+    val byGroup =
+        rows.groupBy { row ->
+            val last = row.last
+            when {
+                last == null || last >= today -> 0
+                last >= recentFrom -> 1
+                else -> 2
+            }
+        }
+    return TimeOffGroups(byGroup[0].orEmpty(), byGroup[1].orEmpty(), byGroup[2].orEmpty())
 }
 
 /** The span's note as a row shows it, null when blank. */
