@@ -127,6 +127,17 @@ class FakeIntervalsUpstreamTest {
         }
 
     @Test
+    fun answeredRequestsDoNotReachLaterScripts() =
+        runTest {
+            val upstream = upstream()
+            upstream.script("GET", times = 2, behavior = Faults.rateLimited())
+            val later = upstream.script("GET", behavior = Faults.serverError())
+            val statuses = List(4) { upstream.handle(upstreamRequest("GET", "/athlete/$RUNNER")).status }
+            assertEquals(listOf(429, 429, 503, 200), statuses)
+            assertEquals(2, later.matched)
+        }
+
+    @Test
     fun landThenFailCommitsButReportsFailure() =
         runTest {
             val upstream = upstream()

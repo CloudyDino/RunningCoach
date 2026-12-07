@@ -41,7 +41,7 @@ class UpstreamCall internal constructor(
     suspend fun proceed(): UpstreamResponse = next()
 }
 
-/** A registered script; [matched] counts every matching request and [applied] those it actually answered. */
+/** A registered script; [matched] counts matching requests that reached it and [applied] those it answered. */
 class ScriptRule internal constructor(
     val method: String?,
     val route: Regex,
@@ -53,6 +53,15 @@ class ScriptRule internal constructor(
         internal set
     var applied: Int = 0
         internal set
+
+    /** Counts a request that reached this script; true when the script answers it. */
+    internal fun offer(request: UpstreamRequest): Boolean {
+        if ((method != null && method != request.method) || !route.matches(request.route)) return false
+        matched++
+        if (matched <= skip || applied >= times) return false
+        applied++
+        return true
+    }
 }
 
 /**
@@ -61,7 +70,9 @@ class ScriptRule internal constructor(
  * Requests enter through [handle], usually via a platform adapter (Ktor `MockEngine` on desktop, a `fetch` stub in the
  * browser). Every request is recorded in [exchanges] before anything else happens. Scripts registered with [script]
  * wrap the stateful handler in registration order, so faults compose: a delay script followed by a `landThenFail`
- * script delays and then lands the write before failing its response.
+ * script delays and then lands the write before failing its response. A script that answers without proceeding
+ * hides the request from later scripts, so `script(times = 2, rateLimited())` then `script(serverError())` answers
+ * 429, 429, 503 and then serves normally.
  *
  * State changes are atomic per request. [edit] changes state as an external writer (the intervals.icu UI, another
  * integration, a desktop process) would, without recording a request.
@@ -112,7 +123,7 @@ class FakeIntervalsUpstream(
 
     suspend fun handle(request: UpstreamRequest): UpstreamResponse {
         val resource = writeResource(request)
-        val (sequence, applicable) =
+        val (sequence, candidates) =
             lock.withLock {
                 val sequence = log.size
                 log += UpstreamExchange(sequence, request)
@@ -120,18 +131,10 @@ class FakeIntervalsUpstream(
                     inFlightWrites.filterValues { it == resource }.keys.forEach { overlaps += it to sequence }
                     inFlightWrites[sequence] = resource
                 }
-                val applicable =
-                    rules.filter { rule ->
-                        val matches = (rule.method == null || rule.method == request.method) && rule.route.matches(request.route)
-                        if (matches) rule.matched++
-                        val applies = matches && rule.matched > rule.skip && rule.applied < rule.times
-                        if (applies) rule.applied++
-                        applies
-                    }
-                sequence to applicable
+                sequence to rules.toList()
             }
         try {
-            val response = chain(request, applicable, 0)
+            val response = chain(request, candidates, 0)
             complete(sequence) { it.copy(status = response.status, completed = true) }
             return response
         } catch (e: UpstreamTransportFailure) {
@@ -145,14 +148,20 @@ class FakeIntervalsUpstream(
         }
     }
 
+    /** Offers [request] to each remaining script in turn; a script sees only requests earlier scripts passed on. */
     private suspend fun chain(
         request: UpstreamRequest,
-        applicable: List<ScriptRule>,
-        index: Int,
+        candidates: List<ScriptRule>,
+        from: Int,
     ): UpstreamResponse {
-        if (index == applicable.size) return lock.withLock { serve(request) }
-        val call = UpstreamCall(request, this) { chain(request, applicable, index + 1) }
-        return with(applicable[index].behavior) { call.respond() }
+        for (index in from until candidates.size) {
+            val rule = candidates[index]
+            if (lock.withLock { rule.offer(request) }) {
+                val call = UpstreamCall(request, this) { chain(request, candidates, index + 1) }
+                return with(rule.behavior) { call.respond() }
+            }
+        }
+        return lock.withLock { serve(request) }
     }
 
     private fun complete(
