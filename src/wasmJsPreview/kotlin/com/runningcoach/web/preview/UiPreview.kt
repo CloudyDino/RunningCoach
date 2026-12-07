@@ -117,18 +117,14 @@ fun main() {
         val fonts = runCatching { preloadBundledFonts() }
         fonts.exceptionOrNull()?.let { error ->
             if (error is CancellationException) throw error
-            showLoadError("Could not load the bundled fonts: ${error.message ?: error}")
+            setContainerText(PREVIEW_CONTAINER_ID, "Could not load the bundled fonts: ${error.message ?: error}")
             return@launch
         }
         ComposeViewport(PREVIEW_CONTAINER_ID) { UiPreview() }
     }
 }
 
-/** Puts [message] in the preview's container instead of leaving the page blank. */
-private fun showLoadError(message: String) {
-    setContainerText(PREVIEW_CONTAINER_ID, message)
-}
-
+/** Puts [text] in the page element [id], such as the preview's container when it cannot draw. */
 private fun setContainerText(
     id: String,
     text: String,
