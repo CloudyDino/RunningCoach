@@ -27,6 +27,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -44,6 +47,29 @@ class BrowserAvailabilityServiceTest {
             "Synthetic holiday",
             null,
         )
+
+    @Test
+    fun updateResponseForAnotherEventDoesNotClearRecovery() =
+        runHarnessTest {
+            withWriteHarness {
+                seedPreferences(AppPreferences(ownerAthleteId = COACH))
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                val journal = BrowserWriteJournal(databaseName, COACH)
+                val changes = BrowserSpanChangeRecovery(journal)
+                val service = AvailabilityService(session(client), BrowserSpanCreateRecovery(journal), changes)
+                try {
+                    val saved = assertIs<SpanWriteResult.Saved>(service.create(fields, RUNNER, 0, "intent-1"))
+                    upstream.script(
+                        method = "PUT",
+                        behavior = Faults.rewriteJson { JsonObject(it.jsonObject + ("id" to JsonPrimitive(saved.span.eventId + 1))) },
+                    )
+                    assertIs<SpanWriteResult.Unconfirmed>(service.update(saved.span, fields.copy(note = "Changed"), RUNNER, 0))
+                    assertEquals(saved.span, changes.pending(RUNNER).single().shown)
+                } finally {
+                    client.close()
+                }
+            }
+        }
 
     @Test
     fun createReadsBackAndDoesNotDuplicateAnExistingEntry() =

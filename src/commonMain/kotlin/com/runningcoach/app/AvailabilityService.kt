@@ -215,6 +215,7 @@ class AvailabilityService(
                     if (pending != null || e.writeOutcomeUncertain) return@locked SpanWriteResult.Unconfirmed(PENDING_CHANGE, shown)
                     return@locked SpanWriteResult.Failure("$COULD_NOT_SAVE${e.message}")
                 }
+            if (pending != null && written.id != shown.eventId) return@locked SpanWriteResult.Unconfirmed(PENDING_CHANGE, shown)
             val result = readBack(athleteId, written, fields, first, last)
             if (pending != null && result is SpanWriteResult.Saved && !finish(pending)) {
                 return@locked SpanWriteResult.Unconfirmed(PENDING_CHANGE, result.span)
