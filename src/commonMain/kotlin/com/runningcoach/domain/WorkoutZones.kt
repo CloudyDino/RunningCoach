@@ -26,6 +26,12 @@ internal object WorkoutZones {
 
     fun isLabelled(leaf: LeafStep): Boolean = isRaceLeaf(leaf) || (fixedZone(leaf) ?: labelledZone(leaf)) != null
 
+    fun isFullyLabelled(workouts: List<PlanWorkout>): Boolean =
+        workouts.all { workout ->
+            val leaves = workout.doc?.leaves().orEmpty()
+            leaves.isNotEmpty() && leaves.all { isLabelled(it) && (it.durationSec != null || it.distanceM != null) }
+        }
+
     fun labelledPaces(workouts: List<PlanWorkout>): Map<Zone, PaceBand> =
         workouts
             .flatMap { it.doc?.leaves().orEmpty() }

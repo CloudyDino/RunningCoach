@@ -30,4 +30,16 @@ class WorkoutZonesTest {
         val workout = PlanWorkout(1, 1, 0, "Workout", null, doc)
         assertEquals(mapOf(Zone.T to first), WorkoutZones.labelledPaces(listOf(workout)))
     }
+
+    @Test
+    fun `fully labelled workouts require readable measured steps`() {
+        fun workout(doc: WorkoutDoc?) = PlanWorkout(1, 1, 0, "Workout", null, doc)
+        val easy = step("easy")
+        val recovery = step(null, StepIntensity.REST)
+        assertTrue(WorkoutZones.isFullyLabelled(listOf(workout(WorkoutDoc(listOf(easy, recovery))))))
+        assertFalse(WorkoutZones.isFullyLabelled(listOf(workout(null))))
+        assertFalse(WorkoutZones.isFullyLabelled(listOf(workout(WorkoutDoc(emptyList())))))
+        assertFalse(WorkoutZones.isFullyLabelled(listOf(workout(WorkoutDoc(listOf(easy, step("unknown")))))))
+        assertFalse(WorkoutZones.isFullyLabelled(listOf(workout(WorkoutDoc(listOf(easy.copy(durationSec = null)))))))
+    }
 }

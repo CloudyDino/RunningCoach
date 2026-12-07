@@ -211,11 +211,7 @@ object WorkoutClassifier {
      * Whether every workout of [workouts] has readable steps, each with an amount and a zone named by its label or
      * rest intensity, as the app writes them: only then are the plan's zones and volume known.
      */
-    fun isFullyLabelled(workouts: List<PlanWorkout>): Boolean =
-        workouts.all { w ->
-            val leaves = w.doc?.leaves().orEmpty()
-            leaves.isNotEmpty() && leaves.all { isLabelled(it) && (it.durationSec != null || it.distanceM != null) }
-        }
+    fun isFullyLabelled(workouts: List<PlanWorkout>): Boolean = WorkoutZones.isFullyLabelled(workouts)
 
     /**
      * Whether [leaf]'s zone, or that it is a race step, is read from its label or rest intensity, paced or not: an
