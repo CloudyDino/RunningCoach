@@ -245,7 +245,10 @@ class RealignWeeksTest {
 
         val chart = assertNotNull(realignChart(input(spans), proposal(plan = null, shifted = shifted)))
 
-        assertEquals(shifted?.workouts?.count { it.date >= mondayOnOrBefore(today) }, chart.weeks.sumOf { it.proposed.size })
+        assertEquals(
+            shifted?.workouts?.count { it.date >= mondayOnOrBefore(today).toKotlinLocalDate() },
+            chart.weeks.sumOf { it.proposed.size },
+        )
         assertEquals(
             listOf(false, true, true),
             (0L..2L).map { n -> chart.weeks.single { it.monday == week.plusWeeks(n) }.away },

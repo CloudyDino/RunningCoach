@@ -134,9 +134,13 @@ class MoveService(
             when {
                 read == null || workout == null -> MoveEntryStatus.Failure(NOT_FOUND)
                 read.refusal != null || today == null -> MoveEntryStatus.Disabled(read.refusal ?: MoveCheck.NO_TIME_ZONE)
-                workout.date < today -> MoveEntryStatus.Disabled(MoveCheck.PAST)
+                workout.date < today.toKotlinLocalDate() -> MoveEntryStatus.Disabled(MoveCheck.PAST)
                 workout.kind == WorkoutKind.RACE -> MoveEntryStatus.Disabled(MoveCheck.RACE_FIXED)
-                workout.date == today && session.ranToday(today, athleteId) -> MoveEntryStatus.Disabled(MoveCheck.RAN_TODAY)
+                workout.date == today.toKotlinLocalDate() &&
+                    session.ranToday(
+                        today,
+                        athleteId,
+                    ) -> MoveEntryStatus.Disabled(MoveCheck.RAN_TODAY)
                 else -> MoveEntryStatus.Enabled
             }
         } catch (e: IntervalsApiException) {
@@ -221,7 +225,7 @@ class MoveService(
         val changes = check.changes
         val swap = changes.size > 1
         val workouts = read.workouts.associateBy { it.id }
-        val dates = read.plan.workouts.associate { it.workout.id to it.date }
+        val dates = read.plan.workouts.associate { it.workout.id to it.date.toJavaLocalDate() }
         val events =
             if (read.applied) {
                 changes.associate { it.receivingWorkoutId to fresh.slotEvent(dates.getValue(it.receivingWorkoutId), it.receivingWorkoutId) }
@@ -727,7 +731,11 @@ class MoveService(
         val today = checkNotNull(read.today) { "A move is checked only with the athlete's today" }
         val plan = read.plan
         val unit = plan.method.volumeUnit
-        val sourceDate = plan.workouts.firstOrNull { it.workout.id == sourceWorkoutId }?.date ?: destination
+        val sourceDate =
+            plan.workouts
+                .firstOrNull { it.workout.id == sourceWorkoutId }
+                ?.date
+                ?.toJavaLocalDate() ?: destination
         val dates = setOf(sourceDate, destination)
         // As far back as the analysis reads, so an external plan's history basis sees the same spans (AC 64).
         val first = minOf(today.minusDays(ANALYSIS_EVENTS_BACK_DAYS), sourceDate, destination)
@@ -741,7 +749,7 @@ class MoveService(
         val races = events.filter { it.category in RACE_CATEGORIES && destination.toKotlinLocalDate() in it.date..it.lastDate }
         val slots =
             plan.workouts
-                .filter { it.workout.id == sourceWorkoutId || it.date == destination }
+                .filter { it.workout.id == sourceWorkoutId || it.date == destination.toKotlinLocalDate() }
                 .map { it.workout.id }
                 .toSet()
         // A plan workout's event names its slot by its plan link, or, once a move dropped the link, by the plan record's

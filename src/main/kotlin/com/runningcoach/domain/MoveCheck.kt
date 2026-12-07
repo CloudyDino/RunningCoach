@@ -126,9 +126,9 @@ object MoveCheck {
         val current = reclassify(input.plan, input.plan.workouts.map { it.workout }, input.raceDate, input.external)
         val source = current.workouts.firstOrNull { it.workout.id == input.sourceWorkoutId } ?: return blocked(NOT_IN_PLAN)
         val destination = input.destination
-        if (destination == source.date) return blocked(SAME_DAY)
+        if (destination.toKotlinLocalDate() == source.date) return blocked(SAME_DAY)
         val raceDay = input.raceDate?.takeIf { input.intent.planType.hasRace }
-        val holders = current.workouts.filter { it.date == destination }
+        val holders = current.workouts.filter { it.date == destination.toKotlinLocalDate() }
         val blocks = hardBlocks(input, current, source, holders, raceDay)
         if (holders.size > 1) return MoveCheckResult(null, emptyList(), blocks, emptyList(), emptyList())
         val partner = holders.singleOrNull()
@@ -165,11 +165,17 @@ object MoveCheck {
     fun planRange(
         plan: AnalysedPlan,
         raceDay: LocalDate?,
-    ): ClosedRange<LocalDate> = (plan.requestedStartDate ?: plan.workouts.minOf { it.date })..(raceDay ?: plan.workouts.maxOf { it.date })
+    ): ClosedRange<LocalDate> =
+        (
+            plan.requestedStartDate ?: plan.workouts
+                .minOf {
+                    it.date
+                }.toJavaLocalDate()
+        )..(raceDay ?: plan.workouts.maxOf { it.date }.toJavaLocalDate())
 
     /** The planned volume of the Monday–Sunday week starting [monday]. */
     internal fun AnalysedPlan.volumeInWeekOf(monday: LocalDate): Double =
-        workouts.filter { mondayOnOrBefore(it.date) == monday }.sumOf { it.volume }
+        workouts.filter { mondayOnOrBefore(it.date) == monday.toKotlinLocalDate() }.sumOf { it.volume }
 
     private fun blocked(block: String) = MoveCheckResult(null, emptyList(), listOf(block), emptyList(), emptyList())
 
@@ -190,13 +196,13 @@ object MoveCheck {
         val first = range.start
         val last = range.endInclusive
         return buildList {
-            if (source.date < today || destination < today) add(PAST)
+            if (source.date < today.toKotlinLocalDate() || destination < today) add(PAST)
             if (destination < first) add("Before the plan's start (${formatDisplayDate(first)})")
             if (destination > last) add("After the plan's end (${formatDisplayDate(last)})")
             if (destination == raceDay || (holders + source).any { it.kind == WorkoutKind.RACE }) add(RACE_FIXED)
             input.raceEvents.filter { destination.toKotlinLocalDate() in it.date..it.lastDate }.forEach { add("Race day (${it.name})") }
             if (holders.size > 1) add(CROWDED)
-            if (input.completedRunToday && (source.date == today || destination == today)) add(RAN_TODAY)
+            if (input.completedRunToday && (source.date == today.toKotlinLocalDate() || destination == today)) add(RAN_TODAY)
         }
     }
 
@@ -212,9 +218,9 @@ object MoveCheck {
     ): Pair<List<PlanWorkout>, List<MoveChange>> {
         val s = source.workout
         if (partner == null) {
-            val day = s.day + ChronoUnit.DAYS.between(source.date, destination).toInt()
+            val day = s.day + ChronoUnit.DAYS.between(source.date.toJavaLocalDate(), destination).toInt()
             return plan.workouts.map { if (it === source) s.copy(day = day) else it.workout } to
-                listOf(MoveChange(s.id, s.id, s.name, source.date, destination))
+                listOf(MoveChange(s.id, s.id, s.name, source.date.toJavaLocalDate(), destination))
         }
         val p = partner.workout
         val workouts =
@@ -226,7 +232,10 @@ object MoveCheck {
                 }
             }
         return workouts to
-            listOf(MoveChange(s.id, p.id, s.name, source.date, destination), MoveChange(p.id, s.id, p.name, destination, source.date))
+            listOf(
+                MoveChange(s.id, p.id, s.name, source.date.toJavaLocalDate(), destination),
+                MoveChange(p.id, s.id, p.name, destination, source.date.toJavaLocalDate()),
+            )
     }
 
     /** This slot holding [other]'s session: its name, description and steps. */
@@ -281,7 +290,7 @@ object MoveCheck {
         plan: AnalysedPlan,
         session: ClassifiedWorkout,
     ): List<MoveViolation> {
-        val date = session.date
+        val date = session.date.toJavaLocalDate()
         val title = session.workout.name
         val day = Availabilities.resolve(input.calendarSpans, date.toKotlinLocalDate())
         if (day.availability == Availability.UNAVAILABLE) {
@@ -360,18 +369,20 @@ object MoveCheck {
         if (!HardDays.inRaceWindow(
                 method,
                 session.kind,
-                session.date.toKotlinLocalDate(),
+                session.date,
                 race.toKotlinLocalDate(),
                 raceWeek,
             )
         ) {
             return emptyList()
         }
-        val days = ChronoUnit.DAYS.between(session.date, race)
+        val days = ChronoUnit.DAYS.between(session.date.toJavaLocalDate(), race)
         return listOf(
             MoveViolation(
                 RACE_TAPER,
-                "${session.workout.name} on ${formatDisplayDate(session.date)}, ${countOf(days, "day")} before the race " +
+                "${session.workout.name} on ${formatDisplayDate(
+                    session.date.toJavaLocalDate(),
+                )}, ${countOf(days, "day")} before the race " +
                     "(none within ${countOf(window, "day")})",
                 workoutIds = setOf(session.workout.id),
             ),
@@ -397,7 +408,9 @@ object MoveCheck {
                 val (a, b) = plan.workouts.filter { it.workout.id in ids }.sortedBy { it.date }
                 MoveViolation(
                     BACK_TO_BACK,
-                    "${a.workout.name} on ${formatDisplayDate(a.date)} and ${b.workout.name} on ${formatDisplayDate(b.date)}",
+                    "${a.workout.name} on ${formatDisplayDate(
+                        a.date.toJavaLocalDate(),
+                    )} and ${b.workout.name} on ${formatDisplayDate(b.date.toJavaLocalDate())}",
                     workoutIds = ids intersect sessions.map { it.workout.id }.toSet(),
                 )
             }
@@ -415,7 +428,7 @@ object MoveCheck {
     ): List<MoveViolation> =
         newFindings(input.toRuleTable(), current, moved) { finding, _ ->
             sessions
-                .filter { mondayOnOrBefore(it.date) == finding.weekMonday }
+                .filter { mondayOnOrBefore(it.date).toJavaLocalDate() == finding.weekMonday }
                 .ifEmpty { sessions }
                 .map { it.workout.id }
                 .toSet()

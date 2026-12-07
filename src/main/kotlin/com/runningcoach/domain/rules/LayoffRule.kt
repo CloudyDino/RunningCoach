@@ -68,10 +68,10 @@ internal object LayoffRule {
         val runs =
             plan.workouts
                 .filter {
-                    it.date.toKotlinLocalDate() in maxOf(window.first, input.today.toKotlinLocalDate())..window.last &&
+                    it.date in maxOf(window.first, input.today.toKotlinLocalDate())..window.last &&
                         it.workout.doc != null
                 }.mapNotNull { workout ->
-                    val share = shareOn(workout.date.toKotlinLocalDate())
+                    val share = shareOn(workout.date)
                     val cap = capFor(share)
                     val after = listOf(easyLeaf(plan, minOf(workout.volume, cap), ownEasyPace(plan, workout)))
                     if (after == workout.workout.doc?.steps) return@mapNotNull null
@@ -167,7 +167,7 @@ internal object LayoffRule {
         runDays: Set<LocalDate>,
     ): Set<LocalDate> {
         val plan = input.plan?.takeIf { input.revisable == Revisable.YES } ?: return emptySet()
-        val planned = plan.workouts.map { it.date }.toSortedSet()
+        val planned = plan.workouts.map { it.date.toJavaLocalDate() }.toSortedSet()
         if (planned.isEmpty()) return emptySet()
         val start = plan.requestedStartDate ?: planned.first()
         val first =

@@ -77,7 +77,13 @@ class TooHardPlanTest {
         share: Double,
         until: LocalDate,
         from: LocalDate = LocalDate.MIN,
-    ): List<RunActivity> = plan.workouts.filter { it.date in from..<until }.map { run(it.date, it.volume * share) }
+    ): List<RunActivity> =
+        plan.workouts.filter { it.date.toJavaLocalDate() in from..<until }.map {
+            run(
+                it.date.toJavaLocalDate(),
+                it.volume * share,
+            )
+        }
 
     private fun analysed(plan: GeneratedPlan): AnalysedPlan {
         val spec = plan.spec

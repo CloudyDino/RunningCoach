@@ -534,7 +534,18 @@ class DashboardFiguresTest {
     private fun classified(
         kind: WorkoutKind,
         zones: Map<Zone, Double>,
-    ) = ClassifiedWorkout(PlanWorkout(1, 7, 0, "W", null, null), today, 0, kind, zones, emptyMap(), 0.0, false, false, true)
+    ) = ClassifiedWorkout(
+        PlanWorkout(1, 7, 0, "W", null, null),
+        today.toKotlinLocalDate(),
+        0,
+        kind,
+        zones,
+        emptyMap(),
+        0.0,
+        false,
+        false,
+        true,
+    )
 
     @Test
     fun `a paired run's distance splits by its workout's threshold-and-faster share, unpaired runs are not split`() {

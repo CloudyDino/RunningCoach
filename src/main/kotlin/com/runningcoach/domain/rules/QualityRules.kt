@@ -32,6 +32,7 @@ import com.runningcoach.domain.hasLabel
 import com.runningcoach.domain.label
 import com.runningcoach.domain.weekIndexFrom
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -65,7 +66,7 @@ internal object QualityRules {
         val plan = input.plan ?: return emptyList()
         val method = plan.method
         return plan.workouts
-            .filter { it.kind != WorkoutKind.RACE && it.date >= input.today && it.workout.doc != null }
+            .filter { it.kind != WorkoutKind.RACE && it.date >= input.today.toKotlinLocalDate() && it.workout.doc != null }
             .mapNotNull { session ->
                 val weekDistance = weekDistance(plan, session.weekIndex)
                 val zonesOver = zonesOverCap(method, session, weekDistance)
@@ -105,7 +106,7 @@ internal object QualityRules {
                     return@mapNotNull RuleDraft(
                         ruleId = RuleIds.rule(3),
                         reason =
-                            "The session on ${formatShortDate(session.date)}: ${problems.joinToString("; ")}. " +
+                            "The session on ${formatShortDate(session.date.toJavaLocalDate())}: ${problems.joinToString("; ")}. " +
                                 "Shorten its work to fit the cap.",
                         citation = capsCitation(method),
                         target = null,
@@ -116,7 +117,7 @@ internal object QualityRules {
                         // The violation and caps too, so a rejection does not hide a changed breach.
                         comparedValues =
                             listOf(session.workout.id.toString(), session.date.toString(), formatDecimal(weekDistance)) + problems + caps,
-                        date = session.date,
+                        date = session.date.toJavaLocalDate(),
                         subject = session,
                     )
                 }
@@ -158,8 +159,12 @@ internal object QualityRules {
                 else -> leaf.copy(pace = t)
             }
         return plan.workouts
-            .filter { it.weekIndex in weeks && it.kind != WorkoutKind.RACE && it.date >= input.today && Zone.I in it.zoneDistanceM }
-            .mapNotNull { session ->
+            .filter {
+                it.weekIndex in weeks &&
+                    it.kind != WorkoutKind.RACE &&
+                    it.date >= input.today.toKotlinLocalDate() &&
+                    Zone.I in it.zoneDistanceM
+            }.mapNotNull { session ->
                 val steps = session.workout.doc?.steps ?: return@mapNotNull null
                 RuleDraft(
                     ruleId = RuleIds.rule(4),
@@ -205,7 +210,7 @@ internal object QualityRules {
                 .filter { w -> w.kind != WorkoutKind.RACE && w.zoneDistanceM.keys.any { it in qualityZones } }
                 .sortedWith(compareBy({ it.date }, { it.workout.id }))
                 .drop(allowed)
-                .filter { it.date >= input.today && it.workout.doc != null }
+                .filter { it.date >= input.today.toKotlinLocalDate() && it.workout.doc != null }
                 .map { session ->
                     RuleDraft(
                         ruleId = RuleIds.rule(6),

@@ -393,15 +393,15 @@ class RealignerTest {
 
         val shifted = assertNotNull(proposal.shifted, "${proposal.failingChecks}")
         val expected =
-            checkNotNull(input.plan).workouts.map { it.date.plusDays(14) }.filter {
+            checkNotNull(input.plan).workouts.map { it.date.toJavaLocalDate().plusDays(14) }.filter {
                 it > today &&
                     it.minusDays(14).toKotlinLocalDate() >= layoff.first
             }
-        assertEquals(expected, shifted.workouts.map { it.date })
+        assertEquals(expected, shifted.workouts.map { it.date.toJavaLocalDate() })
         assertEquals(mondayOnOrBefore(tomorrow), shifted.folder.startDate?.toJavaLocalDate())
         val window = assertNotNull(GradedReturn.window(layoff))
         val mean = 7 * RUN_MILES * METERS_PER_MILE
-        val capped = shifted.workouts.filter { window.covers(it.date.toKotlinLocalDate()) }
+        val capped = shifted.workouts.filter { window.covers(it.date) }
         assertTrue(capped.isNotEmpty())
         for (w in capped) {
             val cap =
@@ -409,7 +409,7 @@ class RealignerTest {
                     GradedReturn
                         .cap(
                             window,
-                            w.date.toKotlinLocalDate(),
+                            w.date,
                             mean,
                             plan.spec.runsPerWeek,
                             VolumeUnit.DISTANCE_M,
@@ -500,7 +500,7 @@ class RealignerTest {
         val left =
             checkNotNull(analysed.plan)
                 .workouts
-                .filter { it.date >= first && it.kind != WorkoutKind.RACE }
+                .filter { it.date >= first.toKotlinLocalDate() && it.kind != WorkoutKind.RACE }
                 .groupBy { mondayOnOrBefore(it.date) }
                 .values
                 .maxOf { week -> week.sumOf { it.volume } }
@@ -590,11 +590,11 @@ class RealignerTest {
                 )} · ${workouts.joinToString(", ") { it.first }}"
             }
         }
-        val current = checkNotNull(input.plan).workouts.filter { it.date > today }
+        val current = checkNotNull(input.plan).workouts.filter { it.date > today.toKotlinLocalDate() }
         val proposed = assertNotNull(proposal.plan).workouts
         weeks.zip(proposal.diff).forEach { (monday, diff) ->
             assertEquals(
-                line(current.filter { mondayOnOrBefore(it.date) == monday }.map { it.workout.name to it.volume }),
+                line(current.filter { mondayOnOrBefore(it.date) == monday.toKotlinLocalDate() }.map { it.workout.name to it.volume }),
                 diff.now,
                 "$monday",
             )
@@ -668,14 +668,19 @@ class RealignerTest {
         val away = DateStretch(LocalDate.of(2027, 4, 1), LocalDate.of(2027, 4, 7))
         val plan = plan(PlanType.BASE)
         val input = input(plan, history(layoff), periods = listOf(period(away.first.toJavaLocalDate(), away.last.toJavaLocalDate())))
-        assertTrue(checkNotNull(input.plan).workouts.any { it.date in LocalDate.of(2027, 3, 18)..LocalDate.of(2027, 3, 24) })
+        assertTrue(
+            checkNotNull(input.plan).workouts.any {
+                it.date in
+                    LocalDate.of(2027, 3, 18).toKotlinLocalDate()..LocalDate.of(2027, 3, 24).toKotlinLocalDate()
+            },
+        )
 
         val proposal = Realigner.propose(input, option = RealignOption.SHIFT_LATER)
 
         val shifted = assertNotNull(proposal.shifted)
-        assertEquals(emptyList(), shifted.workouts.filter { it.date.toKotlinLocalDate() in away.first..away.last }.map { it.date })
+        assertEquals(emptyList(), shifted.workouts.filter { it.date in away.first..away.last }.map { it.date })
         val window = assertNotNull(GradedReturn.window(away))
-        val returning = shifted.workouts.filter { window.covers(it.date.toKotlinLocalDate()) }
+        val returning = shifted.workouts.filter { window.covers(it.date) }
         assertTrue(returning.isNotEmpty())
         assertTrue(returning.all { it.kind == WorkoutKind.EASY }, "${returning.map { it.kind }}")
         assertTrue(away in proposal.intent.awayStretches)
@@ -961,10 +966,27 @@ class RealignerTest {
         val plan = plan(PlanType.BASE)
         val analysed = checkNotNull(input(plan).plan)
         val shift = 14L
-        val longDay = analysed.workouts.first { it.kind == WorkoutKind.LONG && it.date >= layoff.first.toJavaLocalDate().plusDays(7) }.date
+        val longDay =
+            analysed.workouts
+                .first {
+                    it.kind == WorkoutKind.LONG &&
+                        it.date >=
+                        layoff.first
+                            .toJavaLocalDate()
+                            .plusDays(7)
+                            .toKotlinLocalDate()
+                }.date
+                .toJavaLocalDate()
         val away = DateStretch(longDay.plusDays(shift), longDay.plusDays(shift))
-        val session = analysed.workouts.first { it.kind == WorkoutKind.QUALITY && it.date.plusDays(shift).toKotlinLocalDate() > away.last }
-        val limitedDay = session.date.plusDays(shift)
+        val session =
+            analysed.workouts.first {
+                it.kind == WorkoutKind.QUALITY &&
+                    it.date
+                        .toJavaLocalDate()
+                        .plusDays(shift)
+                        .toKotlinLocalDate() > away.last
+            }
+        val limitedDay = session.date.toJavaLocalDate().plusDays(shift)
         val periods =
             listOf(
                 period(away.first.toJavaLocalDate(), away.last.toJavaLocalDate()),
@@ -975,12 +997,17 @@ class RealignerTest {
         val proposal = Realigner.propose(input, option = RealignOption.SHIFT_LATER)
 
         val shifted = assertNotNull(proposal.shifted)
-        assertEquals(emptyList(), shifted.workouts.filter { it.date.toKotlinLocalDate() == away.first }.map { it.workout.name })
+        assertEquals(emptyList(), shifted.workouts.filter { it.date == away.first }.map { it.workout.name })
         // The long run landing on the away day moves to another day of its week.
         val week = mondayOnOrBefore(away.first.toJavaLocalDate())
-        assertTrue(shifted.workouts.any { it.kind == WorkoutKind.LONG && mondayOnOrBefore(it.date) == week }, "${shifted.workouts}")
+        assertTrue(
+            shifted.workouts.any {
+                it.kind == WorkoutKind.LONG && mondayOnOrBefore(it.date) == week.toKotlinLocalDate()
+            },
+            "${shifted.workouts}",
+        )
         // The session landing on the limited day becomes one easy step within its cap.
-        val onLimited = shifted.workouts.single { it.date == limitedDay }
+        val onLimited = shifted.workouts.single { it.date == limitedDay.toKotlinLocalDate() }
         assertEquals(WorkoutKind.EASY, onLimited.kind)
         val steps = checkNotNull(onLimited.workout.doc).steps
         assertEquals(1, steps.size)

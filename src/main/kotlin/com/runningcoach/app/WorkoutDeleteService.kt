@@ -25,6 +25,7 @@ import com.runningcoach.domain.sha256Hex
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 
@@ -118,9 +119,13 @@ class WorkoutDeleteService(
             when {
                 read == null || workout == null -> MoveEntryStatus.Failure(NOT_FOUND)
                 read.refusal != null || today == null -> MoveEntryStatus.Disabled(read.refusal ?: NO_TIME_ZONE)
-                workout.date < today -> MoveEntryStatus.Disabled(MoveCheck.PAST)
+                workout.date < today.toKotlinLocalDate() -> MoveEntryStatus.Disabled(MoveCheck.PAST)
                 workout.kind == WorkoutKind.RACE -> MoveEntryStatus.Disabled(MoveCheck.RACE_FIXED)
-                workout.date == today && session.ranToday(today, athleteId) -> MoveEntryStatus.Disabled(MoveCheck.RAN_TODAY)
+                workout.date == today.toKotlinLocalDate() &&
+                    session.ranToday(
+                        today,
+                        athleteId,
+                    ) -> MoveEntryStatus.Disabled(MoveCheck.RAN_TODAY)
                 else -> MoveEntryStatus.Enabled
             }
         } catch (e: IntervalsApiException) {
@@ -370,9 +375,13 @@ class WorkoutDeleteService(
                     ?: return DeleteResult.NotWritable(NOT_FOUND)
             when {
                 // The app changes no past workout: the leftover is the user's to remove in intervals.icu (RR-3).
-                workout.date < today -> return DeleteResult.NotWritable(LEFTOVER_PAST)
+                workout.date < today.toKotlinLocalDate() -> return DeleteResult.NotWritable(LEFTOVER_PAST)
                 workout.kind == WorkoutKind.RACE -> return DeleteResult.NotWritable(MoveCheck.RACE_FIXED)
-                workout.date == today && session.ranToday(today, athleteId) -> return DeleteResult.NotWritable(MoveCheck.RAN_TODAY)
+                workout.date == today.toKotlinLocalDate() &&
+                    session.ranToday(
+                        today,
+                        athleteId,
+                    ) -> return DeleteResult.NotWritable(MoveCheck.RAN_TODAY)
             }
         }
         if (eventsOf(
@@ -573,7 +582,7 @@ class WorkoutDeleteService(
                     DtoMapping.acceptedDeviationRecord(
                         AcceptedDeviation(
                             id,
-                            date.toKotlinLocalDate(),
+                            date,
                             v.label,
                             v.weekMonday?.toKotlinLocalDate(),
                             PlanDeviations.DELETION_REASON,
@@ -622,7 +631,7 @@ class WorkoutDeleteService(
         val athleteId = read.athleteId
         val plan = read.plan
         val workout = plan.workouts.firstOrNull { it.workout.id == workoutId } ?: return null
-        val date = workout.date
+        val date = workout.date.toJavaLocalDate()
         val raw = session.client.getEvents(athleteId, eventsFrom(today, date), maxOf(date, today))
         val events = raw.map(DtoMapping::event)
         val mapped = MovedEvents.of(record, read.folder.id, session.ownerId, athleteId, events)

@@ -236,7 +236,12 @@ internal object VolumeRules {
                 overCeiling -> ABOVE_CEILING
                 else -> ABOVE_RISE
             }
-        val easyRuns = plan.week(i).filter { it.kind == WorkoutKind.EASY && it.date >= input.today && it.workout.doc != null }
+        val easyRuns =
+            plan.week(i).filter {
+                it.kind == WorkoutKind.EASY &&
+                    it.date >= input.today.toKotlinLocalDate() &&
+                    it.workout.doc != null
+            }
         // A run gives up only its top-level easy steps, and never drops below the method's shortest easy run.
         val floors =
             easyRuns.associateWith { run ->
@@ -340,12 +345,12 @@ internal object VolumeRules {
                 }
             longest?.let { earlierLongest = maxOf(before ?: 0.0, it) }
             if (limit == null) return@flatMap emptyList()
-            runs.filter { it.date >= input.today && it.volume > limit + VOLUME_EPSILON }.map { run ->
+            runs.filter { it.date >= input.today.toKotlinLocalDate() && it.volume > limit + VOLUME_EPSILON }.map { run ->
                 RuleDraft(
                     ruleId = RuleIds.rule(1),
                     reason =
                         "${run.workout.name} on ${formatShortDate(
-                            run.date,
+                            run.date.toJavaLocalDate(),
                         )} is ${formatVolume(method, run.volume, distanceUnit)}, longer than the " +
                             "${formatVolume(
                                 method,
@@ -356,7 +361,11 @@ internal object VolumeRules {
                     citation = PER_RUN_CITATION,
                     target = null,
                     afterSteps = null,
-                    currentValue = "${run.workout.name} ${formatVolume(method, run.volume, distanceUnit)} on ${formatShortDate(run.date)}",
+                    currentValue = "${run.workout.name} ${formatVolume(
+                        method,
+                        run.volume,
+                        distanceUnit,
+                    )} on ${formatShortDate(run.date.toJavaLocalDate())}",
                     proposedValue = "at most ${formatVolume(method, limit, distanceUnit)}",
                     groupKey = null,
                     comparedValues =
@@ -365,7 +374,7 @@ internal object VolumeRules {
                             formatVolume(method, run.volume, distanceUnit),
                             formatVolume(method, limit, distanceUnit),
                         ),
-                    date = run.date,
+                    date = run.date.toJavaLocalDate(),
                     problem = RUN_ABOVE_RISE,
                 )
             }
@@ -387,34 +396,38 @@ internal object VolumeRules {
         val cap = method.longRunMaxShare
         return WorkoutClassifier.judgedLongRunWeeks(plan, input.planIntent).flatMap { i ->
             val weekVolume = plan.weekVolume(i)
-            plan.week(i).filter { it.kind == WorkoutKind.LONG && it.date >= input.today && it.workout.doc != null }.mapNotNull { long ->
-                val rest = weekVolume - long.volume
-                val target = cap * rest / (1 - cap)
-                if (long.volume <= target + VOLUME_EPSILON) return@mapNotNull null
-                val longSteps = checkNotNull(long.workout.doc).steps
-                val needed = long.volume - target
-                // Only top-level easy running shrinks; when it cannot cover the cut, say so rather than claim the cap.
-                val steps =
-                    if (needed <= easyVolume(plan, longSteps) + VOLUME_EPSILON) shortened(plan, long, longSteps, needed) else null
-                if (steps == null) return@mapNotNull longRunAdvisory(method, distanceUnit, long, weekVolume, target, rest)
-                RuleDraft(
-                    ruleId = RuleIds.rule(2),
-                    reason =
-                        "The long run is ${percentageAboveLimit(
-                            long.volume / weekVolume,
-                            cap,
-                        )}% of its week, above ${wholePercent(cap)}%, in more weeks " +
-                            "than the ${method.longRunExceptionAllowance} non-consecutive exceptions allow: shorten it to " +
-                            "${formatVolume(method, runningVolume(plan, long, steps), distanceUnit)}.",
-                    citation = longRunCitation(method),
-                    target = long,
-                    afterSteps = steps,
-                    currentValue = null,
-                    proposedValue = null,
-                    groupKey = LONG_RUN_GROUP,
-                    comparedValues = listOf(formatDecimal(cap), formatVolume(method, rest, distanceUnit)),
-                )
-            }
+            plan
+                .week(
+                    i,
+                ).filter { it.kind == WorkoutKind.LONG && it.date >= input.today.toKotlinLocalDate() && it.workout.doc != null }
+                .mapNotNull { long ->
+                    val rest = weekVolume - long.volume
+                    val target = cap * rest / (1 - cap)
+                    if (long.volume <= target + VOLUME_EPSILON) return@mapNotNull null
+                    val longSteps = checkNotNull(long.workout.doc).steps
+                    val needed = long.volume - target
+                    // Only top-level easy running shrinks; when it cannot cover the cut, say so rather than claim the cap.
+                    val steps =
+                        if (needed <= easyVolume(plan, longSteps) + VOLUME_EPSILON) shortened(plan, long, longSteps, needed) else null
+                    if (steps == null) return@mapNotNull longRunAdvisory(method, distanceUnit, long, weekVolume, target, rest)
+                    RuleDraft(
+                        ruleId = RuleIds.rule(2),
+                        reason =
+                            "The long run is ${percentageAboveLimit(
+                                long.volume / weekVolume,
+                                cap,
+                            )}% of its week, above ${wholePercent(cap)}%, in more weeks " +
+                                "than the ${method.longRunExceptionAllowance} non-consecutive exceptions allow: shorten it to " +
+                                "${formatVolume(method, runningVolume(plan, long, steps), distanceUnit)}.",
+                        citation = longRunCitation(method),
+                        target = long,
+                        afterSteps = steps,
+                        currentValue = null,
+                        proposedValue = null,
+                        groupKey = LONG_RUN_GROUP,
+                        comparedValues = listOf(formatDecimal(cap), formatVolume(method, rest, distanceUnit)),
+                    )
+                }
         }
     }
 
@@ -429,7 +442,7 @@ internal object VolumeRules {
         RuleDraft(
             ruleId = RuleIds.rule(2),
             reason =
-                "The long run on ${formatShortDate(long.date)} is ${percentageAboveLimit(
+                "The long run on ${formatShortDate(long.date.toJavaLocalDate())} is ${percentageAboveLimit(
                     long.volume / weekVolume,
                     method.longRunMaxShare,
                 )}% of its week, above ${wholePercent(method.longRunMaxShare)}%, " +
@@ -438,7 +451,7 @@ internal object VolumeRules {
             citation = longRunCitation(method),
             target = null,
             afterSteps = null,
-            currentValue = "long run ${formatVolume(method, long.volume, distanceUnit)} on ${formatShortDate(long.date)}",
+            currentValue = "long run ${formatVolume(method, long.volume, distanceUnit)} on ${formatShortDate(long.date.toJavaLocalDate())}",
             proposedValue = "long run at most ${formatVolume(method, target, distanceUnit)}",
             groupKey = LONG_RUN_GROUP,
             comparedValues =
@@ -448,7 +461,7 @@ internal object VolumeRules {
                     formatDecimal(method.longRunMaxShare),
                     formatVolume(method, rest, distanceUnit),
                 ),
-            date = long.date,
+            date = long.date.toJavaLocalDate(),
             subject = long,
         )
 
@@ -474,7 +487,12 @@ internal object VolumeRules {
         val currentVolume = (input.planBasis ?: input.athleteBasis).currentVolume
         val volumes =
             (0..last).map { i ->
-                val races = plan.week(i).filter { it.kind == WorkoutKind.RACE }.map { it.volume to (it.date == raceDate) }
+                val races =
+                    plan
+                        .week(
+                            i,
+                        ).filter { it.kind == WorkoutKind.RACE }
+                        .map { it.volume to (it.date == raceDate.toKotlinLocalDate()) }
                 shapeVolume(plan.weekVolume(i), races, currentVolume)
             }
         val breaks = peakShapeBreaks(volumes, peak, exemptWeeks(input, plan, start), VOLUME_EPSILON)

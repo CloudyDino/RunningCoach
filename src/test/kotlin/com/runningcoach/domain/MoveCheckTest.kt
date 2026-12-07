@@ -528,7 +528,7 @@ class MoveCheckTest {
         val share = DeleteCheck.check(deletion(plan, jan(1))).violations.single { it.label == longRunShare }
         // As WorkoutDeleteService stores it: for its slot, on its date, with the reason "Deleted workout".
         val without = classify(plan.workouts.map { it.workout }.filterNot { it.id == deleted }, raceDate = null)
-        val dates = without.workouts.associate { it.workout.id to it.date }
+        val dates = without.workouts.associate { it.workout.id to it.date.toJavaLocalDate() }
         val accepted =
             share.workoutIds.map { slot ->
                 AcceptedDeviation(slot, dates.getValue(slot), share.label, share.weekMonday, PlanDeviations.DELETION_REASON, share.targets)
@@ -558,7 +558,7 @@ class MoveCheckTest {
         assertTrue(inWeek(analysis).isNotEmpty(), "unaccepted, the finding is a suggestion")
         assertEquals(emptyList(), inWeek(analysis.copy(acceptedDeviations = accepted)))
         // The deleted workout's date is a rest day of the plan read: nothing is planned there.
-        assertTrue(without.workouts.none { it.date == jan(1) })
+        assertTrue(without.workouts.none { it.date == jan(1).toKotlinLocalDate() })
     }
 
     @Test
@@ -638,8 +638,8 @@ class MoveCheckTest {
             result.changes,
         )
         val slots = assertNotNull(result.resultingPlan).workouts.associateBy { it.workout.id }
-        assertEquals(dec(15) to "Easy 4 mi", slots.getValue(id(dec(15))).let { it.date to it.workout.name })
-        assertEquals(dec(19) to WorkoutKind.QUALITY, slots.getValue(id(dec(19))).let { it.date to it.kind })
+        assertEquals(dec(15) to "Easy 4 mi", slots.getValue(id(dec(15))).let { it.date.toJavaLocalDate() to it.workout.name })
+        assertEquals(dec(19) to WorkoutKind.QUALITY, slots.getValue(id(dec(19))).let { it.date.toJavaLocalDate() to it.kind })
         // The easy run receives Tue 15's away day; the session receives Sat 19, next to Sun 20's long run.
         assertEquals(listOf("Unavailable day", "Back-to-back hard days"), result.labels())
         assertTrue("Easy 4 mi" in result.violations[0].reason, result.violations[0].reason)
@@ -843,7 +843,7 @@ class MoveCheckTest {
                     spec.weeks - 1
             }
         for (session in sessions) {
-            for (day in raceWeekDays - session.date) {
+            for (day in raceWeekDays - session.date.toJavaLocalDate()) {
                 // Its week keeps its volume and sessions, so no rule-table check moves: only the window judges the day.
                 val result = move(session, day)
                 val inWindow = ChronoUnit.DAYS.between(day, raceDate) < window

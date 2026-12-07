@@ -5,6 +5,7 @@ import com.runningcoach.domain.RuleFixtures.FOLDER_ID
 import com.runningcoach.domain.RuleFixtures.easyMi
 import com.runningcoach.domain.RuleFixtures.longMi
 import com.runningcoach.domain.RuleFixtures.workout
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
@@ -44,8 +45,8 @@ class PlanDeviationTest {
         name: String? = null,
     ): FolderWorkout {
         val w = plan.workouts.single { it.workout.id == id }
-        val day = ChronoUnit.DAYS.between(folderStart, w.date).toInt()
-        return FolderWorkout(day, w.date.toKotlinLocalDate(), name ?: w.workout.name, w.workout.description.orEmpty())
+        val day = ChronoUnit.DAYS.between(folderStart, w.date.toJavaLocalDate()).toInt()
+        return FolderWorkout(day, w.date, name ?: w.workout.name, w.workout.description.orEmpty())
     }
 
     @Test

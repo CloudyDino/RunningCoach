@@ -33,7 +33,7 @@ object RulesEngine {
     /** The suggestions for [input], ordered for display, with past-dated and rejected ones dropped. */
     fun analyse(input: AnalysisInput): List<Suggestion> =
         drafts(input)
-            .filter { draft -> draft.target.let { it == null || it.date >= input.today } }
+            .filter { draft -> draft.target.let { it == null || it.date >= input.today.toKotlinLocalDate() } }
             .map { suggestion(it, input) }
             .filter { it.fingerprint !in input.rejectedFingerprints }
             .sortedWith(
@@ -123,12 +123,12 @@ object RulesEngine {
         val reasons = mutableMapOf<PlanFinding, MutableSet<String>>()
         val input = planInput(plan, today, runsPerWeek, ceiling, raceDate, basis, planBasis, intent).copy(downWeeksExempt = downWeeksExempt)
         drafts(input)
-            .filter { draft -> draft.target.let { it == null || it.date >= today } }
+            .filter { draft -> draft.target.let { it == null || it.date >= today.toKotlinLocalDate() } }
             .forEach { draft ->
                 val rule = Rule.of(draft.ruleId)?.takeIf { it in checked } ?: return@forEach
-                val finding = PlanFinding(rule, (draft.target?.date ?: draft.date)?.let(::mondayOnOrBefore))
+                val finding = PlanFinding(rule, (draft.target?.date?.toJavaLocalDate() ?: draft.date)?.let(::mondayOnOrBefore))
                 val workouts = targets.getOrPut(finding) { mutableMapOf() }
-                draft.about?.let { workouts[it.workout.id] = it.date }
+                draft.about?.let { workouts[it.workout.id] = it.date.toJavaLocalDate() }
                 draft.problem?.let { problems.getOrPut(finding) { linkedSetOf() } += it }
                 reasons.getOrPut(finding) { linkedSetOf() } += draft.reason
             }
@@ -193,7 +193,7 @@ object RulesEngine {
         }.filterNot { draft ->
             val about = draft.about
             Rule.of(draft.ruleId)?.let {
-                PlanDeviations.acknowledges(live, it, about?.workout?.id, about?.date ?: draft.date, input.planIntent)
+                PlanDeviations.acknowledges(live, it, about?.workout?.id, about?.date?.toJavaLocalDate() ?: draft.date, input.planIntent)
             } == true
         }
     }
@@ -268,7 +268,7 @@ object RulesEngine {
             reason = draft.reason,
             citation = draft.citation,
             targetWorkoutId = target?.workout?.id,
-            targetDate = target?.date,
+            targetDate = target?.date?.toJavaLocalDate(),
             groupId = draft.groupKey?.let { "${draft.ruleId}|$it" },
             writable = writable,
             before = panes?.first ?: before,
@@ -311,7 +311,7 @@ object RulesEngine {
                 val first = input.firstChangeableDay
                 val revised =
                     PlanRevision.workouts(
-                        plan.workouts.map { it.workout to it.date },
+                        plan.workouts.map { it.workout to it.date.toJavaLocalDate() },
                         action.ops,
                         first.minusDays(1),
                         mondayOnOrBefore(first),

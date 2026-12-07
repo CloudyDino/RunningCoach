@@ -31,7 +31,7 @@ object PlanDeviations {
     fun live(
         deviations: List<AcceptedDeviation>,
         plan: AnalysedPlan,
-    ): List<AcceptedDeviation> = live(deviations, plan.workouts.associate { it.workout.id to it.date })
+    ): List<AcceptedDeviation> = AcceptedDeviations.live(deviations, plan.workouts.associate { it.workout.id to it.date })
 
     /**
      * Those of [deviations] each workout of which ([AcceptedDeviation.involved]) is on its stored date by [dates], workout
@@ -87,7 +87,7 @@ object PlanDeviations {
     ): DeviationCarry =
         carryDeviations(
             deviations,
-            plan.workouts.associate { it.workout.id to (it.workout to it.date.toKotlinLocalDate()) },
+            plan.workouts.associate { it.workout.id to (it.workout to it.date) },
             revised,
             keepsPlanCheck,
         )

@@ -795,7 +795,7 @@ class AwayRuleTest {
             GradedReturn.cap(GradedReturn.HALF_SHARE, vPre, with.spec.runsPerWeek, unit, DistanceUnit.MI) *
                 ProgressionRule.roundingUnit(unit, DistanceUnit.MI)
         for (day in listOf(raceDate.minusDays(2), raceDate.minusDays(1))) {
-            val runs = with.workouts.filter { it.date == day }
+            val runs = with.workouts.filter { it.date == day.toKotlinLocalDate() }
             assertTrue(runs.size <= 1, "$day $runs")
             runs.forEach { run ->
                 val step = run.steps.single() as LeafStep

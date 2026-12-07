@@ -283,7 +283,10 @@ class DashboardHolder(
         val start = plan.folder.startDate?.toJavaLocalDate() ?: return null
         val raceDate =
             record?.goalRaceDate?.let(LocalDate::parse)
-                ?: plan.workouts.filter { it.kind == WorkoutKind.RACE }.minOfOrNull { it.date }
+                ?: plan.workouts
+                    .filter { it.kind == WorkoutKind.RACE }
+                    .minOfOrNull { it.date }
+                    ?.toJavaLocalDate()
         val race =
             raceDate?.let { date ->
                 SeasonRace(date, record?.raceDistanceMeters?.takeIf { record.goalRaceDate != null }, record?.goalTimeSec)

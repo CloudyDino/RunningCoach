@@ -12,7 +12,7 @@ fun GeneratedPlan.folderWorkouts(): List<FolderWorkout> =
 
 /** This plan's workouts as a folder holds them, in its order; one without text holds an empty one. */
 fun AnalysedPlan.folderWorkouts(): List<FolderWorkout> =
-    workouts.map { FolderWorkout(it.workout.day, it.date.toKotlinLocalDate(), it.workout.name, it.workout.description.orEmpty()) }
+    workouts.map { FolderWorkout(it.workout.day, it.date, it.workout.name, it.workout.description.orEmpty()) }
 
 /**
  * A replaced plan's intent by week, rebased onto the folder that replaces it (SPEC AC 72, 219–221, 224): its down weeks,
@@ -76,7 +76,7 @@ object PlanRevision {
     ): Map<Int, Double> =
         com.runningcoach.domain.withChangedLongestRuns(
             rebased,
-            plan.workouts.filter { it.kind != WorkoutKind.RACE }.map { RevisionRun(it.workout.id, it.date.toKotlinLocalDate(), it.volume) },
+            plan.workouts.filter { it.kind != WorkoutKind.RACE }.map { RevisionRun(it.workout.id, it.date, it.volume) },
             ops,
             start.toKotlinLocalDate(),
         )

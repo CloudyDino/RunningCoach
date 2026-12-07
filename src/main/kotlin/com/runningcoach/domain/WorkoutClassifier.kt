@@ -6,23 +6,6 @@ import java.time.LocalDate
 import kotlin.math.abs
 
 /**
- * A dated workout with its kind and per-zone volume. [volume] is in the plan method's unit; [zoneDistanceM] and
- * [zoneTimeSec] hold only the zones the workout has leaves in.
- */
-data class ClassifiedWorkout(
-    val workout: PlanWorkout,
-    val date: LocalDate,
-    val weekIndex: Int,
-    val kind: WorkoutKind,
-    val zoneDistanceM: Map<Zone, Double>,
-    val zoneTimeSec: Map<Zone, Double>,
-    val volume: Double,
-    val hasHillSprints: Boolean,
-    val hasStrides: Boolean,
-    val fullyEncodable: Boolean,
-)
-
-/**
  * A folder's workouts classified under [method], in folder order; week 0 starts on the folder start date. [paces] are
  * the plan's own paces by zone ([WorkoutClassifier.labelledPaces]), which edits to it are written at.
  */
@@ -242,7 +225,7 @@ object WorkoutClassifier {
             val capped =
                 week.count {
                     it.kind == WorkoutKind.EASY &&
-                        intent.capsRun(it.date.toKotlinLocalDate(), it.volume, plan.requestedStartDate?.toKotlinLocalDate(), unit)
+                        intent.capsRun(it.date, it.volume, plan.requestedStartDate?.toKotlinLocalDate(), unit)
                 }
             plan.weekVolume(i) > 0 &&
                 week.any { it.kind == WorkoutKind.LONG && !plan.method.longRunPassesShare(it.volume, volumes, capped) }
@@ -303,7 +286,7 @@ object WorkoutClassifier {
         val kind = WorkoutKindClassifier.classify(workout, zones, date == raceDate)
         return ClassifiedWorkout(
             workout = workout,
-            date = date,
+            date = date.toKotlinLocalDate(),
             weekIndex = Math.floorDiv(workout.day, DAYS_PER_WEEK),
             kind = kind,
             zoneDistanceM = zoneVolumes(zoned, measure.copy(unit = VolumeUnit.DISTANCE_M)),

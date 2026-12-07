@@ -59,7 +59,13 @@ class TooHardSinglesPlanTest {
         plan: AnalysedPlan,
         share: Double,
         until: LocalDate,
-    ): List<RunActivity> = plan.workouts.filter { it.date < until }.map { run(it.date, it.volume * share) }
+    ): List<RunActivity> =
+        plan.workouts.filter { it.date < until.toKotlinLocalDate() }.map {
+            run(
+                it.date.toJavaLocalDate(),
+                it.volume * share,
+            )
+        }
 
     private fun analysed(plan: GeneratedPlan): AnalysedPlan =
         WorkoutClassifier.classify(

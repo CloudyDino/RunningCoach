@@ -178,7 +178,7 @@ internal fun realignChart(
 ): RealignChart? {
     val applied = input.plan ?: return null
     val first = input.firstChangeableDay
-    val current = applied.workouts.filter { it.date >= first }.map(::dated)
+    val current = applied.workouts.filter { it.date >= first.toKotlinLocalDate() }.map(::dated)
     val generated = proposal.plan
     val proposed =
         generated?.workouts?.map(::dated) ?: proposal.shifted
@@ -217,7 +217,7 @@ internal fun realignChart(
 
 private fun dated(w: ClassifiedWorkout) =
     DatedWorkout(
-        w.date,
+        w.date.toJavaLocalDate(),
         chip(
             w.workout.name,
             w.kind,

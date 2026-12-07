@@ -378,7 +378,7 @@ object Realigner {
         first: LocalDate,
     ): Double? =
         plan.workouts
-            .filter { it.date >= first && it.kind != WorkoutKind.RACE }
+            .filter { it.date >= first.toKotlinLocalDate() && it.kind != WorkoutKind.RACE }
             .groupBy { mondayOnOrBefore(it.date) }
             .values
             .maxOfOrNull { week -> week.sumOf { it.volume } }
@@ -431,13 +431,13 @@ object Realigner {
         val moved =
             read(
                 plan.workouts
-                    .map { it to it.date.plusDays(shift) }
-                    .filter { (workout, date) -> workout.date >= layoff.first.toJavaLocalDate() && date >= first }
+                    .map { it to it.date.toJavaLocalDate().plusDays(shift) }
+                    .filter { (workout, date) -> workout.date >= layoff.first && date >= first }
                     .map { (workout, date) ->
                         workout.workout.copy(folderId = folder.id, day = ChronoUnit.DAYS.between(start, date).toInt())
                     },
             )
-        val last = moved.workouts.maxOfOrNull { it.date } ?: first
+        val last = moved.workouts.maxOfOrNull { it.date }?.toJavaLocalDate() ?: first
         val resolved =
             PlanAvailability.around(
                 input.calendarSpans,
@@ -573,6 +573,5 @@ object Realigner {
     ): String = formatVolume(plan.method, volume, plan.distanceUnit)
 
     /** [plan]'s workouts as the diff reads them. */
-    private fun upcoming(plan: AnalysedPlan): List<DiffWorkout> =
-        plan.workouts.map { DiffWorkout(it.date.toKotlinLocalDate(), it.workout.name, it.volume) }
+    private fun upcoming(plan: AnalysedPlan): List<DiffWorkout> = plan.workouts.map { DiffWorkout(it.date, it.workout.name, it.volume) }
 }

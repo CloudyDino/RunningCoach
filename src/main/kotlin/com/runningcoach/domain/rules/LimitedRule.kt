@@ -31,9 +31,9 @@ internal object LimitedRule {
         val spans = input.calendarSpans.filter { it.restricts }
         if (spans.isEmpty()) return emptyList()
         return plan.workouts
-            .filter { it.date >= input.today && it.kind != WorkoutKind.RACE && it.workout.doc != null }
+            .filter { it.date >= input.today.toKotlinLocalDate() && it.kind != WorkoutKind.RACE && it.workout.doc != null }
             .mapNotNull { workout ->
-                val day = Availabilities.resolve(spans, workout.date.toKotlinLocalDate())
+                val day = Availabilities.resolve(spans, workout.date)
                 if (day.availability != Availability.LIMITED) return@mapNotNull null
                 // A cap converts to volume at the slow edge of the plan's E band (AC 51); without one it caps nothing.
                 val cap =

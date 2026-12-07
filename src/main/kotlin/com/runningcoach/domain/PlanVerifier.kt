@@ -742,9 +742,15 @@ object PlanVerifier {
         if (races.isEmpty()) return Checked.of(fail(CheckNames.RACE_DATE, "no race workout in the folder"))
         val misdated =
             races
-                .filter { it.date != raceDate }
+                .filter { it.date != raceDate.toKotlinLocalDate() }
                 .map {
-                    val key = ProblemKey(CheckNames.RACE_DATE, it.date, it.workout.name, "workout ${it.workout.id}, goal race $raceDate")
+                    val key =
+                        ProblemKey(
+                            CheckNames.RACE_DATE,
+                            it.date.toJavaLocalDate(),
+                            it.workout.name,
+                            "workout ${it.workout.id}, goal race $raceDate",
+                        )
                     key to "workout ${it.workout.id} '${it.workout.name}' on ${it.date}, goal race $raceDate"
                 }
         return listResult(CheckNames.RACE_DATE, misdated, "race on $raceDate")
@@ -772,8 +778,8 @@ object PlanVerifier {
         }
         val expected =
             plan.workouts
-                .filter { compared(it.date) }
-                .groupingBy { it.date to it.workout.name }
+                .filter { compared(it.date.toJavaLocalDate()) }
+                .groupingBy { it.date.toJavaLocalDate() to it.workout.name }
                 .eachCount()
         val actual =
             events

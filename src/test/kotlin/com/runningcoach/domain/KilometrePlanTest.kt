@@ -3,6 +3,7 @@ package com.runningcoach.domain
 import com.runningcoach.testing.IcuText
 import com.runningcoach.testing.PlanFixtures
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -271,7 +272,7 @@ class KilometrePlanTest {
         unit: DistanceUnit,
     ): Suggestion {
         val analysed = readBack(plan, unit)
-        val easy = analysed.workouts.first { it.kind == WorkoutKind.EASY && it.date > PlanFixtures.TODAY }
+        val easy = analysed.workouts.first { it.kind == WorkoutKind.EASY && it.date > PlanFixtures.TODAY.toKotlinLocalDate() }
         val span = CalendarSpan(-1, SpanKind.AWAY, easy.date, easy.date, "", null, Availability.LIMITED, capSec = 20 * SECONDS_PER_MINUTE)
         val input =
             RuleFixtures

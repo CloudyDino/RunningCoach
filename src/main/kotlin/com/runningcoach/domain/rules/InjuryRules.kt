@@ -104,7 +104,7 @@ internal object InjuryRules {
         val marker = cutLabel(report)
         val alreadyCut =
             plan.workouts.any { w ->
-                w.date >= reportStart &&
+                w.date >= reportStart.toKotlinLocalDate() &&
                     w.workout.doc
                         ?.leaves()
                         .orEmpty()
@@ -112,7 +112,7 @@ internal object InjuryRules {
             }
         val firstLong =
             plan.workouts
-                .filter { !alreadyCut && it.kind == WorkoutKind.LONG && it.date >= from }
+                .filter { !alreadyCut && it.kind == WorkoutKind.LONG && it.date >= from.toKotlinLocalDate() }
                 .minWithOrNull(compareBy({ it.date }, { it.workout.id }))
         val longCut = plan.method.injuryLongRunCut
         return plan.workouts.flatMap { workout ->
@@ -123,7 +123,7 @@ internal object InjuryRules {
             val actions = mutableListOf<String>()
             // The title names the change: easy running for a session, else the cut, else dropped hills.
             var change: ProposedChange? = null
-            val inWindow = workout.date in from..to
+            val inWindow = workout.date in from.toKotlinLocalDate()..to.toKotlinLocalDate()
             if (inWindow && workout.kind == WorkoutKind.QUALITY) {
                 steps = listOf(easyOfEqualDuration(plan, workout))
                 actions += "the quality session becomes easy running of the same duration"
@@ -191,7 +191,9 @@ internal object InjuryRules {
                 sourced(
                     report,
                     "Injury reported from ${formatShortDate(report.startDate.toJavaLocalDate())}: the long run on " +
-                        "${formatShortDate(long.date)} should be ${formatVolume(method, cut, plan.distanceUnit)} shorter, but $why: " +
+                        "${formatShortDate(
+                            long.date.toJavaLocalDate(),
+                        )} should be ${formatVolume(method, cut, plan.distanceUnit)} shorter, but $why: " +
                         "shorten it by hand, repeats included. Do not train through symptoms.",
                 ),
             citation = SYMPTOMS_CITATION,
@@ -203,9 +205,9 @@ internal object InjuryRules {
                         method,
                         long.volume,
                         plan.distanceUnit,
-                    )} on ${formatShortDate(long.date)}"
+                    )} on ${formatShortDate(long.date.toJavaLocalDate())}"
                 } else {
-                    "long run on ${formatShortDate(long.date)}, steps not read"
+                    "long run on ${formatShortDate(long.date.toJavaLocalDate())}, steps not read"
                 },
             proposedValue =
                 if (readable) {
@@ -279,7 +281,7 @@ internal object InjuryRules {
                 .maxWithOrNull(compareBy({ it.date }, { it.workoutId })) ?: return emptyList()
         val score = formatDecimal(injuryByDate.getValue(trigger.date.toJavaLocalDate().plusDays(1)))
         return plan.workouts
-            .filter { it.date >= input.today && it.hasHillSprints }
+            .filter { it.date >= input.today.toKotlinLocalDate() && it.hasHillSprints }
             .mapNotNull { workout ->
                 val steps = workout.workout.doc?.steps ?: return@mapNotNull null
                 RuleDraft(

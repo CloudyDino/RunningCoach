@@ -40,7 +40,6 @@ import kotlinx.datetime.plus
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
-import java.time.temporal.ChronoUnit
 import kotlin.math.abs
 
 /**
@@ -145,7 +144,7 @@ private class Away(
     private val acknowledged =
         PlanDeviations.live(input.acceptedDeviations, plan).let { live ->
             plan.workouts
-                .filter { PlanDeviations.acknowledges(live, Rule.AWAY, it.workout.id, it.date) }
+                .filter { PlanDeviations.acknowledges(live, Rule.AWAY, it.workout.id, it.date.toJavaLocalDate()) }
                 .map { it.workout.id }
                 .toSet()
         }
@@ -153,14 +152,16 @@ private class Away(
     /** What [stretch]'s card changes; null when it changes nothing. */
     fun revision(stretch: DateStretch): AwayRevision? {
         val upcoming =
-            plan.workouts.filter { it.date >= input.firstChangeableDay && it.kind != WorkoutKind.RACE && it.workout.id !in acknowledged }
-        val removed = upcoming.filter { it.date.toKotlinLocalDate() in stretch.first..stretch.last }
+            plan.workouts.filter {
+                it.date >= input.firstChangeableDay.toKotlinLocalDate() && it.kind != WorkoutKind.RACE && it.workout.id !in acknowledged
+            }
+        val removed = upcoming.filter { it.date in stretch.first..stretch.last }
         val changes = removed.associate { it.workout.id to AwayChange(it) }.toMutableMap()
         val window = GradedReturn.window(stretch)
         val vPre = vPre(stretch)
         if (window != null) {
             upcoming
-                .filter { window.covers(it.date.toKotlinLocalDate()) }
+                .filter { window.covers(it.date) }
                 .forEach { workout -> returned(workout, window, vPre)?.let { changes[workout.workout.id] = it } }
         }
         if (changes.isEmpty()) return null
@@ -203,7 +204,7 @@ private class Away(
                 ),
             planDiff =
                 sorted.map {
-                    PlanDiffLine(formatDisplayDate(it.workout.date), it.workout.workout.name, it.replacement?.name)
+                    PlanDiffLine(formatDisplayDate(it.workout.date.toJavaLocalDate()), it.workout.workout.name, it.replacement?.name)
                 },
             notes = listOfNotNull(goal?.first),
             encodable = sorted.all { it.replacement == null || it.written != null },
@@ -228,7 +229,7 @@ private class Away(
                 ?.let {
                     GradedReturn.cap(
                         window,
-                        workout.date.toKotlinLocalDate(),
+                        workout.date,
                         it,
                         input.runsPerWeek,
                         method.volumeUnit,
@@ -280,13 +281,15 @@ private class Away(
         val target =
             plan.workouts
                 .filter {
-                    it.date >= input.firstChangeableDay &&
+                    it.date >= input.firstChangeableDay.toKotlinLocalDate() &&
                         mondayOnOrBefore(it.date) == week &&
                         it.kind == WorkoutKind.EASY &&
                         it.workout.id !in changes &&
                         it.workout.id !in acknowledged &&
                         !blocked(it.date)
-                }.minWithOrNull(compareBy<ClassifiedWorkout> { abs(ChronoUnit.DAYS.between(moved.date, it.date)) }.thenBy { it.date })
+                }.minWithOrNull(
+                    compareBy<ClassifiedWorkout> { abs(com.runningcoach.domain.daysBetweenLong(moved.date, it.date)) }.thenBy { it.date },
+                )
                 ?: return false
         // The moved workout is written as it reads: its own text, else its steps encoded (RulesEngine.snapshot).
         val text = RulesEngine.snapshot(moved.workout).text.takeIf { it.isNotBlank() }
@@ -298,9 +301,8 @@ private class Away(
     }
 
     /** Whether [date] is away, limited or in a return window, where no workout moves (SPEC AC 67). */
-    private fun blocked(date: LocalDate): Boolean =
-        (held.awayStretches + held.limitedStretches).any { date.toKotlinLocalDate() in it.first..it.last } ||
-            windows.any { it.covers(date.toKotlinLocalDate()) }
+    private fun blocked(date: kotlinx.datetime.LocalDate): Boolean =
+        (held.awayStretches + held.limitedStretches).any { date in it.first..it.last } || windows.any { it.covers(date) }
 
     /**
      * Whether the plan with every one of [changes] applied keeps, for the [kind] of workout moved to [targetId] (SPEC
@@ -330,7 +332,7 @@ private class Away(
         val spaced = revised.workouts.none { hardDaysNextTo(placed, it) }
         val tapered =
             input.raceDate?.let {
-                !HardDays.inRaceWindow(method, kind, placed.date.toKotlinLocalDate(), it.toKotlinLocalDate(), input.planIntent.raceWeek)
+                !HardDays.inRaceWindow(method, kind, placed.date, it.toKotlinLocalDate(), input.planIntent.raceWeek)
             } ?: true
         return share && caps && spaced && tapered
     }

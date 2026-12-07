@@ -247,7 +247,7 @@ class PlanWalksRecordTest {
                 CalendarEvent(
                     it.workout.id,
                     CalendarEvent.WORKOUT,
-                    it.date.toKotlinLocalDate(),
+                    it.date,
                     it.workout.name,
                     FOLDER_ID,
                     it.workout.id,

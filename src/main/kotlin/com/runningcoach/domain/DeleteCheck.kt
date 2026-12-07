@@ -1,6 +1,8 @@
 package com.runningcoach.domain
 
 import com.runningcoach.domain.MoveCheck.volumeInWeekOf
+import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 
 /**
@@ -46,9 +48,9 @@ object DeleteCheck {
                 ?: return DeleteCheckResult(listOf(MoveCheck.NOT_IN_PLAN), null, emptyList(), unit)
         val blocks =
             buildList {
-                if (target.date < input.today) add(MoveCheck.PAST)
+                if (target.date < input.today.toKotlinLocalDate()) add(MoveCheck.PAST)
                 if (target.kind == WorkoutKind.RACE) add(MoveCheck.RACE_FIXED)
-                if (input.completedRunToday && target.date == input.today) add(MoveCheck.RAN_TODAY)
+                if (input.completedRunToday && target.date == input.today.toKotlinLocalDate()) add(MoveCheck.RAN_TODAY)
             }
         val without =
             MoveCheck.reclassify(
@@ -72,14 +74,14 @@ object DeleteCheck {
                 // Stored for one workout: one the finding is about; else, for a finding about no workout, one of its week, or,
                 // for one on the plan as a whole (rule 5's), the plan's next after the deleted one, so every listed finding is
                 // stored (AC 110, COR-2) and answers for its findings that name no workout (PlanDeviations.acknowledges).
-                val week = without.workouts.filter { mondayOnOrBefore(it.date) == finding.weekMonday }
+                val week = without.workouts.filter { mondayOnOrBefore(it.date).toJavaLocalDate() == finding.weekMonday }
                 val slot =
                     week.firstOrNull()
                         ?: without.workouts.firstOrNull { it.date >= target.date }
                         ?: without.workouts.lastOrNull()
                 setOfNotNull(detail.workouts.keys.minOrNull() ?: slot?.workout?.id)
             }
-        val monday = mondayOnOrBefore(target.date)
+        val monday = mondayOnOrBefore(target.date).toJavaLocalDate()
         return DeleteCheckResult(
             blocks,
             MoveWeekVolume(monday, current.volumeInWeekOf(monday), without.volumeInWeekOf(monday)),

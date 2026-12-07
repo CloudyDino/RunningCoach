@@ -66,20 +66,23 @@ class PlanDeletionRecordTest {
         assertEquals(whole.weekVolume(DELETED_WEEK) - deleted.volume, read.weekVolume(DELETED_WEEK), 1e-6)
         // A shifted realign writes the plan as read.
         assertEquals(whole.folderWorkouts().size - 1, read.folderWorkouts().size)
-        assertTrue(read.folderWorkouts().none { it.date == deleted.date.toKotlinLocalDate() })
+        assertTrue(read.folderWorkouts().none { it.date == deleted.date })
     }
 
     @Test
     fun `AC 118 once its date has passed, the layoff rule counts a deleted workout's date as a plan rest day, never missed`() {
         // Every other planned run before the day after the deleted one was run; the deleted one's date has no run.
-        val today = deleted.date.plusDays(1)
+        val today = deleted.date.toJavaLocalDate().plusDays(1)
         val runs =
             whole.workouts
-                .filter { it.date < today && it.workout.id != deleted.workout.id }
+                .filter { it.date < today.toKotlinLocalDate() && it.workout.id != deleted.workout.id }
                 .map {
                     RunActivity(
                         "r${it.workout.id}",
-                        it.date.atTime(7, 0).toKotlinLocalDateTime(),
+                        it.date
+                            .toJavaLocalDate()
+                            .atTime(7, 0)
+                            .toKotlinLocalDateTime(),
                         "Run",
                         5000.0,
                         1800,
@@ -96,7 +99,11 @@ class PlanDeletionRecordTest {
                 runsPerWeek = 3,
                 volumeCeiling = null,
                 activities = runs,
-                activitiesFrom = plan.workouts.first().date,
+                activitiesFrom =
+                    plan.workouts
+                        .first()
+                        .date
+                        .toJavaLocalDate(),
                 wellness = emptyList(),
                 injuryReports = emptyList(),
                 anchorVdot = null,
@@ -111,9 +118,9 @@ class PlanDeletionRecordTest {
             LayoffRule.missedStretches(input(plan)).flatMap { it.dates.map { date -> date.toJavaLocalDate() } }
         }
 
-        assertTrue(deleted.date !in missedDays(AnalysisService.classify(folder, written, record)))
+        assertTrue(deleted.date.toJavaLocalDate() !in missedDays(AnalysisService.classify(folder, written, record)))
         // Read with the workout, its date is a planned run not done: missed.
-        assertTrue(deleted.date in missedDays(whole))
+        assertTrue(deleted.date.toJavaLocalDate() in missedDays(whole))
     }
 
     @Test

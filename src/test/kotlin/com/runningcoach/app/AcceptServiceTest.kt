@@ -46,6 +46,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -384,6 +385,7 @@ class AcceptServiceTest {
                     .workouts
                     .single()
                     .date
+                    .toJavaLocalDate()
             assertEquals(FOLDER_START.plusDays(WORKOUT_DAY.toLong()), targetDate)
 
             val edit = suggestion().copy(targetDate = targetDate)

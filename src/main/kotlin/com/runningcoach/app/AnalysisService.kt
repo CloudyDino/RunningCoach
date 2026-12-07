@@ -354,7 +354,12 @@ class AnalysisService(
                 val floor = DtoMapping.runSportSettings(athlete)?.let(DtoMapping::thresholdHrFloor)
                 AnchorSelector.easyRunEstimate(runs, settings.hardEffortActivityIds, today.toKotlinLocalDate(), floor)
             }
-        val raceDate = storedRaceDate ?: plan?.workouts?.filter { it.kind == WorkoutKind.RACE }?.minOfOrNull { it.date }
+        val raceDate =
+            storedRaceDate ?: plan
+                ?.workouts
+                ?.filter { it.kind == WorkoutKind.RACE }
+                ?.minOfOrNull { it.date }
+                ?.toJavaLocalDate()
         val runsPerWeek = runsPerWeek(record, plan)
         val unit = method.volumeUnit
         val applied = folder != null && folder.id == planDto.trainingPlanId
