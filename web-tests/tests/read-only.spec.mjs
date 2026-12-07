@@ -8,7 +8,8 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
     await page.setViewportSize(viewport);
     await page.addInitScript(() => {
         window.__persistenceRequests = 0;
-        Object.defineProperty(navigator.storage, "persist", {
+        // WebKit can recreate the storage wrapper, losing an override on the instance.
+        Object.defineProperty(Object.getPrototypeOf(navigator.storage), "persist", {
             value: () => { window.__persistenceRequests++; return Promise.resolve(false); },
         });
     });
@@ -81,7 +82,9 @@ test(`connects a synthetic athlete and shows read-only views at ${viewport.width
     await page.getByRole("button", { name: "Refresh" }).click({ force: true });
     await expect.poll(() => calls.length).toBeGreaterThan(monthRequests);
     await page.getByRole("tab", { name: "Plan", exact: true }).click({ force: true });
-    await expect(page.getByText("Coming soon to the web; use the desktop app.")).toBeVisible();
+    await expect(page.getByText(
+        "RunningCoach on the web keeps its own record of changes in this browser. Changes made in the desktop app, or before this browser's data was cleared, aren't known here.",
+    )).toBeVisible();
     await page.getByRole("tab", { name: "Suggestions", exact: true }).click({ force: true });
     await expect(page.getByText("Coming soon to the web; use the desktop app.")).toBeVisible();
     await page.getByRole("tab", { name: "Settings" }).click({ force: true });
