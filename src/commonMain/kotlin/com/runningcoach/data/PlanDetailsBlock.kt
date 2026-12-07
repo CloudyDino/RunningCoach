@@ -31,7 +31,7 @@ data class SelectedPlanDetails(
 )
 
 /**
- * Versioned plan details and shared plan edits; event mappings and deletion bookkeeping remain device-local.
+ * Versioned plan details only: device-local change history must never enter a folder description.
  * The description is untrusted; malformed or noncanonical blocks are never used or overwritten.
  */
 object PlanDetailsBlock {
@@ -41,15 +41,14 @@ object PlanDetailsBlock {
     private const val MAX_BLOCK = 262_144
     private const val FIRST_LINE = "Created by RunningCoach."
     private val json = Json { encodeDefaults = true }
-    private val localOnly = setOf("movedEvents", "deletedWorkouts")
+    private val localOnly = setOf("movedEvents", "movedWorkouts", "acceptedDeviations", "deletedWorkouts")
     private val details =
         setOf(
             "ownerId", "athleteId", "method", "raceDate", "raceDistanceMeters", "requestedStartDate",
             "runsPerWeek", "peakCeiling", "basis", "goalTimeSec", "goalBeforeLayoff", "origin", "planType", "taperWeeks",
             "downWeekEvery", "downWeekIndexes", "replacedLongestRuns", "replacedVolumes", "stretches", "limitedWeekdays",
             "runCaps", "runDays", "longRunDay", "levels", "revisedFrom", "realignedLayoff", "postRaceVolume",
-            "buildPeakWeek", "builtOn", "pacesEstimated", "distanceUnit", "walksCounted", "movedWorkouts",
-            "acceptedDeviations",
+            "buildPeakWeek", "builtOn", "pacesEstimated", "distanceUnit", "walksCounted",
         )
 
     /** Returns the existing text unchanged outside the block. Rejects ambiguous or invalid existing blocks. */
@@ -100,7 +99,7 @@ object PlanDetailsBlock {
         }
     }
 
-    /** Desktop keeps local intent when present; shared plan edits override its cached copies. */
+    /** Desktop keeps its local record when present; shared details never establish local history. */
     fun select(
         local: PlanRecord?,
         description: String?,
@@ -111,14 +110,7 @@ object PlanDetailsBlock {
         val matchingLocal =
             local?.takeIf { it.folderId == folderId && it.ownerId == ownerId && it.athleteId == athleteId }
         val shared = (read(description, ownerId, athleteId, folderId) as? PlanDetailsRead.Found)?.record
-        if (matchingLocal != null) {
-            return SelectedPlanDetails(
-                if (shared == null) matchingLocal else
-                    matchingLocal.copy(movedWorkouts = shared.movedWorkouts, acceptedDeviations = shared.acceptedDeviations),
-                localHistoryAvailable = true,
-                shared = shared != null,
-            )
-        }
+        if (matchingLocal != null) return SelectedPlanDetails(matchingLocal, localHistoryAvailable = true, shared = false)
         return shared?.let { SelectedPlanDetails(it, localHistoryAvailable = false, shared = true) }
     }
 
@@ -186,12 +178,6 @@ object PlanDetailsBlock {
             (record.levels == null ||
                 (record.levels.weeks.size <= maxWeeks &&
                     (listOf(record.levels.beforeWeek1, record.levels.leadIn, record.levels.beforeLeadIn) + record.levels.weeks)
-                        .all(::nonnegative))) &&
-            record.movedWorkouts.all { (id, date) -> id > 0 && validDate(date) } &&
-            record.acceptedDeviations.all {
-                it.workoutId > 0 && validDate(it.date) && validDate(it.weekMonday) &&
-                    it.label.isNotBlank() && it.reason.isNotBlank() &&
-                    it.targets.all { (id, date) -> id > 0 && validDate(date) }
-            }
+                        .all(::nonnegative)))
     }
 }

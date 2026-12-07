@@ -5,10 +5,10 @@ the code that implements it and the test that pins it. Sources are cited by book
 
 ## Shared plan details and browser editing requirements
 
-The planned folder description block shares plan intent, moved workout dates and accepted deviations, including their
-reasons, across devices. The event-to-workout dropped-link map, deletion bookkeeping and write journal stay local.
-A record recovered from the folder is not evidence that local history exists. These requirements do not imply
-that browser Calendar editing or folder-block writes have shipped.
+The planned folder description block shares plan intent across devices. Moved workout dates, accepted deviations,
+event-to-workout dropped-link mappings, deletion bookkeeping and the write journal stay device-local. A record
+recovered from the folder is not evidence that local history exists. These requirements do not imply that browser
+Calendar editing or folder-block writes have shipped.
 
 | Move and delete input | Required source or conservative treatment |
 | --- | --- |
@@ -17,8 +17,7 @@ that browser Calendar editing or folder-block writes have shipped.
 | Training method, plan type, race date and walk counting | Read a valid identity-matched folder block; otherwise use local details or refuse web edits that need them. Do not infer missing intent. |
 | Away periods and injury reports previously kept only on the device | Read availability events from intervals.icu. An empty local list is not proof that earlier away or injury data did not exist; a check may use a conservative default only when that is established to be safe, otherwise refuse that operation. |
 | Runs per week, volume ceiling, progression basis and generated intent | Read from the validated folder block or local record. Unknown intent is not a generated plan's default; refuse an operation if its check cannot be made conservative without it. |
-| Moved workouts and accepted deviations | Read the folder block as authoritative, falling back to local data only if it is missing or invalid. Updates must merge the individual edit against a fresh block under the write reservation and verify the resulting revision. |
-| Dropped-link mappings and deletion bookkeeping | Stay device-local. Missing prior mappings are not permission to guess event identity. |
+| Moved workouts, accepted deviations, dropped-link mappings and deletion bookkeeping | Stay device-local; accepted deviations from another device may be flagged again. Missing prior mappings are not permission to guess event identity. |
 | Reviewed state, unfinished writes and verification | Recheck the preview against fresh reads, record a durable reservation before sending, then reconcile without blindly resending. If the journal is lost, a previously sent request may still arrive after a fresh read. |
 
 ## Plan rules (§6)

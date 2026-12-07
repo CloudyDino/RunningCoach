@@ -27,15 +27,17 @@ class PlanDetailsBlockTest {
         )
 
     @Test
-    fun `details and shared edits round trip without local bookkeeping or folder id`() {
+    fun `details round trip without local history or folder id`() {
         val description = PlanDetailsBlock.descriptionFor(record, null)
         val found = assertIs<PlanDetailsRead.Found>(PlanDetailsBlock.read(description, "i1", "i2", 42))
         assertEquals(
-            record.copy(folderId = 42, movedEvents = emptyMap(), deletedWorkouts = emptyMap()),
+            record.copy(folderId = 42, movedEvents = emptyMap(), movedWorkouts = emptyMap(), acceptedDeviations = emptyList(), deletedWorkouts = emptyMap()),
             found.record,
         )
-        assertTrue(description.contains("private reason"))
+        assertFalse(description.contains("private reason"))
         assertFalse(description.contains("\"movedEvents\""))
+        assertFalse(description.contains("\"movedWorkouts\""))
+        assertFalse(description.contains("\"acceptedDeviations\""))
         assertFalse(description.contains("\"deletedWorkouts\""))
         assertFalse(description.contains("\"folderId\""))
         assertEquals(found.record.copy(folderId = 43), assertIs<PlanDetailsRead.Found>(PlanDetailsBlock.read(description, "i1", "i2", 43)).record)
@@ -77,17 +79,17 @@ class PlanDetailsBlockTest {
         }
 
         @Test
-        fun `selection keeps local intent and bookkeeping while taking shared edits`() {
+        fun `selection prefers local record and marks missing local history`() {
             val shared = record.copy(folderId = 42, goalTimeSec = 3500, movedWorkouts = mapOf(50L to "2027-01-03"))
             val local = record.copy(folderId = 42)
             val description = PlanDetailsBlock.descriptionFor(shared, null)
             val selected = PlanDetailsBlock.select(local, description, "i1", "i2", 42)!!
             assertTrue(selected.localHistoryAvailable)
-            assertTrue(selected.shared)
-            assertEquals(local.copy(movedWorkouts = shared.movedWorkouts, acceptedDeviations = shared.acceptedDeviations), selected.record)
+            assertFalse(selected.shared)
+            assertEquals(local, selected.record)
             val noLocal = PlanDetailsBlock.select(null, description, "i1", "i2", 42)!!
             assertFalse(noLocal.localHistoryAvailable)
-            assertEquals(shared.copy(movedEvents = emptyMap(), deletedWorkouts = emptyMap()), noLocal.record)
+            assertEquals(shared.copy(movedEvents = emptyMap(), movedWorkouts = emptyMap(), acceptedDeviations = emptyList(), deletedWorkouts = emptyMap()), noLocal.record)
             assertEquals(local, PlanDetailsBlock.select(local, "invalid", "i1", "i2", 42)!!.record)
             assertEquals(null, PlanDetailsBlock.select(null, description, "other", "i2", 42))
         }

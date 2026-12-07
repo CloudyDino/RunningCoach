@@ -134,25 +134,24 @@ Browser storage may be cleared or evicted. Ask for persistent storage where
 supported; do not promise it cannot be lost.
 
 The intended shared format is a versioned block in the intervals.icu plan
-folder description. It contains plan intent, including goal time, and shared
-moved-workout dates and accepted deviations (including their reasons). This
-data is visible to anyone who can read the folder; it is not a secret store.
-Dropped-link event mappings, deletion bookkeeping and the write journal remain
-device-local. Validate the block and its owner and athlete identities; its
+folder description. It contains plan intent, including goal time. This data is
+visible to anyone who can read the folder; it is not a secret store.
+Moved-workout dates, accepted deviations, dropped-link event mappings, deletion
+bookkeeping and the write journal remain device-local; warnings accepted on
+another device may recur. Validate the block and its owner and athlete identities; its
 folder is the folder containing it, so a copied folder may carry the same
 details. Preserve all description text outside the block. Prefer local intent
-on desktop; use shared moved-workout and accepted-deviation data when valid,
-otherwise fall back to local data. On web, absent valid details must retain
+on desktop and fall back to shared details when local intent is absent.
+On web, absent valid details must retain
 read-only fallbacks and refuse dependent edits with desktop guidance.
 
 Do not backfill automatically: a plan gets a block on a later supported plan
-write. Before any edit that updates shared entries, read the current block
-under its write reservation, merge only that edit, journal the folder update
-before sending, and verify its revision on read-back. A mismatched revision or
-lost response is uncertain, not success. Cover failures before, during and
-after the folder update in the recovery matrix. A missing local history is not
-proof that a dropped-link event can be identified; never guess its identity
-from date or name. Each dependent check must be conservative or refuse the
+write. Folder description writes must follow the existing reservation,
+journaling, read-back and recovery rules. A mismatched read-back or lost
+response is uncertain, not success. Cover failures before, during and after
+the folder update in the recovery matrix. A missing local history is not proof
+that a dropped-link event can be identified; never guess its identity from
+date or name. Each dependent check must be conservative or refuse the
 operation. These guarantees are prerequisites for shipping browser edits.
 
 The public [intervals.icu OpenAPI schema](https://intervals.icu/api/v1/docs)
