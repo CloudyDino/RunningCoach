@@ -11,6 +11,7 @@ import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.Notice
 import com.runningcoach.ui.components.Tone
 import com.runningcoach.ui.theme.Spacing
+import kotlinx.datetime.toKotlinLocalDate
 
 /**
  * The plan builder's non-blocking notes under the plan type's fields: the hand-off after a recovery with its two
@@ -25,7 +26,7 @@ internal fun PlanNoticeRows(
     holder: GeneratorHolder,
 ) {
     state.handOff?.let { notice ->
-        Notice(PlanNotes.handOff(notice.lastRecoveryDay)) {
+        Notice(PlanNotes.handOff(notice.lastRecoveryDay.toKotlinLocalDate())) {
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
                 AppButton(PlanType.MAINTENANCE.displayName, { holder.handOff(PlanType.MAINTENANCE) }, kind = ButtonKind.PRIMARY)
                 AppButton(PlanType.BASE.displayName, { holder.handOff(PlanType.BASE) })

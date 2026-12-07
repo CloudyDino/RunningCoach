@@ -431,7 +431,7 @@ internal object GeneratorDefaults {
         val raceDate = start?.let { form.raceDate?.takeIf { it > start } }
         val goalSet = Prefill.GOAL in touched && parseGoalTime(form.goalTime) != null
         return form.copy(
-            raceDayNote = form.raceDate?.let { PlanNotes.raceDayNote(loaded.spans, it) },
+            raceDayNote = form.raceDate?.let { PlanNotes.raceDayNote(loaded.spans, it.toKotlinLocalDate()) },
             readinessNote =
                 if (signals != null && start != null && raceDate != null) {
                     RaceReadiness.note(

@@ -1,7 +1,6 @@
 package com.runningcoach.domain
 
-import kotlinx.datetime.toKotlinLocalDate
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
 
 /** The plan builder's non-blocking notes, each shown as it is. */
 object PlanNotes {
@@ -15,7 +14,7 @@ object PlanNotes {
     fun raceDayNote(
         spans: List<CalendarSpan>,
         raceDate: LocalDate,
-    ): String? = CalendarPlanNotes.raceDayNote(spans, raceDate.toKotlinLocalDate())
+    ): String? = CalendarPlanNotes.raceDayNote(spans, raceDate)
 
     /**
      * The note when [plan], a Race or Base plan, starts its long runs below the runner's recent longest run (QA-27): the
@@ -36,5 +35,5 @@ object PlanNotes {
     }
 
     /** The hand-off notice after a recovery whose last day is [lastRecoveryDay] (SPEC AC 130). */
-    fun handOff(lastRecoveryDay: LocalDate): String = CalendarPlanNotes.handOff(lastRecoveryDay.toKotlinLocalDate())
+    fun handOff(lastRecoveryDay: LocalDate): String = CalendarPlanNotes.handOff(lastRecoveryDay)
 }

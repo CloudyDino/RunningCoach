@@ -129,7 +129,7 @@ object Realigner {
             listOfNotNull(
                 tooHardReason,
                 LayoffRule.NEW_RACE_ADVICE.takeIf { race != null && layoff != null && layoff.days > GoalMove.NEW_RACE_AFTER_DAYS },
-                race?.let { PlanNotes.raceDayNote(input.calendarSpans, it) },
+                race?.let { PlanNotes.raceDayNote(input.calendarSpans, it.toKotlinLocalDate()) },
             ) + built.notes + listOfNotNull(goal?.first) + droppedNotes(input, plan, built.realigned)
         return RealignProposal(
             realigned = built.realigned,
