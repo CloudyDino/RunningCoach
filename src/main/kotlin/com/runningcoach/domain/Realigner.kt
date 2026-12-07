@@ -62,13 +62,6 @@ data class RealignProposal(
     val acceptable: Boolean get() = realigned != null && failingChecks.isEmpty() && encodable
 }
 
-/** A workout as a Realign card's diff reads it: its [date], its [title] and its [volume]. */
-private data class DiffWorkout(
-    val date: LocalDate,
-    val title: String,
-    val volume: Double,
-)
-
 /**
  * Realigns an applied plan to the athlete as of today (SPEC AC 133–148, 228–230). A Race plan is generated again from
  * its first day ([AnalysisInput.firstChangeableDay]: today, or tomorrow once today's run is done) to its race date, kept
@@ -80,9 +73,6 @@ private data class DiffWorkout(
 object Realigner {
     /** The card's note when the race is too close to realign to (SPEC AC 140). */
     const val TOO_CLOSE = "Fewer than 6 weeks to the race: move the race date to realign"
-
-    // A diff side for a week without workouts.
-    private const val NO_WORKOUTS = "No workouts"
 
     /**
      * Whether a plan of [type] is realigned for the athlete it is analysed for (SPEC AC 133, 226, 227): one built here, for
@@ -131,7 +121,7 @@ object Realigner {
         val goal = race?.let { goal(input, built.away, layoff, it) }
         val proposed =
             when (val realigned = built.realigned) {
-                is RealignedPlan.Rebuilt -> realigned.plan.workouts.map { DiffWorkout(it.date, it.name, it.volume) }
+                is RealignedPlan.Rebuilt -> realigned.plan.workouts.map { DiffWorkout(it.date.toKotlinLocalDate(), it.name, it.volume) }
                 is RealignedPlan.Shifted -> upcoming(realigned.plan)
                 null -> null
             }
@@ -147,13 +137,11 @@ object Realigner {
             diff =
                 proposed
                     ?.let {
-                        diff(
-                            plan.method,
-                            plan.distanceUnit,
-                            upcoming(plan).filter { it.date >= input.firstChangeableDay },
+                        realignDiff(
+                            upcoming(plan).filter { it.date >= input.firstChangeableDay.toKotlinLocalDate() },
                             it,
-                            input.firstChangeableDay,
-                        )
+                            input.firstChangeableDay.toKotlinLocalDate(),
+                        ) { volume -> formatVolume(plan.method, volume, plan.distanceUnit) }
                     }.orEmpty(),
             failingChecks = built.failing,
             options = options,
@@ -585,30 +573,6 @@ object Realigner {
     ): String = formatVolume(plan.method, volume, plan.distanceUnit)
 
     /** [plan]'s workouts as the diff reads them. */
-    private fun upcoming(plan: AnalysedPlan): List<DiffWorkout> = plan.workouts.map { DiffWorkout(it.date, it.workout.name, it.volume) }
-
-    /**
-     * One line per Mon–Sun week from the week of [from], the realigned plan's first day, to the later of the two plans'
-     * last (SPEC AC 144): its Monday, then the [current] and the [proposed] week's volume and workout titles, each in
-     * [method]'s unit, a distance in [unit].
-     */
-    private fun diff(
-        method: TrainingMethod,
-        unit: DistanceUnit,
-        current: List<DiffWorkout>,
-        proposed: List<DiffWorkout>,
-        from: LocalDate,
-    ): List<PlanDiffLine> {
-        val first = mondayOnOrBefore(from)
-        val last = mondayOnOrBefore((current + proposed).maxOfOrNull { it.date } ?: first)
-        val week = { workouts: List<DiffWorkout>, monday: LocalDate ->
-            val inWeek = workouts.filter { mondayOnOrBefore(it.date) == monday }
-            val volume = formatVolume(method, inWeek.sumOf { it.volume }, unit)
-            if (inWeek.isEmpty()) NO_WORKOUTS else "$volume · ${inWeek.joinToString(", ") { it.title }}"
-        }
-        return generateSequence(first) { it.plusWeeks(1) }
-            .takeWhile { it <= last }
-            .map { PlanDiffLine(it.format(DAY_MONTH), week(current, it), week(proposed, it)) }
-            .toList()
-    }
+    private fun upcoming(plan: AnalysedPlan): List<DiffWorkout> =
+        plan.workouts.map { DiffWorkout(it.date.toKotlinLocalDate(), it.workout.name, it.volume) }
 }
