@@ -189,6 +189,20 @@ class BrowserAnalysisServiceTest {
                     assertFailsWith<PreferencesException> { AnalysisService(session).realignable(RUNNER) }
                     assertFailsWith<PreferencesException> { PlanWriter(session, verification).replacePrompt(RUNNER) }
                     assertTrue(journal.finish(conflicting))
+                    val planPreference =
+                        BrowserScopedWriteIntent(
+                            "same-plan-preferences",
+                            "synthetic",
+                            listOf(BrowserPreferenceResources.plan("$PLAN_FOLDER")),
+                            "synthetic",
+                        )
+                    assertTrue(journal.begin(planPreference))
+                    assertFailsWith<PreferencesException> { AnalysisService(session).analyse(null, null) }
+                    assertFailsWith<PreferencesException> { session.analysedFolder(context, RUNNER) }
+                    assertFailsWith<PreferencesException> { verify() }
+                    assertFailsWith<PreferencesException> { AnalysisService(session).realignable(RUNNER) }
+                    assertFailsWith<PreferencesException> { PlanWriter(session, verification).replacePrompt(RUNNER) }
+                    assertTrue(journal.finish(planPreference))
                     val athleteConflict =
                         BrowserScopedWriteIntent(
                             "same-athlete",
