@@ -877,7 +877,13 @@ class RulesEngineTest {
         vararg targets: Pair<Long, Int>,
         label: String = checkNotNull(rule.checkName),
     ): AcceptedDeviation =
-        accepted(id, day, rule, label).copy(targets = targets.associate { (target, on) -> target to START.plusDays(on.toLong()) })
+        accepted(id, day, rule, label).copy(
+            targets =
+                targets.associate { (target, on) ->
+                    target to
+                        START.plusDays(on.toLong()).toKotlinLocalDate()
+                },
+        )
 
     @Test
     fun `move C COR-2 a deviation accepted for an easy run's move hides rule 2 for the long run its week targets, while both stay`() {

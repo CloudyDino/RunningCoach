@@ -316,7 +316,7 @@ object RulesEngine {
                         first.minusDays(1),
                         mondayOnOrBefore(first),
                     )
-                PlanDeviations.carry(input.acceptedDeviations, plan, revised).dropped.filter { it.date >= first }
+                PlanDeviations.carry(input.acceptedDeviations, plan, revised).dropped.filter { it.date >= first.toKotlinLocalDate() }
             }
             else -> emptyList()
         }

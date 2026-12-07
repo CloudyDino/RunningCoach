@@ -374,9 +374,13 @@ object DtoMapping {
      */
     fun acceptedDeviations(record: PlanRecord): List<AcceptedDeviation> =
         record.acceptedDeviations.mapNotNull { r ->
-            val date = runCatching { LocalDate.parse(r.date) }.getOrNull() ?: return@mapNotNull null
-            val monday = r.weekMonday?.let { runCatching { LocalDate.parse(it) }.getOrNull() ?: return@mapNotNull null }
-            val targets = r.targets.mapValues { (_, d) -> runCatching { LocalDate.parse(d) }.getOrNull() ?: return@mapNotNull null }
+            val date = runCatching { kotlinx.datetime.LocalDate.parse(r.date) }.getOrNull() ?: return@mapNotNull null
+            val monday = r.weekMonday?.let { runCatching { kotlinx.datetime.LocalDate.parse(it) }.getOrNull() ?: return@mapNotNull null }
+            val targets =
+                r.targets.mapValues { (_, d) ->
+                    runCatching { kotlinx.datetime.LocalDate.parse(d) }.getOrNull()
+                        ?: return@mapNotNull null
+                }
             AcceptedDeviation(r.workoutId, date, r.label, monday, r.reason, targets)
         }
 

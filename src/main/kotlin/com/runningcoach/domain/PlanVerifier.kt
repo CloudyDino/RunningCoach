@@ -1,6 +1,7 @@
 package com.runningcoach.domain
 
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate
 
@@ -465,7 +466,7 @@ object PlanVerifier {
             val away =
                 d.involved.entries
                     .sortedBy { it.key != d.workoutId }
-                    .firstOrNull { (id, date) -> dates[id] != date }
+                    .firstOrNull { (id, date) -> dates[id]?.toKotlinLocalDate() != date }
                     ?.key
             val lapsed = if (away == null) "" else " (lapsed: workout $away is on another date)"
             CheckResult(

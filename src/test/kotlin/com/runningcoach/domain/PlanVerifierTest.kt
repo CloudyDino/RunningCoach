@@ -564,7 +564,15 @@ class PlanVerifierTest {
             val (id, date) = longOf(4)
             assertEquals(CheckStatus.INFO, longRun(listOf(AcceptedDeviation(id, date, share, null, "Long day"))).status, "$scope")
             // Another rule's, or one whose target left its date, waives nothing.
-            for (none in listOf(forMove.copy(label = "Limited day"), forMove.copy(targets = mapOf(id to date.minusDays(1))))) {
+            for (none in listOf(
+                forMove.copy(label = "Limited day"),
+                forMove.copy(
+                    targets =
+                        mapOf(
+                            id to date.minusDays(1).toKotlinLocalDate(),
+                        ),
+                ),
+            )) {
                 assertEquals(CheckStatus.FAIL, longRun(listOf(none)).status, "$scope $none")
             }
         }

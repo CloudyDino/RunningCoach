@@ -571,7 +571,17 @@ class WorkoutDeleteService(
             v.workoutIds.mapNotNull { id ->
                 dates[id]?.let { date ->
                     DtoMapping.acceptedDeviationRecord(
-                        AcceptedDeviation(id, date, v.label, v.weekMonday, PlanDeviations.DELETION_REASON, v.targets),
+                        AcceptedDeviation(
+                            id,
+                            date.toKotlinLocalDate(),
+                            v.label,
+                            v.weekMonday?.toKotlinLocalDate(),
+                            PlanDeviations.DELETION_REASON,
+                            v.targets
+                                .mapValues {
+                                    it.value.toKotlinLocalDate()
+                                },
+                        ),
                     )
                 }
             }

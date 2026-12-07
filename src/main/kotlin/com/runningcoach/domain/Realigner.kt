@@ -205,7 +205,7 @@ object Realigner {
             PlanDeviations
                 .carry(input.acceptedDeviations, plan, revised)
                 .dropped
-                .filter { it.date >= input.firstChangeableDay },
+                .filter { it.date >= input.firstChangeableDay.toKotlinLocalDate() },
         )
     }
 

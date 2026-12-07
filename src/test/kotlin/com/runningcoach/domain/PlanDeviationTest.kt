@@ -5,6 +5,7 @@ import com.runningcoach.domain.RuleFixtures.FOLDER_ID
 import com.runningcoach.domain.RuleFixtures.easyMi
 import com.runningcoach.domain.RuleFixtures.longMi
 import com.runningcoach.domain.RuleFixtures.workout
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -101,7 +102,7 @@ class PlanDeviationTest {
         val targeted = AcceptedDeviation(1, dec(8), "Long run within its share of each week", dec(7), "Short week", mapOf(3L to dec(13)))
 
         assertEquals(listOf(targeted), PlanDeviations.live(listOf(targeted), plan))
-        assertEquals(emptyList(), PlanDeviations.live(listOf(targeted.copy(targets = mapOf(3L to dec(12)))), plan))
+        assertEquals(emptyList(), PlanDeviations.live(listOf(targeted.copy(targets = mapOf(3L to dec(12).toKotlinLocalDate()))), plan))
         assertEquals(listOf(targeted), PlanDeviations.involving(listOf(targeted), 3))
         assertEquals(emptyList(), PlanDeviations.involving(listOf(targeted), 2))
 

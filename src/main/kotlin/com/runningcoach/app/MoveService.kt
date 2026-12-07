@@ -336,7 +336,21 @@ class MoveService(
         val deviations =
             violations.flatMap { v ->
                 v.workoutIds.map { id ->
-                    DtoMapping.acceptedDeviationRecord(AcceptedDeviation(id, dates.getValue(id), v.label, v.weekMonday, stored, v.targets))
+                    DtoMapping.acceptedDeviationRecord(
+                        AcceptedDeviation(
+                            id,
+                            dates
+                                .getValue(
+                                    id,
+                                ).toKotlinLocalDate(),
+                            v.label,
+                            v.weekMonday?.toKotlinLocalDate(),
+                            stored,
+                            v.targets.mapValues {
+                                it.value.toKotlinLocalDate()
+                            },
+                        ),
+                    )
                 }
             }
         val followed =
