@@ -16,4 +16,15 @@ class CalendarMathTest {
                 listOf(LocalDate(2028, 3, 5), LocalDate(2028, 3, 6)).map { weekIndexFrom(monday, it) },
         )
     }
+
+    @Test
+    fun `lead-in only includes the six days after folder start`() {
+        val monday = LocalDate(2028, 2, 28)
+        assertEquals(0, leadInWeeks(monday, null))
+        assertEquals(0, leadInWeeks(monday, LocalDate(2028, 2, 27)))
+        assertEquals(0, leadInWeeks(monday, monday))
+        assertEquals(1, leadInWeeks(monday, LocalDate(2028, 2, 29)))
+        assertEquals(1, leadInWeeks(monday, LocalDate(2028, 3, 5)))
+        assertEquals(0, leadInWeeks(monday, LocalDate(2028, 3, 6)))
+    }
 }
