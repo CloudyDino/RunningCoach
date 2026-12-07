@@ -197,6 +197,14 @@ The shared plan writer currently refuses browser writes until durable recovery
 is implemented for its multi-request create and apply sequence.
 The shared Accept service likewise refuses browser writes until its workout and
 calendar edits have durable recovery.
+Moves, swaps and workout deletions have durable browser recovery: each
+reserves its plan slots, linked events and plan record before its first read,
+records each request before sending it, and keeps an uncertain outcome until a
+fresh read settles it or the user confirms after checking intervals.icu (see
+DOMAIN.md). The browser services refuse to send unless built with
+`BrowserCalendarEdits`, which the web shell wires with the session's
+`BrowserWriteCoordinator` and `BrowserPreferencesAccess` on the same journal
+database; the calendar keeps both actions disabled until then.
 
 Before any destructive action re-read relevant data under the guard, compare
 the reviewed snapshot and refuse stale changes; retain the desktop preview,

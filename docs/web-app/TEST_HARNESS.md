@@ -156,6 +156,19 @@ premature replay while the first POST is paused, and checks that the scenario
 meant to catch each one fails.
 `BlindPostReplayCheckTest` tests the POST replay rule directly.
 
+The production move, swap and workout deletion run the matrix through
+`MoveWritePath` and `WorkoutDeleteWritePath` (`CalendarEditWritePaths.kt`). A
+fresh review that finds a pending operation reconciles it from GET requests
+first; a deletion whose calendar event is found gone then takes the user's
+Retry for its folder workout. These adapters also check that no write is sent
+twice to the same path, so a PUT or DELETE that may have landed is never
+replayed. `CalendarEditMutantTest` runs four unsafe variants of the
+production services and checks the scenario meant to catch each one fails:
+desktop semantics (no browser record, restoring after a failure), the in-tab
+lock only, progress kept only in memory, and releasing an unresolved result
+without the user. `BrowserCalendarEditsTest` covers the explicit "I checked
+intervals.icu" release and the browser default that refuses to send.
+
 ## Running
 
 ```sh
