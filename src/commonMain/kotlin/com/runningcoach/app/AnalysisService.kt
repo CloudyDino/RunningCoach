@@ -33,7 +33,7 @@ import kotlinx.datetime.plus
 internal const val ANALYSIS_EVENTS_BACK_DAYS = 28L
 
 /** Days of calendar events read after today. */
-private const val ANALYSIS_EVENTS_AHEAD_DAYS = 366L
+internal const val ANALYSIS_EVENTS_AHEAD_DAYS = 366L
 
 /** Assembles the rules engine's input for the selected athlete from intervals.icu, with GET requests only (AC 95). */
 class AnalysisService(
@@ -52,7 +52,9 @@ class AnalysisService(
         val today = session.verificationToday(planDto)
         val folders = session.ownerFolders()
         val folder = folders.firstOrNull { it.id == (folderId ?: planDto.trainingPlanId) }
-        val resources = preferenceReadResources(athleteId, session.analysisOwnerId, folder?.id)
+        val resources =
+            preferenceReadResources(athleteId, session.analysisOwnerId, folder?.id) +
+                analysisAvailabilityReservation(athleteId, today)
         val prefs = session.verificationPreferences.preferencesIo("read") { it.loadScoped(resources) }
         val settings = prefs.settings(athleteId)
         val record = folder?.let { f -> prefs.plans[f.id.toString()] ?: methodOverride?.let { storeMethod(f.id, athleteId, it) } }
@@ -165,6 +167,7 @@ class AnalysisService(
                     analysedRecord = record,
                     athleteBasis = athleteBasis,
                     runsPerWeek = runsPerWeek,
+                    analysedToday = today,
                 )
             }
         val activeInjury = injuryReports.filter { it.active }.maxByOrNull { it.startDate }

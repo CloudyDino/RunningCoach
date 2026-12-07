@@ -2,6 +2,7 @@ package com.runningcoach.app
 
 import com.runningcoach.data.AthleteSettings
 import com.runningcoach.data.PlanRecord
+import com.runningcoach.data.PreferenceResources
 import com.runningcoach.data.loadScoped
 import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.AppliedPlanRef
@@ -31,13 +32,26 @@ internal suspend fun AnalysisSession.sharedPlanRead(
     val planDto = verificationTrainingPlan(athleteId)
     val folder = ownerFolders().firstOrNull { it.id == folderId } ?: return null
     val workouts = folderWorkouts(folderId)
-    val resources = preferenceReadResources(athleteId, analysisOwnerId, folderId)
-    val prefs = verificationPreferences.preferencesIo("read") { it.loadScoped(resources) }
-    val record = prefs.plans[folderId.toString()]?.takeIf { it.ownerId == analysisOwnerId }
     val sharedWith =
         analysisAthleteIds.filter { it != athleteId }.firstOrNull {
             verificationTrainingPlan(it).trainingPlanId == folderId
         }
+    val resources = preferenceReadResources(athleteId, analysisOwnerId, folderId)
+    val initial = verificationPreferences.preferencesIo("read") { it.loadScoped(resources) }
+    val nameIds =
+        setOfNotNull(
+            athleteId,
+            sharedWith,
+            initial.plans[folderId.toString()]?.takeIf { it.ownerId == analysisOwnerId }?.athleteId,
+        )
+    val nameResources = resources + nameIds.map(PreferenceResources::athlete)
+    val prefs =
+        if (nameResources == resources) {
+            initial
+        } else {
+            verificationPreferences.preferencesIo("read") { it.loadScoped(nameResources) }
+        }
+    val record = prefs.plans[folderId.toString()]?.takeIf { it.ownerId == analysisOwnerId }
     val appliedStart = planDto.trainingPlanStartDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
     return SharedPlanRead(
         athleteId,
@@ -50,6 +64,6 @@ internal suspend fun AnalysisSession.sharedPlanRead(
         AppliedPlanRef(planDto.trainingPlanId, appliedStart),
         analysisAthleteToday(planDto),
         sharedWith,
-        prefs.athleteNames,
+        prefs.athleteNames.filterKeys { it in nameIds },
     )
 }

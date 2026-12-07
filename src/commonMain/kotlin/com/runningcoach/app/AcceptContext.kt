@@ -25,6 +25,7 @@ data class AcceptContext(
     val analysedRecord: PlanRecord? = null,
     val athleteBasis: ProgressionBasis? = null,
     val runsPerWeek: Int = 1,
+    val analysedToday: LocalDate? = null,
 )
 
 /** The settings an Accept must find unchanged: all but the rejected fingerprints, which only hide other suggestions. */
