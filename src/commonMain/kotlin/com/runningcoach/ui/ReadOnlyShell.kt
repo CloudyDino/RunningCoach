@@ -1,0 +1,209 @@
+package com.runningcoach.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
+import com.runningcoach.app.AthleteReads
+import com.runningcoach.data.AppPreferences
+import com.runningcoach.domain.Zone
+import com.runningcoach.ui.components.AppButton
+import com.runningcoach.ui.components.AppIcons
+import com.runningcoach.ui.components.ButtonKind
+import com.runningcoach.ui.components.ErrorText
+import com.runningcoach.ui.components.Hairline
+import com.runningcoach.ui.components.IconAction
+import com.runningcoach.ui.components.Muted
+import com.runningcoach.ui.components.Segmented
+import com.runningcoach.ui.theme.RunningCoachTheme
+import com.runningcoach.ui.theme.Spacing
+import com.runningcoach.ui.theme.ThemeMode
+import kotlinx.coroutines.CancellationException
+import kotlinx.datetime.YearMonth
+import kotlinx.datetime.format
+import kotlinx.datetime.minusMonth
+import kotlinx.datetime.plusMonth
+import kotlin.time.Clock
+
+private const val DESKTOP_DOWNLOAD = "https://github.com/CloudyDino/RunningCoach/releases"
+
+private enum class ReadOnlyTab(
+    val label: String,
+) {
+    DASHBOARD("Dashboard"),
+    CALENDAR("Calendar"),
+    SETTINGS("Settings"),
+}
+
+/** Connected browser shell; sign-in owns credentials and supplies [onDisconnect]. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ReadOnlyShell(
+    reads: AthleteReads,
+    preferences: suspend () -> AppPreferences?,
+    onDisconnect: () -> Unit,
+) {
+    var tab by remember { mutableStateOf(ReadOnlyTab.DASHBOARD) }
+    val athlete by reads.selectedAthleteId.collectAsState()
+    val athletes by reads.athletes.collectAsState()
+    var month by remember(athlete) { mutableStateOf<YearMonth?>(null) }
+    var refresh by remember { mutableIntStateOf(0) }
+    var name by remember(athlete) { mutableStateOf<String?>(null) }
+    var dashboard by remember(athlete) { mutableStateOf<ReadOnlyDashboard?>(null) }
+    var calendar by remember(athlete) { mutableStateOf<CalendarState?>(null) }
+    var error by remember(athlete) { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    val uri = LocalUriHandler.current
+    val views = remember(reads) { ReadOnlyViews(reads, preferences) { Clock.System.now() } }
+
+    LaunchedEffect(reads, athlete, tab, month, refresh) {
+        error = null
+        if (tab == ReadOnlyTab.SETTINGS) return@LaunchedEffect
+        loading = true
+        if (tab == ReadOnlyTab.DASHBOARD) dashboard = null else calendar = null
+        try {
+            when (tab) {
+                ReadOnlyTab.DASHBOARD ->
+                    views.dashboard(athlete).let {
+                        name = it.athleteName
+                        dashboard = it
+                    }
+                ReadOnlyTab.CALENDAR ->
+                    views.calendar(athlete, month).let { (n, state) ->
+                        name = n
+                        calendar = state
+                    }
+                ReadOnlyTab.SETTINGS -> Unit
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = "Couldn't load data from intervals.icu or browser storage. Check your connection and try Refresh."
+        } finally {
+            loading = false
+        }
+    }
+
+    RunningCoachTheme(ThemeMode.SYSTEM) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                CompositionLocalProvider(LocalWindowWidth provides maxWidth) {
+                    Column(Modifier.fillMaxSize()) {
+                        FlowRow(
+                            Modifier.fillMaxWidth().padding(Spacing.l),
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.s),
+                        ) {
+                            Segmented(ReadOnlyTab.entries, tab, ReadOnlyTab::label, { tab = it })
+                            if (athletes.size > 1) Segmented(athletes, athlete, { it }, reads::select)
+                        }
+                        Hairline()
+                        Muted(
+                            "Editing your plan is coming soon; use the desktop app for now",
+                            Modifier.padding(horizontal = Spacing.l, vertical = Spacing.s),
+                        )
+                        if (tab == ReadOnlyTab.DASHBOARD && dashboard?.historyMissing == true) {
+                            Muted(
+                                "Browser plan history is unavailable; locally saved moves may be missing.",
+                                Modifier.padding(horizontal = Spacing.l, vertical = Spacing.s),
+                            )
+                        }
+                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                            when {
+                                tab == ReadOnlyTab.SETTINGS ->
+                                    Page("Settings", context = name) {
+                                        AppButton("Disconnect", onDisconnect)
+                                    }
+                                error != null ->
+                                    Page("Unable to load", loading = loading, actions = {
+                                        IconAction(AppIcons.Refresh, "Refresh", { refresh++ })
+                                    }) { ErrorText(error.orEmpty()) }
+                                tab == ReadOnlyTab.DASHBOARD && dashboard != null ->
+                                    DashboardContent(
+                                        dashboard!!.state,
+                                        SuggestionsState(),
+                                        name,
+                                        { Clock.System.now() },
+                                        { refresh++ },
+                                        {},
+                                        showSuggestions = false,
+                                    )
+                                tab == ReadOnlyTab.CALENDAR && calendar != null ->
+                                    ReadOnlyCalendar(calendar!!, name, { month = it }, { refresh++ })
+                                else -> Page("Loading", loading = true) {}
+                            }
+                        }
+                        Hairline()
+                        FlowRow(
+                            Modifier.fillMaxWidth().padding(horizontal = Spacing.l, vertical = Spacing.xs),
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+                        ) {
+                            AppButton("Download desktop app", { uri.openUri(DESKTOP_DOWNLOAD) }, kind = ButtonKind.GHOST)
+                            AppButton("Privacy", { uri.openUri("privacy.html") }, kind = ButtonKind.GHOST)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReadOnlyCalendar(
+    state: CalendarState,
+    name: String?,
+    onMonth: (YearMonth) -> Unit,
+    onRefresh: () -> Unit,
+) {
+    var selection by remember(state.month) { mutableStateOf<CalendarSelection?>(null) }
+    val month = state.month ?: return
+    val width = LocalWindowWidth.current
+    Page(
+        month.format(Dates.monthYear),
+        context = name,
+        actions = {
+            IconAction(AppIcons.ChevronLeft, "Previous month", { onMonth(month.minusMonth()) })
+            IconAction(AppIcons.ChevronRight, "Next month", { onMonth(month.plusMonth()) })
+            IconAction(AppIcons.Refresh, "Refresh", onRefresh)
+        },
+    ) {
+        if (state.awayUnreadable) Muted("Browser plan history is unavailable; locally saved away periods and moves may be missing.")
+        val strides = state.weeks.any { w -> w.days.any { d -> d.entries.any { it.zone == Zone.STRIDE } } }
+        Legend(width >= Breakpoints.Medium, strides)
+        MonthGridView(
+            state.weeks,
+            selection,
+            strips = width < Breakpoints.Expanded,
+            Modifier.fillMaxWidth(),
+            { selection = it },
+            { false },
+            emptyList(),
+            null,
+            DayGestures({}, {}, {}, {}),
+        ) { _, _ -> }
+        when (val selected = selection) {
+            is CalendarSelection.Entry -> Text("${selected.entry.title}, ${selected.entry.date.format(Dates.weekdayDayMonth)}")
+            is CalendarSelection.Span -> Text("${selected.entry.title}: ${selected.entry.dates}")
+            null -> Muted("Select a workout or span to see its date.")
+        }
+    }
+}

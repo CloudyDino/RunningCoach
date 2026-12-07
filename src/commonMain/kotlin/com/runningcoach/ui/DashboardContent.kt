@@ -33,6 +33,7 @@ fun DashboardContent(
     now: () -> Instant,
     onRefresh: () -> Unit,
     onNavigate: (AppTab) -> Unit,
+    showSuggestions: Boolean = true,
 ) {
     val width = LocalWindowWidth.current
     // Below the Expanded width the two-column card rows stack; below the Medium width the season strip compresses.
@@ -62,15 +63,16 @@ fun DashboardContent(
                 readiness?.let { view ->
                     { m -> ReadinessCard(view, m, trends, if (tiles.isEmpty()) null else ({ trends = !trends })) }
                 },
-                { m -> SuggestionsSummaryCard(suggestionsState, { onNavigate(AppTab.SUGGESTIONS) }, m) },
+                if (showSuggestions) ({ m -> SuggestionsSummaryCard(suggestionsState, { onNavigate(AppTab.SUGGESTIONS) }, m) }) else null,
             )
         when {
             // Today, Readiness and Suggestions side by side when wide; Suggestions under the other two at medium widths.
             width >= Breakpoints.Wide -> Panes(false, TODAY_ROW_WEIGHTS.take(cards.size), equalHeight = true) { i, m -> cards[i](m) }
-            width >= Breakpoints.Medium -> {
+            width >= Breakpoints.Medium && cards.size > 2 -> {
                 Panes(false, listOf(1f, 1f).take(cards.size - 1), equalHeight = true) { i, m -> cards[i](m) }
                 cards.last()(Modifier)
             }
+            width >= Breakpoints.Medium -> Panes(false, List(cards.size) { 1f }, equalHeight = true) { i, m -> cards[i](m) }
             else -> cards.forEach { it(Modifier) }
         }
         if (trends) WellnessTiles(tiles)

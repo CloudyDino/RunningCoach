@@ -28,8 +28,10 @@ class ReadOnlyViewsTest {
                     val now = { Instant.parse("2026-12-07T18:00:00Z") }
                     val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
                     val views = ReadOnlyViews(reads, { null }, now)
-                    val (name, dashboard) = views.dashboard(RUNNER)
-                    assertEquals("Synthetic Runner", name)
+                    val view = views.dashboard(RUNNER)
+                    val dashboard = view.state
+                    assertEquals("Synthetic Runner", view.athleteName)
+                    assertTrue(view.historyMissing)
                     assertEquals(TODAY, dashboard.today)
                     assertEquals(PLAN_FOLDER, dashboard.plan?.planId)
                     assertTrue(dashboard.recent.isNotEmpty())

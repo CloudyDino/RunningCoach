@@ -19,13 +19,19 @@ import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlin.time.Instant
 
+internal data class ReadOnlyDashboard(
+    val athleteName: String,
+    val state: DashboardState,
+    val historyMissing: Boolean,
+)
+
 /** Builds read-only views from one captured athlete; network and preference errors are returned to the caller. */
 internal class ReadOnlyViews(
     private val reads: AthleteReads,
     private val preferences: suspend () -> AppPreferences?,
     private val now: () -> Instant,
 ) {
-    suspend fun dashboard(athleteId: String): Pair<String, DashboardState> {
+    suspend fun dashboard(athleteId: String): ReadOnlyDashboard {
         val athlete = reads.athlete(athleteId)
         val trainingPlan = reads.trainingPlan(athleteId)
         val today = reads.today(trainingPlan)
@@ -73,17 +79,21 @@ internal class ReadOnlyViews(
                     },
                 pacesEstimated = record?.pacesEstimated == true,
             )
-        return (athlete.name ?: athlete.id) to
-            DashboardState(
-                today = today,
-                recent = activities.filter { it.type in RUN_TYPES }.sortedByDescending { it.startDateLocal },
-                weeks = Analytics.weeklyVolumes(activities, from, today),
-                wellness = wellnessSeries(wellness.filter { it.date <= today }),
-                fitness = fitnessView(wellness, today),
-                plan = plan,
-                noPlanApplied = planId == null,
-                loadedAt = now(),
-            )
+        return ReadOnlyDashboard(
+            athleteName = athlete.name ?: athlete.id,
+            historyMissing = prefs == null,
+            state =
+                DashboardState(
+                    today = today,
+                    recent = activities.filter { it.type in RUN_TYPES }.sortedByDescending { it.startDateLocal },
+                    weeks = Analytics.weeklyVolumes(activities, from, today),
+                    wellness = wellnessSeries(wellness.filter { it.date <= today }),
+                    fitness = fitnessView(wellness, today),
+                    plan = plan,
+                    noPlanApplied = planId == null,
+                    loadedAt = now(),
+                ),
+        )
     }
 
     suspend fun calendar(

@@ -2,16 +2,15 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
-import { expectClean, PRODUCTION_URL, watch } from "./support.mjs";
+import { expectClean, PRODUCTION_URL, waitForCompose, watch } from "./support.mjs";
 
 const DIST = fileURLToPath(new URL("../../build/dist/wasmJs/productionExecutable/", import.meta.url));
 
 test.describe("production distribution under /RunningCoach/", () => {
     test("loads its JavaScript and Wasm from the subpath and runs under the CSP", async ({ page }) => {
         const log = await watch(page);
-        const started = page.waitForEvent("console", (m) => m.text() === "RunningCoach web is under development.");
         await page.goto(PRODUCTION_URL);
-        await started;
+        await waitForCompose(page);
         await page.waitForLoadState("networkidle");
 
         const wasm = log.requests.filter((url) => url.endsWith(".wasm"));
