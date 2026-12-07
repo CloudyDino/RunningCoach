@@ -7,8 +7,10 @@ import com.runningcoach.data.ApiCredentials
 import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.BrowserWriteJournal
 import com.runningcoach.data.IntervalsClient
+import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.ProgressionBasisRecord
+import com.runningcoach.domain.MethodId
 import com.runningcoach.testing.EDITED_EVENT
 import com.runningcoach.testing.MOVE_DESTINATION
 import com.runningcoach.testing.calendarEditPreferences
@@ -33,6 +35,65 @@ import kotlin.test.assertTrue
 import kotlin.time.Instant
 
 class BrowserCalendarActionsTest {
+    @Test
+    fun missingDetailsUsesExplicitExternalMethodAndAllowsPreview() =
+        runHarnessTest {
+            val scope = this
+            initializeTimeZones()
+            withWriteHarness {
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val now = { Instant.parse("2026-12-07T18:00:00Z") }
+                    val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
+                    reads.select(RUNNER)
+                    val store = BrowserPreferencesStore(databaseName)
+                    val session = BrowserCalendarSession(client, reads, store, now)
+                    val edits = BrowserCalendarEdits(session, BrowserWriteJournal(databaseName, COACH))
+                    val actions = BrowserCalendarActions(session, store, edits, BrowserPlanHistory(session, store), scope)
+                    val calendar = ReadOnlyViews(reads, { _, _ -> store.load(COACH)?.preferences }, now).calendar(RUNNER, null).second
+                    val entry =
+                        calendar.weeks
+                            .flatMap { it.days }
+                            .flatMap { it.entries }
+                            .first { it.event?.id == EDITED_EVENT }
+
+                    actions.select(entry, calendar)
+                    assertTrue(eventually { !actions.editStatus.value.loading })
+                    assertTrue(actions.editStatus.value.needsMethod)
+                    assertEquals(null, actions.startHistory())
+                    actions.chooseMethod(MethodId.DANIELS)
+                    assertTrue(actions.editStatus.value.needsHistory)
+                    assertNotNull(actions.startHistory()).join()
+                    assertTrue(actions.editStatus.value.external)
+                    assertEquals(
+                        PlanOrigin.EXTERNAL,
+                        requireNotNull(store.load(COACH))
+                            .preferences.plans
+                            .getValue("$PLAN_FOLDER")
+                            .origin,
+                    )
+                    assertNotNull(actions.chooseMoveDate(LocalDate(2026, 12, 6))).join()
+                    assertTrue(
+                        actions.state.value.move
+                            ?.preview
+                            ?.check
+                            ?.hardBlocks
+                            ?.isNotEmpty() == true,
+                    )
+                    assertNotNull(actions.chooseMoveDate(MOVE_DESTINATION)).join()
+                    assertNotNull(
+                        actions.state.value.move
+                            ?.preview,
+                        actions.state.value.move
+                            ?.error,
+                    )
+                    assertTrue(upstream.writes().isEmpty())
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
     @Test
     fun foreignFolderCannotSupplyBrowserHistory() =
         runHarnessTest {

@@ -142,8 +142,13 @@ another device may recur. Validate the block and its owner and athlete identitie
 folder is the folder containing it, so a copied folder may carry the same
 details. Preserve all description text outside the block. Prefer local intent
 on desktop and fall back to shared details when local intent is absent.
-On web, absent valid details must retain
-read-only fallbacks and refuse dependent edits with desktop guidance.
+On web, when complete valid shared details are unavailable for an owned folder,
+the user may choose its method and start browser-local history as an external
+plan. Move and delete use the desktop external-plan checks, with their hard
+blocks intact and intent-dependent checks advisory or omitted. The interface
+explains that full checks require a desktop edit or revision. When complete
+valid generated details later appear, the browser adopts them on load while
+preserving its local history.
 
 Do not backfill automatically: a plan gets a block on a later supported plan
 write. Folder description writes must follow the existing reservation,

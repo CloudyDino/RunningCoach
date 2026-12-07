@@ -41,6 +41,7 @@ import com.runningcoach.app.AthleteReads
 import com.runningcoach.app.PENDING_CALENDAR_EDIT
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.IntervalsApiException
+import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.Zone
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
@@ -569,6 +570,19 @@ internal fun ReadOnlyCalendar(
                         ?.let { Muted("Distance: ${LocalUnits.current.distanceWithUnit(it)}") }
                     if (editStatus.loading) Muted("Checking this workout…")
                     editStatus.error?.let { ErrorText(it) }
+                    if (editStatus.external) {
+                        Muted(
+                            "This plan's details aren't in intervals.icu yet, so it's checked as an outside plan. Edit or revise it once in the desktop app to enable full checks.",
+                        )
+                    }
+                    if (editStatus.needsMethod) {
+                        Muted(methodQuestion(null))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                            MethodId.entries.forEach { method ->
+                                AppButton(method.displayName, { actions.chooseMethod(method) })
+                            }
+                        }
+                    }
                     if (editStatus.needsHistory) {
                         Muted(
                             "RunningCoach on the web keeps its own record of your changes in this browser. Changes made in the desktop app, or before this browser's data was cleared, aren't known here.",

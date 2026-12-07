@@ -112,15 +112,26 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
                 BrowserCalendarEdits(editSession, journal)
             }
         val recovery = remember(session, store) { BrowserCalendarRecovery(session.ownerId, store, edits, editSession) }
+        val history = remember(session, store) { BrowserPlanHistory(editSession, store) }
         val actions =
             remember(session, store) {
-                BrowserCalendarActions(editSession, store, edits, BrowserPlanHistory(editSession, store), scope)
+                BrowserCalendarActions(editSession, store, edits, history, scope)
             }
         val preferences: suspend (String, Long?) -> AppPreferences? =
             remember(session, store) {
                 { athleteId, folderId ->
                     try {
-                        store.load(session.ownerId, preferenceReadResources(athleteId, session.ownerId, folderId))?.preferences
+                        val resources = preferenceReadResources(athleteId, session.ownerId, folderId)
+                        var preferences = store.load(session.ownerId, resources)?.preferences
+                        if (folderId != null && preferences?.plans?.get("$folderId")?.external == true) {
+                            when (val result = history.start(athleteId, folderId)) {
+                                BrowserPlanHistoryResult.Started, BrowserPlanHistoryResult.Existing -> Unit
+                                BrowserPlanHistoryResult.Busy -> println("Plan details refresh deferred: another change is in progress.")
+                                is BrowserPlanHistoryResult.Refused -> println("Plan details refresh refused: ${result.message}")
+                            }
+                            preferences = store.load(session.ownerId, resources)?.preferences
+                        }
+                        preferences
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {

@@ -257,6 +257,8 @@ class CalendarMoveUiTest {
                     override fun calendarLoaded(calendar: CalendarState) = Unit
 
                     override fun startHistory() = null
+
+                    override fun chooseMethod(method: com.runningcoach.domain.MethodId) = Unit
                 }
             val entry = chipOn(mar(5), 82, "Easy 5 mi")
             val state = CalendarState(month = YearMonth(2027, 3), weeks = weeksOf(entry))
@@ -288,6 +290,12 @@ class CalendarMoveUiTest {
                 }
                 onNodeWithText(
                     "Edit this plan in only one place at a time. Changes elsewhere between checking and saving may be overwritten.",
+                ).assertExists()
+                runOnIdle { editStatus = WebCalendarEditStatus(needsMethod = true, external = true) }
+                onNodeWithText(methodQuestion(null)).assertExists()
+                onNodeWithText(com.runningcoach.domain.MethodId.DANIELS.displayName).assertExists()
+                onNodeWithText(
+                    "This plan's details aren't in intervals.icu yet, so it's checked as an outside plan. Edit or revise it once in the desktop app to enable full checks.",
                 ).assertExists()
                 runOnIdle {
                     editStatus = WebCalendarEditStatus()

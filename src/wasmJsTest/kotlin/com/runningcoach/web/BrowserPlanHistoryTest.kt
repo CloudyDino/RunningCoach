@@ -5,8 +5,10 @@ import com.runningcoach.app.PlanDetailsBlock
 import com.runningcoach.data.ApiCredentials
 import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.IntervalsClient
+import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.ProgressionBasisRecord
+import com.runningcoach.domain.MethodId
 import com.runningcoach.testing.runHarnessTest
 import com.runningcoach.testing.upstream.SyntheticIntervals.API_KEY
 import com.runningcoach.testing.upstream.SyntheticIntervals.COACH
@@ -21,6 +23,52 @@ import kotlin.test.assertNull
 import kotlin.time.Instant
 
 class BrowserPlanHistoryTest {
+    @Test
+    fun externalHistoryUpgradesWhenSharedDetailsAppear() =
+        runHarnessTest {
+            initializeTimeZones()
+            withWriteHarness {
+                val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val now = { Instant.parse("2026-12-07T18:00:00Z") }
+                    val reads = AthleteReads(client, COACH, listOf(COACH, RUNNER), now, { TimeZone.UTC })
+                    reads.select(RUNNER)
+                    val store = BrowserPreferencesStore(databaseName)
+                    val history = BrowserPlanHistory(BrowserCalendarSession(client, reads, store, now), store)
+                    assertEquals(BrowserPlanHistoryResult.Started, history.start(RUNNER, PLAN_FOLDER, MethodId.DANIELS))
+                    val snapshot = requireNotNull(store.load(COACH))
+                    val external = snapshot.preferences.plans.getValue("$PLAN_FOLDER")
+                    assertEquals(PlanOrigin.EXTERNAL, external.origin)
+                    val changed = external.copy(movedWorkouts = mapOf(12L to "2026-12-09"))
+                    assertEquals(true, store.replace(snapshot, snapshot.preferences.copy(plans = mapOf("$PLAN_FOLDER" to changed))))
+                    val shared =
+                        PlanRecord(
+                            PLAN_FOLDER,
+                            COACH,
+                            RUNNER,
+                            "DANIELS",
+                            raceDate = "2027-03-01",
+                            raceDistanceMeters = 10000.0,
+                            requestedStartDate = "2026-12-07",
+                            runsPerWeek = 4,
+                            basis = ProgressionBasisRecord(currentVolume = 20.0),
+                            walksCounted = false,
+                        )
+                    upstream.edit { state ->
+                        val folder = requireNotNull(state.folders[COACH]?.get(PLAN_FOLDER))
+                        state.withFolder(COACH, folder.copy(description = PlanDetailsBlock.descriptionFor(shared, null)))
+                    }
+
+                    assertEquals(BrowserPlanHistoryResult.Started, history.start(RUNNER, PLAN_FOLDER))
+                    val upgraded = requireNotNull(store.load(COACH)).preferences.plans.getValue("$PLAN_FOLDER")
+                    assertEquals(shared.copy(movedWorkouts = changed.movedWorkouts, browserHistoryStartedOn = "2026-12-07"), upgraded)
+                    assertEquals(emptyList(), upstream.writes())
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
     @Test
     fun createsPartialHistoryOnlyForCompleteIdentityMatchedDetails() =
         runHarnessTest {
@@ -59,6 +107,16 @@ class BrowserPlanHistoryTest {
                     assertIs<BrowserPlanHistoryResult.Refused>(history.start(RUNNER, PLAN_FOLDER))
                     assertNull(store.load(COACH))
                     describe(record)
+                    upstream.edit { state ->
+                        val folder = requireNotNull(state.folders[COACH]?.get(PLAN_FOLDER))
+                        state.withFolder(COACH, folder.copy(athleteId = "foreign-owner"))
+                    }
+                    assertIs<BrowserPlanHistoryResult.Refused>(history.start(RUNNER, PLAN_FOLDER))
+                    assertNull(store.load(COACH))
+                    upstream.edit { state ->
+                        val folder = requireNotNull(state.folders[COACH]?.get(PLAN_FOLDER))
+                        state.withFolder(COACH, folder.copy(athleteId = COACH))
+                    }
                     assertEquals(BrowserPlanHistoryResult.Started, history.start(RUNNER, PLAN_FOLDER))
                     val stored = requireNotNull(store.load(COACH)).preferences.plans.getValue("$PLAN_FOLDER")
                     assertEquals(record.copy(browserHistoryStartedOn = "2026-12-07"), stored)

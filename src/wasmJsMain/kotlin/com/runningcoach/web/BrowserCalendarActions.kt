@@ -12,6 +12,7 @@ import com.runningcoach.app.readPlan
 import com.runningcoach.data.BrowserPendingWriteException
 import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.PreferenceResources
+import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.MoveCheck
 import com.runningcoach.domain.PlanDeviations
 import com.runningcoach.ui.CHANGE_BUSY
@@ -54,6 +55,7 @@ internal class BrowserCalendarActions(
     private var previewJob: Job? = null
     private var deleteJob: Job? = null
     private var generation = 0
+    private var externalMethod: MethodId? = null
 
     override fun calendarLoaded(calendar: CalendarState) {
         mutable.update {
@@ -71,6 +73,7 @@ internal class BrowserCalendarActions(
         previewJob?.cancel()
         deleteJob?.cancel()
         selected = entry
+        externalMethod = null
         mutable.value = calendar.copy(move = null, delete = null)
         status.value = WebCalendarEditStatus()
         val folderId = calendar.appliedPlanId ?: return
@@ -108,15 +111,36 @@ internal class BrowserCalendarActions(
                                 WebCalendarEditStatus(error = "This workout was changed outside RunningCoach on the web.")
                             } else if (history.available(athlete, folderId)) {
                                 WebCalendarEditStatus(needsHistory = true)
+                            } else if (history.owned(folderId)) {
+                                WebCalendarEditStatus(needsMethod = true, external = true)
                             } else {
                                 WebCalendarEditStatus(error = "Plan details are unavailable; this plan cannot yet be edited on the web.")
                             }
                         if (current == generation && session.selectedAthleteId.value == athlete) status.value = next
                     } else {
+                        if (local.preferences.plans["$folderId"]?.external == true) {
+                            when (val result = history.start(athlete, folderId)) {
+                                BrowserPlanHistoryResult.Started, BrowserPlanHistoryResult.Existing -> Unit
+                                BrowserPlanHistoryResult.Busy -> {
+                                    status.value = WebCalendarEditStatus(error = WRITE_BUSY)
+                                    return@safely
+                                }
+                                is BrowserPlanHistoryResult.Refused -> {
+                                    status.value = WebCalendarEditStatus(error = result.message)
+                                    return@safely
+                                }
+                            }
+                        }
                         prepare(entry, folderId, athlete, current)
                     }
                 }
             }
+    }
+
+    override fun chooseMethod(method: MethodId) {
+        if (!status.value.needsMethod || status.value.loading) return
+        externalMethod = method
+        status.value = WebCalendarEditStatus(needsHistory = true, external = true)
     }
 
     override fun startHistory(): Job? {
@@ -129,7 +153,7 @@ internal class BrowserCalendarActions(
         return scope
             .launch {
                 safely {
-                    when (val result = history.start(athlete, folderId)) {
+                    when (val result = history.start(athlete, folderId, externalMethod)) {
                         BrowserPlanHistoryResult.Started, BrowserPlanHistoryResult.Existing -> {
                             if (current == generation && athlete == session.selectedAthleteId.value) {
                                 prepare(entry, folderId, athlete, current)
@@ -169,7 +193,7 @@ internal class BrowserCalendarActions(
         val deleteStatus = edits.deletes.entryStatus(folderId, workout.id, athlete)
         if (current != generation || athlete != session.selectedAthleteId.value) return
         mutable.update { it.copy(today = today, move = move.copy(status = moveStatus), delete = delete.copy(status = deleteStatus)) }
-        status.value = WebCalendarEditStatus()
+        status.value = WebCalendarEditStatus(external = read.record?.external == true)
     }
 
     override fun openMovePicker() {

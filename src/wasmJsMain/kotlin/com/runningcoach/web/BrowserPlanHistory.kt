@@ -5,8 +5,10 @@ import com.runningcoach.app.PlanDetailsRead
 import com.runningcoach.app.WriteReservations
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.BrowserPreferencesStore
+import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferenceResources
+import com.runningcoach.domain.MethodId
 import com.runningcoach.domain.PlanType
 
 internal sealed interface BrowserPlanHistoryResult {
@@ -34,11 +36,13 @@ internal class BrowserPlanHistory(
         folderId: Long,
     ): Boolean = details(athleteId, folderId) != null
 
+    suspend fun owned(folderId: Long): Boolean = session.ownerFolders().singleOrNull { it.id == folderId }?.athleteId == session.ownerId
+
     private suspend fun details(
         athleteId: String,
         folderId: Long,
     ): PlanRecord? {
-        val folder = session.ownerFolders().firstOrNull { it.id == folderId }
+        val folder = session.ownerFolders().singleOrNull { it.id == folderId }
         val shared =
             (
                 PlanDetailsBlock.read(
@@ -61,6 +65,7 @@ internal class BrowserPlanHistory(
     suspend fun start(
         athleteId: String,
         folderId: Long,
+        externalMethod: MethodId? = null,
     ): BrowserPlanHistoryResult {
         val epoch = session.selectionEpoch
         return session.writes.runOrBusy(athleteId, BrowserPlanHistoryResult.Busy) {
@@ -78,24 +83,39 @@ internal class BrowserPlanHistory(
             val snapshot = store.load(session.ownerId, resources)
             val previous = snapshot?.preferences
             val existing = previous?.plans?.get("$folderId")
-            if (existing != null) {
-                return@runOrBusy if (existing.ownerId == session.ownerId && existing.athleteId == athleteId) {
-                    BrowserPlanHistoryResult.Existing
-                } else {
-                    BrowserPlanHistoryResult.Refused("This plan's browser history belongs to another athlete.")
-                }
+            if (existing != null && (existing.ownerId != session.ownerId || existing.athleteId != athleteId)) {
+                return@runOrBusy BrowserPlanHistoryResult.Refused("This plan's browser history belongs to another athlete.")
             }
             val shared = details(athleteId, folderId)
-            if (shared == null) {
+            if (shared == null && (existing == null && externalMethod == null || !owned(folderId))) {
                 return@runOrBusy BrowserPlanHistoryResult.Refused(
-                    "Plan details are unavailable. Edit this plan in the desktop app before editing it on the web.",
+                    "Plan details are unavailable or the folder is not owned by this account.",
                 )
             }
             if (session.selectedAthleteId.value != athleteId || session.selectionEpoch != epoch) {
                 return@runOrBusy BrowserPlanHistoryResult.Refused("The selected athlete changed. Open the workout again.")
             }
-            val preferences = (previous ?: AppPreferences(ownerAthleteId = session.ownerId))
-            val next = preferences.copy(plans = preferences.plans + ("$folderId" to shared.copy(browserHistoryStartedOn = "$today")))
+            if (existing != null && (shared == null || !existing.external)) return@runOrBusy BrowserPlanHistoryResult.Existing
+            val chosen =
+                if (existing != null && shared != null) {
+                    shared.copy(
+                        movedEvents = existing.movedEvents,
+                        movedWorkouts = existing.movedWorkouts,
+                        acceptedDeviations = existing.acceptedDeviations,
+                        deletedWorkouts = existing.deletedWorkouts,
+                        browserHistoryStartedOn = existing.browserHistoryStartedOn,
+                    )
+                } else {
+                    shared
+                        ?: PlanRecord(folderId, session.ownerId, athleteId, checkNotNull(externalMethod).name, origin = PlanOrigin.EXTERNAL)
+                }
+            val preferences = previous ?: AppPreferences(ownerAthleteId = session.ownerId)
+            val next =
+                preferences.copy(
+                    plans =
+                        preferences.plans +
+                            ("$folderId" to chosen.copy(browserHistoryStartedOn = chosen.browserHistoryStartedOn ?: "$today")),
+                )
             val saved =
                 if (snapshot == null) {
                     store.createAfterHistoryVerified(next)

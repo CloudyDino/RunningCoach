@@ -5,11 +5,17 @@ the code that implements it and the test that pins it. Sources are cited by book
 
 ## Shared plan details and browser editing requirements
 
-The folder description block shares plan intent across devices when a plan is created, revised or realigned.
+The folder description block shares plan intent across devices when a plan is created, revised, realigned or its goal is edited.
 Moved workout dates, accepted deviations,
 event-to-workout dropped-link mappings, deletion bookkeeping and the write journal stay device-local. A record
 recovered from the folder is not evidence that local history exists. Updating the block on subsequent plan-detail
-edits remains necessary; until then the shared details can be stale.
+edits is guarded and verified; if it fails, local changes remain and a notice says shared details are stale.
+
+On the web, an owned folder without complete valid shared details can be checked as an external plan after the user
+chooses its training method and starts browser-local history. The same external-plan checks and hard blocks as desktop
+apply; missing generated intent is not guessed. The workout card explains this limitation. On a later load, complete
+valid generated details replace the external intent while keeping that browser's moves, accepted deviations, dropped
+links, deletions and history start date. Desktop-only away periods remain unknown on the web.
 
 Planned detail edits must PUT every field from the matching folder in a fresh folder-list GET, changing only the
 description, then compare every field on read-back. Folder responses can include a share token; do not log or persist
