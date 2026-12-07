@@ -24,6 +24,7 @@ import com.runningcoach.testing.upstream.SyntheticIntervals.STRANGER
 import com.runningcoach.ui.OAuthRedirect
 import com.runningcoach.ui.SignInHolder
 import io.ktor.client.engine.HttpClientEngine
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -279,6 +280,27 @@ class BrowserSignInTest {
                 assertNull(tab.holder.state.value.session)
                 assertTrue(upstream.tokenRevoked())
                 assertEquals("Bearer $freshToken", upstream.requests.last().header("Authorization"))
+                assertTrue(tab.session.entries.isEmpty())
+            }
+        }
+
+    @Test
+    fun aTokenIssuedAsTheUserCancelsIsRevokedInsteadOfSaved() =
+        runHarnessTest {
+            val upstream = SyntheticIntervals.upstream().apply { grant() }
+            val entered = CompletableDeferred<Unit>()
+            upstream.script("GET", "/athlete/$COACH", behavior = Faults.pause(entered, CompletableDeferred<Unit>()))
+            upstream.serveFetchWithClientEngine { engine ->
+                val tab = Profile(engine, this).tab(pages)
+                val signIn = tab.holder.finishOAuth(OAuthAuthorization("synthetic-code", "synthetic-verifier"))
+                entered.await()
+
+                tab.holder.cancelOAuth()
+                signIn.join()
+
+                assertTrue(upstream.tokenRevoked())
+                assertNull(tab.holder.state.value.session)
+                assertFalse(tab.holder.state.value.oauthConnecting)
                 assertTrue(tab.session.entries.isEmpty())
             }
         }
