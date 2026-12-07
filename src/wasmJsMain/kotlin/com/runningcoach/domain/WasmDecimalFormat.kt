@@ -14,13 +14,20 @@ private fun rounded(
 
 actual fun formatDecimal(value: Double): String = rounded(value, 2, fixed = false, preserveNegativeZero = false)
 
-actual fun formatOneDecimal(value: Double): String =
+private fun fixedDecimal(
+    value: Double,
+    scale: Int,
+): String =
     when {
         value.isNaN() -> "NaN"
         value == Double.POSITIVE_INFINITY -> "Infinity"
         value == Double.NEGATIVE_INFINITY -> "-Infinity"
-        else -> rounded(value, 1, fixed = true, preserveNegativeZero = true)
+        else -> rounded(value, scale, fixed = true, preserveNegativeZero = true)
     }
+
+actual fun formatOneDecimal(value: Double): String = fixedDecimal(value, 1)
+
+internal actual fun formatThreeDecimal(value: Double): String = fixedDecimal(value, 3)
 
 actual fun distanceFigure(
     metres: Double,

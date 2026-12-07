@@ -330,7 +330,7 @@ Sources: the intervals.icu OpenAPI at https://intervals.icu/api/v1/docs (`update
 `SportSettings.threshold_pace`); forum.intervals.icu "API access to Intervals.icu" (t/609, the partial-body PUT by id
 or type), "[Not a bug] Run threshold_pace units" (t/123710, m/s) and t/130706 (a `{"threshold_pace": …}` PUT sets it).
 See [QualityRules.kt](/src/commonMain/kotlin/com/runningcoach/domain/rules/QualityRules.kt),
-[ThresholdWriter.kt](/src/main/kotlin/com/runningcoach/app/ThresholdWriter.kt),
+[ThresholdWriter.kt](/src/commonMain/kotlin/com/runningcoach/app/ThresholdWriter.kt),
 [RulesEngineTest.kt](/src/test/kotlin/com/runningcoach/domain/RulesEngineTest.kt) and
 [ThresholdWriterTest.kt](/src/test/kotlin/com/runningcoach/app/ThresholdWriterTest.kt).
 

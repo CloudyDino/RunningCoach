@@ -88,6 +88,8 @@ actual fun distanceFigure(
 /** [value] with exactly one decimal place (`3.0`, `2.2`). */
 actual fun formatOneDecimal(value: Double): String = String.format(Locale.ROOT, "%.1f", value)
 
+internal actual fun formatThreeDecimal(value: Double): String = String.format(Locale.ROOT, "%.3f", value)
+
 internal actual fun roundIntegralDecimal(
     value: Double,
     mode: DecimalRounding,

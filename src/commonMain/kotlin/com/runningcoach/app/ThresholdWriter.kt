@@ -6,13 +6,12 @@ import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.VerificationReport
-import kotlinx.datetime.toKotlinLocalDate
-import java.util.Locale
+import com.runningcoach.domain.formatThreeDecimal
 import kotlin.math.abs
 
 /** Writes an athlete's Run threshold pace to intervals.icu, only ever after the user confirmed it, and reads it back. */
 class ThresholdWriter(
-    private val session: AthleteSession,
+    private val session: ThresholdSession,
 ) {
     /**
      * Under [athleteId]'s write lock, first checks that [write] still holds: the athlete's first Run sport-settings
@@ -88,14 +87,10 @@ class ThresholdWriter(
                 abs(setting - write.settingSecPerMi) <= SETTING_TOLERANCE_SEC_PER_MI
             }
         if (!unchanged) return false
-        val today = session.today(session.trainingPlan(athleteId))
-        val prefs = session.services.preferencesIo("read") { it.load() }
-        val athleteSettings = prefs.settings(athleteId)
-        val window = session.windowActivities(athleteId, today, athleteSettings.hardEffortActivityIds)
-        return currentAnchor(window.runs, athleteSettings, today.toKotlinLocalDate()) == write.anchor
+        return session.currentThresholdAnchor(athleteId) == write.anchor
     }
 
-    private fun mps(value: Double): String = String.format(Locale.ROOT, "%.3f", value)
+    private fun mps(value: Double): String = formatThreeDecimal(value)
 
     companion object {
         /** How far, in m/s, the read-back threshold pace may be from the sent one and still count as written. */

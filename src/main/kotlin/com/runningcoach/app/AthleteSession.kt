@@ -4,6 +4,7 @@ import com.runningcoach.data.AthleteDto
 import com.runningcoach.data.IntervalsClient
 import com.runningcoach.data.TrainingPlanDto
 import com.runningcoach.domain.Analytics
+import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CalendarEventRanges
 import com.runningcoach.domain.EventSpans
@@ -52,7 +53,8 @@ class AthleteSession(
     /** The gate every intervals.icu write sequence runs under. */
     override val writes: WriteAccess = WriteCoordinator(),
 ) : Closeable,
-    SelectedAthleteSession {
+    SelectedAthleteSession,
+    ThresholdSession {
     init {
         requireValidIds(athleteIds)
     }
@@ -119,6 +121,13 @@ class AthleteSession(
      */
     fun athleteToday(plan: TrainingPlanDto): LocalDate? =
         athleteDateAt(plan.timezone, services.clock.instant().toKotlinInstant())?.toJavaLocalDate()
+
+    override suspend fun currentThresholdAnchor(athleteId: String): AnchorCandidate? {
+        val today = today(trainingPlan(athleteId))
+        val settings = services.preferencesIo("read") { it.load() }.settings(athleteId)
+        val window = windowActivities(athleteId, today, settings.hardEffortActivityIds)
+        return currentAnchor(window.runs, settings, today.toKotlinLocalDate())
+    }
 
     /**
      * The first day [athleteId]'s plan may be changed on [today], their own today: [today], or tomorrow once they have a

@@ -9,6 +9,9 @@ expect fun formatDecimal(value: Double): String
 /** [value] with exactly one decimal place (`3.0`, `2.2`). */
 expect fun formatOneDecimal(value: Double): String
 
+/** [value] with exactly three decimal places. */
+internal expect fun formatThreeDecimal(value: Double): String
+
 /**
  * [metres] in [unit] as a title states a run's distance: one decimal in miles, or up to one decimal in kilometres.
  */
