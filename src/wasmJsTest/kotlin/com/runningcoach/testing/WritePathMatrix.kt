@@ -196,6 +196,7 @@ internal class WritePathMatrix<R>(
         val faults =
             listOf(
                 Faults.landThenDisconnect(),
+                Faults.landThenFail(422),
                 Faults.landThenFail(502),
                 Faults.landThenFail(504),
                 Faults.landThenCloudflare(524),

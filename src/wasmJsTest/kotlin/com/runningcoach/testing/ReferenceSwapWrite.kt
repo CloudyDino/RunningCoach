@@ -149,7 +149,8 @@ internal class ReferenceSwapWrite(
                 return when {
                     landedHere && unsafe != Unsafe.PARTIAL_WRITE_AS_FAILED -> WriteOutcome.UNCERTAIN
                     response.status >= 500 && unsafe != Unsafe.SERVER_ERROR_AS_FAILED -> WriteOutcome.UNCERTAIN
-                    // Definitely not applied and nothing else landed: undo the recorded intent.
+                    response.status in 400..499 && unsafe != Unsafe.PARTIAL_WRITE_AS_FAILED -> WriteOutcome.UNCERTAIN
+                    // The unsafe variant assumes a rejected request could not have landed.
                     undoOnRejection -> if (unrecord(tab)) WriteOutcome.FAILED else WriteOutcome.UNCERTAIN
                     else -> WriteOutcome.FAILED
                 }

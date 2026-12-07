@@ -127,6 +127,9 @@ while its outcome is unresolved. The cancellation scenario verifies lock
 release, no second POST before the original lands, and reconciliation after
 it lands. It also sends an unrelated synthetic athlete write, but does not yet
 prove that a production operation using the preference store can proceed.
+Separate reference tests require explicit confirmation before retrying a
+missing result and refuse to treat an externally edited matching identity as
+missing. This confirmation is a test stand-in, not a production UI.
 `WritePathMatrixSelfTest` runs deliberately unsafe variants, including
 premature replay while the first POST is paused, and checks that the scenario
 meant to catch each one fails.

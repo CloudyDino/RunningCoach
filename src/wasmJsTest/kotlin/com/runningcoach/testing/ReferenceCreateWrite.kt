@@ -19,6 +19,7 @@ import com.runningcoach.testing.upstream.UpstreamTransportFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.builtins.ListSerializer
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -101,8 +102,7 @@ internal class ReferenceCreateWrite(
             if (preferences.settings(RUNNER).awayPeriods.none { it == away }) return WriteOutcome.BLOCKED
             val fresh = attemptOrNull { readSpan() } ?: return WriteOutcome.UNCERTAIN
             if (fresh != reviewed) return WriteOutcome.STALE
-            val matches = fresh.count(::matches)
-            if (matches == 1 && unsafe != Unsafe.IGNORES_EXISTING) {
+            if (fresh.count(::hasIdentity) == 1 && fresh.any(::matches) && unsafe != Unsafe.IGNORES_EXISTING) {
                 return if (attemptOrNull { records.finishPending(stored.revision, intent) } == true) {
                     WriteOutcome.SUCCEEDED
                 } else {
@@ -115,19 +115,14 @@ internal class ReferenceCreateWrite(
         val snapshot = attemptOrNull { tab.store.load(COACH) } ?: return WriteOutcome.BLOCKED
         val fresh = attemptOrNull { readSpan() } ?: return WriteOutcome.FAILED
         if (fresh != reviewed) return WriteOutcome.STALE
+        val identified = fresh.filter(::hasIdentity)
+        if (identified.size > 1 || identified.singleOrNull()?.let { !matches(it) } == true) return WriteOutcome.BLOCKED
         val recorded = record(tab, snapshot) ?: return WriteOutcome.FAILED
         if (attemptOrNull { records.beginPending(recorded.revision, intent) } != true) return WriteOutcome.UNCERTAIN
 
         if (fresh.none(::matches) || unsafe == Unsafe.IGNORES_EXISTING) {
             val response = post()
             if (response == null || !response.isSuccess || !readable(response)) {
-                if (response != null &&
-                    response.status in 400..499
-                ) {
-                    val pending = attemptOrNull { records.load() } ?: return WriteOutcome.UNCERTAIN
-                    if (attemptOrNull { records.finishPending(pending.revision, intent) } != true) return WriteOutcome.UNCERTAIN
-                    return if (unrecord(tab)) WriteOutcome.FAILED else WriteOutcome.UNCERTAIN
-                }
                 val landed =
                     if (unsafe == Unsafe.BLIND_RETRY) {
                         post()?.let { it.isSuccess && readable(it) } ?: false
@@ -139,12 +134,30 @@ internal class ReferenceCreateWrite(
             }
         }
         val readBack = attemptOrNull { readSpan() } ?: return WriteOutcome.UNCERTAIN
-        if (readBack.count(::matches) != 1) return WriteOutcome.UNCERTAIN
+        if (readBack.count(::hasIdentity) != 1 || readBack.none(::matches)) return WriteOutcome.UNCERTAIN
         val pending = attemptOrNull { records.load() } ?: return WriteOutcome.UNCERTAIN
         return if (attemptOrNull { records.finishPending(pending.revision, intent) } == true) {
             WriteOutcome.SUCCEEDED
         } else {
             WriteOutcome.UNCERTAIN
+        }
+    }
+
+    /** Test-only stand-in for an explicit confirmation after the user checks intervals.icu. */
+    suspend fun confirmMissingAfterUserCheck(
+        tab: HarnessTab,
+        confirmed: Boolean,
+    ): Boolean {
+        if (!confirmed) return false
+        return tab.guarded(athleteId, false) {
+            val records = BrowserRecordStore(tab.harness.databaseName)
+            val stored = attemptOrNull { records.load() } ?: return@guarded false
+            if (stored.pending != intent) return@guarded false
+            val preferences = attemptOrNull { BrowserPreferencesCodec.decode(stored.payload, COACH) } ?: return@guarded false
+            if (preferences.settings(RUNNER).awayPeriods.none { it == away }) return@guarded false
+            val events = attemptOrNull { readSpan() } ?: return@guarded false
+            if (events.any(::hasIdentity)) return@guarded false
+            attemptOrNull { records.finishPending(stored.revision, intent) } == true
         }
     }
 
@@ -177,16 +190,6 @@ internal class ReferenceCreateWrite(
         return if (attemptOrNull { tab.store.replace(snapshot, updated) } == true) attemptOrNull { tab.store.load(COACH) } else null
     }
 
-    private suspend fun unrecord(tab: HarnessTab): Boolean {
-        val current = attemptOrNull { tab.store.load(COACH) } ?: return false
-        val settings = current.preferences.settings(RUNNER)
-        val restored = settings.copy(awayPeriods = settings.awayPeriods.filterNot { it.id == away.id })
-        return attemptOrNull {
-            tab.store.replace(current, current.preferences.copy(athletes = current.preferences.athletes + (RUNNER to restored)))
-        } ==
-            true
-    }
-
     /** Before the event exists, adds a note in its span; once it exists, renames it so it no longer matches. */
     override fun makeStale(
         state: UpstreamState,
@@ -211,6 +214,7 @@ internal class ReferenceCreateWrite(
                 .count(::matches),
             "The away event is missing or duplicated",
         )
+        assertNull(checkNotNull(BrowserRecordStore(harness.databaseName).load()).pending, "A successful create still has a pending intent")
         verifyHistory(harness)
     }
 
@@ -229,12 +233,14 @@ internal class ReferenceCreateWrite(
         assertTrue(stored.settings(RUNNER).awayPeriods.any { it.id == away.id }, "The away period is not recorded")
     }
 
+    private fun hasIdentity(event: EventDto): Boolean = event.description == span.description
+
     private fun matches(event: EventDto): Boolean =
-        event.category == span.category.name &&
+        hasIdentity(event) &&
+            event.category == span.category.name &&
             event.startDateLocal == span.startDateLocal &&
             event.endDateLocal == span.endDateLocal &&
-            event.name == span.name &&
-            event.description == span.description
+            event.name == span.name
 
     private suspend fun readSpan(): List<EventDto> {
         val response = fetchUpstream("GET", "$eventsRoute?oldest=2027-01-10&newest=2027-01-12", credential)
