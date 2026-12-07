@@ -30,14 +30,6 @@ import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.cardTitle
 
 /**
- * What the Realign card does, under its title (SPEC §4), in one line (QA-26): a Race plan's [raceKept] keeps its race;
- * the options of a Base or Maintenance plan say the rest.
- */
-internal fun realignText(raceKept: Boolean): String =
-    "Rebuilds the plan from its next day to fit your current fitness" +
-        if (raceKept) ", keeping its race and rebuilding its taper." else "."
-
-/**
  * The Realign card [holder] shows (SPEC AC 133–148, 226): the editable race date of a Race plan or the options of a Base
  * or Maintenance plan, the verdict, the weekly chart and the biggest changes ([holder]'s chart), its notes and failing
  * checks, what Apply rewrites in [athleteName]'s intervals.icu ([ApplyRewrites]), then Apply, Reject, and the

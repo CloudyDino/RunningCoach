@@ -42,9 +42,9 @@ class ThemeTokenScanTest {
         val spanBar = uiSource("components/Data.kt")
         listOf("ext.spanLightAlpha", "ext.spanHatch").forEach { assertTrue(it in spanBar, "SpanBar reads $it") }
         // SpanBar draws neither unless asked, so the calendar must pass each span's own flags.
-        val screen = uiSource("CalendarScreen.kt")
+        val screen = uiSource("CalendarGrid.kt")
         listOf("light", "hatched").forEach { flag ->
-            assertTrue(Regex("""\b$flag\s*=\s*\w+\.$flag\b""").containsMatchIn(screen), "CalendarScreen passes $flag")
+            assertTrue(Regex("""\b$flag\s*=\s*\w+\.$flag\b""").containsMatchIn(screen), "the calendar grid passes $flag")
         }
         // The light tint is half the usual one, and the hatch is the holiday colour itself, in both schemes.
         for (colors in listOf(DarkExtended, LightExtended)) {

@@ -1,5 +1,6 @@
 package com.runningcoach.ui
 
+import androidx.compose.runtime.getValue
 import com.runningcoach.data.AwayPeriodRecord
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CalendarSpan
@@ -48,3 +49,6 @@ internal fun awayPeriodDates(span: CalendarSpan): String =
     } else {
         "${span.first.format(Dates.weekdayDayMonthYear)} – ${span.last.format(Dates.weekdayDayMonthYear)}"
     }
+
+/** The availability menu, most restrictive first, as a new period starts at Unavailable. */
+internal val AVAILABILITY_CHOICES = Availability.entries.reversed()

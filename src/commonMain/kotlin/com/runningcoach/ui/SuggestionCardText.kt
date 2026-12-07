@@ -1,5 +1,6 @@
 package com.runningcoach.ui
 
+import androidx.compose.runtime.getValue
 import com.runningcoach.app.ReplaceInfo
 import com.runningcoach.app.shortReason
 import com.runningcoach.domain.ProposedChange

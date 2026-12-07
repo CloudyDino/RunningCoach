@@ -105,3 +105,9 @@ internal fun categoryOf(kind: SpanKind): AvailabilityCategory =
         SpanKind.HOLIDAY -> AvailabilityCategory.HOLIDAY
         SpanKind.AWAY -> error("An away period is not an intervals.icu event")
     }
+
+/** The types an entry may take, as the editor offers them (availability SPEC AC 11). */
+internal val SPAN_KINDS = listOf(SpanKind.SICK, SpanKind.INJURED, SpanKind.HOLIDAY)
+
+/** The availabilities an entry may take, most restrictive first, as a new entry starts at Unavailable (AC 10, 11). */
+internal val AVAILABILITIES = listOf(Availability.UNAVAILABLE, Availability.LIMITED, Availability.NORMAL)

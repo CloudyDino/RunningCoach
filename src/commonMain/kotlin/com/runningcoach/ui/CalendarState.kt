@@ -1,5 +1,6 @@
 package com.runningcoach.ui
 
+import androidx.compose.runtime.getValue
 import com.runningcoach.app.DeletePreview
 import com.runningcoach.app.MoveEntryStatus
 import com.runningcoach.app.MovePreview

@@ -1,5 +1,6 @@
 package com.runningcoach.ui
 
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.runningcoach.domain.DistanceUnit
 import com.runningcoach.domain.METERS_PER_MILE

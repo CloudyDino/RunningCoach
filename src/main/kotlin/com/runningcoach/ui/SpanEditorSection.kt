@@ -22,12 +22,6 @@ import com.runningcoach.ui.components.Segmented
 import com.runningcoach.ui.components.Tone
 import com.runningcoach.ui.theme.Spacing
 
-/** The types an entry may take, as the editor offers them (availability SPEC AC 11). */
-private val SPAN_KINDS = listOf(SpanKind.SICK, SpanKind.INJURED, SpanKind.HOLIDAY)
-
-/** The availabilities an entry may take, most restrictive first, as a new entry starts at Unavailable (AC 10, 11). */
-private val AVAILABILITIES = listOf(Availability.UNAVAILABLE, Availability.LIMITED, Availability.NORMAL)
-
 /**
  * The span editor (availability SPEC AC 10–18, 26–30, 33, 40): type, first and last day, availability, a Limited day's
  * max minutes, a note, the "Overlaps:" line, what the last save said, then Save and Cancel.

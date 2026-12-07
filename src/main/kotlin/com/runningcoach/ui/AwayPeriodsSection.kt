@@ -51,6 +51,3 @@ fun AwayPeriodForm(holder: AwayPeriodsHolder) {
         }
     }
 }
-
-/** The availability menu, most restrictive first, as a new period starts at Unavailable. */
-private val AVAILABILITY_CHOICES = Availability.entries.reversed()
