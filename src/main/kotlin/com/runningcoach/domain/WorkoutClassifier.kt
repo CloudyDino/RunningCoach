@@ -93,30 +93,11 @@ object WorkoutClassifier {
 
     private val QUALITY_ZONES = setOf(Zone.T, Zone.I, Zone.R, Zone.SUB_T)
 
-    // Hardest first: the zone a workout is shown in is the first of these any of its steps is in.
-    private val MAIN_ZONE_ORDER = listOf(Zone.I, Zone.R, Zone.T, Zone.SUB_T, Zone.M)
-
-    // Step labels that name the step's pace zone, as the generator writes them.
-    private val LABELLED_ZONES =
-        mapOf(
-            StepLabels.EASY to Zone.E,
-            StepLabels.LONG to Zone.E,
-            StepLabels.WARM_UP to Zone.E,
-            StepLabels.COOL_DOWN to Zone.E,
-            StepLabels.JOG to Zone.E,
-            StepLabels.WALK to Zone.E,
-            StepLabels.WALK_BACK to Zone.E,
-            StepLabels.T to Zone.T,
-            StepLabels.I to Zone.I,
-            StepLabels.R to Zone.R,
-            StepLabels.SUB_T to Zone.SUB_T,
-        )
-
     /**
      * Starts the label of the step that marks a rule 8 long-run cut as applied; the report's start date follows in
      * words, since intervals.icu would read digits in a label as an amount. The marked step stays at the E band.
      */
-    const val INJURY_CUT_LABEL = "injury cut"
+    const val INJURY_CUT_LABEL = WorkoutZones.INJURY_CUT_LABEL
 
     /**
      * [workouts] dated from [folder]'s start and classified under [method]; no workouts when the folder has no start.
@@ -231,7 +212,7 @@ object WorkoutClassifier {
     fun isLabelledRace(workout: PlanWorkout): Boolean = mentions(workout, StepLabels.RACE)
 
     /** Whether [leaf]'s label contains `race` (case-insensitive). */
-    fun isRaceLeaf(leaf: LeafStep): Boolean = leaf.label.orEmpty().contains(StepLabels.RACE, ignoreCase = true)
+    fun isRaceLeaf(leaf: LeafStep): Boolean = WorkoutZones.isRaceLeaf(leaf)
 
     /**
      * Whether every workout of [workouts] has readable steps, each with an amount and a zone named by its label or
@@ -247,34 +228,13 @@ object WorkoutClassifier {
      * Whether [leaf]'s zone, or that it is a race step, is read from its label or rest intensity, paced or not: an
      * unpaced step with no zone label could be quality work that would otherwise count as easy.
      */
-    fun isLabelled(leaf: LeafStep): Boolean = isRaceLeaf(leaf) || (fixedZone(leaf) ?: labelledZone(leaf)) != null
+    fun isLabelled(leaf: LeafStep): Boolean = WorkoutZones.isLabelled(leaf)
 
     /**
      * The pace [workouts]' steps labelled with each zone carry most often, the first on a tie: the plan's own paces,
      * whatever anchor they came from.
      */
-    fun labelledPaces(workouts: List<PlanWorkout>): Map<Zone, PaceBand> =
-        workouts
-            .flatMap { it.doc?.leaves().orEmpty() }
-            .filter { fixedZone(it) == null }
-            .mapNotNull { leaf -> leaf.pace?.let { pace -> labelledZone(leaf)?.let { it to pace } } }
-            .groupBy({ it.first }, { it.second })
-            .mapValues { (_, paces) ->
-                paces
-                    .groupingBy { it }
-                    .eachCount()
-                    .maxBy { it.value }
-                    .key
-            }
-
-    private fun labelledZone(leaf: LeafStep): Zone? =
-        LABELLED_ZONES.entries.firstOrNull { leaf.hasLabel(it.key) }?.value
-            ?: Zone.E.takeIf { isInjuryCutMarker(leaf) }
-
-    private fun isInjuryCutMarker(leaf: LeafStep): Boolean {
-        val label = leaf.label.orEmpty().trim()
-        return label.startsWith(INJURY_CUT_LABEL, ignoreCase = true)
-    }
+    fun labelledPaces(workouts: List<PlanWorkout>): Map<Zone, PaceBand> = WorkoutZones.labelledPaces(workouts)
 
     /**
      * Ascending indices of full weeks with volume in which some LONG run fails the method's long-run share
@@ -410,13 +370,13 @@ object WorkoutClassifier {
      * substring (AC 10), so strides at the R band never count as R work; else the zone its label names, E for a step
      * whose label names none (a race step, or one written outside the app).
      */
-    fun leafZone(leaf: LeafStep): Zone = fixedZone(leaf) ?: labelledZone(leaf) ?: Zone.E
+    fun leafZone(leaf: LeafStep): Zone = WorkoutZones.leafZone(leaf)
 
     /** The zone a workout of [steps] is shown in: its hardest labelled zone, else E; strides alone leave an easy run easy. */
     fun mainZone(steps: List<StepNode>): Zone = mainZoneOf(WorkoutDoc(steps).leaves().map(::leafZone).toSet())
 
     /** The hardest of [zones] a workout is shown in, I first, then R, T, sub-T and M; E when none of them is there. */
-    fun mainZoneOf(zones: Set<Zone>): Zone = MAIN_ZONE_ORDER.firstOrNull { it in zones } ?: Zone.E
+    fun mainZoneOf(zones: Set<Zone>): Zone = WorkoutZones.mainZoneOf(zones)
 
     /**
      * [leaf]'s zone read from its pace: REST, STRIDE or HILL as [leafZone] reads them, else the [bands] band whose
@@ -425,21 +385,5 @@ object WorkoutClassifier {
     fun leafZone(
         leaf: LeafStep,
         bands: MethodBands?,
-    ): Zone {
-        fixedZone(leaf)?.let { return it }
-        val pace = leaf.pace
-        if (bands == null || pace == null) return Zone.E
-        return bands
-            .byZone()
-            .minBy { (_, band) -> abs(band.midSecPerMi - pace.midSecPerMi) }
-            .first
-    }
-
-    private fun fixedZone(leaf: LeafStep): Zone? {
-        val label = leaf.label.orEmpty()
-        return when {
-            leaf.intensity == StepIntensity.REST -> Zone.REST
-            else -> WorkoutEncodability.labelZone(label)
-        }
-    }
+    ): Zone = WorkoutZones.leafZone(leaf, bands)
 }
