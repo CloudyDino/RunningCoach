@@ -24,10 +24,9 @@ internal data class ReadOnlyDashboard(
     val athleteName: String,
     val state: DashboardState,
     val historyMissing: Boolean,
-    val preferredUnits: Units,
 )
 
-private fun preferredUnits(preference: String?): Units = if (preference == "meters") Units.KILOMETRES else Units.MILES
+internal fun preferredUnits(preference: String?): Units = if (preference == "meters") Units.KILOMETRES else Units.MILES
 
 /** Builds read-only views from one captured athlete; network and preference errors are returned to the caller. */
 internal class ReadOnlyViews(
@@ -113,7 +112,6 @@ internal class ReadOnlyViews(
             }
         return ReadOnlyDashboard(
             athleteName = athlete.name ?: athlete.id,
-            preferredUnits = preferredUnits(athlete.measurementPreference),
             historyMissing = prefs == null || (planId != null && record == null),
             state =
                 DashboardState(
@@ -134,7 +132,7 @@ internal class ReadOnlyViews(
     suspend fun calendar(
         athleteId: String,
         month: YearMonth?,
-    ): Triple<String, CalendarState, Units> {
+    ): Pair<String, CalendarState> {
         val athlete = reads.athlete(athleteId)
         val plan = reads.trainingPlan(athleteId)
         val today = reads.today(plan)
@@ -181,8 +179,7 @@ internal class ReadOnlyViews(
                         )
                     }
                 }
-        return Triple(
-            athlete.name ?: athlete.id,
+        return (athlete.name ?: athlete.id) to
             CalendarState(
                 appliedPlanId = planId,
                 selectedFolderId = planId,
@@ -191,8 +188,6 @@ internal class ReadOnlyViews(
                 weeks = weeks,
                 awayUnreadable = prefs == null || (planId != null && record == null),
                 error = planFailure,
-            ),
-            preferredUnits(athlete.measurementPreference),
-        )
+            )
     }
 }

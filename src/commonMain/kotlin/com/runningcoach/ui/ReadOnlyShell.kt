@@ -94,6 +94,9 @@ internal fun ReadOnlyShell(
 
     fun report(error: IntervalsApiException): String {
         println("Read failed: IntervalsApiException HTTP ${error.status ?: "network"}")
+        if (!signInState.oauth && error.status in listOf(401, 403)) {
+            return "intervals.icu refused the API key (HTTP ${error.status}). Disconnect in Settings and connect again with a current key."
+        }
         return readLoadErrorText(error, signInState.oauth, reads.athleteIds.drop(1), signInState::nameOf)
             .replace("Settings → Account", "Settings")
     }
@@ -101,6 +104,20 @@ internal fun ReadOnlyShell(
         remember(reads, preferences, signInState.oauth, signInState.athleteNames) {
             ReadOnlyViews(reads, preferences, { Clock.System.now() }, ::report)
         }
+
+    LaunchedEffect(reads) {
+        if (!unitsChosen) {
+            try {
+                val owner = inSession(sessionScope) { reads.athlete(reads.ownerId) }
+                if (!unitsChosen) units = preferredUnits(owner.measurementPreference)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                println("Could not read owner units: ${e::class.simpleName}")
+                if (!unitsChosen) unitsError = "Could not read your distance units from intervals.icu; choose them here."
+            }
+        }
+    }
 
     LaunchedEffect(reads, athlete, tab, month, refresh) {
         error = null
@@ -113,13 +130,11 @@ internal fun ReadOnlyShell(
                     inSession(sessionScope) { views.dashboard(athlete) }.let {
                         name = it.athleteName
                         dashboard = it
-                        if (!unitsChosen) units = it.preferredUnits
                     }
                 ReadOnlyTab.CALENDAR ->
-                    inSession(sessionScope) { views.calendar(athlete, month) }.let { (n, state, preferred) ->
+                    inSession(sessionScope) { views.calendar(athlete, month) }.let { (n, state) ->
                         name = n
                         calendar = state
-                        if (!unitsChosen) units = preferred
                     }
                 ReadOnlyTab.SETTINGS -> Unit
             }

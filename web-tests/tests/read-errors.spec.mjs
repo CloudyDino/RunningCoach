@@ -26,3 +26,23 @@ for (const [status, message] of [
         await expect(page.getByText(message)).toBeVisible({ timeout: 45_000 });
     });
 }
+
+test("restored API key 401 gives browser-specific guidance", async ({ page }) => {
+    await page.addInitScript(() => {
+        localStorage.setItem("runningcoach.signin.remember", "true");
+        localStorage.setItem("runningcoach.signin.record", JSON.stringify({
+            ownerId: "i900001",
+            secret: { account: "intervals-api-key", value: "synthetic-key", ownerId: "i900001" },
+        }));
+    });
+    await page.route("https://intervals.icu/**", (route) => route.fulfill({
+        status: 401,
+        headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" },
+        body: "",
+    }));
+    await page.goto(PRODUCTION_URL);
+    await waitForCompose(page);
+    await expect(page.getByText(
+        "intervals.icu refused the API key (HTTP 401). Disconnect in Settings and connect again with a current key.",
+    )).toBeVisible();
+});
