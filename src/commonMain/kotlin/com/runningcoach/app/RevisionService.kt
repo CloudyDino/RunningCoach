@@ -24,9 +24,9 @@ import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.mondayOnOrBefore
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
-import java.time.LocalDate
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
 
 /**
  * Writes the plans an Away card revises (SPEC AC 69–72, 215, 219, 225) and those a Realign card proposes (AC 146, 224):
@@ -35,7 +35,7 @@ import java.time.LocalDate
  * plan holds workouts from its first day, today, or tomorrow once the athlete has run today (REQUEST 14).
  */
 class RevisionService(
-    private val session: AthleteSession,
+    private val session: PlanWriteSession,
     private val writer: PlanWriter,
 ) {
     /**
@@ -59,7 +59,7 @@ class RevisionService(
         // Built from what the analysis read; the preflight under the lock refuses it unless that is what is there now. A
         // deleted workout still in the folder is not revised back onto the calendar (availability SPEC AC 117).
         val workouts = ctx.analysedWorkouts.filterNot { it.id in replaced.recordedDeletions }
-        val ownerId = session.ownerId
+        val ownerId = session.analysisOwnerId
         return replace(ctx, athleteId, REVISED, token) { folder, first, today ->
             val dated =
                 when (
@@ -74,13 +74,13 @@ class RevisionService(
                 }
             // Manual check M1: applying from a Monday before today keeps every past planned event (SPEC AC 69, D1).
             val start = mondayOnOrBefore(first)
-            val revised = PlanRevision.workouts(dated, action.ops, first.minusDays(1).toKotlinLocalDate(), start.toKotlinLocalDate())
+            val revised = PlanRevision.workouts(dated, action.ops, first.minus(1, DateTimeUnit.DAY), start)
             val plan = analysed(ctx, folder, replaced)
             val carry = PlanDeviations.carry(DtoMapping.acceptedDeviations(replaced), plan, revised)
             FolderToWrite(
                 name = folder.name,
-                folderStart = start.toKotlinLocalDate(),
-                startDate = first.toKotlinLocalDate(),
+                folderStart = start,
+                startDate = first,
                 workouts = revised,
                 method = ctx.method,
                 raceDate = ctx.raceDate,
@@ -120,7 +120,7 @@ class RevisionService(
             ctx.analysedWorkouts.filterNot { it.id in replaced.recordedDeletions },
             ctx.method,
             ctx.raceDate,
-            requestedStartDate = replaced.requestedStartDate?.let(kotlinx.datetime.LocalDate::parse),
+            requestedStartDate = replaced.requestedStartDate?.let(LocalDate::parse),
             external = replaced.external,
             distanceUnit = replaced.planUnit,
             walksCounted = replaced.walksCountedIn,
@@ -144,7 +144,7 @@ class RevisionService(
             proposal.realigned?.takeIf { proposal.acceptable }
                 ?: return failure(if (proposal.encodable) FAILS_CHECKS else ADVISORY)
         val replaced = checkNotNull(ctx.analysedRecord) { "a realigned plan's record is the one it replaces" }
-        val ownerId = session.ownerId
+        val ownerId = session.analysisOwnerId
         return replace(ctx, athleteId, REALIGNED, token) { folder, _, _ ->
             val written =
                 when (realigned) {
@@ -200,7 +200,7 @@ class RevisionService(
 
     /**
      * Writes the folder [build] makes from the folder [ctx] analysed, as the owner's folders list it now, the athlete's
-     * first changeable day ([AthleteSession.firstChangeableDay]: today, or tomorrow once today's run is done) and today, for
+     * first changeable day ([PlanWriteSession.planFirstChangeableDay]: today, or tomorrow once today's run is done) and today, for
      * [athleteId]: named for today's [verb] (SPEC AC 70), in place of that folder with [token] ([PlanWriter.write]), and only while it reads as the analysis read it ([unchanged]). One holding a day before that
      * first day, built for an earlier one, is refused (AC 225, REQUEST 14).
      */
@@ -213,17 +213,15 @@ class RevisionService(
     ): CreateResult {
         val folders = session.ownerFolders()
         val folder = folders.firstOrNull { it.id == ctx.folderId } ?: return failure(CHANGED)
-        val today = session.today(session.trainingPlan(athleteId))
-        val first = session.firstChangeableDay(today, athleteId)
+        val today = session.verificationToday(session.verificationTrainingPlan(athleteId))
+        val first = session.planFirstChangeableDay(today, athleteId)
         val written = build(folder, first, today)
-        if (written.startDate < first.toKotlinLocalDate() ||
-            written.workouts.any { it.date < first.toKotlinLocalDate() }
-        ) {
+        if (written.startDate < first || written.workouts.any { it.date < first }) {
             return PlanWriter.newDayFailure(PlanWriter.PREFLIGHT_CALL)
         }
         val revision =
             written.copy(
-                name = RevisionNames.name(folder.name, verb, today.toKotlinLocalDate(), folders.map { it.name }.toSet()),
+                name = RevisionNames.name(folder.name, verb, today, folders.map { it.name }.toSet()),
                 revises = ctx.folderId,
                 preflight = { unchanged(ctx, athleteId) },
             )
@@ -236,7 +234,7 @@ class RevisionService(
         athleteId: String,
     ): String? {
         val record = session.analysedFolder(ctx, athleteId)?.record ?: return CHANGED
-        return OTHER_ATHLETE.takeUnless { record.builtFor(athleteId, session.ownerId) }
+        return OTHER_ATHLETE.takeUnless { record.builtFor(athleteId, session.analysisOwnerId) }
     }
 
     companion object {
@@ -296,7 +294,7 @@ class RevisionService(
             athleteId: String,
             ownerId: String,
         ): PlanRecord {
-            val last = maxOf(first, workouts.maxOfOrNull { it.date }?.toJavaLocalDate() ?: first)
+            val last = maxOf(first, workouts.maxOfOrNull { it.date } ?: first)
             val replacedBasis = replaced.basis?.let(DtoMapping::progressionBasis)
             val weeks =
                 PlanRevision.rebase(
@@ -305,9 +303,9 @@ class RevisionService(
                     replacedBasis,
                     basis,
                     runsPerWeek,
-                    start.toKotlinLocalDate(),
-                    first.toKotlinLocalDate(),
-                    last.toKotlinLocalDate(),
+                    start,
+                    first,
+                    last,
                 )
             return replaced
                 .copy(
@@ -318,7 +316,7 @@ class RevisionService(
                     basis = basis?.let(DtoMapping::progressionBasisRecord),
                     downWeekIndexes = weeks.downWeekIndexes.sorted(),
                     replacedLongestRuns =
-                        PlanRevision.withChangedLongestRuns(weeks.replacedLongestRuns, plan, action.ops, start.toKotlinLocalDate()),
+                        PlanRevision.withChangedLongestRuns(weeks.replacedLongestRuns, plan, action.ops, start),
                     replacedVolumes = weeks.replacedVolumes,
                     stretches =
                         replaced.stretches.filter { touches(it, start, last) } +
@@ -386,8 +384,8 @@ class RevisionService(
         ): Boolean {
             val days = DtoMapping.stretch(stretch)
             val window = GradedReturn.window(days).takeIf { AvailabilityRules.parse(stretch.availability) == Availability.UNAVAILABLE }
-            val reach = window?.last?.toJavaLocalDate() ?: days.last.toJavaLocalDate()
-            return days.first.toJavaLocalDate() <= last && reach >= first
+            val reach = window?.last ?: days.last
+            return days.first <= last && reach >= first
         }
     }
 }
