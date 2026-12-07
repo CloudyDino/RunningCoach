@@ -243,7 +243,7 @@ class PlanWriter(
     ): CreateResult {
         val folderStart = folder.folderStart
         // `R/AGENTS.md` §7: intervals.icu dates each workout as the Monday folder start + day, so they must not drift apart.
-        if (folder.workouts.any { folderStart.plusDays(it.day.toLong()) != it.date }) {
+        if (folder.workouts.any { folderStart.plusDays(it.day.toLong()).toKotlinLocalDate() != it.date }) {
             return CreateResult.Failure(PREFLIGHT_CALL, "workout days do not match their dates from folder Monday $folderStart")
         }
         if (session.ownerFolders().any { it.name == folder.name }) return CreateResult.FolderExists(folder.name)
@@ -256,7 +256,7 @@ class PlanWriter(
         if (applying && applied != null && applied != confirmed?.planId) return prompt(athleteId, planDto, applied)
         // So a revision is only ever written once the user confirmed it in place of that plan (SPEC AC 69).
         check(folder.revises == null || (applying && confirmed?.planId == folder.revises)) { "A revision is written only once confirmed" }
-        if (folder.startDate < today || folder.workouts.any { it.date < today }) {
+        if (folder.startDate < today || folder.workouts.any { it.date < today.toKotlinLocalDate() }) {
             // A revision was built for a day that has passed since, so it is proposed again (SPEC AC 225).
             return if (folder.revises != null) newDayFailure(PREFLIGHT_CALL) else CreateResult.Failure(PREFLIGHT_CALL, PAST_DATES)
         }
@@ -403,9 +403,9 @@ class PlanWriter(
         athleteId: String,
     ): DayRefusal? {
         val today = session.athleteToday(plan) ?: return DayRefusal(REVISION_TIMEZONE_UNKNOWN)
-        val holdsToday = folder.startDate <= today || folder.workouts.any { it.date <= today }
+        val holdsToday = folder.startDate <= today || folder.workouts.any { it.date <= today.toKotlinLocalDate() }
         val first = if (holdsToday) session.firstChangeableDay(today, athleteId) else today
-        return NEW_DAY_REFUSAL.takeIf { folder.startDate < first || folder.workouts.any { it.date < first } }
+        return NEW_DAY_REFUSAL.takeIf { folder.startDate < first || folder.workouts.any { it.date < first.toKotlinLocalDate() } }
     }
 
     /** Why a revision may not be applied today: its [message], and whether that is a [newDay] ([CreateResult.Failure.newDay]). */

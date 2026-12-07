@@ -217,7 +217,7 @@ class RevisionService(
         val first = session.firstChangeableDay(today, athleteId)
         val written = build(folder, first, today)
         if (written.startDate < first ||
-            written.workouts.any { it.date < first }
+            written.workouts.any { it.date < first.toKotlinLocalDate() }
         ) {
             return PlanWriter.newDayFailure(PlanWriter.PREFLIGHT_CALL)
         }
@@ -296,7 +296,7 @@ class RevisionService(
             athleteId: String,
             ownerId: String,
         ): PlanRecord {
-            val last = maxOf(first, workouts.maxOfOrNull { it.date } ?: first)
+            val last = maxOf(first, workouts.maxOfOrNull { it.date }?.toJavaLocalDate() ?: first)
             val replacedBasis = replaced.basis?.let(DtoMapping::progressionBasis)
             val weeks =
                 PlanRevision.rebase(plan, DtoMapping.planIntent(replaced), replacedBasis, basis, runsPerWeek, start, first, last)

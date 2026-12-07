@@ -4,23 +4,15 @@ import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 
-/**
- * One workout of a plan folder to write, generated or revised: its [day] offset from the folder's Monday start, its
- * [date] (which that offset must give), its name and its text.
- */
-data class FolderWorkout(
-    val day: Int,
-    val date: LocalDate,
-    val name: String,
-    val description: String,
-)
-
 /** This generated plan's workouts as its folder holds them, in its order. */
-fun GeneratedPlan.folderWorkouts(): List<FolderWorkout> = workouts.map { FolderWorkout(it.day, it.date, it.name, it.description) }
+fun GeneratedPlan.folderWorkouts(): List<FolderWorkout> =
+    workouts.map {
+        FolderWorkout(it.day, it.date.toKotlinLocalDate(), it.name, it.description)
+    }
 
 /** This plan's workouts as a folder holds them, in its order; one without text holds an empty one. */
 fun AnalysedPlan.folderWorkouts(): List<FolderWorkout> =
-    workouts.map { FolderWorkout(it.workout.day, it.date, it.workout.name, it.workout.description.orEmpty()) }
+    workouts.map { FolderWorkout(it.workout.day, it.date.toKotlinLocalDate(), it.workout.name, it.workout.description.orEmpty()) }
 
 /** A revised or realigned folder's name (SPEC AC 70). */
 object RevisionNames {
@@ -88,7 +80,7 @@ object PlanRevision {
             ops,
             after.toKotlinLocalDate(),
             folderStart.toKotlinLocalDate(),
-        ).map { FolderWorkout(it.day, it.date.toJavaLocalDate(), it.name, it.description) }
+        )
 
     /**
      * [rebased], a revised plan's down weeks' longest runs, with, for each week from the Monday [start] that an Away

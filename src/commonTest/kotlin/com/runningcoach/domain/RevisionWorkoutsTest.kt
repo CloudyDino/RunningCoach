@@ -23,8 +23,8 @@ class RevisionWorkoutsTest {
         val ops = listOf(RevisionOp.Remove(1), RevisionOp.Replace(2, "New", "new text"), RevisionOp.Remove(3))
         assertEquals(
             listOf(
-                RevisionWorkout(1, LocalDate(2027, 3, 9), "Keep", ""),
-                RevisionWorkout(2, LocalDate(2027, 3, 10), "New", "new text"),
+                FolderWorkout(1, LocalDate(2027, 3, 9), "Keep", ""),
+                FolderWorkout(2, LocalDate(2027, 3, 10), "New", "new text"),
             ),
             revisionWorkouts(dated, ops, today, today),
         )

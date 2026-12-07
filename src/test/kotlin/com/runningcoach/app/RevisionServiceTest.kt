@@ -754,7 +754,7 @@ class RevisionServiceTest {
             )
         val accepted = SuggestionAction.ReviseForAway(DateStretch(awayFirst, awayLast), emptyList(), null)
         // The revised folder runs through this workout's day.
-        val lastRun = listOf(FolderWorkout(7, first.plusWeeks(1), "Easy", "- E 3mi"))
+        val lastRun = listOf(FolderWorkout(7, first.plusWeeks(1).toKotlinLocalDate(), "Easy", "- E 3mi"))
 
         val record =
             RevisionService.revisedRecord(replaced, analysed, REVISED_ID, first, tomorrow, today, lastRun, accepted, null, 5, OWNER, OWNER)
@@ -773,7 +773,7 @@ class RevisionServiceTest {
                 requestedStartDate = plan.spec.startDate.toJavaLocalDate(),
             )
         val accepted = SuggestionAction.ReviseForAway(DateStretch(awayFirst, awayLast), emptyList(), null)
-        val lastRun = listOf(FolderWorkout(7, revisedStart.plusWeeks(1), "Easy", "- E 3mi"))
+        val lastRun = listOf(FolderWorkout(7, revisedStart.plusWeeks(1).toKotlinLocalDate(), "Easy", "- E 3mi"))
         val today = { peak: Double? -> ProgressionBasis(currentVolume = 20_000.0, peakWeek = peak) }
         val revised = { replaced: PlanRecord, basis: ProgressionBasis ->
             RevisionService
@@ -1250,8 +1250,8 @@ class RevisionServiceTest {
         val ops = listOf(RevisionOp.Remove(2), RevisionOp.Replace(3, "Easy 3.0 mi", "- easy 3mi"))
         assertEquals(
             listOf(
-                FolderWorkout(1, wednesday.plusDays(2), "Easy 3.0 mi", "- easy 3mi"),
-                FolderWorkout(2, wednesday.plusDays(3), "Run 4", "text 4"),
+                FolderWorkout(1, wednesday.plusDays(2).toKotlinLocalDate(), "Easy 3.0 mi", "- easy 3mi"),
+                FolderWorkout(2, wednesday.plusDays(3).toKotlinLocalDate(), "Run 4", "text 4"),
             ),
             PlanRevision.workouts(dated, ops, wednesday, wednesday.plusDays(1)),
         )

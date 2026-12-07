@@ -133,7 +133,7 @@ object PlanDeviations {
                     .firstOrNull { i ->
                         val w = revised[i]
                         i !in taken &&
-                            w.date == session.date &&
+                            w.date == session.date.toKotlinLocalDate() &&
                             w.name == session.workout.name &&
                             w.description == session.workout.description.orEmpty()
                     }?.also { taken += it }

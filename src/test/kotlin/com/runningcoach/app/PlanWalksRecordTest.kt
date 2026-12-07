@@ -195,7 +195,7 @@ class PlanWalksRecordTest {
                 .toJavaLocalDate()
                 .plusWeeks(4)
         val accepted = SuggestionAction.ReviseForAway(DateStretch(first.plusDays(2), first.plusDays(4)), emptyList(), null)
-        val lastRun = listOf(FolderWorkout(7, first.plusWeeks(1), "Easy", "- E 3mi"))
+        val lastRun = listOf(FolderWorkout(7, first.plusWeeks(1).toKotlinLocalDate(), "Easy", "- E 3mi"))
         for (replaced in listOf(generated.copy(walksCounted = null), generated)) {
             val read = analysed(if (replaced.walksCounted == null) legacy(plan) else plan, replaced)
             val revised =

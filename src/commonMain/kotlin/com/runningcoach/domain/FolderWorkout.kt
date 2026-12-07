@@ -2,7 +2,8 @@ package com.runningcoach.domain
 
 import kotlinx.datetime.LocalDate
 
-internal data class RevisionWorkout(
+/** A workout to write to a plan folder, including its date and offset from the folder's start. */
+data class FolderWorkout(
     val day: Int,
     val date: LocalDate,
     val name: String,
@@ -15,7 +16,7 @@ internal fun revisionWorkouts(
     ops: List<RevisionOp>,
     after: LocalDate,
     folderStart: LocalDate,
-): List<RevisionWorkout> {
+): List<FolderWorkout> {
     val byId = ops.associateBy { it.workoutId }
     return dated
         .filter { (_, date) -> date > after }
@@ -23,9 +24,9 @@ internal fun revisionWorkouts(
         .mapNotNull { (workout, date) ->
             val day = daysBetweenLong(folderStart, date).toInt()
             when (val op = byId[workout.id]) {
-                null -> RevisionWorkout(day, date, workout.name, workout.description.orEmpty())
+                null -> FolderWorkout(day, date, workout.name, workout.description.orEmpty())
                 is RevisionOp.Remove -> null
-                is RevisionOp.Replace -> RevisionWorkout(day, date, op.name, op.description)
+                is RevisionOp.Replace -> FolderWorkout(day, date, op.name, op.description)
             }
         }
 }

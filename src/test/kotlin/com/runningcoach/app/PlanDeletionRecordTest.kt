@@ -25,6 +25,7 @@ import com.runningcoach.domain.rules.LayoffRule
 import com.runningcoach.testing.IcuText
 import com.runningcoach.testing.PlanFixtures
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
@@ -65,7 +66,7 @@ class PlanDeletionRecordTest {
         assertEquals(whole.weekVolume(DELETED_WEEK) - deleted.volume, read.weekVolume(DELETED_WEEK), 1e-6)
         // A shifted realign writes the plan as read.
         assertEquals(whole.folderWorkouts().size - 1, read.folderWorkouts().size)
-        assertTrue(read.folderWorkouts().none { it.date == deleted.date })
+        assertTrue(read.folderWorkouts().none { it.date == deleted.date.toKotlinLocalDate() })
     }
 
     @Test
@@ -131,7 +132,7 @@ class PlanDeletionRecordTest {
                 mondayOnOrBefore(first),
                 first,
                 PlanFixtures.TODAY,
-                listOf(FolderWorkout(7, first.plusWeeks(1), "Easy", "- E 3mi")),
+                listOf(FolderWorkout(7, first.plusWeeks(1).toKotlinLocalDate(), "Easy", "- E 3mi")),
                 accepted,
                 null,
                 3,

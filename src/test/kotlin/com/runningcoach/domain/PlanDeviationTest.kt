@@ -45,7 +45,7 @@ class PlanDeviationTest {
     ): FolderWorkout {
         val w = plan.workouts.single { it.workout.id == id }
         val day = ChronoUnit.DAYS.between(folderStart, w.date).toInt()
-        return FolderWorkout(day, w.date, name ?: w.workout.name, w.workout.description.orEmpty())
+        return FolderWorkout(day, w.date.toKotlinLocalDate(), name ?: w.workout.name, w.workout.description.orEmpty())
     }
 
     @Test
@@ -68,7 +68,8 @@ class PlanDeviationTest {
     fun `AC 147 to 149 an unchanged session carries its deviation to the revised workout holding it, whatever its id or place`() {
         val deviations = listOf(deviation(2, dec(10)), deviation(2, dec(10), "Back-to-back hard days"))
         // A revised folder from Wed 9 Dec holding the Thursday run second, after a new workout.
-        val revisedFolder = listOf(FolderWorkout(0, dec(9), "Easy 3 mi", "- 3mi easy"), revised(2, dec(9)), revised(3, dec(9)))
+        val revisedFolder =
+            listOf(FolderWorkout(0, dec(9).toKotlinLocalDate(), "Easy 3 mi", "- 3mi easy"), revised(2, dec(9)), revised(3, dec(9)))
 
         val carry = PlanDeviations.carry(deviations, plan, revisedFolder)
 
@@ -107,7 +108,8 @@ class PlanDeviationTest {
         assertEquals(emptyList(), PlanDeviations.involving(listOf(targeted), 2))
 
         // A revised folder from Wed 9 Dec holding the Monday run and the long run unchanged, after a new workout.
-        val revisedFolder = listOf(FolderWorkout(0, dec(9), "Easy 3 mi", "- 3mi easy"), revised(1, start), revised(3, start))
+        val revisedFolder =
+            listOf(FolderWorkout(0, dec(9).toKotlinLocalDate(), "Easy 3 mi", "- 3mi easy"), revised(1, start), revised(3, start))
         val carry = PlanDeviations.carry(listOf(targeted), plan, revisedFolder)
         assertEquals(listOf(IndexedValue(1, targeted)), carry.carried)
         assertEquals(mapOf(1L to 1, 3L to 2), carry.heldAt)
