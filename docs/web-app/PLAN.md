@@ -149,6 +149,9 @@ Done; details in [RELEASE_CHECKS.md](RELEASE_CHECKS.md):
 - CSP: the production page has a strict meta policy with no
   `'unsafe-inline'` or `'unsafe-eval'`. Compose's injected stylesheet is
   allowed by hash, and `'wasm-unsafe-eval'` is shown to be required.
+- Startup guards: `main()` refuses to start inside a frame, because Pages
+  cannot send `frame-ancestors`. It also refuses under a service worker,
+  because the Pages origin is shared and RunningCoach registers none.
 - Opt-in Playwright checks (`web-tests/`, CI `web-checks.yml`) in Chromium,
   Firefox and WebKit cover the subpath, the CSP, narrow screens (320, 375 and
   768 px), keyboard focus and shortcuts, and axe-core accessibility with
@@ -176,5 +179,17 @@ Remaining for item 1, before release:
   Fonts and is blocked by the CSP, and add any OAuth hosts beyond
   intervals.icu to `connect-src`.
 
-Item 2's CSP review is done. Dependency, credential and log/export review
-remain, along with items 3–6.
+Item 2's CSP review is done, including the shared-origin risk (SEC-1, see
+SPEC). The Pages origin is shared by all of the account's Pages sites. The
+mitigation:
+
+- Pages is off for the account's other project sites, and the user site,
+  the only other site on the origin, is kept script-free and trusted.
+- Credentials are session-only unless the user opts in to "Remember me on
+  this device", with a warning.
+- The app refuses to start under a service worker or in a frame.
+
+The residual risk is that anything on the origin can read opt-in credentials
+and IndexedDB safety state; a custom domain would remove it. The opt-in
+warning and session-only default belong to the sign-in work. Dependency,
+credential and log/export review remain, along with items 3–6.

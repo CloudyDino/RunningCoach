@@ -41,6 +41,9 @@ look for (the shortcut list) comes from the shared UI.
 | `production` | JS and both Wasm modules load from the subpath; `main()` runs under the CSP; the icon link is relative; the policy's directives and no inline script |
 | `compose` | Wasm, Skiko and the bundled `composeResources` fonts load from the subpath; nothing outside it; no CSP violation or error |
 | `narrow` | 320, 375 and 768 px wide: screenshot attached, no page-level horizontal scroll, no control laid out beyond the viewport |
+| `framing` | Inside a cross-origin frame, `main()` stops before starting and the link opens the app in the top window |
+| `service-worker` | Under a service worker the app does not install, `main()` stops before starting (Chromium and WebKit; Playwright cannot supply the worker in Firefox) |
+| `server` | The local server answers malformed escapes with 400 and unknown paths with a fixed plain-text 404 |
 | `keyboard` | Tab/Shift+Tab move a visible focus indicator; ⌘/ or Ctrl+/ opens the shortcut list and Esc closes it |
 | `accessibility` | axe-core on Compose's accessibility DOM, failing on any violation outside a list of known gaps; roles and names exist |
 
@@ -93,8 +96,24 @@ base-uri 'none'; form-action 'none'; object-src 'none'
   third-party request is made; such glyphs render as missing. The current UI
   makes no such request. Setting the fallback URL to the bundled fonts belongs
   with the app's `ComposeViewport` setup.
+- `'self'` means the whole GitHub Pages origin, which every Pages site of the
+  account shares, not just `/RunningCoach/`. Storage and service-worker
+  scope are shared the same way. The mitigation is to keep Pages off for the
+  account's other project sites and keep its user site trusted and
+  script-free. Credentials are session-only unless the user opts in to
+  "Remember me on this device", with a warning. `main()` refuses to start
+  when a service worker controls the page, because RunningCoach registers
+  none. Residual risk: anything that does run on the origin can read opt-in
+  credentials and IndexedDB safety state. A custom domain would remove it
+  (see SPEC.md).
 - A `<meta>` policy cannot set `frame-ancestors`, `report-to` or
-  `sandbox`, so the page cannot refuse framing on Pages. The page also sets
+  `sandbox`, and Pages sends no `X-Frame-Options`, so the browser does not
+  refuse to frame the page. Instead, `main()` checks
+  `window.top !== window.self` before anything else runs. If the page is
+  framed, it does not start and shows a link that opens it in its own tab.
+  Accepted remaining risk: the framed page's static HTML and scripts still
+  load, and a framing page can show it, but it never reads credentials,
+  storage or the API. The page also sets
   `<meta name="referrer" content="no-referrer">`.
 - Playwright's own ARIA snapshot injects a style that WebKit reports as a
   violation. The checks collect violations before taking one.

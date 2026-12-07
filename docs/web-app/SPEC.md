@@ -66,6 +66,19 @@ header from browser code. Use same DTOs and preserve error/retry semantics.
   dependency pinning, HTTPS, no third-party scripts or telemetry by default,
   explicit forget controls and clear risk disclosure; browser-side encryption
   with a locally available key is not a substitute for a keychain.
+- The GitHub Pages origin (`<account>.github.io`) is shared by every Pages
+  site of the account, not only `/RunningCoach/`. CSP `'self'`,
+  localStorage, IndexedDB and service-worker scope are all per origin. So
+  anything served elsewhere on that origin can run alongside the app, read
+  remembered credentials and IndexedDB safety records, or register a service
+  worker that controls the app. Mitigation: Pages is switched off for the
+  account's other project sites. The account's own user site is the only
+  other site on the origin and stays trusted and script-free. Credentials
+  are session-only unless the user opts in to "Remember me on this device",
+  with a warning. The app refuses to start when a service worker controls
+  it (it registers none), or when it is framed. Residual risk: anything that
+  does run on the origin can read opt-in credentials and safety state.
+  Serving the app from a dedicated custom domain would remove this risk.
 - [API documentation](https://forum.intervals.icu/t/api-access-to-intervals-icu/609)
   documents Basic auth and provider guidance for multi-user apps.
   The provider [states `/api/v1` supports CORS](https://forum.intervals.icu/t/solved-add-access-control-allow-origin-header/30152).
