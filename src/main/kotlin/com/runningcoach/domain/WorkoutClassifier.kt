@@ -83,15 +83,8 @@ fun leadInWeeks(
  * engine, built to agree with what the generator wrote.
  */
 object WorkoutClassifier {
-    // Builder titles outside the app: a goal-pace long run stays LONG whatever its steps' zones, and a time trial is
-    // race-effort work, never an easy run.
-    private const val LONG_RUN_TITLE = "Long Run"
-    private const val TIME_TRIAL_MARKER = "time trial"
-
     // A week needs this many runs before its largest easy run stands in for a missing long run.
     private const val FALLBACK_LONG_MIN_RUNS = 3
-
-    private val QUALITY_ZONES = setOf(Zone.T, Zone.I, Zone.R, Zone.SUB_T)
 
     /**
      * Starts the label of the step that marks a rule 8 long-run cut as applied; the report's start date follows in
@@ -209,7 +202,7 @@ object WorkoutClassifier {
     fun mayOmitPace(leaf: LeafStep): Boolean = WorkoutEncodability.mayOmitPace(leaf)
 
     /** Whether [workout]'s name or a leaf label contains `race` (case-insensitive), whatever its date. */
-    fun isLabelledRace(workout: PlanWorkout): Boolean = mentions(workout, StepLabels.RACE)
+    fun isLabelledRace(workout: PlanWorkout): Boolean = WorkoutKindClassifier.mentions(workout, StepLabels.RACE)
 
     /** Whether [leaf]'s label contains `race` (case-insensitive). */
     fun isRaceLeaf(leaf: LeafStep): Boolean = WorkoutZones.isRaceLeaf(leaf)
@@ -311,14 +304,7 @@ object WorkoutClassifier {
         val zoned = leaves.map { it to zoneOf(it) }
         val zones = zoned.map { it.second }.toSet()
         val date = start.plusDays(workout.day.toLong())
-        val kind =
-            when {
-                date == raceDate || isLabelledRace(workout) -> WorkoutKind.RACE
-                workout.name.trimStart().startsWith(LONG_RUN_TITLE, ignoreCase = true) -> WorkoutKind.LONG
-                zones.any { it in QUALITY_ZONES } || mentions(workout, TIME_TRIAL_MARKER) -> WorkoutKind.QUALITY
-                workout.name.contains(StepLabels.LONG, ignoreCase = true) || leaves.any { it.hasLabel(StepLabels.LONG) } -> WorkoutKind.LONG
-                else -> WorkoutKind.EASY
-            }
+        val kind = WorkoutKindClassifier.classify(workout, zones, date == raceDate)
         return ClassifiedWorkout(
             workout = workout,
             date = date,
@@ -332,17 +318,6 @@ object WorkoutClassifier {
             fullyEncodable = isFullyEncodable(workout.doc),
         )
     }
-
-    /** Whether [workout]'s name or a leaf label contains [marker] (case-insensitive). */
-    private fun mentions(
-        workout: PlanWorkout,
-        marker: String,
-    ): Boolean =
-        workout.name.contains(marker, ignoreCase = true) ||
-            workout.doc
-                ?.leaves()
-                .orEmpty()
-                .any { it.label.orEmpty().contains(marker, ignoreCase = true) }
 
     private fun zoneVolumes(
         zoned: List<Pair<LeafStep, Zone>>,
