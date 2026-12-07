@@ -49,6 +49,7 @@ import com.runningcoach.ui.GeneratorTestbed.Companion.OWNER
 import com.runningcoach.ui.components.DateInputState
 import com.runningcoach.ui.components.UNAVAILABLE_DATE_MESSAGE
 import com.runningcoach.ui.components.withCurrentDate
+import io.ktor.client.engine.mock.toByteArray
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
@@ -464,19 +465,15 @@ class GeneratorHolderTest {
     private fun ownerWrites(
         existing: List<String> = emptyList(),
         onApply: () -> Unit = {},
+        onFolderPost: suspend () -> Unit = {},
     ) {
         val folders = existing.toMutableList()
         var nextFolderId = FOLDER_ID
         var nextWorkoutId = WORKOUT_ID_BASE
         bed.server.on(HttpMethod.Get, "/athlete/$OWNER/folders") { respondJson(folders.joinToString(",", "[", "]")) }
-        bed.server.on(HttpMethod.Post, "/athlete/$OWNER/folders") {
-            val description =
-                Json
-                    .parseToJsonElement(
-                        bed.server.requests
-                            .last()
-                            .body,
-                    ).jsonObject["description"]
+        bed.server.on(HttpMethod.Post, "/athlete/$OWNER/folders") { request ->
+            onFolderPost()
+            val description = Json.parseToJsonElement(String(request.body.toByteArray())).jsonObject["description"]
             val id = nextFolderId++
             folders += """{"id":$id,"name":"Spring 10K","description":$description}"""
             respondJson("""{"id":$id,"name":"Spring 10K"}""")
@@ -1267,13 +1264,21 @@ class GeneratorHolderTest {
     fun `AC 88 a write started before an athlete switch applies to the athlete it was started for and its result waits for them`() =
         runTest {
             ownerActivities()
-            ownerWrites()
+            val folderStarted = CompletableDeferred<Unit>()
+            val releaseFolder = CompletableDeferred<Unit>()
+            ownerWrites(onFolderPost = {
+                folderStarted.complete(Unit)
+                releaseFolder.await()
+            })
             coachedActivities()
             val (session, holder) = holder()
             holder.previewValidPlan()
 
             val write = holder.createAndApply()
+            folderStarted.await()
             session.select(COACHED)
+            session.client.getTrainingPlan(COACHED)
+            releaseFolder.complete(Unit)
             write.join()
             testScheduler.runCurrent()
 
