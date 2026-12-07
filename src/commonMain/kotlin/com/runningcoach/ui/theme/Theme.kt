@@ -209,22 +209,10 @@ internal val LightScheme: ColorScheme =
     )
 
 private fun bundledFont(
-    file: String,
+    identity: String,
     resource: FontResource,
     weight: FontWeight,
-) = Font(identity = file, data = bundledFontBytes(resource), weight = weight, style = FontStyle.Normal)
-
-/** Every bundled font, which a platform without synchronous resource reads loads before the first frame. */
-internal val BundledFonts: List<FontResource>
-    get() =
-        listOf(
-            Res.font.roboto_light,
-            Res.font.roboto_regular,
-            Res.font.roboto_medium,
-            Res.font.roboto_bold,
-            Res.font.jetbrainsmono_regular,
-            Res.font.jetbrainsmono_medium,
-        )
+) = Font(identity = identity, data = bundledFontBytes(resource), weight = weight, style = FontStyle.Normal)
 
 /** The bytes of a bundled font, read without suspending: the theme's font families are plain values. */
 internal expect fun bundledFontBytes(resource: FontResource): ByteArray

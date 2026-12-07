@@ -1,5 +1,7 @@
 package com.runningcoach.ui.theme
 
+import com.runningcoach.resources.Res
+import com.runningcoach.resources.allFontResources
 import org.jetbrains.compose.resources.ExperimentalResourceApi
 import org.jetbrains.compose.resources.FontResource
 import org.jetbrains.compose.resources.getFontResourceBytes
@@ -11,7 +13,7 @@ private val loadedFonts = mutableMapOf<FontResource, ByteArray>()
 @OptIn(ExperimentalResourceApi::class)
 suspend fun preloadBundledFonts() {
     val environment = getSystemResourceEnvironment()
-    BundledFonts.forEach { loadedFonts[it] = getFontResourceBytes(environment, it) }
+    Res.allFontResources.values.forEach { loadedFonts[it] = getFontResourceBytes(environment, it) }
 }
 
 internal actual fun bundledFontBytes(resource: FontResource): ByteArray =

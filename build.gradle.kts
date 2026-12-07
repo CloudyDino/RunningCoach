@@ -69,9 +69,8 @@ kotlin {
             }
         }
         getByName("desktopMain") {
-            // Added, not set: the Compose resources plugin registers its generated sources and resources here too.
+            // Added, not set: the Compose resources plugin registers its generated sources here too.
             kotlin.srcDir("src/main/kotlin")
-            resources.srcDir("src/main/resources")
             dependencies {
                 implementation(compose.desktop.currentOs)
                 implementation(libs.kotlinx.coroutines.swing)
