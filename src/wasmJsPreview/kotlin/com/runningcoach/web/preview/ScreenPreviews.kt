@@ -45,6 +45,7 @@ import com.runningcoach.ui.components.Notice
 import com.runningcoach.ui.components.Panel
 import com.runningcoach.ui.components.PanelHeader
 import com.runningcoach.ui.components.Tone
+import com.runningcoach.ui.format
 import com.runningcoach.ui.theme.Spacing
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate

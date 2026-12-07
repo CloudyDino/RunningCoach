@@ -11,11 +11,13 @@ import com.runningcoach.ui.components.commitDateInput
 import com.runningcoach.ui.components.pickerDate
 import com.runningcoach.ui.components.pickerMillis
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.toJavaLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
+import java.time.ZoneOffset
 import java.util.TimeZone
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -131,7 +133,15 @@ class DateFieldTest {
             // Leap day, year start, and the 2026 US daylight-saving changes.
             for (date in listOf("2026-12-01", "2026-01-01", "2024-02-29", "2026-03-08", "2026-11-01").map(LocalDate::parse)) {
                 val midnight = pickerMillis(date)
-                assertEquals(date.toEpochDays() * MILLIS_PER_DAY, midnight, "$date in $zone")
+                assertEquals(
+                    date
+                        .toJavaLocalDate()
+                        .atStartOfDay(ZoneOffset.UTC)
+                        .toInstant()
+                        .toEpochMilli(),
+                    midnight,
+                    "$date in $zone",
+                )
                 assertEquals(date, pickerDate(midnight), "$date in $zone")
                 assertEquals(date, pickerDate(midnight + MILLIS_PER_DAY - 1), "$date in $zone")
                 assertEquals(date.minusDays(1), pickerDate(midnight - 1), "$date in $zone")

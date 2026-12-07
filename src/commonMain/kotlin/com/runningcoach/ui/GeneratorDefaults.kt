@@ -270,8 +270,8 @@ internal object GeneratorDefaults {
                 form
                     .copy(
                         runsPerWeek = pattern.runsPerWeek,
-                        unavailableDays = DayOfWeek.entries.toSet() - pattern.runDays.map { DayOfWeek.valueOf(it.name) }.toSet(),
-                        longRunDay = DayOfWeek.valueOf(pattern.longRunDay.name),
+                        unavailableDays = DayOfWeek.entries.toSet() - pattern.runDays,
+                        longRunDay = pattern.longRunDay,
                         limitedWeekdays = emptyMap(),
                     ).withPrefilled(Prefill.RUN_PATTERN, true)
             else -> form
@@ -302,7 +302,7 @@ internal object GeneratorDefaults {
                 unavailableDays = DayOfWeek.entries.toSet() - available.toSet(),
                 limitedWeekdays = limited,
                 longRunDay =
-                    pattern?.longRunDay?.let { DayOfWeek.valueOf(it.name) }?.takeIf { it in open } ?: open.lastOrNull() ?: form.longRunDay,
+                    pattern?.longRunDay?.takeIf { it in open } ?: open.lastOrNull() ?: form.longRunDay,
             ).withPrefilled(Prefill.RUN_PATTERN, true)
     }
 

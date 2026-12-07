@@ -10,6 +10,8 @@ import com.runningcoach.domain.SECONDS_PER_HOUR
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.formatDuration
+import com.runningcoach.domain.formatEnglishDate
+import com.runningcoach.domain.formatEnglishWeekdayDate
 import com.runningcoach.domain.formatMinutes
 import com.runningcoach.domain.formatOneDecimal
 import com.runningcoach.domain.paceSecPerMi
@@ -110,12 +112,7 @@ object Dates {
         }
 
     /** `9 Dec 2026` */
-    val dayMonthYear: DateTimeFormat<LocalDate> =
-        LocalDate.Format {
-            date(dayMonth)
-            char(' ')
-            year()
-        }
+    val dayMonthYear: EnglishDateFormat<LocalDate> = EnglishDateFormat(::formatEnglishDate)
 
     /** `Wed 9` */
     val weekdayDay: DateTimeFormat<LocalDate> =
@@ -134,12 +131,7 @@ object Dates {
         }
 
     /** `Sun 21 Mar 2027` */
-    val weekdayDayMonthYear: DateTimeFormat<LocalDate> =
-        LocalDate.Format {
-            dayOfWeek(DayOfWeekNames.ENGLISH_ABBREVIATED)
-            char(' ')
-            date(dayMonthYear)
-        }
+    val weekdayDayMonthYear: EnglishDateFormat<LocalDate> = EnglishDateFormat(::formatEnglishWeekdayDate)
 
     /** `14:05` */
     val time: DateTimeFormat<LocalTime> =
@@ -150,21 +142,26 @@ object Dates {
         }
 
     /** `December 2026` */
-    val monthYear: DateTimeFormat<YearMonth> =
-        YearMonth.Format {
-            monthName(MonthNames.ENGLISH_FULL)
-            char(' ')
-            year()
-        }
+    val monthYear: EnglishDateFormat<YearMonth> =
+        EnglishDateFormat { "${MonthNames.ENGLISH_FULL.names[it.month.ordinal]} ${formatEnglishDate(it.firstDay).substringAfterLast(' ')}" }
 
-    /** `Dec 2026` */
-    val shortMonthYear: DateTimeFormat<LocalDate> =
-        LocalDate.Format {
-            monthName(MonthNames.ENGLISH_ABBREVIATED)
-            char(' ')
-            year()
-        }
+    /** `Dec 2026`: [dayMonthYear] without its day. */
+    val shortMonthYear: EnglishDateFormat<LocalDate> = EnglishDateFormat { formatEnglishDate(it).substringAfter(' ') }
 }
+
+/**
+ * A date pattern with a year, written by the domain's English formatter, so every year is its year of era as the
+ * desktop's `yyyy` wrote it (`1 Jan 0001` for year 0) and date fields and screens agree; kotlinx's `year()` would not.
+ */
+class EnglishDateFormat<T> internal constructor(
+    internal val text: (T) -> String,
+)
+
+/** This date in [format]. */
+fun LocalDate.format(format: EnglishDateFormat<LocalDate>): String = format.text(this)
+
+/** This month in [format]. */
+fun YearMonth.format(format: EnglishDateFormat<YearMonth>): String = format.text(this)
 
 /** How a run's elapsed time is labelled beside its moving pace: the Recent runs head, the drawer's "1:10:00 elapsed" (COR-3). */
 const val ELAPSED = "elapsed"
