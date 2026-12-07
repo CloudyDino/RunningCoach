@@ -26,7 +26,6 @@ import com.runningcoach.domain.ActivityInterval
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.AvailabilityRules
 import com.runningcoach.domain.CalendarEvent
-import com.runningcoach.domain.CalendarEventRanges
 import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.DateStretch
 import com.runningcoach.domain.DayAvailability
@@ -109,28 +108,10 @@ object DtoMapping {
     fun intervals(detail: ActivityDetailDto?): List<ActivityInterval> = ActivityMapping.intervals(detail)
 
     /** One day of wellness data, dated by the record's `id`. */
-    fun wellness(dto: WellnessDto): WellnessRecord = WellnessRecord(date(dto.date).toKotlinLocalDate(), dto.values)
+    fun wellness(dto: WellnessDto): WellnessRecord = CalendarMapping.wellness(dto)
 
     /** A calendar event dated by its `start_date_local` through its last covered day; a missing name is empty. */
-    fun event(dto: EventDto): CalendarEvent {
-        val date = date(dto.startDateLocal)
-        return CalendarEvent(
-            id = dto.id,
-            category = dto.category,
-            date = date.toKotlinLocalDate(),
-            name = dto.name.orEmpty(),
-            planFolderId = dto.planFolderId,
-            planWorkoutId = dto.planWorkoutId,
-            lastDate = CalendarEventRanges.lastCoveredDay(date.toKotlinLocalDate(), dto.endDateLocal),
-            description = dto.description,
-            trainingAvailability = dto.trainingAvailability,
-            maxTrainingTimeSec = dto.maxTrainingTime,
-            canTrainSports = dto.canTrainSports,
-            type = dto.type,
-            distanceM = dto.distance,
-            distanceTargetM = dto.distanceTarget,
-        )
-    }
+    fun event(dto: EventDto): CalendarEvent = CalendarMapping.event(dto)
 
     /**
      * The athlete's standing availability on each of the 7 weekdays, resolved as a span's is (AC 10, 12, 13); a weekday
@@ -171,7 +152,7 @@ object DtoMapping {
         }
 
     /** A plan folder; its start date is null when intervals.icu stores none. */
-    fun folder(dto: FolderDto): FolderSnapshot = FolderSnapshot(dto.id, dto.name, dto.startDateLocal?.let(::date)?.toKotlinLocalDate())
+    fun folder(dto: FolderDto): FolderSnapshot = CalendarMapping.folder(dto)
 
     /** A folder workout; [WorkoutDto.folderId] is always set on workouts listed by folder. */
     fun workout(dto: WorkoutDto): PlanWorkout =
