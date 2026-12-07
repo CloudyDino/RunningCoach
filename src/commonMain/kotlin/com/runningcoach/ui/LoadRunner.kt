@@ -1,14 +1,13 @@
 package com.runningcoach.ui
 
-import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.PreferencesException
 import com.runningcoach.data.IntervalsApiException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlin.concurrent.Volatile
 
 /**
  * Runs one load at a time in [scope]: a new load cancels the one in progress; [setStatus] tracks loading and the error
@@ -17,7 +16,7 @@ import kotlinx.coroutines.launch
  */
 internal class LoadRunner(
     private val scope: CoroutineScope,
-    private val session: AthleteSession,
+    private val errorText: (IntervalsApiException) -> String,
     private val setStatus: (loading: Boolean, error: String?) -> Unit,
 ) {
     @Volatile
@@ -35,7 +34,7 @@ internal class LoadRunner(
                     load()
                     report(false, null)
                 } catch (e: IntervalsApiException) {
-                    report(false, loadErrorText(e, session))
+                    report(false, errorText(e))
                 } catch (e: LoadException) {
                     report(false, e.message)
                 } catch (e: PreferencesException) {
@@ -52,18 +51,3 @@ internal class LoadRunner(
         current?.cancel()
     }
 }
-
-/**
- * What a load that [e] stopped says (QA-17): what went wrong in plain words, its HTTP status when there was one, and
- * what to do, never the request line ("GET /athlete/… failed after 5 attempts").
- */
-internal fun loadErrorText(
-    e: IntervalsApiException,
-    session: AthleteSession? = null,
-): String = readLoadErrorText(e, session?.client?.oauth == true, session?.athleteIds?.drop(1).orEmpty(), session?.athleteName ?: { it })
-
-/** Calls [action] for every athlete selected after now; the current athlete is the caller's to load. */
-internal fun AthleteSession.onAthleteChange(
-    scope: CoroutineScope,
-    action: () -> Unit,
-): Job = scope.launch { selectedAthleteId.drop(1).collect { action() } }

@@ -1,9 +1,7 @@
 package com.runningcoach.ui
 
-import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.DtoMapping
 import com.runningcoach.app.PreferencesException
-import com.runningcoach.app.prefsIo
 import com.runningcoach.data.AwayPeriodRecord
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CalendarSpan
@@ -23,14 +21,14 @@ import kotlinx.datetime.LocalDate
  * which read the periods on other tabs, follow them (AC 15, 16).
  */
 class AwayPeriodsHolder(
-    private val session: AthleteSession,
+    private val session: TimeOffSession,
     private val scope: CoroutineScope,
     private val onChanged: () -> Unit = {},
 ) {
     private val mutableState = MutableStateFlow(AwayPeriodsState())
     val state: StateFlow<AwayPeriodsState> = mutableState.asStateFlow()
 
-    private val loads = LoadRunner(scope, session) { _, error -> mutableState.update { it.copy(error = error) } }
+    private val loads = LoadRunner(scope, session::loadErrorText) { _, error -> mutableState.update { it.copy(error = error) } }
 
     /** The write in progress; a save or delete while it runs returns it rather than writing twice. */
     private var write: Job? = null
@@ -47,7 +45,7 @@ class AwayPeriodsHolder(
     fun load(): Job =
         loads.launch {
             val athleteId = session.selectedAthleteId.value
-            val periods = session.services.prefsIo("read") { it.load().settings(athleteId).awayPeriods }
+            val periods = session.athleteSettings(athleteId).awayPeriods
             mutableState.update { it.copy(rows = rows(periods)) }
         }
 
@@ -140,9 +138,7 @@ class AwayPeriodsHolder(
             .launch {
                 val saved =
                     try {
-                        session.services.prefsIo("use") { store ->
-                            store.updateAthlete(athleteId) { it.copy(awayPeriods = transform(it.awayPeriods)) }.awayPeriods
-                        }
+                        session.updateAthleteSettings(athleteId) { it.copy(awayPeriods = transform(it.awayPeriods)) }.awayPeriods
                     } catch (e: PreferencesException) {
                         if (athleteId == session.selectedAthleteId.value) mutableState.update { it.copy(error = e.message) }
                         return@launch

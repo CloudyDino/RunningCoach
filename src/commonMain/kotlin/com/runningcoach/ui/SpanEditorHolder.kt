@@ -1,6 +1,5 @@
 package com.runningcoach.ui
 
-import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.AvailabilityService
 import com.runningcoach.app.SpanFields
 import com.runningcoach.app.SpanWriteResult
@@ -28,9 +27,9 @@ import kotlin.math.roundToInt
  * with nothing sent (AC 49).
  */
 class SpanEditorHolder(
-    private val session: AthleteSession,
+    private val session: TimeOffSession,
     private val scope: CoroutineScope,
-    private val service: AvailabilityService = AvailabilityService(session),
+    private val service: AvailabilityService = session.availability,
     private val known: () -> List<CalendarSpan> = { emptyList() },
     private val onResult: (SpanWriteResult) -> Unit = {},
     private val readKnown: (suspend (athleteId: String, first: LocalDate, last: LocalDate) -> List<CalendarSpan>)? = null,
@@ -69,6 +68,7 @@ class SpanEditorHolder(
                 start,
                 maxOf(first, last),
                 Availability.UNAVAILABLE,
+                intentId = session.newCreateIntent(),
             ),
         )
     }
@@ -167,7 +167,7 @@ class SpanEditorHolder(
         val shown = editor.shown
         return send(editor, fields) {
             if (shown == null) {
-                service.create(fields, editor.athleteId, editor.selection)
+                service.create(fields, editor.athleteId, editor.selection, editor.intentId)
             } else {
                 service.update(shown, fields, editor.athleteId, editor.selection)
             }
@@ -181,7 +181,7 @@ class SpanEditorHolder(
     fun checkAgain(): Job? {
         val editor = state.value.editor?.takeUnless { it.saving } ?: return null
         val fields = editor.unconfirmed ?: return null
-        return send(editor, fields) { service.recheck(fields, editor.athleteId, editor.selection) }
+        return send(editor, fields) { service.recheck(fields, editor.athleteId, editor.selection, editor.intentId) }
     }
 
     /**

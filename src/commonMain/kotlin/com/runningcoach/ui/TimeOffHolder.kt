@@ -1,11 +1,8 @@
 package com.runningcoach.ui
 
-import com.runningcoach.app.AthleteSession
 import com.runningcoach.app.AvailabilityService
 import com.runningcoach.app.PreferencesException
 import com.runningcoach.app.SpanWriteResult
-import com.runningcoach.app.prefsIo
-import com.runningcoach.app.todayFor
 import com.runningcoach.data.InjuryReportRecord
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.domain.EventSpans
@@ -17,8 +14,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
 
 /**
  * Settings → Time off and injuries (availability SPEC AC 59–77): one list of the athlete's sick, injured and holiday
@@ -28,7 +23,7 @@ import kotlinx.datetime.toKotlinLocalDate
  * analysis, the plan builder and the calendar follow it (AC 75).
  */
 class TimeOffHolder(
-    private val session: AthleteSession,
+    private val session: TimeOffSession,
     private val scope: CoroutineScope,
     private val onChanged: () -> Unit = {},
 ) {
@@ -37,7 +32,7 @@ class TimeOffHolder(
 
     // Each source's failure is caught and shown on its own as it is read, so a load reports nothing here, and never
     // clears what the last change said (COR-1, COR-6).
-    private val loads = LoadRunner(scope, session) { _, _ -> }
+    private val loads = LoadRunner(scope, session::loadErrorText) { _, _ -> }
 
     /** The away periods' form and store. */
     val away = AwayPeriodsHolder(session, scope, onChanged)
@@ -96,7 +91,7 @@ class TimeOffHolder(
     }
 
     /** The athlete's today as the list last read it, or the computer's before then. */
-    fun today(): LocalDate = state.value.today ?: todayFor(null, session.services.clock).toKotlinLocalDate()
+    fun today(): LocalDate = state.value.today ?: session.fallbackToday()
 
     /** [load] without collapsing the older entries, so a row just edited among them stays in view. */
     private fun read(): Job {
@@ -104,30 +99,30 @@ class TimeOffHolder(
         return loads.launch {
             val athleteId = session.selectedAthleteId.value
             try {
-                val reports = session.services.prefsIo("read") { it.load().settings(athleteId).injuryReports }
+                val reports = session.athleteSettings(athleteId).injuryReports
                 if (athleteId == session.selectedAthleteId.value) mutableState.update { it.copy(reports = reports, reportsError = null) }
             } catch (e: PreferencesException) {
                 if (athleteId == session.selectedAthleteId.value) mutableState.update { it.copy(reportsError = e.message) }
             }
             val events =
                 try {
-                    val today = session.today().toKotlinLocalDate()
+                    val today = session.today()
                     // Kept even when the events can't be read, so the list groups by the athlete's today, not the computer's.
                     if (athleteId == session.selectedAthleteId.value) mutableState.update { it.copy(today = today) }
                     session.eventsOverlapping(
-                        today.minusDays(DAYS_BACK).toJavaLocalDate(),
-                        today.plusDays(DAYS_AHEAD).toJavaLocalDate(),
+                        today.minusDays(DAYS_BACK),
+                        today.plusDays(DAYS_AHEAD),
                         athleteId,
                     )
                 } catch (e: IntervalsApiException) {
                     if (athleteId == session.selectedAthleteId.value) {
-                        val detail = loadErrorText(e, session)
+                        val detail = session.loadErrorText(e)
                         mutableState.update {
                             it.copy(
                                 events = emptyList(),
                                 eventsError =
                                     AvailabilityService.COULD_NOT_READ +
-                                        if (session.client.oauth) detail else detail.replaceFirst("intervals.icu ", "it "),
+                                        if (session.oauth) detail else detail.replaceFirst("intervals.icu ", "it "),
                             )
                         }
                     }
@@ -232,12 +227,10 @@ class TimeOffHolder(
                 var changed = false
                 val saved =
                     try {
-                        session.services.prefsIo("use") { store ->
-                            store
-                                .updateAthlete(athleteId) { s ->
-                                    transform(s.injuryReports)?.let { s.copy(injuryReports = it) } ?: s.also { changed = true }
-                                }.injuryReports
-                        }
+                        session
+                            .updateAthleteSettings(athleteId) { s ->
+                                transform(s.injuryReports)?.let { s.copy(injuryReports = it) } ?: s.also { changed = true }
+                            }.injuryReports
                     } catch (e: PreferencesException) {
                         if (athleteId == session.selectedAthleteId.value) mutableState.update { it.copy(error = e.message) }
                         return@launch
