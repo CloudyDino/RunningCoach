@@ -597,8 +597,9 @@ internal fun ReadOnlyCalendar(
                     editStatus.error?.let { ErrorText(it) }
                     if (editStatus.external) {
                         Muted(
-                            "This plan's details aren't in intervals.icu yet, so it's checked as an outside plan. Edit or revise it once in the desktop app to enable full checks.",
+                            "This plan's details aren't in intervals.icu yet, so it's checked as an outside plan. A new plan, revision or realign in the desktop app can enable full checks.",
                         )
+                        if (editState.move?.preview == null && editState.delete?.preview == null) Muted(DESKTOP_SETTINGS_UNKNOWN)
                     }
                     if (editStatus.needsMethod) {
                         Muted(methodQuestion(null))
@@ -621,15 +622,21 @@ internal fun ReadOnlyCalendar(
                         Muted(
                             "Away periods set only in the desktop app aren't known here. Add them in intervals.icu.",
                         )
+                        if (editStatus.external) Muted(DESKTOP_SETTINGS_UNKNOWN)
                         Muted(
                             "Edit this plan in only one place at a time. Changes elsewhere between checking and saving may be overwritten.",
                         )
                     }
+
                     if (editState.delete?.open != true) editState.move?.let { MoveSection(it, actions) }
                     if (editState.move?.open != true) editState.delete?.let { DeleteSection(it, actions) }
                 }
+
             is CalendarSelection.Span -> Text("${selected.entry.title}: ${selected.entry.dates}")
             null -> Muted("Select a workout or span to see its date.")
         }
     }
 }
+
+internal const val DESKTOP_SETTINGS_UNKNOWN =
+    "Settings saved only in the desktop app (ceiling, injury reports, hard efforts and races) aren't known here, so warnings may be fewer."

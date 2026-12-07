@@ -367,12 +367,22 @@ class SuggestionsHolder(
                                     p
                                 }
                             }.plans[key]
-                            ?.takeIf { it.ownerId == session.ownerId && it.athleteId == athleteId }
                     }
                 } catch (e: PreferencesException) {
                     if (athleteId == session.selectedAthleteId.value) mutableState.update { it.copy(error = e.message) }
                     return@launch
                 }
+            if (saved != null && (saved.ownerId != session.ownerId || saved.athleteId != athleteId)) {
+                if (generation == goalEditGeneration &&
+                    athleteId == session.selectedAthleteId.value &&
+                    state.value.context
+                        ?.folderId
+                        ?.toString() == key
+                ) {
+                    mutableState.update { it.copy(error = GOAL_OTHER_ATHLETE) }
+                }
+                return@launch
+            }
             if (saved != null) {
                 val result = PlanDetailsWriter(session, null).updateGoal(saved)
                 if (generation == goalEditGeneration && athleteId == session.selectedAthleteId.value) {
@@ -453,6 +463,7 @@ class SuggestionsHolder(
 
     companion object {
         const val PLAN_DETAILS_OUTDATED = "Plan details in intervals.icu are out of date; they'll update on the next edit."
+        const val GOAL_OTHER_ATHLETE = "This plan's goal belongs to another account or athlete and was not changed."
 
         /** [AcceptResult.NotWritable.reason] while the analysed plan's method is unknown (AC 63). */
         const val METHOD_UNKNOWN_REASON = "choose the plan's training method before accepting"

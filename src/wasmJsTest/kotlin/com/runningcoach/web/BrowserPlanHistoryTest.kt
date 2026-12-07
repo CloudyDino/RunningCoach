@@ -72,6 +72,15 @@ class BrowserPlanHistoryTest {
                     assertEquals(PlanOrigin.EXTERNAL, external.origin)
                     val changed = external.copy(movedWorkouts = mapOf(12L to "2026-12-09"))
                     assertEquals(true, store.replace(snapshot, snapshot.preferences.copy(plans = mapOf("$PLAN_FOLDER" to changed))))
+                    var attempts = 0
+                    val viewPreferences =
+                        BrowserViewPreferences(store, COACH) { athlete, folder ->
+                            attempts++
+                            if (attempts == 1) error("synthetic read failure")
+                            history.start(athlete, folder)
+                        }
+                    val retained = requireNotNull(viewPreferences.load(RUNNER, PLAN_FOLDER))
+                    assertEquals(changed, retained.plans["$PLAN_FOLDER"])
                     val shared =
                         PlanRecord(
                             PLAN_FOLDER,
@@ -90,9 +99,9 @@ class BrowserPlanHistoryTest {
                         state.withFolder(COACH, folder.copy(description = PlanDetailsBlock.descriptionFor(shared, null)))
                     }
 
-                    assertEquals(BrowserPlanHistoryResult.Started, history.start(RUNNER, PLAN_FOLDER))
-                    val upgraded = requireNotNull(store.load(COACH)).preferences.plans.getValue("$PLAN_FOLDER")
+                    val upgraded = requireNotNull(viewPreferences.load(RUNNER, PLAN_FOLDER)).plans.getValue("$PLAN_FOLDER")
                     assertEquals(shared.copy(movedWorkouts = changed.movedWorkouts, browserHistoryStartedOn = "2026-12-07"), upgraded)
+                    assertEquals(2, attempts)
                     assertEquals(emptyList(), upstream.writes())
                 } finally {
                     client.close()

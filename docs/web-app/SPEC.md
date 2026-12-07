@@ -146,9 +146,12 @@ On web, when complete valid shared details are unavailable for an owned folder,
 the user may choose its method and start browser-local history as an external
 plan. Move and delete use the desktop external-plan checks, with their hard
 blocks intact and intent-dependent checks advisory or omitted. The interface
-explains that full checks require a desktop edit or revision. When complete
-valid generated details later appear, the browser adopts them on load while
-preserving its local history.
+explains that a new plan, revision or realign on desktop can enable full checks.
+Desktop-only ceiling overrides, injury reports, hard efforts and manual races
+are unknown on the web; the external-plan card and previews warn that there
+may be fewer warnings. When complete valid generated details later appear, the
+browser adopts them on load while preserving its local history. A failed
+upgrade leaves the already-read local record visible and is retried later.
 
 Do not backfill automatically: a plan gets a block on a later supported plan
 write. Folder description writes must follow the existing reservation,

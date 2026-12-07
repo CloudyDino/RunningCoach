@@ -15,7 +15,8 @@ On the web, an owned folder without complete valid shared details can be checked
 chooses its training method and starts browser-local history. The same external-plan checks and hard blocks as desktop
 apply; missing generated intent is not guessed. The workout card explains this limitation. On a later load, complete
 valid generated details replace the external intent while keeping that browser's moves, accepted deviations, dropped
-links, deletions and history start date. Desktop-only away periods remain unknown on the web.
+links, deletions and history start date. If an upgrade fails, the already-read browser record remains visible and the
+upgrade is retried on a later load. Desktop-only away periods and settings remain unknown on the web.
 
 Planned detail edits must PUT every field from the matching folder in a fresh folder-list GET, changing only the
 description, then compare every field on read-back. Folder responses can include a share token; do not log or persist
@@ -31,7 +32,7 @@ tests must not use real credentials or call the live API.
 | Owner, athlete, applied folder, sharing, folder start, workouts and linked events | Fresh intervals.icu reads; verify identities and application again under the write guard. Never identify an unlinked event by date or name. If browser history cannot map it, refuse the affected edit. |
 | Athlete's today, completed runs, race events and availability events | Read from intervals.icu, using the athlete's valid time zone. Refuse when a required read or the time zone is unavailable. |
 | Training method, plan type, race date and walk counting | Read a valid identity-matched folder block; otherwise use local details or refuse web edits that need them. Do not infer missing intent. |
-| Away periods and injury reports previously kept only on the device | Read availability events from intervals.icu and local web Settings. Desktop-only away periods are unknown on web; move and delete previews explain this user-accepted difference and recommend adding them in intervals.icu. For other locally stored inputs, an empty list is not proof they never existed; use a conservative default only when safe, otherwise refuse that operation. |
+| Away periods and athlete settings previously kept only on the device | Read availability events from intervals.icu and local web Settings. Desktop-only away periods are unknown on web; move and delete previews explain this user-accepted difference and recommend adding them in intervals.icu. For external plans, desktop-only ceiling overrides, injury reports, hard efforts and manual races are also unknown; the card and previews disclose that warnings may be fewer. Hard blocks remain unchanged. Other operations must not treat an empty list as proof the information never existed: use a conservative default only when safe, otherwise refuse. |
 | Runs per week, volume ceiling, progression basis and generated intent | Read from the validated folder block or local record. Unknown intent is not a generated plan's default; refuse an operation if its check cannot be made conservative without it. |
 | Moved workouts, accepted deviations, dropped-link mappings and deletion bookkeeping | Stay device-local; accepted deviations from another device may be flagged again. Missing prior mappings are not permission to guess event identity. |
 | Reviewed state, unfinished writes and verification | Recheck the preview against fresh reads, record a durable reservation before sending, then reconcile without blindly resending. If the journal is lost, a previously sent request may still arrive after a fresh read. |

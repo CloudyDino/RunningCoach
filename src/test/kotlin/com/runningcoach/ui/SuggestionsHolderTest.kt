@@ -875,6 +875,24 @@ class SuggestionsHolderTest {
             )
         }
 
+    @Test
+    fun `setting a goal on another athlete's plan is refused visibly`() =
+        runTest {
+            storeRecord(goal = GOAL_SEC)
+            PreferencesStore(prefsFile).update { prefs ->
+                val record = checkNotNull(prefs.plans[FOLDER_ID.toString()])
+                prefs.copy(plans = prefs.plans + (FOLDER_ID.toString() to record.copy(athleteId = "other-athlete")))
+            }
+            val holder = holder()
+            holder.analyse().join()
+
+            holder.setGoal(GOAL_SEC - 60).join()
+
+            assertEquals(GOAL_SEC, storedRecord()?.goalTimeSec)
+            assertEquals(SuggestionsHolder.GOAL_OTHER_ATHLETE, holder.state.value.error)
+            assertTrue(server.writes().isEmpty())
+        }
+
     /**
      * For [athlete], a 5K race 10 days ago as the current anchor, with its intervals, and a Ride record listed before
      * the Run sport-settings record [SETTINGS_ID], as intervals.icu often lists them; each PUT to the Run record sets

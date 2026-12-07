@@ -295,8 +295,9 @@ class CalendarMoveUiTest {
                 onNodeWithText(methodQuestion(null)).assertExists()
                 onNodeWithText(com.runningcoach.domain.MethodId.DANIELS.displayName).assertExists()
                 onNodeWithText(
-                    "This plan's details aren't in intervals.icu yet, so it's checked as an outside plan. Edit or revise it once in the desktop app to enable full checks.",
+                    "This plan's details aren't in intervals.icu yet, so it's checked as an outside plan. A new plan, revision or realign in the desktop app can enable full checks.",
                 ).assertExists()
+                onNodeWithText(DESKTOP_SETTINGS_UNKNOWN).assertExists()
                 runOnIdle {
                     editStatus = WebCalendarEditStatus()
                     editState = state.copy(move = move.copy(verified = true))
@@ -304,9 +305,11 @@ class CalendarMoveUiTest {
                 onNodeWithText(MOVED_AND_VERIFIED).assertExists()
                 runOnIdle {
                     editState = state.copy(move = move.copy(preview = previewOf(MOVE_ONE)))
+                    editStatus = WebCalendarEditStatus(external = true)
                 }
                 onNodeWithText(MOVED_AND_VERIFIED).assertDoesNotExist()
                 onNodeWithText("Away periods set only in the desktop app aren't known here. Add them in intervals.icu.").assertExists()
+                onNodeWithText(DESKTOP_SETTINGS_UNKNOWN).assertExists()
                 onNodeWithText(
                     "Edit this plan in only one place at a time. Changes elsewhere between checking and saving may be overwritten.",
                 ).assertExists()
