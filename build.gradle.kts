@@ -32,6 +32,10 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             implementation(compose.runtime)
+            implementation(compose.foundation)
+            implementation(compose.ui)
+            implementation(compose.components.resources)
+            implementation(libs.compose.material3)
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.kotlinx.datetime)
             implementation(libs.kotlinx.coroutines.core)
@@ -65,11 +69,11 @@ kotlin {
             }
         }
         getByName("desktopMain") {
-            kotlin.setSrcDirs(listOf("src/main/kotlin"))
-            resources.setSrcDirs(listOf("src/main/resources"))
+            // Added, not set: the Compose resources plugin registers its generated sources and resources here too.
+            kotlin.srcDir("src/main/kotlin")
+            resources.srcDir("src/main/resources")
             dependencies {
                 implementation(compose.desktop.currentOs)
-                implementation(libs.compose.material3)
                 implementation(libs.kotlinx.coroutines.swing)
                 implementation(libs.ktor.client.core)
                 implementation(libs.ktor.client.cio)
@@ -110,6 +114,13 @@ tasks.withType<Test>().configureEach {
         .withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
+// commonMain uses Compose, so the Node test binary links Skiko, whose loader is browser-only; preload the shim it needs.
+tasks.named<org.jetbrains.kotlin.gradle.targets.js.testing.KotlinJsTest>("wasmJsNodeTest") {
+    val shim = file("src/wasmJsTest/node/skiko-node-shim.mjs")
+    inputs.file(shim).withPropertyName("skikoNodeShim").withPathSensitivity(PathSensitivity.RELATIVE)
+    environment("NODE_OPTIONS", "--import=${shim.toURI()}")
+}
+
 tasks.register<Test>("test") {
     group = "verification"
     description = "Runs the desktop test suite."
@@ -117,6 +128,10 @@ tasks.register<Test>("test") {
     testClassesDirs = desktopTest.testClassesDirs
     classpath = desktopTest.classpath
     dependsOn("desktopTestClasses")
+}
+
+compose.resources {
+    packageOfResClass = "com.runningcoach.resources"
 }
 
 compose.desktop {
@@ -199,4 +214,14 @@ tasks.register<Exec>("installReleaseApp") {
             .get()
             .asFile.absolutePath,
     )
+}
+
+// The Compose resources plugin adds its generated Res accessors to the source sets; only hand-written code is linted.
+tasks.withType<org.jlleitschuh.gradle.ktlint.tasks.BaseKtLintCheckTask>().configureEach {
+    val generated =
+        layout.buildDirectory
+            .dir("generated")
+            .get()
+            .asFile
+    exclude { it.file.startsWith(generated) }
 }

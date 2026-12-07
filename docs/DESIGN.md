@@ -2,7 +2,7 @@
 
 Colour carries data and state only. Every role keeps one hue in both themes: dark mode keeps the original bright
 accents, and light mode uses the matching Catppuccin Latte colour. The colour values live only in
-[Theme.kt](/src/main/kotlin/com/runningcoach/ui/theme/Theme.kt), the `ExtendedColors` roles below among them; screens
+[Theme.kt](/src/commonMain/kotlin/com/runningcoach/ui/theme/Theme.kt), the `ExtendedColors` roles below among them; screens
 read them through the theme (`ext.<role>`), never as literals, and this file names roles, not values.
 
 Light mode stays bright: a white page and cards, the saturated Latte colours for data, and a slightly firmer `hairline`
@@ -37,7 +37,7 @@ leaves them as they are.
 
 ## Sizes
 
-Spacing and icon sizes are tokens in [Spacing.kt](/src/main/kotlin/com/runningcoach/ui/theme/Spacing.kt), never
+Spacing and icon sizes are tokens in [Spacing.kt](/src/commonMain/kotlin/com/runningcoach/ui/theme/Spacing.kt), never
 literals: `Spacing` for every padding and gap, `IconSize.inline` for an icon set in a line of text or a button
 (check marks, chevrons, arrows, button icons), `IconSize.small` for one the height of a tag's or chip's small text,
 `IconSize.notice` for a notice's icon, `AvatarSize` for an athlete's avatar and its attention dot, and

@@ -234,8 +234,8 @@ RC_SCREENSHOTS=/tmp/runningcoach-shots ./gradlew test --tests '*ScreenshotsTest*
 ## App icon
 
 The icon's master is `icons/icon.svg`. Regenerate `icons/icon.icns` (`iconutil`), `icons/icon.ico` (16–256 px) and
-`icons/icon.png` (512 px) from it whenever it changes; `src/main/resources/app_icon.{svg,png}` are the window and dock
-copies.
+`icons/icon.png` (512 px) from it whenever it changes; `src/commonMain/composeResources/drawable/app_icon.svg` and
+`src/commonMain/composeResources/files/app_icon.png` are the window and dock copies.
 
 ## Safety
 

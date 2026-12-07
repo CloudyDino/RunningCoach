@@ -1,7 +1,6 @@
 package com.runningcoach
 
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -43,7 +42,7 @@ fun main() {
             onCloseRequest = ::exitApplication,
             onPreviewKeyEvent = shortcuts::onKeyEvent,
             title = AppInfo.NAME,
-            icon = painterResource("app_icon.svg"),
+            icon = appIconPainter(),
             state = rememberWindowState(size = DpSize(1280.dp, 860.dp)),
         ) {
             LaunchedEffect(Unit) { window.minimumSize = Dimension(MIN_WIDTH, MIN_HEIGHT) }
@@ -59,7 +58,6 @@ fun main() {
 private fun setDockIcon() {
     runCatching {
         if (!Taskbar.isTaskbarSupported() || !Taskbar.getTaskbar().isSupported(Taskbar.Feature.ICON_IMAGE)) return
-        val url = Thread.currentThread().contextClassLoader?.getResource("app_icon.png") ?: return
-        ImageIO.read(url)?.let { Taskbar.getTaskbar().iconImage = it }
+        ImageIO.read(appIconPng())?.let { Taskbar.getTaskbar().iconImage = it }
     }.onFailure { System.err.println("Could not set the dock icon: ${it.message}") }
 }
