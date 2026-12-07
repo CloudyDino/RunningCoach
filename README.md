@@ -6,8 +6,8 @@ plan adjustments that you can accept or reject.
 
 Download the installers for macOS (Apple Silicon), Windows and Linux from the
 [latest release](https://github.com/CloudyDino/RunningCoach/releases/latest).
-The RunningCoach web app is in development as an alternative to the desktop app. The
-[website](https://cloudydino.github.io/RunningCoach/) will host it when it reaches desktop parity.
+The [web app](https://cloudydino.github.io/RunningCoach/) shows your Dashboard and Calendar in the browser,
+read-only for now; editing comes to it feature by feature. It is built from the `web` branch.
 
 ![Dashboard: race countdown, weekly running distance, today's workout, readiness and suggestions](docs/screenshots/dashboard.png)
 
