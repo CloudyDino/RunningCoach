@@ -4,7 +4,6 @@ import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.AnalysisInput
 import com.runningcoach.domain.Availabilities
 import com.runningcoach.domain.ClassifiedWorkout
-import com.runningcoach.domain.DAY_MONTH
 import com.runningcoach.domain.DateStretch
 import com.runningcoach.domain.GoalMove
 import com.runningcoach.domain.GoalUpdate
@@ -31,15 +30,14 @@ import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.countOf
 import com.runningcoach.domain.formatDisplayDate
+import com.runningcoach.domain.formatEnglishDayMonth
 import com.runningcoach.domain.formatVolume
 import com.runningcoach.domain.hardDaysNextTo
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.weekIndexFrom
 import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
-import java.time.LocalDate
 import kotlin.math.abs
 
 /**
@@ -65,7 +63,7 @@ internal object AwayRule {
         card: (Away, DateStretch) -> T?,
     ): List<T> {
         val plan = input.plan ?: return emptyList()
-        val start = plan.folder.startDate?.toJavaLocalDate() ?: return emptyList()
+        val start = plan.folder.startDate ?: return emptyList()
         // A NORMAL span has no planning effect (SPEC AC 83).
         val spans = input.calendarSpans.filter { it.restricts }
         if (plan.workouts.isEmpty() || spans.isEmpty()) return emptyList()
@@ -137,7 +135,7 @@ private class Away(
 ) {
     private val method = plan.method
     private val windows = held.returnWindows(plan.requestedStartDate)
-    private val heldWeeks = held.heldWeekIndexes(start.toKotlinLocalDate(), plan.requestedStartDate)
+    private val heldWeeks = held.heldWeekIndexes(start, plan.requestedStartDate)
 
     // The workouts whose accepted unavailable or limited day applies: no card removes, changes or moves onto them (move
     // SPEC AC 123, 124).
@@ -204,7 +202,7 @@ private class Away(
                 ),
             planDiff =
                 sorted.map {
-                    PlanDiffLine(formatDisplayDate(it.workout.date.toJavaLocalDate()), it.workout.workout.name, it.replacement?.name)
+                    PlanDiffLine(formatDisplayDate(it.workout.date), it.workout.workout.name, it.replacement?.name)
                 },
             notes = listOfNotNull(goal?.first),
             encodable = sorted.all { it.replacement == null || it.written != null },
@@ -301,7 +299,7 @@ private class Away(
     }
 
     /** Whether [date] is away, limited or in a return window, where no workout moves (SPEC AC 67). */
-    private fun blocked(date: kotlinx.datetime.LocalDate): Boolean =
+    private fun blocked(date: LocalDate): Boolean =
         (held.awayStretches + held.limitedStretches).any { date in it.first..it.last } || windows.any { it.covers(date) }
 
     /**
@@ -383,9 +381,7 @@ private class Away(
                         ) { "${wholePercent(it)}%" }} of the ${formatVolume(method, vPre, plan.distanceUnit)} " +
                         "pre-away week over ${input.runsPerWeek} runs"
             }
-        return "Away ${stretch.first.toJavaLocalDate().format(
-            DAY_MONTH,
-        )} – ${stretch.last.toJavaLocalDate().format(DAY_MONTH)} ($days): its workouts from " +
+        return "Away ${formatEnglishDayMonth(stretch.first)} – ${formatEnglishDayMonth(stretch.last)} ($days): its workouts from " +
             "${if (input.firstChangeableDay == input.today) "today" else "tomorrow"} on are removed$moves$back."
     }
 

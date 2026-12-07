@@ -14,8 +14,8 @@ import com.runningcoach.domain.Zone
 import com.runningcoach.domain.fingerprint
 import com.runningcoach.domain.formatShortDate
 import com.runningcoach.domain.weekIndexFrom
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.plus
 
 /**
  * The automatic Realign card (SPEC AC 133, 147, 235; too-hard SPEC AC 5–27): the applied plan built here realigned as
@@ -67,8 +67,8 @@ internal object RealignRule {
             } else {
                 val missed = checkNotNull(layoff)
                 val days = "${missed.days} missed days (${formatShortDate(
-                    missed.first.toJavaLocalDate(),
-                )} to ${formatShortDate(missed.last.toJavaLocalDate())})"
+                    missed.first,
+                )} to ${formatShortDate(missed.last)})"
                 val rebuilt =
                     if (proposal.shifted != null) {
                         "its workouts move later by whole weeks"
@@ -112,11 +112,11 @@ internal object RealignRule {
         input: AnalysisInput,
         plan: AnalysedPlan,
     ): String? {
-        val start = plan.folder.startDate?.toJavaLocalDate() ?: return null
+        val start = plan.folder.startDate ?: return null
         // Full plan weeks before today's week: a lead-in is part pre-plan, and pre-plan weeks were not run to this plan.
-        val completed = plan.leadInWeeks until minOf(weekIndexFrom(start, input.today.toJavaLocalDate()), plan.weekCount)
+        val completed = plan.leadInWeeks until minOf(weekIndexFrom(start, input.today), plan.weekCount)
         val upcoming =
-            (weekIndexFrom(start, input.firstChangeableDay.toJavaLocalDate()) until plan.weekCount).map { i ->
+            (weekIndexFrom(start, input.firstChangeableDay) until plan.weekCount).map { i ->
                 plan.week(i).filter { it.kind != WorkoutKind.RACE }.sumOf { it.volume }
             }
         if (completed.isEmpty() || upcoming.isEmpty()) return null
@@ -127,10 +127,10 @@ internal object RealignRule {
         val ran =
             Analytics.weeklyVolumes(
                 input.activities,
-                start.plusWeeks(recent.first().toLong()).toKotlinLocalDate(),
-                start.plusWeeks(recent.last().toLong()).toKotlinLocalDate(),
+                start.plus(recent.first(), DateTimeUnit.WEEK),
+                start.plus(recent.last(), DateTimeUnit.WEEK),
             )
-        val held = input.planIntent.heldWeekIndexes(start.toKotlinLocalDate(), plan.requestedStartDate)
+        val held = input.planIntent.heldWeekIndexes(start, plan.requestedStartDate)
         val eligible =
             recent.zip(ran).filterNot { (i, week) ->
                 i in held ||
