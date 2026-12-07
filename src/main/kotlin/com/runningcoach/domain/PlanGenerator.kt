@@ -11,18 +11,6 @@ import java.time.temporal.TemporalAdjusters
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** One generated workout; [day] is its offset from [PlanSpec.folderStart] and [volume] is in the method's unit. */
-data class PlannedWorkout(
-    val day: Int,
-    val date: LocalDate,
-    val weekIndex: Int,
-    val kind: WorkoutKind,
-    val steps: List<StepNode>,
-    val name: String,
-    val description: String,
-    val volume: Double,
-)
-
 /**
  * A generated plan, workouts in day order; every pace is from [bands] except the race's [TrainingMethod.raceBand].
  * [weeks] lists every week through race week; [longestWeek1Run] is full week 1's longest run when the per-run guard
@@ -1512,7 +1500,7 @@ internal class PlanContext(
         val encoded = WorkoutEncoder.encode(draft.steps, spec.distanceUnit)
         return PlannedWorkout(
             day = ChronoUnit.DAYS.between(spec.folderStart.toJavaLocalDate(), draft.date).toInt(),
-            date = draft.date,
+            date = draft.date.toKotlinLocalDate(),
             weekIndex = ChronoUnit.WEEKS.between(spec.folderStart.toJavaLocalDate(), draft.date).toInt(),
             kind = draft.kind,
             steps = draft.steps,

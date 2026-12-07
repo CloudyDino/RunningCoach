@@ -291,7 +291,7 @@ private fun WeekPeek(
         DayOfWeek.entries.map(monday::with).filter { it in planDates }.forEach { date ->
             Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(Spacing.l)) {
                 Cap(date.format(Dates.weekdayDay), Modifier.width(PeekDayWidth).padding(top = Spacing.xs))
-                val day = workouts.filter { it.date == date }
+                val day = workouts.filter { it.date.toJavaLocalDate() == date }
                 if (day.isEmpty()) {
                     val heldLabel =
                         timeOffDayLabel(plan, date) { "${volume(it)} $volumeUnit" }
@@ -327,13 +327,13 @@ private fun AllWeeks(
         plan.workouts.groupBy { it.weekIndex }.forEach { (week, workouts) ->
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
-                    Cap("Week ${week + 1} · ${workouts.first().date.format(Dates.dayMonth)}")
+                    Cap("Week ${week + 1} · ${workouts.first().date.toJavaLocalDate().format(Dates.dayMonth)}")
                     Muted("${volume(plan.weekVolume(week))} $volumeUnit")
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
                     workouts.forEach { w ->
                         WorkoutChip(
-                            "${dayLabel(w.date.dayOfWeek)} · ${w.name}",
+                            "${dayLabel(w.date.toJavaLocalDate().dayOfWeek)} · ${w.name}",
                             meta = null,
                             color = workoutColor(w),
                             look = ChipLook.PLANNED,

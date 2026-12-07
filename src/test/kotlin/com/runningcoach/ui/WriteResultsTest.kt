@@ -8,6 +8,7 @@ import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.VerificationReport
 import com.runningcoach.testing.PlanFixtures
+import kotlinx.datetime.toJavaLocalDate
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import kotlin.test.assertEquals
@@ -59,7 +60,7 @@ class WriteResultsTest {
 
         val review = newPlanReview(plan, "Alex Rivera")
 
-        val dates = plan.workouts.map { it.date }
+        val dates = plan.workouts.map { it.date.toJavaLocalDate() }
         assertEquals(AddedWorkouts(plan.workouts.size, dates.min(), dates.max()), review.adds)
         assertEquals("Apply the new plan to Alex Rivera's calendar?", reviewTitle(review))
         assertEquals("Apply to Alex's calendar", applyLabel(review))

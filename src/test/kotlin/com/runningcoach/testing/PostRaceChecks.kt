@@ -89,7 +89,7 @@ object PostRaceChecks {
         val vRace = spec.currentVolume
         val days = RECOVERY_DAYS.getValue(distance)
         val lastDay = raceDate.plusDays(days.toLong())
-        val dayOf = { w: PlannedWorkout -> ChronoUnit.DAYS.between(raceDate, w.date).toInt() }
+        val dayOf = { w: PlannedWorkout -> ChronoUnit.DAYS.between(raceDate, w.date.toJavaLocalDate()).toInt() }
         val runDays = schedule(spec).runDays
         val guards = PlanFixtures.perRunGuards(plan)
         val floorToStep = { v: Double -> floor(v / step + FLOOR_SLACK) * step }
@@ -133,11 +133,15 @@ object PostRaceChecks {
             assertEquals(WorkoutKind.EASY, workout.kind, "AC 126 $workout")
             assertTrue(leaves.first().hasLabel(StepLabels.EASY) && leaves.first().pace == plan.bands.e, "AC 126 $workout")
             leaves.drop(1).forEach { leaf -> assertTrue(STRIDE_LABELS.any { leaf.hasLabel(it) }, "AC 126 $leaf in $workout") }
-            assertTrue(workout.date >= spec.startDate.toJavaLocalDate() && workout.date <= lastDay, "AC 128 $workout")
+            assertTrue(
+                workout.date.toJavaLocalDate() >= spec.startDate.toJavaLocalDate() && workout.date.toJavaLocalDate() <= lastDay,
+                "AC 128 $workout",
+            )
             assertTrue(day >= 1 && share(distance, day) != null, "AC 123 day $day: $workout")
             assertTrue(leaves.first().volume(unit) >= method.easyRunMinimum - EPSILON, "AC 124 minimum $workout")
 
-            val want = expected[workout.date] ?: throw AssertionError("AC 125 run on a day its week does not keep: $workout")
+            val want =
+                expected[workout.date.toJavaLocalDate()] ?: throw AssertionError("AC 125 run on a day its week does not keep: $workout")
             val actual = PlanFixtures.stepVolume(workout, unit)
             assertTrue(actual <= want + EPSILON, "AC 124 $workout $actual over $want")
             // Strides ride inside their run's whole units, so a run with them may land under a unit short.
@@ -147,7 +151,7 @@ object PostRaceChecks {
                 assertEquals(want, actual, EPSILON, "AC 124 $workout")
             }
         }
-        val planned = plan.workouts.map { it.date }.toSet()
+        val planned = plan.workouts.map { it.date.toJavaLocalDate() }.toSet()
         expected.filterValues { it >= method.easyRunMinimum - EPSILON }.keys.forEach { assertTrue(it in planned, "AC 124 no run on $it") }
 
         val withStrides = plan.workouts.filter { PlanFixtures.leaves(it).size > 1 }

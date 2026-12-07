@@ -132,7 +132,7 @@ class SinglesGeneratorTest {
             w.kind == WorkoutKind.QUALITY &&
                 w.weekIndex == plan.spec.weeks - 1 &&
                 java.time.temporal.ChronoUnit.DAYS
-                    .between(w.date, raceDate) in 2..3
+                    .between(w.date.toJavaLocalDate(), raceDate) in 2..3
         }
 
         val reps =

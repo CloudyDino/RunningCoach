@@ -141,7 +141,7 @@ class PlanChecksTest {
                 .plusWeeks(week.toLong())
         val easy = plan.workouts.filter { it.weekIndex == week && it.kind == WorkoutKind.EASY }
         val raise = training(plan, week - 1) - training(plan, week) + 0.05 * peak
-        val raised = easy.fold(plan) { p, run -> PlanFixtures.withRun(p, run.date, run.volume + raise / easy.size) }
+        val raised = easy.fold(plan) { p, run -> PlanFixtures.withRun(p, run.date.toJavaLocalDate(), run.volume + raise / easy.size) }
         val away = DateStretch(day, day)
 
         val flagged = RulesEngine.planChecks(raised, PlanFixtures.TODAY).filter { it.finding != null }.map { it.rule }

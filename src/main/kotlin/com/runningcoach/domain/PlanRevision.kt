@@ -7,7 +7,7 @@ import java.time.LocalDate
 /** This generated plan's workouts as its folder holds them, in its order. */
 fun GeneratedPlan.folderWorkouts(): List<FolderWorkout> =
     workouts.map {
-        FolderWorkout(it.day, it.date.toKotlinLocalDate(), it.name, it.description)
+        FolderWorkout(it.day, it.date, it.name, it.description)
     }
 
 /** This plan's workouts as a folder holds them, in its order; one without text holds an empty one. */

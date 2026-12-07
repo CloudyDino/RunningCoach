@@ -71,9 +71,17 @@ class AwayPlanTest {
         val week = plan.workouts.filter { it.weekIndex == 4 }
 
         assertEquals(listOf(MONDAY, TUESDAY, THURSDAY, SATURDAY, SUNDAY), schedule(plan.spec).runDays)
-        assertEquals(listOf(MONDAY, TUESDAY, THURSDAY), week.map { it.date.dayOfWeek })
+        assertEquals(listOf(MONDAY, TUESDAY, THURSDAY), week.map { it.date.toJavaLocalDate().dayOfWeek })
         assertTrue(volume(week) <= 0.6 * volume(noAway.workouts.filter { it.weekIndex == 4 }) + 1e-6, "AC 29 ${volume(week)}")
-        assertEquals(THURSDAY, week.single { it.kind == WorkoutKind.LONG }.date.dayOfWeek, "AC 41")
+        assertEquals(
+            THURSDAY,
+            week
+                .single { it.kind == WorkoutKind.LONG }
+                .date
+                .toJavaLocalDate()
+                .dayOfWeek,
+            "AC 41",
+        )
         AwayChecks.assertAwayPlan(plan, noAway)
     }
 
@@ -101,7 +109,7 @@ class AwayPlanTest {
         val (plan, noAway) = plans(athleteRequest(method, runs = 3, availability = away))
 
         val oneLeft = plan.workouts.filter { it.weekIndex == 3 }
-        assertEquals(listOf(WorkoutKind.EASY to runDays[2]), oneLeft.map { it.kind to it.date.dayOfWeek })
+        assertEquals(listOf(WorkoutKind.EASY to runDays[2]), oneLeft.map { it.kind to it.date.toJavaLocalDate().dayOfWeek })
         assertEquals(emptyList(), plan.workouts.filter { it.weekIndex == 6 })
         AwayChecks.assertAwayPlan(plan, noAway)
     }
@@ -122,10 +130,10 @@ class AwayPlanTest {
         val sessions = { p: GeneratedPlan, week: Int -> p.workouts.filter { it.weekIndex == week && it.kind == WorkoutKind.QUALITY } }
 
         assertEquals(sessions(noAway, 5).size, sessions(plan, 5).size, "${sessions(plan, 5)}")
-        assertTrue(sessions(plan, 5).none { it.date.dayOfWeek == sessionDays.first() })
+        assertTrue(sessions(plan, 5).none { it.date.toJavaLocalDate().dayOfWeek == sessionDays.first() })
         // The moved sessions are spaced as the schedule spaces them, round the long run, on the days left.
         val open = schedule(plan.spec).runDays - setOf(sessionDays.first(), SUNDAY)
-        assertEquals(pickSpaced(open, sessions(plan, 5).size, setOf(SUNDAY)), sessions(plan, 5).map { it.date.dayOfWeek })
+        assertEquals(pickSpaced(open, sessions(plan, 5).size, setOf(SUNDAY)), sessions(plan, 5).map { it.date.toJavaLocalDate().dayOfWeek })
         assertEquals(emptyList(), sessions(plan, 6))
         assertEquals(
             setOf(WorkoutKind.LONG, WorkoutKind.EASY),
@@ -162,11 +170,11 @@ class AwayPlanTest {
         val (plan, noAway) = plans(half)
         val spec = plan.spec
         val week = plan.workouts.filter { it.weekIndex == spec.peakWeekIndex + 1 }
-        val daysBefore = { w: PlannedWorkout -> ChronoUnit.DAYS.between(w.date, spec.raceDate?.toJavaLocalDate()) }
+        val daysBefore = { w: PlannedWorkout -> ChronoUnit.DAYS.between(w.date.toJavaLocalDate(), spec.raceDate?.toJavaLocalDate()) }
 
         // A half's one taper week, the last before race week (a 10K tapers in race week alone).
         assertEquals(spec.peakWeekIndex + 1, 10)
-        assertTrue(week.none { it.date.dayOfWeek in TUESDAY..THURSDAY }, "$week")
+        assertTrue(week.none { it.date.toJavaLocalDate().dayOfWeek in TUESDAY..THURSDAY }, "$week")
         assertTrue(plan.workouts.filter { it.kind == WorkoutKind.QUALITY }.all { daysBefore(it) >= method.qualityMinDaysBeforeRace })
         assertTrue(plan.workouts.filter { it.kind == WorkoutKind.LONG }.all { daysBefore(it) >= method.longRunMinDaysBeforeRace })
         assertTrue(volume(week) <= checkNotNull(spec.taper).weekShares[0] * noAway.weekVolume(spec.peakWeekIndex) + 1e-6, "${volume(week)}")
@@ -184,7 +192,7 @@ class AwayPlanTest {
         // The long-run day and a session day away: both move to days 1 to 5 before the race, inside their windows.
         val away = PlanFixtures.away(day(f1, SUNDAY)..day(f1, SUNDAY), day(f1, sessionDay)..day(f1, sessionDay))
         val (plan, noAway) = plans(athleteRequest(method, raceDay = MONDAY, availability = away))
-        val daysBefore = { w: PlannedWorkout -> ChronoUnit.DAYS.between(w.date, plan.spec.raceDate?.toJavaLocalDate()) }
+        val daysBefore = { w: PlannedWorkout -> ChronoUnit.DAYS.between(w.date.toJavaLocalDate(), plan.spec.raceDate?.toJavaLocalDate()) }
 
         assertEquals(10, f1)
         assertEquals(MONDAY, assertIs<PlanGoal.Race>(plan.spec.goal).date.toJavaLocalDate().dayOfWeek)
@@ -205,7 +213,7 @@ class AwayPlanTest {
 
         assertEquals(listOf(MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY), schedule(plan.spec).runDays)
         val long = plan.workouts.single { it.weekIndex == 4 && it.kind == WorkoutKind.LONG }
-        assertEquals(TUESDAY, long.date.dayOfWeek)
+        assertEquals(TUESDAY, long.date.toJavaLocalDate().dayOfWeek)
         AwayChecks.assertAwayPlan(plan, noAway)
     }
 
@@ -235,7 +243,7 @@ class AwayPlanTest {
         val full = PlanGenerator.generate(spec(athleteRequest(method, runs = 6)))
         val week = (0 until full.spec.weeks).first { sessions(full, it) == 3 }
         val easy = full.workouts.first { it.weekIndex == week && it.kind == WorkoutKind.EASY }
-        val easyDay = easy.date.dayOfWeek
+        val easyDay = easy.date.toJavaLocalDate().dayOfWeek
 
         val (plan, noAway) =
             plans(
@@ -299,7 +307,7 @@ class AwayPlanTest {
         val noAway = PlanGenerator.generate(thursday.copy(availability = PlanAvailability.NONE))
         val leadIn = { p: GeneratedPlan -> p.workouts.filter { it.weekIndex == 0 } }
 
-        assertEquals(listOf(THURSDAY, SATURDAY, SUNDAY), leadIn(noAway).map { it.date.dayOfWeek })
+        assertEquals(listOf(THURSDAY, SATURDAY, SUNDAY), leadIn(noAway).map { it.date.toJavaLocalDate().dayOfWeek })
         assertEquals(WorkoutKind.LONG, leadIn(noAway).last().kind)
         assertEquals(leadIn(noAway).dropLast(1), leadIn(plan))
         AwayChecks.assertAwayPlan(plan, noAway)

@@ -207,11 +207,11 @@ class RealignWeeksTest {
         // Every realigned workout sits in a chart week of its own plan week's phase.
         val phases = realigned.weeks.associate { it.index to (it.phase ?: PlanPhaseName.BASE) }
         for (w in realigned.workouts) {
-            val week = chart.weeks.single { it.monday == mondayOnOrBefore(w.date) }
+            val week = chart.weeks.single { it.monday == mondayOnOrBefore(w.date.toJavaLocalDate()) }
             assertEquals(phases.getValue(w.weekIndex), week.phase, "${w.date}")
         }
         assertEquals(realigned.workouts.size, chart.weeks.sumOf { it.proposed.size })
-        assertEquals(applied.workouts.count { it.date >= today }, chart.weeks.sumOf { it.now.size })
+        assertEquals(applied.workouts.count { it.date.toJavaLocalDate() >= today }, chart.weeks.sumOf { it.now.size })
         assertEquals(VOLUME_CEILING, chart.ceiling)
         assertEquals(GOAL_SEC, chart.goalBefore)
         assertEquals(GOAL_SEC, chart.goalAfter)

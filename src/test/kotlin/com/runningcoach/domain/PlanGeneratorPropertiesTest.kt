@@ -362,7 +362,7 @@ class PlanGeneratorPropertiesTest {
         assertNull(plan.laterRaceNote, "AC 49")
         assertTrue(plan.workouts.none { it.kind == WorkoutKind.RACE }, "no race")
         plan.workouts.forEach {
-            assertTrue(it.date in spec.startDate.toJavaLocalDate()..spec.endDate.toJavaLocalDate(), "AC 128 outside the plan: $it")
+            assertTrue(it.date in spec.startDate..spec.endDate, "AC 128 outside the plan: $it")
         }
         assertEquals(plan.workouts.sortedBy { it.day }, plan.workouts, "workouts in day order")
         assertEquals(List(spec.leadInWeeks) { null } + List(spec.fullWeeks) { PlanPhaseName.BASE }, plan.weeks.map { it.phase }, "phases")
@@ -487,7 +487,7 @@ class PlanGeneratorPropertiesTest {
     /** Every [WorkoutKind], date and volume in [plan]'s taper weeks and race week. */
     private fun taperAndRaceWeeks(plan: GeneratedPlan): List<Triple<WorkoutKind, LocalDate, Double>> {
         val weeks = plan.weeks.filter { it.phase == PlanPhaseName.TAPER }.map { it.index }
-        return plan.workouts.filter { it.weekIndex in weeks }.map { Triple(it.kind, it.date, it.volume) }
+        return plan.workouts.filter { it.weekIndex in weeks }.map { Triple(it.kind, it.date.toJavaLocalDate(), it.volume) }
     }
 
     /**
@@ -532,7 +532,11 @@ class PlanGeneratorPropertiesTest {
         long?.let { run ->
             val peakLong = plan.workouts.single { it.weekIndex == spec.peakWeekIndex && it.kind == WorkoutKind.LONG }
             assertEquals(peakLong.steps, run.steps, "race week's long run is the peak week's")
-            assertTrue(ChronoUnit.DAYS.between(run.date, race.date) >= checkNotNull(spec.taper?.raceWeek?.longRunDaysBefore), "$run")
+            assertTrue(
+                ChronoUnit.DAYS.between(run.date.toJavaLocalDate(), race.date.toJavaLocalDate()) >=
+                    checkNotNull(spec.taper?.raceWeek?.longRunDaysBefore),
+                "$run",
+            )
         }
     }
 
@@ -558,32 +562,48 @@ class PlanGeneratorPropertiesTest {
             !folder.isAfter(spec.startDate.toJavaLocalDate()) && folder.plusWeeks(1).isAfter(spec.startDate.toJavaLocalDate()),
             "AC 129 $folder for ${spec.startDate.toJavaLocalDate()}",
         )
-        plan.workouts.forEach { assertTrue(!it.date.isBefore(spec.startDate.toJavaLocalDate()), "AC 131 before the start: $it") }
-        plan.workouts.forEach { assertEquals(ChronoUnit.DAYS.between(folder, it.date).toInt(), it.day, "AC 131 day offset of $it") }
+        plan.workouts.forEach { assertTrue(it.date >= spec.startDate, "AC 131 before the start: $it") }
+        plan.workouts.forEach {
+            assertEquals(ChronoUnit.DAYS.between(folder, it.date.toJavaLocalDate()).toInt(), it.day, "AC 131 day offset of $it")
+        }
         assertEquals(plan.workouts.sortedBy { it.day }, plan.workouts, "workouts in day order")
         plan.workouts.forEach { assertEquals(PlanFixtures.stepVolume(it, unit), it.volume, 1e-6, "reported volume of $it") }
 
         val race = plan.workouts.single { it.kind == WorkoutKind.RACE }
-        assertEquals(spec.raceDate?.toJavaLocalDate(), race.date, "AC 56 race date")
+        assertEquals(spec.raceDate, race.date, "AC 56 race date")
         assertEquals(raceWeek, race.weekIndex, "race in the week after the last training week")
 
-        nonRace.forEach { assertTrue(it.date.dayOfWeek !in case.unavailableDays, "AC 57 ${it.date.dayOfWeek} unavailable: $it") }
+        nonRace.forEach {
+            assertTrue(
+                it.date.toJavaLocalDate().dayOfWeek !in case.unavailableDays,
+                "AC 57 ${it.date.toJavaLocalDate().dayOfWeek} unavailable: $it",
+            )
+        }
 
         // Full week 1's run days are the schedule's; the lead-in runs on those from the start date on (AC 132).
-        val runDays = plan.workouts.filter { it.weekIndex == lead }.map { it.date.dayOfWeek }
+        val runDays = plan.workouts.filter { it.weekIndex == lead }.map { it.date.toJavaLocalDate().dayOfWeek }
         assertEquals(case.runsPerWeek, runDays.size, "AC 58 runs in full week 1")
         val started = { week: Int, day: DayOfWeek ->
             !folder.plusWeeks(week.toLong()).with(TemporalAdjusters.nextOrSame(day)).isBefore(spec.startDate.toJavaLocalDate())
         }
         for (week in 0 until raceWeek) {
             val workouts = plan.workouts.filter { it.weekIndex == week }
-            assertEquals(runDays.filter { started(week, it) }, workouts.map { it.date.dayOfWeek }, "AC 58, 132 run days in week $week")
+            assertEquals(
+                runDays.filter {
+                    started(week, it)
+                },
+                workouts.map { it.date.toJavaLocalDate().dayOfWeek },
+                "AC 58, 132 run days in week $week",
+            )
             val longDate = folder.plusWeeks(week.toLong()).with(TemporalAdjusters.nextOrSame(case.longRunDay))
             val longExpected =
                 ChronoUnit.DAYS.between(longDate, spec.raceDate?.toJavaLocalDate()) >= LONG_RUN_TAPER_DAYS && started(week, case.longRunDay)
             assertEquals(if (longExpected) 1 else 0, workouts.count { it.kind == WorkoutKind.LONG }, "AC 134 long runs in week $week")
         }
-        plan.workouts.filter { it.kind == WorkoutKind.LONG }.forEach { assertEquals(case.longRunDay, it.date.dayOfWeek, "AC 59 $it") }
+        plan.workouts
+            .filter {
+                it.kind == WorkoutKind.LONG
+            }.forEach { assertEquals(case.longRunDay, it.date.toJavaLocalDate().dayOfWeek, "AC 59 $it") }
 
         // AC 18: the taper keeps the long run and quality sessions clear of the days before the race; a race week that keeps
         // its long run (Copeland's 5K week) keeps it its own number of days clear.
@@ -593,7 +613,7 @@ class PlanGeneratorPropertiesTest {
                 ?.longRunDaysBefore
                 ?.toLong()
         for (workout in nonRace) {
-            val daysBefore = ChronoUnit.DAYS.between(workout.date, spec.raceDate?.toJavaLocalDate())
+            val daysBefore = ChronoUnit.DAYS.between(workout.date.toJavaLocalDate(), spec.raceDate?.toJavaLocalDate())
             val longWindow = raceWeekLongWindow?.takeIf { workout.weekIndex == raceWeek } ?: LONG_RUN_TAPER_DAYS
             if (workout.kind == WorkoutKind.LONG) assertTrue(daysBefore >= longWindow, "long run $daysBefore days before the race")
             if (workout.kind ==
@@ -849,7 +869,7 @@ class PlanGeneratorPropertiesTest {
         when (method.id) {
             MethodId.DANIELS -> {
                 val run = leadIn.single()
-                assertEquals(WorkoutKind.LONG to DayOfWeek.SUNDAY, run.kind to run.date.dayOfWeek)
+                assertEquals(WorkoutKind.LONG to DayOfWeek.SUNDAY, run.kind to run.date.toJavaLocalDate().dayOfWeek)
                 assertEquals(METERS_PER_MILE, PlanFixtures.stepVolume(run, method.volumeUnit), 1e-6)
             }
             MethodId.SINGLES -> assertEquals(emptyList(), leadIn)
@@ -884,7 +904,19 @@ class PlanGeneratorPropertiesTest {
                 val volume = PlanFixtures.weekStepVolume(plan, 0, unit)
                 assertTrue(volume <= spec.currentVolume * count / runs + 1e-6, "AC 133 $label")
                 // One run sits on the long-run day when it has started, as the lead-in's long run.
-                if (count == 1) assertEquals(WorkoutKind.LONG to DayOfWeek.SUNDAY, leadIn.single().kind to leadIn.single().date.dayOfWeek)
+                if (count ==
+                    1
+                ) {
+                    assertEquals(
+                        WorkoutKind.LONG to DayOfWeek.SUNDAY,
+                        leadIn.single().kind to
+                            leadIn
+                                .single()
+                                .date
+                                .toJavaLocalDate()
+                                .dayOfWeek,
+                    )
+                }
             }
         }
     }
@@ -901,7 +933,7 @@ class PlanGeneratorPropertiesTest {
         val leadIn = plan.workouts.filter { it.weekIndex == 0 }
 
         assertEquals(listOf(DayOfWeek.SATURDAY), schedule(spec).runDays.filter { it >= DayOfWeek.FRIDAY })
-        assertEquals(listOf(WorkoutKind.EASY to DayOfWeek.SATURDAY), leadIn.map { it.kind to it.date.dayOfWeek })
+        assertEquals(listOf(WorkoutKind.EASY to DayOfWeek.SATURDAY), leadIn.map { it.kind to it.date.toJavaLocalDate().dayOfWeek })
         assertEquals(METERS_PER_MILE, PlanFixtures.stepVolume(leadIn.single(), spec.method.volumeUnit), 1e-6)
     }
 
@@ -999,14 +1031,14 @@ class PlanGeneratorPropertiesTest {
         val stridesDay =
             plan.workouts
                 .filter(hasStrides)
-                .map { it.date.dayOfWeek }
+                .map { it.date.toJavaLocalDate().dayOfWeek }
                 .distinct()
                 .single()
         val stridesRuns =
             (0 until spec.weeks - 1).mapNotNull { week ->
                 plan.workouts.singleOrNull {
                     it.weekIndex == week &&
-                        it.date.dayOfWeek == stridesDay
+                        it.date.toJavaLocalDate().dayOfWeek == stridesDay
                 }
             }
 
@@ -1014,7 +1046,7 @@ class PlanGeneratorPropertiesTest {
         // with walk backs no longer counted as running, QA-24, 8 mi a week now leaves room for them).
         val week1 = plan.workouts.filter { it.weekIndex == spec.weekIndex(1) }
         assertEquals(spec.runsPerWeek, week1.size, "$week1")
-        val bare = week1.single { it.date.dayOfWeek == stridesDay }
+        val bare = week1.single { it.date.toJavaLocalDate().dayOfWeek == stridesDay }
         assertEquals(WorkoutKind.EASY, bare.kind)
         assertFalse(hasStrides(bare), "$bare")
         assertTrue(stridesRuns.any(hasStrides), "strides come back as volume grows: $stridesRuns")
@@ -1033,7 +1065,7 @@ class PlanGeneratorPropertiesTest {
 
         assertEquals(4, scheduled.size)
         assertTrue(easy.size in 1 until scheduled.size, "$easy")
-        assertEquals(scheduled.takeLast(easy.size), easy.map { it.date.dayOfWeek }, "$easy")
+        assertEquals(scheduled.takeLast(easy.size), easy.map { it.date.toJavaLocalDate().dayOfWeek }, "$easy")
         easy.forEach { assertTrue(it.volume >= method.easyRunMinimum - 1e-6, "$it") }
     }
 
@@ -1065,12 +1097,17 @@ class PlanGeneratorPropertiesTest {
                 recentLongestRun = PlanFixtures.athleteLongestRun(method),
             )
         val plan = PlanFixtures.planAt(request, PlanFixtures.GENEROUS_CEILING)
-        val sharpener = plan.workouts.single { it.date == assertIs<PlanGoal.Race>(plan.spec.goal).date.toJavaLocalDate().minusDays(2) }
+        val sharpener =
+            plan.workouts.single {
+                it.date.toJavaLocalDate() ==
+                    assertIs<PlanGoal.Race>(plan.spec.goal).date.toJavaLocalDate().minusDays(2)
+            }
 
         assertEquals(WorkoutKind.QUALITY, sharpener.kind, "Singles sharpener: $sharpener")
         plan.workouts.filter { it.kind == WorkoutKind.QUALITY }.forEach {
             assertTrue(
-                ChronoUnit.DAYS.between(it.date, plan.spec.raceDate?.toJavaLocalDate()) >= QUALITY_TAPER_DAYS.getValue(MethodId.SINGLES),
+                ChronoUnit.DAYS.between(it.date.toJavaLocalDate(), plan.spec.raceDate?.toJavaLocalDate()) >=
+                    QUALITY_TAPER_DAYS.getValue(MethodId.SINGLES),
                 "session $it",
             )
         }
@@ -1265,9 +1302,12 @@ class PlanGeneratorPropertiesTest {
                 val lastLong = plan.workouts.last { it.kind == WorkoutKind.LONG }
                 val lastSession = plan.workouts.last { it.kind == WorkoutKind.QUALITY }
 
-                assertTrue(ChronoUnit.DAYS.between(lastLong.date, raceDate) >= LONG_RUN_TAPER_DAYS, "${method.id} runs=$runs $lastLong")
                 assertTrue(
-                    ChronoUnit.DAYS.between(lastSession.date, raceDate) >= QUALITY_TAPER_DAYS.getValue(method.id),
+                    ChronoUnit.DAYS.between(lastLong.date.toJavaLocalDate(), raceDate) >= LONG_RUN_TAPER_DAYS,
+                    "${method.id} runs=$runs $lastLong",
+                )
+                assertTrue(
+                    ChronoUnit.DAYS.between(lastSession.date.toJavaLocalDate(), raceDate) >= QUALITY_TAPER_DAYS.getValue(method.id),
                     "${method.id} runs=$runs $lastSession",
                 )
                 val raceWeek = plan.spec.weeks - 1

@@ -775,7 +775,10 @@ class WriteSafetyTest {
             val first = plan.workouts.minBy { it.day }
             // As an analysis of the created folder would read it: the created workout carries no steps or description.
             val edit =
-                writableSuggestion(result.workoutIds.first(), first.date).copy(before = WorkoutSnapshot("w${first.day}", null, ""))
+                writableSuggestion(
+                    result.workoutIds.first(),
+                    first.date.toJavaLocalDate(),
+                ).copy(before = WorkoutSnapshot("w${first.day}", null, ""))
             val prefs = session.services.prefs.load()
             val storedRecord = prefs.plans[CREATED_FOLDER_ID.toString()]
             val context =

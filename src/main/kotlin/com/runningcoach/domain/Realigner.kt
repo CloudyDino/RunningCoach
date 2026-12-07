@@ -121,7 +121,7 @@ object Realigner {
         val goal = race?.let { goal(input, built.away, layoff, it) }
         val proposed =
             when (val realigned = built.realigned) {
-                is RealignedPlan.Rebuilt -> realigned.plan.workouts.map { DiffWorkout(it.date.toKotlinLocalDate(), it.name, it.volume) }
+                is RealignedPlan.Rebuilt -> realigned.plan.workouts.map { DiffWorkout(it.date, it.name, it.volume) }
                 is RealignedPlan.Shifted -> upcoming(realigned.plan)
                 null -> null
             }

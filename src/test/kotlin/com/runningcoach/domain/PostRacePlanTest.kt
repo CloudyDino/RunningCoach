@@ -67,7 +67,11 @@ class PostRacePlanTest {
         val request = PlanFixtures.postRaceRequest(method, FIVE_K_M)
         val plan =
             PlanFixtures.generate(request.copy(goal = assertIs<PlanGoalInput.PostRace>(request.goal).copy(vRace = 40 * METERS_PER_MILE)))
-        val miles = plan.workouts.map { it.date.dayOfWeek to PlanFixtures.stepVolume(it, VolumeUnit.DISTANCE_M) / METERS_PER_MILE }
+        val miles =
+            plan.workouts.map {
+                it.date.toJavaLocalDate().dayOfWeek to
+                    PlanFixtures.stepVolume(it, VolumeUnit.DISTANCE_M) / METERS_PER_MILE
+            }
         val runDays = schedule(plan.spec).runDays
 
         assertEquals(runDays, miles.map { it.first })
@@ -85,7 +89,7 @@ class PostRacePlanTest {
         val method = DanielsMethod()
         val miles = { distance: Double ->
             PlanFixtures.generate(PlanFixtures.postRaceRequest(method, distance)).workouts.associate {
-                ChronoUnit.DAYS.between(PlanFixtures.START.minusDays(1), it.date).toInt() to
+                ChronoUnit.DAYS.between(PlanFixtures.START.minusDays(1), it.date.toJavaLocalDate()).toInt() to
                     PlanFixtures.stepVolume(it, VolumeUnit.DISTANCE_M) / METERS_PER_MILE
             }
         }
@@ -112,7 +116,10 @@ class PostRacePlanTest {
             PlanFixtures.generate(request.copy(goal = assertIs<PlanGoalInput.PostRace>(request.goal).copy(vRace = 40 * METERS_PER_MILE)))
         }
         val milesOn = { p: GeneratedPlan, day: Long ->
-            PlanFixtures.stepVolume(p.workouts.single { it.date == PlanFixtures.START.plusDays(day - 1) }, VolumeUnit.DISTANCE_M) /
+            PlanFixtures.stepVolume(
+                p.workouts.single { it.date.toJavaLocalDate() == PlanFixtures.START.plusDays(day - 1) },
+                VolumeUnit.DISTANCE_M,
+            ) /
                 METERS_PER_MILE
         }
         val half = plan(HALF_MARATHON_M)
@@ -142,7 +149,7 @@ class PostRacePlanTest {
             val (plan, off) = PlanFixtures.plans(request.copy(availability = PlanFixtures.away(away)))
             assertEquals(off.workouts.map { it.date to it.description }, plan.workouts.map { it.date to it.description }, "$away")
             expected.forEach { (date, miles) ->
-                assertEquals(miles, plan.workouts.single { it.date == date }.volume / METERS_PER_MILE, 1e-9, "$date")
+                assertEquals(miles, plan.workouts.single { it.date.toJavaLocalDate() == date }.volume / METERS_PER_MILE, 1e-9, "$date")
             }
         }
         // A marathon on Sunday 7 Mar: Monday and Tuesday are its rest days, so week 1's Wed, Fri and Sun keep 6.6 mi.
@@ -177,7 +184,16 @@ class PostRacePlanTest {
 
         assertEquals(2.8, cap / METERS_PER_MILE, 1e-9)
         // Days 6-12, Saturday 13 to Friday 19 Mar, at 0.50.
-        (5L..11L).forEach { assertEquals(cap, plan.workouts.single { w -> w.date == PlanFixtures.START.plusDays(it) }.volume, 1e-6) }
+        (5L..11L).forEach {
+            assertEquals(
+                cap,
+                plan.workouts
+                    .single { w ->
+                        w.date.toJavaLocalDate() == PlanFixtures.START.plusDays(it)
+                    }.volume,
+                1e-6,
+            )
+        }
     }
 
     @ParameterizedTest(name = "{0}")
@@ -186,7 +202,9 @@ class PostRacePlanTest {
         val counts = { runs: Int ->
             val plan = PlanFixtures.generate(PlanFixtures.postRaceRequest(method, MARATHON_M, runsPerWeek = runs))
             val race = assertIs<PlanGoal.PostRace>(plan.spec.goal).race.raceDate.toJavaLocalDate()
-            (1..5).map { r -> plan.workouts.count { Math.ceilDiv(ChronoUnit.DAYS.between(race, it.date).toInt(), 7) == r } }
+            (1..5).map { r ->
+                plan.workouts.count { Math.ceilDiv(ChronoUnit.DAYS.between(race, it.date.toJavaLocalDate()).toInt(), 7) == r }
+            }
         }
 
         assertEquals(listOf(3, 3, 4, 4, 5), counts(7))
@@ -232,8 +250,20 @@ class PostRacePlanTest {
         val race = start.minusDays(5)
         val plan = PlanFixtures.generate(PlanFixtures.postRaceRequest(method, FIFTEEN_K_M, start = start, runsPerWeek = 7, raceDate = race))
 
-        assertEquals(start, plan.workouts.first().date)
-        assertEquals(race.plusDays(14), plan.workouts.last().date)
+        assertEquals(
+            start,
+            plan.workouts
+                .first()
+                .date
+                .toJavaLocalDate(),
+        )
+        assertEquals(
+            race.plusDays(14),
+            plan.workouts
+                .last()
+                .date
+                .toJavaLocalDate(),
+        )
         PostRaceChecks.assertRecoveryPlan(plan)
     }
 

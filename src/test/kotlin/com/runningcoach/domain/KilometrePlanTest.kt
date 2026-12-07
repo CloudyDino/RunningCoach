@@ -87,12 +87,12 @@ class KilometrePlanTest {
         val km = plans.getValue(DistanceUnit.KM)
         // A 10K's recovery: days 1-4 at half and days 5-7 at three quarters of 30 km over 5 runs.
         val raceDay = request.startDate!!.toJavaLocalDate().minusDays(1)
-        val recovery = km.workouts.filter { it.date <= raceDay.plusDays(7) }
+        val recovery = km.workouts.filter { it.date.toJavaLocalDate() <= raceDay.plusDays(7) }
         assertTrue(recovery.isNotEmpty())
         for (w in recovery) {
             val day =
                 java.time.temporal.ChronoUnit.DAYS
-                    .between(raceDay, w.date)
+                    .between(raceDay, w.date.toJavaLocalDate())
                     .toInt()
             val expected = if (day <= 4) 3000.0 else 4500.0
             // A run with strides fits its strides inside the cap.

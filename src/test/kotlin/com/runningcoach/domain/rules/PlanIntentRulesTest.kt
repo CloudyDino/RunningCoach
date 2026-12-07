@@ -117,7 +117,7 @@ class PlanIntentRulesTest {
         val down = marathon.spec.peakWeekIndex + 1
         val long = marathon.workouts.single { it.weekIndex == down && it.kind == WorkoutKind.LONG }
         val cut = marathon.weekVolume(down) - marathon.weekVolume(down + 1) + 2 * METERS_PER_MILE
-        val rebound = PlanFixtures.withRun(marathon, long.date, long.volume - cut)
+        val rebound = PlanFixtures.withRun(marathon, long.date.toJavaLocalDate(), long.volume - cut)
         val intent = marathon.intent
 
         assertTrue(rebound.weekVolume(down + 1) > rebound.weekVolume(down), "the week after the down week rebounds")
@@ -284,7 +284,11 @@ class PlanIntentRulesTest {
         val after = down + 1
         val guard = PlanFixtures.perRunGuards(plan, off)[after]
         val step = ProgressionRule.perSessionStep(daniels.volumeUnit, plan.bands.e.fastSecPerMi)
-        val day = plan.workouts.first { it.weekIndex == after && it.kind == WorkoutKind.EASY }.date
+        val day =
+            plan.workouts
+                .first { it.weekIndex == after && it.kind == WorkoutKind.EASY }
+                .date
+                .toJavaLocalDate()
         val edited = PlanFixtures.withRun(plan, day, guard + step)
         val flagged = { intent: PlanIntent ->
             PlanFixtures.analyse(edited, intent).any { it.ruleId == R1 && "on ${formatShortDate(day)} is" in it.reason }
@@ -306,7 +310,13 @@ class PlanIntentRulesTest {
     ): GeneratedPlan {
         val unit = plan.spec.method.volumeUnit
         val amount = if (unit == daniels.volumeUnit) extra else extra / METERS_PER_MILE * RAISE_MINUTES_PER_MILE * 60
-        val free = DayOfWeek.entries.map { monday(week, plan).with(it) }.first { date -> plan.workouts.none { it.date == date } }
+        val free =
+            DayOfWeek.entries.map { monday(week, plan).with(it) }.first { date ->
+                plan.workouts.none {
+                    it.date.toJavaLocalDate() ==
+                        date
+                }
+            }
         return PlanFixtures.withRun(plan, free, amount)
     }
 
@@ -316,7 +326,7 @@ class PlanIntentRulesTest {
         week: Int,
     ): GeneratedPlan {
         val long = plan.workouts.single { it.weekIndex == week && it.kind == WorkoutKind.LONG }
-        return PlanFixtures.withRun(plan, long.date, plan.weekVolume(week) - long.volume)
+        return PlanFixtures.withRun(plan, long.date.toJavaLocalDate(), plan.weekVolume(week) - long.volume)
     }
 
     /** The week start of each week rule 1 cuts on [plan] judged with [intent]. */

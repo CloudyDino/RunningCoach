@@ -198,13 +198,18 @@ class TaperByDistanceTest {
         val peakLong = plan.workouts.single { it.weekIndex == plan.spec.peakWeekIndex && it.kind == WorkoutKind.LONG }
         val sessions = week.filter { it.kind == WorkoutKind.QUALITY }
 
-        assertEquals(DayOfWeek.FRIDAY to 2L, long.date.dayOfWeek to daysBefore(plan, long))
+        assertEquals(DayOfWeek.FRIDAY to 2L, long.date.toJavaLocalDate().dayOfWeek to daysBefore(plan, long))
         // Built as in a normal week, not capped as an easy run.
         assertEquals(peakLong.steps, long.steps)
         assertTrue(long.volume > longestEasy(plan, plan.spec.peakWeekIndex), "$long")
         assertEquals(runs, week.size, "the week's runs, the race in a session's place: $week")
         assertTrue(sessions.isNotEmpty() && sessions.size < schedule(plan.spec).qualityDays.size, "$week")
-        sessions.forEach { s -> assertTrue(ChronoUnit.DAYS.between(s.date, long.date) !in -1L..1L, "a session beside the long run: $s") }
+        sessions.forEach { s ->
+            assertTrue(
+                ChronoUnit.DAYS.between(s.date.toJavaLocalDate(), long.date.toJavaLocalDate()) !in -1L..1L,
+                "a session beside the long run: $s",
+            )
+        }
         // The race in a session's place counts: race week is no bigger than the normal week.
         assertTrue(week.sumOf { it.volume } <= plan.weekVolume(plan.spec.peakWeekIndex) + 1e-6, "$week")
         // The plan as the analysis reads it holds the run as its long run, so rules 2 and 8 judge it.
@@ -216,7 +221,7 @@ class TaperByDistanceTest {
                 plan.spec.raceDate?.toJavaLocalDate(),
                 requestedStartDate = plan.spec.startDate.toJavaLocalDate(),
             )
-        assertEquals(WorkoutKind.LONG, analysed.workouts.single { it.date == long.date }.kind)
+        assertEquals(WorkoutKind.LONG, analysed.workouts.single { it.date == long.date.toJavaLocalDate() }.kind)
         PlanFixtures.assertIntentHolds(plan)
     }
 
@@ -230,7 +235,7 @@ class TaperByDistanceTest {
         val week = raceWeek(plan)
         val normal = longestEasy(plan, plan.spec.peakWeekIndex)
 
-        assertTrue(plan.workouts.any { it.kind == WorkoutKind.LONG && it.date.dayOfWeek == longRunDay })
+        assertTrue(plan.workouts.any { it.kind == WorkoutKind.LONG && it.date.toJavaLocalDate().dayOfWeek == longRunDay })
         assertTrue(week.none { it.kind == WorkoutKind.LONG }, "$week")
         week.filter { it.kind == WorkoutKind.EASY }.forEach { assertEquals(normal, it.volume, 1e-6, "an easy run as normal: $it") }
         assertWithinCopelandBudget(plan, week)
@@ -242,7 +247,7 @@ class TaperByDistanceTest {
         val fiveK = athletePlan(singles, FIVE_K_M, DayOfWeek.TUESDAY)
         val tenK = athletePlan(singles, TEN_K_M, DayOfWeek.TUESDAY)
         val sundayBefore = { plan: GeneratedPlan ->
-            plan.workouts.single { it.weekIndex == plan.spec.weeks - 2 && it.date.dayOfWeek == DayOfWeek.SUNDAY }
+            plan.workouts.single { it.weekIndex == plan.spec.weeks - 2 && it.date.toJavaLocalDate().dayOfWeek == DayOfWeek.SUNDAY }
         }
 
         // The 5K's windows, 2 days, reach no day of the week before race week, so it is the peak week, its long run kept.
@@ -399,7 +404,7 @@ class TaperByDistanceTest {
     private fun daysBefore(
         plan: GeneratedPlan,
         workout: PlannedWorkout,
-    ): Long = ChronoUnit.DAYS.between(workout.date, plan.spec.raceDate?.toJavaLocalDate())
+    ): Long = ChronoUnit.DAYS.between(workout.date.toJavaLocalDate(), plan.spec.raceDate?.toJavaLocalDate())
 
     /** Week [week]'s running, the race left out. */
     private fun training(

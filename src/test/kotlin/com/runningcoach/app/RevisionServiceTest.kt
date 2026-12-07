@@ -383,15 +383,15 @@ class RevisionServiceTest {
      */
     private fun history(): List<ActivityDto> {
         val firstWeek = plan.workouts.filter { it.weekIndex == 0 }
-        val before = (1..HISTORY_WEEKS).flatMap { w -> firstWeek.map { it.date.minusWeeks(w.toLong()) to it.volume } }
+        val before = (1..HISTORY_WEEKS).flatMap { w -> firstWeek.map { it.date.toJavaLocalDate().minusWeeks(w.toLong()) to it.volume } }
         val planned =
             plan.workouts
                 .filter {
-                    it.date <= today &&
-                        missed?.let { m -> it.date.toKotlinLocalDate() in m.first..m.last } != true &&
-                        it.date !in rested
+                    it.date <= today.toKotlinLocalDate() &&
+                        missed?.let { m -> it.date in m.first..m.last } != true &&
+                        it.date.toJavaLocalDate() !in rested
                 }.map {
-                    it.date to
+                    it.date.toJavaLocalDate() to
                         it.volume
                 }
         return (before + planned).mapIndexed { i, (date, metres) ->
@@ -621,7 +621,14 @@ class RevisionServiceTest {
                     .toSet()
             val changedLongest =
                 changed.associateWith { w ->
-                    plan.workouts.filter { it.kind != WorkoutKind.RACE && weekIndexFrom(revisedStart, it.date) == w }.maxOf { it.volume }
+                    plan.workouts
+                        .filter {
+                            it.kind != WorkoutKind.RACE &&
+                                weekIndexFrom(
+                                    revisedStart,
+                                    it.date.toJavaLocalDate(),
+                                ) == w
+                        }.maxOf { it.volume }
                 }
             val downLongest = rebased(replacedRecord.replacedLongestRuns)
             assertEquals(
@@ -1564,7 +1571,7 @@ class RevisionServiceTest {
             assertEquals("${revisedStart}T00:00:00", folderBody.getValue("start_date_local").jsonPrimitive.content)
             val written = library.workouts.filter { it.folderId == REVISED_ID }
             assertEquals(
-                proposed.workouts.map { Triple(it.date, it.name, it.description) },
+                proposed.workouts.map { Triple(it.date.toJavaLocalDate(), it.name, it.description) },
                 written.map { Triple(revisedStart.plusDays(checkNotNull(it.day).toLong()), it.name, it.description) },
             )
             assertTrue(written.all { revisedStart.plusDays(checkNotNull(it.day).toLong()) > today }, "AC 225")
@@ -1583,7 +1590,7 @@ class RevisionServiceTest {
             revisions()
             val proposed = checkNotNull(analyse().realignCard().proposal.plan).workouts
             val same = { w: WorkoutDto ->
-                proposed.any { it.date == oldDate(w.id) && it.name == w.name && it.description == w.description }
+                proposed.any { it.date.toJavaLocalDate() == oldDate(w.id) && it.name == w.name && it.description == w.description }
             }
             val ahead = oldWorkouts.filter { oldDate(it.id) >= firstDay() }
             val unchanged = ahead.first(same)
@@ -1623,7 +1630,7 @@ class RevisionServiceTest {
             val proposed = checkNotNull(analyse().realignCard().proposal.plan).workouts
             val unchanged =
                 oldWorkouts.filter { oldDate(it.id) >= firstDay() }.first { w ->
-                    proposed.any { it.date == oldDate(w.id) && it.name == w.name && it.description == w.description }
+                    proposed.any { it.date.toJavaLocalDate() == oldDate(w.id) && it.name == w.name && it.description == w.description }
                 }
             val kept = deviationOf(unchanged.id, "Back-to-back hard days")
             val otherTaper = deviationOf(unchanged.id, "Volume peaks 9 weeks out, then falls every week")
@@ -2199,7 +2206,7 @@ class RevisionServiceTest {
                 assertEquals(shown, holder.state.value.replaced)
                 val written = server.writes().filter { it.path.endsWith("/workouts") }
                 assertEquals(todays.plan?.workouts?.size, written.size)
-                assertTrue(checkNotNull(todays.plan).workouts.all { it.date >= firstDay() })
+                assertTrue(checkNotNull(todays.plan).workouts.all { it.date >= firstDay().toKotlinLocalDate() })
             }
 
         @Test

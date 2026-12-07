@@ -37,7 +37,7 @@ class NonRacePlanTest {
                     .minusDays(1),
                 spec.endDate.toJavaLocalDate(),
             )
-            assertTrue(plan.workouts.all { it.date in spec.startDate.toJavaLocalDate()..spec.endDate.toJavaLocalDate() })
+            assertTrue(plan.workouts.all { it.date in spec.startDate..spec.endDate })
             assertEquals(PlanType.BASE, plan.intent.planType)
             PlanFixtures.assertIntentHolds(plan)
         }

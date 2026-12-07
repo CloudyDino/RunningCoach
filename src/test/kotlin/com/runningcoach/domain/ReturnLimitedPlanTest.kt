@@ -84,7 +84,7 @@ class ReturnLimitedPlanTest {
         // Thursday to Sunday of week 3: the window runs Monday to Thursday of week 4.
         val (plan, plain) = plans(athleteRequest(method, availability = PlanFixtures.away(day(3, THURSDAY)..day(3, SUNDAY))))
         val window = assertNotNull(plan.intent.returnWindows(plan.spec.startDate).singleOrNull())
-        val inWindow = { p: GeneratedPlan -> p.workouts.filter { window.covers(it.date.toKotlinLocalDate()) } }
+        val inWindow = { p: GeneratedPlan -> p.workouts.filter { window.covers(it.date.toJavaLocalDate().toKotlinLocalDate()) } }
 
         assertEquals(ReturnKind.EASY_ONLY, window.kind)
         assertTrue(inWindow(plain).any { it.kind == WorkoutKind.QUALITY }, "the plan without it has a session in the window")
@@ -129,12 +129,12 @@ class ReturnLimitedPlanTest {
         assertCaps(plan, window, PlanFixtures.weekStepVolume(plan, 0, method.volumeUnit), listOf(0.33, 0.50, 0.75))
         val withStrides =
             plan.workouts.filter {
-                window.covers(it.date.toKotlinLocalDate()) &&
+                window.covers(it.date.toJavaLocalDate().toKotlinLocalDate()) &&
                     PlanFixtures.leaves(it).any { leaf -> leaf.hasLabel(StepLabels.STRIDES) }
             }
         withStrides.forEach {
             assertTrue(
-                GradedReturn.stridesAllowed(window, it.date.toKotlinLocalDate()),
+                GradedReturn.stridesAllowed(window, it.date.toJavaLocalDate().toKotlinLocalDate()),
                 "strides outside the last third: $it",
             )
         }
@@ -210,7 +210,7 @@ class ReturnLimitedPlanTest {
         val windows = plan.intent.returnWindows(plan.spec.startDate)
         val vPre = PlanFixtures.weekStepVolume(plan, 0, method.volumeUnit)
         val overlap = (26L..28L).map { firstWindow.first.toJavaLocalDate().plusDays(it) }
-        val runs = plan.workouts.filter { it.date in overlap }
+        val runs = plan.workouts.filter { it.date.toJavaLocalDate() in overlap }
 
         assertEquals(listOf(firstWindow, ReturnWindow(DateStretch(second.start, second.endInclusive))), windows)
         assertTrue(runs.isNotEmpty(), "runs on the overlapping days")
@@ -235,7 +235,10 @@ class ReturnLimitedPlanTest {
             plan.intent.exemptWeekIndexes(plan.spec.folderStart, plan.spec.startDate),
         )
         val after = (1L..7L).map { day(3, WEDNESDAY).plusDays(it) }
-        assertTrue(plan.workouts.any { it.date in after && it.kind != WorkoutKind.EASY }, "a long run or session right after")
+        assertTrue(
+            plan.workouts.any { it.date.toJavaLocalDate() in after && it.kind != WorkoutKind.EASY },
+            "a long run or session right after",
+        )
         AwayChecks.assertAwayPlan(plan, plain)
     }
 
@@ -362,8 +365,8 @@ class ReturnLimitedPlanTest {
         val limited = PlanFixtures.away(day(4, runDay)..day(4, runDay), availability = Availability.LIMITED, capSec = TEN_MINUTES)
         val (plan, plain) = plans(athleteRequest(method, availability = limited))
 
-        assertTrue(plain.workouts.any { it.date == day(4, runDay) })
-        assertTrue(plan.workouts.none { it.date == day(4, runDay) })
+        assertTrue(plain.workouts.any { it.date.toJavaLocalDate() == day(4, runDay) })
+        assertTrue(plan.workouts.none { it.date.toJavaLocalDate() == day(4, runDay) })
         AwayChecks.assertAwayPlan(plan, plain)
     }
 
@@ -387,7 +390,7 @@ class ReturnLimitedPlanTest {
         val removed =
             runDays.sumOf { day ->
                 week(plain, 4)
-                    .filter { it.date == day(4, day) }
+                    .filter { it.date.toJavaLocalDate() == day(4, day) }
                     .sumOf {
                         PlanFixtures.stepVolume(it, unit) -
                             cap
@@ -424,13 +427,13 @@ class ReturnLimitedPlanTest {
             ProgressionRule.capVolume(sec, method.volumeUnit, plan.bands.e.slowSecPerMi, DistanceUnit.MI) *
                 ProgressionRule.roundingUnit(method.volumeUnit, DistanceUnit.MI)
         }
-        val thursdays = plan.workouts.filter { it.date.dayOfWeek == THURSDAY && it.kind != WorkoutKind.RACE }
+        val thursdays = plan.workouts.filter { it.date.toJavaLocalDate().dayOfWeek == THURSDAY && it.kind != WorkoutKind.RACE }
 
         assertTrue(thursdays.isNotEmpty())
         thursdays.forEach {
             assertEquals(WorkoutKind.EASY, it.kind, "$it")
             // The smaller of the dated span's cap and the weekday's binds, whichever it is (AC 13).
-            val cap = capOf(if (it.date == day(5, THURSDAY)) minOf(datedSec, HALF_HOUR) else HALF_HOUR)
+            val cap = capOf(if (it.date.toJavaLocalDate() == day(5, THURSDAY)) minOf(datedSec, HALF_HOUR) else HALF_HOUR)
             assertEquals(cap, PlanFixtures.stepVolume(it, method.volumeUnit), EPSILON, "$it at $cap")
         }
         // Only the dated span's week is held; the limited weekday holds none and moves no down week.
@@ -449,8 +452,16 @@ class ReturnLimitedPlanTest {
         val plan = PlanGenerator.generate(spec(request))
         val unlimited = PlanGenerator.generate(spec(request.copy(limitedWeekdays = emptyMap())))
 
-        assertTrue(unlimited.workouts.any { it.date.dayOfWeek == THURSDAY }, "the plan without the limit runs on Thursdays")
-        assertTrue(plan.workouts.none { it.date.dayOfWeek == THURSDAY }, "${plan.workouts.filter { it.date.dayOfWeek == THURSDAY }}")
+        assertTrue(
+            unlimited.workouts.any { it.date.toJavaLocalDate().dayOfWeek == THURSDAY },
+            "the plan without the limit runs on Thursdays",
+        )
+        assertTrue(
+            plan.workouts.none {
+                it.date.toJavaLocalDate().dayOfWeek == THURSDAY
+            },
+            "${plan.workouts.filter { it.date.toJavaLocalDate().dayOfWeek == THURSDAY }}",
+        )
         AwayChecks.assertAwayPlan(plan, PlanGenerator.generate(plan.spec.copy(availability = PlanAvailability.NONE)))
     }
 
@@ -469,7 +480,7 @@ class ReturnLimitedPlanTest {
 
         assertEquals(listOf(TUESDAY, THURSDAY, SUNDAY), schedule(plan.spec).runDays)
         for (week in build) {
-            val thursday = week(plan, week).single { it.date.dayOfWeek == THURSDAY }
+            val thursday = week(plan, week).single { it.date.toJavaLocalDate().dayOfWeek == THURSDAY }
             assertEquals(WorkoutKind.EASY, thursday.kind, "week $week $thursday")
             assertTrue(PlanFixtures.stepVolume(thursday, method.volumeUnit) <= cap + EPSILON, "week $week $thursday over $cap")
         }
@@ -492,7 +503,12 @@ class ReturnLimitedPlanTest {
         val step = ProgressionRule.perSessionStep(unit, plan.bands.e.fastSecPerMi)
         val guards = PlanFixtures.perRunGuards(plan)
         val training = plan.spec.leadInWeeks until plan.spec.weeks - 1
-        val thursday = { p: GeneratedPlan, w: Int -> week(p, w).filter { it.date.dayOfWeek == THURSDAY }.sumOf { it.volume } }
+        val thursday = {
+            p: GeneratedPlan,
+            w: Int,
+            ->
+            week(p, w).filter { it.date.toJavaLocalDate().dayOfWeek == THURSDAY }.sumOf { it.volume }
+        }
 
         for (w in training) {
             val volume = plan.weekVolume(w)
@@ -536,8 +552,9 @@ class ReturnLimitedPlanTest {
         val over = cap + 2 * ProgressionRule.roundingTolerance(unit)
         val edited =
             plan.workouts
-                .filter { it.date.dayOfWeek == THURSDAY && it.weekIndex in plan.spec.leadInWeeks until plan.spec.weeks - 1 }
-                .fold(plan) { p, thursday -> PlanFixtures.withRun(p, thursday.date, over) }
+                .filter {
+                    it.date.toJavaLocalDate().dayOfWeek == THURSDAY && it.weekIndex in plan.spec.leadInWeeks until plan.spec.weeks - 1
+                }.fold(plan) { p, thursday -> PlanFixtures.withRun(p, thursday.date.toJavaLocalDate(), over) }
         val longRun = { p: GeneratedPlan -> PlanVerifier.preWrite(p, PlanFixtures.TODAY).checks.single { it.name == CheckNames.LONG_RUN } }
 
         assertEquals(CheckStatus.PASS, longRun(plan).status, "the generated plan")
@@ -547,15 +564,15 @@ class ReturnLimitedPlanTest {
         val caps = checkNotNull(plan.intent.runCaps)
         val thursdays =
             plan.workouts.filter {
-                it.date.dayOfWeek == THURSDAY &&
+                it.date.toJavaLocalDate().dayOfWeek == THURSDAY &&
                     it.weekIndex in plan.spec.leadInWeeks until plan.spec.weeks - 1
             }
         val at = { extra: Double ->
             thursdays.fold(plan) { p, thursday ->
                 PlanFixtures.withRun(
                     p,
-                    thursday.date,
-                    caps.getValue(thursday.date.toKotlinLocalDate()) + extra,
+                    thursday.date.toJavaLocalDate(),
+                    caps.getValue(thursday.date.toJavaLocalDate().toKotlinLocalDate()) + extra,
                 )
             }
         }
@@ -580,12 +597,26 @@ class ReturnLimitedPlanTest {
         val capped = listOf(day(4, MONDAY), day(4, TUESDAY))
 
         capped.forEach { date ->
-            assertEquals(cap, PlanFixtures.stepVolume(week(plan, 4).single { it.date == date }, unit), EPSILON, "the cap binds on $date")
+            assertEquals(
+                cap,
+                PlanFixtures.stepVolume(
+                    week(plan, 4).single {
+                        it.date.toJavaLocalDate() == date
+                    },
+                    unit,
+                ),
+                EPSILON,
+                "the cap binds on $date",
+            )
         }
         assertSessionsKept(plan, plain, listOf(4))
         assertNoRunLengthened(plan, plain, listOf(4)) { it in capped }
         // AC 53: only the caps take volume.
-        val removed = capped.sumOf { date -> PlanFixtures.stepVolume(week(plain, 4).single { it.date == date }, unit) - cap }
+        val removed =
+            capped.sumOf { date ->
+                PlanFixtures.stepVolume(week(plain, 4).single { it.date.toJavaLocalDate() == date }, unit) -
+                    cap
+            }
         val volume = PlanFixtures.weekStepVolume(plan, 4, unit)
         val kept = PlanFixtures.weekStepVolume(plain, 4, unit) - removed
         assertTrue(volume >= kept - ProgressionRule.roundingTolerance(unit) - EPSILON, "AC 53 week 4 $volume under $kept")
@@ -688,8 +719,8 @@ class ReturnLimitedPlanTest {
         shares: List<Double>,
     ) {
         val unit = plan.spec.method.volumeUnit
-        val runs = plan.workouts.filter { window.covers(it.date.toKotlinLocalDate()) && it.kind != WorkoutKind.RACE }
-        val byShare = runs.groupBy { assertNotNull(GradedReturn.share(window, it.date.toKotlinLocalDate())) }
+        val runs = plan.workouts.filter { window.covers(it.date.toJavaLocalDate().toKotlinLocalDate()) && it.kind != WorkoutKind.RACE }
+        val byShare = runs.groupBy { assertNotNull(GradedReturn.share(window, it.date.toJavaLocalDate().toKotlinLocalDate())) }
 
         assertEquals(shares.toSet(), byShare.keys, "every part of the window holds a run")
         val cap = { share: Double ->
@@ -730,14 +761,27 @@ class ReturnLimitedPlanTest {
         limited: (LocalDate) -> Boolean,
     ) {
         val unit = plan.spec.method.volumeUnit
-        val on = { p: GeneratedPlan, date: LocalDate -> p.workouts.filter { it.date == date }.sumOf { PlanFixtures.stepVolume(it, unit) } }
+        val on = {
+            p: GeneratedPlan,
+            date: LocalDate,
+            ->
+            p.workouts.filter { it.date.toJavaLocalDate() == date }.sumOf { PlanFixtures.stepVolume(it, unit) }
+        }
         for (week in weeks) {
-            val runs = week(plan, week).filter { !limited(it.date) && (it.kind == WorkoutKind.EASY || it.kind == WorkoutKind.LONG) }
-            val lost = week(off, week).map { it.date }.filter(limited).sumOf { (on(off, it) - on(plan, it)).coerceAtLeast(0.0) }
+            val runs =
+                week(plan, week).filter {
+                    !limited(it.date.toJavaLocalDate()) &&
+                        (it.kind == WorkoutKind.EASY || it.kind == WorkoutKind.LONG)
+                }
+            val lost =
+                week(
+                    off,
+                    week,
+                ).map { it.date.toJavaLocalDate() }.filter(limited).sumOf { (on(off, it) - on(plan, it)).coerceAtLeast(0.0) }
             val share = plan.spec.method.longRunMaxShare * PlanFixtures.weekStepVolume(off, week, unit)
-            val others = week(plan, week).count { !limited(it.date) }
+            val others = week(plan, week).count { !limited(it.date.toJavaLocalDate()) }
             for (run in runs) {
-                val bound = minOf(on(off, run.date) + lost / others, share)
+                val bound = minOf(on(off, run.date.toJavaLocalDate()) + lost / others, share)
                 assertTrue(PlanFixtures.stepVolume(run, unit) <= bound + EPSILON, "week $week $run over $bound")
             }
         }

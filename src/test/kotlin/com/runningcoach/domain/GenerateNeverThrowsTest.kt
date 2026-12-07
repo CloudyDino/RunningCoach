@@ -33,7 +33,7 @@ class GenerateNeverThrowsTest {
         plan.workouts.filter { it.kind == WorkoutKind.EASY || it.kind == WorkoutKind.LONG }.forEach {
             assertTrue(PlanFixtures.leaves(it).first().volume(method.volumeUnit) >= method.easyRunMinimum - EPSILON, "AC 39 $it")
         }
-        assertTrue(plan.workouts.none { it.date in LocalDate.of(2027, 4, 2)..LocalDate.of(2027, 4, 5) }, "AC 25")
+        assertTrue(plan.workouts.none { it.date.toJavaLocalDate() in LocalDate.of(2027, 4, 2)..LocalDate.of(2027, 4, 5) }, "AC 25")
     }
 
     @Test
@@ -81,7 +81,7 @@ class GenerateNeverThrowsTest {
             val runs = plan.workouts.filter { it.weekIndex == week.index }
             val long = runs.singleOrNull { it.kind == WorkoutKind.LONG } ?: continue
             // The capped Tuesday run counts as a run fewer (the share ruling of batch D).
-            val capped = runs.count { it.kind == WorkoutKind.EASY && it.date.dayOfWeek == DayOfWeek.TUESDAY }
+            val capped = runs.count { it.kind == WorkoutKind.EASY && it.date.toJavaLocalDate().dayOfWeek == DayOfWeek.TUESDAY }
             assertTrue(plan.spec.method.longRunPassesShare(long.volume, runs.map { it.volume }, capped), "AC 39 week ${week.index} $runs")
         }
         PlanFixtures.assertIntentHolds(plan)

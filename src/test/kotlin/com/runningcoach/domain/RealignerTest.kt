@@ -162,7 +162,7 @@ class RealignerTest {
         assertEquals(AnchorSelector.anchorVdot(PlanFixtures.FIVE_K_ANCHOR), spec.anchorVdot)
         assertEquals(emptyList(), proposal.failingChecks)
         assertTrue(proposal.acceptable)
-        assertTrue(realigned.workouts.all { it.date > today }, "AC 225")
+        assertTrue(realigned.workouts.all { it.date > today.toKotlinLocalDate() }, "AC 225")
     }
 
     @Test
@@ -185,7 +185,7 @@ class RealignerTest {
 
         val proposal = Realigner.propose(input)
 
-        val workouts = assertNotNull(proposal.plan).workouts.filter { it.date <= LocalDate.of(2027, 3, 23) }
+        val workouts = assertNotNull(proposal.plan).workouts.filter { it.date.toJavaLocalDate() <= LocalDate.of(2027, 3, 23) }
         assertTrue(workouts.isNotEmpty())
         val half =
             GradedReturn.cap(GradedReturn.HALF_SHARE, vPre, runs, VolumeUnit.DISTANCE_M, DistanceUnit.MI) *
@@ -196,7 +196,7 @@ class RealignerTest {
         for (w in workouts) {
             val step = w.steps.single() as LeafStep
             assertEquals(Zone.E, WorkoutClassifier.leafZone(step), "$w")
-            val cap = if (w.date <= LocalDate.of(2027, 3, 20)) half else threeQuarters
+            val cap = if (w.date.toJavaLocalDate() <= LocalDate.of(2027, 3, 20)) half else threeQuarters
             assertTrue(w.volume <= cap + 1e-6, "${w.date}: ${w.volume} over $cap")
         }
         // At least one run reaches its cap, which today's lower basis would not give.
@@ -205,7 +205,7 @@ class RealignerTest {
                 ProgressionRule.roundingUnit(VolumeUnit.DISTANCE_M, DistanceUnit.MI)
         assertTrue(workouts.any { it.volume > todays + 1e-6 }, "V_pre is the replaced plan's week, not today's basis")
         // Days 4-6 of the window are three quarters, not halves as counted from tomorrow (TEST-3).
-        val threeQuarterDays = workouts.filter { it.date >= LocalDate.of(2027, 3, 21) }
+        val threeQuarterDays = workouts.filter { it.date.toJavaLocalDate() >= LocalDate.of(2027, 3, 21) }
         assertTrue(threeQuarterDays.any { it.volume > half + 1e-6 }, "${threeQuarterDays.map { it.date to it.volume }} over $half")
     }
 
@@ -224,15 +224,15 @@ class RealignerTest {
                 ProgressionRule.roundingUnit(VolumeUnit.DISTANCE_M, DistanceUnit.MI)
         val window = assertNotNull(GradedReturn.window(layoff))
         val realigned = assertNotNull(proposal.plan)
-        val inWindow = realigned.workouts.filter { window.covers(it.date.toKotlinLocalDate()) }
+        val inWindow = realigned.workouts.filter { window.covers(it.date) }
         assertTrue(inWindow.isNotEmpty())
         for (w in inWindow) {
-            val cap = if (window.dayNumber(w.date.toKotlinLocalDate()) <= 5) half else threeQuarters
+            val cap = if (window.dayNumber(w.date) <= 5) half else threeQuarters
             assertTrue(w.volume <= cap + 1e-6, "${w.date}: ${w.volume} over $cap")
             assertEquals(1, w.steps.size, "${w.date}")
         }
         // 22-23 Mar, days 6-7, are three quarters; counted from tomorrow they would still be halves (TEST-3).
-        val days6and7 = inWindow.filter { window.dayNumber(it.date.toKotlinLocalDate()) in 6..7 }
+        val days6and7 = inWindow.filter { window.dayNumber(it.date) in 6..7 }
         assertTrue(days6and7.any { it.volume > half + 1e-6 }, "${days6and7.map { it.date to it.volume }} over $half")
         assertEquals(layoff, proposal.layoff)
         // Stored through the Accept day, which the plan leaves unplanned (COR-9).
@@ -318,7 +318,8 @@ class RealignerTest {
             race,
             realigned.workouts
                 .single { it.kind == WorkoutKind.RACE }
-                .date,
+                .date
+                .toJavaLocalDate(),
         )
         assertEquals(race, proposal.raceDate)
     }
@@ -431,9 +432,9 @@ class RealignerTest {
         val notRunPlan = assertNotNull(notRun.plan)
         val ranPlan = assertNotNull(ran.plan)
         assertEquals(today, notRunPlan.spec.startDate.toJavaLocalDate())
-        assertTrue(notRunPlan.workouts.all { it.date >= today })
+        assertTrue(notRunPlan.workouts.all { it.date >= today.toKotlinLocalDate() })
         assertEquals(tomorrow, ranPlan.spec.startDate.toJavaLocalDate())
-        assertTrue(ranPlan.workouts.all { it.date > today }, "today's planned workout stays once run")
+        assertTrue(ranPlan.workouts.all { it.date > today.toKotlinLocalDate() }, "today's planned workout stays once run")
     }
 
     @Test
@@ -598,7 +599,7 @@ class RealignerTest {
                 "$monday",
             )
             assertEquals(
-                line(proposed.filter { mondayOnOrBefore(it.date) == monday }.map { it.name to it.volume }),
+                line(proposed.filter { mondayOnOrBefore(it.date) == monday.toKotlinLocalDate() }.map { it.name to it.volume }),
                 diff.proposed,
                 "$monday",
             )
@@ -690,7 +691,14 @@ class RealignerTest {
         val proposal = Realigner.propose(input)
 
         assertTrue(PlanNotes.raceDayInside(input.calendarSpans.single()) in proposal.notes, "${proposal.notes}")
-        assertEquals(race, assertNotNull(proposal.plan).workouts.single { it.kind == WorkoutKind.RACE }.date)
+        assertEquals(
+            race,
+            assertNotNull(proposal.plan)
+                .workouts
+                .single { it.kind == WorkoutKind.RACE }
+                .date
+                .toJavaLocalDate(),
+        )
         // Accept follows the gate, which the race inside the stretch passes (TEST-13).
         assertEquals(emptyList(), proposal.failingChecks)
         assertTrue(proposal.acceptable)

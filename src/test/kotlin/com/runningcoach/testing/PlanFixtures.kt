@@ -421,7 +421,7 @@ object PlanFixtures {
         val amount = { leaf: LeafStep ->
             if (distance) leaf.copy(distanceM = volume, distanceUnit = DistanceUnit.MI) else leaf.copy(durationSec = volume.roundToInt())
         }
-        val existing = plan.workouts.firstOrNull { it.date == date }
+        val existing = plan.workouts.firstOrNull { it.date == date.toKotlinLocalDate() }
         val steps =
             existing?.steps?.let { listOf(amount(it.first() as LeafStep)) + it.drop(1) }
                 ?: listOf(amount(LeafStep(StepLabels.EASY, null, null, null, plan.bands.e, StepIntensity.ACTIVE)))
@@ -429,7 +429,7 @@ object PlanFixtures {
         val run =
             PlannedWorkout(
                 day = day,
-                date = date,
+                date = date.toKotlinLocalDate(),
                 weekIndex = day / DayOfWeek.entries.size,
                 kind = existing?.kind ?: WorkoutKind.EASY,
                 steps = steps,
@@ -437,7 +437,7 @@ object PlanFixtures {
                 description = WorkoutEncoder.encode(steps),
                 volume = WorkoutDoc(steps).leaves().sumOf { it.volume(plan.spec.method.volumeUnit) },
             )
-        return plan.copy(workouts = (plan.workouts.filter { it.date != date } + run).sortedBy { it.day })
+        return plan.copy(workouts = (plan.workouts.filter { it.date != date.toKotlinLocalDate() } + run).sortedBy { it.day })
     }
 
     /**

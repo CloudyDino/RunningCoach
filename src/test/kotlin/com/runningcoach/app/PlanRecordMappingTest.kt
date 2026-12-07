@@ -38,6 +38,7 @@ import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.schedule
 import com.runningcoach.testing.PlanFixtures
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
@@ -331,11 +332,11 @@ class PlanRecordMappingTest {
             DayOfWeek.entries.map { start.plusWeeks(raisedWeek.toLong()).with(it) }.first { date ->
                 plan.workouts.none {
                     it.date ==
-                        date
+                        date.toKotlinLocalDate()
                 }
             }
         val extra = if (plan.spec.method.volumeUnit == DanielsMethod().volumeUnit) 3 * METERS_PER_MILE else EXTRA_SEC
-        return PlanFixtures.withRun(PlanFixtures.withRun(plan, long.date, 2 * long.volume), free, extra)
+        return PlanFixtures.withRun(PlanFixtures.withRun(plan, long.date.toJavaLocalDate(), 2 * long.volume), free, extra)
     }
 
     private fun athleteRequest(method: TrainingMethod): PlanRequest =

@@ -232,7 +232,7 @@ private fun dated(w: ClassifiedWorkout) =
     )
 
 private fun dated(w: PlannedWorkout) =
-    DatedWorkout(w.date, chip(w.name, w.kind, WorkoutClassifier.mainZone(w.steps)), w.volume, w.description)
+    DatedWorkout(w.date.toJavaLocalDate(), chip(w.name, w.kind, WorkoutClassifier.mainZone(w.steps)), w.volume, w.description)
 
 private fun chip(
     title: String,

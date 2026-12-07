@@ -291,8 +291,19 @@ class GeneratorPlanTypesTest {
 
             val state = holder.state.value
             val plan = assertNotNull(state.preview, "${state.validation}")
-            assertEquals(bed.raceDate, plan.workouts.single { it.kind == WorkoutKind.RACE }.date)
-            assertTrue(plan.workouts.none { it.date in bed.raceDate.minusDays(2)..bed.raceDate.plusDays(1) && it.kind != WorkoutKind.RACE })
+            assertEquals(
+                bed.raceDate,
+                plan.workouts
+                    .single { it.kind == WorkoutKind.RACE }
+                    .date
+                    .toJavaLocalDate(),
+            )
+            assertTrue(
+                plan.workouts.none {
+                    it.date.toJavaLocalDate() in bed.raceDate.minusDays(2)..bed.raceDate.plusDays(1) &&
+                        it.kind != WorkoutKind.RACE
+                },
+            )
             assertEquals("Race day is inside your away period (27 May – 30 May); the race stays on race day.", state.raceDayNote)
             assertEquals(emptyMap(), state.fieldErrors)
             assertTrue(state.canWrite)
@@ -312,7 +323,13 @@ class GeneratorPlanTypesTest {
 
             val state = holder.state.value
             val plan = assertNotNull(state.preview, "${state.validation}")
-            assertEquals(bed.raceDate, plan.workouts.single { it.kind == WorkoutKind.RACE }.date)
+            assertEquals(
+                bed.raceDate,
+                plan.workouts
+                    .single { it.kind == WorkoutKind.RACE }
+                    .date
+                    .toJavaLocalDate(),
+            )
             assertEquals("Race day is inside Race trip (28 May – 30 May); the race stays on race day.", state.raceDayNote)
             assertTrue(state.canWrite)
             // Base and Maintenance plans have no race day to note.

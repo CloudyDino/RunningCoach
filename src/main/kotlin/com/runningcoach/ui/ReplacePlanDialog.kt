@@ -46,6 +46,7 @@ import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.Strokes
 import com.runningcoach.ui.theme.TriageSize
 import com.runningcoach.ui.theme.ext
+import kotlinx.datetime.toJavaLocalDate
 
 /** What applying a newly generated plan does to the applied one (AC 89). */
 internal const val NEW_PLAN_REPLACES = "Applying the new plan replaces it."
@@ -88,7 +89,7 @@ internal fun newPlanReview(
     plan: GeneratedPlan?,
     athleteName: String?,
 ): ReplaceReview {
-    val dates = plan?.workouts?.map { it.date }.orEmpty()
+    val dates = plan?.workouts?.map { it.date.toJavaLocalDate() }.orEmpty()
     val adds = if (dates.isEmpty()) null else AddedWorkouts(dates.size, dates.min(), dates.max())
     return ReplaceReview(athleteName = athleteName, adds = adds)
 }

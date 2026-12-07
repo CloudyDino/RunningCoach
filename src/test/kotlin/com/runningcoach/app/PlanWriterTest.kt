@@ -246,8 +246,11 @@ class PlanWriterTest {
             assertEquals("${monday}T00:00:00", folder["start_date_local"]!!.jsonPrimitive.content)
             val apply = Json.parseToJsonElement(server.writes().single { it.method == "PUT" }.body).jsonObject
             assertEquals(monday.toString(), apply["training_plan_start_date"]!!.jsonPrimitive.content)
-            assertEquals(thursdayPlan.workouts.map { monday.plusDays(it.day.toLong()) }, thursdayPlan.workouts.map { it.date })
-            assertTrue(thursdayPlan.workouts.none { it.date < thursday }, "a workout before the Thursday start")
+            assertEquals(
+                thursdayPlan.workouts.map { monday.plusDays(it.day.toLong()) },
+                thursdayPlan.workouts.map { it.date.toJavaLocalDate() },
+            )
+            assertTrue(thursdayPlan.workouts.none { it.date < thursday.toKotlinLocalDate() }, "a workout before the Thursday start")
             val record = store.load().plans.getValue("$FOLDER_ID")
             assertEquals(thursday.toString(), record.requestedStartDate)
             val alignment = result.report.checks.single { it.name == CheckNames.START_ALIGNMENT }

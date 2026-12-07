@@ -98,7 +98,7 @@ object AwayChecks {
         val off = if (plan.weeks.any { it.downWeek } || noAway.weeks.any { it.downWeek }) offPlans(plan, noAway) else plan to noAway
         val target = { week: Int -> if (noAway.weeks[week].downWeek && !plan.weeks[week].downWeek) off.second else noAway }
 
-        plan.workouts.filter { it.kind != WorkoutKind.RACE }.forEach { assertTrue(it.date !in awayDates, "AC 25 $it") }
+        plan.workouts.filter { it.kind != WorkoutKind.RACE }.forEach { assertTrue(it.date.toJavaLocalDate() !in awayDates, "AC 25 $it") }
         val raced = spec.raceDate?.toJavaLocalDate() != null
         if (raced) {
             val race = plan.workouts.single { it.kind == WorkoutKind.RACE }
@@ -131,7 +131,10 @@ object AwayChecks {
             if (away.isNotEmpty()) {
                 val bound = volume(others(target(week), week)) * (days.size - away.size) / days.size
                 assertTrue(volume(others(plan, week)) <= bound + EPSILON, "AC 29, 209 week $week ${volume(others(plan, week))} over $bound")
-                others(plan, week).forEach { assertTrue(it.date.dayOfWeek in days - away.toSet(), "AC 29 week $week $it") }
+                others(
+                    plan,
+                    week,
+                ).forEach { assertTrue(it.date.toJavaLocalDate().dayOfWeek in days - away.toSet(), "AC 29 week $week $it") }
                 if (away.size == days.size) assertEquals(emptyList(), others(plan, week), "AC 40 week $week")
             }
             if ((!raced || week < raceWeek) && others(plan, week).size == 1) {
@@ -146,7 +149,7 @@ object AwayChecks {
             // or return window counts as a run fewer (the share ruling of batch D).
             val long = others(plan, week).singleOrNull { it.kind == WorkoutKind.LONG }
             if (long != null && week < raceWeek - 1) {
-                val capped = others(plan, week).count { it.kind == WorkoutKind.EASY && capped(it.date) }
+                val capped = others(plan, week).count { it.kind == WorkoutKind.EASY && capped(it.date.toJavaLocalDate()) }
                 assertTrue(method.longRunPassesShare(long.volume, others(plan, week).map { it.volume }, capped), "AC 39 share week $week")
             }
         }
@@ -160,7 +163,7 @@ object AwayChecks {
             val removed =
                 limitedDates.sumOf { date ->
                     val run =
-                        noAway.workouts.filter { it.date == date && it.kind != WorkoutKind.RACE }.sumOf {
+                        noAway.workouts.filter { it.date.toJavaLocalDate() == date && it.kind != WorkoutKind.RACE }.sumOf {
                             PlanFixtures.stepVolume(
                                 it,
                                 unit,
@@ -196,15 +199,15 @@ object AwayChecks {
 
         // AC 41, 42, 50: no long run or session on a blocked day; a moved long run takes the nearest open run day.
         for (workout in plan.workouts.filter { it.kind == WorkoutKind.LONG || it.kind == WorkoutKind.QUALITY }) {
-            assertTrue(!blocked(workout.date), "AC 41, 42, 50 ${workout.kind} on a held day: $workout")
+            assertTrue(!blocked(workout.date.toJavaLocalDate()), "AC 41, 42, 50 ${workout.kind} on a held day: $workout")
         }
         for (long in plan.workouts.filter { it.kind == WorkoutKind.LONG && it.weekIndex >= spec.leadInWeeks }) {
             val ownDay = PlanFixtures.day(long.weekIndex, DayOfWeek.valueOf(spec.longRunDay.name), spec.folderStart.toJavaLocalDate())
-            if (long.date == ownDay) continue
+            if (long.date.toJavaLocalDate() == ownDay) continue
             assertTrue(blocked(ownDay), "AC 41 long run moved off an open day: $long")
             val open = schedule.runDays.filterNot { blocked(PlanFixtures.day(long.weekIndex, it, spec.folderStart.toJavaLocalDate())) }
             val nearest = open.minWith(compareBy({ abs(it.value - (spec.longRunDay.ordinal + 1)) }, { it.value }))
-            assertEquals(nearest, long.date.dayOfWeek, "AC 41 nearest open day in week ${long.weekIndex}")
+            assertEquals(nearest, long.date.toJavaLocalDate().dayOfWeek, "AC 41 nearest open day in week ${long.weekIndex}")
         }
 
         // AC 46: the later-race note shows exactly when a return window reaches the peak week, a taper week or race week.
@@ -228,16 +231,16 @@ object AwayChecks {
         // AC 212: in the lead-in only its away and held days differ from the plan without them.
         if (spec.leadInWeeks == 1) {
             val leadIn = { p: GeneratedPlan ->
-                p.workouts.filter { it.weekIndex == 0 && !limited(it.date) && !inWindow(it.date) }.map {
+                p.workouts.filter { it.weekIndex == 0 && !limited(it.date.toJavaLocalDate()) && !inWindow(it.date.toJavaLocalDate()) }.map {
                     listOf(it.day, it.name, it.description, it.volume)
                 }
             }
             val noAwayLeadIn =
                 noAway.workouts.filter {
                     it.weekIndex == 0 &&
-                        it.date !in awayDates &&
-                        !limited(it.date) &&
-                        !inWindow(it.date)
+                        it.date.toJavaLocalDate() !in awayDates &&
+                        !limited(it.date.toJavaLocalDate()) &&
+                        !inWindow(it.date.toJavaLocalDate())
                 }
             assertEquals(noAwayLeadIn.map { listOf(it.day, it.name, it.description, it.volume) }, leadIn(plan), "AC 212")
         }
@@ -258,17 +261,21 @@ object AwayChecks {
     ) {
         val spec = plan.spec
         val unit = spec.method.volumeUnit
-        val runs = plan.workouts.filter { it.kind != WorkoutKind.RACE && windows.any { w -> w.covers(it.date.toKotlinLocalDate()) } }
+        val runs =
+            plan.workouts.filter {
+                it.kind != WorkoutKind.RACE &&
+                    windows.any { w -> w.covers(it.date.toJavaLocalDate().toKotlinLocalDate()) }
+            }
         for (run in runs) {
-            val covering = windows.filter { it.covers(run.date.toKotlinLocalDate()) }
+            val covering = windows.filter { it.covers(run.date.toJavaLocalDate().toKotlinLocalDate()) }
             val leaves = PlanFixtures.leaves(run)
             assertEquals(WorkoutKind.EASY, run.kind, "AC 32-34 $run")
             assertTrue(leaves.first().hasLabel(StepLabels.EASY), "AC 32-34 $run")
             assertEquals(plan.bands.e, leaves.first().pace, "AC 36 $run")
             val strides =
                 spec.method.id == MethodId.DANIELS &&
-                    !limited(run.date) &&
-                    covering.all { GradedReturn.stridesAllowed(it, run.date.toKotlinLocalDate()) }
+                    !limited(run.date.toJavaLocalDate()) &&
+                    covering.all { GradedReturn.stridesAllowed(it, run.date.toJavaLocalDate().toKotlinLocalDate()) }
             leaves.drop(1).forEach { leaf -> assertTrue(strides && STRIDE_LABELS.any { leaf.hasLabel(it) }, "AC 32-34 step $leaf in $run") }
             val cap =
                 covering
@@ -276,7 +283,7 @@ object AwayChecks {
                         GradedReturn
                             .cap(
                                 w,
-                                run.date.toKotlinLocalDate(),
+                                run.date.toJavaLocalDate().toKotlinLocalDate(),
                                 vPre(plan, off, w, held),
                                 spec.runsPerWeek,
                                 unit,
@@ -298,7 +305,7 @@ object AwayChecks {
     ) {
         val spec = plan.spec
         val method = spec.method
-        for ((date, runs) in plan.workouts.filter { limited(it.date) }.groupBy { it.date }) {
+        for ((date, runs) in plan.workouts.filter { limited(it.date.toJavaLocalDate()) }.groupBy { it.date.toJavaLocalDate() }) {
             val capSec =
                 listOfNotNull(
                     spec.availability.at(date.toKotlinLocalDate()).capSec,
