@@ -1,0 +1,125 @@
+package com.runningcoach.app
+
+import com.runningcoach.data.ApiCredentials
+import com.runningcoach.data.BrowserWriteJournal
+import com.runningcoach.data.IntervalsClient
+import com.runningcoach.testing.PlanReplacePath
+import com.runningcoach.testing.WriteHarness
+import com.runningcoach.testing.assertNoBlindPostReplay
+import com.runningcoach.testing.runHarnessTest
+import com.runningcoach.testing.upstream.FakeIntervalsUpstream.Companion.ANY_WRITE
+import com.runningcoach.testing.upstream.Faults
+import com.runningcoach.testing.upstream.SyntheticIntervals.API_KEY
+import com.runningcoach.testing.upstream.SyntheticIntervals.COACH
+import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
+import com.runningcoach.testing.withWriteHarness
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** The explicit reconciliation of a browser plan write whose request was not found: send again, or abandon. */
+class BrowserPlanWriterTest {
+    private val path = PlanReplacePath()
+
+    @Test
+    fun anUnresolvedRequestIsSentAgainOnlyOnceTheUserAllowsIt() =
+        runHarnessTest {
+            withPlanWriter { writer ->
+                upstream.script(ANY_WRITE, behavior = Faults.serverError(500))
+                val failed = assertIs<CreateResult.Failure>(write(writer))
+                val id = assertNotNull(failed.pendingWriteId, failed.message)
+                assertTrue(PlanWriter.PENDING_NOTICE in failed.message, failed.message)
+
+                val writes = upstream.writes().size
+                val checked = assertIs<CreateResult.Failure>(writer.resume(RUNNER, id))
+                assertEquals(id, checked.pendingWriteId)
+                assertTrue(PlanWriter.NOT_FOUND in checked.message, checked.message)
+                assertEquals(writes, upstream.writes().size, "Checking again sent a request")
+
+                val other = assertIs<CreateResult.Failure>(write(writer, PlanReplacePath.folder().copy(name = "Another plan")))
+                assertEquals(PlanWriter.PENDING_WRITE, other.message)
+                assertEquals(id, other.pendingWriteId)
+                assertEquals(writes, upstream.writes().size, "A second plan was sent while one is pending")
+
+                assertIs<CreateResult.Success>(writer.resume(RUNNER, id, retryUnresolved = true))
+                assertNoBlindPostReplay(upstream.exchanges)
+                path.verifySucceeded(this, path.review(tab("A")))
+            }
+        }
+
+    @Test
+    fun abandoningReleasesTheWriteAndSaysWhatRemains() =
+        runHarnessTest {
+            withPlanWriter { writer ->
+                // The folder lands, then the first workout is refused.
+                upstream.script(ANY_WRITE, skip = 1, behavior = Faults.status(422))
+                val failed = assertIs<CreateResult.Failure>(write(writer))
+                val id = assertNotNull(failed.pendingWriteId)
+                val writes = upstream.writes().size
+
+                val abandoned = assertIs<PlanAbandonResult.Abandoned>(writer.abandon(RUNNER, id))
+                val folderId =
+                    upstream.state.folders
+                        .getValue(COACH)
+                        .values
+                        .single { it.name == PlanReplacePath.FOLDER_NAME }
+                        .id
+                assertTrue("Created folder $folderId." in abandoned.message, abandoned.message)
+                assertTrue("may still arrive" in abandoned.message, abandoned.message)
+                assertEquals(writes, upstream.writes().size, "Abandoning sent a request")
+                assertTrue(BrowserWriteJournal(databaseName, COACH).pending().isEmpty())
+                // The incomplete folder gets no record, so the app never takes it for a plan it wrote.
+                assertNull(storedPreferences()?.plans?.get(folderId.toString()))
+                assertEquals(PlanAbandonResult.NotPending, writer.abandon(RUNNER, id))
+            }
+        }
+
+    @Test
+    fun aWriteThatSentNothingIsClearedRatherThanResumed() =
+        runHarnessTest {
+            withPlanWriter { writer ->
+                val recovery = BrowserPlanWriteRecovery(BrowserWriteJournal(databaseName, COACH))
+                val draft =
+                    PendingPlanWrite(
+                        id = "",
+                        athleteId = RUNNER,
+                        ownerId = COACH,
+                        folderName = PlanReplacePath.FOLDER_NAME,
+                        folderStart = PlanReplacePath.folder().folderStart,
+                        startDate = PlanReplacePath.folder().startDate,
+                        apply = true,
+                        method = PlanReplacePath.folder().method.id,
+                        workouts = emptyList(),
+                        record = PlanReplacePath.folder().record(1),
+                    )
+                val stale = assertNotNull(recovery.begin(draft))
+
+                val cleared = assertIs<CreateResult.Failure>(writer.resume(RUNNER, stale.id))
+                assertEquals(PlanWriter.NOTHING_SENT, cleared.message)
+                assertNull(cleared.pendingWriteId)
+                assertTrue(upstream.writes().isEmpty())
+
+                assertNotNull(recovery.begin(draft))
+                assertIs<CreateResult.Success>(write(writer))
+            }
+        }
+
+    private suspend fun WriteHarness.write(
+        writer: PlanWriter,
+        folder: FolderToWrite = PlanReplacePath.folder(),
+    ): CreateResult = writer.write(folder, CreateMode.CREATE_AND_APPLY, RUNNER, path.review(tab("A")))
+
+    private suspend fun withPlanWriter(block: suspend WriteHarness.(PlanWriter) -> Unit) =
+        withWriteHarness {
+            path.seed(this)
+            val client = IntervalsClient(engineFactory(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+            try {
+                block(path.writer(tab("A"), client))
+            } finally {
+                client.close()
+            }
+        }
+}
