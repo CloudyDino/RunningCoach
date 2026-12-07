@@ -27,6 +27,9 @@ kotlin {
             }
         }
         binaries.executable()
+        // The development-only UI preview is its own executable, so the app's Wasm distribution never contains it.
+        val main = compilations.getByName("main")
+        binaries.executable(compilations.create("preview") { associateWith(main) })
     }
 
     sourceSets {
@@ -112,6 +115,26 @@ tasks.withType<Test>().configureEach {
         ).withPropertyName("scaffoldGradleScripts")
         .withPathSensitivity(PathSensitivity.RELATIVE)
 }
+
+// The development-only UI preview, served as plain ES modules without webpack: its optimized module, Skiko, the app's
+// Compose resources and js-joda's ES module, which preview.html maps the bare `@js-joda/core` import to.
+val wasmJsPreviewDistribution by tasks.registering(Sync::class) {
+    group = "kotlin browser"
+    description = "Assembles the development-only UI preview in build/dist/wasmJs/preview; never part of a release."
+    val optimize = tasks.named("compilePreviewProductionExecutableKotlinWasmJsOptimize")
+    from(optimize.map { it.outputs.files.filter { dir -> dir.name == "optimized" } }) { exclude("*.map") }
+    from(tasks.named("unpackPreviewSkikoRuntimeForWasmJs"))
+    from(tasks.named("wasmJsProcessResources")) { exclude("index.html") }
+    from(tasks.named("wasmJsPreviewProcessResources"))
+    from(rootProject.layout.buildDirectory.file("wasm/node_modules/@js-joda/core/dist/js-joda.esm.js")) {
+        rename { "js-joda-core.mjs" }
+    }
+    dependsOn(rootProject.tasks.named("kotlinWasmNpmInstall"))
+    into(layout.buildDirectory.dir("dist/wasmJs/preview"))
+}
+
+// Compile the preview in every build, so it keeps up with the shared UI it shows.
+tasks.named("check") { dependsOn("compilePreviewKotlinWasmJs") }
 
 // commonMain uses Compose, so the Node test binary links Skiko, whose loader is browser-only; preload the shim it needs.
 tasks.named<org.jetbrains.kotlin.gradle.targets.js.testing.KotlinJsTest>("wasmJsNodeTest") {

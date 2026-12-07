@@ -38,6 +38,7 @@ import com.runningcoach.domain.Availability
 import com.runningcoach.domain.SpanKind
 import com.runningcoach.domain.Zone
 import com.runningcoach.ui.AppTab
+import com.runningcoach.ui.Breakpoints
 import com.runningcoach.ui.FormErrors
 import com.runningcoach.ui.LocalShortcuts
 import com.runningcoach.ui.LocalWindowWidth
@@ -45,6 +46,7 @@ import com.runningcoach.ui.Page
 import com.runningcoach.ui.Shortcut
 import com.runningcoach.ui.ShortcutList
 import com.runningcoach.ui.ShortcutState
+import com.runningcoach.ui.commandKey
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.AppIcons
 import com.runningcoach.ui.components.AppMenu
@@ -101,20 +103,39 @@ import com.runningcoach.ui.theme.ext
 import com.runningcoach.ui.theme.preloadBundledFonts
 import com.runningcoach.ui.toPress
 import com.runningcoach.ui.zone
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 
-/** Draws the [UiPreview] into the element [containerId] once the bundled fonts have loaded. */
+/** The element `preview.html` gives the preview to draw in. */
+private const val PREVIEW_CONTAINER_ID = "preview"
+
+/** Draws the [UiPreview] once the bundled fonts have loaded, or says in the page why it cannot. */
 @OptIn(ExperimentalComposeUiApi::class)
-fun showUiPreview(containerId: String) {
+fun main() {
     MainScope().launch {
-        preloadBundledFonts()
-        ComposeViewport(containerId) { UiPreview() }
+        val fonts = runCatching { preloadBundledFonts() }
+        fonts.exceptionOrNull()?.let { error ->
+            if (error is CancellationException) throw error
+            showLoadError("Could not load the bundled fonts: ${error.message ?: error}")
+            return@launch
+        }
+        ComposeViewport(PREVIEW_CONTAINER_ID) { UiPreview() }
     }
 }
 
+/** Puts [message] in the preview's container instead of leaving the page blank. */
+private fun showLoadError(message: String) {
+    setContainerText(PREVIEW_CONTAINER_ID, message)
+}
+
+private fun setContainerText(
+    id: String,
+    text: String,
+): Unit = js("document.getElementById(id).textContent = text")
+
 /**
- * A development-only gallery of the shared theme, components and screens, filled with synthetic data, for checking
+ * A development-only gallery of the shared theme, components and page layout, filled with synthetic data, for checking
  * how they look in a browser beside the desktop app. Nothing here reads or writes intervals.icu or browser storage.
  */
 @Composable
@@ -135,7 +156,7 @@ fun UiPreview() {
                     .focusable(),
             ) {
                 CompositionLocalProvider(LocalWindowWidth provides maxWidth, LocalShortcuts provides shortcuts) {
-                    PreviewPage(mode, { mode = it }, stack = maxWidth < PANES_STACK_WIDTH)
+                    PreviewPage(mode) { mode = it }
                     if (shortcuts.helpOpen) {
                         ShortcutList(Modifier.align(Alignment.TopEnd).padding(Spacing.xxl)) { shortcuts.helpOpen = false }
                     }
@@ -149,7 +170,6 @@ fun UiPreview() {
 private fun PreviewPage(
     mode: ThemeMode,
     onMode: (ThemeMode) -> Unit,
-    stack: Boolean,
 ) = Page(
     title = "UI preview",
     context = "Synthetic sample data",
@@ -160,13 +180,12 @@ private fun PreviewPage(
         "Shared code rendered in the browser. Screens that still need desktop-only services or java.time are not shown yet.",
         tone = Tone.PRIMARY,
     )
+    val stack = LocalWindowWidth.current < Breakpoints.Medium
     Panes(stack = stack, weights = listOf(1f, 1f)) { index, modifier -> if (index == 0) Actions(modifier) else Labels(modifier) }
     Charts()
     Panes(stack = stack, weights = listOf(1f, 1f)) { index, modifier -> if (index == 0) Workouts(modifier) else Form(modifier) }
     Table()
 }
-
-private val PANES_STACK_WIDTH = 900.dp
 
 /** ⌘/ (Ctrl+/ outside macOS) toggles the shortcut list and Esc closes it, as in the desktop shell. */
 private fun toggleHelp(
@@ -251,9 +270,9 @@ private fun Labels(modifier: Modifier) =
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
-            Kbd("⌘")
+            Kbd(commandKey())
             Kbd("/")
-            Muted("toggles the shortcut list (Ctrl outside macOS)")
+            Muted("toggles the shortcut list")
         }
     }
 

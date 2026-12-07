@@ -8,10 +8,11 @@
     <style>
         html, body, #preview { margin: 0; width: 100%; height: 100%; overflow: hidden; }
     </style>
+    <script type="importmap">{ "imports": { "@js-joda/core": "./js-joda-core.mjs" } }</script>
 </head>
-<!-- Development-only gallery of the shared theme, components and screens, with synthetic data. Not published. -->
-<body data-runningcoach="preview">
+<!-- Development-only gallery of the shared theme, components and page layout, with synthetic data. Never released. -->
+<body>
     <div id="preview"></div>
-    <script src="RunningCoach.js"></script>
+    <script type="module" src="RunningCoach-preview.mjs"></script>
 </body>
 </html>

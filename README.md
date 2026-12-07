@@ -186,16 +186,17 @@ its placeholder web distribution and run the Node.js tests, run:
 For the optional browser tests, install Chrome and run `./gradlew wasmJsBrowserTest -PenableBrowserTests=true`.
 Set `CHROME_BIN` to the Chrome executable if it is not found automatically.
 
-The web distribution also holds a development-only UI preview, `preview.html`: the shared theme, components and
-screens with synthetic data, for checking them in a browser against the desktop app. Serve the distribution locally and
-open `http://localhost:8080/preview.html`:
+A development-only UI preview shows the shared theme, components and page layout with synthetic data, for checking them
+in a browser against the desktop app. It is a separate Wasm executable (`src/wasmJsPreview`), so the app's
+`wasmJsBrowserDistribution` never contains it. Build it, serve it locally and open
+`http://localhost:8080/preview.html`:
 
 ```bash
-./gradlew wasmJsBrowserDistribution
-python3 -m http.server 8080 --directory build/dist/wasmJs/productionExecutable
+./gradlew wasmJsPreviewDistribution
+python3 -m http.server 8080 --directory build/dist/wasmJs/preview
 ```
 
-It makes no intervals.icu requests and stores nothing; GitHub Pages publishes only `site/`, not this distribution.
+The preview makes no intervals.icu requests and stores nothing.
 
 ## Lint
 
