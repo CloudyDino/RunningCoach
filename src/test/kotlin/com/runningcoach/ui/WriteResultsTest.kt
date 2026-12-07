@@ -8,21 +8,19 @@ import com.runningcoach.domain.CheckStatus
 import com.runningcoach.domain.DanielsMethod
 import com.runningcoach.domain.VerificationReport
 import com.runningcoach.testing.PlanFixtures
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
+import kotlinx.datetime.LocalDate
 import org.junit.jupiter.api.Test
-import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 /** What a write's receipt says, and what the plan builder's review sheet shows before one (WriteResults.kt, ReplacePlanDialog.kt). */
 class WriteResultsTest {
-    private val thursday = LocalDate.of(2026, 12, 10)
+    private val thursday = LocalDate(2026, 12, 10)
 
     @Test
     fun `the receipt counts what was written and says from which day the old workouts went, never how many`() {
         val report = VerificationReport(listOf(CheckResult("Volume", CheckStatus.PASS, ""), CheckResult("Paces", CheckStatus.PASS, "")))
-        val info = ReplaceInfo("Spring Half", 68, thursday.toKotlinLocalDate())
+        val info = ReplaceInfo("Spring Half", 68, thursday)
         val applied = CreateResult.Success(8, listOf(1L, 2L, 3L), applied = true, report = report, folderName = "Spring 10K")
 
         // The prompt counted 68, but the write may have skipped some (run or moved since), so the receipt gives no count.
@@ -61,7 +59,7 @@ class WriteResultsTest {
 
         val review = newPlanReview(plan, "Alex Rivera")
 
-        val dates = plan.workouts.map { it.date.toJavaLocalDate() }
+        val dates = plan.workouts.map { it.date }
         assertEquals(AddedWorkouts(plan.workouts.size, dates.min(), dates.max()), review.adds)
         assertEquals("Apply the new plan to Alex Rivera's calendar?", reviewTitle(review))
         assertEquals("Apply to Alex's calendar", applyLabel(review))
@@ -69,7 +67,7 @@ class WriteResultsTest {
         assertEquals("New plan · review before applying", reviewCaption(review))
         assertEquals(
             "Adds 2 workouts from Thu 10 Dec to Thu 24 Dec.",
-            addsText(AddedWorkouts(2, LocalDate.of(2026, 12, 10), LocalDate.of(2026, 12, 24))),
+            addsText(AddedWorkouts(2, LocalDate(2026, 12, 10), LocalDate(2026, 12, 24))),
         )
         assertNull(newPlanReview(null, null).adds)
     }

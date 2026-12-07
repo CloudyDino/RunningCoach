@@ -16,6 +16,7 @@ import com.runningcoach.ui.MoveCalendar.Companion.PLAN
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
@@ -85,7 +86,7 @@ class CalendarSuggestionsWiringTest {
             holder.refresh().join()
             assertFalse(suggestions.state.value.stale)
 
-            holder.clickDay(LocalDate.of(2027, 3, 20))
+            holder.clickDay(LocalDate.of(2027, 3, 20).toKotlinLocalDate())
             holder.spans.save()!!.join()
 
             assertEquals(SPAN_SAVED, holder.state.value.spanReceipt)

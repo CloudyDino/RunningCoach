@@ -9,6 +9,7 @@ import com.runningcoach.domain.ZonePoint
 import com.runningcoach.ui.GeneratorTestbed.Companion.EASY_SEC_PER_MILE
 import com.runningcoach.ui.GeneratorTestbed.Companion.OWNER
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
@@ -56,7 +57,7 @@ class EstimatedAnchorTest {
             holder.load().join()
             val estimate = assertNotNull(holder.state.value.selectedAnchor)
 
-            holder.addManualRace(bed.today.minusDays(3), FIVE_K_M, Vdot.raceTimeSec(45.0, FIVE_K_M)).join()
+            holder.addManualRace(bed.today.minusDays(3).toKotlinLocalDate(), FIVE_K_M, Vdot.raceTimeSec(45.0, FIVE_K_M)).join()
 
             val anchor = assertNotNull(holder.state.value.selectedAnchor)
             assertEquals(AnchorSource.MANUAL, anchor.source)

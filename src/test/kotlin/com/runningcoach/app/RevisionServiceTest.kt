@@ -1979,7 +1979,7 @@ class RevisionServiceTest {
                 testScheduler.advanceUntilIdle()
                 val race = checkNotNull(plan.spec.raceDate?.toJavaLocalDate()).plusWeeks(2)
 
-                holder.setRaceDate(race).join()
+                holder.setRaceDate(race.toKotlinLocalDate()).join()
                 testScheduler.advanceUntilIdle()
 
                 assertEquals(Realigner.propose(input, race.toKotlinLocalDate(), tooHard = true), holder.state.value.proposal)
@@ -1998,7 +1998,7 @@ class RevisionServiceTest {
                 testScheduler.advanceUntilIdle()
                 val race = checkNotNull(plan.spec.raceDate?.toJavaLocalDate()).plusWeeks(2)
 
-                holder.setRaceDate(race).join()
+                holder.setRaceDate(race.toKotlinLocalDate()).join()
                 testScheduler.advanceUntilIdle()
 
                 val proposal = assertNotNull(holder.state.value.proposal)
@@ -2012,7 +2012,7 @@ class RevisionServiceTest {
                 )
                 // The chart is the proposal's: its weeks hold exactly the realigned plan's workouts, and its race the new date.
                 val chart = assertNotNull(holder.state.value.chart)
-                assertEquals(race, chart.raceDate)
+                assertEquals(race.toKotlinLocalDate(), chart.raceDate)
                 assertEquals(proposal.plan?.workouts?.size, chart.weeks.sumOf { it.proposed.size })
                 known(proposal)
                 val shown =
@@ -2138,16 +2138,16 @@ class RevisionServiceTest {
                 val week = mondayOnOrBefore(tomorrow)
                 val saturday = { weeks: Long -> week.plusWeeks(weeks).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY)) }
 
-                holder.setRaceDate(saturday(4)).join()
+                holder.setRaceDate(saturday(4).toKotlinLocalDate()).join()
                 testScheduler.advanceUntilIdle()
                 val close = assertNotNull(holder.state.value.proposal)
                 assertEquals(listOf(Realigner.TOO_CLOSE), close.notes)
                 assertNull(close.plan)
                 assertFalse(close.acceptable)
-                assertFalse(holder.raceDateSelectable(saturday(4)), "the field offers no date too close")
-                assertTrue(holder.raceDateSelectable(saturday(9)))
+                assertFalse(holder.raceDateSelectable(saturday(4).toKotlinLocalDate()), "the field offers no date too close")
+                assertTrue(holder.raceDateSelectable(saturday(9).toKotlinLocalDate()))
 
-                holder.setRaceDate(saturday(9)).join()
+                holder.setRaceDate(saturday(9).toKotlinLocalDate()).join()
                 testScheduler.advanceUntilIdle()
                 val later = assertNotNull(holder.state.value.proposal)
                 assertEquals(
@@ -2364,7 +2364,7 @@ class RevisionServiceTest {
 
                 // Analysed again while open: the edited race date and what Apply replaces stay.
                 val race = checkNotNull(plan.spec.raceDate?.toJavaLocalDate()).plusWeeks(2)
-                holder.setRaceDate(race).join()
+                holder.setRaceDate(race.toKotlinLocalDate()).join()
                 testScheduler.advanceUntilIdle()
                 known(checkNotNull(holder.state.value.proposal))
                 val read = assertNotNull(holder.state.value.replace)

@@ -28,10 +28,10 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.datetime.LocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
-import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -46,7 +46,7 @@ class CalendarSpanEditUiTest {
     @TempDir
     lateinit var dir: Path
 
-    private fun mar(day: Int): LocalDate = LocalDate.of(2027, 3, day)
+    private fun mar(day: Int): LocalDate = LocalDate(2027, 3, day)
 
     /** How many times the away period's detail asked to open Settings. */
     private var managed = 0

@@ -15,43 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.datetime.toJavaLocalDate
-import java.time.LocalDate
-
-/**
- * A stored away period as Settings lists it: its [span], as every consumer reads the period, with its [dates] and
- * availability [label]. [index] is its place in the stored list, which an edit touches; [id] is its stable id
- * ([AwayPeriodRecord.stableId]), by which a delete removes that period alone, even beside an identical one or after
- * another delete moved it in the list (SEC-4).
- */
-data class AwayPeriodRow(
-    val index: Int,
-    val span: CalendarSpan,
-    val dates: String,
-    val label: String,
-    val id: String,
-)
-
-/** The away period being added, or edited when [index] is set; [maxMinutes] and [note] are the typed text. */
-data class AwayPeriodDraft(
-    val index: Int? = null,
-    val first: LocalDate? = null,
-    val last: LocalDate? = null,
-    val availability: Availability = Availability.UNAVAILABLE,
-    val maxMinutes: String = "",
-    val note: String = "",
-) {
-    /** Whether the max minutes field applies: only a Limited period has a cap (AC 5). */
-    val maxMinutesEnabled: Boolean get() = availability == Availability.LIMITED
-}
-
-/** The selected athlete's away periods, sorted by first then last day, and the open form, if any. */
-data class AwayPeriodsState(
-    val rows: List<AwayPeriodRow> = emptyList(),
-    val draft: AwayPeriodDraft? = null,
-    val fieldErrors: Map<String, String> = emptyMap(),
-    val error: String? = null,
-)
+import kotlinx.datetime.LocalDate
 
 /**
  * The selected athlete's away periods in the preferences, as Settings → Time off and injuries lists, edits and deletes
@@ -96,8 +60,8 @@ class AwayPeriodsHolder(
         val draft =
             AwayPeriodDraft(
                 index = row.index,
-                first = span.first.toJavaLocalDate(),
-                last = span.last.toJavaLocalDate(),
+                first = span.first,
+                last = span.last,
                 availability = span.availability,
                 maxMinutes = span.capSec?.let { (it / SECONDS_PER_MINUTE).toString() }.orEmpty(),
                 note = span.note.orEmpty(),
@@ -212,14 +176,7 @@ class AwayPeriodsHolder(
                 .sortedWith(compareBy({ it.span.first }, { it.span.last }))
 
         /** [span]'s covered days as Settings lists them: one day, or its first through its last, each with its year. */
-        internal fun dates(span: CalendarSpan): String =
-            if (span.first == span.last) {
-                span.first.toJavaLocalDate().format(Dates.weekdayDayMonthYear)
-            } else {
-                "${span.first.toJavaLocalDate().format(
-                    Dates.weekdayDayMonthYear,
-                )} – ${span.last.toJavaLocalDate().format(Dates.weekdayDayMonthYear)}"
-            }
+        internal fun dates(span: CalendarSpan): String = awayPeriodDates(span)
 
         /** The availability, with a Limited period's cap in minutes. */
         private fun label(span: CalendarSpan): String = span.availability.label(span.capSec, separator = " · ")

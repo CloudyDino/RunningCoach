@@ -14,6 +14,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.runningcoach.app.RevisionService
+import com.runningcoach.domain.RealignProposal
+import com.runningcoach.domain.Rule
 import com.runningcoach.ui.components.AppButton
 import com.runningcoach.ui.components.ButtonKind
 import com.runningcoach.ui.components.DateField
@@ -25,15 +28,6 @@ import com.runningcoach.ui.components.Tag
 import com.runningcoach.ui.components.Tone
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.cardTitle
-import kotlinx.datetime.toJavaLocalDate
-
-/**
- * What the Realign card does, under its title (SPEC §4), in one line (QA-26): a Race plan's [raceKept] keeps its race;
- * the options of a Base or Maintenance plan say the rest.
- */
-internal fun realignText(raceKept: Boolean): String =
-    "Rebuilds the plan from its next day to fit your current fitness" +
-        if (raceKept) ", keeping its race and rebuilding its taper." else "."
 
 /**
  * The Realign card [holder] shows (SPEC AC 133–148, 226): the editable race date of a Race plan or the options of a Base
@@ -68,7 +62,7 @@ internal fun RealignCard(
             if (state.loading) Muted("Realigning…")
         } else {
             proposal.raceDate?.let { date ->
-                DateField("Race date", date.toJavaLocalDate(), { holder.setRaceDate(it) }, holder::raceDateSelectable)
+                DateField("Race date", date, { holder.setRaceDate(it) }, holder::raceDateSelectable)
             }
             proposal.option?.let { option ->
                 Segmented(proposal.options, option, ::realignOptionLabel, { holder.setOption(it) })
@@ -118,3 +112,21 @@ internal fun RealignCard(
         }
     }
 }
+
+/**
+ * The lines under a Realign card's diff: its [RealignProposal.notes], then, when it cannot be accepted, the checks it
+ * fails by name, in the one wording a refused Accept uses too ([RevisionService.FAILS_CHECKS]), or that a workout it
+ * changes cannot be written (SPEC AC 145, 146). What Apply writes is [applyRewritesText]'s.
+ */
+internal fun realignCardNotes(proposal: RealignProposal): List<String> =
+    proposal.notes +
+        when {
+            proposal.acceptable -> emptyList()
+            proposal.failingChecks.isNotEmpty() ->
+                listOf(
+                    "Accept is disabled: ${RevisionService.REALIGNED_FAILS} " +
+                        "${proposal.failingChecks.joinToString("; ", transform = Rule::problemOf)}.",
+                )
+            proposal.realigned != null && !proposal.encodable -> listOf(UNWRITABLE)
+            else -> emptyList()
+        }

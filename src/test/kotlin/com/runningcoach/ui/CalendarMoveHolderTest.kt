@@ -98,7 +98,7 @@ class CalendarMoveHolderTest {
                 holder.select(entry)
                 assertNull(holder.state.value.move, entry.title)
             }
-            assertFalse(holder.movable(holder.entryOf(81).copy(date = mar(2))))
+            assertFalse(holder.movable(holder.entryOf(81).copy(date = mar(2).toKotlinLocalDate())))
             assertTrue(calendar.server.writes().isEmpty())
         }
 
@@ -145,7 +145,13 @@ class CalendarMoveHolderTest {
 
             val entries = holder.entries()
             val notApplied = entries.filter { it.notApplied }
-            assertEquals(listOf(91L to mar(3), 92L to mar(10)), notApplied.map { it.workout?.id to it.date })
+            assertEquals(
+                listOf(91L to mar(3).toKotlinLocalDate(), 92L to mar(10).toKotlinLocalDate()),
+                notApplied.map {
+                    it.workout?.id to
+                        it.date
+                },
+            )
             assertTrue(notApplied.all { it.state == EntryState.PLANNED && it.event == null })
             // Neither the applied plan's nor an old plan's workout events; the note, and the done run.
             assertTrue(entries.none { it.event?.category == "WORKOUT" }, "$entries")
@@ -197,16 +203,19 @@ class CalendarMoveHolderTest {
 
             val picking = holder.move()
             assertTrue(picking.picking)
-            assertEquals(listOf(false, true, true, false), listOf(mar(2), TODAY, mar(9), mar(10)).map(picking::selectable))
+            assertEquals(
+                listOf(false, true, true, false),
+                listOf(mar(2), TODAY, mar(9), mar(10)).map { picking.selectable(it.toKotlinLocalDate()) },
+            )
             // A typed date the picker does not offer is a field error, never a preview.
             assertEquals(DateCommit.Error(UNAVAILABLE_DATE_MESSAGE), commitDateInput("2027-03-10", null, picking::selectable))
             val requests = calendar.server.requests.size
-            assertNull(holder.chooseMoveDate(mar(4)))
+            assertNull(holder.chooseMoveDate(mar(4).toKotlinLocalDate()))
             assertFalse(holder.move().picking)
             assertNull(holder.move().preview)
             assertEquals(requests, calendar.server.requests.size)
 
-            holder.chooseMoveDate(mar(6))!!.join()
+            holder.chooseMoveDate(mar(6).toKotlinLocalDate())!!.join()
             assertEquals(
                 listOf(81L to mar(6)),
                 holder
@@ -215,7 +224,7 @@ class CalendarMoveHolderTest {
                     .check.changes
                     .map { it.workoutId to it.to.toJavaLocalDate() },
             )
-            holder.chooseMoveDate(mar(5))!!.join()
+            holder.chooseMoveDate(mar(5).toKotlinLocalDate())!!.join()
             assertEquals(
                 listOf(81L, 82L),
                 holder
@@ -232,23 +241,23 @@ class CalendarMoveHolderTest {
         runTest {
             val holder = loaded()
             holder.opened(81)
-            holder.chooseMoveDate(mar(6))!!.join()
+            holder.chooseMoveDate(mar(6).toKotlinLocalDate())!!.join()
             val picked = holder.move().preview
             holder.cancelMove()
 
-            holder.drop(holder.entryOf(81), mar(6))!!.join()
+            holder.drop(holder.entryOf(81), mar(6).toKotlinLocalDate())!!.join()
 
             assertEquals(picked, holder.move().preview)
             holder.cancelMove()
-            assertNull(holder.drop(holder.entryOf(81), mar(4)))
+            assertNull(holder.drop(holder.entryOf(81), mar(4).toKotlinLocalDate()))
             assertNull(holder.drop(holder.entryOf(81), null))
             assertNull(holder.move().preview)
             // A done workout, or the race, cannot be dragged.
             assertFalse(holder.draggable(holder.entryOf(80)))
             assertFalse(holder.draggable(holder.entryOf(81).copy(race = true)))
-            assertNull(holder.drop(holder.entryOf(80), mar(6)))
+            assertNull(holder.drop(holder.entryOf(80), mar(6).toKotlinLocalDate()))
 
-            holder.drop(holder.entryOf(81), mar(2))!!.join()
+            holder.drop(holder.entryOf(81), mar(2).toKotlinLocalDate())!!.join()
             assertEquals(
                 listOf(MoveCheck.PAST),
                 holder
@@ -265,7 +274,7 @@ class CalendarMoveHolderTest {
             awayOn(mar(6))
             val holder = loaded()
             holder.opened(81)
-            holder.chooseMoveDate(mar(8))!!.join()
+            holder.chooseMoveDate(mar(8).toKotlinLocalDate())!!.join()
             assertEquals(
                 emptyList(),
                 holder
@@ -275,7 +284,7 @@ class CalendarMoveHolderTest {
             )
             assertTrue(holder.move().canSave)
 
-            holder.chooseMoveDate(mar(6))!!.join()
+            holder.chooseMoveDate(mar(6).toKotlinLocalDate())!!.join()
             assertEquals(
                 listOf("Unavailable day"),
                 holder
@@ -305,7 +314,7 @@ class CalendarMoveHolderTest {
             assertEquals(PlanDeviations.MAX_REASON_LENGTH, holder.move().reason.length)
 
             holder.setDeviationAccepted(true)
-            holder.chooseMoveDate(mar(8))!!.join()
+            holder.chooseMoveDate(mar(8).toKotlinLocalDate())!!.join()
             assertFalse(holder.move().accepted)
             assertEquals("", holder.move().reason)
         }
@@ -315,14 +324,14 @@ class CalendarMoveHolderTest {
         runTest {
             val holder = loaded()
             holder.opened(81)
-            holder.chooseMoveDate(mar(6))!!.join()
+            holder.chooseMoveDate(mar(6).toKotlinLocalDate())!!.join()
             val requests = calendar.server.requests.size
 
             holder.cancelMove()
             assertEquals(requests, calendar.server.requests.size)
             assertNull(holder.move().preview)
             assertNotNull(holder.state.value.selection)
-            holder.chooseMoveDate(mar(6))!!.join()
+            holder.chooseMoveDate(mar(6).toKotlinLocalDate())!!.join()
             holder.escape()
             assertNull(holder.move().preview)
             assertNotNull(holder.state.value.selection)
@@ -342,7 +351,7 @@ class CalendarMoveHolderTest {
         runTest {
             val holder = loaded()
             holder.opened(81)
-            holder.chooseMoveDate(mar(6))!!.join()
+            holder.chooseMoveDate(mar(6).toKotlinLocalDate())!!.join()
             val gate = CompletableDeferred<Unit>()
             calendar.putGate = gate
 
@@ -369,7 +378,7 @@ class CalendarMoveHolderTest {
         runTest {
             val holder = loaded(COACHED)
             holder.opened(81)
-            holder.chooseMoveDate(mar(6))!!.join()
+            holder.chooseMoveDate(mar(6).toKotlinLocalDate())!!.join()
 
             assertNotNull(holder.move().preview)
 
@@ -384,7 +393,7 @@ class CalendarMoveHolderTest {
         runTest {
             val holder = loaded(COACHED)
             holder.opened(81)
-            holder.chooseMoveDate(mar(6))!!.join()
+            holder.chooseMoveDate(mar(6).toKotlinLocalDate())!!.join()
             val gate = CompletableDeferred<Unit>()
             calendar.putGate = gate
             val save = holder.saveMove()!!
@@ -418,7 +427,7 @@ class CalendarMoveHolderTest {
         runTest {
             val holder = loaded(COACHED)
             holder.opened(81)
-            holder.chooseMoveDate(mar(6))!!.join()
+            holder.chooseMoveDate(mar(6).toKotlinLocalDate())!!.join()
             val gate = CompletableDeferred<Unit>()
             calendar.putGate = gate
             val save = holder.saveMove()!!
@@ -459,7 +468,7 @@ class CalendarMoveHolderTest {
             assertNull(holder.state.value.move)
             holder.selectFolder(MoveCalendar.PLAN).join()
             holder.opened(81)
-            holder.chooseMoveDate(mar(6))!!.join()
+            holder.chooseMoveDate(mar(6).toKotlinLocalDate())!!.join()
             assertTrue(holder.move().canSave)
 
             holder.selectFolder(OTHER).join()
@@ -476,7 +485,7 @@ class CalendarMoveHolderTest {
             calendar.store.update { it.copy(plans = it.plans + ("$OTHER" to calendar.record().copy(folderId = OTHER))) }
             val holder = loaded()
             holder.opened(81)
-            holder.chooseMoveDate(mar(6))!!.join()
+            holder.chooseMoveDate(mar(6).toKotlinLocalDate())!!.join()
             val gate = CompletableDeferred<Unit>()
             calendar.putGate = gate
             val save = holder.saveMove()!!
@@ -501,7 +510,7 @@ class CalendarMoveHolderTest {
         runTest {
             val holder = loaded()
             holder.opened(81)
-            holder.chooseMoveDate(mar(6))!!.join()
+            holder.chooseMoveDate(mar(6).toKotlinLocalDate())!!.join()
             val gate = CompletableDeferred<Unit>()
             calendar.eventPutGate = gate
             val save = holder.saveMove()!!
@@ -540,7 +549,7 @@ class CalendarMoveHolderTest {
         runTest {
             val holder = loaded()
             holder.opened(81)
-            holder.chooseMoveDate(mar(6))!!.join()
+            holder.chooseMoveDate(mar(6).toKotlinLocalDate())!!.join()
             calendar.eventPutFault = IllegalStateException("synthetic engine fault")
 
             holder.saveMove()!!.join()
@@ -589,7 +598,7 @@ class CalendarMoveHolderTest {
             awayOn(mar(6))
             val holder = loaded()
             holder.opened(81)
-            holder.chooseMoveDate(mar(6))!!.join()
+            holder.chooseMoveDate(mar(6).toKotlinLocalDate())!!.join()
             holder.setDeviationAccepted(true)
             holder.setDeviationReason("Trip moved")
             awayOn(mar(6), note = "Conference")
@@ -616,7 +625,7 @@ class CalendarMoveHolderTest {
             awayOn(mar(6))
             val holder = loaded()
             holder.opened(81)
-            holder.chooseMoveDate(mar(6))!!.join()
+            holder.chooseMoveDate(mar(6).toKotlinLocalDate())!!.join()
             holder.setDeviationAccepted(true)
             holder.setDeviationReason("Work trip")
 
@@ -626,11 +635,13 @@ class CalendarMoveHolderTest {
             val moved =
                 holder.state.first { s ->
                     !s.loading &&
-                        s.weeks.any { w -> w.days.any { d -> d.date == mar(6) && d.entries.any { it.workout?.id == 81L } } }
+                        s.weeks.any { w ->
+                            w.days.any { d -> d.date == mar(6).toKotlinLocalDate() && d.entries.any { it.workout?.id == 81L } }
+                        }
                 }
             assertEquals(listOf(AcceptedDeviation(81, mar(6), "Unavailable day", null, "Work trip")), moved.deviations[81L])
             assertEquals("Deviation accepted: Unavailable day — Work trip", deviationLine(moved.deviations.getValue(81L).single()))
-            assertEquals(mar(6), holder.move().date)
+            assertEquals(mar(6).toKotlinLocalDate(), holder.move().date)
             assertEquals(
                 listOf(AcceptedDeviationRecord(81, "2027-03-06", "Unavailable day", null, "Work trip")),
                 calendar.store
@@ -648,14 +659,14 @@ class CalendarMoveHolderTest {
     private fun CalendarHolder.titleOn(
         date: LocalDate,
         workoutId: Long,
-    ) = entries().single { it.date == date && it.workout?.id == workoutId }.title
+    ) = entries().single { it.date == date.toKotlinLocalDate() && it.workout?.id == workoutId }.title
 
     @Test
     fun `AC 22 a saved swap stays shown exchanged until the grid is read again, and the next preview forgets it`() =
         runTest {
             val holder = loaded()
             holder.opened(81)
-            holder.chooseMoveDate(mar(5))!!.join()
+            holder.chooseMoveDate(mar(5).toKotlinLocalDate())!!.join()
             val swap =
                 holder
                     .move()
@@ -673,7 +684,7 @@ class CalendarMoveHolderTest {
             val reread = holder.state.first { s -> !s.loading && s.move?.landing?.isEmpty() == true }
             assertEquals(emptyList(), shownMove(reread.move, reread.weeks, holder::draggable))
             assertEquals("Easy 4 mi" to "Easy 5 mi", holder.titleOn(mar(5), 82) to holder.titleOn(mar(4), 81))
-            holder.chooseMoveDate(mar(6))!!.join()
+            holder.chooseMoveDate(mar(6).toKotlinLocalDate())!!.join()
             assertEquals(emptyList(), holder.move().landing)
         }
 
@@ -682,7 +693,7 @@ class CalendarMoveHolderTest {
         runTest {
             val holder = loaded()
             holder.opened(81)
-            holder.chooseMoveDate(mar(5))!!.join()
+            holder.chooseMoveDate(mar(5).toKotlinLocalDate())!!.join()
             calendar.failFolderReadsAfterWrites = true
 
             holder.saveMove()!!.join()
@@ -700,14 +711,14 @@ class CalendarMoveHolderTest {
             holder.opened(81)
             val oneMove = listOf(MoveChange(81, 81, "Easy 4 mi", mar(4).toKotlinLocalDate(), mar(6).toKotlinLocalDate()))
 
-            val check = holder.chooseMoveDate(mar(6))!!
+            val check = holder.chooseMoveDate(mar(6).toKotlinLocalDate())!!
             assertEquals(oneMove, holder.shown(), "while the move is checked")
             check.join()
             assertEquals(oneMove, holder.shown(), "previewed")
             holder.cancelMove()
             assertEquals(emptyList(), holder.shown(), "cancelled")
 
-            holder.chooseMoveDate(mar(6))!!.join()
+            holder.chooseMoveDate(mar(6).toKotlinLocalDate())!!.join()
             val gate = CompletableDeferred<Unit>()
             calendar.putGate = gate
             val save = holder.saveMove()!!
@@ -722,7 +733,7 @@ class CalendarMoveHolderTest {
                 81L,
                 reread.weeks
                     .flatMap { it.days }
-                    .single { it.date == mar(6) }
+                    .single { it.date == mar(6).toKotlinLocalDate() }
                     .entries
                     .single()
                     .workout
@@ -736,20 +747,20 @@ class CalendarMoveHolderTest {
             calendar.rejectEventPut = true
             val holder = loaded(COACHED)
             holder.opened(81)
-            holder.chooseMoveDate(mar(6))!!.join()
+            holder.chooseMoveDate(mar(6).toKotlinLocalDate())!!.join()
             holder.saveMove()!!.join()
             assertNotNull(holder.move().error)
             assertEquals(emptyList(), holder.shown(), "failed")
 
             calendar.rejectEventPut = false
-            holder.chooseMoveDate(mar(6))!!.join()
+            holder.chooseMoveDate(mar(6).toKotlinLocalDate())!!.join()
             assertEquals(1, holder.shown().size)
             holder.stepMonth(1).join()
             assertEquals(emptyList(), holder.shown(), "another month")
             holder.stepMonth(-1).join()
             assertEquals(emptyList(), holder.shown(), "back on the month, until a date is chosen again")
 
-            holder.chooseMoveDate(mar(6))!!.join()
+            holder.chooseMoveDate(mar(6).toKotlinLocalDate())!!.join()
             assertEquals(1, holder.shown().size)
             session.select(COACHED)
             holder.state.first { it.move == null }
@@ -764,7 +775,7 @@ class CalendarMoveHolderTest {
 
             // Each of the first three restores what it wrote, so the next starts from the same calendar.
             calendar.eventPutFault = IllegalStateException("synthetic engine fault")
-            holder.chooseMoveDate(mar(6))!!.join()
+            holder.chooseMoveDate(mar(6).toKotlinLocalDate())!!.join()
             holder.saveMove()!!.join()
             assertTrue(
                 holder
@@ -779,7 +790,7 @@ class CalendarMoveHolderTest {
 
             calendar.eventPutFault = null
             calendar.eventPutGate = CompletableDeferred()
-            holder.chooseMoveDate(mar(6))!!.join()
+            holder.chooseMoveDate(mar(6).toKotlinLocalDate())!!.join()
             val save = holder.saveMove()!!
             calendar.eventPutReached.await()
             save.cancelAndJoin()
@@ -787,14 +798,14 @@ class CalendarMoveHolderTest {
 
             calendar.eventPutGate = null
             calendar.rejectEventPut = true
-            holder.chooseMoveDate(mar(6))!!.join()
+            holder.chooseMoveDate(mar(6).toKotlinLocalDate())!!.join()
             holder.saveMove()!!.join()
             assertNotNull(holder.move().error)
             assertEquals(3, moved, "a failed write")
 
             calendar.rejectEventPut = false
             calendar.eventPutIgnored = true
-            holder.chooseMoveDate(mar(6))!!.join()
+            holder.chooseMoveDate(mar(6).toKotlinLocalDate())!!.join()
             holder.saveMove()!!.join()
             assertNotNull(holder.move().report)
             assertEquals(4, moved, "a failed read-back")

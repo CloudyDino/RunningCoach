@@ -22,6 +22,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
+import kotlinx.datetime.toKotlinYearMonth
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
@@ -292,7 +294,7 @@ class CalendarHolderTest {
             holder.refresh().join()
 
             val march = holder.state.value
-            assertEquals(YearMonth.of(2027, 3), march.month)
+            assertEquals(YearMonth.of(2027, 3).toKotlinYearMonth(), march.month)
             assertEquals(5, march.weeks.size)
             val chip =
                 march.weeks
@@ -315,8 +317,8 @@ class CalendarHolderTest {
             holder.stepMonth(1).join()
 
             val april = holder.state.value
-            assertEquals(YearMonth.of(2027, 4), april.month)
-            assertEquals(LocalDate.of(2027, 3, 29), april.weeks.first().monday)
+            assertEquals(YearMonth.of(2027, 4).toKotlinYearMonth(), april.month)
+            assertEquals(LocalDate.of(2027, 3, 29).toKotlinLocalDate(), april.weeks.first().monday)
             assertEquals(5, april.weeks.size)
             // The March 1 workout is outside April's rows, though the fake server returns it for every range.
             assertTrue(april.entries().isEmpty())
@@ -396,7 +398,7 @@ class CalendarHolderTest {
             assertEquals(5, holder.state.value.weeks.size)
             // Kept, so the paired run gets no UNPLANNED chip; only the unpaired control run does.
             assertEquals(
-                listOf(LocalDate.of(2027, 3, 3)),
+                listOf(LocalDate.of(2027, 3, 3).toKotlinLocalDate()),
                 holder.state.value
                     .entries()
                     .filter { it.state == EntryState.UNPLANNED }
@@ -431,13 +433,13 @@ class CalendarHolderTest {
             holder.stepMonth(1).join()
 
             val april = holder.state.value
-            assertEquals(YearMonth.of(2027, 4), april.month)
-            assertEquals(LocalDate.of(2027, 3, 29), april.weeks.first().monday)
+            assertEquals(YearMonth.of(2027, 4).toKotlinYearMonth(), april.month)
+            assertEquals(LocalDate.of(2027, 3, 29).toKotlinLocalDate(), april.weeks.first().monday)
             assertEquals(listOf(EntryState.PLANNED), april.entries().map { it.state })
 
             release.complete(Unit)
             val refreshed = holder.state.first { it.appliedPlanId == 8L && !it.loading }
-            assertEquals(YearMonth.of(2027, 4), refreshed.month)
+            assertEquals(YearMonth.of(2027, 4).toKotlinYearMonth(), refreshed.month)
             assertEquals(
                 81L,
                 refreshed
@@ -616,7 +618,7 @@ class CalendarHolderTest {
             holder.stepMonth(1).join()
 
             val failed = holder.state.value
-            assertEquals(YearMonth.of(2027, 4), failed.month)
+            assertEquals(YearMonth.of(2027, 4).toKotlinYearMonth(), failed.month)
             assertNotNull(failed.error)
             assertEquals(emptyList(), failed.weeks, "no March grid under April")
             session.close()
@@ -783,7 +785,7 @@ class CalendarHolderTest {
             assertNull(state.error)
             assertEquals(3, state.folders.size)
             assertEquals(emptyMap(), state.methods)
-            assertEquals(YearMonth.of(2027, 3), state.month)
+            assertEquals(YearMonth.of(2027, 3).toKotlinYearMonth(), state.month)
             assertEquals(listOf(501L), state.entries().map { it.event?.id })
             assertTrue(logged.any { "preferences" in it }, "$logged")
             session.close()
@@ -833,7 +835,7 @@ class CalendarHolderTest {
             holder.refresh().join()
 
             val spans = holder.state.value.spans()
-            assertEquals((8..10).map { LocalDate.of(2027, 3, it) }, spans.map { it.date })
+            assertEquals((8..10).map { LocalDate.of(2027, 3, it).toKotlinLocalDate() }, spans.map { it.date })
             val span = spans.map { it.span }.distinct().single()
             assertEquals(SpanKind.AWAY, span.kind)
             assertEquals(Availability.LIMITED, span.effectiveAvailability)
@@ -845,7 +847,7 @@ class CalendarHolderTest {
             session.select(COACHED)
             val coached = holder.state.first { s -> s.appliedPlanId == 9L && !s.loading && s.spans().isNotEmpty() }
             assertEquals(setOf("Camp"), coached.spans().map { it.span.note }.toSet())
-            assertEquals((15..16).map { LocalDate.of(2027, 3, it) }, coached.spans().map { it.date })
+            assertEquals((15..16).map { LocalDate.of(2027, 3, it).toKotlinLocalDate() }, coached.spans().map { it.date })
 
             session.select(OWNER)
             val owner = holder.state.first { s -> s.appliedPlanId == 8L && !s.loading && s.spans().isNotEmpty() }

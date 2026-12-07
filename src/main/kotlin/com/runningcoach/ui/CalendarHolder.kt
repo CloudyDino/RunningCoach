@@ -2,12 +2,10 @@ package com.runningcoach.ui
 
 import com.runningcoach.app.AnalysisService
 import com.runningcoach.app.AthleteSession
-import com.runningcoach.app.DeletePreview
 import com.runningcoach.app.DeletePreviewResult
 import com.runningcoach.app.DeleteResult
 import com.runningcoach.app.DtoMapping
 import com.runningcoach.app.MoveEntryStatus
-import com.runningcoach.app.MovePreview
 import com.runningcoach.app.MovePreviewResult
 import com.runningcoach.app.MoveSaveResult
 import com.runningcoach.app.MoveService
@@ -23,23 +21,17 @@ import com.runningcoach.data.AwayPeriodRecord
 import com.runningcoach.data.DeletionState
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.PlanRecord
-import com.runningcoach.domain.AcceptedDeviation
 import com.runningcoach.domain.CalendarEvent
 import com.runningcoach.domain.CalendarEventRanges
 import com.runningcoach.domain.CalendarMapper
 import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.FolderCalendar
-import com.runningcoach.domain.FolderSnapshot
-import com.runningcoach.domain.MethodId
-import com.runningcoach.domain.MoveChange
 import com.runningcoach.domain.MoveCheck
 import com.runningcoach.domain.PlanDeviations
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.SpanKind
-import com.runningcoach.domain.VerificationReport
-import com.runningcoach.domain.formatShortDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -49,211 +41,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.YearMonth
+import kotlinx.datetime.plus
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
-import java.time.LocalDate
-import java.time.YearMonth
-
-/**
- * The owner's plan folders and the selected one on the calendar. [appliedPlanId] is the selected athlete's applied
- * plan; [calendar] is Misaligned for a folder that does not start on a Monday (AC 80). [month] is the month the grid
- * shows and [weeks] its rows, built from the athlete's events and runs around the grid, with the selected folder's
- * workouts supplying zones and volumes. [selection] is the chip or span whose detail is open (AC 30); [dismissed] is set
- * when the user closed the detail, until they choose a chip or span or change the month or plan. [methods] is the
- * training method each folder's stored record names, which the plan picker shows (CA-6). [awayUnreadable] is set while
- * the preferences could not be read, so the grid shows without the athlete's away periods. [move] is the move of the
- * drawer's workout, and [deviations] the deviations the selected plan's record stores as accepted that apply, their
- * workout on their date, by workout (move SPEC AC 114, 126). [delete] is the deletion of the drawer's workout, and
- * [unfinishedDeletes] the selected plan's deletions its folder still holds or whose outcome is not known, which
- * [retrying] removes or checks again or [retryError] says why it could not (availability SPEC AC 78–105, SPEC-5, COR-1).
- * [range] is a drag across empty day space in progress, [spanReceipt] what the drawer says of the span just saved, and
- * [spanNotice] the page's line once the span edited or deleted was no longer there, or its deletion was not read back
- * (availability SPEC AC 2–5, 27, 41; COR-8).
- */
-data class CalendarState(
-    val loading: Boolean = false,
-    val error: String? = null,
-    val folders: List<FolderSnapshot> = emptyList(),
-    val methods: Map<Long, MethodId> = emptyMap(),
-    val appliedPlanId: Long? = null,
-    val selectedFolderId: Long? = null,
-    val calendar: FolderCalendar? = null,
-    val today: LocalDate? = null,
-    val month: YearMonth? = null,
-    val weeks: List<CalendarWeek> = emptyList(),
-    val selection: CalendarSelection? = null,
-    val dismissed: Boolean = false,
-    val awayUnreadable: Boolean = false,
-    val move: MoveState? = null,
-    val deviations: Map<Long, List<AcceptedDeviation>> = emptyMap(),
-    val delete: DeleteState? = null,
-    val unfinishedDeletes: List<UnfinishedDelete> = emptyList(),
-    val retrying: Boolean = false,
-    val retryError: String? = null,
-    val range: RangeDrag? = null,
-    val spanReceipt: String? = null,
-    val spanNotice: String? = null,
-) {
-    /** The chip whose detail is open, if the selection is a chip. */
-    val selected: DayEntry? get() = (selection as? CalendarSelection.Entry)?.entry
-
-    /**
-     * Whether a move's save is running: the plan picker and the athlete switcher then change nothing, so its outcome,
-     * a failed restore included, stays in view (move-B RR-2).
-     */
-    val savingMove: Boolean get() = move?.saving == true
-
-    /** Whether a workout's deletion is being sent, which locks the picker and the switcher as a move's save does (COR-4). */
-    val deleting: Boolean get() = delete?.deleting == true
-
-    /**
-     * What the plan picker and the athlete switcher say while a move's save or a deletion runs, when neither may change
-     * (move-B RR-2, COR-4); null while both may.
-     */
-    val lockHint: String?
-        get() =
-            when {
-                savingMove -> CalendarHolder.SAVING_MOVE
-                deleting -> CalendarHolder.DELETING
-                else -> null
-            }
-
-    /**
-     * What the detail shows: the chosen [selection], else, [docked] and not [dismissed], today's or the next workout
-     * ([defaultEntry], CA-12); null shows none.
-     */
-    fun shownSelection(docked: Boolean): CalendarSelection? =
-        selection
-            ?: today
-                ?.takeIf { docked && !dismissed }
-                ?.let { defaultEntry(weeks, it) }
-                ?.let(CalendarSelection::Entry)
-}
-
-/** What the calendar's detail shows: a chip's workout or run, or a span's dates and note. */
-sealed interface CalendarSelection {
-    data class Entry(
-        val entry: DayEntry,
-    ) : CalendarSelection
-
-    data class Span(
-        val entry: SpanEntry,
-    ) : CalendarSelection
-}
-
-/**
- * The move of the selected plan's workout [workoutId], dated [date], in folder [folderId] (move SPEC AC 1–29, 65–74,
- * 115–117): whether "Move to…" is offered ([status], null while it is checked); the open date picker ([picking]) offering
- * [first] through [last]; the [preview] of the date chosen, [to], while it is read ([checking]); the accepted deviation
- * and its [reason], with [reasonTooLong] set when an edit would have taken it past its length; a [saving] write; and what
- * the last preview or save said: the [notice] of a stale preview, an [error],
- * [verified], or the [report] whose checks failed. [landing] are the sessions the last save moved, which the grid shows
- * on their new dates until it is read again after the save, or that read fails ([shownMove]). [overlaid] is whether the
- * grid shows the sessions on their new dates at all: a month change or a save stopped by an exception ends it, a new
- * date or Save shows them again.
- */
-data class MoveState(
-    val folderId: Long,
-    val workoutId: Long,
-    val date: LocalDate,
-    val first: LocalDate,
-    val last: LocalDate,
-    val status: MoveEntryStatus? = null,
-    val picking: Boolean = false,
-    val checking: Boolean = false,
-    val preview: MovePreview? = null,
-    val accepted: Boolean = false,
-    val reason: String = "",
-    val reasonTooLong: Boolean = false,
-    val saving: Boolean = false,
-    val notice: String? = null,
-    val error: String? = null,
-    val verified: Boolean = false,
-    val report: VerificationReport? = null,
-    val landing: List<MoveChange> = emptyList(),
-    val to: LocalDate? = null,
-    val overlaid: Boolean = true,
-) {
-    /** Whether the picker offers [date] (AC 13). */
-    fun selectable(date: LocalDate): Boolean = date in first..last
-
-    /** Whether the move is open, its picker, preview or save, which hides "Delete workout" (availability SPEC AC 86). */
-    val open: Boolean get() = picking || checking || preview != null || saving
-
-    /**
-     * Why a typed [date] the picker does not offer is refused (QA-21): a day before [today] is past, as a drag onto one
-     * says ([MoveCheck.PAST]); any other is outside the plan's dates, which it names.
-     */
-    fun refusal(
-        date: LocalDate,
-        today: LocalDate?,
-    ): String =
-        if (today != null && date < today) {
-            MoveCheck.PAST
-        } else {
-            "Choose a date from ${formatShortDate(first)} to ${formatShortDate(last)}."
-        }
-
-    /**
-     * Whether Save is enabled (AC 25, 28, 65, 72): a preview with no hard block, and no violation or an accepted one
-     * with a reason, while no save runs.
-     */
-    val canSave: Boolean
-        get() {
-            val check = preview?.check ?: return false
-            return !saving && check.hardBlocks.isEmpty() && (check.violations.isEmpty() || (accepted && reason.isNotBlank()))
-        }
-}
-
-/**
- * The deletion of the selected plan's workout [workoutId], titled [title] and dated [date], in folder [folderId]
- * (availability SPEC AC 78–105): whether "Delete workout" is offered ([status], null while it is checked); the check
- * while it is read ([checking]) and once shown ([preview]); a [deleting] confirmation; and what the last check or
- * confirmation said: the [notice] of a stale check, an [error] when nothing is known to be removed, or the [outcome]
- * once something was, [verified] when both read back gone.
- */
-data class DeleteState(
-    val folderId: Long,
-    val workoutId: Long,
-    val title: String,
-    val date: LocalDate,
-    val status: MoveEntryStatus? = null,
-    val checking: Boolean = false,
-    val preview: DeletePreview? = null,
-    val deleting: Boolean = false,
-    val notice: String? = null,
-    val error: String? = null,
-    val outcome: String? = null,
-    val verified: Boolean = false,
-) {
-    /** Whether the check or its confirmation is open, which hides "Move to…". */
-    val open: Boolean get() = checking || preview != null || deleting
-}
-
-/**
- * A drag across empty day space pressed on [from], the pointer now over [to], or outside every day when null
- * (availability SPEC AC 2–4).
- */
-data class RangeDrag(
-    val from: LocalDate,
-    val to: LocalDate?,
-) {
-    /** The days marked: from the earlier to the later of [from] and [to]; none while the pointer is outside every day (AC 3). */
-    val days: ClosedRange<LocalDate>? get() = to?.let { minOf(from, it)..maxOf(from, it) }
-}
-
-/**
- * A deleted workout [workoutId], titled [title] and dated [date], whose calendar event is gone while its folder still
- * holds it; or, [pending], one whose deletion was sent with no way to tell whether its event went, which the plan still
- * shows until a check finds out (COR-1).
- */
-data class UnfinishedDelete(
-    val workoutId: Long,
-    val title: String,
-    val date: LocalDate,
-    val pending: Boolean = false,
-    val past: Boolean = false,
-)
+import kotlinx.datetime.toKotlinYearMonth
+import kotlinx.datetime.yearMonth
 
 /**
  * Loads the calendar for the selected athlete, and again, back on the applied plan, whenever another athlete is
@@ -319,7 +114,13 @@ class CalendarHolder(
             scope,
             known = { EventSpans.spans(monthEvents) + awaySpans },
             onResult = ::spanWritten,
-            readKnown = { athleteId, first, last -> EventSpans.spans(session.eventsOverlapping(first, last, athleteId)) },
+            readKnown = {
+                athleteId,
+                first,
+                last,
+                ->
+                EventSpans.spans(session.eventsOverlapping(first.toJavaLocalDate(), last.toJavaLocalDate(), athleteId))
+            },
         )
 
     init {
@@ -374,7 +175,7 @@ class CalendarHolder(
         this@CalendarHolder.records = records.associateBy { it.folderId }
         applyAway(prefs?.settings(athleteId)?.awayPeriods)
         val appliedPlanId = plan.trainingPlanId
-        val today = session.today(plan)
+        val today = session.today(plan).toKotlinLocalDate()
         var selected: Long? = null
         var switched = false
         mutableState.update {
@@ -391,7 +192,7 @@ class CalendarHolder(
                 appliedPlanId = appliedPlanId,
                 selectedFolderId = selected,
                 today = today,
-                month = it.month ?: YearMonth.from(today),
+                month = it.month ?: today.yearMonth,
                 move = it.move.takeUnless { switched },
                 delete = it.delete.takeUnless { switched },
             )
@@ -465,14 +266,21 @@ class CalendarHolder(
     }
 
     /** Shows the month after or before the current one. */
-    fun stepMonth(by: Long): Job = showMonth((state.value.month ?: YearMonth.now(session.services.clock)).plusMonths(by))
+    fun stepMonth(by: Long): Job =
+        showMonth(
+            (
+                state.value.month ?: java.time.YearMonth
+                    .now(session.services.clock)
+                    .toKotlinYearMonth()
+            ).plus(by, DateTimeUnit.MONTH),
+        )
 
     /** Shows the month holding today. */
     fun showToday(): Job =
-        state.value.today?.let { showMonth(YearMonth.from(it)) }
+        state.value.today?.let { showMonth(it.yearMonth) }
             ?: monthLoads.launch {
                 val today = today()
-                mutableState.update { it.copy(month = YearMonth.from(today)) }
+                mutableState.update { it.copy(month = today.yearMonth) }
                 loadMonth()
             }
 
@@ -592,7 +400,7 @@ class CalendarHolder(
         val record = records[folder.id]
         val plan = AnalysisService.classify(folder, dated.map { it.first }, record)
         val range = MoveCheck.planRange(plan, record?.goalRaceDate?.let(kotlinx.datetime.LocalDate::parse))
-        return maxOf(today, range.start.toJavaLocalDate())..range.endInclusive.toJavaLocalDate()
+        return maxOf(today, range.start)..range.endInclusive
     }
 
     /** [transform]s the move of workout [workoutId], if it is still the one shown. */
@@ -639,7 +447,7 @@ class CalendarHolder(
         }
         return scope
             .launch {
-                val result = moves.preview(move.folderId, move.workoutId, date)
+                val result = moves.preview(move.folderId, move.workoutId, date.toJavaLocalDate())
                 updateMove(move.workoutId) {
                     when (result) {
                         is MovePreviewResult.Ready -> it.copy(checking = false, preview = result.preview)
@@ -758,7 +566,7 @@ class CalendarHolder(
                         .orEmpty()
                         .takeIf { rereadSeen < landingAfter }
                         .orEmpty()
-                done.copy(verified = true, date = moved?.to?.toJavaLocalDate() ?: date, landing = landing)
+                done.copy(verified = true, date = moved?.to ?: date, landing = landing)
             }
             is MoveSaveResult.VerificationFailed -> done.copy(report = result.report)
             is MoveSaveResult.Failure -> done.copy(error = result.message)
@@ -1027,7 +835,7 @@ class CalendarHolder(
     private fun spanWritten(result: SpanWriteResult) {
         when (result) {
             is SpanWriteResult.Saved -> {
-                select(CalendarSelection.Span(SpanEntry(result.span, result.span.first.toJavaLocalDate())))
+                select(CalendarSelection.Span(SpanEntry(result.span, result.span.first)))
                 mutableState.update { it.copy(spanReceipt = SPAN_SAVED) }
             }
             SpanWriteResult.Removed -> clearSelection()
@@ -1048,7 +856,8 @@ class CalendarHolder(
 
     /** Today in the athlete's timezone, read once and kept, so every load can build the grid. */
     private suspend fun today(): LocalDate =
-        state.value.today ?: session.today().also { today -> mutableState.update { it.copy(today = it.today ?: today) } }
+        state.value.today
+            ?: session.today().toKotlinLocalDate().also { today -> mutableState.update { it.copy(today = it.today ?: today) } }
 
     /**
      * Reads the events and runs around the month on the grid now and builds it, with the away periods last read; as a
@@ -1060,14 +869,14 @@ class CalendarHolder(
         val (from, to) = MonthGrid.readSpan(month)
         // The read span's own events, and in a read of their own those that began up to a year before the grid and may
         // still cover it (AC 148).
-        val earlier = session.eventsWithLookback(MonthGrid.span(month).first, from.minusDays(1))
+        val earlier = session.eventsWithLookback(MonthGrid.span(month).first.toJavaLocalDate(), from.minusDays(1).toJavaLocalDate())
         val events =
             CalendarEventRanges.overlapping(
-                (earlier + session.events(from, to)).distinctBy { it.id },
-                from.toKotlinLocalDate(),
-                to.toKotlinLocalDate(),
+                (earlier + session.events(from.toJavaLocalDate(), to.toJavaLocalDate())).distinctBy { it.id },
+                from,
+                to,
             )
-        val listed = if (from <= today) session.activities(from, minOf(to, today)) else emptyList()
+        val listed = if (from <= today) session.activities(from.toJavaLocalDate(), minOf(to, today).toJavaLocalDate()) else emptyList()
         val activities = withWorkIntervals(listed, events)
         if (state.value.month != month) return
         monthEvents = events
@@ -1119,7 +928,7 @@ class CalendarHolder(
                         // Dated before today, Retry would refuse it (RR-3).
                         val past =
                             !pending &&
-                                (Triple(athleteId, folderId, w.id) in pastLeftovers || state.value.today?.let(date::isBefore) == true)
+                                (Triple(athleteId, folderId, w.id) in pastLeftovers || state.value.today?.let { date < it } == true)
                         UnfinishedDelete(w.id, w.name, date, pending, past)
                     }
             }
@@ -1158,7 +967,7 @@ class CalendarHolder(
                     UnappliedPlan(
                         checkNotNull(folderId),
                         it.dated.map { (w, d) ->
-                            w to d.toJavaLocalDate()
+                            w to d
                         },
                         st.appliedPlanId,
                         movedOf(st.appliedPlanId).keys,
@@ -1216,11 +1025,8 @@ class CalendarHolder(
         /** The intervals.icu page of [entry]'s run, by the activity's id, null for an entry with no run (SPEC AC 110). */
         fun activityUrl(entry: DayEntry): String? = entry.activity?.let { activityUrl(it.id) }
 
-        /** What the plan picker and the athlete switcher say while a move is saving, which neither may change (move-B RR-2). */
-        const val SAVING_MOVE = "Saving move…"
-
-        /** What the plan picker and the athlete switcher say while a workout's deletion is sent, which neither may change (COR-4). */
-        const val DELETING = "Deleting…"
+        const val SAVING_MOVE = CalendarLocks.SAVING_MOVE
+        const val DELETING = CalendarLocks.DELETING
 
         /** What Check again says when it still could not tell whether a deletion went through (COR-1). */
         const val STILL_NOT_KNOWN = "Still couldn't tell whether it was deleted; try again once intervals.icu can be read."

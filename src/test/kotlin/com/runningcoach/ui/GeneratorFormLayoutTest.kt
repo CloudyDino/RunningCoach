@@ -24,6 +24,7 @@ import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.ui.theme.RunningCoachTheme
 import com.runningcoach.ui.theme.ThemeMode
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
@@ -148,8 +149,8 @@ class GeneratorFormLayoutTest {
             val state =
                 GeneratorState(
                     planType = type,
-                    startDate = start,
-                    raceDate = start.plusWeeks(12),
+                    startDate = start.toKotlinLocalDate(),
+                    raceDate = start.plusWeeks(12).toKotlinLocalDate(),
                     defaultCeiling = 30_000.0,
                     computedCurrentVolume = 20_000.0,
                     prefilled = Prefill.entries.toSet(),

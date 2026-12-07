@@ -1,0 +1,243 @@
+package com.runningcoach.ui.components
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDefaults
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DatePickerState
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SelectableDates
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import com.runningcoach.domain.formatDisplayDate
+import com.runningcoach.domain.parseDisplayDateText
+import kotlinx.datetime.LocalDate
+
+/** What an empty date field says; the picker or a typed date such as `Mon 14 Dec 2026` fills it. */
+internal const val DATE_PLACEHOLDER = "Choose a date"
+internal const val INVALID_DATE_MESSAGE = "Enter a date such as Mon 14 Dec 2026, or pick it from the calendar."
+internal const val UNAVAILABLE_DATE_MESSAGE = "This date can't be chosen here; the calendar shows the dates that can."
+
+/** What typed text does to a date field's state. */
+internal sealed interface DateCommit {
+    /** The state becomes [date]. */
+    data class Change(
+        val date: LocalDate,
+    ) : DateCommit
+
+    /** The state stays and the field shows [message]. */
+    data class Error(
+        val message: String,
+    ) : DateCommit
+
+    /** The state stays and the field shows no error. */
+    data object Keep : DateCommit
+}
+
+/**
+ * What typed [text] does to a field whose state is [value] (SPEC AC 94): a date [selectable] allows, other than [value],
+ * is a [DateCommit.Change]; text that is no date, or a date [selectable] refuses, is a [DateCommit.Error], the latter
+ * saying why as [refusal] does; blank text or [value] itself, in any form, is [DateCommit.Keep].
+ */
+internal fun commitDateInput(
+    text: String,
+    value: LocalDate?,
+    selectable: (LocalDate) -> Boolean,
+    refusal: (LocalDate) -> String = { UNAVAILABLE_DATE_MESSAGE },
+): DateCommit {
+    if (text.isBlank()) return DateCommit.Keep
+    val date = parseDisplayDateText(text) ?: return DateCommit.Error(INVALID_DATE_MESSAGE)
+    return when {
+        date == value -> DateCommit.Keep
+        !selectable(date) -> DateCommit.Error(refusal(date))
+        else -> DateCommit.Change(date)
+    }
+}
+
+/** Runs [action] with the date held by [state] when the callback is invoked, not when it was composed. */
+internal fun <T> withCurrentDate(
+    state: State<LocalDate?>,
+    action: (LocalDate) -> T,
+): T? = state.value?.let(action)
+
+/**
+ * A [DateField]'s text and error over the state's date [value]. Every keystroke goes through [commitDateInput], so a
+ * typed date reaches the state before any button can read it: clicking a button does not take focus from the field.
+ */
+internal class DateInputState(
+    private var value: LocalDate?,
+) {
+    var text by mutableStateOf(shownText(value))
+        private set
+    var error by mutableStateOf<String?>(null)
+        private set
+
+    /** Whether the user has left the field since typing in it: until then a typed error is not shown (DESIGN "Forms"). */
+    var left by mutableStateOf(false)
+        private set
+
+    /** [error] once the user has left the field; none while they are still typing their first date. */
+    val shownError: String? get() = error.takeIf { left }
+
+    /** The user typed [typed]; returns the date the state should take, or null to leave it. */
+    fun type(
+        typed: String,
+        selectable: (LocalDate) -> Boolean,
+        refusal: (LocalDate) -> String = { UNAVAILABLE_DATE_MESSAGE },
+    ): LocalDate? {
+        text = typed
+        val commit = commitDateInput(typed, value, selectable, refusal)
+        error = (commit as? DateCommit.Error)?.message
+        return (commit as? DateCommit.Change)?.date?.also { value = it }
+    }
+
+    /** The picker chose [date]; returns it when the state should take it. */
+    fun pick(date: LocalDate): LocalDate? {
+        val changed = date.takeIf { it != value }
+        value = date
+        text = shownText(date)
+        error = null
+        return changed
+    }
+
+    /** On blur or Enter, text with no error, blank text included, shows the state's date in the display form. */
+    fun settle() {
+        left = true
+        if (error == null) text = shownText(value)
+    }
+
+    /** The state is now [current]; unless this field passed it on, the field shows it with no error. */
+    fun sync(current: LocalDate?) {
+        if (current == value) return
+        value = current
+        text = shownText(current)
+        error = null
+    }
+
+    private fun shownText(date: LocalDate?) = date?.let(::formatDisplayDate).orEmpty()
+}
+
+/**
+ * A labelled date input showing [value] as `Tue 1 Dec 2026` (SPEC AC 95). Each keystroke that makes an ISO date or the
+ * shown form passes that date to [onChange] (AC 94); text that is no date, or a date [selectable] refuses, shows an
+ * error ([refusal] says why a refused date is) and never reaches [onChange]; blank text changes nothing. The calendar icon opens a picker offering only the
+ * dates [selectable] allows (AC 93, 96, 97). A typed error shows once the user leaves the field, and [onBlur] runs then.
+ */
+@Composable
+fun DateField(
+    label: String,
+    value: LocalDate?,
+    onChange: (LocalDate) -> Unit,
+    selectable: (LocalDate) -> Boolean,
+    modifier: Modifier = Modifier,
+    error: String? = null,
+    help: String? = null,
+    onBlur: (() -> Unit)? = null,
+    refusal: (LocalDate) -> String = { UNAVAILABLE_DATE_MESSAGE },
+) {
+    val input = remember { DateInputState(value) }
+    LaunchedEffect(value) { input.sync(value) }
+    var picking by remember { mutableStateOf(false) }
+    val shown = input.shownError ?: error
+    Labelled(label, modifier, error = shown, help = help) {
+        Input(
+            input.text,
+            { typed -> input.type(typed, selectable, refusal)?.let(onChange) },
+            Modifier.fillMaxWidth(),
+            placeholder = DATE_PLACEHOLDER,
+            isError = shown != null,
+            onSubmit = input::settle,
+            onBlur = {
+                input.settle()
+                onBlur?.invoke()
+            },
+            trailing = {
+                Icon(
+                    AppIcons.Calendar,
+                    "Pick a date",
+                    Modifier.size(18.dp).clip(CircleShape).clickable(role = Role.Button) { picking = true },
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+        )
+    }
+    if (picking) {
+        DatePickerPopup(
+            value,
+            selectable,
+            onPick = { date ->
+                picking = false
+                input.pick(date)?.let(onChange)
+            },
+            onDismiss = { picking = false },
+        )
+    }
+}
+
+/**
+ * The Material date picker in a dialog on the surface colour, starting at [value] and offering only [selectable] dates;
+ * the app's shortcuts are off while it shows.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DatePickerPopup(
+    value: LocalDate?,
+    selectable: (LocalDate) -> Boolean,
+    onPick: (LocalDate) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    // Weeks start on Monday, as training weeks do, rather than on the system locale's first day.
+    val state =
+        remember {
+            DatePickerState(
+                mondayFirstLocale(),
+                initialSelectedDateMillis = value?.let(::pickerMillis),
+                selectableDates =
+                    object : SelectableDates {
+                        override fun isSelectableDate(utcTimeMillis: Long): Boolean = selectable(pickerDate(utcTimeMillis))
+                    },
+            )
+        }
+    val colors = DatePickerDefaults.colors(containerColor = MaterialTheme.colorScheme.surface)
+    val picked = state.selectedDateMillis
+    DialogShown()
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            AppButton(
+                "OK",
+                { picked?.let { onPick(pickerDate(it)) } },
+                kind = ButtonKind.PRIMARY,
+                enabled = picked != null,
+            )
+        },
+        dismissButton = { AppButton("Cancel", onDismiss, kind = ButtonKind.GHOST) },
+        shape = MaterialTheme.shapes.large,
+        colors = colors,
+    ) {
+        // The field itself takes typed dates, so the picker's own text-entry mode is left out.
+        DatePicker(state, dateFormatter = remember { pickerFormatter() }, colors = colors, showModeToggle = false)
+    }
+}
+
+private const val MILLIS_PER_DAY = 86_400_000L
+
+/** [date] as the picker counts it: its UTC midnight, whatever the system zone (reading it in another can shift a day). */
+internal fun pickerMillis(date: LocalDate): Long = date.toEpochDays() * MILLIS_PER_DAY
+
+/** The date of the picker's [millis], read in UTC as [pickerMillis] writes it. */
+internal fun pickerDate(millis: Long): LocalDate = LocalDate.fromEpochDays(millis.floorDiv(MILLIS_PER_DAY))

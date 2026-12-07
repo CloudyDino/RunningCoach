@@ -12,16 +12,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
-
-/**
- * What the athlete switcher shows for one athlete: the "this week" [subtitle], whether the athlete is [flagged] for
- * attention, and whether the athlete has [missedRuns] this week, which the subtitle is coloured for (SPEC AC 101, 102).
- */
-data class AthleteSummary(
-    val subtitle: String,
-    val flagged: Boolean,
-    val missedRuns: Boolean = false,
-)
+import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 
 /**
  * The athlete switcher's summary of every listed athlete's week, read the same way for each, the selected one included,
@@ -71,12 +63,12 @@ class AthleteSummariesHolder(
     private suspend fun weekOf(athleteId: String): WeekProgress? {
         val plan = session.trainingPlan(athleteId)
         if (plan.trainingPlanId == null) return null
-        val today = session.today(plan)
+        val today = session.today(plan).toKotlinLocalDate()
         val monday = mondayOnOrBefore(today)
-        val runs = session.activities(monday, today, athleteId = athleteId)
+        val runs = session.activities(monday.toJavaLocalDate(), today.toJavaLocalDate(), athleteId = athleteId)
         // From the span lookback, as the Dashboard and the calendar read them, so an illness that began before Monday
         // still excuses this week's days it covers.
-        val events = session.eventsOverlapping(monday, monday.plusWeeks(1).minusDays(1), athleteId)
+        val events = session.eventsOverlapping(monday.toJavaLocalDate(), monday.plusWeeks(1).minusDays(1).toJavaLocalDate(), athleteId)
         // Counting needs only the events' outcomes, not the workouts behind them; a replaced plan's are those of another
         // folder, excused as the calendar and the Dashboard excuse them (COR-2).
         val week =

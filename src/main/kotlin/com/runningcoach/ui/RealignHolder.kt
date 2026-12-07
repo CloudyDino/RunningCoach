@@ -26,29 +26,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
-import java.time.LocalDate
-
-/**
- * The Realign card (SPEC AC 133, 139–147, 226, 227): [enabled] while the selected athlete's applied plan can be
- * realigned; [open] while the card shows, its [proposal] once computed, while [loading] it; [writing] while a write for
- * the athlete is in flight; [replace] what Apply replaces, read as the card opened, which the card shows and Apply writes
- * with, and [replaced] what the write [result] was sent to replace; [result] the last write and [error] the last
- * failure. [chart] is what the card draws of the proposal ([realignChart]).
- */
-data class RealignState(
-    val enabled: Boolean = false,
-    val open: Boolean = false,
-    val proposal: RealignProposal? = null,
-    val loading: Boolean = false,
-    val writing: Boolean = false,
-    val replace: ReplaceRead? = null,
-    val result: CreateResult? = null,
-    val error: String? = null,
-    val chart: RealignChart? = null,
-    val replaced: ReplaceInfo? = null,
-)
+import kotlinx.datetime.LocalDate
 
 /** A realigned plan, [proposal] of [ctx]'s analysis, to write. */
 private class RealignWrite(
@@ -180,7 +158,7 @@ class RealignHolder(
             input,
             proposal,
             ->
-            Realigner.propose(input, date.toKotlinLocalDate(), proposal.option, proposal.tooHard, proposal.tooHardReason)
+            Realigner.propose(input, date, proposal.option, proposal.tooHard, proposal.tooHardReason)
         }
 
     /** The card realigned by [option] instead (SPEC AC 141). */
@@ -194,7 +172,7 @@ class RealignHolder(
      * today's run is done) and 6 to 30 plan weeks from it, as the plan builder's race date (SPEC AC 139, 140; REQUEST 14).
      */
     fun raceDateSelectable(date: LocalDate): Boolean {
-        val first = (context ?: return false).input.firstChangeableDay.toJavaLocalDate()
+        val first = (context ?: return false).input.firstChangeableDay
         val weeks = PlanRequestValidator.PLAN_WEEKS
         return date > first && PlanRequestValidator.weeksBetween(first, date) in weeks.first.toLong()..weeks.last.toLong()
     }

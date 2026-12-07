@@ -30,6 +30,7 @@ import io.ktor.http.HttpMethod
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -37,7 +38,6 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import java.nio.file.Files
 import java.nio.file.Path
-import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -111,11 +111,11 @@ class GoalPrefillTest {
 
             holder.setRaceDistance(HALF_MARATHON_M)
             assertEquals(predicted(holder.state.value, FULL_WEEKS), holder.state.value.goalTime)
-            holder.setRaceDate(bed.raceDate.plusWeeks(4))
+            holder.setRaceDate(bed.raceDate.plusWeeks(4).toKotlinLocalDate())
             assertEquals(predicted(holder.state.value, FULL_WEEKS + 4), holder.state.value.goalTime, "16 weeks: +2 VDOT")
-            holder.setStartDate(bed.start.plusWeeks(5))
+            holder.setStartDate(bed.start.plusWeeks(5).toKotlinLocalDate())
             assertEquals(predicted(holder.state.value, FULL_WEEKS - 1), holder.state.value.goalTime, "11 weeks: +1 VDOT")
-            holder.addManualRace(bed.today.minusDays(3), TEN_K_M, MANUAL_TEN_K_SEC).join()
+            holder.addManualRace(bed.today.minusDays(3).toKotlinLocalDate(), TEN_K_M, MANUAL_TEN_K_SEC).join()
             holder.selectAnchor(
                 holder.state.value.candidates
                     .single { it.source == AnchorSource.MANUAL },
@@ -136,7 +136,7 @@ class GoalPrefillTest {
 
             holder.setGoalTime(TYPED)
             holder.setRaceDistance(MARATHON_M)
-            holder.setRaceDate(bed.raceDate.plusWeeks(2))
+            holder.setRaceDate(bed.raceDate.plusWeeks(2).toKotlinLocalDate())
             holder.load().join()
 
             val state = holder.state.value
@@ -155,7 +155,7 @@ class GoalPrefillTest {
 
             holder.setGoalTime("")
             holder.setRaceDistance(HALF_MARATHON_M)
-            holder.setStartDate(bed.start.plusDays(2))
+            holder.setStartDate(bed.start.plusDays(2).toKotlinLocalDate())
             holder.load().join()
             waitForPreview()
 
@@ -179,9 +179,9 @@ class GoalPrefillTest {
             assertEquals("" to false, holder.state.value.goalTime to (Prefill.GOAL in holder.state.value.prefilled))
 
             // A 3:21 mile resolves at its own VDOT, but not 2 VDOT faster, over 16 weeks.
-            holder.addManualRace(bed.today.minusDays(3), METERS_PER_MILE, FAST_MILE_SEC).join()
+            holder.addManualRace(bed.today.minusDays(3).toKotlinLocalDate(), METERS_PER_MILE, FAST_MILE_SEC).join()
             holder.setRaceDistance(METERS_PER_MILE)
-            holder.setRaceDate(bed.raceDate.plusWeeks(4))
+            holder.setRaceDate(bed.raceDate.plusWeeks(4).toKotlinLocalDate())
             val beyond = holder.state.value
             assertNotNull(GoalPrediction.predict(beyond.vdot(), METERS_PER_MILE, null), "the fixture resolves without a gain")
             assertEquals("" to false, beyond.goalTime to (Prefill.GOAL in beyond.prefilled))
@@ -194,14 +194,14 @@ class GoalPrefillTest {
         val effort = AnchorCandidate(AnchorSource.RACE, day.minusDays(10).toKotlinLocalDate(), 5000.0, 1500.0, "a1")
         val form =
             GeneratorState(
-                today = day,
-                startDate = day,
-                raceDate = day.plusWeeks(12),
+                today = day.toKotlinLocalDate(),
+                startDate = day.toKotlinLocalDate(),
+                raceDate = day.plusWeeks(12).toKotlinLocalDate(),
                 raceDistanceM = TEN_K_M,
                 selectedAnchor = effort,
             )
-        val ready = LoadedInputs(today = day, readiness = ReadinessSignals(60_000.0, 16_000.0, 5, 18_000.0, 12))
-        val short = LoadedInputs(today = day, readiness = ReadinessSignals(8_000.0, 3_000.0, 2, 3_000.0, 3))
+        val ready = LoadedInputs(today = day.toKotlinLocalDate(), readiness = ReadinessSignals(60_000.0, 16_000.0, 5, 18_000.0, 12))
+        val short = LoadedInputs(today = day.toKotlinLocalDate(), readiness = ReadinessSignals(8_000.0, 3_000.0, 2, 3_000.0, 3))
 
         assertNull(GeneratorDefaults.withGoal(form, ready, emptySet()).goalNote)
         assertEquals(GeneratorDefaults.GOAL_NEEDS_BASE, GeneratorDefaults.withGoal(form, short, emptySet()).goalNote)
@@ -232,7 +232,7 @@ class GoalPrefillTest {
                 assertNull(assertNotNull(holder.state.value.preview, "$type").spec.goalTimeSec, "$type")
             }
             holder.setPlanType(PlanType.POST_RACE)
-            holder.setPostRaceDate(bed.today.minusDays(2))
+            holder.setPostRaceDate(bed.today.minusDays(2).toKotlinLocalDate())
             waitForPreview()
             assertNull(assertNotNull(holder.state.value.preview, "${holder.state.value.validation}").spec.goalTimeSec)
             session.close()
@@ -303,7 +303,7 @@ class GoalPrefillTest {
                 holder.setRaceDistance(HALF_MARATHON_M).join()
                 bed.store.updateAthlete(OWNER) { it.copy(raceDistanceChoice = RaceDistanceChoiceRecord(MARATHON_M, CALENDAR_ID)) }
             }
-            Prefill.RACE_DATE -> holder.setRaceDate(bed.raceDate.plusWeeks(1))
+            Prefill.RACE_DATE -> holder.setRaceDate(bed.raceDate.plusWeeks(1).toKotlinLocalDate())
             Prefill.NAME -> holder.setName("")
             Prefill.GOAL -> holder.setGoalTime(TYPED)
         }
@@ -373,7 +373,7 @@ class GoalPrefillTest {
             holder.load().join()
 
             val state = holder.state.value
-            assertEquals(listOf(HALF_MARATHON_M, later), listOf(state.raceDistanceM, state.raceDate))
+            assertEquals(listOf(HALF_MARATHON_M, later.toKotlinLocalDate()), listOf(state.raceDistanceM, state.raceDate))
             assertEquals("City 10K", state.name, "a name is only filled while blank")
             session.close()
         }

@@ -2,13 +2,16 @@
 # `<file>\t<count>`, the path from ui/. A named constant declaration (`val Compact = 640.dp`) is not counted. A file not
 # listed may hold none. Counts may only fall: lower one when its file loses a literal; never raise one, use a theme
 # role, token or named constant instead (DESIGN.md).
-App.kt	14
-CalendarScreen.kt	9
+App.kt	10
+AppChrome.kt	4
+CalendarGrid.kt	7
+CalendarScreen.kt	2
 ConnectScreen.kt	0
-DashboardScreen.kt	1
-GeneratorForm.kt	7
-PlanPreview.kt	1
-SuggestionsScreen.kt	3
+DashboardViews.kt	1
+GeneratorInputs.kt	7
+PlanPreviewViews.kt	1
+SuggestionViews.kt	1
+SuggestionsScreen.kt	2
 components/AppIcons.kt	2
 components/Buttons.kt	13
 components/Data.kt	25

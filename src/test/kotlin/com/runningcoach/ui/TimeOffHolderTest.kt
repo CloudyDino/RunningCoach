@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
@@ -241,21 +242,21 @@ class TimeOffHolderTest {
             val second = holder.rows().filter { it.type == "Injury report" }[1]
 
             holder.edit(second)
-            assertEquals(InjuryReportDraft(1, LocalDate.of(2026, 12, 7), "Calf", null), holder.state.value.report)
-            holder.setReportStart(LocalDate.of(2026, 12, 9))
+            assertEquals(InjuryReportDraft(1, LocalDate.of(2026, 12, 7).toKotlinLocalDate(), "Calf", null), holder.state.value.report)
+            holder.setReportStart(LocalDate.of(2026, 12, 9).toKotlinLocalDate())
             holder.saveReport().join()
             assertEquals(TimeOffHolder.START_AFTER_TODAY, holder.state.value.fieldErrors[TimeOffHolder.FIELD_START])
-            holder.setReportStart(LocalDate.of(2026, 12, 3))
-            holder.setReportResolved(LocalDate.of(2026, 12, 9))
+            holder.setReportStart(LocalDate.of(2026, 12, 3).toKotlinLocalDate())
+            holder.setReportResolved(LocalDate.of(2026, 12, 9).toKotlinLocalDate())
             holder.saveReport().join()
             assertEquals(TimeOffHolder.RESOLVED_AFTER_TODAY, holder.state.value.fieldErrors[TimeOffHolder.FIELD_RESOLVED])
-            holder.setReportResolved(LocalDate.of(2026, 12, 2))
+            holder.setReportResolved(LocalDate.of(2026, 12, 2).toKotlinLocalDate())
             holder.saveReport().join()
             assertEquals(TimeOffHolder.RESOLVED_BEFORE_START, holder.state.value.fieldErrors[TimeOffHolder.FIELD_RESOLVED])
             assertEquals(listOf(calf, calf), stored().injuryReports)
             assertEquals(0, changes)
 
-            holder.setReportResolved(LocalDate.of(2026, 12, 8))
+            holder.setReportResolved(LocalDate.of(2026, 12, 8).toKotlinLocalDate())
             holder.setReportNote(" Calf, better ")
             holder.saveReport().join()
 

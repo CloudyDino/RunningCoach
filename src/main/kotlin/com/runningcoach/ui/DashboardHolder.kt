@@ -15,19 +15,14 @@ import com.runningcoach.data.TrainingPlanDto
 import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.Analytics
 import com.runningcoach.domain.CalendarEventRanges
-import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.FolderSnapshot
-import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.RUN_TYPES
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.VolumeUnit
-import com.runningcoach.domain.WeekVolume
-import com.runningcoach.domain.WellnessSeries
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutKind
-import com.runningcoach.domain.Zone
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.wellnessSeries
 import kotlinx.coroutines.CoroutineScope
@@ -38,65 +33,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
-import java.time.Instant
-import java.time.LocalDate
-
-/** Weeks of planned volume the dashboard chart shows after the current week. */
-const val PLANNED_WEEKS_AHEAD = 4
-
-/** Days the dashboard lists from today, today included. */
-const val UPCOMING_DAYS = 7
-
-/**
- * The selected athlete's calendar around today and the plan applied to them: [planId] is null when no plan is applied;
- * [thisWeek] holds this week's chips, [upcoming] the planned workouts from today over [UPCOMING_DAYS] days,
- * [plannedWeeks] the planned distance of each week after this one, [paces] the plan's pace bands by zone (sec/mi),
- * [activeSpan] the INJURED or SICK span covering today, INJURED first, and [planWeek] today's "week n of N" of the plan.
- * Only planned workouts count as planned runs; notes and other calendar events never do. [season] is the plan's season
- * strip, null without a start date or workouts, and [weekSplits] the easy and harder running, by week's Monday, of the
- * runs paired with the plan's workouts. [pacesEstimated] marks a plan whose record says its paces were estimated from the
- * easy runs (QA-1).
- */
-data class PlanContext(
-    val planId: Long?,
-    val planName: String?,
-    val thisWeek: List<DayEntry>,
-    val upcoming: List<DayEntry>,
-    val plannedWeeks: List<Pair<LocalDate, Double>>,
-    val paces: Map<Zone, PaceBand>,
-    val activeSpan: CalendarSpan? = null,
-    val planWeek: String? = null,
-    val season: Season? = null,
-    val weekSplits: Map<LocalDate, WeekSplit> = emptyMap(),
-    val pacesEstimated: Boolean = false,
-) {
-    val plannedDistanceThisWeekM: Double get() = thisWeek.sumOf { it.plannedDistanceM ?: 0.0 }
-}
-
-/**
- * The selected athlete's last [DASHBOARD_WEEKS] weeks; [recent] is their runs, newest first. [plan] is null until it is
- * read, and stays null with [planUnavailable] set when it could not be read; [noPlanApplied] says the athlete has no
- * applied plan, which the training-plan read knows even when the calendar around today could not be read (QA-17).
- * [ceilingM] is the effective ceiling the weekly chart marks, null for none; [loadedAt] is when the last load finished
- * reading everything, kept as it was by a load that could not (QA-17: never "Updated just now" over a failed read).
- * [wellness] runs through today; [fitness] is null until wellness is read.
- */
-data class DashboardState(
-    val loading: Boolean = false,
-    val error: String? = null,
-    val today: LocalDate? = null,
-    val recent: List<RunActivity> = emptyList(),
-    val weeks: List<WeekVolume> = emptyList(),
-    val wellness: List<WellnessSeries> = emptyList(),
-    val fitness: FitnessView? = null,
-    val plan: PlanContext? = null,
-    val planUnavailable: Boolean = false,
-    val noPlanApplied: Boolean = false,
-    val ceilingM: Double? = null,
-    val loadedAt: Instant? = null,
-)
+import kotlin.time.Instant
+import kotlin.time.toKotlinInstant
 
 /**
  * Loads the dashboard for the selected athlete, and again whenever another athlete is selected or a write finishes;
@@ -137,16 +78,16 @@ class DashboardHolder(
         loads.launch {
             val athleteId = session.selectedAthleteId.value
             val trainingPlan = session.trainingPlan(athleteId)
-            val today = session.today(trainingPlan)
+            val today = session.today(trainingPlan).toKotlinLocalDate()
             val from = today.minusWeeks(DASHBOARD_WEEKS.toLong())
-            val activities = session.activities(from, today)
-            val wellness = session.wellness(from, today.plusWeeks(FITNESS_WEEKS_AHEAD))
+            val activities = session.activities(from.toJavaLocalDate(), today.toJavaLocalDate())
+            val wellness = session.wellness(from.toJavaLocalDate(), today.plusWeeks(FITNESS_WEEKS_AHEAD).toJavaLocalDate())
             mutableState.update {
                 it.copy(
                     today = today,
                     recent = activities.filter { a -> a.type in RUN_TYPES }.sortedByDescending { a -> a.startDateLocal },
-                    weeks = Analytics.weeklyVolumes(activities, from.toKotlinLocalDate(), today.toKotlinLocalDate()),
-                    wellness = wellnessSeries(wellness.filter { r -> r.date <= today.toKotlinLocalDate() }),
+                    weeks = Analytics.weeklyVolumes(activities, from, today),
+                    wellness = wellnessSeries(wellness.filter { r -> r.date <= today }),
                     fitness = fitnessView(wellness, today),
                 )
             }
@@ -185,7 +126,7 @@ class DashboardHolder(
                         if (read !=
                             null
                         ) {
-                            session.services.clock.instant()
+                            now()
                         } else {
                             it.loadedAt
                         },
@@ -203,7 +144,10 @@ class DashboardHolder(
         }
 
     /** The session clock's now, which "Updated … ago" is measured to. */
-    fun now(): Instant = session.services.clock.instant()
+    fun now(): Instant =
+        session.services.clock
+            .instant()
+            .toKotlinInstant()
 
     /**
      * The plan context around [today] for [athleteId]'s [trainingPlan], whose folder holds [workouts] and whose stored
@@ -223,9 +167,9 @@ class DashboardHolder(
         val monday = mondayOnOrBefore(today)
         val last = monday.plusWeeks(PLANNED_WEEKS_AHEAD + 1L).minusDays(1)
         // Read once: the lookback before this week also holds the past weeks' workouts the runs were paired with.
-        val read = session.eventsWithLookback(monday, last)
-        val events = CalendarEventRanges.overlapping(read, monday.toKotlinLocalDate(), last.toKotlinLocalDate())
-        val thisWeeksRuns = activities.filter { it.startDateLocal.date.toJavaLocalDate() >= monday }
+        val read = session.eventsWithLookback(monday.toJavaLocalDate(), last.toJavaLocalDate())
+        val events = CalendarEventRanges.overlapping(read, monday, last)
+        val thisWeeksRuns = activities.filter { it.startDateLocal.date >= monday }
         val moved = MovedEvents.of(record, planId, session.ownerId, athleteId, read)
         val entries = MonthGrid.entries(events, thisWeeksRuns, workouts.associateBy { it.id }, today, moved, record.walksCountedIn)
         val until = today.plusDays(UPCOMING_DAYS.toLong())
@@ -234,7 +178,7 @@ class DashboardHolder(
             start?.let {
                 // As the analysis classifies them, so the season and the easy/harder split agree with Suggestions.
                 AnalysisService.classify(
-                    FolderSnapshot(planId ?: 0L, trainingPlan.trainingPlan?.name.orEmpty(), it.toKotlinLocalDate()),
+                    FolderSnapshot(planId ?: 0L, trainingPlan.trainingPlan?.name.orEmpty(), it),
                     workouts,
                     record,
                 )
@@ -257,7 +201,7 @@ class DashboardHolder(
                 },
             paces = WorkoutClassifier.labelledPaces(workouts),
             // Any SICK or INJURED span is named, whatever its availability: the headline says what the calendar holds.
-            activeSpan = EventSpans.covering(EventSpans.spans(events), today.toKotlinLocalDate()).firstOrNull { it.kind.illness },
+            activeSpan = EventSpans.covering(EventSpans.spans(events), today).firstOrNull { it.kind.illness },
             planWeek =
                 trainingPlan.trainingPlanStartDate?.let { start ->
                     workouts.maxOfOrNull { it.day }?.let {
@@ -280,13 +224,12 @@ class DashboardHolder(
         record: PlanRecord?,
         today: LocalDate,
     ): Season? {
-        val start = plan.folder.startDate?.toJavaLocalDate() ?: return null
+        val start = plan.folder.startDate ?: return null
         val raceDate =
             record?.goalRaceDate?.let(LocalDate::parse)
                 ?: plan.workouts
                     .filter { it.kind == WorkoutKind.RACE }
                     .minOfOrNull { it.date }
-                    ?.toJavaLocalDate()
         val race =
             raceDate?.let { date ->
                 SeasonRace(date, record?.raceDistanceMeters?.takeIf { record.goalRaceDate != null }, record?.goalTimeSec)

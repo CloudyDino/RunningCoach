@@ -1,20 +1,19 @@
 package com.runningcoach.ui
 
 import com.runningcoach.domain.WellnessRecord
-import kotlinx.datetime.toKotlinLocalDate
+import kotlinx.datetime.LocalDate
 import org.junit.jupiter.api.Test
-import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DashboardFitnessTest {
-    private val today = LocalDate.of(2027, 3, 3)
+    private val today = LocalDate(2027, 3, 3)
 
     private fun day(
         offset: Long,
         vararg values: Pair<String, Double>,
-    ) = WellnessRecord(today.plusDays(offset).toKotlinLocalDate(), mapOf(*values))
+    ) = WellnessRecord(today.plusDays(offset), mapOf(*values))
 
     @Test
     fun `days up to today are the past and later ones intervals icu's projection, oldest first, form being fitness less fatigue`() {
@@ -63,8 +62,8 @@ class DashboardFitnessTest {
     @Test
     fun `the card keeps six weeks before the athlete's today through two weeks after it, both ends included`() {
         val window = fitnessWindow(today)
-        assertEquals(LocalDate.of(2027, 1, 20), window.start)
-        assertEquals(LocalDate.of(2027, 3, 17), window.endInclusive)
+        assertEquals(LocalDate(2027, 1, 20), window.start)
+        assertEquals(LocalDate(2027, 3, 17), window.endInclusive)
 
         val view = fitnessView(listOf(-43L, -42L, 0L, 14L, 15L).map { day(it, "ctl" to 40.0, "atl" to 40.0) }, today)
 

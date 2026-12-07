@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -103,15 +104,18 @@ class CalendarSpanEditHolderTest {
         runTest {
             val holder = loaded()
 
-            holder.clickDay(mar(10))
+            holder.clickDay(mar(10).toKotlinLocalDate())
             assertEquals(
-                listOf(SpanKind.HOLIDAY, mar(10), mar(10), Availability.UNAVAILABLE, "", "", null),
+                listOf(SpanKind.HOLIDAY, mar(10).toKotlinLocalDate(), mar(10).toKotlinLocalDate(), Availability.UNAVAILABLE, "", "", null),
                 holder.editor().let { listOf(it.kind, it.first, it.last, it.availability, it.minutes, it.note, it.shown) },
             )
             // A past day, today and a trailing day of April on March's grid.
             for ((day, kind) in listOf(mar(2) to SpanKind.SICK, mar(3) to SpanKind.SICK, LocalDate.of(2027, 4, 2) to SpanKind.HOLIDAY)) {
-                holder.clickDay(day)
-                assertEquals(Triple(kind, day, day), holder.editor().let { Triple(it.kind, it.first, it.last) })
+                holder.clickDay(day.toKotlinLocalDate())
+                assertEquals(
+                    Triple(kind, day.toKotlinLocalDate(), day.toKotlinLocalDate()),
+                    holder.editor().let { Triple(it.kind, it.first, it.last) },
+                )
             }
             assertTrue(calendar.server.writes().isEmpty())
         }
@@ -121,20 +125,20 @@ class CalendarSpanEditHolderTest {
         runTest {
             val holder = loaded()
 
-            holder.startRange(mar(12))
-            holder.rangeTo(mar(9))
+            holder.startRange(mar(12).toKotlinLocalDate())
+            holder.rangeTo(mar(9).toKotlinLocalDate())
             assertEquals(
-                mar(9)..mar(12),
+                mar(9).toKotlinLocalDate()..mar(12).toKotlinLocalDate(),
                 holder.state.value.range
                     ?.days,
             )
             holder.endRange()
-            assertEquals(mar(9) to mar(12), holder.editor().let { it.first to it.last })
+            assertEquals(mar(9).toKotlinLocalDate() to mar(12).toKotlinLocalDate(), holder.editor().let { it.first to it.last })
             assertNull(holder.state.value.range)
             holder.spans.cancel()
 
             // Let go outside every day: no editor, nothing marked.
-            holder.startRange(mar(12))
+            holder.startRange(mar(12).toKotlinLocalDate())
             holder.rangeTo(null)
             assertNull(
                 holder.state.value.range
@@ -145,11 +149,11 @@ class CalendarSpanEditHolderTest {
             assertNull(holder.state.value.range)
 
             // Esc during the drag: no editor, nothing marked, and the release after it opens none.
-            holder.startRange(mar(12))
-            holder.rangeTo(mar(15))
+            holder.startRange(mar(12).toKotlinLocalDate())
+            holder.rangeTo(mar(15).toKotlinLocalDate())
             holder.escape()
             assertNull(holder.state.value.range)
-            holder.rangeTo(mar(16))
+            holder.rangeTo(mar(16).toKotlinLocalDate())
             holder.endRange()
             assertNull(holder.spans.state.value.editor)
         }
@@ -162,12 +166,12 @@ class CalendarSpanEditHolderTest {
                 holder.state.value.weeks
                     .flatMap { w -> w.days.flatMap { it.entries } }
                     .single { it.workout?.id == 82L },
-                mar(8),
+                mar(8).toKotlinLocalDate(),
             )
             holder.state.first { it.move?.preview != null }
 
-            holder.clickDay(mar(20))
-            holder.startRange(mar(20))
+            holder.clickDay(mar(20).toKotlinLocalDate())
+            holder.startRange(mar(20).toKotlinLocalDate())
 
             assertNull(holder.spans.state.value.editor)
             assertNull(holder.state.value.range)
@@ -177,19 +181,19 @@ class CalendarSpanEditHolderTest {
     fun `AC 11 to 16 the editor's choices and checks, and a Save that fails a check sends nothing`() =
         runTest {
             val holder = loaded()
-            holder.clickDay(mar(10))
+            holder.clickDay(mar(10).toKotlinLocalDate())
 
             assertTrue(!holder.editor().maxMinutesEnabled)
             holder.spans.setAvailability(Availability.LIMITED)
             assertTrue(holder.editor().maxMinutesEnabled)
-            holder.spans.setLast(mar(9))
+            holder.spans.setLast(mar(9).toKotlinLocalDate())
             holder.spans.save()
             assertEquals(AwayPeriodsHolder.DATES_ORDER_MESSAGE, holder.editor().fieldErrors[AwayPeriodsHolder.FIELD_DATES])
-            holder.spans.setLast(mar(10).plusDays(366))
+            holder.spans.setLast(mar(10).plusDays(366).toKotlinLocalDate())
             holder.spans.save()
             assertEquals(TOO_MANY_DAYS, holder.editor().fieldErrors[AwayPeriodsHolder.FIELD_DATES])
             for (minutes in listOf("0", "601", "45.5", "lots")) {
-                holder.spans.setLast(mar(12))
+                holder.spans.setLast(mar(12).toKotlinLocalDate())
                 holder.spans.setMinutes(minutes)
                 holder.spans.save()
                 assertEquals(
@@ -201,11 +205,11 @@ class CalendarSpanEditHolderTest {
             assertTrue(calendar.server.writes().isEmpty())
 
             // Exactly 366 days, and 1 and 600 minutes, save; changed dates are the ones saved (AC 13).
-            holder.spans.setFirst(mar(5))
-            holder.spans.setLast(mar(5).plusDays(365))
+            holder.spans.setFirst(mar(5).toKotlinLocalDate())
+            holder.spans.setLast(mar(5).plusDays(365).toKotlinLocalDate())
             holder.spans.setMinutes("1")
             holder.spans.save()!!.join()
-            holder.clickDay(mar(20))
+            holder.clickDay(mar(20).toKotlinLocalDate())
             holder.spans.setAvailability(Availability.LIMITED)
             holder.spans.setMinutes("600")
             holder.spans.save()!!.join()
@@ -235,10 +239,10 @@ class CalendarSpanEditHolderTest {
             given(900, "SICK", mar(10), mar(12), "Flu")
             val holder = loaded()
 
-            holder.clickDay(mar(12))
+            holder.clickDay(mar(12).toKotlinLocalDate())
             assertEquals("Overlaps: Sick · Flu, Wed 10 Mar – Fri 12 Mar; Away · Trip, Fri 12 Mar – Sun 14 Mar", holder.editor().overlaps)
-            holder.spans.setFirst(mar(20))
-            holder.spans.setLast(mar(21))
+            holder.spans.setFirst(mar(20).toKotlinLocalDate())
+            holder.spans.setLast(mar(21).toKotlinLocalDate())
             assertNull(holder.editor().overlaps)
             // The span edited is not its own overlap.
             holder.editSpan(holder.span(900))
@@ -256,8 +260,8 @@ class CalendarSpanEditHolderTest {
                     .none { it.span.eventId == 950L },
             )
 
-            holder.clickDay(mar(30))
-            holder.spans.setLast(LocalDate.of(2027, 4, 25))
+            holder.clickDay(mar(30).toKotlinLocalDate())
+            holder.spans.setLast(LocalDate.of(2027, 4, 25).toKotlinLocalDate())
 
             holder.spans.state.first { it.editor?.overlaps != null }
             assertEquals("Overlaps: Holiday · Lisbon, Tue 20 Apr – Thu 22 Apr", holder.editor().overlaps)
@@ -269,10 +273,10 @@ class CalendarSpanEditHolderTest {
         runTest {
             val holder = loaded()
 
-            holder.clickDay(mar(10))
+            holder.clickDay(mar(10).toKotlinLocalDate())
             holder.spans.cancel()
             assertNull(holder.spans.state.value.editor)
-            holder.clickDay(mar(10))
+            holder.clickDay(mar(10).toKotlinLocalDate())
             holder.escape()
             assertNull(holder.spans.state.value.editor)
             assertTrue(calendar.server.requests.none { it.path.endsWith("/events") && it.method != "GET" })
@@ -283,7 +287,7 @@ class CalendarSpanEditHolderTest {
         runTest {
             val holder = loaded()
 
-            holder.clickDay(mar(10))
+            holder.clickDay(mar(10).toKotlinLocalDate())
             holder.spans.setNote("Lisbon")
             holder.spans.save()!!.join()
 
@@ -295,7 +299,7 @@ class CalendarSpanEditHolderTest {
             // The write refreshes the grid.
             holder.state.first { s -> s.spans().any { it.span.eventId == saved.eventId } }
 
-            holder.clickDay(mar(10))
+            holder.clickDay(mar(10).toKotlinLocalDate())
             holder.spans.setNote("Lisbon")
             holder.spans.save()!!.join()
             assertEquals(ALREADY_THERE, holder.editor().notice)
@@ -308,7 +312,7 @@ class CalendarSpanEditHolderTest {
             calendar.storedEndShift = 1
             val holder = loaded()
 
-            holder.clickDay(mar(10))
+            holder.clickDay(mar(10).toKotlinLocalDate())
             holder.spans.save()!!.join()
 
             val editor = holder.editor()
@@ -327,7 +331,7 @@ class CalendarSpanEditHolderTest {
             holder.editSpan(holder.span(900))
 
             assertEquals(
-                listOf(SpanKind.INJURED, mar(10), mar(12), Availability.LIMITED, "667"),
+                listOf(SpanKind.INJURED, mar(10).toKotlinLocalDate(), mar(12).toKotlinLocalDate(), Availability.LIMITED, "667"),
                 holder.editor().let { listOf(it.kind, it.first, it.last, it.availability, it.minutes) },
             )
             holder.spans.setNote("Physio says rest")
@@ -414,12 +418,12 @@ class CalendarSpanEditHolderTest {
             given(900, "HOLIDAY", mar(10), mar(12), "Lisbon")
             val holder = loaded()
             val span = holder.span(900)
-            holder.select(CalendarSelection.Span(SpanEntry(span, span.first.toJavaLocalDate())))
+            holder.select(CalendarSelection.Span(SpanEntry(span, span.first.toJavaLocalDate().toKotlinLocalDate())))
 
             holder.deleteSpan(span)
             assertEquals(
                 "Delete Holiday · Lisbon, Wed 10 Mar – Fri 12 Mar? This can't be undone.",
-                removalQuestion(SpanEntry(span, span.first.toJavaLocalDate()).label, spanDates(span)),
+                removalQuestion(SpanEntry(span, span.first.toJavaLocalDate().toKotlinLocalDate()).label, spanDates(span)),
             )
             holder.spans.cancel()
             assertTrue(calendar.server.writes().isEmpty())
@@ -476,7 +480,7 @@ class CalendarSpanEditHolderTest {
         runTest {
             calendar.refuseSpanPost = true
             val holder = loaded()
-            holder.clickDay(mar(10))
+            holder.clickDay(mar(10).toKotlinLocalDate())
             holder.spans.setAvailability(Availability.LIMITED)
             holder.spans.setMinutes("45")
             holder.spans.setNote("Lisbon")
@@ -486,7 +490,15 @@ class CalendarSpanEditHolderTest {
             val editor = holder.editor()
             assertEquals("Couldn't save: POST /athlete/$OWNER/events failed: HTTP 400", editor.error)
             assertEquals(
-                listOf(SpanKind.HOLIDAY, mar(10), mar(10), Availability.LIMITED, "45", "Lisbon", null),
+                listOf(
+                    SpanKind.HOLIDAY,
+                    mar(10).toKotlinLocalDate(),
+                    mar(10).toKotlinLocalDate(),
+                    Availability.LIMITED,
+                    "45",
+                    "Lisbon",
+                    null,
+                ),
                 listOf(editor.kind, editor.first, editor.last, editor.availability, editor.minutes, editor.note, editor.shown),
             )
             assertNull(holder.state.value.spanReceipt)
@@ -497,7 +509,7 @@ class CalendarSpanEditHolderTest {
         runTest {
             calendar.spanPostLost = true
             val holder = loaded()
-            holder.clickDay(mar(10))
+            holder.clickDay(mar(10).toKotlinLocalDate())
             holder.spans.save()!!.join()
 
             assertEquals(AvailabilityService.NOT_FOUND_BACK, holder.editor().error)
@@ -518,7 +530,7 @@ class CalendarSpanEditHolderTest {
 
             // Read again and there exactly as sent: the editor closes as saved.
             calendar.spanPostLost = true
-            holder.clickDay(mar(20))
+            holder.clickDay(mar(20).toKotlinLocalDate())
             holder.spans.save()!!.join()
             given(950, "HOLIDAY", mar(20), mar(20), "Holiday")
             holder.spans.checkAgain()!!.join()
@@ -533,7 +545,7 @@ class CalendarSpanEditHolderTest {
             given(900, "HOLIDAY", mar(10), mar(12), "Lisbon")
             val holder = loaded()
 
-            holder.clickDay(mar(20))
+            holder.clickDay(mar(20).toKotlinLocalDate())
             session.select(COACHED)
             holder.spans.state.first { !it.open }
             session.select(OWNER)

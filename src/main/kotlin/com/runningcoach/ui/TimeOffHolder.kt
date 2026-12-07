@@ -8,9 +8,7 @@ import com.runningcoach.app.prefsIo
 import com.runningcoach.app.todayFor
 import com.runningcoach.data.InjuryReportRecord
 import com.runningcoach.data.IntervalsApiException
-import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.EventSpans
-import com.runningcoach.domain.SpanKind
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,72 +16,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.toJavaLocalDate
-import java.time.LocalDate
-
-/** What a Settings "Time off and injuries" row is, and what its Edit and Delete act on (availability SPEC AC 59–72). */
-sealed interface TimeOffEntry {
-    /** A sick, injured or holiday event on the athlete's intervals.icu calendar. */
-    data class Event(
-        val span: CalendarSpan,
-    ) : TimeOffEntry
-
-    /** An away period kept in the app. */
-    data class Away(
-        val row: AwayPeriodRow,
-    ) : TimeOffEntry
-
-    /**
-     * An injury report kept in the app, [report], at [index] in the stored list as read: an edit or delete touches one
-     * record equal to it, the one at [index] while it still is, so never another report (SEC-4).
-     */
-    data class Report(
-        val index: Int,
-        val report: InjuryReportRecord,
-    ) : TimeOffEntry
-}
-
-/**
- * One row of the list: its [type], first day [first], [dates], [source], [status] (an availability, or whether an
- * injury report is open) and [note], for [entry] (AC 61, 62).
- */
-data class TimeOffRow(
-    val type: String,
-    val first: LocalDate,
-    val dates: String,
-    val source: String,
-    val status: String,
-    val note: String?,
-    val entry: TimeOffEntry,
-)
-
-/** The injury report at [index] being edited: its [start], [note] and [resolvedOn] date, null while it is open (AC 70). */
-data class InjuryReportDraft(
-    val index: Int,
-    val start: LocalDate,
-    val note: String,
-    val resolvedOn: LocalDate?,
-)
-
-/**
- * The selected athlete's span [events] from intervals.icu, or [eventsError] when they could not be read (AC 74), their
- * injury [reports], or [reportsError] when the preferences could not be read (COR-6), calendar [today], and the open
- * injury report form ([report], [fieldErrors]) or delete confirmation of an app entry ([removal]); what the last change
- * of an app entry said when it failed ([error]), and the list's line once a span event changed was gone or its deletion
- * was not read back ([notice], AC 41, COR-1).
- */
-data class TimeOffState(
-    val events: List<CalendarSpan> = emptyList(),
-    val eventsError: String? = null,
-    val reports: List<InjuryReportRecord> = emptyList(),
-    val reportsError: String? = null,
-    val today: LocalDate? = null,
-    val report: InjuryReportDraft? = null,
-    val fieldErrors: Map<String, String> = emptyMap(),
-    val removal: TimeOffRow? = null,
-    val error: String? = null,
-    val notice: String? = null,
-)
+import kotlinx.datetime.toKotlinLocalDate
 
 /**
  * Settings → Time off and injuries (availability SPEC AC 59–77): one list of the athlete's sick, injured and holiday
@@ -151,8 +86,13 @@ class TimeOffHolder(
             }
             val (today, events) =
                 try {
-                    val today = session.today()
-                    today to session.eventsOverlapping(today.minusDays(DAYS_BACK), today.plusDays(DAYS_AHEAD), athleteId)
+                    val today = session.today().toKotlinLocalDate()
+                    today to
+                        session.eventsOverlapping(
+                            today.minusDays(DAYS_BACK).toJavaLocalDate(),
+                            today.plusDays(DAYS_AHEAD).toJavaLocalDate(),
+                            athleteId,
+                        )
                 } catch (e: IntervalsApiException) {
                     if (athleteId == session.selectedAthleteId.value) {
                         val detail = loadErrorText(e, session)
@@ -236,7 +176,7 @@ class TimeOffHolder(
      */
     fun saveReport(): Job {
         val draft = state.value.report ?: return completedJob()
-        val today = state.value.today ?: todayFor(null, session.services.clock)
+        val today = state.value.today ?: todayFor(null, session.services.clock).toKotlinLocalDate()
         val resolved = draft.resolvedOn
         val errors =
             buildMap {
@@ -329,8 +269,6 @@ class TimeOffHolder(
     }
 }
 
-private val InjuryReportRecord.start: LocalDate get() = LocalDate.parse(startDate)
-
 /**
  * These reports with one record equal to [shown] replaced by [by], or removed when [by] is null: the one at [index] while
  * it still is [shown], else the first equal to it, as equal records cannot be told apart; null when none is (SEC-4).
@@ -343,70 +281,3 @@ private fun List<InjuryReportRecord>.replacing(
     val at = index.takeIf { getOrNull(it) == shown } ?: indexOf(shown).takeIf { it >= 0 } ?: return null
     return if (by == null) filterIndexed { i, _ -> i != at } else mapIndexed { i, r -> if (i == at) by else r }
 }
-
-private val InjuryReportRecord.resolved: LocalDate? get() = resolvedOn?.let(LocalDate::parse)
-
-/** Each type's place among rows of the same first day (AC 60). */
-private val TYPE_ORDER = listOf(SpanKind.INJURED, SpanKind.SICK, SpanKind.HOLIDAY, SpanKind.AWAY).map { it.displayName } + INJURY_REPORT
-
-private const val INJURY_REPORT = "Injury report"
-private const val FROM_INTERVALS = "intervals.icu"
-private const val FROM_APP = "This app"
-
-/**
- * The list's rows of span [events], away periods [away] and injury [reports]: latest first day first (a report's start),
- * and on the same day Injured, Sick, Holiday, Away, then Injury report (AC 59–62).
- */
-internal fun timeOffRows(
-    events: List<CalendarSpan>,
-    away: List<AwayPeriodRow>,
-    reports: List<InjuryReportRecord>,
-): List<TimeOffRow> {
-    val eventRows =
-        events.map { span ->
-            val status = span.effectiveAvailability.label(span.capSec, separator = " · ")
-            TimeOffRow(
-                span.kind.displayName,
-                span.first.toJavaLocalDate(),
-                AwayPeriodsHolder.dates(span),
-                FROM_INTERVALS,
-                status,
-                span.noteText,
-                TimeOffEntry.Event(span),
-            )
-        }
-    val awayRows =
-        away.map { row ->
-            TimeOffRow(
-                SpanKind.AWAY.displayName,
-                row.span.first.toJavaLocalDate(),
-                row.dates,
-                FROM_APP,
-                row.label,
-                row.span.noteText,
-                TimeOffEntry.Away(row),
-            )
-        }
-    val reportRows =
-        reports.mapIndexed { i, report ->
-            val start = report.start.format(Dates.weekdayDayMonthYear)
-            val resolved = report.resolved
-            val dates = resolved?.let { "$start – ${it.format(Dates.weekdayDayMonthYear)}" } ?: "Since $start"
-            val status = resolved?.let { "Resolved ${it.format(Dates.weekdayDayMonthYear)}" } ?: "Open"
-            TimeOffRow(
-                INJURY_REPORT,
-                report.start,
-                dates,
-                FROM_APP,
-                status,
-                report.note.trim().ifEmpty { null },
-                TimeOffEntry.Report(i, report),
-            )
-        }
-    return (eventRows + awayRows + reportRows).sortedWith(
-        compareByDescending<TimeOffRow> { it.first }.thenBy { TYPE_ORDER.indexOf(it.type) },
-    )
-}
-
-/** The span's note as a row shows it, null when blank. */
-private val CalendarSpan.noteText: String? get() = note?.trim()?.takeIf { it.isNotEmpty() }

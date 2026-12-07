@@ -27,6 +27,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
+import kotlinx.datetime.toKotlinYearMonth
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
@@ -110,7 +111,7 @@ class DashboardHolderTest {
 
             holder.refresh().join()
 
-            assertEquals(LocalDate.of(2027, 3, 6), holder.state.value.today)
+            assertEquals(LocalDate.of(2027, 3, 6).toKotlinLocalDate(), holder.state.value.today)
             assertEquals(
                 listOf("dawn"),
                 holder.state.value.recent
@@ -248,9 +249,26 @@ class DashboardHolderTest {
             val state = holder.state.value
             val fitness = assertNotNull(state.fitness)
             val sat = LocalDate.of(2027, 3, 6)
-            assertEquals(listOf(LocalDate.of(2027, 1, 23), LocalDate.of(2027, 3, 5), sat), fitness.past.map { it.date })
-            assertEquals(listOf(LocalDate.of(2027, 3, 7), LocalDate.of(2027, 3, 20)), fitness.projected.map { it.date })
-            assertEquals(sat, fitness.current?.date)
+            assertEquals(
+                listOf(
+                    LocalDate.of(2027, 1, 23).toKotlinLocalDate(),
+                    LocalDate.of(2027, 3, 5).toKotlinLocalDate(),
+                    sat.toKotlinLocalDate(),
+                ),
+                fitness.past.map {
+                    it.date
+                },
+            )
+            assertEquals(
+                listOf(
+                    LocalDate.of(2027, 3, 7).toKotlinLocalDate(),
+                    LocalDate.of(2027, 3, 20).toKotlinLocalDate(),
+                ),
+                fitness.projected.map {
+                    it.date
+                },
+            )
+            assertEquals(sat.toKotlinLocalDate(), fitness.current?.date)
             // The tiles and readiness stop at today, whatever intervals.icu holds after it.
             assertEquals(sat.toKotlinLocalDate(), state.wellness.flatMap { it.points }.maxOf { it.first })
             assertTrue(state.wellness.none { it.field == "restingHR" })
@@ -334,10 +352,18 @@ class DashboardHolderTest {
             assertNull(state.error)
             val plan = assertNotNull(state.plan)
             assertEquals("Synthetic plan", plan.planName)
-            assertEquals(2, weekProgress(plan.thisWeek, today, 0).planned)
-            assertEquals(1, weekProgress(plan.thisWeek, today, 0).done)
-            assertEquals(listOf(LocalDate.of(2027, 3, 4), LocalDate.of(2027, 3, 9)), plan.upcoming.map { it.date })
-            assertEquals(LocalDate.of(2027, 3, 8) to 8000.0, plan.plannedWeeks.first())
+            assertEquals(2, weekProgress(plan.thisWeek, today.toKotlinLocalDate(), 0).planned)
+            assertEquals(1, weekProgress(plan.thisWeek, today.toKotlinLocalDate(), 0).done)
+            assertEquals(
+                listOf(
+                    LocalDate.of(2027, 3, 4).toKotlinLocalDate(),
+                    LocalDate.of(2027, 3, 9).toKotlinLocalDate(),
+                ),
+                plan.upcoming.map {
+                    it.date
+                },
+            )
+            assertEquals(LocalDate.of(2027, 3, 8).toKotlinLocalDate() to 8000.0, plan.plannedWeeks.first())
             assertEquals(PLANNED_WEEKS_AHEAD, plan.plannedWeeks.size)
             assertEquals(PaceBand(530.0, 580.0), plan.paces[Zone.E])
             val events = server.requests.last { it.path == "/athlete/$OWNER/events" }.query
@@ -383,7 +409,7 @@ class DashboardHolderTest {
             switcher.load().join()
 
             val plan = assertNotNull(holder.state.value.plan)
-            val dashboard = weekProgress(plan.thisWeek, today, 0)
+            val dashboard = weekProgress(plan.thisWeek, today.toKotlinLocalDate(), 0)
             assertEquals(
                 mapOf(801L to EntryState.EXCUSED, 802L to EntryState.EXCUSED, 803L to EntryState.PLANNED, 804L to EntryState.MISSED),
                 plan.thisWeek.mapNotNull { e -> e.event?.takeIf { it.category == "WORKOUT" }?.let { it.id to e.state } }.toMap(),
@@ -400,12 +426,12 @@ class DashboardHolderTest {
             val week =
                 MonthGrid
                     .build(
-                        YearMonth.of(2027, 3),
+                        YearMonth.of(2027, 3).toKotlinYearMonth(),
                         session.events(LocalDate.of(2027, 3, 1), LocalDate.of(2027, 3, 7)),
                         emptyList(),
                         session.folderWorkouts(7).associateBy { it.id },
-                        today,
-                    ).single { it.monday == LocalDate.of(2027, 3, 1) }
+                        today.toKotlinLocalDate(),
+                    ).single { it.monday == LocalDate.of(2027, 3, 1).toKotlinLocalDate() }
             assertEquals(dashboard.planned to dashboard.missed, week.planned to week.missed)
             session.close()
         }
@@ -448,8 +474,8 @@ class DashboardHolderTest {
 
             val plan = assertNotNull(holder.state.value.plan)
             assertEquals(listOf(8000.0, 8000.0), plan.thisWeek.map { it.plannedDistanceM })
-            assertEquals(LocalDate.of(2027, 3, 8) to 8000.0, plan.plannedWeeks.first())
-            assertEquals(setOf(LocalDate.of(2027, 3, 1)), plan.weekSplits.keys)
+            assertEquals(LocalDate.of(2027, 3, 8).toKotlinLocalDate() to 8000.0, plan.plannedWeeks.first())
+            assertEquals(setOf(LocalDate.of(2027, 3, 1).toKotlinLocalDate()), plan.weekSplits.keys)
             assertEquals(
                 8000.0,
                 plan.weekSplits.values
@@ -502,7 +528,7 @@ class DashboardHolderTest {
             assertNull(holder.state.value.error)
             assertNull(holder.state.value.plan)
             assertTrue(holder.state.value.planUnavailable)
-            assertEquals(LocalDate.of(2027, 3, 3), holder.state.value.today)
+            assertEquals(LocalDate.of(2027, 3, 3).toKotlinLocalDate(), holder.state.value.today)
             session.close()
         }
 
@@ -572,7 +598,7 @@ class DashboardHolderTest {
             assertFalse(state.planUnavailable)
             val plan = assertNotNull(state.plan)
             assertNull(plan.planId)
-            assertEquals(1, weekProgress(plan.thisWeek, today, 0).planned)
+            assertEquals(1, weekProgress(plan.thisWeek, today.toKotlinLocalDate(), 0).planned)
             assertEquals(listOf(601L), plan.upcoming.map { it.event?.id })
             // Yesterday's one-day SICK event no longer covers today.
             assertNull(plan.activeSpan)
@@ -812,13 +838,13 @@ class DashboardHolderTest {
             val plan = assertNotNull(holder.state.value.plan)
             val season = assertNotNull(plan.season)
             assertEquals("Synthetic half", season.planName)
-            assertEquals(SeasonRace(LocalDate.of(2027, 3, 21), HALF_MARATHON_M, 6300), season.race)
+            assertEquals(SeasonRace(LocalDate.of(2027, 3, 21).toKotlinLocalDate(), HALF_MARATHON_M, 6300), season.race)
             assertEquals(18L, season.daysToGo)
             assertEquals(1, season.current)
             assertEquals(listOf(BASE, BUILD, PEAK, TAPER), season.weeks.map { it.phase })
             assertEquals(listOf(false, false, false, true), season.weeks.map { it.race })
             // The tempo plans 6 of its 10 km at T, so 6 km of the 10 km run are threshold and faster.
-            assertEquals(mapOf(LocalDate.of(2027, 3, 1) to WeekSplit(4000.0, 6000.0)), plan.weekSplits)
+            assertEquals(mapOf(LocalDate.of(2027, 3, 1).toKotlinLocalDate() to WeekSplit(4000.0, 6000.0)), plan.weekSplits)
             session.close()
         }
 

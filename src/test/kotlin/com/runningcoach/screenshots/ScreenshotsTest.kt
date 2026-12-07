@@ -117,6 +117,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.serialization.encodeToString
@@ -133,7 +134,6 @@ import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Clock
-import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -632,7 +632,7 @@ class ScreenshotsTest {
         val review =
             ReplaceReview(
                 athleteName = NAMES.getValue(OWNER),
-                adds = AddedWorkouts(ADDED_COUNT, today.plusDays(1), LocalDate.of(2027, 3, 21)),
+                adds = AddedWorkouts(ADDED_COUNT, today.plusDays(1).toKotlinLocalDate(), LocalDate.of(2027, 3, 21).toKotlinLocalDate()),
                 goal = HALF_GOAL_SEC to HALF_GOAL_SEC + GOAL_MOVE_SEC,
                 days = days,
             )
@@ -805,15 +805,15 @@ class ScreenshotsTest {
             listOf<Pair<String, suspend (CalendarHolder) -> Unit>>(
                 "dark-1440-calendar-move-preview" to { holder ->
                     holder.select(holder.entryOf(thursday.id))
-                    holder.chooseMoveDate(today.plusDays(2))?.join()
+                    holder.chooseMoveDate(today.plusDays(2).toKotlinLocalDate())?.join()
                 },
                 "dark-1440-calendar-move-violation" to { holder ->
                     holder.select(holder.entryOf(sunday.id))
-                    holder.chooseMoveDate(FAMILY_TRIP_START.plusDays(2))?.join()
+                    holder.chooseMoveDate(FAMILY_TRIP_START.plusDays(2).toKotlinLocalDate())?.join()
                 },
                 "dark-1440-calendar-move-deviation" to { holder ->
                     holder.select(holder.entryOf(sunday.id))
-                    holder.chooseMoveDate(FAMILY_TRIP_START.plusDays(2))?.join()
+                    holder.chooseMoveDate(FAMILY_TRIP_START.plusDays(2).toKotlinLocalDate())?.join()
                     holder.setDeviationAccepted(true)
                     holder.setDeviationReason("Long run during the family trip; Thursday is my only free morning")
                 },
@@ -846,7 +846,7 @@ class ScreenshotsTest {
             mapOf("$FOLDER" to record.copy(peakCeiling = 40 * METERS_PER_MILE, levels = levels)),
         ) { holder ->
             holder.select(holder.entryOf(nextSunday.id))
-            holder.chooseMoveDate(today.plusDays(2))?.join()
+            holder.chooseMoveDate(today.plusDays(2).toKotlinLocalDate())?.join()
             val violations =
                 holder.state.value.move
                     ?.preview
@@ -886,23 +886,23 @@ class ScreenshotsTest {
         val first = today.plusDays(5)
         val last = today.plusDays(8)
         renderCalendar("dark-1440-calendar-range-drag", emptyMap()) { holder ->
-            holder.startRange(first)
-            holder.rangeTo(last)
+            holder.startRange(first.toKotlinLocalDate())
+            holder.rangeTo(last.toKotlinLocalDate())
             assertEquals(
-                first..last,
+                first.toKotlinLocalDate()..last.toKotlinLocalDate(),
                 holder.state.value.range
                     ?.days,
             )
         }
         renderCalendar("dark-1440-calendar-span-editor", emptyMap()) { holder ->
-            holder.startRange(first)
-            holder.rangeTo(last)
+            holder.startRange(first.toKotlinLocalDate())
+            holder.rangeTo(last.toKotlinLocalDate())
             holder.endRange()
             holder.spans.setAvailability(Availability.LIMITED)
             holder.spans.setMinutes("45")
             holder.spans.setNote("Ski trip")
             assertEquals(
-                first to last,
+                first.toKotlinLocalDate() to last.toKotlinLocalDate(),
                 holder.spans.state.value.editor
                     ?.let { it.first to it.last },
             )
@@ -1084,8 +1084,8 @@ class ScreenshotsTest {
             initial.spec.folderStart
                 .toJavaLocalDate()
                 .plusWeeks(TIME_OFF_WEEK_INDEX.toLong())
-        val awayFirst = awayWeek.with(DayOfWeek.THURSDAY)
-        val awayLast = awayWeek.with(DayOfWeek.SUNDAY)
+        val awayFirst = awayWeek.with(java.time.DayOfWeek.THURSDAY)
+        val awayLast = awayWeek.with(java.time.DayOfWeek.SUNDAY)
         val awayDays = awayFirst.datesUntil(awayLast.plusDays(1)).toList()
         val plan =
             PlanGenerator.generate(
@@ -1449,9 +1449,9 @@ class ScreenshotsTest {
                 val load =
                     when {
                         away -> 0.0
-                        date.dayOfWeek == DayOfWeek.MONDAY || date.dayOfWeek == DayOfWeek.FRIDAY -> 0.0
-                        date.dayOfWeek == DayOfWeek.SUNDAY -> 95.0
-                        date.dayOfWeek == DayOfWeek.WEDNESDAY -> 70.0
+                        date.dayOfWeek == java.time.DayOfWeek.MONDAY || date.dayOfWeek == java.time.DayOfWeek.FRIDAY -> 0.0
+                        date.dayOfWeek == java.time.DayOfWeek.SUNDAY -> 95.0
+                        date.dayOfWeek == java.time.DayOfWeek.WEDNESDAY -> 70.0
                         else -> 45.0
                     } * (1 + week * WEEKLY_LOAD_GROWTH)
                 ctl += (load - ctl) / CTL_DAYS

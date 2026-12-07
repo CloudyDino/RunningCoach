@@ -128,21 +128,6 @@ internal class ReplaceWrite<P>(
 }
 
 /**
- * What applying a revision of the analysed plan replaces in [athleteId]'s calendar, read when its card was built or
- * opened (SPEC AC 69, 146): [prompt], which the card shows and whose token its Apply writes with, null when it couldn't
- * be read, so Apply stays off; [changed] once a write found the calendar changed since it was shown, [prompt] being that
- * write's fresh read.
- */
-data class ReplaceRead(
-    val athleteId: String,
-    val prompt: CreateResult.NeedsReplaceConfirmation?,
-    val changed: Boolean = false,
-) {
-    /** The read Apply writes with while [selected] is the athlete it was read for; none once another is selected. */
-    fun applying(selected: String): CreateResult.NeedsReplaceConfirmation? = prompt.takeIf { selected == athleteId }
-}
-
-/**
  * Reads what applying a revision of the plan [ctx] analysed replaces for [athleteId] now ([RevisionService.replacing]);
  * one that failed, or found that plan no longer applied, reads as none, so the card's Apply stays off.
  */
@@ -172,6 +157,22 @@ internal inline fun <R : Any> stoppable(
         null
     }
 
+/** Whether a write for the selected athlete is in flight (SPEC AC 101). */
+internal fun AthleteSession.writingFlow(): Flow<Boolean> = combine(writes.inFlight, selectedAthleteId) { ids, id -> id in ids }
+
+/**
+ * Stores [fingerprint] among [athleteId]'s rejected suggestions, so later analyses omit that card (AC 96, SPEC AC 147);
+ * throws `PreferencesException` when the preferences file cannot be written.
+ */
+internal suspend fun AthleteSession.rejectFingerprint(
+    athleteId: String,
+    fingerprint: String,
+) {
+    services.prefsIo("use") { store ->
+        store.update { p -> p.withAthlete(athleteId) { it.copy(rejectedFingerprints = it.rejectedFingerprints + fingerprint) } }
+    }
+}
+
 /** A plan write's effect on which plan is applied: [folderId] applied, or, when null, whichever plan is applied now. */
 internal class AppliedChange(
     val folderId: Long?,
@@ -191,19 +192,3 @@ internal fun appliedBy(
         is CreateResult.Failure -> AppliedChange(null).takeIf { applying && result.failedCall != PlanWriter.PREFLIGHT_CALL }
         is CreateResult.NeedsReplaceConfirmation, is CreateResult.FolderExists, CreateResult.Busy -> null
     }
-
-/** Whether a write for the selected athlete is in flight (SPEC AC 101). */
-internal fun AthleteSession.writingFlow(): Flow<Boolean> = combine(writes.inFlight, selectedAthleteId) { ids, id -> id in ids }
-
-/**
- * Stores [fingerprint] among [athleteId]'s rejected suggestions, so later analyses omit that card (AC 96, SPEC AC 147);
- * throws `PreferencesException` when the preferences file cannot be written.
- */
-internal suspend fun AthleteSession.rejectFingerprint(
-    athleteId: String,
-    fingerprint: String,
-) {
-    services.prefsIo("use") { store ->
-        store.update { p -> p.withAthlete(athleteId) { it.copy(rejectedFingerprints = it.rejectedFingerprints + fingerprint) } }
-    }
-}

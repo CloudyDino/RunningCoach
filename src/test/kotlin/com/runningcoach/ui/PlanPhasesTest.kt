@@ -11,11 +11,11 @@ import com.runningcoach.domain.weekIndexFrom
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.ui.theme.DarkExtended
 import com.runningcoach.ui.theme.LightExtended
+import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.toJavaLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
-import java.time.DayOfWeek
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -78,14 +78,14 @@ class PlanPhasesTest {
             plan.spec.folderStart
                 .toJavaLocalDate()
                 .plusWeeks(awayWeekIndex.toLong())
-        val awayFirst = awayMonday.with(DayOfWeek.THURSDAY)
+        val awayFirst = awayMonday.with(java.time.DayOfWeek.THURSDAY)
         val away = DateStretch(awayFirst, awayFirst.plusDays((GradedReturn.LAYOFF_MIN_DAYS - 1).toLong()))
         val limitedWeekIndex = LIMITED_WEEK_INDEX
         val limitedFirst =
             plan.spec.folderStart
                 .toJavaLocalDate()
                 .plusWeeks(limitedWeekIndex.toLong())
-                .with(DayOfWeek.TUESDAY)
+                .with(java.time.DayOfWeek.TUESDAY)
         val limited = DateStretch(limitedFirst, limitedFirst)
         val held =
             plan.copy(

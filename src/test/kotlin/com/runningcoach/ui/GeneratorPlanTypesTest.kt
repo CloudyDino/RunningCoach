@@ -33,12 +33,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.DayOfWeek.THURSDAY
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
-import java.time.DayOfWeek.THURSDAY
 import java.time.LocalDate
 import kotlin.coroutines.CoroutineContext
 import kotlin.test.assertEquals
@@ -125,7 +125,7 @@ class GeneratorPlanTypesTest {
             val (session, holder) = bed.holder(this)
 
             holder.load().join()
-            holder.setStartDate(start)
+            holder.setStartDate(start.toKotlinLocalDate())
             bed.fillRace(holder)
             waitForPreview()
 
@@ -159,9 +159,9 @@ class GeneratorPlanTypesTest {
             assertEquals(listOf("2027-10-11"), events().map { it.query["newest"] })
             assertNull(holder.state.value.raceDayNote)
 
-            holder.setStartDate(start)
+            holder.setStartDate(start.toKotlinLocalDate())
             bed.fillRace(holder)
-            holder.setRaceDate(race)
+            holder.setRaceDate(race.toKotlinLocalDate())
             val state = holder.reloaded()
 
             assertEquals("$race", events().last().query["newest"], "read again through race day")
@@ -174,7 +174,7 @@ class GeneratorPlanTypesTest {
                     .mapKeys { it.key.toJavaLocalDate() },
             )
             // A plan inside the read window starts no load.
-            holder.setRaceDate(race.minusWeeks(2))
+            holder.setRaceDate(race.minusWeeks(2).toKotlinLocalDate())
             testScheduler.runCurrent()
             assertFalse(holder.state.value.loading)
             session.close()
@@ -207,9 +207,9 @@ class GeneratorPlanTypesTest {
 
             val load = holder.load()
             firstReached.await()
-            holder.setStartDate(LocalDate.of(2027, 4, 5))
+            holder.setStartDate(LocalDate.of(2027, 4, 5).toKotlinLocalDate())
             bed.fillRace(holder)
-            holder.setRaceDate(race)
+            holder.setRaceDate(race.toKotlinLocalDate())
             first.complete(Unit)
             load.join()
             reached.await()
@@ -244,7 +244,7 @@ class GeneratorPlanTypesTest {
             assertEquals(emptyMap(), availability.days)
             assertEquals(emptyList(), availability.earlierStretches)
 
-            holder.setRaceDate(bed.raceDate.plusWeeks(1))
+            holder.setRaceDate(bed.raceDate.plusWeeks(1).toKotlinLocalDate())
             waitForPreview()
             val moved = assertNotNull(holder.state.value.preview, "${holder.state.value.fieldErrors}").spec.availability
             assertEquals(
@@ -398,7 +398,7 @@ class GeneratorPlanTypesTest {
             holder.setBaseWeeks("")
             holder.setPlanType(PlanType.RACE)
             val far = LocalDate.of(9999, 12, 25)
-            val took = measureTime { holder.setRaceDate(far) }
+            val took = measureTime { holder.setRaceDate(far.toKotlinLocalDate()) }
             waitForPreview()
             assertTrue(took < 1.seconds, "a race date in $far took $took")
             assertNotNull(holder.state.value.fieldErrors[PlanRequestValidator.FIELD_RACE_DATE])
@@ -492,14 +492,14 @@ class GeneratorPlanTypesTest {
             holder.setPlanType(PlanType.POST_RACE)
             holder.setPostRaceDistance(TEN_K_M)
 
-            holder.setPostRaceDate(bed.today.minusDays(2))
+            holder.setPostRaceDate(bed.today.minusDays(2).toKotlinLocalDate())
             waitForPreview()
             val recovery = assertNotNull(holder.state.value.preview, "${holder.state.value.validation}")
             assertEquals(bed.today.plusDays(1), recovery.spec.startDate.toJavaLocalDate())
             assertIs<PlanGoal.PostRace>(recovery.spec.goal)
 
             // Ten days after a 10K, whose recovery is 7 days, recovery is over.
-            holder.setPostRaceDate(bed.today.minusDays(TOO_LATE_DAYS))
+            holder.setPostRaceDate(bed.today.minusDays(TOO_LATE_DAYS).toKotlinLocalDate())
             waitForPreview()
             assertEquals(PlanRequestValidator.RECOVERY_OVER_MESSAGE, holder.state.value.fieldErrors[PlanRequestValidator.FIELD_START_DATE])
             session.close()
@@ -544,9 +544,9 @@ class GeneratorPlanTypesTest {
 
             val offered = holder.state.value
             assertEquals(PlanType.POST_RACE, offered.planType)
-            assertEquals(bed.today.minusDays(OFFER_DAYS) to TEN_K_M, offered.postRaceDate to offered.postRaceDistanceM)
+            assertEquals(bed.today.minusDays(OFFER_DAYS).toKotlinLocalDate() to TEN_K_M, offered.postRaceDate to offered.postRaceDistanceM)
             assertTrue(Prefill.PLAN_TYPE in offered.prefilled)
-            assertEquals(bed.today.plusDays(1), offered.startDate)
+            assertEquals(bed.today.plusDays(1).toKotlinLocalDate(), offered.startDate)
             waitForPreview()
             assertIs<PlanGoal.PostRace>(assertNotNull(holder.state.value.preview, "${holder.state.value.validation}").spec.goal)
 
@@ -584,16 +584,27 @@ class GeneratorPlanTypesTest {
             holder.load().join()
 
             val notice = assertNotNull(holder.state.value.handOff)
-            assertEquals(HandOffNotice(bed.today.minusDays(3), bed.today.plusDays(1), V_RACE_M, MethodId.DANIELS), notice)
+            assertEquals(
+                HandOffNotice(
+                    bed.today.minusDays(3).toKotlinLocalDate(),
+                    bed.today.plusDays(1).toKotlinLocalDate(),
+                    V_RACE_M,
+                    MethodId.DANIELS,
+                ),
+                notice,
+            )
             holder.handOff(PlanType.MAINTENANCE).join()
-            assertEquals(PlanType.MAINTENANCE to bed.today.plusDays(1), holder.state.value.planType to holder.state.value.startDate)
+            assertEquals(
+                PlanType.MAINTENANCE to bed.today.plusDays(1).toKotlinLocalDate(),
+                holder.state.value.planType to holder.state.value.startDate,
+            )
             assertNull(holder.state.value.handOff)
 
             val (base, baseHolder) = bed.holder(this)
             baseHolder.load().join()
             baseHolder.handOff(PlanType.BASE)
             val handed = baseHolder.state.value
-            assertEquals(PlanType.BASE to bed.today.plusDays(1), handed.planType to handed.startDate)
+            assertEquals(PlanType.BASE to bed.today.plusDays(1).toKotlinLocalDate(), handed.planType to handed.startDate)
             assertEquals(V_RACE_M, handed.ceiling.number)
             base.close()
 
@@ -625,7 +636,7 @@ class GeneratorPlanTypesTest {
 
             val handed = holder.state.value
             assertEquals(
-                listOf(PlanType.BASE, MethodId.SINGLES, bed.today.plusDays(1)),
+                listOf(PlanType.BASE, MethodId.SINGLES, bed.today.plusDays(1).toKotlinLocalDate()),
                 listOf(handed.planType, handed.method, handed.startDate),
             )
             assertEquals(V_RACE_SEC, handed.ceiling.number, "seconds, in the Singles unit")

@@ -1,0 +1,254 @@
+package com.runningcoach.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import com.runningcoach.ui.theme.FitnessSize
+import com.runningcoach.ui.theme.Spacing
+import com.runningcoach.ui.theme.Strokes
+import com.runningcoach.ui.theme.caption
+import com.runningcoach.ui.theme.ext
+import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.format
+
+/** A series line's stroke and the dot on today's value; a projected day's dash intervals (px) and alpha. */
+internal val SeriesStroke = 2.dp
+private val TodayDot = 3.5.dp
+private val ProjectedDash = floatArrayOf(6f, 5f)
+private const val PROJECTED_ALPHA = 0.55f
+
+/** How strongly the projected days' background is tinted. */
+private const val FUTURE_TINT_ALPHA = 0.045f
+
+/** The share of the lines' range left above and below them, so a line never touches the plot's edge. */
+private const val RANGE_PAD = 0.08
+
+/** The labels the chart draws either side of today. */
+private const val TODAY_LABEL = "Today"
+private const val PROJECTED_CAPTION = "Projected"
+
+/** The series the Fitness chart draws, each with its value on a day. */
+internal enum class FitnessSeries(
+    val label: String,
+    val value: (FitnessDay) -> Double,
+) {
+    FITNESS("Fitness", FitnessDay::fitness),
+    FATIGUE("Fatigue", FitnessDay::fatigue),
+}
+
+/** The colour each series is drawn in: intervals.icu's blue and violet roles. */
+@Composable
+internal fun fitnessColor(series: FitnessSeries): Color =
+    when (series) {
+        FitnessSeries.FITNESS -> ext.data1
+        FitnessSeries.FATIGUE -> ext.data2
+    }
+
+/** The colour a series' figure is written in: its line's hue, as legible text on the card. */
+@Composable
+internal fun fitnessTextColor(series: FitnessSeries): Color =
+    when (series) {
+        FitnessSeries.FITNESS -> ext.figure
+        FitnessSeries.FATIGUE -> ext.data2
+    }
+
+/**
+ * [view]'s fitness and fatigue as one compact plot over its dates: days up to today solid with a dot on today's values,
+ * later ones dashed and lighter on a faintly tinted ground, a hairline at today, each line ending in a label with its
+ * last value, and each Monday labelled.
+ */
+@Composable
+internal fun FitnessChart(
+    view: FitnessView,
+    modifier: Modifier = Modifier,
+) {
+    val measurer = rememberTextMeasurer()
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val tint = MaterialTheme.colorScheme.onSurface.copy(alpha = FUTURE_TINT_ALPHA)
+    val labelStyle = MaterialTheme.typography.caption.copy(color = muted, lineHeight = TextUnit.Unspecified)
+    val lines = FitnessSeries.entries.associateWith { fitnessColor(it) }
+    val words = FitnessSeries.entries.associateWith { fitnessTextColor(it) }
+    val days = view.days
+    val description = fitnessChartText(view)
+    Canvas(modifier.fillMaxWidth().height(FitnessSize.chart).semantics { contentDescription = description }) {
+        if (days.size < 2) return@Canvas
+        val end = days.last()
+        val ends = FitnessSeries.entries.map { it to "${it.label} ${fitnessFigure(it.value(end))}" }
+        val labelHeight = measurer.measure(TODAY_LABEL, labelStyle).size.height
+        val left = TodayDot.toPx()
+        val right = size.width - endLabelsWidth(ends.map { it.second }, measurer, labelStyle) - Spacing.s.toPx()
+        val plot = Rect(left, labelHeight + Spacing.xs.toPx(), right, size.height - labelHeight - Spacing.s.toPx())
+        val first = days.first().date
+        val span = first.daysTo(end.date).toFloat()
+        val low = days.minOf { minOf(it.fitness, it.fatigue) }
+        val high = days.maxOf { maxOf(it.fitness, it.fatigue) }
+        val pad = (high - low).takeIf { it > 0 }?.times(RANGE_PAD) ?: 1.0
+
+        fun x(date: LocalDate): Float = left + (right - left) * first.daysTo(date) / span
+
+        fun y(value: Double): Float = plot.bottom - plot.height * ((value - low + pad) / (high - low + 2 * pad)).toFloat()
+
+        if (view.today in first..end.date) {
+            futureRegion(x(view.today), plot, view.projected.isNotEmpty(), tint, muted, measurer, labelStyle)
+        }
+        FitnessSeries.entries.forEach { series ->
+            val color = lines.getValue(series)
+
+            fun point(day: FitnessDay) = Offset(x(day.date), y(series.value(day)))
+            seriesLine(view.past.map(::point), color, null)
+            if (view.projected.isNotEmpty()) {
+                val projected = (view.past.takeLast(1) + view.projected).map(::point)
+                seriesLine(projected, color.copy(alpha = PROJECTED_ALPHA), PathEffect.dashPathEffect(ProjectedDash))
+            }
+            view.current?.let { drawCircle(color, TodayDot.toPx(), point(it)) }
+        }
+        endLabels(
+            ends.map { (series, text) -> EndLabel(text, y(series.value(end)), words.getValue(series)) },
+            right + Spacing.s.toPx(),
+            0f,
+            size.height,
+            measurer,
+            labelStyle,
+        )
+        mondayLabels(first..end.date, left, right, ::x, measurer, labelStyle)
+    }
+}
+
+/** Each Monday in [dates] labelled along the canvas's bottom edge at [x], between [left] and [right], skipping any that would meet. */
+private fun DrawScope.mondayLabels(
+    dates: ClosedRange<LocalDate>,
+    left: Float,
+    right: Float,
+    x: (LocalDate) -> Float,
+    measurer: TextMeasurer,
+    style: TextStyle,
+) {
+    var labelEnd = left
+    generateSequence(dates.start) { it.plusDays(1) }
+        .takeWhile { it <= dates.endInclusive }
+        .filter { it.dayOfWeek == DayOfWeek.MONDAY }
+        .forEach { monday ->
+            val label = measurer.measure(monday.format(Dates.dayMonth), style)
+            val labelX = x(monday) - label.size.width / 2
+            if (labelX >= labelEnd && labelX + label.size.width <= right) {
+                drawText(label, topLeft = Offset(labelX, size.height - label.size.height))
+                labelEnd = labelX + label.size.width + Spacing.m.toPx()
+            }
+        }
+}
+
+/**
+ * The days after today at [todayX] tinted with [tint] over [plot]'s right part when [projected], a hairline in [line]
+ * at today, and "Today" and "Projected" above the plot either side of it.
+ */
+private fun DrawScope.futureRegion(
+    todayX: Float,
+    plot: Rect,
+    projected: Boolean,
+    tint: Color,
+    line: Color,
+    measurer: TextMeasurer,
+    style: TextStyle,
+) {
+    if (projected) drawRect(tint, Offset(todayX, plot.top), Size(plot.right - todayX, plot.height))
+    drawLine(line, Offset(todayX, plot.top), Offset(todayX, plot.bottom), Strokes.hairline.toPx())
+    val gap = Spacing.xs.toPx()
+    val today = measurer.measure(TODAY_LABEL, style)
+    val labelY = plot.top - today.size.height - Spacing.xxs.toPx()
+    drawText(today, topLeft = Offset((todayX - gap - today.size.width).coerceAtLeast(plot.left), labelY))
+    if (projected) {
+        val caption = measurer.measure(PROJECTED_CAPTION, style)
+        if (todayX + gap + caption.size.width <= plot.right) drawText(caption, topLeft = Offset(todayX + gap, labelY))
+    }
+}
+
+/** A label at the right end of a line: its [text] in [color], centred on [y] where it can be. */
+private class EndLabel(
+    val text: String,
+    val y: Float,
+    val color: Color,
+)
+
+/** How wide the widest of [labels] is in [style]. */
+private fun endLabelsWidth(
+    labels: List<String>,
+    measurer: TextMeasurer,
+    style: TextStyle,
+): Float =
+    labels.maxOfOrNull {
+        measurer
+            .measure(it, style)
+            .size.width
+            .toFloat()
+    } ?: 0f
+
+/** [labels] from [x] rightwards, each centred on its line's end where it can be, spread by [spreadLabels] within [top]..[bottom]. */
+private fun DrawScope.endLabels(
+    labels: List<EndLabel>,
+    x: Float,
+    top: Float,
+    bottom: Float,
+    measurer: TextMeasurer,
+    style: TextStyle,
+) {
+    val measured = labels.sortedBy { it.y }.map { measurer.measure(it.text, style.copy(color = it.color)) }
+    val heights = measured.map { it.size.height.toFloat() }
+    val tops = spreadLabels(labels.map { it.y }.sorted().zip(heights) { y, h -> y - h / 2 }, heights, Spacing.xxs.toPx(), top, bottom)
+    measured.forEachIndexed { i, text -> drawText(text, topLeft = Offset(x, tops[i])) }
+}
+
+/**
+ * Labels' tops, each [heights] tall and wanting to sit at its [wanted] top (in order, top first), moved as little as
+ * needed so that each is at least [gap] below the one above and all lie within [top]..[bottom].
+ */
+internal fun spreadLabels(
+    wanted: List<Float>,
+    heights: List<Float>,
+    gap: Float,
+    top: Float,
+    bottom: Float,
+): List<Float> {
+    val tops = wanted.toMutableList()
+    for (i in tops.indices) {
+        val floor = if (i == 0) top else tops[i - 1] + heights[i - 1] + gap
+        tops[i] = tops[i].coerceAtLeast(floor)
+    }
+    for (i in tops.indices.reversed()) {
+        val ceiling = if (i == tops.lastIndex) bottom else tops[i + 1] - gap
+        tops[i] = tops[i].coerceAtMost(ceiling - heights[i])
+    }
+    return tops
+}
+
+/** A line through [points] in [color], dashed by [dash] when it is given. */
+private fun DrawScope.seriesLine(
+    points: List<Offset>,
+    color: Color,
+    dash: PathEffect?,
+) {
+    if (points.size < 2) return
+    val path = Path().apply { points.forEachIndexed { i, p -> if (i == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y) } }
+    drawPath(path, color, style = Stroke(SeriesStroke.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = dash))
+}
