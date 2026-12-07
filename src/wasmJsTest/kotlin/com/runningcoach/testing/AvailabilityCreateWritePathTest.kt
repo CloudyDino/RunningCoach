@@ -66,17 +66,20 @@ private class AvailabilityCreatePath : WritePathUnderTest<SpanFields> {
                     override val writes: WriteAccess = BrowserWriteCoordinator(COACH, tab.coordinator, tab.guard)
                 }
             val service = AvailabilityService(session, recovery)
+            val recheck = journal.pending().isNotEmpty()
             val result =
-                if (journal.pending().isEmpty()) {
+                if (!recheck) {
                     service.create(reviewed, RUNNER, 0, INTENT)
                 } else {
                     service.recheck(reviewed, RUNNER, 0, INTENT)
                 }
             when (result) {
                 is SpanWriteResult.Saved -> WriteOutcome.SUCCEEDED
+                // A fresh check that finds the create by its own match key, changed since, has settled it for review.
+                is SpanWriteResult.Changed -> if (recheck) WriteOutcome.SUCCEEDED else WriteOutcome.STALE
                 is SpanWriteResult.Unconfirmed -> WriteOutcome.UNCERTAIN
                 SpanWriteResult.Busy -> WriteOutcome.BUSY
-                SpanWriteResult.AlreadyThere, is SpanWriteResult.Changed -> WriteOutcome.STALE
+                SpanWriteResult.AlreadyThere -> WriteOutcome.STALE
                 is SpanWriteResult.NotWritable -> WriteOutcome.BLOCKED
                 is SpanWriteResult.Failure -> WriteOutcome.FAILED
                 else -> WriteOutcome.BLOCKED
@@ -116,11 +119,13 @@ private class AvailabilityCreatePath : WritePathUnderTest<SpanFields> {
         harness: WriteHarness,
         reviewed: SpanFields,
     ) {
-        assertTrue(
+        // Exactly one event carries a match key: the create, never a duplicate. A read-back mismatch scenario renames it.
+        val created =
             harness.upstream.state
                 .eventsOf(RUNNER)
-                .any { it.name == reviewed.name && it.externalId != null },
-        )
+                .filter { it.externalId != null }
+        assertEquals(1, created.size)
+        assertTrue(created.single().name in setOf(reviewed.name, "Changed elsewhere"))
         assertTrue(BrowserWriteJournal(harness.databaseName, COACH).pending().isEmpty())
     }
 

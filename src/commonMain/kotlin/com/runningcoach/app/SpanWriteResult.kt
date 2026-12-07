@@ -10,11 +10,13 @@ sealed interface SpanWriteResult {
 
     /**
      * The write may have landed, but was not confirmed as sent (AC 28, 29, SPEC-2): [message] says how; [span] is the
-     * event as last known, read back or as the write answered, null when it is not known.
+     * event as last known, read back or as the write answered, null when it is not known. [externalId] is a browser
+     * create's own match key, which a later Check again looks for even once the create has settled elsewhere.
      */
     data class Unconfirmed(
         val message: String,
         val span: CalendarSpan?,
+        val externalId: String? = null,
     ) : SpanWriteResult
 
     /** Removed, and read back gone (AC 48). */

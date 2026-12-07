@@ -35,10 +35,13 @@ class AvailabilityService(
         athleteId: String,
         selection: Long,
         intentId: String? = null,
-    ): SpanWriteResult =
-        locked(athleteId, selection) {
+    ): SpanWriteResult {
+        var ours: String? = null
+        return locked(athleteId, selection) {
             if (createRecovery != null && intentId.isNullOrBlank()) return@locked SpanWriteResult.NotWritable(MISSING_INTENT)
-            if (createRecovery?.find(athleteId, fields.first, fields.last, intentId) != null) {
+            val existing = createRecovery?.find(athleteId, fields.first, fields.last, intentId)
+            if (existing != null) {
+                if (existing.intentId == intentId) ours = existing.externalId
                 return@locked SpanWriteResult.Unconfirmed(PENDING_CREATE, null)
             }
             val events = session.client.getEvents(athleteId, fields.first, fields.last)
@@ -51,6 +54,7 @@ class AvailabilityService(
                 } else {
                     null
                 }
+            ours = pending?.externalId
             if (!selected(athleteId, selection)) {
                 if (pending != null && !finish(pending)) return@locked SpanWriteResult.Unconfirmed(PENDING_CREATE, null)
                 return@locked SpanWriteResult.NotWritable(OTHER_SELECTED_ATHLETE)
@@ -73,29 +77,55 @@ class AvailabilityService(
                 return@locked SpanWriteResult.Unconfirmed(PENDING_CREATE, result.span)
             }
             result
-        }
+        }.withExternalId(ours)
+    }
 
     /**
      * Looks again for the entry [fields] whose create was saved but not confirmed, with no event known to edit (SEC-1):
      * saved when an event reads exactly as [fields] now, else [SpanWriteResult.NotThere], with nothing sent either way.
+     * In the browser, the create's own match key [externalId], once known, finds it even after it settled elsewhere,
+     * changed in intervals.icu since, so it is shown for review rather than called missing.
      */
     suspend fun recheck(
         fields: SpanFields,
         athleteId: String,
         selection: Long,
         intentId: String? = null,
-    ): SpanWriteResult =
-        locked(athleteId, selection) {
+        externalId: String? = null,
+    ): SpanWriteResult {
+        var ours = externalId
+        return locked(athleteId, selection) {
             if (createRecovery != null && intentId.isNullOrBlank()) return@locked SpanWriteResult.NotWritable(MISSING_INTENT)
             val pending = createRecovery?.find(athleteId, fields.first, fields.last, intentId)
             if (pending != null) {
-                if (pending.fields != fields) return@locked SpanWriteResult.NotWritable(PENDING_CREATE)
+                if (pending.fields != fields || pending.intentId != intentId) return@locked SpanWriteResult.NotWritable(PENDING_CREATE)
+                ours = pending.externalId
                 return@locked reconcile(pending, selection, allowMissing = false)
             }
             val (from, to) = around(fields.first, fields.last)
-            identical(session.client.getEvents(athleteId, from, to), fields)
-                ?.let { SpanWriteResult.Saved(it) } ?: SpanWriteResult.NotThere
-        }
+            val events = session.client.getEvents(athleteId, from, to)
+            if (createRecovery != null && externalId != null) {
+                val matches = events.filter { it.externalId == externalId }
+                matches.singleOrNull()?.let { return@locked arrived(it, fields) }
+                if (matches.isNotEmpty()) return@locked SpanWriteResult.Unconfirmed(PENDING_CREATE, null)
+            }
+            identical(events, fields)?.let { SpanWriteResult.Saved(it) } ?: SpanWriteResult.NotThere
+        }.withExternalId(ours)
+    }
+
+    /** [found], the one event with a create's own match key: as sent, else changed in intervals.icu since it arrived. */
+    private fun arrived(
+        found: EventDto,
+        fields: SpanFields,
+    ): SpanWriteResult {
+        identical(listOf(found), fields)?.let { return SpanWriteResult.Saved(it) }
+        val fresh = EventSpans.spans(listOf(DtoMapping.event(found))).singleOrNull()
+        return fresh?.let { SpanWriteResult.Changed(it) } ?: SpanWriteResult.NotWritable(FOUND_NOT_A_SPAN)
+    }
+
+    /** This result with a browser create's own match key [externalId] when it is unconfirmed. */
+    private fun SpanWriteResult.withExternalId(externalId: String?): SpanWriteResult =
+        if (this is SpanWriteResult.Unconfirmed && externalId != null) copy(externalId = externalId) else this
 
     /**
      * Only call after the user checks intervals.icu and explicitly accepts that the original request might still land.
@@ -112,7 +142,7 @@ class AvailabilityService(
             val pending =
                 createRecovery?.find(athleteId, fields.first, fields.last, intentId)
                     ?: return@locked SpanWriteResult.NotWritable(NO_PENDING_CREATE)
-            if (pending.fields != fields) return@locked SpanWriteResult.NotWritable(PENDING_CREATE)
+            if (pending.fields != fields || pending.intentId != intentId) return@locked SpanWriteResult.NotWritable(PENDING_CREATE)
             reconcile(pending, selection, allowMissing = true)
         }
 
@@ -127,6 +157,13 @@ class AvailabilityService(
         val span = matches.singleOrNull()?.let { identical(listOf(it), pending.fields) }
         if (span != null) {
             return if (finish(pending)) SpanWriteResult.Saved(span) else SpanWriteResult.Unconfirmed(PENDING_CREATE, span)
+        }
+        // The one event with this create's own match key is the create, arrived and changed in intervals.icu since; the
+        // intent is finished and the event shown as it reads now, for review before anything is sent.
+        val found = matches.singleOrNull()
+        if (found != null) {
+            if (!finish(pending)) return SpanWriteResult.Unconfirmed(PENDING_CREATE, null)
+            return arrived(found, pending.fields)
         }
         if (matches.isNotEmpty() || !allowMissing) return SpanWriteResult.Unconfirmed(PENDING_CREATE, null)
         return if (finish(pending)) SpanWriteResult.NotThere else SpanWriteResult.Unconfirmed(PENDING_CREATE, null)
@@ -417,6 +454,8 @@ class AvailabilityService(
         const val STILL_THERE = "Couldn't delete: it was still there when read back."
         const val DIFFERS = "Saved, but intervals.icu shows it differently: "
         const val NOT_A_SPAN = "Only sick, injured and holiday entries can be changed here."
+        const val FOUND_NOT_A_SPAN =
+            "It reached intervals.icu, but was changed there into something other than a sick, injured or holiday entry. Check it in intervals.icu."
         const val SPORT_LIMITS = "Has sport limits; edit it in intervals.icu."
         const val PENDING_CREATE =
             "An earlier create may still arrive. Check intervals.icu and reconcile it before retrying."
