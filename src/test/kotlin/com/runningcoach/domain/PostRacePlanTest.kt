@@ -313,7 +313,7 @@ class PostRacePlanTest {
         val request = PlanFixtures.postRaceRequest(DanielsMethod(), MARATHON_M)
         val plan =
             PlanFixtures.generate(request.copy(goal = assertIs<PlanGoalInput.PostRace>(request.goal).copy(vRace = 5 * METERS_PER_MILE)))
-        val report = PlanVerifier.preWrite(plan, PlanFixtures.TODAY)
+        val report = PlanVerifier.preWrite(plan, PlanFixtures.TODAY.toKotlinLocalDate())
 
         assertEquals(emptyList(), plan.workouts)
         assertEquals(CheckStatus.PASS, report.checks.single { it.name == CheckNames.WORKOUT_COUNT }.status)

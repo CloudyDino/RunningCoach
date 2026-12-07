@@ -18,6 +18,7 @@ import com.runningcoach.domain.leaves
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 
 sealed interface AcceptResult {
@@ -160,7 +161,7 @@ class AcceptService(
                         ctx.expectedWorkoutCount,
                         ctx.method,
                         ctx.raceDate,
-                        VerificationScope.AfterAccept(workoutId, ctx.preEditLongRunFlagged, ctx.preEditStartDate),
+                        VerificationScope.AfterAccept(workoutId, ctx.preEditLongRunFlagged, ctx.preEditStartDate?.toKotlinLocalDate()),
                         athleteId,
                     )
                 if (report.passed) AcceptResult.Success(written, report) else AcceptResult.VerificationFailed(written, report)

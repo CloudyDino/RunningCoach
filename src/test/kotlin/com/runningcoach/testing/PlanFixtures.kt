@@ -406,7 +406,7 @@ object PlanFixtures {
     fun assertIntentHolds(plan: GeneratedPlan) {
         val findings = RulesEngine.planChecks(plan, TODAY).mapNotNull { it.finding }
         assertEquals(emptyList(), findings.map { "${it.ruleId}: ${it.reason}" }, "AC 178 plan checks")
-        assertEquals(emptyList(), PlanVerifier.preWrite(plan, TODAY).failing, "AC 179 pre-write checks")
+        assertEquals(emptyList(), PlanVerifier.preWrite(plan, TODAY.toKotlinLocalDate()).failing, "AC 179 pre-write checks")
     }
 
     /**

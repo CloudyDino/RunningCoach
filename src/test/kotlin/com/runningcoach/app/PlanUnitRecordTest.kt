@@ -14,6 +14,7 @@ import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.testing.IcuText
 import com.runningcoach.testing.PlanFixtures
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
@@ -61,7 +62,7 @@ class PlanUnitRecordTest {
         assertEquals(DistanceUnit.KM, loaded.planUnit)
         val read = analysed(plan, loaded)
         assertEquals(DistanceUnit.KM, read.distanceUnit)
-        val report = PlanVerifier.preWrite(read, plan.spec.raceDate?.toJavaLocalDate(), DtoMapping.planIntent(loaded), PlanFixtures.TODAY)
+        val report = PlanVerifier.preWrite(read, plan.spec.raceDate, DtoMapping.planIntent(loaded), PlanFixtures.TODAY.toKotlinLocalDate())
         assertTrue(report.passed, report.failing.toString())
     }
 
@@ -75,9 +76,9 @@ class PlanUnitRecordTest {
             val report =
                 PlanVerifier.preWrite(
                     read,
-                    plan.spec.raceDate?.toJavaLocalDate(),
+                    plan.spec.raceDate,
                     DtoMapping.planIntent(record),
-                    PlanFixtures.TODAY,
+                    PlanFixtures.TODAY.toKotlinLocalDate(),
                 )
             assertTrue(report.passed, "$units: ${report.failing}")
         }
@@ -97,7 +98,7 @@ class PlanUnitRecordTest {
                         },
                 )
             }
-        val failed = PlanVerifier.preWrite(unread, plan.spec.raceDate?.toJavaLocalDate(), DtoMapping.planIntent(record), PlanFixtures.TODAY)
+        val failed = PlanVerifier.preWrite(unread, plan.spec.raceDate, DtoMapping.planIntent(record), PlanFixtures.TODAY.toKotlinLocalDate())
         val pace = failed.failing.single { it.name == CheckNames.PACE_TARGET }
         assertTrue("units not understood: \"%pace\"" in pace.detail, pace.detail)
     }
@@ -122,7 +123,7 @@ class PlanUnitRecordTest {
         assertNull(DtoMapping.planRecord(plan, FOLDER_ID, OWNER, ATHLETE).distanceUnit)
         val read = analysed(plan, old)
         assertEquals(DistanceUnit.MI, read.distanceUnit)
-        val report = PlanVerifier.preWrite(read, plan.spec.raceDate?.toJavaLocalDate(), DtoMapping.planIntent(old), PlanFixtures.TODAY)
+        val report = PlanVerifier.preWrite(read, plan.spec.raceDate, DtoMapping.planIntent(old), PlanFixtures.TODAY.toKotlinLocalDate())
         assertTrue(report.passed, report.failing.toString())
     }
 

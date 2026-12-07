@@ -124,7 +124,7 @@ class PlanWalksRecordTest {
     private fun verified(
         read: AnalysedPlan,
         record: PlanRecord,
-    ) = PlanVerifier.preWrite(read, plan.spec.raceDate?.toJavaLocalDate(), DtoMapping.planIntent(record), PlanFixtures.TODAY)
+    ) = PlanVerifier.preWrite(read, plan.spec.raceDate, DtoMapping.planIntent(record), PlanFixtures.TODAY.toKotlinLocalDate())
 
     /** Week [week]'s long run in [read]. */
     private fun longRun(

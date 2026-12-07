@@ -782,7 +782,7 @@ class AwayRuleTest {
         assertEquals(
             CheckStatus.PASS,
             PlanVerifier
-                .preWrite(with, PlanFixtures.TODAY)
+                .preWrite(with, PlanFixtures.TODAY.toKotlinLocalDate())
                 .checks
                 .single { it.name == CheckNames.RACE_DATE }
                 .status,

@@ -200,7 +200,7 @@ class KilometrePlanTest {
             checks.all { it.finding == null },
             checks.filter { it.finding != null }.joinToString { "${it.rule}: ${it.finding?.reason}" },
         )
-        val report = PlanVerifier.preWrite(plan, PlanFixtures.TODAY)
+        val report = PlanVerifier.preWrite(plan, PlanFixtures.TODAY.toKotlinLocalDate())
         assertTrue(report.passed, report.failing.toString())
     }
 
@@ -240,7 +240,7 @@ class KilometrePlanTest {
             )
         val read = readBack(plan)
 
-        val report = PlanVerifier.preWrite(read, plan.spec.raceDate?.toJavaLocalDate(), plan.intent, PlanFixtures.TODAY)
+        val report = PlanVerifier.preWrite(read, plan.spec.raceDate, plan.intent, PlanFixtures.TODAY.toKotlinLocalDate())
         assertTrue(report.passed, report.failing.toString())
         assertEquals(built.workouts.map { it.kind }, read.workouts.map { it.kind })
         built.workouts.zip(read.workouts).forEach { (b, r) ->
@@ -258,9 +258,9 @@ class KilometrePlanTest {
         val asMiles =
             PlanVerifier.preWrite(
                 readBack(plan, DistanceUnit.MI),
-                plan.spec.raceDate?.toJavaLocalDate(),
+                plan.spec.raceDate,
                 plan.intent,
-                PlanFixtures.TODAY,
+                PlanFixtures.TODAY.toKotlinLocalDate(),
             )
 
         assertEquals(listOf(CheckNames.TITLE), asMiles.failing.map { it.name })

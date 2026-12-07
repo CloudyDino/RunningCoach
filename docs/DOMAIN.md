@@ -842,7 +842,7 @@ plan this way before relying on it.
 Source: [MoveCheck.kt](/src/main/kotlin/com/runningcoach/domain/MoveCheck.kt),
 [MoveService.kt](/src/main/kotlin/com/runningcoach/app/MoveService.kt),
 [PlanDeviation.kt](/src/main/kotlin/com/runningcoach/domain/PlanDeviation.kt),
-[PlanVerifier.kt](/src/main/kotlin/com/runningcoach/domain/PlanVerifier.kt)
+[PlanVerifier.kt](/src/commonMain/kotlin/com/runningcoach/domain/PlanVerifier.kt)
 Test: [MoveCheckTest.kt](/src/test/kotlin/com/runningcoach/domain/MoveCheckTest.kt),
 [MoveServiceTest.kt](/src/test/kotlin/com/runningcoach/app/MoveServiceTest.kt),
 [PlanVerifierTest.kt](/src/test/kotlin/com/runningcoach/domain/PlanVerifierTest.kt)

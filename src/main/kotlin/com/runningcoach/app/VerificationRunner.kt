@@ -11,6 +11,7 @@ import com.runningcoach.domain.VerificationInput
 import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.VerificationScope
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 
 /** Reads a just-written folder back from intervals.icu with GET requests only and verifies it. */
@@ -35,7 +36,7 @@ class VerificationRunner(
         val workouts = session.folderWorkouts(folderId)
         val planDto = session.trainingPlan(athleteId)
         val today = session.today(planDto)
-        val applied = AppliedPlanRef(planDto.trainingPlanId, planDto.trainingPlanStartDate?.let(LocalDate::parse))
+        val applied = AppliedPlanRef(planDto.trainingPlanId, planDto.trainingPlanStartDate?.let(kotlinx.datetime.LocalDate::parse))
         val futureEvents =
             if (applied.trainingPlanId == folderId) session.futureEvents(today, athleteId) else null
         val prefs = withContext(session.services.ioDispatcher) { session.services.prefs.load() }
@@ -47,10 +48,10 @@ class VerificationRunner(
                 expectedWorkoutCount = expectedWorkoutCount,
                 method = method,
                 appliedPlan = applied,
-                requestedStartDate = record?.requestedStartDate?.let(LocalDate::parse),
-                raceDate = raceDate,
+                requestedStartDate = record?.requestedStartDate?.let(kotlinx.datetime.LocalDate::parse),
+                raceDate = raceDate?.toKotlinLocalDate(),
                 futureEvents = futureEvents,
-                today = today,
+                today = today.toKotlinLocalDate(),
                 scope = scope,
                 external = record?.external ?: true,
                 intent = record?.takeUnless { it.external }?.let(DtoMapping::planIntent) ?: PlanIntent.NONE,

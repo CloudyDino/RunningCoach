@@ -355,7 +355,8 @@ object Realigner {
                 val generated = PlanGenerator.generate(validation.spec)
                 val realigned = generated.copy(intent = generated.intent.copy(realignedLayoff = realigned(layoff, today)))
                 val checks =
-                    RulesEngine.planChecks(realigned, today).failing() + PlanVerifier.preWrite(realigned, today).failing.map { it.name }
+                    RulesEngine.planChecks(realigned, today).failing() +
+                        PlanVerifier.preWrite(realigned, today.toKotlinLocalDate()).failing.map { it.name }
                 Built(
                     RealignedPlan.Rebuilt(realigned),
                     intent = realigned.intent,
@@ -475,7 +476,7 @@ object Realigner {
         val ceiling = realign.peakCeiling ?: input.volumeCeiling
         val checks =
             RulesEngine.planChecks(shifted, today, input.runsPerWeek, ceiling, null, basis, intent).failing() +
-                PlanVerifier.preWrite(shifted, null, intent, today).failing.map { it.name }
+                PlanVerifier.preWrite(shifted, null, intent, today.toKotlinLocalDate()).failing.map { it.name }
         return Built(
             RealignedPlan.Shifted(shifted),
             intent = intent,

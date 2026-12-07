@@ -1,9 +1,9 @@
 package com.runningcoach.domain
 
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
-import java.time.DayOfWeek
-import java.time.LocalDate
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
 
 /** The athlete's applied plan from `/training-plan`. */
 data class AppliedPlanRef(
@@ -194,8 +194,8 @@ object PlanVerifier {
             plan.previewFolder,
             plan.written(),
             spec.method,
-            spec.startDate.toJavaLocalDate(),
-            spec.raceDate?.toJavaLocalDate(),
+            spec.startDate,
+            spec.raceDate,
             today,
             plan.bands,
             plan.intent,
@@ -217,7 +217,7 @@ object PlanVerifier {
             plan.folder,
             plan.workouts.map { it.workout },
             plan.method,
-            plan.requestedStartDate?.toJavaLocalDate(),
+            plan.requestedStartDate,
             raceDate,
             today,
             plan.bands,
@@ -343,7 +343,7 @@ object PlanVerifier {
                 val back = byId[e.eventId]
                 back != null &&
                     back.category == CalendarEvent.WORKOUT &&
-                    back.date.toJavaLocalDate() == e.date &&
+                    back.date == e.date &&
                     back.name == e.name &&
                     back.description == e.description
             }
@@ -402,7 +402,7 @@ object PlanVerifier {
                     val text = "workout $workoutId has events ${ids.joinToString()}"
                     ProblemKey(CheckNames.DUPLICATE_EVENT, null, null, text) to text
                 }
-        return listResult(CheckNames.DUPLICATE_EVENT, duplicates, "one event for each plan workout read back")
+        return keyedListResult(CheckNames.DUPLICATE_EVENT, duplicates, "one event for each plan workout read back")
     }
 
     /** The folder's workout [event] holds: by its plan link to the folder, else by the plan record's map (AC 101, 134). */
@@ -416,13 +416,13 @@ object PlanVerifier {
      * and its reason; one a workout of which is on another date now says it has lapsed (AC 126).
      */
     private fun deviationChecks(input: VerificationInput): List<CheckResult> {
-        val start = input.folder.startDate?.toJavaLocalDate()
-        val dates = input.workouts.associate { it.id to start?.plusDays(it.day.toLong()) }
+        val start = input.folder.startDate
+        val dates = input.workouts.associate { it.id to start?.plus(it.day, DateTimeUnit.DAY) }
         return input.acceptedDeviations.map { d ->
             val away =
                 d.involved.entries
                     .sortedBy { it.key != d.workoutId }
-                    .firstOrNull { (id, date) -> dates[id]?.toKotlinLocalDate() != date }
+                    .firstOrNull { (id, date) -> dates[id] != date }
                     ?.key
             val lapsed = if (away == null) "" else " (lapsed: workout $away is on another date)"
             CheckResult(
@@ -447,8 +447,8 @@ object PlanVerifier {
                     workouts,
                     method,
                     input.bands,
-                    input.raceDate?.toKotlinLocalDate(),
-                    input.requestedStartDate?.toKotlinLocalDate(),
+                    input.raceDate,
+                    input.requestedStartDate,
                     input.external,
                     input.distanceUnit,
                     input.walksCounted,
@@ -458,8 +458,8 @@ object PlanVerifier {
                     input.folder,
                     workouts,
                     method,
-                    input.raceDate?.toKotlinLocalDate(),
-                    requestedStartDate = input.requestedStartDate?.toKotlinLocalDate(),
+                    input.raceDate,
+                    requestedStartDate = input.requestedStartDate,
                     external = input.external,
                     distanceUnit = input.distanceUnit,
                     walksCounted = input.walksCounted,
@@ -515,7 +515,7 @@ object PlanVerifier {
      * equal to the applied plan's start, else the pre-edit (accept) start.
      */
     private fun startAlignment(input: VerificationInput): CheckResult {
-        val start = input.folder.startDate?.toJavaLocalDate() ?: return fail(CheckNames.START_ALIGNMENT, NO_START)
+        val start = input.folder.startDate ?: return fail(CheckNames.START_ALIGNMENT, NO_START)
         if (start.dayOfWeek != DayOfWeek.MONDAY) {
             return fail(CheckNames.START_ALIGNMENT, "folder starts on ${start.dayOfWeek}, $start, not a Monday")
         }
@@ -547,7 +547,7 @@ object PlanVerifier {
         val ordered = workouts.filter { it.id !in moved }
         // The largest-id workout on any earlier day.
         var largestEarlier: PlanWorkout? = null
-        for (sameDay in ordered.groupBy { it.day }.toSortedMap().values) {
+        for (sameDay in ordered.groupBy { it.day }.entries.sortedBy { it.key }.map { it.value }) {
             largestEarlier?.let { earlier ->
                 sameDay.firstOrNull { it.id < earlier.id }?.let {
                     val detail = "workout ${it.id} on day ${it.day} has a smaller id than workout ${earlier.id} on day ${earlier.day}"
@@ -698,18 +698,18 @@ object PlanVerifier {
         if (races.isEmpty()) return Checked.of(fail(CheckNames.RACE_DATE, "no race workout in the folder"))
         val misdated =
             races
-                .filter { it.date != raceDate.toKotlinLocalDate() }
+                .filter { it.date != raceDate }
                 .map {
                     val key =
                         ProblemKey(
                             CheckNames.RACE_DATE,
-                            it.date.toJavaLocalDate(),
+                            it.date,
                             it.workout.name,
                             "workout ${it.workout.id}, goal race $raceDate",
                         )
                     key to "workout ${it.workout.id} '${it.workout.name}' on ${it.date}, goal race $raceDate"
                 }
-        return listResult(CheckNames.RACE_DATE, misdated, "race on $raceDate")
+        return keyedListResult(CheckNames.RACE_DATE, misdated, "race on $raceDate")
     }
 
     /**
@@ -734,16 +734,16 @@ object PlanVerifier {
         }
         val expected =
             plan.workouts
-                .filter { compared(it.date.toJavaLocalDate()) }
-                .groupingBy { it.date.toJavaLocalDate() to it.workout.name }
+                .filter { compared(it.date) }
+                .groupingBy { it.date to it.workout.name }
                 .eachCount()
         val actual =
             events
                 .filter {
                     it.category == CalendarEvent.WORKOUT &&
-                        compared(it.date.toJavaLocalDate()) &&
+                        compared(it.date) &&
                         (it.planFolderId == input.folder.id || it.id in input.movedEvents)
-                }.groupingBy { it.date.toJavaLocalDate() to it.name }
+                }.groupingBy { it.date to it.name }
                 .eachCount()
         val problems =
             (expected.keys + actual.keys).sortedBy { it.first }.mapNotNull { key ->
@@ -758,7 +758,7 @@ object PlanVerifier {
                     }
                 reason?.let { ProblemKey(CheckNames.CALENDAR, key.first, key.second, it) to "$it '${key.second}' on ${key.first}" }
             }
-        return listResult(CheckNames.CALENDAR, problems, "${expected.values.sum()} future workouts on the calendar")
+        return keyedListResult(CheckNames.CALENDAR, problems, "${expected.values.sum()} future workouts on the calendar")
     }
 
     /** FAIL when an accepted edit's written workout is not in the folder, so no check passes on nothing. */
@@ -779,8 +779,7 @@ object PlanVerifier {
     ) = if (problems.isEmpty()) result(name, true, passDetail) else fail(name, problems.joinToString("; "))
 
     /** [listResult] of [problems]' texts, each carried with its key so it is compared by what it is, not by its text. */
-    @JvmName("keyedListResult")
-    private fun listResult(
+    private fun keyedListResult(
         name: String,
         problems: List<Pair<ProblemKey, String>>,
         passDetail: String,

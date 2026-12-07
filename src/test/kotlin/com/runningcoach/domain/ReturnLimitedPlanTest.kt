@@ -523,7 +523,7 @@ class ReturnLimitedPlanTest {
         // The analysis exempts the week only knowing Thursday is capped: without it, rule 2 and the verifier flag it.
         val uncapped = plan.intent.copy(runCaps = emptyMap())
         assertTrue(PlanFixtures.analyse(plan, uncapped).any { it.ruleId == Rule.R2.id }, "rule 2 without the capped Thursday")
-        val longRun = { p: GeneratedPlan -> PlanVerifier.preWrite(p, PlanFixtures.TODAY).checks.single { it.name == CheckNames.LONG_RUN } }
+        val longRun = { p: GeneratedPlan -> PlanVerifier.preWrite(p, PlanFixtures.TODAY.toKotlinLocalDate()).checks.single { it.name == CheckNames.LONG_RUN } }
         assertEquals(CheckStatus.FAIL, longRun(plan.copy(intent = uncapped)).status, "the verifier without the capped Thursday")
         assertEquals(CheckStatus.PASS, longRun(plan).status)
         assertTrue(PlanFixtures.analyse(plan, plan.intent).none { it.ruleId == Rule.R1.id || it.ruleId == Rule.R2.id })
@@ -555,7 +555,7 @@ class ReturnLimitedPlanTest {
                 .filter {
                     it.date.toJavaLocalDate().dayOfWeek == THURSDAY && it.weekIndex in plan.spec.leadInWeeks until plan.spec.weeks - 1
                 }.fold(plan) { p, thursday -> PlanFixtures.withRun(p, thursday.date.toJavaLocalDate(), over) }
-        val longRun = { p: GeneratedPlan -> PlanVerifier.preWrite(p, PlanFixtures.TODAY).checks.single { it.name == CheckNames.LONG_RUN } }
+        val longRun = { p: GeneratedPlan -> PlanVerifier.preWrite(p, PlanFixtures.TODAY.toKotlinLocalDate()).checks.single { it.name == CheckNames.LONG_RUN } }
 
         assertEquals(CheckStatus.PASS, longRun(plan).status, "the generated plan")
         assertTrue(PlanFixtures.analyse(edited, plan.intent).any { it.ruleId == Rule.R2.id }, "rule 2 on the edited plan")

@@ -112,7 +112,7 @@ object AwayChecks {
             assertEquals(
                 CheckStatus.PASS,
                 PlanVerifier
-                    .preWrite(plan, PlanFixtures.TODAY)
+                    .preWrite(plan, PlanFixtures.TODAY.toKotlinLocalDate())
                     .checks
                     .single { it.name == CheckNames.RACE_DATE }
                     .status,

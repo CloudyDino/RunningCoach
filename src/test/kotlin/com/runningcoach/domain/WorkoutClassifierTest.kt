@@ -188,10 +188,10 @@ class WorkoutClassifierTest {
                 expectedWorkoutCount = plan.workouts.size,
                 method = plan.spec.method,
                 appliedPlan = null,
-                requestedStartDate = plan.spec.startDate.toJavaLocalDate(),
-                raceDate = plan.spec.raceDate?.toJavaLocalDate(),
+                requestedStartDate = plan.spec.startDate,
+                raceDate = plan.spec.raceDate,
                 futureEvents = null,
-                today = PlanFixtures.TODAY,
+                today = PlanFixtures.TODAY.toKotlinLocalDate(),
                 scope = VerificationScope.AfterCreate,
             )
 
@@ -232,8 +232,8 @@ class WorkoutClassifierTest {
                 val pre = trims.dropLast(1).fold(workouts) { edited, week -> trimEasy(plan, edited, week) }
                 val post = trimEasy(plan, pre, trims.last())
                 val preCount = WorkoutClassifier.longRunShareViolations(analysed(folder, pre, plan)).size
-                val scope = VerificationScope.AfterAccept(post.first { it !in pre }.id, preCount, folder.startDate?.toJavaLocalDate())
-                val start = plan.spec.startDate.toJavaLocalDate()
+                val scope = VerificationScope.AfterAccept(post.first { it !in pre }.id, preCount, folder.startDate)
+                val start = plan.spec.startDate
                 val input =
                     VerificationInput(
                         folder,
@@ -242,9 +242,9 @@ class WorkoutClassifierTest {
                         method,
                         null,
                         start,
-                        plan.spec.raceDate?.toJavaLocalDate(),
+                        plan.spec.raceDate,
                         null,
-                        folder.startDate!!.toJavaLocalDate(),
+                        folder.startDate!!,
                         scope,
                     )
                 val edited = analysed(folder, post, plan)

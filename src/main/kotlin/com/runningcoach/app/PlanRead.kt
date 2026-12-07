@@ -6,6 +6,7 @@ import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.AppliedPlanRef
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.PlanWorkout
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 
 /**
@@ -52,7 +53,7 @@ internal suspend fun AthleteSession.readPlan(
         record,
         prefs.settings(athleteId),
         planDto.trainingPlanId == folderId,
-        AppliedPlanRef(planDto.trainingPlanId, appliedStart),
+        AppliedPlanRef(planDto.trainingPlanId, appliedStart?.toKotlinLocalDate()),
         athleteToday(planDto),
         sharedWith,
         prefs.athleteNames,
