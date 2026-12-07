@@ -22,6 +22,7 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -143,9 +144,9 @@ class DashboardHolderTest {
             val state = holder.state.value
             assertNull(state.error)
             assertEquals(listOf("t1", "v1", "r1"), state.recent.map { it.id })
-            val week = state.weeks.single { it.weekStart == LocalDate.of(2027, 2, 22) }
+            val week = state.weeks.single { it.weekStart.toJavaLocalDate() == LocalDate.of(2027, 2, 22) }
             assertEquals(Pair(22000.0, 3), week.distanceM to week.runCount)
-            assertEquals(0, state.weeks.single { it.weekStart == LocalDate.of(2027, 3, 1) }.runCount)
+            assertEquals(0, state.weeks.single { it.weekStart.toJavaLocalDate() == LocalDate.of(2027, 3, 1) }.runCount)
             session.close()
         }
 

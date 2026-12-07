@@ -262,11 +262,11 @@ fun DashboardState.volumeChart(units: Units): VolumeChart {
     val plan = plan
     val ahead = plan?.plannedWeeks.orEmpty().filter { it.second > 0 }
     val splits = plan?.weekSplits.orEmpty()
-    val split = weeks.any { (splits[it.weekStart]?.matchedM ?: 0.0) > 0 }
+    val split = weeks.any { (splits[it.weekStart.toJavaLocalDate()]?.matchedM ?: 0.0) > 0 }
     val bars =
         weeks.mapIndexed { i, w ->
             val now = i == weeks.lastIndex
-            val s = splits[w.weekStart] ?: WeekSplit()
+            val s = splits[w.weekStart.toJavaLocalDate()] ?: WeekSplit()
             ChartBar(
                 label = wholeNumber(units.of(w.distanceM)),
                 value = units.of(w.distanceM),
@@ -275,8 +275,8 @@ fun DashboardState.volumeChart(units: Units): VolumeChart {
                 stack = if (split) listOf((w.distanceM - s.matchedM).coerceAtLeast(0.0), s.easyM, s.hardM).map(units::of) else null,
             )
         } + ahead.map { (_, m) -> ChartBar(wholeNumber(units.of(m)), units.of(m), BarKind.PLANNED) }
-    val first = weeks.firstOrNull()?.weekStart
-    val last = (ahead.lastOrNull()?.first ?: weeks.lastOrNull()?.weekStart)?.plusDays(6)
+    val first = weeks.firstOrNull()?.weekStart?.toJavaLocalDate()
+    val last = (ahead.lastOrNull()?.first ?: weeks.lastOrNull()?.weekStart?.toJavaLocalDate())?.plusDays(6)
     val notInPlan = split && bars.any { (it.stack?.get(VolumeStack.NOT_IN_PLAN.ordinal) ?: 0.0) > NOT_IN_PLAN_EPSILON }
     return VolumeChart(bars, first, last, ahead.size, ceilingM?.let(units::of), split, notInPlan)
 }
@@ -339,7 +339,7 @@ val DashboardState.easyShare: Double?
     get() {
         val splits = plan?.weekSplits ?: return null
         val recent = weeks.dropLast(1).takeLast(EASY_SHARE_WEEKS)
-        val split = recent.mapNotNull { splits[it.weekStart] }.fold(WeekSplit(), WeekSplit::plus)
+        val split = recent.mapNotNull { splits[it.weekStart.toJavaLocalDate()] }.fold(WeekSplit(), WeekSplit::plus)
         if (split.matchedM <= 0 || split.matchedM < recent.sumOf { it.distanceM } / 2) return null
         return split.easyM / split.matchedM
     }

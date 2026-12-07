@@ -64,6 +64,7 @@ import com.runningcoach.ui.theme.figure
 import com.runningcoach.ui.theme.headlineUnit
 import com.runningcoach.ui.theme.tileUnit
 import kotlinx.coroutines.delay
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toJavaLocalDateTime
 import java.time.Instant
 
@@ -168,7 +169,7 @@ private fun Headline(state: DashboardState) {
         Modifier.fillMaxSize().padding(vertical = Spacing.s),
         verticalArrangement = Arrangement.spacedBy(Spacing.l, Alignment.CenterVertically),
     ) {
-        val monday = thisWeek?.weekStart
+        val monday = thisWeek?.weekStart?.toJavaLocalDate()
         Cap(
             if (monday != null) {
                 "This week · ${monday.format(Dates.dayMonth)} – ${monday.plusDays(6).format(Dates.dayMonthYear)}"

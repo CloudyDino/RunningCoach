@@ -6,21 +6,6 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlin.math.roundToInt
 
-/** One Monday–Sunday week of running volume. */
-data class WeekVolume(
-    val weekStart: LocalDate,
-    val distanceM: Double,
-    val movingTimeSec: Long,
-    val runCount: Int,
-) {
-    /** The week's volume in [unit]: its distance or its moving time. */
-    fun volume(unit: VolumeUnit): Double =
-        when (unit) {
-            VolumeUnit.DISTANCE_M -> distanceM
-            VolumeUnit.TIME_SEC -> movingTimeSec.toDouble()
-        }
-}
-
 /** How the athlete has been running: [runsPerWeek], the weekdays run on, [runDays], and the usual [longRunDay], one of them. */
 data class RunPattern(
     val runsPerWeek: Int,
@@ -51,27 +36,14 @@ object Analytics {
     private const val RUN_DAY_SHARE = 0.25
 
     /** Whether [a] adds to weekly volume: a running type with a positive distance (AC 1, 2). */
-    fun countsForVolume(a: RunActivity): Boolean = a.type in RUN_TYPES && (a.distanceM ?: 0.0) > 0
+    fun countsForVolume(a: RunActivity): Boolean = com.runningcoach.domain.countsForVolume(a)
 
     /** Volume of each week from [from]'s Monday through [to]'s Monday, oldest first; a week without runs is zero. */
     fun weeklyVolumes(
         activities: List<RunActivity>,
         from: LocalDate,
         to: LocalDate,
-    ): List<WeekVolume> {
-        val byWeek = activities.filter(::countsForVolume).groupBy { mondayOnOrBefore(it.startDateLocal.date.toJavaLocalDate()) }
-        return generateSequence(mondayOnOrBefore(from)) { it.plusWeeks(1) }
-            .takeWhile { it <= mondayOnOrBefore(to) }
-            .map { weekStart ->
-                val runs = byWeek[weekStart].orEmpty()
-                WeekVolume(
-                    weekStart = weekStart,
-                    distanceM = runs.sumOf { it.distanceM ?: 0.0 },
-                    movingTimeSec = runs.sumOf { (it.movingTimeSec ?: 0).toLong() },
-                    runCount = runs.size,
-                )
-            }.toList()
-    }
+    ): List<WeekVolume> = weeklyVolumes(activities, from.toKotlinLocalDate(), to.toKotlinLocalDate())
 
     /**
      * The ceiling rule 1 and the dashboard ceiling line hold the athlete to (AC 147): the athlete's stored [override]
@@ -142,10 +114,16 @@ object Analytics {
         reports: List<InjuryReport>,
         today: LocalDate,
     ): Boolean =
-        restricted(spans, week.weekStart) ||
+        restricted(spans, week.weekStart.toJavaLocalDate()) ||
             (
                 week.volume(unit) == 0.0 &&
-                    reports.any { overlapsWeek(it.startDate.toJavaLocalDate(), it.resolvedOn?.toJavaLocalDate() ?: today, week.weekStart) }
+                    reports.any {
+                        overlapsWeek(
+                            it.startDate.toJavaLocalDate(),
+                            it.resolvedOn?.toJavaLocalDate() ?: today,
+                            week.weekStart.toJavaLocalDate(),
+                        )
+                    }
             )
 
     /**
