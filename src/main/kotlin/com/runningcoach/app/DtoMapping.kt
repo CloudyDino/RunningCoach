@@ -26,11 +26,11 @@ import com.runningcoach.domain.ActivityInterval
 import com.runningcoach.domain.Availabilities
 import com.runningcoach.domain.Availability
 import com.runningcoach.domain.CalendarEvent
+import com.runningcoach.domain.CalendarEventRanges
 import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.DateStretch
 import com.runningcoach.domain.DayAvailability
 import com.runningcoach.domain.DistanceUnit
-import com.runningcoach.domain.EventSpans
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.GoalBeforeLayoff
@@ -137,7 +137,7 @@ object DtoMapping {
             name = dto.name.orEmpty(),
             planFolderId = dto.planFolderId,
             planWorkoutId = dto.planWorkoutId,
-            lastDate = EventSpans.lastCoveredDay(date, dto.endDateLocal).toKotlinLocalDate(),
+            lastDate = CalendarEventRanges.lastCoveredDay(date.toKotlinLocalDate(), dto.endDateLocal),
             description = dto.description,
             trainingAvailability = dto.trainingAvailability,
             maxTrainingTimeSec = dto.maxTrainingTime,

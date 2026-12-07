@@ -91,9 +91,6 @@ object EventSpans {
     /** How far before a window's start events are read, so a long span that began earlier is still seen (AC 148). */
     const val READ_LOOKBACK_DAYS = 365L
 
-    /** `YYYY-MM-DD` prefix of an `end_date_local` timestamp. */
-    private const val DATE_LENGTH = 10
-
     // Which of several spans on one day comes first: INJURED, then SICK, then HOLIDAY, then AWAY, then the latest to start.
     private val KIND_ORDER = listOf(SpanKind.INJURED, SpanKind.SICK, SpanKind.HOLIDAY, SpanKind.AWAY)
     private val EVENT_KINDS = listOf(SpanKind.SICK, SpanKind.INJURED, SpanKind.HOLIDAY)
@@ -105,26 +102,12 @@ object EventSpans {
         date: LocalDate,
     ): List<CalendarSpan> = spans.filter { it.covers(date) }.sortedWith(PRECEDENCE)
 
-    /**
-     * The last day covered by an event starting [start] whose exclusive end is [endDateLocal] (AC 21); a missing end,
-     * or one on or before [start], covers [start] alone (AC 22, 23). A timed end after midnight still covers its own day.
-     */
-    fun lastCoveredDay(
-        start: LocalDate,
-        endDateLocal: String?,
-    ): LocalDate {
-        val end = endDateLocal ?: return start
-        val endDate = LocalDate.parse(end.take(DATE_LENGTH))
-        val midnight = end.drop(DATE_LENGTH).none { it in '1'..'9' }
-        return maxOf(if (midnight) endDate.minusDays(1) else endDate, start)
-    }
-
     /** [events] whose covered range overlaps [from] through [to] inclusive (AC 148). */
     fun overlapping(
         events: List<CalendarEvent>,
         from: LocalDate,
         to: LocalDate,
-    ): List<CalendarEvent> = events.filter { it.date <= to.toKotlinLocalDate() && it.lastDate >= from.toKotlinLocalDate() }
+    ): List<CalendarEvent> = CalendarEventRanges.overlapping(events, from.toKotlinLocalDate(), to.toKotlinLocalDate())
 
     /**
      * One span per SICK, INJURED or HOLIDAY event, in event order, carrying the event's training availability (AC 8,
