@@ -15,7 +15,6 @@ import com.runningcoach.data.PlanOrigin
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.ProgressionBasisRecord
 import com.runningcoach.data.SportSettingsDto
-import com.runningcoach.data.StepDto
 import com.runningcoach.data.StretchRecord
 import com.runningcoach.data.WeekLevelsRecord
 import com.runningcoach.data.WellnessDto
@@ -35,22 +34,16 @@ import com.runningcoach.domain.GeneratedPlan
 import com.runningcoach.domain.GoalBeforeLayoff
 import com.runningcoach.domain.GoalUpdate
 import com.runningcoach.domain.InjuryReport
-import com.runningcoach.domain.LeafStep
-import com.runningcoach.domain.METERS_PER_KM
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.ManualRaceResult
-import com.runningcoach.domain.PaceBand
 import com.runningcoach.domain.PlanGoal
 import com.runningcoach.domain.PlanIntent
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.PlanWorkout
 import com.runningcoach.domain.ProgressionBasis
-import com.runningcoach.domain.RepeatBlock
 import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.SECONDS_PER_MINUTE
 import com.runningcoach.domain.SpanKind
-import com.runningcoach.domain.StepIntensity
-import com.runningcoach.domain.StepNode
 import com.runningcoach.domain.WeekLevels
 import com.runningcoach.domain.WellnessRecord
 import com.runningcoach.domain.WorkoutDoc
@@ -61,33 +54,14 @@ import kotlinx.datetime.toKotlinLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.util.UUID
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
 /** Maps intervals.icu DTOs and stored preference records to the plain domain types the rules, classifier and verifier read. */
 object DtoMapping {
-    /**
-     * A pace target's units as intervals.icu states them, `secs/` and a distance, as in `secs/mi`, `secs/km`,
-     * `secs/100m`, `secs/400m`, `secs/500m` or `secs/100y` (batch B COR-2): an optional count, then the unit.
-     */
-    private val PACE_UNITS = Regex("""^secs?/(\d+(?:\.\d+)?)?\s*(km|mi|m|y|yd)$""", RegexOption.IGNORE_CASE)
-
-    /** Metres in each distance a pace target's units may name. */
-    private val PACE_UNIT_METRES =
-        mapOf("km" to METERS_PER_KM, "mi" to METERS_PER_MILE, "m" to 1.0, "y" to METERS_PER_YARD, "yd" to METERS_PER_YARD)
-
-    /** Metres in a yard. */
-    private const val METERS_PER_YARD = 0.9144
-
     /** The sport-settings type whose threshold pace is the athlete's running threshold. */
     private const val RUN_SPORT_TYPE = "Run"
 
     /** The word in a heart-rate zone's name that marks it as the threshold zone. */
     private const val THRESHOLD_ZONE_WORD = "threshold"
-
-    /** A distance this close to a whole 100 m was written in km by the encoder; anything else in miles. */
-    private const val KM_GRID_M = 100.0
-    private const val KM_GRID_TOLERANCE_M = 0.5
 
     /** `YYYY-MM-DD` prefix of a `start_date_local` timestamp. */
     private const val DATE_LENGTH = 10
@@ -155,18 +129,10 @@ object DtoMapping {
     fun folder(dto: FolderDto): FolderSnapshot = CalendarMapping.folder(dto)
 
     /** A folder workout; [WorkoutDto.folderId] is always set on workouts listed by folder. */
-    fun workout(dto: WorkoutDto): PlanWorkout =
-        PlanWorkout(
-            id = dto.id,
-            folderId = requireNotNull(dto.folderId) { "Workout ${dto.id} has no folder_id" },
-            day = dto.day ?: 0,
-            name = dto.name.orEmpty(),
-            description = dto.description,
-            doc = doc(dto.workoutDoc),
-        )
+    fun workout(dto: WorkoutDto): PlanWorkout = WorkoutMapping.workout(dto)
 
     /** The server-parsed steps of a workout; the doc's own `distance` total is not mapped, volume comes from the steps. */
-    fun doc(dto: WorkoutDocDto?): WorkoutDoc? = dto?.let { WorkoutDoc(it.steps.map(::node)) }
+    fun doc(dto: WorkoutDocDto?): WorkoutDoc? = WorkoutMapping.doc(dto)
 
     /** The athlete's first sport-settings record that covers `Run`: the one whose threshold pace is theirs for running. */
     fun runSportSettings(athlete: AthleteDto): SportSettingsDto? = runSportSettings(athlete.sportSettings)
@@ -400,53 +366,11 @@ object DtoMapping {
     /** A negative span id for the away period whose stable id is [id]. */
     private fun awaySpanId(id: String): Long = -1 - (UUID.nameUUIDFromBytes(id.toByteArray()).mostSignificantBits and Long.MAX_VALUE)
 
-    private fun node(step: StepDto): StepNode =
-        if (step.reps != null) RepeatBlock(step.reps, step.steps.orEmpty().map(::leaf)) else leaf(step)
-
-    /**
-     * A read-back step in the unit its DTO states: a distance alone is a distance step, a duration alone a time step.
-     * A paced step comes back with both and nothing saying which was written, so it keeps both amounts and no unit.
-     */
-    private fun leaf(step: StepDto): LeafStep =
-        LeafStep(
-            label = step.text,
-            durationSec = step.duration?.roundToInt(),
-            distanceM = step.distance,
-            distanceUnit = step.distance?.takeIf { step.duration == null }?.let(::distanceUnit),
-            pace = pace(step),
-            intensity = StepIntensity.entries.firstOrNull { it.wire == step.intensity } ?: StepIntensity.ACTIVE,
-            unreadPaceUnits =
-                step.pace
-                    ?.takeIf {
-                        pace(
-                            step,
-                        ) == null &&
-                            (it.start != null || it.end != null)
-                    }?.let { it.units ?: "(none)" },
-        )
-
-    private fun distanceUnit(distanceM: Double): DistanceUnit {
-        val offGrid = abs(distanceM - (distanceM / KM_GRID_M).roundToInt() * KM_GRID_M)
-        return if (offGrid <= KM_GRID_TOLERANCE_M) DistanceUnit.KM else DistanceUnit.MI
-    }
-
-    private fun pace(step: StepDto): PaceBand? {
-        val target = step.pace ?: return null
-        val perMile = target.units?.let(::secondsPerMileFactor) ?: return null
-        val bounds = listOfNotNull(target.start, target.end).map { it * perMile }
-        return if (bounds.isEmpty()) null else PaceBand(bounds.min(), bounds.max())
-    }
-
     /**
      * What a pace in [units] is multiplied by to give seconds per mile: `secs/km` × 1.609, `secs/500m` × 3.219; null for
      * units that name no distance this reads (a percentage of threshold, say), whose target is then reported unread.
      */
-    fun secondsPerMileFactor(units: String): Double? {
-        val match = PACE_UNITS.matchEntire(units.trim()) ?: return null
-        val count = match.groupValues[1].ifEmpty { "1" }.toDouble()
-        val metres = count * (PACE_UNIT_METRES[match.groupValues[2].lowercase()] ?: return null)
-        return if (metres > 0) METERS_PER_MILE / metres else null
-    }
+    fun secondsPerMileFactor(units: String): Double? = WorkoutMapping.secondsPerMileFactor(units)
 
     private fun date(text: String): LocalDate = LocalDate.parse(text.take(DATE_LENGTH))
 }
