@@ -31,6 +31,7 @@ import com.runningcoach.domain.SafeBuildWarning
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.formatDecimal
 import com.runningcoach.domain.methodFor
+import com.runningcoach.domain.planWeeks
 import com.runningcoach.ui.components.firstName
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope

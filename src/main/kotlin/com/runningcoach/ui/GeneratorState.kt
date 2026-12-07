@@ -25,6 +25,7 @@ import com.runningcoach.domain.formatOneDecimal
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.parseGoalTime
 import com.runningcoach.domain.parseRaceTime
+import com.runningcoach.domain.planWeeks
 import kotlinx.datetime.toKotlinLocalDate
 import java.time.DayOfWeek
 import java.time.LocalDate

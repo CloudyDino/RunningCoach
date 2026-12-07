@@ -34,7 +34,9 @@ import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.RunPattern
 import com.runningcoach.domain.UpcomingRace
 import com.runningcoach.domain.VolumeUnit
+import com.runningcoach.domain.defaultStartDate
 import com.runningcoach.domain.formatDuration
+import com.runningcoach.domain.fullWeeks
 import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.parseGoalTime
 import kotlinx.datetime.toJavaLocalDate

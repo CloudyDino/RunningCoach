@@ -27,6 +27,7 @@ import com.runningcoach.domain.RuleIds
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.WorkoutSnapshot
+import com.runningcoach.domain.defaultStartDate
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.PlanFixtures

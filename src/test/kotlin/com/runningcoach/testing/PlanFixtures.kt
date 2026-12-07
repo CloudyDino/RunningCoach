@@ -45,6 +45,7 @@ import com.runningcoach.domain.WorkoutDoc
 import com.runningcoach.domain.WorkoutEncoder
 import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.Zone
+import com.runningcoach.domain.defaultStartDate
 import com.runningcoach.domain.hasLabel
 import com.runningcoach.domain.leaves
 import com.runningcoach.domain.volume

@@ -35,6 +35,7 @@ import com.runningcoach.domain.TrainingMethod
 import com.runningcoach.domain.WeekLevels
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.WorkoutKind
+import com.runningcoach.domain.defaultStartDate
 import com.runningcoach.domain.schedule
 import com.runningcoach.testing.PlanFixtures
 import kotlinx.datetime.toJavaLocalDate

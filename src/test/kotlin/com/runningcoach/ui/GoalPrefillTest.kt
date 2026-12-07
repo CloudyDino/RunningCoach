@@ -19,6 +19,7 @@ import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.ReadinessSignals
 import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.formatDuration
+import com.runningcoach.domain.fullWeeks
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.ui.GeneratorTestbed.Companion.COACHED
 import com.runningcoach.ui.GeneratorTestbed.Companion.OWNER

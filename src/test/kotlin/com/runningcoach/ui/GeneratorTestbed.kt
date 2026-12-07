@@ -8,6 +8,7 @@ import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.METERS_PER_MILE
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.TEN_K_M
+import com.runningcoach.domain.defaultStartDate
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.testing.FakeIntervalsServer
 import com.runningcoach.testing.InMemorySecretStore

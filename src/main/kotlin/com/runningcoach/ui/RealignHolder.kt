@@ -16,6 +16,7 @@ import com.runningcoach.domain.RealignProposal
 import com.runningcoach.domain.Realigner
 import com.runningcoach.domain.Suggestion
 import com.runningcoach.domain.SuggestionAction
+import com.runningcoach.domain.weeksBetween
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job

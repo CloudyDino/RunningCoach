@@ -6,6 +6,7 @@ import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.PlanType
 import com.runningcoach.domain.ProgressionBasis
 import com.runningcoach.domain.RecoveryRace
+import com.runningcoach.domain.defaultStartDate
 import com.runningcoach.domain.methodFor
 import com.runningcoach.domain.parseGoalTime
 import kotlinx.datetime.toJavaLocalDate

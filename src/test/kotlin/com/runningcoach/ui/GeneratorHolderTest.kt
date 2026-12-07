@@ -38,7 +38,9 @@ import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.VolumeUnit
 import com.runningcoach.domain.WeekLevels
+import com.runningcoach.domain.defaultStartDate
 import com.runningcoach.domain.mondayOnOrBefore
+import com.runningcoach.domain.planWeeks
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.respondJson
 import com.runningcoach.testing.withBasis

@@ -1,11 +1,7 @@
 package com.runningcoach.domain
 
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
-import java.time.DayOfWeek
-import java.time.LocalDate
-import java.time.format.TextStyle
-import java.util.Locale
+import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.LocalDate
 import kotlin.math.ceil
 
 /** A rejected input; [field] is one of the `FIELD_` names on [PlanRequestValidator]. */
@@ -112,26 +108,26 @@ object PlanRequestValidator {
     private const val TENTHS = 10.0
 
     /** The first Monday strictly after [today], so a Monday's default is the next week. */
-    fun defaultStartDate(today: LocalDate): LocalDate = defaultPlanStart(today.toKotlinLocalDate()).toJavaLocalDate()
+    fun defaultStartDate(today: LocalDate): LocalDate = defaultPlanStart(today)
 
     /** Weeks from the Monday on or before [start] through the race week, inclusive; past [Int]'s range, its bound. */
     fun planWeeks(
         start: LocalDate,
         raceDate: LocalDate,
-    ): Int = com.runningcoach.domain.planWeeks(start.toKotlinLocalDate(), raceDate.toKotlinLocalDate())
+    ): Int = com.runningcoach.domain.planWeeks(start, raceDate)
 
     /** [planWeeks] counted whole, so a race date however far off never wraps into the plan range (SPEC AC 139). */
     fun weeksBetween(
         start: LocalDate,
         raceDate: LocalDate,
-    ): Long = planWeeksBetween(start.toKotlinLocalDate(), raceDate.toKotlinLocalDate())
+    ): Long = planWeeksBetween(start, raceDate)
 
     /** Why a race on [raceDate], [weeks] plan weeks away, is out of [PLAN_WEEKS]. */
     fun planWeeksMessage(
         raceDate: LocalDate?,
         weeks: Long?,
     ): String =
-        "The race date ${raceDate?.let(::formatDisplayDate)} makes a $weeks-week plan; plans run ${PLAN_WEEKS.first} to " +
+        "The race date ${raceDate?.let(::formatEnglishWeekdayDate)} makes a $weeks-week plan; plans run ${PLAN_WEEKS.first} to " +
             "${PLAN_WEEKS.last} weeks."
 
     /**
@@ -280,7 +276,7 @@ object PlanRequestValidator {
                 if (race != null && weeks == null) {
                     add(ValidationError(FIELD_RACE_DATE, RACE_DATE_MISSING))
                 } else if (race != null && weeks !in PLAN_WEEKS) {
-                    add(ValidationError(FIELD_RACE_DATE, planWeeksMessage(race.date?.toJavaLocalDate(), weeks?.toLong())))
+                    add(ValidationError(FIELD_RACE_DATE, planWeeksMessage(race.date, weeks?.toLong())))
                 }
                 when (val input = req.goal) {
                     is PlanGoalInput.Base ->
@@ -329,9 +325,8 @@ object PlanRequestValidator {
                     add(
                         ValidationError(
                             FIELD_LONG_RUN_DAY,
-                            "The long-run day, ${DayOfWeek.valueOf(
-                                req.longRunDay.name,
-                            ).getDisplayName(TextStyle.FULL, Locale.ENGLISH)}, is marked unavailable.",
+                            "The long-run day, ${req.longRunDay.name.lowercase().replaceFirstChar { it.uppercase() }}, " +
+                                "is marked unavailable.",
                         ),
                     )
                 }

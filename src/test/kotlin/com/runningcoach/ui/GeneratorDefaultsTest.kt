@@ -22,6 +22,7 @@ import com.runningcoach.domain.RunActivity
 import com.runningcoach.domain.RunPattern
 import com.runningcoach.domain.TEN_K_M
 import com.runningcoach.domain.VolumeUnit
+import com.runningcoach.domain.defaultStartDate
 import com.runningcoach.testing.PlanFixtures
 import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.datetime.toKotlinLocalDateTime
