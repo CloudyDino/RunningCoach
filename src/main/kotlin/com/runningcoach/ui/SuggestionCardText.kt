@@ -17,6 +17,7 @@ import com.runningcoach.domain.WorkoutKind
 import com.runningcoach.domain.countOf
 import com.runningcoach.domain.formatDuration
 import com.runningcoach.domain.formatOneDecimal
+import kotlinx.datetime.toJavaLocalDate
 import java.time.format.TextStyle
 
 /** What the threshold confirmation must say about what changes and what does not (SPEC AC 88). */
@@ -144,7 +145,9 @@ internal fun thresholdBasisLines(
     units: Units,
 ): List<String> =
     listOfNotNull(
-        "Anchor: ${basis.anchorName}, ${basis.anchorDate.format(Dates.dayMonthYear)}, ${distanceLabel(basis.distanceM, units)} in " +
+        "Anchor: ${basis.anchorName}, ${basis.anchorDate.toJavaLocalDate().format(
+            Dates.dayMonthYear,
+        )}, ${distanceLabel(basis.distanceM, units)} in " +
             "${formatDuration(basis.timeSec.toLong())} (VDOT ${formatOneDecimal(basis.vdot)})",
         basis.planTPace?.let { "Plan's T pace ${units.paceRange(it.fastSecPerMi, it.slowSecPerMi)}" },
     )

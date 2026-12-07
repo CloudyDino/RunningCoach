@@ -31,7 +31,6 @@ import com.runningcoach.domain.formatShortDate
 import com.runningcoach.domain.hasLabel
 import com.runningcoach.domain.label
 import com.runningcoach.domain.weekIndexFrom
-import kotlinx.datetime.toJavaLocalDate
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -241,7 +240,7 @@ internal object QualityRules {
                 val normalised = AnchorSelector.normalise(it)
                 ThresholdBasis(
                     anchorName = input.anchorName ?: it.source.label,
-                    anchorDate = it.date.toJavaLocalDate(),
+                    anchorDate = it.date,
                     distanceM = normalised.distanceM,
                     timeSec = normalised.timeSec.roundToInt(),
                     vdot = vdot,

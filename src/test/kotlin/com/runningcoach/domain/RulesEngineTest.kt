@@ -693,7 +693,7 @@ class RulesEngineTest {
         assertEquals(
             ThresholdBasis(
                 anchorName = "Parkrun",
-                anchorDate = START.minusDays(10),
+                anchorDate = START.minusDays(10).toKotlinLocalDate(),
                 distanceM = FIVE_K_M,
                 timeSec = (RACE_SEC * FIVE_K_M / RACE_GPS_M).roundToInt(),
                 vdot = vdot,

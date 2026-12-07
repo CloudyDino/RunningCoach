@@ -62,23 +62,6 @@ data class GoalUpdate(
 )
 
 /**
- * What the threshold card rests on: the anchor [anchorName] on [anchorDate] over [distanceM] in [timeSec], both
- * normalised, its [vdot] and that VDOT's T pace [tPaceSecPerMi]; the analysed plan's own T band [planTPace] and the
- * athlete's Run threshold setting [settingSecPerMi], each null when there is none. Display only: what accepting
- * the card writes is its [SuggestionAction.WriteThreshold].
- */
-data class ThresholdBasis(
-    val anchorName: String,
-    val anchorDate: LocalDate,
-    val distanceM: Double,
-    val timeSec: Int,
-    val vdot: Double,
-    val tPaceSecPerMi: Double,
-    val planTPace: PaceBand?,
-    val settingSecPerMi: Double?,
-)
-
-/**
  * One row of an Away card's plan diff (SPEC AC 62): the workout's date as [label], its title [now] and the title it
  * becomes, [proposed]; null when it is removed.
  */

@@ -52,7 +52,7 @@ class SuggestionCardTextTest {
     )
 
     // A setting of 9:22/mi against a T pace of 9:49/mi (589 s/mi), in km 5:49 and 6:06.
-    private val basis = ThresholdBasis("Parkrun", day, 5000.0, 1200, 49.8, 589.0, PaceBand(585.0, 595.0), 562.0)
+    private val basis = ThresholdBasis("Parkrun", day.toKotlinLocalDate(), 5000.0, 1200, 49.8, 589.0, PaceBand(585.0, 595.0), 562.0)
     private val revise =
         SuggestionAction.ReviseForAway(
             DateStretch(LocalDate.of(2027, 3, 10), LocalDate.of(2027, 3, 16)),
