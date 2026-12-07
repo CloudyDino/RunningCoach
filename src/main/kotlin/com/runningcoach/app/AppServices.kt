@@ -28,9 +28,8 @@ class AppServices(
     val delayMillis: suspend (Long) -> Unit,
     val logger: (String) -> Unit,
     val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    val preferences: PreferencesAccess = DesktopPreferencesAccess(prefs, ioDispatcher),
 ) {
-    val preferences: PreferencesAccess = DesktopPreferencesAccess(prefs, ioDispatcher)
-
     /** A new intervals.icu client on a fresh engine; the caller owns and closes it. */
     fun clientFor(
         apiKey: String,

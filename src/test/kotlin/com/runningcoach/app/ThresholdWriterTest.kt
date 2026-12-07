@@ -1,8 +1,11 @@
 package com.runningcoach.app
 
+import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.AthleteSettings
+import com.runningcoach.data.DesktopPreferencesAccess
 import com.runningcoach.data.IntervalsClient.Companion.MAX_ATTEMPTS
 import com.runningcoach.data.ManualRaceRecord
+import com.runningcoach.data.PreferencesAccess
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.AnchorCandidate
 import com.runningcoach.domain.AnchorSource
@@ -33,6 +36,7 @@ import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -67,9 +71,12 @@ class ThresholdWriterTest {
     private lateinit var session: AthleteSession
 
     /** A writer for a session with the coached athlete selected on [day], whose settings the write targets. */
-    private fun writer(day: LocalDate = today): ThresholdWriter {
+    private fun writer(
+        day: LocalDate = today,
+        preferences: PreferencesAccess = DesktopPreferencesAccess(prefs, Dispatchers.IO),
+    ): ThresholdWriter {
         val clock = Clock.fixed(day.atStartOfDay(ZoneOffset.UTC).toInstant(), ZoneOffset.UTC)
-        val services = AppServices({ server.engine }, InMemorySecretStore(), prefs, clock, {}, {}, Dispatchers.IO)
+        val services = AppServices({ server.engine }, InMemorySecretStore(), prefs, clock, {}, {}, Dispatchers.IO, preferences)
         session = AthleteSession(testClient(server, delays = delays), OWNER, listOf(OWNER, COACHED), services)
         session.select(COACHED)
         return ThresholdWriter(session)
@@ -111,6 +118,21 @@ class ThresholdWriterTest {
             .jsonPrimitive.double
 
     private fun afterFirstPut() = server.requests.dropWhile { it.method != "PUT" }
+
+    @Test
+    fun `missing safety history stops the threshold write before the PUT`() =
+        runTest {
+            athleteReads()
+            val unavailable =
+                object : PreferencesAccess {
+                    override suspend fun load(): AppPreferences = error("safety history is missing")
+
+                    override suspend fun update(transform: (AppPreferences) -> AppPreferences): AppPreferences = error("unexpected update")
+                }
+            val writer = writer(preferences = unavailable)
+            assertFailsWith<IllegalStateException> { writer.write(COACHED, write) }
+            assertTrue(server.writes().isEmpty())
+        }
 
     @Test
     fun `§0d AC 89 AC 90 one PUT with only threshold_pace in m per s and HR zones kept, after the checks and before a GET read-back`() =
