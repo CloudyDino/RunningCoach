@@ -547,7 +547,9 @@ object PlanVerifier {
         val ordered = workouts.filter { it.id !in moved }
         // The largest-id workout on any earlier day.
         var largestEarlier: PlanWorkout? = null
-        for (sameDay in ordered.groupBy { it.day }.entries.sortedBy { it.key }.map { it.value }) {
+        val byDay = ordered.groupBy { it.day }
+        for (day in byDay.keys.sorted()) {
+            val sameDay = byDay.getValue(day)
             largestEarlier?.let { earlier ->
                 sameDay.firstOrNull { it.id < earlier.id }?.let {
                     val detail = "workout ${it.id} on day ${it.day} has a smaller id than workout ${earlier.id} on day ${earlier.day}"

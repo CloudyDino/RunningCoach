@@ -68,17 +68,23 @@ class SharedPlanVerifierTest {
 
     @Test
     fun `mismatched race date and missing calendar event fail`() {
-        val race = PlanWorkout(
-            7, 10, 2, "Race", null,
-            WorkoutDoc(listOf(LeafStep(StepLabels.RACE, null, 10_000.0, DistanceUnit.KM, null, StepIntensity.INTERVAL))),
-        )
-        val input = base.copy(
-            workouts = listOf(race),
-            method = DanielsMethod(),
-            raceDate = LocalDate(2027, 3, 4),
-            futureEvents = emptyList(),
-            scope = VerificationScope.AfterCreate,
-        )
+        val race =
+            PlanWorkout(
+                7,
+                10,
+                2,
+                "Race",
+                null,
+                WorkoutDoc(listOf(LeafStep(StepLabels.RACE, null, 10_000.0, DistanceUnit.KM, null, StepIntensity.INTERVAL))),
+            )
+        val input =
+            base.copy(
+                workouts = listOf(race),
+                method = DanielsMethod(),
+                raceDate = LocalDate(2027, 3, 4),
+                futureEvents = emptyList(),
+                scope = VerificationScope.AfterCreate,
+            )
         val checks = PlanVerifier.verify(input).checks.associateBy { it.name }
         assertEquals(CheckStatus.FAIL, checks.getValue(CheckNames.RACE_DATE).status)
         assertEquals(CheckStatus.FAIL, checks.getValue(CheckNames.CALENDAR).status)

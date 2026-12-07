@@ -98,7 +98,8 @@ class PlanUnitRecordTest {
                         },
                 )
             }
-        val failed = PlanVerifier.preWrite(unread, plan.spec.raceDate, DtoMapping.planIntent(record), PlanFixtures.TODAY.toKotlinLocalDate())
+        val failed =
+            PlanVerifier.preWrite(unread, plan.spec.raceDate, DtoMapping.planIntent(record), PlanFixtures.TODAY.toKotlinLocalDate())
         val pace = failed.failing.single { it.name == CheckNames.PACE_TARGET }
         assertTrue("units not understood: \"%pace\"" in pace.detail, pace.detail)
     }

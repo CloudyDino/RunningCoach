@@ -438,7 +438,10 @@ class PlanVerifierTest {
 
         assertEquals(ALL_CHECKS, report.checks.map { it.name })
         assertEquals(listOf(CheckNames.CALENDAR), report.checks.filter { it.status != CheckStatus.PASS }.map { it.name })
-        assertEquals(listOf(CheckNames.RACE_DATE), PlanVerifier.preWrite(moved, PlanFixtures.TODAY.toKotlinLocalDate()).failing.map { it.name })
+        assertEquals(
+            listOf(CheckNames.RACE_DATE),
+            PlanVerifier.preWrite(moved, PlanFixtures.TODAY.toKotlinLocalDate()).failing.map { it.name },
+        )
     }
 
     @Test
