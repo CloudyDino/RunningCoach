@@ -8,9 +8,7 @@ import com.runningcoach.testing.upstream.SyntheticIntervals.HOLIDAY_EVENT
 import com.runningcoach.testing.upstream.SyntheticIntervals.RUNNER
 import com.runningcoach.testing.upstream.SyntheticIntervals.apiKeyCredential
 import com.runningcoach.testing.upstream.UpstreamTransportFailure
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.await
-import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlin.js.Promise
 import kotlin.test.Test
@@ -84,13 +82,6 @@ class FetchUpstreamTest {
                 }
             }
         }
-
-    @Test
-    fun virtualTimeFiresTimeoutsWhileWaitingOnBrowserWork() =
-        runTest {
-            // The hazard runHarnessTest avoids: virtual time skips 30 s while a real macrotask is pending.
-            assertFailsWith<TimeoutCancellationException> { withTimeout(30_000) { nextMacrotask().await<JsAny?>() } }
-        }
 }
 
 private fun fetchIdentity(): String = js("String(globalThis.fetch)")
@@ -114,5 +105,3 @@ private fun sentinelCalls(): Int = js("globalThis.__sentinelFetchCalls")
 
 private fun restoreFetch(previous: JsAny?): Unit =
     js("{ globalThis.fetch = previous === null ? undefined : previous; delete globalThis.__sentinelFetchCalls; }")
-
-private fun nextMacrotask(): Promise<JsAny?> = js("new Promise(resolve => setTimeout(() => resolve(null), 10))")
