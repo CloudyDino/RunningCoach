@@ -192,11 +192,18 @@ internal class BrowserSpanRecovery(
             if (result != null) changed(said)
         }
 
-    /** Reads [pending] again; one found arrived, as sent or changed since, has settled and the others read again. */
+    /**
+     * Reads [pending] again, by its own match key too, so a create that settled elsewhere since it was listed is still
+     * found; one found arrived, as sent or changed since, has settled and the others read again.
+     */
     private suspend fun recheck(pending: PendingSpanCreate): SpanWriteResult =
         session.availability
-            .recheck(pending.fields, pending.athleteId, session.selectionEpoch, pending.intentId)
-            .also { if (it is SpanWriteResult.Saved || it is SpanWriteResult.Changed) changed(message(it, false, create = true)) }
+            .recheck(pending.fields, pending.athleteId, session.selectionEpoch, pending.intentId, pending.externalId)
+            .also {
+                if (it is SpanWriteResult.Saved || it is SpanWriteResult.Changed || it.foundNotASpan) {
+                    changed(message(it, false, create = true))
+                }
+            }
 
     private fun changed(said: String?) {
         carried = said?.let { session.selectedAthleteId.value to it }
@@ -246,7 +253,8 @@ internal class BrowserSpanRecovery(
         val after = if (released) " The earlier request could still arrive; check intervals.icu again later." else ""
         return when (result) {
             is SpanWriteResult.Saved -> if (released) "Released. intervals.icu shows the change.$after" else FOUND
-            SpanWriteResult.NotThere -> "Released. It isn't in intervals.icu, so you can add it again.$after"
+            SpanWriteResult.NotThere ->
+                if (released) "Released. It isn't in intervals.icu, so you can add it again.$after" else NO_LONGER_PENDING
             SpanWriteResult.Removed -> "Released. The entry is gone from intervals.icu.$after"
             SpanWriteResult.Gone -> "Released. The entry is no longer in intervals.icu.$after"
             is SpanWriteResult.Changed ->
@@ -273,6 +281,7 @@ internal class BrowserSpanRecovery(
 
     private companion object {
         const val FOUND = "Found in intervals.icu as sent; it's settled."
+        const val NO_LONGER_PENDING = "This change is no longer pending. Check intervals.icu before adding it again."
         const val FOUND_CHANGED =
             "Found in intervals.icu, but it was changed outside RunningCoach since it was sent; it's settled. Check it before changing it again."
         const val PENDING = "An earlier change may still arrive. Check intervals.icu, then check again or release it."
@@ -470,3 +479,7 @@ private class RecordedThresholds(
 }
 
 private suspend fun missingChecked(record: BrowserRecordPresence): Boolean = browserRecoveryChecked { record.missing() }
+
+/** A create's Check again that found it arrived, then changed in intervals.icu into something else: it has settled. */
+internal val SpanWriteResult.foundNotASpan: Boolean
+    get() = this is SpanWriteResult.NotWritable && reason == AvailabilityService.FOUND_NOT_A_SPAN

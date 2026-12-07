@@ -194,6 +194,73 @@ class BrowserTimeOffTest {
         }
 
     @Test
+    fun aStaleListedCreateSettledElsewhereIsFoundByItsKeyAndNeverOfferedAgain() =
+        timeOffTest {
+            val first = tab()
+            val spans = CalendarSpans(first.session, first.scope) {}
+            spans.calendarLoaded(CalendarState(today = TODAY))
+            spans.clickDay(day)
+            upstream.script(method = "POST", behavior = Faults.landThenDisconnect())
+            spans.spans.save()!!.join()
+            // Tab A lists the create while its read fails, so it stays listed there.
+            upstream.script(method = "GET", route = "/athlete/$RUNNER/events.*", behavior = Faults.status(403))
+            first.recovery.refresh()
+            val stale =
+                first.recovery.state.value.pending
+                    .single()
+            val eventId =
+                upstream.state
+                    .eventsOf(RUNNER)
+                    .single { it.externalId != null }
+                    .id
+            upstream.edit { it.editEvent(RUNNER, eventId) { event -> event.copy(name = "Renamed elsewhere") } }
+            tab().recovery.refresh()
+
+            first.recovery.check(stale)
+            val said =
+                first.recovery.state.value.message
+                    .orEmpty()
+            assertTrue(said.startsWith("Found in intervals.icu, but it was changed outside RunningCoach"), said)
+            assertTrue("add it again" !in said, said)
+            assertTrue(
+                first.recovery.state.value.pending
+                    .isEmpty(),
+            )
+            assertEquals(listOf("POST"), upstream.writes().map { it.method })
+        }
+
+    @Test
+    fun theEditorsOwnCheckAgainSettlingAChangedCreateRefreshesThePendingList() =
+        timeOffTest {
+            val first = tab()
+            var changes = 0
+            val spans = CalendarSpans(first.session, first.scope) { changes++ }
+            spans.calendarLoaded(CalendarState(today = TODAY))
+            spans.clickDay(day)
+            upstream.script(method = "POST", behavior = Faults.landThenDisconnect())
+            spans.spans.save()!!.join()
+            val before = changes
+            val eventId =
+                upstream.state
+                    .eventsOf(RUNNER)
+                    .single { it.externalId != null }
+                    .id
+            upstream.edit { it.editEvent(RUNNER, eventId) { event -> event.copy(name = "Renamed elsewhere") } }
+            spans.spans.checkAgain()!!.join()
+            assertEquals(
+                SPAN_CHANGED,
+                spans.spans.state.value.editor
+                    ?.notice,
+            )
+            assertEquals(before + 1, changes)
+            first.recovery.refresh()
+            assertTrue(
+                first.recovery.state.value.pending
+                    .isEmpty(),
+            )
+        }
+
+    @Test
     fun aCreateOverAPendingChangeSaysTheChangeIsPending() =
         timeOffTest {
             val first = tab()

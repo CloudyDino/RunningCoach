@@ -1,6 +1,7 @@
 package com.runningcoach.ui
 
 import com.runningcoach.app.AcceptResult
+import com.runningcoach.app.AvailabilityService
 import com.runningcoach.app.SpanWriteResult
 import com.runningcoach.domain.CalendarSpan
 import com.runningcoach.domain.EventSpans
@@ -160,7 +161,14 @@ internal class CalendarSpans(
                 }
             else -> Unit
         }
-        if (result.mayHaveWritten) onChanged()
+        // A create's Check again that finds it changed in intervals.icu settles it too, which the pending list follows.
+        val settledCreate =
+            result is SpanWriteResult.Changed &&
+                spans.state.value.editor
+                    ?.externalId != null ||
+                result is SpanWriteResult.NotWritable &&
+                result.reason == AvailabilityService.FOUND_NOT_A_SPAN
+        if (result.mayHaveWritten || settledCreate) onChanged()
     }
 }
 
