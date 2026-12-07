@@ -1,6 +1,7 @@
 package com.runningcoach.testing
 
 import com.runningcoach.data.AthleteSettings
+import com.runningcoach.data.IntervalsClient
 import com.runningcoach.data.IntervalsJson
 import com.runningcoach.data.ManualRaceRecord
 import com.runningcoach.data.WorkoutDocDto
@@ -11,33 +12,77 @@ import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.domain.wireText
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.io.IOException
 import java.time.DayOfWeek
 import java.time.LocalDate
 
 /**
- * A synthetic athlete [athleteId] on [server] with no plan applied and one workout an outside AI tool put on the calendar,
- * event [EVENT_ID]: an easy run paced far too fast for them (DOMAIN "Calendar workouts"). Six weeks of 40 km are on
- * record, and [settings] holds a 5K of 21:57 entered by hand, about VDOT 45. The event is stateful: a PUT changes its name
- * and description, and intervals.icu reads its steps back from the text.
+ * A synthetic athlete [athleteId] on [server] with no plan applied and workouts an outside AI tool put on the calendar
+ * (DOMAIN "Calendar workouts"): by default one, [EVENT_ID], an easy run paced far too fast for them. Six weeks of 40 km
+ * are on record (none with [history] false), and [settings] holds a 5K of 21:57 entered by hand, about VDOT 45. The
+ * calendar is stateful: a PUT changes an event's name and description, intervals.icu reads its steps back from the text,
+ * and GET /events lists only the events its `oldest` to `newest` range holds. Each PUT and GET takes the next scripted
+ * outcome from [puts] and [gets], else answers as asked. With [plan], that plan is applied: its folder and workouts are
+ * the owner's (the athlete themself), and [planEvents] puts each of its workouts on the calendar, linked to it.
  */
 class LooseCalendar(
     private val server: FakeIntervalsServer,
     private val athleteId: String,
     private val today: LocalDate,
+    history: Boolean = true,
+    private val plan: Plan? = null,
 ) {
-    var name = "Easy Run"
-    var description = "Easy, conversational.\n\n- Easy 8km 4:30/km-4:40/km Pace"
-    var date: LocalDate = mondayOnOrBefore(today).plusWeeks(1).with(DayOfWeek.TUESDAY)
-    var planFolderId: Long? = null
+    /** An applied plan: folder [folderId] from the Monday [start], its [workouts] by day offset, name and description. */
+    class Plan(
+        val folderId: Long,
+        val start: LocalDate,
+        val workouts: List<Triple<Int, String, String>>,
+        val otherFolder: Long? = null,
+    ) {
+        /** Workout id of [workouts]' [i]th. */
+        fun workoutId(i: Int): Long = WORKOUT_BASE + i
+    }
 
-    // How many event PUTs in a row answer 503 once applied, and whether a PUT is ignored.
-    var failingPuts = 0
-    var putIgnored = false
-    val puts = mutableListOf<Pair<String, String>>()
+    /** One calendar event, as intervals.icu holds it. */
+    class Event(
+        val id: Long,
+        var date: LocalDate,
+        var name: String,
+        var description: String?,
+        var type: String? = "Run",
+        var category: String = "WORKOUT",
+        var planFolderId: Long? = null,
+        var planWorkoutId: Long? = null,
+    )
+
+    /** How the next PUT answers: applied or not, and with what. */
+    enum class Put { OK, IGNORED, REJECT, FAIL_APPLIED, FAIL_IGNORED, LOST_APPLIED, LOST_IGNORED }
+
+    val events =
+        mutableListOf(
+            Event(EVENT_ID, mondayOnOrBefore(today).plusWeeks(1).with(DayOfWeek.TUESDAY), "Easy Run", FAST_EASY),
+        )
+
+    /** The event Accept targets. */
+    val event: Event get() = events.single { it.id == EVENT_ID }
+
+    /** Scripted PUT outcomes, one per request (a retry takes the next); OK once empty. */
+    val puts = ArrayDeque<Put>()
+
+    /** Scripted GET /events steps, one per request: false answers HTTP 400; true answers, after any change it made. */
+    val gets = ArrayDeque<(LooseCalendar) -> Boolean>()
+
+    /** Each PUT as sent: event id, name and description. */
+    val sent = mutableListOf<Triple<Long, String, String>>()
+
+    /** Holds the next PUT, once applied, until completed; [putStarted] completes when it is held. */
+    var releasePut: CompletableDeferred<Unit>? = null
+    val putStarted = CompletableDeferred<Unit>()
 
     /** The current easy band's text, which a re-paced step is written at. */
     val easyBand: String = DanielsMethod().bands(Vdot.vdot(FIVE_K_M, FIVE_K_SEC)).e.wireText(DistanceUnit.KM)
@@ -46,34 +91,95 @@ class LooseCalendar(
     val settings = AthleteSettings(manualRaceResults = listOf(ManualRaceRecord("${today.minusDays(10)}", FIVE_K_M, FIVE_K_SEC)))
 
     init {
-        server.onJson(HttpMethod.Get, "/athlete/$athleteId/training-plan", body = """{"training_plan_id":null,"timezone":"UTC"}""")
+        val applied = plan?.let { """{"training_plan_id":${it.folderId},"training_plan_start_date":"${it.start}","timezone":"UTC"}""" }
+        server.onJson(
+            HttpMethod.Get,
+            "/athlete/$athleteId/training-plan",
+            body =
+                applied ?: """{"training_plan_id":null,"timezone":"UTC"}""",
+        )
         server.onJson(HttpMethod.Get, "/athlete/$athleteId", body = """{"id":"$athleteId"}""")
-        server.onJson(HttpMethod.Get, "/athlete/$athleteId/folders", body = "[]")
-        server.onJson(HttpMethod.Get, "/athlete/$athleteId/activities", body = history())
+        val folders =
+            plan
+                ?.let { p -> listOfNotNull(p.folderId, p.otherFolder) }
+                .orEmpty()
+                .joinToString(",", "[", "]") { """{"id":$it,"name":"Plan $it","start_date_local":"${plan!!.start}T00:00:00"}""" }
+        server.onJson(HttpMethod.Get, "/athlete/$athleteId/folders", body = folders)
+        server.onJson(HttpMethod.Get, "/athlete/$athleteId/workouts", body = plan?.let(::workoutsJson) ?: "[]")
+        plan?.let { events += planEvents(it) }
+        server.onJson(HttpMethod.Get, "/athlete/$athleteId/activities", body = if (history) history() else "[]")
         server.onJson(HttpMethod.Get, "/athlete/$athleteId/wellness", body = "[]")
-        server.on(HttpMethod.Get, "/athlete/$athleteId/events") { respondJson("[${eventJson()}]") }
-        server.on(HttpMethod.Put, "/athlete/$athleteId/events/$EVENT_ID") {
+        server.on(HttpMethod.Get, "/athlete/$athleteId/events") { request ->
+            val answer = gets.removeFirstOrNull()?.invoke(this@LooseCalendar) ?: true
+            if (!answer) return@on respondJson("{}", HttpStatusCode.BadRequest)
+            val oldest = request.url.parameters["oldest"]?.let(LocalDate::parse) ?: LocalDate.MIN
+            val newest = request.url.parameters["newest"]?.let(LocalDate::parse) ?: LocalDate.MAX
+            respondJson(events.filter { it.date in oldest..newest }.joinToString(",", "[", "]", transform = ::json))
+        }
+        server.on(HttpMethod.Put, "/athlete/$athleteId/events/\\d+") { request ->
+            val id =
+                request.url.encodedPath
+                    .substringAfterLast('/')
+                    .toLong()
             val body = Json.parseToJsonElement(server.requests.last().body).jsonObject
-            val sent = body["name"]!!.jsonPrimitive.content to body["description"]!!.jsonPrimitive.content
-            puts += sent
-            if (!putIgnored) {
-                name = sent.first
-                description = sent.second
+            val name = body["name"]!!.jsonPrimitive.content
+            val text = body["description"]!!.jsonPrimitive.content
+            sent += Triple(id, name, text)
+            val outcome = puts.removeFirstOrNull() ?: Put.OK
+            val target = events.firstOrNull { it.id == id } ?: return@on respondJson("{}", HttpStatusCode.NotFound)
+            if (outcome in setOf(Put.OK, Put.FAIL_APPLIED, Put.LOST_APPLIED)) {
+                target.name = name
+                target.description = text
             }
-            if (failingPuts > 0) {
-                failingPuts--
-                return@on respondJson("{}", HttpStatusCode.ServiceUnavailable)
+            releasePut?.let {
+                releasePut = null
+                putStarted.complete(Unit)
+                it.await()
             }
-            respondJson(eventJson())
+            when (outcome) {
+                Put.OK, Put.IGNORED -> respondJson(json(target))
+                Put.REJECT -> respondJson("{}", HttpStatusCode.BadRequest)
+                Put.FAIL_APPLIED, Put.FAIL_IGNORED -> respondJson("{}", HttpStatusCode.ServiceUnavailable)
+                Put.LOST_APPLIED, Put.LOST_IGNORED -> throw IOException("timed out")
+            }
         }
     }
 
-    private fun eventJson(): String {
-        val doc = IntervalsJson.encodeToString(WorkoutDocDto.serializer(), IcuText.docDto(description, bothAmounts = true))
-        val link = planFolderId?.let { ""","plan_folder_id":$it""" }.orEmpty()
-        return """{"id":$EVENT_ID,"category":"WORKOUT","type":"Run","start_date_local":"${date}T00:00:00",""" +
-            """"name":${JsonPrimitive(name)},"description":${JsonPrimitive(description)},"workout_doc":$doc$link}"""
+    /** Scripts every attempt of the next PUT, retries included, to answer [outcome]. */
+    fun failEveryAttempt(outcome: Put) = repeat(IntervalsClient.MAX_ATTEMPTS) { puts += outcome }
+
+    private fun json(e: Event): String {
+        val doc =
+            e.description?.let { IcuText.docDto(it, bothAmounts = true) }?.takeIf { it.steps.isNotEmpty() }?.let {
+                ""","workout_doc":${IntervalsJson.encodeToString(WorkoutDocDto.serializer(), it)}"""
+            }
+        val link =
+            e.planFolderId?.let { ""","plan_folder_id":$it""" }.orEmpty() +
+                e.planWorkoutId?.let { ""","plan_workout_id":$it""" }.orEmpty()
+        val type = e.type?.let { ""","type":"$it"""" }.orEmpty()
+        return """{"id":${e.id},"category":"${e.category}"$type,"start_date_local":"${e.date}T00:00:00",""" +
+            """"name":${JsonPrimitive(e.name)},"description":${JsonPrimitive(e.description)}${doc.orEmpty()}$link}"""
     }
+
+    private fun planEvents(p: Plan): List<Event> =
+        p.workouts.mapIndexed { i, (day, name, text) ->
+            Event(
+                PLAN_EVENT_BASE + i,
+                p.start.plusDays(day.toLong()),
+                name,
+                text,
+                planFolderId = p.folderId,
+                planWorkoutId = p.workoutId(i),
+            )
+        }
+
+    private fun workoutsJson(p: Plan): String =
+        p.workouts
+            .mapIndexed { i, (day, name, text) ->
+                val doc = IntervalsJson.encodeToString(WorkoutDocDto.serializer(), IcuText.docDto(text, bothAmounts = true))
+                """{"id":${p.workoutId(i)},"folder_id":${p.folderId},"day":$day,"name":${JsonPrimitive(name)},""" +
+                    """"description":${JsonPrimitive(text)},"workout_doc":$doc}"""
+            }.joinToString(",", "[", "]")
 
     private fun history(): String =
         (1..HISTORY_WEEKS)
@@ -88,9 +194,11 @@ class LooseCalendar(
 
     companion object {
         const val EVENT_ID = 9100L
+        private const val PLAN_EVENT_BASE = 9200L
+        private const val WORKOUT_BASE = 300L
 
-        /** Every PUT attempt the client makes before it gives up on a transient failure. */
-        const val PUT_ATTEMPTS = 5
+        /** The default event's text: a note, then 8 km of easy running paced far faster than the athlete's easy band. */
+        const val FAST_EASY = "Easy, conversational.\n\n- Easy 8km 4:30/km-4:40/km Pace"
         private const val FIVE_K_M = 5000.0
         private const val FIVE_K_SEC = 1317.0
         private const val HISTORY_WEEKS = 6

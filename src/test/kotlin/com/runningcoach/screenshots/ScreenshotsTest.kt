@@ -637,7 +637,12 @@ class ScreenshotsTest {
                 events = aiWeek(),
                 applied = false,
                 steps = listOf { it.click(it.bounds("Review").center) },
-                inspect = { shown = it.has("Calendar workouts") && it.has("Accept") && it.mentions("Not part of a plan") },
+                inspect = {
+                    shown = it.has("Calendar workouts") &&
+                        it.has("Accept") &&
+                        it.mentions("Not part of a plan") &&
+                        it.mentions("Couldn't read 1 calendar workout")
+                },
             )
             assertTrue(shown, name)
         }
