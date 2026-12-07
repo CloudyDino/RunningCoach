@@ -156,12 +156,13 @@ class AvailabilityServiceTest {
         return EventSpans.spans(listOf(DtoMapping.event(Json.decodeFromString(json)))).singleOrNull()
     }
 
-    private fun session(): AthleteSession =
+    private fun session(writes: WriteAccess = WriteCoordinator()): AthleteSession =
         AthleteSession(
             testClient(server),
             OWNER,
             listOf(OWNER, COACHED),
             AppServices({ server.engine }, InMemorySecretStore(), PreferencesStore(dir.resolve("preferences.json")), clock, {}, {}),
+            writes,
         )
 
     private fun fields(
@@ -187,6 +188,22 @@ class AvailabilityServiceTest {
         from: LocalDate,
         to: LocalDate,
     ) = events(from.minusDays(AvailabilityService.ID_MARGIN_DAYS), to.plusDays(AvailabilityService.ID_MARGIN_DAYS))
+
+    @Test
+    fun `an injected write gate refuses the operation before any remote request`() =
+        runTest {
+            val blocked =
+                object : WriteAccess by WriteCoordinator() {
+                    override suspend fun <T> runOrBusy(
+                        athleteId: String,
+                        busy: T,
+                        block: suspend () -> T,
+                    ): T = busy
+                }
+            val result = AvailabilityService(session(blocked)).create(fields(), OWNER, 0)
+            assertEquals(SpanWriteResult.Busy, result)
+            assertTrue(server.requests.isEmpty())
+        }
 
     @Test
     fun `AC 19 to 24 and 27 a new entry is a GET, one POST of exactly its encoding with no query, and a GET read-back`() =

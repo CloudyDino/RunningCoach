@@ -17,6 +17,30 @@ import kotlin.uuid.Uuid
 
 class BrowserWriteGuardTest {
     @Test
+    fun browserCoordinatorProvidesTheSameGateAndLifecycleAsDesktop() =
+        runTest {
+            installFakeLocksIfNeeded()
+            val owner = Uuid.random().toString()
+            val writes: WriteAccess = BrowserWriteCoordinator(owner)
+            BrowserWriteGuard().runOrBusy(setOf(BrowserWriteResources.ownerLibrary(owner)), Unit) {
+                var ran = false
+                assertEquals(
+                    "busy",
+                    writes.runOrBusy("athlete", "busy") {
+                        ran = true
+                        "written"
+                    },
+                )
+                assertFalse(ran)
+            }
+            assertEquals("written", writes.runOrBusy("athlete", "busy") { "written" })
+            assertTrue(writes.close())
+            assertEquals("busy", writes.runOrBusy("athlete", "busy") { "written" })
+            writes.reopen()
+            assertEquals("written", writes.runOrBusy("athlete", "busy") { "written" })
+        }
+
+    @Test
     fun conflictingResourcesAreBusyAndIndependentAthletesCanProceed() =
         runTest {
             installFakeLocksIfNeeded()

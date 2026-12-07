@@ -49,6 +49,8 @@ class AthleteSession(
     val ownerId: String,
     athleteIds: List<String>,
     val services: AppServices,
+    /** The gate every intervals.icu write sequence runs under. */
+    val writes: WriteAccess = WriteCoordinator(),
 ) : Closeable {
     init {
         requireValidIds(athleteIds)
@@ -91,9 +93,6 @@ class AthleteSession(
         require(list.firstOrNull() == ownerId && list.distinct() == list) {
             "athleteIds must start with the owner and repeat no id: $list"
         }
-
-    /** The per-athlete lock every intervals.icu write sequence runs under. */
-    val writes = WriteCoordinator()
 
     /** Held from a folder-name check until that folder's POST, so no two athletes' writes create same-named folders. */
     val ownerFolderNames = Mutex()

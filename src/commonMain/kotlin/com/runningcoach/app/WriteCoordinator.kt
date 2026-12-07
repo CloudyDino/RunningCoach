@@ -18,24 +18,40 @@ data class WrittenObject(
     }
 }
 
+/** A write gate also exposes its lifecycle to logout and the UI. */
+interface WriteAccess {
+    val inFlight: StateFlow<Set<String>>
+    val finishedWrites: StateFlow<Long>
+
+    suspend fun <T> runOrBusy(
+        athleteId: String,
+        busy: T,
+        block: suspend () -> T,
+    ): T
+
+    fun close(): Boolean
+
+    fun reopen()
+}
+
 /**
  * Allows at most one write sequence, including its read-back verification, per athlete at a time. Once [close]d, for
  * example while the session logs out, it starts no write at all. Browser callers must also acquire cross-tab locks.
  */
-class WriteCoordinator {
+class WriteCoordinator : WriteAccess {
     private val running = MutableStateFlow<Set<String>>(emptySet())
     private val lock = CoordinatorLock()
     private var closed = false
 
     /** The athlete ids with a write sequence in progress. */
-    val inFlight: StateFlow<Set<String>> = running.asStateFlow()
+    override val inFlight: StateFlow<Set<String>> = running.asStateFlow()
 
     private val finished = MutableStateFlow(0L)
 
     /** How many write sequences have finished, whatever their outcome; it changes after every one that ran. */
-    val finishedWrites: StateFlow<Long> = finished.asStateFlow()
+    override val finishedWrites: StateFlow<Long> = finished.asStateFlow()
 
-    suspend fun <T> runOrBusy(
+    override suspend fun <T> runOrBusy(
         athleteId: String,
         busy: T,
         block: suspend () -> T,
@@ -59,7 +75,7 @@ class WriteCoordinator {
     }
 
     /** Refuses every later write and returns true; returns false, staying open, while any write is in flight. */
-    fun close(): Boolean =
+    override fun close(): Boolean =
         lock.withLock {
             if (running.value.isNotEmpty()) {
                 false
@@ -70,7 +86,7 @@ class WriteCoordinator {
         }
 
     /** Allows writes again after [close], for a logout that did not go ahead. */
-    fun reopen() = lock.withLock { closed = false }
+    override fun reopen() = lock.withLock { closed = false }
 }
 
 internal expect class CoordinatorLock() {

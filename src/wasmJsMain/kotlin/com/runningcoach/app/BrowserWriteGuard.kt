@@ -24,12 +24,12 @@ internal class BrowserWriteCoordinator(
     private val ownerId: String,
     private val coordinator: WriteCoordinator = WriteCoordinator(),
     private val guard: BrowserWriteGuard = BrowserWriteGuard(),
-) {
+) : WriteAccess by coordinator {
     init {
         require(ownerId.isNotBlank())
     }
 
-    suspend fun <T> runOrBusy(
+    override suspend fun <T> runOrBusy(
         athleteId: String,
         busy: T,
         block: suspend () -> T,
