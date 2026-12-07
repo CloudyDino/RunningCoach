@@ -146,7 +146,7 @@ class RealignerTest {
         // From today, not yet run (REQUEST 14).
         assertEquals(today, spec.startDate.toJavaLocalDate())
         assertEquals(built.raceDate, spec.raceDate)
-        assertEquals(built.raceDate?.toJavaLocalDate(), proposal.raceDate)
+        assertEquals(built.raceDate, proposal.raceDate)
         assertEquals(PlanGoal.Race(checkNotNull(built.raceDate), TEN_K_M), spec.goal)
         assertEquals(method.id, spec.method.id)
         assertEquals(built.runsPerWeek, spec.runsPerWeek)
@@ -303,7 +303,7 @@ class RealignerTest {
         assertTrue(LayoffRule.NEW_RACE_ADVICE in proposal.notes, "${proposal.notes}")
         val note = assertNotNull(realigned.laterRaceNote, "the 30-day window runs into the peak week")
         assertTrue(note.message() in proposal.notes, "${proposal.notes}")
-        assertEquals(race, proposal.raceDate)
+        assertEquals(race.toKotlinLocalDate(), proposal.raceDate)
     }
 
     @Test
@@ -321,7 +321,7 @@ class RealignerTest {
                 .date
                 .toJavaLocalDate(),
         )
-        assertEquals(race, proposal.raceDate)
+        assertEquals(race.toKotlinLocalDate(), proposal.raceDate)
     }
 
     @Test
@@ -335,7 +335,7 @@ class RealignerTest {
         assertNull(proposal.shifted)
         assertEquals(emptyList(), proposal.diff)
         assertFalse(proposal.acceptable)
-        assertEquals(race, proposal.raceDate)
+        assertEquals(race.toKotlinLocalDate(), proposal.raceDate)
         assertFalse(Realigner.propose(input(plan()), raceDate = today).acceptable, "a race today or past is too close")
     }
 
@@ -1036,7 +1036,7 @@ class RealignerTest {
             val proposal = assertTimeoutPreemptively(Duration.ofSeconds(5)) { Realigner.propose(input(plan()), raceDate = race) }
 
             assertNull(proposal.plan)
-            assertEquals(race, proposal.raceDate, "kept to edit")
+            assertEquals(race.toKotlinLocalDate(), proposal.raceDate, "kept to edit")
             assertEquals(1, proposal.failingChecks.size, "${proposal.failingChecks}")
             assertTrue(
                 proposal.failingChecks.single().startsWith("The race date ${formatDisplayDate(race)} makes a"),

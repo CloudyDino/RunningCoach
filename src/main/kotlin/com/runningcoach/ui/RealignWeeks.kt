@@ -208,7 +208,7 @@ internal fun realignChart(
         unit = applied.method.volumeUnit,
         ceiling = input.realignInput?.peakCeiling ?: input.volumeCeiling,
         firstDay = first,
-        raceDate = proposal.raceDate,
+        raceDate = proposal.raceDate?.toJavaLocalDate(),
         raceBefore = input.raceDate,
         goalBefore = input.goalTimeSec,
         goalAfter = proposal.goal?.goalSec ?: input.goalTimeSec,

@@ -183,7 +183,7 @@ class RealignWeeksTest {
         emptyList(),
         emptyList(),
         null,
-        plan?.spec?.raceDate?.toJavaLocalDate(),
+        plan?.spec?.raceDate,
         emptyList(),
         null,
         null,

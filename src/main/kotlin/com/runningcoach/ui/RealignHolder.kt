@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.toJavaLocalDate
 import java.time.LocalDate
 
 /**
@@ -178,7 +179,9 @@ class RealignHolder(
 
     /** The card realigned by [option] instead (SPEC AC 141). */
     fun setOption(option: RealignOption): Job =
-        again { input, proposal -> Realigner.propose(input, proposal.raceDate, option, proposal.tooHard, proposal.tooHardReason) }
+        again { input, proposal ->
+            Realigner.propose(input, proposal.raceDate?.toJavaLocalDate(), option, proposal.tooHard, proposal.tooHardReason)
+        }
 
     /**
      * Whether the card's race date field offers [date]: after the realigned plan's first day (today, or tomorrow once
@@ -302,7 +305,9 @@ class RealignHolder(
         val shown = state.value.proposal
         mutableState.update { it.copy(result = result, replaced = replaced, proposal = null) }
         if ((result as? CreateResult.Failure)?.newDay == true) {
-            reanalysed { Realigner.propose(it, shown?.raceDate, shown?.option, shown?.tooHard == true, shown?.tooHardReason) }.join()
+            reanalysed {
+                Realigner.propose(it, shown?.raceDate?.toJavaLocalDate(), shown?.option, shown?.tooHard == true, shown?.tooHardReason)
+            }.join()
         }
         onChanged()
         refresh()

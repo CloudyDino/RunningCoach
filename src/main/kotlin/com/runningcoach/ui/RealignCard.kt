@@ -25,6 +25,7 @@ import com.runningcoach.ui.components.Tag
 import com.runningcoach.ui.components.Tone
 import com.runningcoach.ui.theme.Spacing
 import com.runningcoach.ui.theme.cardTitle
+import kotlinx.datetime.toJavaLocalDate
 
 /**
  * What the Realign card does, under its title (SPEC §4), in one line (QA-26): a Race plan's [raceKept] keeps its race;
@@ -66,7 +67,9 @@ internal fun RealignCard(
         if (proposal == null) {
             if (state.loading) Muted("Realigning…")
         } else {
-            proposal.raceDate?.let { date -> DateField("Race date", date, { holder.setRaceDate(it) }, holder::raceDateSelectable) }
+            proposal.raceDate?.let { date ->
+                DateField("Race date", date.toJavaLocalDate(), { holder.setRaceDate(it) }, holder::raceDateSelectable)
+            }
             proposal.option?.let { option ->
                 Segmented(proposal.options, option, ::realignOptionLabel, { holder.setOption(it) })
             }

@@ -2001,7 +2001,7 @@ class RevisionServiceTest {
                 testScheduler.advanceUntilIdle()
 
                 val proposal = assertNotNull(holder.state.value.proposal)
-                assertEquals(race, proposal.raceDate)
+                assertEquals(race.toKotlinLocalDate(), proposal.raceDate)
                 assertEquals(
                     race,
                     proposal.plan
@@ -2063,7 +2063,7 @@ class RevisionServiceTest {
 
                 val proposal = assertNotNull(realign.state.value.proposal)
                 assertTrue(realign.state.value.open)
-                assertEquals(plan.spec.raceDate?.toJavaLocalDate(), proposal.raceDate, "the race date, editable on the card")
+                assertEquals(plan.spec.raceDate, proposal.raceDate, "the race date, editable on the card")
             }
 
         @Test
@@ -2371,7 +2371,7 @@ class RevisionServiceTest {
                 holder.show(again, again.realignCard()).join()
                 testScheduler.advanceUntilIdle()
                 assertEquals(
-                    race,
+                    race.toKotlinLocalDate(),
                     holder.state.value.proposal
                         ?.raceDate,
                 )
