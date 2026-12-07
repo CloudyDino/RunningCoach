@@ -30,6 +30,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.int
@@ -235,7 +236,7 @@ class PlanWriterTest {
             val thursday = today.plusDays(1)
             check(thursday.dayOfWeek == DayOfWeek.THURSDAY)
             val monday = thursday.minusDays(3)
-            val thursdayPlan = PlanFixtures.plan(PlanFixtures.request(DanielsMethod()).copy(startDate = thursday), 1.2)
+            val thursdayPlan = PlanFixtures.plan(PlanFixtures.request(DanielsMethod()).copy(startDate = thursday.toKotlinLocalDate()), 1.2)
 
             val result =
                 assertIs<CreateResult.Success>(writer().create(thursdayPlan, CreateMode.CREATE_AND_APPLY))
@@ -426,7 +427,7 @@ class PlanWriterTest {
     @Test
     fun `REQUEST 14 a revision holding today is written while today's run is not done, and refused once it is`() =
         runTest {
-            val fromToday = PlanFixtures.plan(PlanFixtures.request(DanielsMethod()).copy(startDate = today), 1.2)
+            val fromToday = PlanFixtures.plan(PlanFixtures.request(DanielsMethod()).copy(startDate = today.toKotlinLocalDate()), 1.2)
             val revision = {
                 FolderToWrite
                     .of(
@@ -459,7 +460,7 @@ class PlanWriterTest {
 
     /** A revision of the applied plan, from today, applied once confirmed. */
     private fun revisionFromToday(): FolderToWrite {
-        val fromToday = PlanFixtures.plan(PlanFixtures.request(DanielsMethod()).copy(startDate = today), 1.2)
+        val fromToday = PlanFixtures.plan(PlanFixtures.request(DanielsMethod()).copy(startDate = today.toKotlinLocalDate()), 1.2)
         return FolderToWrite.of(fromToday) { DtoMapping.planRecord(fromToday, it, OWNER, COACHED) }.copy(revises = APPLIED_ID)
     }
 

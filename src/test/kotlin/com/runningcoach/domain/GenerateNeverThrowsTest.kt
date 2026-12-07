@@ -55,7 +55,7 @@ class GenerateNeverThrowsTest {
                     limitedWeekdays = mapOf(DayOfWeek.TUESDAY to 36 * SECONDS_PER_MINUTE, DayOfWeek.THURSDAY to 36 * SECONDS_PER_MINUTE),
                 ).copy(
                     goal = PlanGoalInput.Race(LocalDate.of(2027, 6, 19).toKotlinLocalDate(), MARATHON_M),
-                    startDate = LocalDate.of(2027, 3, 14),
+                    startDate = LocalDate.of(2027, 3, 14).toKotlinLocalDate(),
                 )
 
         assertIs<PlanValidation.Invalid>(PlanRequestValidator.validate(request.copy(limitedWeekdays = emptyMap())))
@@ -137,7 +137,7 @@ class GenerateNeverThrowsTest {
                         downWeekEvery = listOf<Int?>(3, 4, 5, null)[random.nextInt(4)],
                         planType = type,
                         baseWeeks = weeks.takeIf { type == PlanType.BASE },
-                    ).copy(startDate = start)
+                    ).copy(startDate = start.toKotlinLocalDate())
             }
         val days = mutableMapOf<LocalDate, DayAvailability>()
         repeat(random.nextInt(0, 3)) {
@@ -150,8 +150,11 @@ class GenerateNeverThrowsTest {
         val limitedWeekdays =
             (0 until random.nextInt(0, 3))
                 .associate { DayOfWeek.entries[random.nextInt(DayOfWeek.entries.size)] to cap(random) }
-                .filterKeys { it != base.longRunDay }
-        return base.copy(availability = PlanAvailability(days.mapKeys { it.key.toKotlinLocalDate() }), limitedWeekdays = limitedWeekdays)
+                .filterKeys { it.name != base.longRunDay.name }
+        return base.copy(
+            availability = PlanAvailability(days.mapKeys { it.key.toKotlinLocalDate() }),
+            limitedWeekdays = limitedWeekdays.mapKeys { kotlinx.datetime.DayOfWeek.valueOf(it.key.name) },
+        )
     }
 
     /** [request]'s sampled fields, its availability as runs of equal days. */

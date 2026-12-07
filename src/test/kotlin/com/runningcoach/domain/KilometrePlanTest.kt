@@ -2,6 +2,7 @@ package com.runningcoach.domain
 
 import com.runningcoach.testing.IcuText
 import com.runningcoach.testing.PlanFixtures
+import kotlinx.datetime.toJavaLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -85,7 +86,7 @@ class KilometrePlanTest {
             }
         val km = plans.getValue(DistanceUnit.KM)
         // A 10K's recovery: days 1-4 at half and days 5-7 at three quarters of 30 km over 5 runs.
-        val raceDay = request.startDate!!.minusDays(1)
+        val raceDay = request.startDate!!.toJavaLocalDate().minusDays(1)
         val recovery = km.workouts.filter { it.date <= raceDay.plusDays(7) }
         assertTrue(recovery.isNotEmpty())
         for (w in recovery) {

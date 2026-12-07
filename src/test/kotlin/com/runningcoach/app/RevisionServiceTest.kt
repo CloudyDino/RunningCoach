@@ -202,7 +202,7 @@ class RevisionServiceTest {
                         ceiling = race.volumeCeiling,
                         recentLongestRun = race.basis.recentLongestRun,
                         downWeekEvery = 3,
-                    ).copy(startDate = race.startDate),
+                    ).copy(startDate = race.startDate.toKotlinLocalDate()),
             )
         check(plan.spec.folderStart == start)
         replacedRecord = recordOf(plan)

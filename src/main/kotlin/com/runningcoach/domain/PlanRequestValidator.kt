@@ -8,35 +8,6 @@ import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.ceil
 
-/**
- * What the user asked for; [startDate] null means the default start, [volumeCeiling] is in the method's unit.
- * [basis] holds the athlete volumes the progression builds from, in the method's unit too (SPEC AC 40, 43, 56, 150):
- * its current volume is the one typed when [ProgressionBasis.currentVolumeEdited], else the computed one.
- * [goalTimeSec] is the optional race goal, which only the plan's record keeps (SPEC AC 83). [downWeekEvery] is the down-week interval N, null for Off (AC 87).
- * [availability] is each plan date's resolved availability (SPEC AC 24); [limitedWeekdays] are the run pattern's LIMITED
- * weekdays, each with its cap in seconds or null for none (AC 58). The [goal] says what the plan builds toward, with
- * what its type needs (SPEC AC 110, 122–128).
- */
-data class PlanRequest(
-    val name: String,
-    val method: TrainingMethod,
-    val anchor: AnchorCandidate?,
-    val goal: PlanGoalInput,
-    val startDate: LocalDate?,
-    val runsPerWeek: Int,
-    val unavailableDays: Set<DayOfWeek>,
-    val longRunDay: DayOfWeek,
-    val volumeCeiling: Double?,
-    val today: LocalDate,
-    val basis: ProgressionBasis = ProgressionBasis(),
-    val goalTimeSec: Int? = null,
-    val downWeekEvery: Int? = null,
-    val availability: PlanAvailability = PlanAvailability.NONE,
-    val limitedWeekdays: Map<DayOfWeek, Int?> = emptyMap(),
-    /** The unit the plan is written in, the athlete's display unit (QA-6). */
-    val distanceUnit: DistanceUnit = DistanceUnit.MI,
-)
-
 /** A rejected input; [field] is one of the `FIELD_` names on [PlanRequestValidator]. */
 data class ValidationError(
     val field: String,
@@ -402,7 +373,8 @@ object PlanRequestValidator {
                 PlanType.POST_RACE -> vRace ?: req.basis.currentVolume?.takeIf { req.basis.currentVolumeEdited }
                 PlanType.RACE, PlanType.BASE, PlanType.MAINTENANCE -> req.basis.currentVolume
             } ?: return PlanValidation.Blocked(NO_CURRENT_VOLUME_MESSAGE)
-        val start = req.startDate ?: defaultStartDate(req.today)
+        val today = req.today.toJavaLocalDate()
+        val start = req.startDate?.toJavaLocalDate() ?: defaultStartDate(today)
         val availableDays = DayOfWeek.entries.size - req.unavailableDays.size
         val race = req.goal as? PlanGoalInput.Race
         // Maintenance and Post-race plans have no down weeks, so they ignore the setting (SPEC AC 118, 126).
@@ -428,11 +400,11 @@ object PlanRequestValidator {
                         ),
                     )
                 }
-                if (start.isBefore(req.today)) {
+                if (start.isBefore(today)) {
                     add(
                         ValidationError(
                             FIELD_START_DATE,
-                            "The start date ${formatDisplayDate(start)} is before today (${formatDisplayDate(req.today)}).",
+                            "The start date ${formatDisplayDate(start)} is before today (${formatDisplayDate(today)}).",
                         ),
                     )
                 }
@@ -488,7 +460,9 @@ object PlanRequestValidator {
                     add(
                         ValidationError(
                             FIELD_LONG_RUN_DAY,
-                            "The long-run day, ${req.longRunDay.getDisplayName(TextStyle.FULL, Locale.ENGLISH)}, is marked unavailable.",
+                            "The long-run day, ${DayOfWeek.valueOf(
+                                req.longRunDay.name,
+                            ).getDisplayName(TextStyle.FULL, Locale.ENGLISH)}, is marked unavailable.",
                         ),
                     )
                 }
@@ -503,8 +477,8 @@ object PlanRequestValidator {
                 goal = checkNotNull(goal),
                 weeks = checkNotNull(weeks),
                 runsPerWeek = req.runsPerWeek,
-                unavailableDays = req.unavailableDays,
-                longRunDay = req.longRunDay,
+                unavailableDays = req.unavailableDays.map { DayOfWeek.valueOf(it.name) }.toSet(),
+                longRunDay = DayOfWeek.valueOf(req.longRunDay.name),
                 volumeCeiling = PlanGenerator.LARGEST_CEILING,
                 anchorVdot = anchorVdot,
                 currentVolume = currentVolume,
@@ -512,8 +486,8 @@ object PlanRequestValidator {
                 goalTimeSec = req.goalTimeSec,
                 downWeekEvery = req.downWeekEvery.takeIf { downWeeks },
                 availability = req.availability,
-                limitedWeekdays = req.limitedWeekdays,
-                builtOn = req.today,
+                limitedWeekdays = req.limitedWeekdays.mapKeys { DayOfWeek.valueOf(it.key.name) },
+                builtOn = today,
                 anchorEstimated = anchor.source == AnchorSource.EASY_RUNS,
                 distanceUnit = req.distanceUnit,
             ),

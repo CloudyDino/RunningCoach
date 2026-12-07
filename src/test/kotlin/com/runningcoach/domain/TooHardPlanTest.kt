@@ -101,7 +101,7 @@ class TooHardPlanTest {
         val request =
             PlanFixtures
                 .request(method, runsPerWeek = RUNS, downWeekEvery = downWeekEvery)
-                .copy(goal = goal, today = start.minusDays(3), startDate = start, basis = basis)
+                .copy(goal = goal, today = start.minusDays(3).toKotlinLocalDate(), startDate = start.toKotlinLocalDate(), basis = basis)
         return PlanFixtures.generate(request.copy(volumeCeiling = ceiling ?: PlanRequestValidator.defaultCeiling(request)))
     }
 

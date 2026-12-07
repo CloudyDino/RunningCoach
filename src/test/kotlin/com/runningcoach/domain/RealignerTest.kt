@@ -62,7 +62,7 @@ class RealignerTest {
                     .copy(volumeCeiling = athlete.volumeCeiling)
                     .withBasis { copy(recentLongestRun = athlete.basis.recentLongestRun) }
             }
-        return PlanFixtures.generate(request.copy(today = built, startDate = start))
+        return PlanFixtures.generate(request.copy(today = built.toKotlinLocalDate(), startDate = start.toKotlinLocalDate()))
     }
 
     /** A 5 mi run on [date]. */
@@ -850,7 +850,7 @@ class RealignerTest {
                     unavailable = setOf(DayOfWeek.MONDAY, DayOfWeek.FRIDAY),
                     longRunDay = DayOfWeek.SATURDAY,
                     raceDay = DayOfWeek.SUNDAY,
-                ).copy(today = planStart.minusDays(5), startDate = planStart)
+                ).copy(today = planStart.minusDays(5).toKotlinLocalDate(), startDate = planStart.toKotlinLocalDate())
         val plan = PlanFixtures.generate(request)
         val input = input(plan)
 

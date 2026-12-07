@@ -20,6 +20,7 @@ import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.Zone
 import com.runningcoach.domain.mondayOnOrBefore
 import com.runningcoach.testing.PlanFixtures
+import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
 import java.time.DayOfWeek
@@ -136,7 +137,7 @@ class RealignWeeksTest {
             .plusWeeks(3)
             .with(DayOfWeek.THURSDAY)
     private val realigned: GeneratedPlan =
-        PlanFixtures.generate(PlanFixtures.request(DanielsMethod(), weeks = 14).copy(startDate = today))
+        PlanFixtures.generate(PlanFixtures.request(DanielsMethod(), weeks = 14).copy(startDate = today.toKotlinLocalDate()))
 
     /** The analysis of [applied] on [today], with the athlete's calendar [spans], the [ran] runs and their [realign] record. */
     private fun input(

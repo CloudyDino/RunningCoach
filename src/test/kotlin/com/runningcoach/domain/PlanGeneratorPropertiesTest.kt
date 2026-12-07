@@ -258,7 +258,14 @@ class PlanGeneratorPropertiesTest {
             )
         val peak = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(plain)).spec.peakWeekIndex
         val (availability, limitedWeekdays) = LIMITS.getValue(case.limits)(peak)
-        val request = plain.copy(availability = availability, limitedWeekdays = limitedWeekdays)
+        val request =
+            plain.copy(
+                availability = availability,
+                limitedWeekdays =
+                    limitedWeekdays.mapKeys {
+                        kotlinx.datetime.DayOfWeek.valueOf(it.key.name)
+                    },
+            )
         val base = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec
 
         PlanFixtures.forEachStartWeekday(base) { spec ->
@@ -303,7 +310,7 @@ class PlanGeneratorPropertiesTest {
                                     downWeekEvery = explicitDownWeekInterval(method),
                                     planType = case.planType,
                                     baseWeeks = case.baseWeeks,
-                                ).copy(startDate = start)
+                                ).copy(startDate = start.toKotlinLocalDate())
                         blank.copy(volumeCeiling = PlanRequestValidator.defaultCeiling(blank))
                     }
                 val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec
@@ -871,7 +878,7 @@ class PlanGeneratorPropertiesTest {
         val request =
             PlanFixtures
                 .requestAtMiles(DanielsMethod(), 5, weeks = 12, runsPerWeek = 5, raceDistanceM = FIVE_K_M, DayOfWeek.FRIDAY)
-                .copy(longRunDay = DayOfWeek.WEDNESDAY)
+                .copy(longRunDay = kotlinx.datetime.DayOfWeek.WEDNESDAY)
         val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec
         val plan = PlanGenerator.generate(spec)
         val leadIn = plan.workouts.filter { it.weekIndex == 0 }

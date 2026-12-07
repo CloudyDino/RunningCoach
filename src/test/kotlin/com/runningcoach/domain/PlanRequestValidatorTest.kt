@@ -4,6 +4,7 @@ import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.PlanFixtures.TODAY
 import com.runningcoach.testing.withBasis
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
@@ -88,7 +89,7 @@ class PlanRequestValidatorTest {
     @Test
     fun `a chosen Monday not before today is accepted (AC 152)`() {
         val monday = LocalDate.of(2027, 3, 8)
-        val request = PlanFixtures.request(daniels).copy(startDate = monday, today = monday)
+        val request = PlanFixtures.request(daniels).copy(startDate = monday.toKotlinLocalDate(), today = monday.toKotlinLocalDate())
 
         val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request)).spec
 
@@ -97,7 +98,7 @@ class PlanRequestValidatorTest {
 
     @Test
     fun `a past start is rejected on startDate (AC 152)`() {
-        val past = errors(PlanFixtures.request(daniels).copy(startDate = LocalDate.of(2027, 3, 1)))
+        val past = errors(PlanFixtures.request(daniels).copy(startDate = LocalDate.of(2027, 3, 1).toKotlinLocalDate()))
 
         assertEquals(listOf(PlanRequestValidator.FIELD_START_DATE), past.map { it.field })
     }
@@ -108,7 +109,7 @@ class PlanRequestValidatorTest {
         val wednesday = monday.plusDays(2)
         val request = PlanFixtures.request(daniels)
 
-        val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request.copy(startDate = wednesday))).spec
+        val spec = assertIs<PlanValidation.Ok>(PlanRequestValidator.validate(request.copy(startDate = wednesday.toKotlinLocalDate()))).spec
 
         assertEquals(wednesday, spec.startDate)
         assertEquals(monday, spec.folderStart)
@@ -217,11 +218,12 @@ class PlanRequestValidatorTest {
             PlanRequestValidator.planWeeksMessage(LocalDate.of(2027, 12, 4), 53),
         )
         val request = PlanFixtures.request(DanielsMethod(), weeks = 12, runsPerWeek = 5)
-        val past = request.copy(startDate = request.today.minusDays(1))
+        val today = request.today.toJavaLocalDate()
+        val past = request.copy(startDate = today.minusDays(1).toKotlinLocalDate())
         val errors = assertIs<PlanValidation.Invalid>(PlanRequestValidator.validate(past)).errors
         val start = errors.single { it.field == PlanRequestValidator.FIELD_START_DATE }.message
         assertEquals(
-            "The start date ${formatDisplayDate(request.today.minusDays(1))} is before today (${formatDisplayDate(request.today)}).",
+            "The start date ${formatDisplayDate(today.minusDays(1))} is before today (${formatDisplayDate(today)}).",
             start,
         )
     }
@@ -255,7 +257,7 @@ class PlanRequestValidatorTest {
         val request =
             PlanFixtures
                 .request(daniels, runsPerWeek = 9, unavailableDays = setOf(DayOfWeek.SUNDAY))
-                .copy(startDate = LocalDate.of(2027, 3, 1))
+                .copy(startDate = LocalDate.of(2027, 3, 1).toKotlinLocalDate())
 
         val fields = errors(request).map { it.field }
 

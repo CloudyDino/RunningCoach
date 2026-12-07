@@ -5,6 +5,7 @@ import com.runningcoach.app.realignInput
 import com.runningcoach.app.revisable
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.testing.PlanFixtures
+import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.datetime.toKotlinLocalDateTime
 import org.junit.jupiter.api.Test
 import java.time.DayOfWeek
@@ -74,7 +75,12 @@ class TooHardSinglesPlanTest {
         val request =
             PlanFixtures
                 .request(method, runsPerWeek = RUNS)
-                .copy(goal = PlanGoalInput.Base(weeks), today = planStart.minusDays(3), startDate = planStart, basis = basis)
+                .copy(
+                    goal = PlanGoalInput.Base(weeks),
+                    today = planStart.minusDays(3).toKotlinLocalDate(),
+                    startDate = planStart.toKotlinLocalDate(),
+                    basis = basis,
+                )
         return PlanFixtures.generate(request.copy(volumeCeiling = ceiling ?: PlanRequestValidator.defaultCeiling(request)))
     }
 

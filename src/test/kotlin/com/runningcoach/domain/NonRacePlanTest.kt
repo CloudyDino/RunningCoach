@@ -4,6 +4,7 @@ import com.runningcoach.testing.DownWeekChecks
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.PlanFixtures.spec
 import com.runningcoach.testing.withBasis
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -159,7 +160,7 @@ class NonRacePlanTest {
         // split evenly, so neither carries an extra.
         val request = base(DanielsMethod(), runs = 3)
         val plain = PlanGenerator.generate(spec(request))
-        val plan = PlanGenerator.generate(spec(request.copy(limitedWeekdays = mapOf(TUESDAY to FOUR_HOURS))))
+        val plan = PlanGenerator.generate(spec(request.copy(limitedWeekdays = mapOf(kotlinx.datetime.DayOfWeek.TUESDAY to FOUR_HOURS))))
         val hills = { p: GeneratedPlan -> p.workouts.filter { w -> PlanFixtures.leaves(w).any { it.hasLabel(StepLabels.HILL_SPRINTS) } } }
 
         assertTrue(hills(plain).any { plain.spec.fullWeekOf(it.weekIndex) == FIRST_HILL_WEEK }, "the uncapped plan's week 3 carries hills")
@@ -193,7 +194,7 @@ class NonRacePlanTest {
         val cases = listOf(6, 8, 9, 12, 17).map { it to MONDAY } + listOf(7 to TUESDAY, 8 to TUESDAY, 9 to TUESDAY)
         for ((weeks, startDay) in cases) {
             val start = PlanRequestValidator.defaultStartDate(PlanFixtures.TODAY).with(TemporalAdjusters.nextOrSame(startDay))
-            val spec = spec(base(method, weeks = weeks, downWeekEvery = 3).copy(startDate = start))
+            val spec = spec(base(method, weeks = weeks, downWeekEvery = 3).copy(startDate = start.toKotlinLocalDate()))
             val plan = PlanGenerator.generate(spec)
             // A Base plan has no peak to rest for, so its cycle runs on through the week before its last (user, 2026-12-05).
             val expected = if (spec.weeks <= 8) emptyList() else (4..weeks - 1 step 4).toList()

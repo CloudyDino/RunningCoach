@@ -89,7 +89,7 @@ class PlanRecordMappingTest {
             athleteRequest(method).copy(
                 downWeekEvery = 3,
                 availability = availability,
-                limitedWeekdays = mapOf(DayOfWeek.THURSDAY to null),
+                limitedWeekdays = mapOf(kotlinx.datetime.DayOfWeek.THURSDAY to null),
             )
         val plan = PlanFixtures.generate(request)
         val spec = plan.spec

@@ -329,18 +329,18 @@ object Realigner {
                 method = plan.method,
                 anchor = input.anchor,
                 goal = goal,
-                startDate = first,
+                startDate = first.toKotlinLocalDate(),
                 runsPerWeek = input.runsPerWeek,
-                unavailableDays = DayOfWeek.entries.toSet() - realign.runDays,
-                longRunDay = realign.longRunDay,
+                unavailableDays = (DayOfWeek.entries.toSet() - realign.runDays).map { kotlinx.datetime.DayOfWeek.valueOf(it.name) }.toSet(),
+                longRunDay = kotlinx.datetime.DayOfWeek.valueOf(realign.longRunDay.name),
                 volumeCeiling = realign.peakCeiling,
-                today = today,
+                today = today.toKotlinLocalDate(),
                 // A realigned plan builds from today's volumes, never from a typed one.
                 basis = basis.copy(currentVolumeEdited = false),
                 goalTimeSec = input.goalTimeSec.takeIf { race != null },
                 downWeekEvery = realign.downWeekEvery,
                 availability = around.copy(earlierVPre = vPre),
-                limitedWeekdays = input.planIntent.limitedWeekdays.mapKeys { java.time.DayOfWeek.valueOf(it.key.name) },
+                limitedWeekdays = input.planIntent.limitedWeekdays,
                 // A realigned plan keeps the unit its plan is written in (QA-6).
                 distanceUnit = plan.distanceUnit,
             )

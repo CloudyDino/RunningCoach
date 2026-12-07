@@ -808,7 +808,7 @@ class AwayRuleTest {
     fun `a weekday-limited date is no limited day - no Limited card, no lost down week, no stored stretch, no exemption (AC 233)`() {
         val method = DanielsMethod()
         val request = PlanFixtures.athleteRequest(method, downWeekEvery = 3)
-        val limited = PlanFixtures.generate(request.copy(limitedWeekdays = mapOf(DayOfWeek.THURSDAY to 1800)))
+        val limited = PlanFixtures.generate(request.copy(limitedWeekdays = mapOf(kotlinx.datetime.DayOfWeek.THURSDAY to 1800)))
         val plain = PlanFixtures.generate(request)
         val intent = limited.intent
 

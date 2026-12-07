@@ -123,7 +123,7 @@ object PlanFixtures {
         val start = PlanRequestValidator.defaultStartDate(TODAY).with(TemporalAdjusters.nextOrSame(startDay))
         val request =
             request(method, weeks, runsPerWeek, raceDistanceM = raceDistanceM, ceiling = null, currentVolume = miles * mile)
-                .copy(startDate = start)
+                .copy(startDate = start.toKotlinLocalDate())
         return request.copy(volumeCeiling = PlanRequestValidator.defaultCeiling(request))
     }
 
@@ -167,14 +167,14 @@ object PlanFixtures {
                 ),
             startDate = null,
             runsPerWeek = runsPerWeek,
-            unavailableDays = unavailableDays,
-            longRunDay = longRunDay,
+            unavailableDays = unavailableDays.map { kotlinx.datetime.DayOfWeek.valueOf(it.name) }.toSet(),
+            longRunDay = kotlinx.datetime.DayOfWeek.valueOf(longRunDay.name),
             volumeCeiling = ceiling,
-            today = TODAY,
+            today = TODAY.toKotlinLocalDate(),
             basis = ProgressionBasis(currentVolume = currentVolume, recentLongestRun = recentLongestRun),
             downWeekEvery = downWeekEvery,
             availability = availability,
-            limitedWeekdays = limitedWeekdays,
+            limitedWeekdays = limitedWeekdays.mapKeys { kotlinx.datetime.DayOfWeek.valueOf(it.key.name) },
         )
     }
 
@@ -197,7 +197,7 @@ object PlanFixtures {
             planType = PlanType.POST_RACE,
             postRace = RecoveryRace(raceDate.toKotlinLocalDate(), raceDistanceM),
             vRace = athleteVolume(method),
-        ).copy(startDate = start)
+        ).copy(startDate = start.toKotlinLocalDate())
 
     /**
      * The marathon-capable athlete's request: [runs] a week on the weekdays not [unavailable], [weeks] weeks to a race on
@@ -270,7 +270,7 @@ object PlanFixtures {
     fun forEachValidatedStartWeekday(
         request: PlanRequest,
         block: (PlanSpec) -> Unit,
-    ) = DayOfWeek.entries.forEach { block(spec(request.copy(startDate = day(0, it)))) }
+    ) = DayOfWeek.entries.forEach { block(spec(request.copy(startDate = day(0, it).toKotlinLocalDate()))) }
 
     /** Every date of [ranges] at [availability], with [capSec] for a LIMITED day. */
     fun away(
