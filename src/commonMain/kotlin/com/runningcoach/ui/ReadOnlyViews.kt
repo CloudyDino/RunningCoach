@@ -1,0 +1,132 @@
+package com.runningcoach.ui
+
+import com.runningcoach.app.AthleteReads
+import com.runningcoach.app.DtoMapping
+import com.runningcoach.app.MovedEvents
+import com.runningcoach.app.walksCountedIn
+import com.runningcoach.data.AppPreferences
+import com.runningcoach.domain.Analytics
+import com.runningcoach.domain.CalendarEventRanges
+import com.runningcoach.domain.EventSpans
+import com.runningcoach.domain.RUN_TYPES
+import com.runningcoach.domain.WorkoutClassifier
+import com.runningcoach.domain.mondayOnOrBefore
+import com.runningcoach.domain.wellnessSeries
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.YearMonth
+import kotlinx.datetime.minus
+import kotlinx.datetime.plus
+import kotlin.time.Instant
+
+/** Builds read-only views from one captured athlete; network and preference errors are returned to the caller. */
+internal class ReadOnlyViews(
+    private val reads: AthleteReads,
+    private val preferences: suspend () -> AppPreferences?,
+    private val now: () -> Instant,
+) {
+    suspend fun dashboard(athleteId: String): Pair<String, DashboardState> {
+        val athlete = reads.athlete(athleteId)
+        val trainingPlan = reads.trainingPlan(athleteId)
+        val today = reads.today(trainingPlan)
+        val from = today.minus(12, DateTimeUnit.WEEK)
+        val activities = reads.activities(from, today, athleteId = athleteId)
+        val wellness = reads.wellness(from, today.plus(FITNESS_WEEKS_AHEAD, DateTimeUnit.WEEK), athleteId)
+        val prefs = preferences()
+        val planId = trainingPlan.trainingPlanId
+        val record = planId?.let { prefs?.plans?.get(it.toString()) }
+        val workouts = planId?.let { reads.folderWorkouts(it) }.orEmpty()
+        val monday = mondayOnOrBefore(today)
+        val last = monday.plus(PLANNED_WEEKS_AHEAD + 1, DateTimeUnit.WEEK).minus(1, DateTimeUnit.DAY)
+        val events = reads.eventsWithLookback(monday, last, athleteId)
+        val moved = MovedEvents.of(record, planId, reads.ownerId, athleteId, events)
+        val entries =
+            MonthGrid.entries(
+                CalendarEventRanges.overlapping(events, monday, last),
+                activities.filter { it.startDateLocal.date >= monday },
+                workouts.associateBy { it.id },
+                today,
+                moved,
+                record.walksCountedIn,
+            )
+        val plan =
+            PlanContext(
+                planId = planId,
+                planName = trainingPlan.trainingPlan?.name,
+                thisWeek = entries.filter { it.date >= monday && it.date < monday.plus(1, DateTimeUnit.WEEK) },
+                upcoming = entries.filter { it.date >= today && it.date < today.plus(UPCOMING_DAYS, DateTimeUnit.DAY) && it.state.planned },
+                plannedWeeks =
+                    (1..PLANNED_WEEKS_AHEAD).map { n ->
+                        val first = monday.plus(n, DateTimeUnit.WEEK)
+                        first to
+                            entries
+                                .filter { it.date >= first && it.date < first.plus(1, DateTimeUnit.WEEK) }
+                                .sumOf { it.plannedDistanceM ?: 0.0 }
+                    },
+                paces = WorkoutClassifier.labelledPaces(workouts),
+                activeSpan = EventSpans.covering(EventSpans.spans(events), today).firstOrNull { it.kind.illness },
+                planWeek =
+                    trainingPlan.trainingPlanStartDate?.let { start ->
+                        workouts.maxOfOrNull { it.day }?.let {
+                            planWeek(LocalDate.parse(start), it, today, record?.requestedStartDate?.let(LocalDate::parse))
+                        }
+                    },
+                pacesEstimated = record?.pacesEstimated == true,
+            )
+        return (athlete.name ?: athlete.id) to
+            DashboardState(
+                today = today,
+                recent = activities.filter { it.type in RUN_TYPES }.sortedByDescending { it.startDateLocal },
+                weeks = Analytics.weeklyVolumes(activities, from, today),
+                wellness = wellnessSeries(wellness.filter { it.date <= today }),
+                fitness = fitnessView(wellness, today),
+                plan = plan,
+                noPlanApplied = planId == null,
+                loadedAt = now(),
+            )
+    }
+
+    suspend fun calendar(
+        athleteId: String,
+        month: YearMonth?,
+    ): Pair<String, CalendarState> {
+        val athlete = reads.athlete(athleteId)
+        val plan = reads.trainingPlan(athleteId)
+        val today = reads.today(plan)
+        val shownMonth = month ?: kotlinx.datetime.YearMonth(today.year, today.month)
+        val (from, to) = MonthGrid.readSpan(shownMonth)
+        val prefs = preferences()
+        val planId = plan.trainingPlanId
+        val record = planId?.let { prefs?.plans?.get(it.toString()) }
+        val workouts = planId?.let { reads.folderWorkouts(it) }.orEmpty()
+        val events = reads.eventsWithLookback(from, to, athleteId)
+        val activities = reads.activities(from, to, athleteId = athleteId)
+        val moved = MovedEvents.of(record, planId, reads.ownerId, athleteId, events)
+        val away =
+            prefs
+                ?.settings(athleteId)
+                ?.awayPeriods
+                ?.let(DtoMapping::awaySpans)
+                .orEmpty()
+        val weeks =
+            MonthGrid.build(
+                shownMonth,
+                events,
+                activities,
+                workouts.associateBy { it.id },
+                today,
+                away,
+                moved = moved,
+                walksCounted = record.walksCountedIn,
+            )
+        return (athlete.name ?: athlete.id) to
+            CalendarState(
+                appliedPlanId = planId,
+                selectedFolderId = planId,
+                today = today,
+                month = shownMonth,
+                weeks = weeks,
+                awayUnreadable = prefs == null,
+            )
+    }
+}
