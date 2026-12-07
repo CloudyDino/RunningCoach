@@ -17,12 +17,13 @@ internal class BrowserPreferencesStore(
         val revision: String,
         val preferences: AppPreferences,
         val pending: String? = null,
+        val scopedIntent: BrowserScopedWriteIntent? = null,
     )
 
     suspend fun load(ownerId: String): Snapshot? {
         require(ownerId.isNotBlank())
         val snapshot = records.load() ?: return null
-        if (snapshot.pending != null) throw BrowserPendingWriteException()
+        if (snapshot.pending != null || snapshot.scoped.isNotEmpty()) throw BrowserPendingWriteException()
         val preferences = BrowserPreferencesCodec.decode(snapshot.payload, ownerId)
         return Snapshot(snapshot.revision, preferences)
     }
@@ -38,6 +39,16 @@ internal class BrowserPreferencesStore(
         return Snapshot(snapshot.revision, BrowserPreferencesCodec.decode(snapshot.payload, ownerId), intent)
     }
 
+    suspend fun loadScoped(
+        ownerId: String,
+        intent: BrowserScopedWriteIntent,
+    ): Snapshot {
+        require(ownerId.isNotBlank())
+        val snapshot = records.load() ?: throw BrowserPendingWriteException()
+        if (snapshot.pending != null || intent.encode() !in snapshot.scoped) throw BrowserPendingWriteException()
+        return Snapshot(snapshot.revision, BrowserPreferencesCodec.decode(snapshot.payload, ownerId), scopedIntent = intent)
+    }
+
     /**
      * Only call after independently establishing that creating a new record will not discard needed history.
      * A false result means a record already exists and must be loaded and checked instead.
@@ -51,12 +62,55 @@ internal class BrowserPreferencesStore(
         preferences: AppPreferences,
     ): Boolean {
         require(snapshot.preferences.ownerAthleteId == preferences.ownerAthleteId) { "Cannot change preference owner" }
-        val payload = BrowserPreferencesCodec.encode(preferences)
-        return if (snapshot.pending == null) {
-            records.replace(snapshot.revision, payload)
-        } else {
-            records.replacePending(snapshot.revision, payload, snapshot.pending)
+        val normalized = preferences.withAwayPeriodIds()
+        val payload = BrowserPreferencesCodec.encode(normalized)
+        return when {
+            snapshot.scopedIntent != null -> {
+                val changed = BrowserPreferenceResources.changed(snapshot.preferences, normalized)
+                require("*" in snapshot.scopedIntent.resources || snapshot.scopedIntent.resources.containsAll(changed)) {
+                    "The pending operation does not reserve the changed safety history"
+                }
+                records.replaceScoped(snapshot.revision, payload, snapshot.scopedIntent)
+            }
+            snapshot.pending != null -> records.replacePending(snapshot.revision, payload, snapshot.pending)
+            else -> records.replace(snapshot.revision, payload)
         }
+    }
+}
+
+/** Preference partitions must be included alongside remote resources when reserving an operation. */
+internal object BrowserPreferenceResources {
+    fun athlete(id: String): String = "preferences:athlete:$id"
+
+    fun plan(id: String): String = "preferences:plan:$id"
+
+    const val DISPLAY = "preferences:display"
+
+    fun changed(
+        before: AppPreferences,
+        after: AppPreferences,
+    ): Set<String> {
+        val changed = mutableSetOf<String>()
+        (before.athletes.keys + after.athletes.keys).forEach {
+            if (before.athletes[it] != after.athletes[it]) changed += athlete(it)
+        }
+        (before.athleteNames.keys + after.athleteNames.keys).forEach {
+            if (before.athleteNames[it] != after.athleteNames[it]) changed += athlete(it)
+        }
+        (before.plans.keys + after.plans.keys).forEach {
+            if (before.plans[it] != after.plans[it]) changed += plan(it)
+        }
+        if (before.display != after.display) changed += DISPLAY
+        if (before.copy(
+                athletes = after.athletes,
+                plans = after.plans,
+                athleteNames = after.athleteNames,
+                display = after.display,
+            ) != after
+        ) {
+            changed += "*"
+        }
+        return changed
     }
 }
 

@@ -36,8 +36,12 @@ internal class BrowserPreferencesAccess(
     private suspend fun snapshot(): BrowserPreferencesStore.Snapshot {
         val snapshot =
             try {
-                val intent = currentCoroutineContext()[BrowserPendingWriteContext]?.intent
-                if (intent == null) store.load(ownerId) else store.loadPending(ownerId, intent)
+                val context = currentCoroutineContext()[BrowserPendingWriteContext]
+                when {
+                    context?.scopedIntent != null -> store.loadScoped(ownerId, context.scopedIntent)
+                    context?.intent != null -> store.loadPending(ownerId, context.intent)
+                    else -> store.load(ownerId)
+                }
             } catch (e: IllegalArgumentException) {
                 throw PreferencesAccessException("Browser safety history is invalid; writes cannot continue", e)
             } catch (e: BrowserStorageException) {

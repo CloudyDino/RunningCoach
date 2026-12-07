@@ -18,6 +18,7 @@ internal class BrowserRecordStore(
         val revision: String,
         val payload: String,
         val pending: String? = null,
+        val scoped: List<String> = emptyList(),
     )
 
     suspend fun load(): Snapshot? = Json.decodeFromString<Snapshot?>(execute("read", "", "", ""))
@@ -58,6 +59,25 @@ internal class BrowserRecordStore(
         require(intent.isNotBlank())
         return execute("replacePending", revision, Uuid.random().toString(), payload, intent) == "true"
     }
+
+    /** Reserves all of an intent's resources atomically, unless any unresolved intent conflicts. */
+    suspend fun beginScoped(
+        revision: String,
+        intent: BrowserScopedWriteIntent,
+    ): Boolean = execute("beginScoped", revision, Uuid.random().toString(), intent.encode()) == "true"
+
+    /** Clears only the exact scoped intent that the caller has reconciled. */
+    suspend fun finishScoped(
+        revision: String,
+        intent: BrowserScopedWriteIntent,
+    ): Boolean = execute("finishScoped", revision, Uuid.random().toString(), intent.encode()) == "true"
+
+    /** Replaces safety history while preserving every pending scoped intent. */
+    suspend fun replaceScoped(
+        revision: String,
+        payload: String,
+        intent: BrowserScopedWriteIntent,
+    ): Boolean = execute("replaceScoped", revision, Uuid.random().toString(), payload, intent.encode()) == "true"
 
     private suspend fun execute(
         operation: String,
@@ -122,6 +142,23 @@ private fun transact(
                     read.onsuccess = () => {
                         try {
                             const current = read.result;
+                            const validateIntent = raw => {
+                                if (typeof raw !== "string" || !raw) throw new Error("Invalid scoped intent");
+                                const value = JSON.parse(raw);
+                                if (!value || typeof value !== "object" || Array.isArray(value) ||
+                                    Object.keys(value).length !== 4 ||
+                                    typeof value.id !== "string" || !value.id.trim() ||
+                                    typeof value.operation !== "string" || !value.operation.trim() ||
+                                    typeof value.details !== "string" || !value.details.trim() ||
+                                    !Array.isArray(value.resources) || !value.resources.length ||
+                                    value.resources.some(x => typeof x !== "string" || !x.trim()) ||
+                                    new Set(value.resources).size !== value.resources.length) {
+                                    throw new Error("Invalid scoped intent");
+                                }
+                                return value;
+                            };
+                            const conflicts = (a, b) =>
+                                a.includes("*") || b.includes("*") || a.some(resource => b.includes(resource));
                             if (current !== undefined) {
                                 const basic = current !== null && typeof current === "object" &&
                                     typeof current.revision === "string" && current.revision &&
@@ -130,22 +167,39 @@ private fun transact(
                                 const modern = basic && current.version === 2 && Object.keys(current).length === 4 &&
                                     (current.pending === null ||
                                      (typeof current.pending === "string" && current.pending.trim().length > 0));
-                                if (!legacy && !modern) throw new Error("Browser safety record is corrupt");
+                                const scoped = basic && current.version === 3 && Object.keys(current).length === 5 &&
+                                    (current.pending === null ||
+                                     (typeof current.pending === "string" && current.pending.trim().length > 0)) &&
+                                    Array.isArray(current.scoped);
+                                if (!legacy && !modern && !scoped) throw new Error("Browser safety record is corrupt");
+                                if (scoped) {
+                                    const intents = current.scoped.map(validateIntent);
+                                    if (current.pending !== null && intents.length) throw new Error("Conflicting safety records");
+                                    for (let i = 0; i < intents.length; i++) {
+                                        for (let j = 0; j < i; j++) {
+                                            if (intents[i].id === intents[j].id ||
+                                                conflicts(intents[i].resources, intents[j].resources)) {
+                                                throw new Error("Conflicting scoped intents");
+                                            }
+                                        }
+                                    }
+                                }
                             }
                             const pending = current === undefined || current.version === 1 ? null : current.pending;
+                            const scoped = current === undefined || current.version !== 3 ? [] : current.scoped;
                             if (operation === "read") {
                                 result = JSON.stringify(current === undefined ? null : {
-                                    revision: current.revision, payload: current.payload, pending
+                                    revision: current.revision, payload: current.payload, pending, scoped
                                 });
                             } else if (operation === "create" && current === undefined) {
                                 records.put({version: 2, revision, payload, pending: null}, "preferences");
                                 result = "true";
                             } else if (operation === "replace" && current !== undefined &&
-                                       current.revision === expected && pending === null) {
+                                       current.revision === expected && pending === null && scoped.length === 0) {
                                 records.put({version: 2, revision, payload, pending: null}, "preferences");
                                 result = "true";
                             } else if (operation === "begin" && current !== undefined &&
-                                       current.revision === expected && pending === null) {
+                                       current.revision === expected && pending === null && scoped.length === 0) {
                                 records.put({version: 2, revision, payload: current.payload, pending: payload}, "preferences");
                                 result = "true";
                             } else if (operation === "finish" && current !== undefined &&
@@ -155,6 +209,24 @@ private fun transact(
                             } else if (operation === "replacePending" && current !== undefined &&
                                        current.revision === expected && pending === intent) {
                                 records.put({version: 2, revision, payload, pending}, "preferences");
+                                result = "true";
+                            } else if (operation === "beginScoped" && current !== undefined &&
+                                       current.revision === expected && pending === null) {
+                                const next = validateIntent(payload);
+                                if (!scoped.map(validateIntent).some(existing =>
+                                    existing.id === next.id || conflicts(existing.resources, next.resources))) {
+                                    records.put({version: 3, revision, payload: current.payload, pending: null,
+                                                 scoped: [...scoped, payload]}, "preferences");
+                                    result = "true";
+                                }
+                            } else if (operation === "finishScoped" && current !== undefined &&
+                                       current.revision === expected && pending === null && scoped.includes(payload)) {
+                                records.put({version: 3, revision, payload: current.payload, pending: null,
+                                             scoped: scoped.filter(item => item !== payload)}, "preferences");
+                                result = "true";
+                            } else if (operation === "replaceScoped" && current !== undefined &&
+                                       current.revision === expected && pending === null && scoped.includes(intent)) {
+                                records.put({version: 3, revision, payload, pending: null, scoped}, "preferences");
                                 result = "true";
                             }
                         } catch (error) {

@@ -182,6 +182,104 @@ class BrowserRecordStoreTest {
         }
 
     @Test
+    fun scopedPendingWritesBlockConflictsButAllowUnrelatedPreferenceUpdates() =
+        runTest {
+            installIndexedDb(indexedDB, IDBObjectStore)
+            val name = "runningcoach-test-${Uuid.random()}"
+            try {
+                val store = BrowserPreferencesStore(name)
+                val records = BrowserRecordStore(name)
+                val access = BrowserPreferencesAccess(store, "i1")
+                val first =
+                    BrowserScopedWriteIntent(
+                        id = "first",
+                        operation = "create-event",
+                        resources = listOf("event:i2:11", BrowserPreferenceResources.plan("700")),
+                        details = "synthetic event",
+                    )
+                val conflicting =
+                    BrowserScopedWriteIntent(
+                        id = "second",
+                        operation = "move-event",
+                        resources = listOf("event:i2:11", BrowserPreferenceResources.athlete("i2")),
+                        details = "synthetic move",
+                    )
+                val unrelated =
+                    BrowserScopedWriteIntent(
+                        id = "third",
+                        operation = "update-athlete",
+                        resources = listOf("athlete:i3", BrowserPreferenceResources.athlete("i3")),
+                        details = "synthetic update",
+                    )
+                assertTrue(store.createAfterHistoryVerified(preferences))
+                val initial = requireNotNull(records.load())
+                assertTrue(records.beginScoped(initial.revision, first))
+                val firstPending = requireNotNull(BrowserRecordStore(name).load())
+                assertEquals(listOf(first.encode()), firstPending.scoped)
+                assertFalse(records.beginScoped(firstPending.revision, conflicting))
+                assertFalse(records.beginScoped(initial.revision, unrelated))
+                assertTrue(records.beginScoped(firstPending.revision, unrelated))
+
+                withContext(BrowserPendingWriteContext(unrelated)) {
+                    val updated = access.update { it.withAthlete("i3") { s -> s.copy(volumeCeilingMeters = 5000.0) } }
+                    assertEquals(5000.0, updated.settings("i3").volumeCeilingMeters)
+                    assertFailsWith<PreferencesAccessException> {
+                        access.update { it.copy(plans = emptyMap()) }
+                    }
+                    assertFailsWith<PreferencesAccessException> {
+                        access.update { it.copy(coachedAthleteIds = listOf("i3")) }
+                    }
+                }
+                val afterUpdate = requireNotNull(BrowserRecordStore(name).load())
+                assertEquals(listOf(first.encode(), unrelated.encode()), afterUpdate.scoped)
+                assertFalse(records.finishScoped(afterUpdate.revision, first.copy(details = "changed")))
+                assertTrue(records.finishScoped(afterUpdate.revision, unrelated))
+                val afterFinish = requireNotNull(records.load())
+                assertEquals(listOf(first.encode()), afterFinish.scoped)
+                assertFalse(records.beginScoped(afterFinish.revision, conflicting))
+                assertFailsWith<PreferencesAccessException> { access.load() }
+                assertTrue(records.finishScoped(afterFinish.revision, first))
+                assertEquals(5000.0, access.load().settings("i3").volumeCeilingMeters)
+                assertEquals(preferences.plans, access.load().plans)
+            } finally {
+                deleteDatabase(name).await()
+            }
+        }
+
+    @Test
+    fun scopedReservationsUseCasAndGlobalLegacyMarkersRemainExclusive() =
+        runTest {
+            installIndexedDb(indexedDB, IDBObjectStore)
+            val name = "runningcoach-test-${Uuid.random()}"
+            try {
+                val store = BrowserPreferencesStore(name)
+                val records = BrowserRecordStore(name)
+                val first = BrowserScopedWriteIntent("a", "create", listOf("event:i2:11"), "first")
+                val second = BrowserScopedWriteIntent("b", "create", listOf("event:i2:12"), "second")
+                val global = BrowserScopedWriteIntent("global", "import", listOf("*"), "import")
+                assertTrue(store.createAfterHistoryVerified(preferences))
+                val initial = requireNotNull(records.load())
+                val one = async { BrowserRecordStore(name).beginScoped(initial.revision, first) }
+                val two = async { BrowserRecordStore(name).beginScoped(initial.revision, second) }
+                assertEquals(1, listOf(one.await(), two.await()).count { it })
+                val pending = requireNotNull(records.load())
+                assertFalse(records.beginScoped(pending.revision, global))
+                assertFalse(records.beginPending(pending.revision, "old marker"))
+                assertFalse(records.replace(pending.revision, initial.payload))
+                val active = if (first.encode() in pending.scoped) first else second
+                assertTrue(records.finishScoped(pending.revision, active))
+                val clear = requireNotNull(records.load())
+                assertTrue(records.beginPending(clear.revision, "old marker"))
+                val legacy = requireNotNull(records.load())
+                assertFalse(records.beginScoped(legacy.revision, first))
+                assertTrue(records.finishPending(legacy.revision, "old marker"))
+                assertEquals(preferences, store.load("i1")?.preferences)
+            } finally {
+                deleteDatabase(name).await()
+            }
+        }
+
+    @Test
     fun legacyRecordCanAddAndResolveAnIntentWithoutLosingPreferences() =
         runTest {
             installIndexedDb(indexedDB, IDBObjectStore)
