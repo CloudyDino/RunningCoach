@@ -68,7 +68,7 @@ private enum class ReadOnlyTab(
 @Composable
 internal fun ReadOnlyShell(
     reads: AthleteReads,
-    preferences: suspend () -> AppPreferences?,
+    preferences: suspend (String, Long?) -> AppPreferences?,
     sessionScope: CoroutineScope,
     signIn: SignInHolder<*>,
     initialUnits: Units?,

@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.window.ComposeViewport
+import com.runningcoach.app.preferenceReadResources
 import com.runningcoach.data.AppPreferences
 import com.runningcoach.data.BrowserPreferencesStore
 import com.runningcoach.data.WebStorage
@@ -99,11 +100,11 @@ private fun BrowserApp(signIn: SignInHolder<BrowserReadSession>) {
     if (session != null) {
         val scope = remember(session) { signIn.sessionScope(session) }
         val store = remember(session) { BrowserPreferencesStore("runningcoach.preferences.${session.ownerId}") }
-        val preferences: suspend () -> AppPreferences? =
+        val preferences: suspend (String, Long?) -> AppPreferences? =
             remember(session, store) {
-                {
+                { athleteId, folderId ->
                     try {
-                        store.load(session.ownerId)?.preferences
+                        store.load(session.ownerId, preferenceReadResources(athleteId, session.ownerId, folderId))?.preferences
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {

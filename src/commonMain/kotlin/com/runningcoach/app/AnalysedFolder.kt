@@ -1,6 +1,7 @@
 package com.runningcoach.app
 
 import com.runningcoach.data.PlanRecord
+import com.runningcoach.data.loadScoped
 import com.runningcoach.domain.FolderSnapshot
 import com.runningcoach.domain.PlanWorkout
 
@@ -23,7 +24,8 @@ internal suspend fun VerificationSession.analysedFolder(
     val folder = ownerFolders().firstOrNull { it.id == ctx.folderId } ?: return null
     val workouts = folderWorkouts(folder.id)
     if (folder.startDate != ctx.preEditStartDate || workouts != ctx.analysedWorkouts) return null
-    val prefs = verificationPreferences.preferencesIo("read") { it.load() }
+    val resources = preferenceReadResources(athleteId, verificationOwnerId, ctx.folderId)
+    val prefs = verificationPreferences.preferencesIo("read") { it.loadScoped(resources) }
     val record = prefs.plans[ctx.folderId.toString()]
     if (prefs.settings(athleteId).forAccept() != ctx.analysedSettings || record != ctx.analysedRecord) return null
     return AnalysedRead(folder, workouts, record)

@@ -1,5 +1,6 @@
 package com.runningcoach.app
 
+import com.runningcoach.data.loadScoped
 import com.runningcoach.domain.AppliedPlanRef
 import com.runningcoach.domain.CheckNames
 import com.runningcoach.domain.CheckResult
@@ -37,7 +38,8 @@ class VerificationRunner(
         val applied = AppliedPlanRef(planDto.trainingPlanId, planDto.trainingPlanStartDate?.let(kotlinx.datetime.LocalDate::parse))
         val futureEvents =
             if (applied.trainingPlanId == folderId) session.verificationFutureEvents(today, athleteId) else null
-        val prefs = session.verificationPreferences.preferencesIo("read") { it.load() }
+        val resources = preferenceReadResources(athleteId, session.verificationOwnerId, folderId)
+        val prefs = session.verificationPreferences.preferencesIo("read") { it.loadScoped(resources) }
         val record = prefs.plans[folderId.toString()]
         return PlanVerifier.verify(
             VerificationInput(

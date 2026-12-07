@@ -31,7 +31,7 @@ internal fun preferredUnits(preference: String?): Units = if (preference == "met
 /** Builds read-only views from one captured athlete; network and preference errors are returned to the caller. */
 internal class ReadOnlyViews(
     private val reads: AthleteReads,
-    private val preferences: suspend () -> AppPreferences?,
+    private val preferences: suspend (String, Long?) -> AppPreferences?,
     private val now: () -> Instant,
     private val planError: (IntervalsApiException) -> String = { readLoadErrorText(it) },
 ) {
@@ -42,8 +42,8 @@ internal class ReadOnlyViews(
         val from = today.minus(12, DateTimeUnit.WEEK)
         val activities = reads.activities(from, today, athleteId = athleteId)
         val wellness = reads.wellness(from, today.plus(FITNESS_WEEKS_AHEAD, DateTimeUnit.WEEK), athleteId)
-        val prefs = preferences()
         val planId = trainingPlan.trainingPlanId
+        val prefs = preferences(athleteId, planId)
         val record = planId?.let { prefs?.plans?.get(it.toString()) }
         var planFailure: String? = null
         val workouts =
@@ -138,8 +138,8 @@ internal class ReadOnlyViews(
         val today = reads.today(plan)
         val shownMonth = month ?: kotlinx.datetime.YearMonth(today.year, today.month)
         val (from, to) = MonthGrid.readSpan(shownMonth)
-        val prefs = preferences()
         val planId = plan.trainingPlanId
+        val prefs = preferences(athleteId, planId)
         val record = planId?.let { prefs?.plans?.get(it.toString()) }
         var planFailure: String? = null
         val workouts =

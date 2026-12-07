@@ -3,6 +3,8 @@ package com.runningcoach.data
 import com.runningcoach.app.WriteReservations
 import kotlinx.coroutines.await
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import kotlin.js.Promise
 import kotlin.uuid.Uuid
@@ -32,6 +34,22 @@ internal class BrowserRecordStore(
         revision: String,
         payload: String,
     ): Boolean = execute("replace", revision, Uuid.random().toString(), payload) == "true"
+
+    suspend fun replaceIndependent(
+        revision: String,
+        payload: String,
+        resources: Set<String>,
+    ): Boolean {
+        require(resources.isNotEmpty())
+        resources.forEach { WriteReservations.conflicts(it, it) }
+        return execute(
+            "replaceIndependent",
+            revision,
+            Uuid.random().toString(),
+            payload,
+            Json.encodeToString(ListSerializer(String.serializer()), resources.sorted()),
+        ) == "true"
+    }
 
     /** Persists an intent before a remote write, only when this revision has no unresolved intent. */
     suspend fun beginPending(
@@ -229,6 +247,18 @@ private fun transact(
                                        current.revision === expected && pending === null && scoped.length === 0) {
                                 records.put({version: 2, revision, payload, pending: null}, "preferences");
                                 result = "true";
+                            } else if (operation === "replaceIndependent" && current !== undefined &&
+                                       current.revision === expected && pending === null) {
+                                const targets = JSON.parse(intent);
+                                if (!Array.isArray(targets) || !targets.length ||
+                                    targets.some(target => typeof target !== "string" || !target.trim())) {
+                                    throw new Error("Invalid preference update resources");
+                                }
+                                targets.forEach(target => resourceConflict(target, target));
+                                if (!scoped.map(validateIntent).some(existing => conflicts(existing.resources, targets))) {
+                                    records.put({version: 3, revision, payload, pending: null, scoped}, "preferences");
+                                    result = "true";
+                                }
                             } else if (operation === "begin" && current !== undefined &&
                                        current.revision === expected && pending === null && scoped.length === 0) {
                                 records.put({version: 2, revision, payload: current.payload, pending: payload}, "preferences");
