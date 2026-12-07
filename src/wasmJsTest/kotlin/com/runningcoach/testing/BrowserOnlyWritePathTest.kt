@@ -33,6 +33,14 @@ class BrowserOnlyWritePathTest {
         }
 
     @Test
+    fun movesAndDeletionsRespectAnotherDocumentsLock() =
+        runHarnessTest {
+            requireBrowser()
+            for (swap in listOf(false, true)) WritePathMatrix(MoveWritePath(swap)).lockHeldByAnotherBrowsingContextBlocksTheWrite()
+            WritePathMatrix(WorkoutDeleteWritePath()).lockHeldByAnotherBrowsingContextBlocksTheWrite()
+        }
+
+    @Test
     fun lockHeldByAnotherBrowsingContextBlocksTheWrite() =
         runHarnessTest {
             requireBrowser()

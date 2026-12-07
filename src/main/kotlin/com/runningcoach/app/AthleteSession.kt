@@ -51,7 +51,8 @@ class AthleteSession(
     ConnectedSession,
     ThresholdSession,
     PlanWriteSession,
-    AcceptSession {
+    AcceptSession,
+    CalendarEditSession {
     private val selection = AthleteSelection(ownerId, athleteIds)
 
     /** The owner then the coached athletes, as they change. */
@@ -67,6 +68,8 @@ class AthleteSession(
     override val analysisAthleteIds: List<String> get() = athleteIds
 
     override fun acceptLog(message: String) = services.logger(message)
+
+    override fun calendarEditLog(message: String) = services.logger(message)
 
     /**
      * Counts the changes of the selected athlete, so a write that captured it sees a switch away and back (A→B→A) that

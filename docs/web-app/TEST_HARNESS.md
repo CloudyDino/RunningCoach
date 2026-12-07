@@ -170,6 +170,42 @@ premature replay while the first POST is paused, and checks that the scenario
 meant to catch each one fails.
 `BlindPostReplayCheckTest` tests the POST replay rule directly.
 
+The production move, swap and workout deletion run the matrix through
+`MoveWritePath` and `WorkoutDeleteWritePath` (`CalendarEditWritePaths.kt`),
+using `runAll(createPath = false)`, which leaves out the POST-only scenario.
+A fresh review that finds a pending operation reconciles it from GET requests
+first; a deletion whose calendar event is found gone then takes the user's
+Retry for its folder workout. Only a failure to enter the write guard maps to
+BLOCKED; any other exception fails the scenario. `CalendarEditScenarios` adds
+three scenarios for these paths: a crash during the last write, which lands,
+must settle with no further request; a crash while each write is in flight
+must keep the operation held, sending nothing, until that write lands; and
+storage failing just after each write lands must leave it pending and later
+reconcile. `assertNoUnsafeResend` allows a second PUT or DELETE to the same
+path only when the first did not land and a later successful GET of its
+collection returned a JSON array holding the object, a removal's object still
+there or an update's fields not as sent; otherwise only after an explicit user
+confirmation, which `BrowserCalendarEditsTest` exercises by checking, putting
+a landed move back and moving it again. The recorded check requires the
+pending record to cover every request already sent (a move's PUTs, a
+deletion's phase), and success requires the exact moved dates and accepted
+deviations.
+
+`CalendarEditMutantTest` runs unsafe variants of the production services and
+checks that each fails its scenario for the expected reason: desktop
+semantics (FAILED after a write landed), the in-tab lock only (writes without
+Web Locks), no cross-tab guard with progress in memory (a second tab's move
+overlaps the first; a second deletion is already refused by the plan record),
+progress kept only in memory, releasing an in-flight result without the
+user, and recording the writes only after the first has landed.
+`BrowserCalendarEditsTest` covers the explicit "I checked intervals.icu"
+release, settling a landed move, mapping an event that lost its plan link,
+Busy from another tab while a write is in flight, every athlete's pending
+edits, previews and imported deletions unaffected by another athlete's or
+plan's pending write, unrelated preference saves during an edit, a pending
+deletion whose plan folder is gone, releasing a reservation that sent nothing, and the browser default that
+refuses to send.
+
 ## Running
 
 ```sh

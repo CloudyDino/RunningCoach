@@ -5,9 +5,9 @@ import com.runningcoach.data.PlanRecord
 import com.runningcoach.domain.AnalysedPlan
 import com.runningcoach.domain.AppliedPlanRef
 import com.runningcoach.domain.FolderSnapshot
+import com.runningcoach.domain.PlanRevision
 import com.runningcoach.domain.PlanWorkout
-import kotlinx.datetime.toJavaLocalDate
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
 
 /**
  * What a change to the workouts of a plan folder reads for [athleteId] (move SPEC AC 6–10; availability SPEC AC 82–84):
@@ -33,7 +33,7 @@ internal class PlanRead(
 }
 
 /** Folder [folderId] read for [athleteId] as a [PlanRead]; null when the owner's folders do not list it. */
-internal suspend fun AthleteSession.readPlan(
+internal suspend fun CalendarEditSession.readPlan(
     folderId: Long,
     athleteId: String,
 ): PlanRead? {
@@ -47,14 +47,14 @@ internal suspend fun AthleteSession.readPlan(
         shared.settings,
         shared.applied,
         shared.appliedPlan,
-        shared.today?.toJavaLocalDate(),
+        shared.today,
         shared.sharedWith,
         shared.names,
     )
 }
 
 /** Whether [athleteId] has a run dated [today], their own today, after which today's workout stays (REQUEST 14). */
-internal suspend fun AthleteSession.ranToday(
+internal suspend fun CalendarEditSession.ranToday(
     today: LocalDate,
     athleteId: String,
-): Boolean = firstChangeableDay(today, athleteId) != today
+): Boolean = PlanRevision.firstChangeableDay(today, analysisActivities(today, today, athleteId = athleteId)) != today

@@ -78,12 +78,18 @@ internal class WriteHarness(
 
     /** Every IndexedDB `put` throws `QuotaExceededError` while [block] runs, so no transaction can commit a change. */
     suspend fun <T> withQuotaExceeded(block: suspend () -> T): T {
-        val original = failPuts()
+        val restore = exceedQuota()
         try {
             return block()
         } finally {
-            restorePuts(original)
+            restore()
         }
+    }
+
+    /** Every IndexedDB `put` throws `QuotaExceededError` until the returned function is called, for faults mid-write. */
+    fun exceedQuota(): () -> Unit {
+        val original = failPuts()
+        return { restorePuts(original) }
     }
 
     /** Opening any IndexedDB database throws `SecurityError` while [block] runs, as with blocked or disabled storage. */

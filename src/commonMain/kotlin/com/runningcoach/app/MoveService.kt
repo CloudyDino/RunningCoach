@@ -5,6 +5,7 @@ import com.runningcoach.data.EventUpdateDto
 import com.runningcoach.data.IntervalsApiException
 import com.runningcoach.data.MovedEventRecord
 import com.runningcoach.data.PlanRecord
+import com.runningcoach.data.WorkoutDto
 import com.runningcoach.data.WorkoutUpdateDto
 import com.runningcoach.domain.AcceptedDeviation
 import com.runningcoach.domain.CalendarEvent
@@ -30,10 +31,11 @@ import com.runningcoach.domain.formatDisplayDate
 import com.runningcoach.domain.sha256Hex
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
-import java.time.LocalDate
-import java.time.temporal.ChronoUnit
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.daysUntil
+import kotlinx.datetime.minus
+import kotlinx.datetime.plus
 
 /**
  * Moves a plan workout to another day, or swaps it with the one there, in place (move SPEC C1, REQUEST decision 2): the
@@ -41,7 +43,8 @@ import java.time.temporal.ChronoUnit
  * creating or removing an event. With AcceptService, the only caller of `IntervalsClient.updateEvent`.
  */
 class MoveService(
-    private val session: AthleteSession,
+    private val session: CalendarEditSession,
+    private val recovery: MoveRecovery? = defaultMoveRecovery(),
 ) {
     /** Whether [athleteId] may move folder [folderId]'s workout [workoutId] (AC 1–10). */
     suspend fun entryStatus(
@@ -56,9 +59,9 @@ class MoveService(
             when {
                 read == null || workout == null -> MoveEntryStatus.Failure(NOT_FOUND)
                 read.refusal != null || today == null -> MoveEntryStatus.Disabled(read.refusal ?: MoveCheck.NO_TIME_ZONE)
-                workout.date < today.toKotlinLocalDate() -> MoveEntryStatus.Disabled(MoveCheck.PAST)
+                workout.date < today -> MoveEntryStatus.Disabled(MoveCheck.PAST)
                 workout.kind == WorkoutKind.RACE -> MoveEntryStatus.Disabled(MoveCheck.RACE_FIXED)
-                workout.date == today.toKotlinLocalDate() &&
+                workout.date == today &&
                     session.ranToday(
                         today,
                         athleteId,
@@ -114,6 +117,7 @@ class MoveService(
             return MoveSaveResult.NotWritable(DEVIATION_NEEDED)
         }
         return session.writes.runOrBusy(athleteId, MoveSaveResult.Busy) {
+            if (recovery != null) return@runOrBusy saveRecovered(recovery, preview, accepted, reason, athleteId, selection)
             try {
                 saveExclusive(preview, accepted, reason, athleteId, selection)
             } catch (e: IntervalsApiException) {
@@ -137,45 +141,12 @@ class MoveService(
         athleteId: String,
         selection: Long,
     ): MoveSaveResult {
-        val read = session.readPlan(preview.folderId, athleteId) ?: return MoveSaveResult.NotWritable(NOT_FOUND)
-        read.refusal?.let { return MoveSaveResult.NotWritable(it) }
-        val fresh = checked(read, preview.sourceWorkoutId, preview.destination.toJavaLocalDate(), athleteId)
-        if (fresh.preview != preview) return MoveSaveResult.Stale(fresh.preview)
-        val check = fresh.preview.check
-        check.hardBlocks.firstOrNull()?.let { return MoveSaveResult.NotWritable(it) }
-        if (check.violations.isNotEmpty() && (!accepted || reason.isBlank())) return MoveSaveResult.NotWritable(DEVIATION_NEEDED)
-        val changes = check.changes
-        val swap = changes.size > 1
-        val workouts = read.workouts.associateBy { it.id }
-        val dates = read.plan.workouts.associate { it.workout.id to it.date.toJavaLocalDate() }
-        val events =
-            if (read.applied) {
-                changes.associate { it.receivingWorkoutId to fresh.slotEvent(dates.getValue(it.receivingWorkoutId), it.receivingWorkoutId) }
-            } else {
-                emptyMap()
+        val ready =
+            when (val prepared = prepare(preview, accepted, reason, athleteId)) {
+                is Prepared.Refused -> return prepared.result
+                is Prepared.Ready -> prepared
             }
-        if (events.values.any { it == null }) return MoveSaveResult.NotWritable(NO_EVENT)
-        // A swap writes each session's text into the other slot; a slot without one would keep its own.
-        if (swap &&
-            (changes.any { workouts.getValue(it.workoutId).description == null } || events.values.any { it?.description == null })
-        ) {
-            return MoveSaveResult.NotWritable(NO_DESCRIPTION)
-        }
-        val folderStart = checkNotNull(read.folder.startDate) { "A checked move's folder has a start" }.toJavaLocalDate()
-        // The source's own slot is written first, then the destination's (AC 80).
-        val moves =
-            changes
-                .sortedBy { it.receivingWorkoutId != preview.sourceWorkoutId }
-                .map { Move(it, workouts.getValue(it.workoutId), workouts.getValue(it.receivingWorkoutId), folderStart) }
-        val eventOf = { id: Long -> checkNotNull(events[id]) }
-        val eventWrites =
-            if (read.applied) {
-                moves.map { eventWrite(athleteId, it, eventOf(it.change.receivingWorkoutId), eventOf(it.change.workoutId), swap) }
-            } else {
-                emptyList()
-            }
-        val writes = moves.map { workoutWrite(read.folder.id, it, swap) } + eventWrites
-
+        val writes = ready.writes
         val written = mutableListOf<Write>()
         // The PUT out now, which a cancellation may have landed.
         var sending: Write? = null
@@ -211,11 +182,377 @@ class MoveService(
             throw e
         }
         // Every PUT landed: the move is recorded, even once cancelled, so the plan record holds what intervals.icu now does.
-        withContext(NonCancellable) { recordMove(read.folder.id, changes, check.violations, reason) }
+        withContext(NonCancellable) { recordMove(ready.read.folder.id, ready.changes, ready.violations, reason) }
             ?.let { return MoveSaveResult.Failure(PREFERENCES_CALL, it) }
-        val recorded = movedRecord(checkNotNull(read.record), changes, check.violations, reason)
-        return readBack(read, athleteId, moves, events.mapValues { eventOf(it.key) }, swap, recorded, fresh.events)
+        return readBack(ready.read, athleteId, ready.moves, ready.events, ready.swap, ready.recorded, ready.fresh.events)
     }
+
+    /** A move checked again under the lock: ready to write, or refused with nothing sent. */
+    private sealed interface Prepared {
+        class Refused(
+            val result: MoveSaveResult,
+        ) : Prepared
+
+        /** The [writes] in order, each moved slot's event as read ([events]), and the plan record once [recorded]. */
+        class Ready(
+            val read: PlanRead,
+            val fresh: Checked,
+            val changes: List<MoveChange>,
+            val violations: List<MoveViolation>,
+            val swap: Boolean,
+            val moves: List<Move>,
+            val events: Map<Long, EventDto>,
+            val writes: List<Write>,
+            val recorded: PlanRecord,
+        ) : Prepared
+    }
+
+    /** [saveExclusive]'s reads and checks, which send nothing. */
+    private suspend fun prepare(
+        preview: MovePreview,
+        accepted: Boolean,
+        reason: String,
+        athleteId: String,
+    ): Prepared {
+        val refused = { result: MoveSaveResult -> Prepared.Refused(result) }
+        val read = session.readPlan(preview.folderId, athleteId) ?: return refused(MoveSaveResult.NotWritable(NOT_FOUND))
+        read.refusal?.let { return refused(MoveSaveResult.NotWritable(it)) }
+        val fresh = checked(read, preview.sourceWorkoutId, preview.destination, athleteId)
+        if (fresh.preview != preview) return refused(MoveSaveResult.Stale(fresh.preview))
+        val check = fresh.preview.check
+        check.hardBlocks.firstOrNull()?.let { return refused(MoveSaveResult.NotWritable(it)) }
+        if (check.violations.isNotEmpty() && (!accepted || reason.isBlank())) return refused(MoveSaveResult.NotWritable(DEVIATION_NEEDED))
+        val changes = check.changes
+        val swap = changes.size > 1
+        val workouts = read.workouts.associateBy { it.id }
+        val dates = read.plan.workouts.associate { it.workout.id to it.date }
+        val events =
+            if (read.applied) {
+                changes.associate { it.receivingWorkoutId to fresh.slotEvent(dates.getValue(it.receivingWorkoutId), it.receivingWorkoutId) }
+            } else {
+                emptyMap()
+            }
+        if (events.values.any { it == null }) return refused(MoveSaveResult.NotWritable(NO_EVENT))
+        // A swap writes each session's text into the other slot; a slot without one would keep its own.
+        if (swap &&
+            (changes.any { workouts.getValue(it.workoutId).description == null } || events.values.any { it?.description == null })
+        ) {
+            return refused(MoveSaveResult.NotWritable(NO_DESCRIPTION))
+        }
+        val folderStart = checkNotNull(read.folder.startDate) { "A checked move's folder has a start" }
+        // The source's own slot is written first, then the destination's (AC 80).
+        val moves =
+            changes
+                .sortedBy { it.receivingWorkoutId != preview.sourceWorkoutId }
+                .map { Move(it, workouts.getValue(it.workoutId), workouts.getValue(it.receivingWorkoutId), folderStart) }
+        val eventOf = { id: Long -> checkNotNull(events[id]) }
+        val eventWrites =
+            if (read.applied) {
+                moves.map { eventWrite(athleteId, it, eventOf(it.change.receivingWorkoutId), eventOf(it.change.workoutId), swap) }
+            } else {
+                emptyList()
+            }
+        val writes = moves.map { workoutWrite(read.folder.id, it, swap) } + eventWrites
+        val recorded = movedRecord(checkNotNull(read.record), changes, check.violations, reason)
+        return Prepared.Ready(read, fresh, changes, check.violations, swap, moves, events.mapValues { eventOf(it.key) }, writes, recorded)
+    }
+
+    /**
+     * A browser [save] under the lock, with [recovery] holding the move from before its first read until its outcome is
+     * established: the plan slots are reserved, the move is checked again as on desktop, and its writes and events are
+     * recorded before the first PUT. Once one is sent the sequence is not stopped by another selection. A PUT that fails is
+     * read once: shown landed, the sequence goes on; otherwise nothing is restored or sent again and the move stays
+     * pending, for a fresh read to settle ([reconcile]) or, when it cannot tell, the user ([confirmCheckedMove]).
+     */
+    private suspend fun saveRecovered(
+        recovery: MoveRecovery,
+        preview: MovePreview,
+        accepted: Boolean,
+        reason: String,
+        athleteId: String,
+        selection: Long,
+    ): MoveSaveResult {
+        val slots =
+            preview.check.changes
+                .flatMap { listOf(it.workoutId, it.receivingWorkoutId) }
+                .distinct()
+        val pending =
+            try {
+                recovery.begin(athleteId, session.ownerId, preview.folderId, preview.sourceWorkoutId, preview.destination, slots)
+                    ?: return MoveSaveResult.NotWritable(PENDING_CALENDAR_EDIT)
+            } catch (e: CalendarEditRecoveryException) {
+                return MoveSaveResult.NotWritable(e.message.orEmpty())
+            }
+        val prepared =
+            try {
+                recovery.withPending(pending) { prepare(preview, accepted, reason, athleteId) }
+            } catch (e: IntervalsApiException) {
+                return released(recovery, pending, MoveSaveResult.Failure("${e.method} ${e.path}", "${e.message} Nothing was written."))
+            } catch (e: PreferencesException) {
+                return released(recovery, pending, MoveSaveResult.Failure(PREFERENCES_CALL, "${e.message} Nothing was written."))
+            }
+        val ready =
+            when (prepared) {
+                is Prepared.Refused -> return released(recovery, pending, prepared.result)
+                is Prepared.Ready -> prepared
+            }
+        val first = ready.writes.first()
+        if (session.selectedAthleteId.value != athleteId || session.selectionEpoch != selection) {
+            return released(
+                recovery,
+                pending,
+                MoveSaveResult.Failure(first.call, "${first.call} was not sent: $SWITCHED Nothing was written."),
+            )
+        }
+        val record = checkNotNull(ready.read.record)
+        val next =
+            pending.copy(
+                swap = ready.swap,
+                workoutPuts = ready.writes.mapNotNull { it.workoutPut },
+                eventPuts = ready.writes.mapNotNull { it.eventPut },
+                recordBefore = MoveBookkeeping(record.movedWorkouts, record.acceptedDeviations),
+                recordAfter = MoveBookkeeping(ready.recorded.movedWorkouts, ready.recorded.acceptedDeviations),
+            )
+        val sending =
+            try {
+                recovery.expand(pending, next) ?: return released(recovery, pending, MoveSaveResult.NotWritable(PENDING_CALENDAR_EDIT))
+            } catch (e: CalendarEditRecoveryException) {
+                // Either record may have been stored, and nothing was sent: whichever it is is released now.
+                val released = withContext(NonCancellable) { finish(recovery, next) || finish(recovery, pending) }
+                if (released) return MoveSaveResult.NotWritable("${e.message} Nothing was written.")
+                return MoveSaveResult.Failure(PREFERENCES_CALL, "${e.message} Nothing was written. $UNRELEASED", uncertain = true)
+            }
+        return recovery.withPending(sending) { sendRecorded(recovery, sending, ready, athleteId) }
+    }
+
+    /** [saveRecovered]'s PUTs, bookkeeping and read-back, with [pending] recording them; released only once verified. */
+    private suspend fun sendRecorded(
+        recovery: MoveRecovery,
+        pending: PendingMove,
+        ready: Prepared.Ready,
+        athleteId: String,
+    ): MoveSaveResult {
+        for (write in ready.writes) {
+            try {
+                write.send()
+            } catch (e: IntervalsApiException) {
+                // A failed PUT may still land: one read showing it landed lets the rest go on, and nothing is sent again.
+                if (runCatchingApi { write.landed() } == true) continue
+                return MoveSaveResult.Failure(write.call, "${write.call} failed (${e.message}). $PENDING_CALENDAR_EDIT", uncertain = true)
+            }
+        }
+        if (!recordSettled(pending)) {
+            return MoveSaveResult.Failure(
+                PREFERENCES_CALL,
+                "The move was written, but its plan record could not be stored. $PENDING_CALENDAR_EDIT",
+                uncertain = true,
+            )
+        }
+        return when (
+            val result =
+                readBack(
+                    ready.read,
+                    athleteId,
+                    ready.moves,
+                    ready.events,
+                    ready.swap,
+                    ready.recorded,
+                    ready.fresh.events,
+                )
+        ) {
+            is MoveSaveResult.Success ->
+                if (finish(recovery, pending)) {
+                    result
+                } else {
+                    MoveSaveResult.Failure(PREFERENCES_CALL, "The move was written and read back. $PENDING_CALENDAR_EDIT", uncertain = true)
+                }
+            is MoveSaveResult.VerificationFailed -> result.copy(warning = PENDING_CALENDAR_EDIT)
+            is MoveSaveResult.Failure -> result.copy(message = "${result.message} $PENDING_CALENDAR_EDIT", uncertain = true)
+            else -> result
+        }
+    }
+
+    /**
+     * Stores [pending]'s bookkeeping in its plan record, the moved workouts and accepted deviations as the move records
+     * them, unless the record already holds it; false when it could not be stored, or the record holds neither what the
+     * move found nor what it records.
+     */
+    private suspend fun recordSettled(pending: PendingMove): Boolean {
+        val before = checkNotNull(pending.recordBefore)
+        val after = checkNotNull(pending.recordAfter)
+        val key = pending.folderId.toString()
+        var held = false
+        try {
+            retryingUpdate(recovery != null) {
+                session.verificationPreferences.preferencesIo("write") { store ->
+                    store.update { p ->
+                        held = false
+                        val record = p.plans[key] ?: return@update p
+                        when (MoveBookkeeping(record.movedWorkouts, record.acceptedDeviations)) {
+                            after -> p.also { held = true }
+                            before -> {
+                                held = true
+                                val moved = record.copy(movedWorkouts = after.movedWorkouts, acceptedDeviations = after.acceptedDeviations)
+                                p.copy(plans = p.plans + (key to moved))
+                            }
+                            else -> p
+                        }
+                    }
+                }
+            }
+        } catch (e: PreferencesException) {
+            session.calendarEditLog("Move ${pending.id} not recorded: ${e.message}")
+            return false
+        }
+        return held
+    }
+
+    private suspend fun finish(
+        recovery: MoveRecovery,
+        pending: PendingMove,
+    ): Boolean =
+        try {
+            recovery.finish(pending)
+        } catch (e: CalendarEditRecoveryException) {
+            false
+        }
+
+    /** [result] of a move that sent nothing, once [pending] is released; an unreleased one the next reconcile releases. */
+    private suspend fun released(
+        recovery: MoveRecovery,
+        pending: PendingMove,
+        result: MoveSaveResult,
+    ): MoveSaveResult {
+        if (!finish(recovery, pending)) session.calendarEditLog("Move ${pending.id} sent nothing but stays reserved until reconciled")
+        return result
+    }
+
+    /**
+     * The browser moves whose outcome is not yet established, [athleteId]'s or, when null, every athlete's; none on
+     * desktop.
+     */
+    suspend fun pendingMoves(athleteId: String? = null): PendingEdits<PendingMove> =
+        try {
+            PendingEdits.Listed(recovery?.pending(athleteId).orEmpty())
+        } catch (e: CalendarEditRecoveryException) {
+            PendingEdits.Failure(e.message.orEmpty())
+        }
+
+    /**
+     * Settles every athlete's pending browser moves from fresh reads, each under that athlete's write lock and with GET
+     * requests only: one that sent nothing is released, and one whose every write reads back as sent is recorded and
+     * released. Any other stays pending, as a request may still arrive; [confirmCheckedMove] releases it once the user
+     * has checked intervals.icu. Desktop has none.
+     */
+    suspend fun reconcile(): List<PendingEditResult> {
+        val recovery = recovery ?: return emptyList()
+        val athletes =
+            when (val listed = pendingMoves()) {
+                is PendingEdits.Failure -> return listOf(PendingEditResult.Failure(listed.message))
+                is PendingEdits.Listed -> listed.pending.map { it.athleteId }.distinct()
+            }
+        return athletes.flatMap { athleteId ->
+            session.writes.runOrBusy(athleteId, listOf(PendingEditResult.Busy)) {
+                val pending =
+                    try {
+                        recovery.pending(athleteId)
+                    } catch (e: CalendarEditRecoveryException) {
+                        return@runOrBusy listOf(PendingEditResult.Failure(e.message.orEmpty()))
+                    }
+                pending.map { settle(recovery, it, checked = false) }
+            }
+        }
+    }
+
+    /**
+     * Only after the user has checked intervals.icu and accepts that the request could still arrive: releases pending move
+     * [id] with no write, under its athlete's write lock, recording it first when every write reads back as sent. The
+     * calendar is then reviewed again from what intervals.icu holds.
+     */
+    suspend fun confirmCheckedMove(id: String): PendingEditResult {
+        val recovery = recovery ?: return PendingEditResult.NotPending
+        val athleteId =
+            when (val listed = pendingMoves()) {
+                is PendingEdits.Failure -> return PendingEditResult.Failure(listed.message)
+                is PendingEdits.Listed -> listed.pending.firstOrNull { it.id == id }?.athleteId ?: return PendingEditResult.NotPending
+            }
+        return session.writes.runOrBusy(athleteId, PendingEditResult.Busy) {
+            val pending =
+                try {
+                    recovery.pending(athleteId).firstOrNull { it.id == id }
+                } catch (e: CalendarEditRecoveryException) {
+                    return@runOrBusy PendingEditResult.Failure(e.message.orEmpty())
+                }
+            pending?.let { settle(recovery, it, checked = true) } ?: PendingEditResult.NotPending
+        }
+    }
+
+    private suspend fun settle(
+        recovery: MoveRecovery,
+        pending: PendingMove,
+        checked: Boolean,
+    ): PendingEditResult = recovery.withPending(pending) { settleExclusive(recovery, pending, checked) }
+
+    private suspend fun settleExclusive(
+        recovery: MoveRecovery,
+        pending: PendingMove,
+        checked: Boolean,
+    ): PendingEditResult {
+        val unreleased = PendingEditResult.Failure(PENDING_CALENDAR_EDIT)
+        if (!pending.sending) return if (finish(recovery, pending)) PendingEditResult.Released else unreleased
+        val workouts: List<WorkoutDto>
+        val events: List<EventDto>
+        try {
+            workouts = session.client.getWorkouts(pending.ownerId, pending.folderId)
+            val dates = pending.eventPuts.flatMap { listOf(it.from, it.to) }
+            events = if (dates.isEmpty()) emptyList() else session.client.getEvents(pending.athleteId, dates.min(), dates.max())
+        } catch (e: IntervalsApiException) {
+            return PendingEditResult.Failure("Couldn't read intervals.icu: ${e.message}")
+        }
+        val workoutStates =
+            pending.workoutPuts.map { put ->
+                val read = workouts.firstOrNull { it.id == put.workoutId }
+                "workout ${put.workoutId}" to putState(read?.holds(put.after), read?.holds(put.before))
+            }
+        val eventStates =
+            pending.eventPuts.map { put ->
+                val read = events.firstOrNull { it.id == put.eventId }
+                "event ${put.eventId}" to putState(read?.holds(put.after, pending.swap), read?.holds(put.before, pending.swap))
+            }
+        val states = workoutStates + eventStates
+        // An event read back without its plan link, or not read back, is mapped to its slot, as after a save (AC 101, 105).
+        val unlinked =
+            pending.eventPuts
+                .filter { put ->
+                    events.firstOrNull { it.id == put.eventId }?.let { it.planFolderId == null || it.planWorkoutId == null }
+                        ?: true
+                }.associate { it.eventId to it.slotId }
+        if (states.all { it.second == SENT }) {
+            if (!recordSettled(pending)) return PendingEditResult.Failure("The move landed, but its plan record could not be stored.")
+            mapMoved(pending.folderId, pending.athleteId, unlinked)?.let { session.calendarEditLog("Move ${pending.id}:$it") }
+            return if (finish(recovery, pending)) PendingEditResult.Settled else unreleased
+        }
+        if (!checked) return PendingEditResult.Unresolved(PENDING_CALENDAR_EDIT, pending.id)
+        mapMoved(
+            pending.folderId,
+            pending.athleteId,
+            unlinked,
+        )?.let { return PendingEditResult.Failure("Move ${pending.id} not released:$it") }
+        if (!finish(recovery, pending)) return unreleased
+        val found = states.joinToString { (what, state) -> "$what $state" }
+        return PendingEditResult.Checked("Read back: $found. Fix any that disagree in intervals.icu. $CHECKED_CALENDAR_EDIT")
+    }
+
+    /** How a pending PUT's object reads back: as sent, as before, or otherwise (changed or missing). */
+    private fun putState(
+        sent: Boolean?,
+        before: Boolean?,
+    ): String =
+        when {
+            sent == true -> SENT
+            before == true -> AS_BEFORE
+            else -> OTHERWISE
+        }
 
     /**
      * Stores in folder [folderId]'s record, once the writes landed, the move as [movedRecord] records it, every other
@@ -229,7 +566,7 @@ class MoveService(
     ): String? {
         val key = folderId.toString()
         return try {
-            session.services.preferencesIo("write") { store ->
+            session.verificationPreferences.preferencesIo("write") { store ->
                 store.update { p ->
                     val record = p.plans[key] ?: return@update p
                     p.copy(plans = p.plans + (key to movedRecord(record, changes, violations, reason)))
@@ -328,7 +665,7 @@ class MoveService(
                 val head = "The move stopped${sending?.let { " during ${it.call}" }.orEmpty()} (${cause::class.simpleName})."
                 restored(call, head, written + listOfNotNull(mayHaveLanded), all)
             }
-        session.services.logger("Move save stopped: ${failure.message}")
+        session.calendarEditLog("Move save stopped: ${failure.message}")
     }
 
     /**
@@ -380,10 +717,10 @@ class MoveService(
                 expectedWorkoutCount = read.workouts.count { it.id !in recorded.recordedDeletions },
                 method = read.plan.method,
                 appliedPlan = read.appliedPlan,
-                requestedStartDate = recorded.requestedStartDate?.let(kotlinx.datetime.LocalDate::parse),
-                raceDate = recorded.goalRaceDate?.let(kotlinx.datetime.LocalDate::parse),
+                requestedStartDate = recorded.requestedStartDate?.let(LocalDate::parse),
+                raceDate = recorded.goalRaceDate?.let(LocalDate::parse),
                 futureEvents = eventsBack.map(DtoMapping::event).takeIf { read.applied },
-                today = checkNotNull(read.today) { "A move is saved only with the athlete's today" }.toKotlinLocalDate(),
+                today = checkNotNull(read.today) { "A move is saved only with the athlete's today" },
                 scope =
                     VerificationScope.AfterMove(
                         WorkoutClassifier.longRunShareViolations(read.plan, intent).size,
@@ -465,10 +802,12 @@ class MoveService(
         val key = folderId.toString()
         val moved = events.mapValues { (_, workoutId) -> MovedEventRecord(workoutId, athleteId) }
         return try {
-            session.services.preferencesIo("write") { store ->
-                store.update { p ->
-                    val record = p.plans[key] ?: return@update p
-                    p.copy(plans = p.plans + (key to record.copy(movedEvents = record.movedEvents + moved)))
+            retryingUpdate(recovery != null) {
+                session.verificationPreferences.preferencesIo("write") { store ->
+                    store.update { p ->
+                        val record = p.plans[key] ?: return@update p
+                        p.copy(plans = p.plans + (key to record.copy(movedEvents = record.movedEvents + moved)))
+                    }
                 }
             }
             null
@@ -484,10 +823,13 @@ class MoveService(
         val slot: PlanWorkout,
         folderStart: LocalDate,
     ) {
-        val toDay: Int = ChronoUnit.DAYS.between(folderStart, change.to.toJavaLocalDate()).toInt()
+        val toDay: Int = folderStart.daysUntil(change.to)
     }
 
-    /** One PUT of the sequence: how it is [send]t, restored, and read back to tell whether it [landed]. */
+    /**
+     * One PUT of the sequence: how it is [send]t, restored, and read back to tell whether it [landed]; as a browser move
+     * records it, a [workoutPut] or an [eventPut].
+     */
     private class Write(
         val call: String,
         val label: String,
@@ -496,6 +838,8 @@ class MoveService(
         val send: suspend () -> Unit,
         val restore: suspend () -> Unit,
         val landed: suspend () -> Boolean,
+        val workoutPut: PendingWorkoutPut? = null,
+        val eventPut: PendingEventPut? = null,
     )
 
     /**
@@ -536,10 +880,12 @@ class MoveService(
             send = { session.client.updateWorkout(ownerId, slot.id, body) },
             restore = { session.client.updateWorkout(ownerId, slot.id, original) },
             landed = {
-                session.client.getWorkouts(ownerId, folderId).firstOrNull { it.id == slot.id }?.let {
-                    it.day == (body.day ?: it.day) && it.name == body.name && it.description == body.description
-                } == true
+                session.client
+                    .getWorkouts(ownerId, folderId)
+                    .firstOrNull { it.id == slot.id }
+                    ?.holds(body) == true
             },
+            workoutPut = PendingWorkoutPut(slot.id, body, original),
         )
     }
 
@@ -555,7 +901,7 @@ class MoveService(
         from: EventDto,
         swap: Boolean,
     ): Write {
-        val shift = ChronoUnit.DAYS.between(move.change.from.toJavaLocalDate(), move.change.to.toJavaLocalDate())
+        val shift = move.change.from.daysUntil(move.change.to)
         val folderId = event.planFolderId
         val workoutId = event.planWorkoutId
         val body =
@@ -588,21 +934,28 @@ class MoveService(
             landed = {
                 session.client
                     .getEvents(athleteId, dates.min(), dates.max())
-                    .firstOrNull {
-                        it.id ==
-                            event.id
-                    }?.let {
-                        if (swap) it.name == body.name && it.description == body.description else it.startDateLocal == body.startDateLocal
-                    } == true
+                    .firstOrNull { it.id == event.id }
+                    ?.holds(body, swap) == true
             },
+            eventPut = PendingEventPut(event.id, move.change.receivingWorkoutId, move.change.from, move.change.to, body, original),
         )
     }
+
+    /** Whether this workout, read back, holds what [body] sends. */
+    private fun WorkoutDto.holds(body: WorkoutUpdateDto): Boolean =
+        day == (body.day ?: day) && name == body.name && description == body.description
+
+    /** Whether this event, read back, holds what [body] sends: a swap's text, or a move's start. */
+    private fun EventDto.holds(
+        body: EventUpdateDto,
+        swap: Boolean,
+    ): Boolean = if (swap) name == body.name && description == body.description else startDateLocal == body.startDateLocal
 
     /** [local], a `YYYY-MM-DDThh:mm:ss` date-time, [days] later at the same time of day. */
     private fun shifted(
         local: String,
-        days: Long,
-    ): String = LocalDate.parse(local.take(DATE_LENGTH)).plusDays(days).toString() + local.drop(DATE_LENGTH)
+        days: Int,
+    ): String = LocalDate.parse(local.take(DATE_LENGTH)).plus(days, DateTimeUnit.DAY).toString() + local.drop(DATE_LENGTH)
 
     /** Why [this] plan's workouts may not be moved, if so (AC 6–8, 10). */
     private val PlanRead.refusal: String?
@@ -634,7 +987,7 @@ class MoveService(
                 .filter { it.workoutId == workoutId }
                 .singleOrNull()
                 ?.event
-                ?.takeIf { DtoMapping.event(it).date == date.toKotlinLocalDate() }
+                ?.takeIf { DtoMapping.event(it).date == date }
     }
 
     /** The athlete's [event] of plan slot [workoutId]: by its plan link, or for one without a link by the plan record's map. */
@@ -661,27 +1014,26 @@ class MoveService(
         val sourceDate =
             plan.workouts
                 .firstOrNull { it.workout.id == sourceWorkoutId }
-                ?.date
-                ?.toJavaLocalDate() ?: destination
+                ?.date ?: destination
         val dates = setOf(sourceDate, destination)
         // As far back as the analysis reads, so an external plan's history basis sees the same spans (AC 64).
-        val first = minOf(today.minusDays(ANALYSIS_EVENTS_BACK_DAYS), sourceDate, destination)
+        val first = minOf(today.minus(ANALYSIS_EVENTS_BACK_DAYS, DateTimeUnit.DAY), sourceDate, destination)
         val raw =
             session.client.getEvents(
                 athleteId,
-                first.minusDays(EventSpans.READ_LOOKBACK_DAYS).toKotlinLocalDate(),
-                maxOf(sourceDate, destination).toKotlinLocalDate(),
+                first.minus(EventSpans.READ_LOOKBACK_DAYS, DateTimeUnit.DAY),
+                maxOf(sourceDate, destination),
             )
         val events = raw.map(DtoMapping::event)
         // Only the moved sessions' dates are judged for availability, and only the destination for a race.
         val spans =
             (EventSpans.spans(events) + DtoMapping.awaySpans(read.settings.awayPeriods)).filter { s ->
-                dates.any { s.covers(it.toKotlinLocalDate()) }
+                dates.any { s.covers(it) }
             }
-        val races = events.filter { it.category in RACE_CATEGORIES && destination.toKotlinLocalDate() in it.date..it.lastDate }
+        val races = events.filter { it.category in RACE_CATEGORIES && destination in it.date..it.lastDate }
         val slots =
             plan.workouts
-                .filter { it.workout.id == sourceWorkoutId || it.date == destination.toKotlinLocalDate() }
+                .filter { it.workout.id == sourceWorkoutId || it.date == destination }
                 .map { it.workout.id }
                 .toSet()
         // A plan workout's event names its slot by its plan link, or, once a move dropped the link, by the plan record's
@@ -699,13 +1051,13 @@ class MoveService(
             MoveCheckInput(
                 plan = plan,
                 sourceWorkoutId = sourceWorkoutId,
-                destination = destination.toKotlinLocalDate(),
-                today = today.toKotlinLocalDate(),
+                destination = destination,
+                today = today,
                 timeZoneValid = true,
                 completedRunToday = today in dates && session.ranToday(today, athleteId),
                 calendarSpans = spans,
                 raceEvents = races,
-                raceDate = record.goalRaceDate?.let(kotlinx.datetime.LocalDate::parse),
+                raceDate = record.goalRaceDate?.let(LocalDate::parse),
                 intent = record.takeUnless { it.external }?.let(DtoMapping::planIntent) ?: PlanIntent.NONE,
                 external = record.external,
                 runsPerWeek = runsPerWeek(record, plan),
@@ -715,7 +1067,7 @@ class MoveService(
                 // first week alike); an external plan's is the athlete's history, as the analysis builds it.
                 basis =
                     if (record.external) {
-                        historyBasis(session.basisActivities(athleteId, today), today.toKotlinLocalDate(), unit, read.settings, events)
+                        historyBasis(session.analysisBasisActivities(athleteId, today), today, unit, read.settings, events)
                     } else {
                         record.basis?.let(DtoMapping::progressionBasis) ?: ProgressionBasis()
                     },
@@ -726,7 +1078,7 @@ class MoveService(
         // The accepted deviations that apply now and involve a moved session lapse once it is on its new date (AC 126).
         val moved = check.changes.map { it.workoutId }.toSet()
         val lapsing = PlanDeviations.live(DtoMapping.acceptedDeviations(record), plan).filter { d -> d.involved.keys.any { it in moved } }
-        val preview = MovePreview(read.folder.id, athleteId, sourceWorkoutId, destination.toKotlinLocalDate(), check, fingerprint, lapsing)
+        val preview = MovePreview(read.folder.id, athleteId, sourceWorkoutId, destination, check, fingerprint, lapsing)
         return Checked(preview, events, slotEvents)
     }
 
@@ -744,6 +1096,11 @@ class MoveService(
             "This workout's calendar event wasn't found on its date, so the move would leave the calendar out of step; check it " +
                 "in intervals.icu."
         const val NO_DESCRIPTION = "A workout without a description can't be swapped; give it one in intervals.icu first."
+
+        private const val UNRELEASED = "Its browser safety record could not be released; reconcile it before retrying."
+        private const val SENT = "as moved"
+        private const val AS_BEFORE = "as before"
+        private const val OTHERWISE = "changed or missing"
 
         /** Why a move stopped part-way: the athlete it was for is no longer the selected one. */
         const val SWITCHED = "another athlete was selected during the save."

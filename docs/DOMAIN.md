@@ -824,6 +824,19 @@ move again under the athlete's write lock and stops, with a fresh preview, if an
   in place, as for any workout of the applied plan (see the `day` trap); nothing re-applies the plan, so no event is
   added twice. app default (no book source)
 
+**Browser recovery.** A move is reserved in the browser's write journal before its first read: its plan slots' folder
+workouts and the plan record, the only preferences it writes. Once checked, the reservation adds each event it writes,
+by its plan link, and records every PUT with the fields it sends and replaces, before the first is sent; if that record
+fails, the reservation is released, as nothing was sent. A PUT that fails is read once: shown landed, the move goes on;
+otherwise nothing is restored or sent again, and the move stays pending, blocking any other write to those slots, events
+and plan record and that plan's previews; previews of other plans and athletes go on. A swap is four PUTs, so it can
+stop part-way. The next review settles every athlete's pending moves, each under that athlete's write lock, from GET
+requests alone: nothing sent releases it, and every write reading back as sent records the move (moved workouts,
+deviations and the event map, applied once) and releases it. Anything else stays pending until the user checks
+intervals.icu and confirms; the app then maps any written event that lost its plan link, releases the move with no
+write, lists each object as moved, as before or changed, and warns that the original request could still arrive. Desktop
+keeps the restore behaviour above. app default (no book source)
+
 **Manual check M3** (for the user to run in intervals.icu, on a scratch synthetic athlete only; never run by the tests):
 apply a small plan built by the app, then (1) move one future workout to an empty date and confirm the event keeps its
 id, has the new date, keeps both `plan_folder_id` and `plan_workout_id`, and the folder workout's `day` moved with it;
@@ -840,12 +853,16 @@ Note the `units` intervals.icu returns in the workout's `workout_doc` pace targe
 plan this way before relying on it.
 
 Source: [MoveCheck.kt](/src/commonMain/kotlin/com/runningcoach/domain/MoveCheck.kt),
-[MoveService.kt](/src/main/kotlin/com/runningcoach/app/MoveService.kt),
+[MoveService.kt](/src/commonMain/kotlin/com/runningcoach/app/MoveService.kt),
+[MoveRecovery.kt](/src/commonMain/kotlin/com/runningcoach/app/MoveRecovery.kt),
+[BrowserMoveRecovery.kt](/src/wasmJsMain/kotlin/com/runningcoach/app/BrowserMoveRecovery.kt),
 [PlanDeviation.kt](/src/main/kotlin/com/runningcoach/domain/PlanDeviation.kt),
 [PlanVerifier.kt](/src/commonMain/kotlin/com/runningcoach/domain/PlanVerifier.kt)
 Test: [MoveCheckTest.kt](/src/test/kotlin/com/runningcoach/domain/MoveCheckTest.kt),
 [MoveServiceTest.kt](/src/test/kotlin/com/runningcoach/app/MoveServiceTest.kt),
-[PlanVerifierTest.kt](/src/test/kotlin/com/runningcoach/domain/PlanVerifierTest.kt)
+[PlanVerifierTest.kt](/src/test/kotlin/com/runningcoach/domain/PlanVerifierTest.kt),
+[CalendarEditWritePathTest.kt](/src/wasmJsTest/kotlin/com/runningcoach/testing/CalendarEditWritePathTest.kt),
+[BrowserCalendarEditsTest.kt](/src/wasmJsTest/kotlin/com/runningcoach/app/BrowserCalendarEditsTest.kt)
 
 ## Deleting workouts
 
@@ -902,6 +919,22 @@ without a valid time zone. Past workouts stay missed; there is no skip and no un
   realigned plan carries no deletion, and its preview lists no dropped "Deleted workout" deviation. app default (no
   book source)
 
+**Browser recovery.** A deletion is reserved in the browser's write journal before its first read: the folder workout,
+its calendar event by its plan link, and the plan record. Before each removal is sent the journal records which one may
+be in flight, the calendar event's or the folder workout's; if recording the first fails, the reservation is released,
+as nothing was sent. A removal whose outcome stays unknown is never sent again: it stays pending, and an event still
+there no longer drops the pending deletion, since the request could still arrive. Nothing runs past a cancellation; the
+recorded phase covers a closed or crashed tab instead. The next review settles every athlete's pending deletions, each
+under that athlete's write lock, from GET requests alone: nothing sent releases it, an event found gone records the
+deletion as above (then **Retry** removes the folder workout), and a folder workout found gone completes it. When
+intervals.icu no longer lists its plan folder, it is settled once its event and folder workout are both gone, and
+otherwise released only by the user's confirmation. Anything else stays pending until the user checks intervals.icu and
+confirms: an event still there then drops the pending deletion, a folder workout still there is left for Retry, and the
+app warns that the original request could still arrive. Unfinished deletions the plan records hold without a browser
+reservation, such as one imported from desktop, are then settled as on desktop, each reserved while it is read and
+released however that ends. Each plan's record is read on its own for that, so a pending write elsewhere does not hold
+it back; a plan with a pending write of its own waits for it. app default (no book source)
+
 **Manual check M5, items 6 and 7** (for the user to run in intervals.icu, on a scratch synthetic athlete only; never run
 by the tests): (6) delete a future workout of an applied app plan and confirm both the calendar event and the folder
 workout are gone; on another workout, delete only the event in intervals.icu and confirm the folder workout stays, and
@@ -909,12 +942,14 @@ the other way round, so neither removal takes the other with it; (7) accept a su
 plan and confirm only that folder workout and its event change, the event keeping its id, date and plan links, and
 the deleted workout stays gone. Accept never re-applies a plan, so this item no longer gates it.
 
-Source: [WorkoutDeleteService.kt](/src/main/kotlin/com/runningcoach/app/WorkoutDeleteService.kt),
+Source: [WorkoutDeleteService.kt](/src/commonMain/kotlin/com/runningcoach/app/WorkoutDeleteService.kt),
+[WorkoutDeleteRecovery.kt](/src/commonMain/kotlin/com/runningcoach/app/WorkoutDeleteRecovery.kt),
 [DeleteCheck.kt](/src/commonMain/kotlin/com/runningcoach/domain/DeleteCheck.kt),
 [AnalysisService.kt](/src/commonMain/kotlin/com/runningcoach/app/AnalysisService.kt)
 Test: [WorkoutDeleteServiceTest.kt](/src/test/kotlin/com/runningcoach/app/WorkoutDeleteServiceTest.kt),
 [PlanDeletionRecordTest.kt](/src/test/kotlin/com/runningcoach/app/PlanDeletionRecordTest.kt),
-[CalendarDeleteHolderTest.kt](/src/test/kotlin/com/runningcoach/ui/CalendarDeleteHolderTest.kt)
+[CalendarDeleteHolderTest.kt](/src/test/kotlin/com/runningcoach/ui/CalendarDeleteHolderTest.kt),
+[CalendarEditWritePathTest.kt](/src/wasmJsTest/kotlin/com/runningcoach/testing/CalendarEditWritePathTest.kt)
 
 ## Availability from the calendar
 
