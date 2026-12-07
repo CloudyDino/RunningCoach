@@ -397,7 +397,7 @@ class RealignerTest {
                     it.minusDays(14).toKotlinLocalDate() >= layoff.first
             }
         assertEquals(expected, shifted.workouts.map { it.date })
-        assertEquals(mondayOnOrBefore(tomorrow), shifted.folder.startDate)
+        assertEquals(mondayOnOrBefore(tomorrow), shifted.folder.startDate?.toJavaLocalDate())
         val window = assertNotNull(GradedReturn.window(layoff))
         val mean = 7 * RUN_MILES * METERS_PER_MILE
         val capped = shifted.workouts.filter { window.covers(it.date.toKotlinLocalDate()) }

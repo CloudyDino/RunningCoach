@@ -134,7 +134,9 @@ object Realigner {
         val layoff = LayoffRule.layoff(input)
         val race = if (type.hasRace) raceDate ?: checkNotNull(input.raceDate) { "A Race plan has a race date" } else null
         // Rebuild comes first, so it is the option taken unless Shift later is asked for (too-hard SPEC AC 1–3).
-        val shiftable = layoff != null && layoff.first.toJavaLocalDate() >= (plan.requestedStartDate ?: checkNotNull(plan.folder.startDate))
+        val shiftable =
+            layoff != null &&
+                layoff.first.toJavaLocalDate() >= (plan.requestedStartDate ?: checkNotNull(plan.folder.startDate).toJavaLocalDate())
         val options =
             if (type.hasRace) emptyList() else listOfNotNull(RealignOption.REBUILD, RealignOption.SHIFT_LATER.takeIf { shiftable })
         val taken = option?.takeIf { it in options } ?: options.firstOrNull()
@@ -305,7 +307,7 @@ object Realigner {
         val held =
             input.planIntent
                 .copy(awayStretches = (input.planIntent.awayStretches + around.awayStretches()).distinct())
-                .heldWeekIndexes(checkNotNull(plan.folder.startDate).toKotlinLocalDate(), plan.requestedStartDate?.toKotlinLocalDate())
+                .heldWeekIndexes(checkNotNull(plan.folder.startDate), plan.requestedStartDate?.toKotlinLocalDate())
         val vPre =
             around.earlierStretches
                 .mapNotNull { stretch ->
@@ -415,7 +417,7 @@ object Realigner {
         start: LocalDate,
     ): Int {
         val monday = mondayOnOrBefore(start)
-        val lastWeek = checkNotNull(plan.folder.startDate).plusWeeks(plan.weekCount - 1L)
+        val lastWeek = checkNotNull(plan.folder.startDate).toJavaLocalDate().plusWeeks(plan.weekCount - 1L)
         return maxOf(weekIndexFrom(monday, lastWeek) + 1 - leadInWeeks(monday, start), PlanRequestValidator.BASE_WEEKS.first)
     }
 
@@ -437,7 +439,7 @@ object Realigner {
         val first = input.firstChangeableDay
         val start = mondayOnOrBefore(first)
         val shift = DAYS_PER_WEEK.toLong() * Math.ceilDiv(layoff.days, DAYS_PER_WEEK)
-        val folder = FolderSnapshot(GeneratedPlan.PREVIEW_FOLDER_ID, plan.folder.name, start)
+        val folder = FolderSnapshot(GeneratedPlan.PREVIEW_FOLDER_ID, plan.folder.name, start.toKotlinLocalDate())
         val read = { workouts: List<PlanWorkout> ->
             WorkoutClassifier.classify(
                 folder,

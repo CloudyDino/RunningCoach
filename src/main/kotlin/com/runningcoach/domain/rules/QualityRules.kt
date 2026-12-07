@@ -31,6 +31,7 @@ import com.runningcoach.domain.formatShortDate
 import com.runningcoach.domain.hasLabel
 import com.runningcoach.domain.label
 import com.runningcoach.domain.weekIndexFrom
+import kotlinx.datetime.toJavaLocalDate
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -143,7 +144,7 @@ internal object QualityRules {
         val plan = input.plan ?: return emptyList()
         if (!input.planIntent.planType.hasRace) return emptyList()
         val raceDate = input.raceDate ?: return emptyList()
-        val start = plan.folder.startDate ?: return emptyList()
+        val start = plan.folder.startDate?.toJavaLocalDate() ?: return emptyList()
         if (!Rule.R4.appliesTo(plan.method.id)) return emptyList()
         val t = plan.paces[Zone.T]
         val raceWeek = weekIndexFrom(start, raceDate)
@@ -195,7 +196,10 @@ internal object QualityRules {
         val qualityZones = if (method.id == MethodId.DANIELS) setOf(Zone.T, Zone.I) else setOf(Zone.SUB_T)
         val allowed = method.maxQualitySessionsPerWeek(input.runsPerWeek)
         return (0 until plan.weekCount).flatMap { i ->
-            val weekStart = plan.folder.startDate?.plusDays(DAYS_PER_WEEK * i.toLong())
+            val weekStart =
+                plan.folder.startDate
+                    ?.toJavaLocalDate()
+                    ?.plusDays(DAYS_PER_WEEK * i.toLong())
             plan
                 .week(i)
                 .filter { w -> w.kind != WorkoutKind.RACE && w.zoneDistanceM.keys.any { it in qualityZones } }

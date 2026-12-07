@@ -15,6 +15,7 @@ import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.VerificationScope
 import com.runningcoach.domain.folderWorkouts
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 import java.util.Collections
@@ -142,7 +143,7 @@ data class FolderToWrite(
         ): FolderToWrite =
             FolderToWrite(
                 name = plan.folder.name,
-                folderStart = checkNotNull(plan.folder.startDate) { "A plan to write starts on a Monday" },
+                folderStart = checkNotNull(plan.folder.startDate) { "A plan to write starts on a Monday" }.toJavaLocalDate(),
                 startDate = checkNotNull(plan.requestedStartDate) { "A plan to write has its requested start" },
                 workouts = plan.folderWorkouts(),
                 method = plan.method,

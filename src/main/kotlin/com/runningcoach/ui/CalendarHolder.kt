@@ -1128,7 +1128,7 @@ class CalendarHolder(
         val calendar = folder?.let { f -> CalendarMapper.folderCalendar(f, workouts) }
         // Only those that apply: a deviation lapses while a workout it involves is on another date than the one stored
         // (move SPEC AC 126).
-        val dates = (calendar as? FolderCalendar.Aligned)?.dated.orEmpty().associate { (w, date) -> w.id to date }
+        val dates = (calendar as? FolderCalendar.Aligned)?.dated.orEmpty().associate { (w, date) -> w.id to date.toJavaLocalDate() }
         val deviations =
             PlanDeviations
                 .live(folderId?.let(records::get)?.let(DtoMapping::acceptedDeviations).orEmpty(), dates)
@@ -1154,7 +1154,16 @@ class CalendarHolder(
         val unapplied =
             (st.calendar as? FolderCalendar.Aligned)
                 ?.takeIf { folderId != null && folderId != st.appliedPlanId }
-                ?.let { UnappliedPlan(checkNotNull(folderId), it.dated, st.appliedPlanId, movedOf(st.appliedPlanId).keys) }
+                ?.let {
+                    UnappliedPlan(
+                        checkNotNull(folderId),
+                        it.dated.map { (w, d) ->
+                            w to d.toJavaLocalDate()
+                        },
+                        st.appliedPlanId,
+                        movedOf(st.appliedPlanId).keys,
+                    )
+                }
         movedEvents = movedOf(folderId)
         // The selected plan's chips measured as its record says, so its week totals agree with its checks (COR-1).
         val walksCounted = folderId?.let(records::get).walksCountedIn

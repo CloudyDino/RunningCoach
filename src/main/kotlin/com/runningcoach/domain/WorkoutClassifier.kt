@@ -1,16 +1,10 @@
 package com.runningcoach.domain
 
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import kotlin.math.abs
-
-/** A plan folder; [startDate] is null when intervals.icu stores none. */
-data class FolderSnapshot(
-    val id: Long,
-    val name: String,
-    val startDate: LocalDate?,
-)
 
 /**
  * A dated workout with its kind and per-zone volume. [volume] is in the plan method's unit; [zoneDistanceM] and
@@ -65,7 +59,7 @@ data class AnalysedPlan(
      * 1 when [requestedStartDate] falls after the folder start within week 0, so week 0 is a partial lead-in before
      * full week 1, else 0: the plan generator's `PlanSpec.leadInWeeks` read back from the folder (SPEC AC 134).
      */
-    val leadInWeeks: Int = folder.startDate?.let { leadInWeeks(it, requestedStartDate) } ?: 0
+    val leadInWeeks: Int = folder.startDate?.let { leadInWeeks(it.toJavaLocalDate(), requestedStartDate) } ?: 0
 
     // Built once so per-week lookups across the plan stay linear in workouts, not weeks × workouts.
     private val byWeek: Map<Int, List<ClassifiedWorkout>> = workouts.groupBy { it.weekIndex }
@@ -196,7 +190,7 @@ object WorkoutClassifier {
         zoneOf: (LeafStep) -> Zone,
     ): AnalysedPlan {
         val start =
-            folder.startDate
+            folder.startDate?.toJavaLocalDate()
                 ?: return AnalysedPlan(folder, method, paces, emptyList(), bands, requestedStartDate, external, walksCounted = walksCounted)
         val measure = Measure(method.volumeUnit, paces[Zone.E], walksCounted)
         val classified = workouts.map { classifyWorkout(it, start, measure, raceDate, zoneOf) }
@@ -335,7 +329,7 @@ object WorkoutClassifier {
     ): List<Int> {
         val away =
             plan.folder.startDate
-                ?.let { intent.awayWeekIndexes(it.toKotlinLocalDate(), plan.requestedStartDate?.toKotlinLocalDate()) }
+                ?.let { intent.awayWeekIndexes(it, plan.requestedStartDate?.toKotlinLocalDate()) }
                 .orEmpty()
         return flaggedLongRunWeeks(plan, away, intent)
     }

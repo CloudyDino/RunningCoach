@@ -182,7 +182,11 @@ class PlanVerifierTest {
     @Test
     fun `start-alignment fails when the folder start is not a Monday or is absent (AC 16)`() {
         val tuesdayStart = start.plusDays(1)
-        val tuesday = input().copy(folder = folder.copy(startDate = tuesdayStart), appliedPlan = AppliedPlanRef(FOLDER_ID, tuesdayStart))
+        val tuesday =
+            input().copy(
+                folder = folder.copy(startDate = tuesdayStart.toKotlinLocalDate()),
+                appliedPlan = AppliedPlanRef(FOLDER_ID, tuesdayStart),
+            )
         val tuesdayResult = check(tuesday, CheckNames.START_ALIGNMENT)
 
         assertEquals(CheckStatus.FAIL, tuesdayResult.status)
@@ -274,7 +278,11 @@ class PlanVerifierTest {
     fun `an external folder starting on a Wednesday still fails start-alignment (AC 4)`() {
         val wednesday = start.plusDays(2)
         val external =
-            input().copy(folder = folder.copy(startDate = wednesday), appliedPlan = AppliedPlanRef(FOLDER_ID, wednesday), external = true)
+            input().copy(
+                folder = folder.copy(startDate = wednesday.toKotlinLocalDate()),
+                appliedPlan = AppliedPlanRef(FOLDER_ID, wednesday),
+                external = true,
+            )
 
         assertEquals(CheckStatus.FAIL, check(external, CheckNames.START_ALIGNMENT).status)
         assertTrue(CheckNames.START_ALIGNMENT in PlanVerifier.verify(external).failing.map { it.name })

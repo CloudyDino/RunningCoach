@@ -25,6 +25,7 @@ import com.runningcoach.domain.SuggestionAction
 import com.runningcoach.domain.WorkoutClassifier
 import com.runningcoach.domain.mondayOnOrBefore
 import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 
 /**
@@ -61,8 +62,14 @@ class RevisionService(
         val ownerId = session.ownerId
         return replace(ctx, athleteId, REVISED, token) { folder, first, today ->
             val dated =
-                when (val calendar = CalendarMapper.folderCalendar(folder.copy(startDate = ctx.preEditStartDate), workouts)) {
-                    is FolderCalendar.Aligned -> calendar.dated
+                when (
+                    val calendar =
+                        CalendarMapper.folderCalendar(
+                            folder.copy(startDate = ctx.preEditStartDate?.toKotlinLocalDate()),
+                            workouts,
+                        )
+                ) {
+                    is FolderCalendar.Aligned -> calendar.dated.map { (workout, date) -> workout to date.toJavaLocalDate() }
                     is FolderCalendar.Misaligned -> return failure(calendar.error)
                 }
             // Manual check M1: applying from a Monday before today keeps every past planned event (SPEC AC 69, D1).
@@ -109,7 +116,7 @@ class RevisionService(
         replaced: PlanRecord,
     ): AnalysedPlan =
         WorkoutClassifier.classify(
-            folder.copy(startDate = ctx.preEditStartDate),
+            folder.copy(startDate = ctx.preEditStartDate?.toKotlinLocalDate()),
             ctx.analysedWorkouts.filterNot { it.id in replaced.recordedDeletions },
             ctx.method,
             ctx.raceDate,

@@ -112,7 +112,7 @@ internal object RealignRule {
         input: AnalysisInput,
         plan: AnalysedPlan,
     ): String? {
-        val start = plan.folder.startDate ?: return null
+        val start = plan.folder.startDate?.toJavaLocalDate() ?: return null
         // Full plan weeks before today's week: a lead-in is part pre-plan, and pre-plan weeks were not run to this plan.
         val completed = plan.leadInWeeks until minOf(weekIndexFrom(start, input.today), plan.weekCount)
         val upcoming =

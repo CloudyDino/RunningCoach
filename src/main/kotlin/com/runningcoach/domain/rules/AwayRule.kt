@@ -65,7 +65,7 @@ internal object AwayRule {
         card: (Away, DateStretch) -> T?,
     ): List<T> {
         val plan = input.plan ?: return emptyList()
-        val start = plan.folder.startDate ?: return emptyList()
+        val start = plan.folder.startDate?.toJavaLocalDate() ?: return emptyList()
         // A NORMAL span has no planning effect (SPEC AC 83).
         val spans = input.calendarSpans.filter { it.restricts }
         if (plan.workouts.isEmpty() || spans.isEmpty()) return emptyList()
@@ -103,7 +103,7 @@ internal fun plannedVPre(
     stretch: DateStretch,
 ): Double? {
     val volumes = (plan.leadInWeeks until plan.weekCount).associateWith { intent.replacedVolumes[it] ?: plan.weekVolume(it) }
-    return GradedReturn.vPre(volumes, weekIndexFrom(checkNotNull(plan.folder.startDate), stretch.first.toJavaLocalDate()), heldWeeks)
+    return GradedReturn.vPre(volumes, weekIndexFrom(checkNotNull(plan.folder.startDate), stretch.first), heldWeeks)
 }
 
 /**

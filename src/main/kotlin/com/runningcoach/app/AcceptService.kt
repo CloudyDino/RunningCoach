@@ -105,7 +105,9 @@ class AcceptService(
         val current = read.workouts.firstOrNull { it.id == workoutId } ?: return AcceptResult.Stale
         val before = RulesEngine.snapshot(current)
         val unchanged =
-            read.folder.startDate?.plusDays(current.day.toLong()) == date &&
+            read.folder.startDate
+                ?.toJavaLocalDate()
+                ?.plusDays(current.day.toLong()) == date &&
                 before.name == suggestion.before?.name &&
                 before.text == suggestion.before?.text
         if (!unchanged) return AcceptResult.Stale

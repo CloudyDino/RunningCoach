@@ -234,7 +234,7 @@ class DashboardHolder(
             start?.let {
                 // As the analysis classifies them, so the season and the easy/harder split agree with Suggestions.
                 AnalysisService.classify(
-                    FolderSnapshot(planId ?: 0L, trainingPlan.trainingPlan?.name.orEmpty(), it),
+                    FolderSnapshot(planId ?: 0L, trainingPlan.trainingPlan?.name.orEmpty(), it.toKotlinLocalDate()),
                     workouts,
                     record,
                 )
@@ -280,7 +280,7 @@ class DashboardHolder(
         record: PlanRecord?,
         today: LocalDate,
     ): Season? {
-        val start = plan.folder.startDate ?: return null
+        val start = plan.folder.startDate?.toJavaLocalDate() ?: return null
         val raceDate =
             record?.goalRaceDate?.let(LocalDate::parse)
                 ?: plan.workouts.filter { it.kind == WorkoutKind.RACE }.minOfOrNull { it.date }

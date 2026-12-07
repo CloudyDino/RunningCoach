@@ -460,7 +460,7 @@ object PlanVerifier {
      * and its reason; one a workout of which is on another date now says it has lapsed (AC 126).
      */
     private fun deviationChecks(input: VerificationInput): List<CheckResult> {
-        val start = input.folder.startDate
+        val start = input.folder.startDate?.toJavaLocalDate()
         val dates = input.workouts.associate { it.id to start?.plusDays(it.day.toLong()) }
         return input.acceptedDeviations.map { d ->
             val away =
@@ -559,7 +559,7 @@ object PlanVerifier {
      * equal to the applied plan's start, else the pre-edit (accept) start.
      */
     private fun startAlignment(input: VerificationInput): CheckResult {
-        val start = input.folder.startDate ?: return fail(CheckNames.START_ALIGNMENT, NO_START)
+        val start = input.folder.startDate?.toJavaLocalDate() ?: return fail(CheckNames.START_ALIGNMENT, NO_START)
         if (start.dayOfWeek != DayOfWeek.MONDAY) {
             return fail(CheckNames.START_ALIGNMENT, "folder starts on ${start.dayOfWeek}, $start, not a Monday")
         }

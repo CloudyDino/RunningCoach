@@ -187,7 +187,7 @@ object DtoMapping {
         }
 
     /** A plan folder; its start date is null when intervals.icu stores none. */
-    fun folder(dto: FolderDto): FolderSnapshot = FolderSnapshot(dto.id, dto.name, dto.startDateLocal?.let(::date))
+    fun folder(dto: FolderDto): FolderSnapshot = FolderSnapshot(dto.id, dto.name, dto.startDateLocal?.let(::date)?.toKotlinLocalDate())
 
     /** A folder workout; [WorkoutDto.folderId] is always set on workouts listed by folder. */
     fun workout(dto: WorkoutDto): PlanWorkout =

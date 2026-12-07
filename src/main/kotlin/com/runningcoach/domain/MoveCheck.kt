@@ -1,6 +1,7 @@
 package com.runningcoach.domain
 
 import com.runningcoach.domain.VolumeMath.VOLUME_EPSILON
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -134,7 +135,9 @@ object MoveCheck {
     fun check(input: MoveCheckInput): MoveCheckResult {
         // Without the athlete's own date, neither today nor the past is known.
         if (!input.timeZoneValid) return blocked(NO_TIME_ZONE)
-        val start = input.plan.folder.startDate ?: return blocked(NO_START)
+        val start =
+            input.plan.folder.startDate
+                ?.toJavaLocalDate() ?: return blocked(NO_START)
         // Both plans are classified alike, so only the move separates their findings.
         val current = reclassify(input.plan, input.plan.workouts.map { it.workout }, input.raceDate, input.external)
         val source = current.workouts.firstOrNull { it.workout.id == input.sourceWorkoutId } ?: return blocked(NOT_IN_PLAN)

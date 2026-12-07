@@ -25,6 +25,7 @@ import com.runningcoach.domain.peakShapeBreaks
 import com.runningcoach.domain.planLevels
 import com.runningcoach.domain.shapeVolume
 import com.runningcoach.domain.weekIndexFrom
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 
@@ -63,7 +64,7 @@ internal object VolumeRules {
         val plan = input.plan ?: return emptyList()
         val intent = input.planIntent
         if (intent.planType == PlanType.POST_RACE) return emptyList()
-        val start = plan.folder.startDate ?: return emptyList()
+        val start = plan.folder.startDate?.toJavaLocalDate() ?: return emptyList()
         val step = ProgressionRule.perSessionStep(plan.method.volumeUnit, plan.paces[Zone.E]?.fastSecPerMi)
         val planBasis = input.planBasis
         val basis = planBasis ?: input.athleteBasis
@@ -463,7 +464,7 @@ internal object VolumeRules {
         val plan = input.plan ?: return emptyList()
         if (!input.planIntent.planType.hasRace) return emptyList()
         val raceDate = input.raceDate ?: return emptyList()
-        val start = plan.folder.startDate ?: return emptyList()
+        val start = plan.folder.startDate?.toJavaLocalDate() ?: return emptyList()
         if (!Rule.R5.appliesTo(plan.method.id)) return emptyList()
         val raceWeek = weekIndexFrom(start, raceDate)
         val weeksOut = input.planIntent.peakWeeksBeforeRace

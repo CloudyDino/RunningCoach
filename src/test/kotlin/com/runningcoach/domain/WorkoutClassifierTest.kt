@@ -2,6 +2,7 @@ package com.runningcoach.domain
 
 import com.runningcoach.domain.rules.VolumeRules
 import com.runningcoach.testing.PlanFixtures
+import kotlinx.datetime.toJavaLocalDate
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -218,16 +219,31 @@ class WorkoutClassifierTest {
                 val pre = trims.dropLast(1).fold(workouts) { edited, week -> trimEasy(plan, edited, week) }
                 val post = trimEasy(plan, pre, trims.last())
                 val preCount = WorkoutClassifier.longRunShareViolations(analysed(folder, pre, plan)).size
-                val scope = VerificationScope.AfterAccept(post.first { it !in pre }.id, preCount, folder.startDate)
+                val scope = VerificationScope.AfterAccept(post.first { it !in pre }.id, preCount, folder.startDate?.toJavaLocalDate())
                 val start = plan.spec.startDate
                 val input =
-                    VerificationInput(folder, post, post.size, method, null, start, plan.spec.raceDate, null, folder.startDate!!, scope)
+                    VerificationInput(
+                        folder,
+                        post,
+                        post.size,
+                        method,
+                        null,
+                        start,
+                        plan.spec.raceDate,
+                        null,
+                        folder.startDate!!.toJavaLocalDate(),
+                        scope,
+                    )
                 val edited = analysed(folder, post, plan)
 
                 val report = PlanVerifier.verify(input)
 
                 assertTrue(report.passed, "$day: ${report.failing}")
-                assertEquals(emptyList(), VolumeRules.rule2(RuleFixtures.input(edited, today = folder.startDate!!)), "$day")
+                assertEquals(
+                    emptyList(),
+                    VolumeRules.rule2(RuleFixtures.input(edited, today = folder.startDate!!.toJavaLocalDate())),
+                    "$day",
+                )
                 // Counted from an unknown start, the Sunday lead-in would spend one of the exceptions.
                 val unknownStart = WorkoutClassifier.classify(folder, post, method, plan.spec.raceDate)
                 val violations = WorkoutClassifier.longRunShareViolations(edited)

@@ -92,7 +92,7 @@ class CalendarHolderTest {
             assertEquals(7L, monday.appliedPlanId)
             assertEquals(8L, monday.selectedFolderId)
             val aligned = assertIs<FolderCalendar.Aligned>(monday.calendar)
-            assertEquals(listOf(LocalDate.of(2027, 3, 1)), aligned.dated.map { it.second })
+            assertEquals(listOf(LocalDate.of(2027, 3, 1)), aligned.dated.map { it.second.toJavaLocalDate() })
             assertTrue(server.writes().isEmpty())
             session.close()
         }

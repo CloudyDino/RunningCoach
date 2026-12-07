@@ -55,7 +55,7 @@ data class GeneratedPlan(
     fun weekVolume(weekIndex: Int): Double = workouts.volumeIn(weekIndex)
 
     /** The folder the plan will be written to, as the preview reads it before any folder exists. */
-    val previewFolder: FolderSnapshot get() = FolderSnapshot(PREVIEW_FOLDER_ID, spec.name, spec.folderStart)
+    val previewFolder: FolderSnapshot get() = FolderSnapshot(PREVIEW_FOLDER_ID, spec.name, spec.folderStart.toKotlinLocalDate())
 
     /** The workouts as [previewFolder] holds them once written: ids from 1 in day order. */
     fun written(): List<PlanWorkout> =

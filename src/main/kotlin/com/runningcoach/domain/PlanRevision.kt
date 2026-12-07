@@ -169,7 +169,7 @@ object PlanRevision {
         shiftDays: Long = 0,
     ): RebasedWeeks {
         // The replaced plan's calendar, moved with its workouts.
-        val replacedStart = checkNotNull(plan.folder.startDate).plusDays(shiftDays)
+        val replacedStart = checkNotNull(plan.folder.startDate).toJavaLocalDate().plusDays(shiftDays)
         val week = { index: Int -> weekIndexFrom(start, replacedStart.plusWeeks(index.toLong())) }
         val moved = { byWeek: Map<Int, Double> -> byWeek.mapKeys { week(it.key) }.filterKeys { it >= 0 } }
         val leadIn = leadInWeeks(start, requestedStart)

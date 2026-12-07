@@ -31,6 +31,7 @@ import com.runningcoach.domain.formatDisplayDate
 import com.runningcoach.domain.sha256Hex
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -234,7 +235,7 @@ class MoveService(
         ) {
             return MoveSaveResult.NotWritable(NO_DESCRIPTION)
         }
-        val folderStart = checkNotNull(read.folder.startDate) { "A checked move's folder has a start" }
+        val folderStart = checkNotNull(read.folder.startDate) { "A checked move's folder has a start" }.toJavaLocalDate()
         // The source's own slot is written first, then the destination's (AC 80).
         val moves =
             changes

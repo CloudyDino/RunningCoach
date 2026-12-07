@@ -420,7 +420,7 @@ class AnalysisService(
                     raceDate = raceDate,
                     expectedWorkoutCount = plan.workouts.size,
                     preEditLongRunFlagged = WorkoutClassifier.longRunShareViolations(plan, planIntent).size,
-                    preEditStartDate = folder.startDate,
+                    preEditStartDate = folder.startDate?.toJavaLocalDate(),
                     analysedWorkouts = workouts,
                     analysedSettings = settings.forAccept(),
                     analysedRecord = record,
