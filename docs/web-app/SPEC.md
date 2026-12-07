@@ -57,19 +57,20 @@ header from browser code. Use same DTOs and preserve error/retry semantics.
 - Use unpredictable per-attempt state and PKCE verifier values, reject
   mismatched callbacks and remove callback parameters from browser history
   promptly. Never put tokens, API keys or the verifier into URLs, logs,
-  exports or the public bundle. Keep API keys and OAuth tokens in memory only;
-  do not save credentials in browser storage, even with opt-in.
+  exports or the public bundle. Credentials are session-only by default;
+  "Remember me on this device" is an opt-in checkbox, off by default, with no
+  warning. Disconnect, sign-out or unticking removes the saved copy.
 - A browser has no OS keyring. Same-origin scripts can access application
-  data and credentials in memory. A compromised deployment, XSS, malicious extension or shared device
+  data and credentials in memory or storage. A compromised deployment, XSS, malicious extension or shared device
   can expose credentials and training/health data. Use a restrictive CSP,
   dependency pinning, HTTPS, no third-party scripts or telemetry by default,
   explicit forget controls and documented residual risk; browser-side encryption
   with a locally available key is not a substitute for a keychain.
 - GitHub Pages project sites share an origin. CSP `'self'` and browser storage
   are origin-wide, and a service worker may control paths within its permitted
-  scope. Other scripts on that origin can access IndexedDB safety records and
-  potentially interact with an open app session. Keep credentials in memory
-  only and review all content served on the origin before deployment. The app
+  scope. Other scripts on that origin can access saved credentials and IndexedDB
+  safety records and potentially interact with an open app session. Review
+  all content served on the origin before deployment. The app
   refuses to start under a service worker (it registers none), but a hostile
   worker serving the page can bypass that check. A dedicated origin reduces
   shared-origin exposure; it does not eliminate XSS or compromised-deployment risk.
@@ -182,7 +183,7 @@ by the lock.
 | Plan | Daniels/Singles; Race, Base, Maintenance, Recovery; preview/apply/replace | Same inputs, plan output, safety checks, review and receipt |
 | Suggestions | Rule-based review, reject/accept, Away, Limited and Realign | Same content, selection, stale-review safeguards and write behavior |
 | Settings | Athlete/coach, units, theme, time off, account | Equivalent behavior and browser-specific credential/storage disclosure |
-| Persistence | File and OS keyring | IndexedDB safety records, memory-only credentials, export/import and failure recovery |
+| Persistence | File and OS keyring | IndexedDB safety records, optional saved credentials, export/import and failure recovery |
 | Access | API key and OAuth; coached athletes | API key and OAuth; authorized coached athletes |
 | Platform | JVM windows, shortcuts and installers | WasmGC-capable browsers, responsive and accessible controls; platform-appropriate shortcuts |
 
@@ -226,9 +227,9 @@ Wasm.
    plan outputs, reviews, write ordering, read-back and explicit error states.
    Never write simply because a screen loaded.
 3. API keys, OAuth tokens and PKCE verifiers are never in source, URLs, logs,
-   exported files, build artifacts or browser storage. Forget removes in-memory
-   credentials. OAuth callbacks reject invalid
-   state and are cleaned from browser history.
+   exported files or build artifacts. Credentials are not persisted by default;
+   opting in saves them, and Disconnect, sign-out or unticking removes the saved
+   copy. OAuth callbacks reject invalid state and are cleaned from browser history.
 4. Durable safety records survive refresh and browser restart, import/export
    round trips preserve all safety fields, and storage failure or ambiguous
    history blocks dependent writes. Tests use synthetic data.

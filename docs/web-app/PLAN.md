@@ -89,8 +89,10 @@ Desktop effect: shared UI changes must remain equivalent on desktop.
 
 1. Add direct browser HTTP with API-key Basic and OAuth Bearer sign-in.
    Reuse the shared public-client PKCE flow when available, adapting its
-   redirect callback for the browser and validating state. Keep credentials
-   in memory only; never persist them in browser storage.
+   redirect callback for the browser and validating state. Credentials are
+   session-only by default; offer an off-by-default "Remember me on this device"
+   checkbox without a warning. Disconnect, sign-out or unticking removes the
+   saved copy.
    Use fake upstream responses in automated tests; retain status/error and
    retry semantics.
 2. Port Compose resources, shell, navigation, settings, athlete/coach selection
@@ -181,9 +183,10 @@ Remaining for item 1, before release:
   intervals.icu to `connect-src`.
 
 Item 2's CSP review includes the shared-origin risk (SEC-1, see SPEC).
-Credentials remain in memory only. Review all content served on the origin;
-other scripts can access IndexedDB safety state and potentially interact with
-an open session. The app refuses to start in a frame or under a service
+Credentials are session-only by default; users may opt in to saving them.
+Review all content served on the origin; other scripts can access saved
+credentials and IndexedDB safety state and potentially interact with an open
+session. The app refuses to start in a frame or under a service
 worker, but a hostile worker serving the page can bypass the latter check.
 A dedicated origin reduces shared-origin exposure. Dependency, credential
 and log/export review remain, along with items 3–6.

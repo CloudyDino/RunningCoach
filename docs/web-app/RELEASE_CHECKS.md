@@ -98,8 +98,10 @@ base-uri 'none'; form-action 'none'; object-src 'none'
   with the app's `ComposeViewport` setup.
 - `'self'` and browser storage cover the whole GitHub Pages origin, not just
   `/RunningCoach/`. Review other content on the origin: same-origin scripts
-  can access IndexedDB safety state and potentially interact with an open
-  session. Credentials are held in memory only. A service worker may control
+  can access saved credentials and IndexedDB safety state and potentially
+  interact with an open session. Credentials are session-only by default;
+  "Remember me on this device" is opt-in, off by default and has no warning.
+  Disconnect, sign-out or unticking removes the saved copy. A service worker may control
   paths within its permitted scope; a hostile worker serving the page can
   remove the startup check. `main()` refusing to start under a service worker
   (RunningCoach registers none) only catches a stale or unrelated one. A
