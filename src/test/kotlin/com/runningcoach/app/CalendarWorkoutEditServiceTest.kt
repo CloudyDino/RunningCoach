@@ -3,6 +3,7 @@ package com.runningcoach.app
 import com.runningcoach.data.AwayPeriodRecord
 import com.runningcoach.data.DisplayPrefs
 import com.runningcoach.data.IntervalsClient
+import com.runningcoach.data.MovedEventRecord
 import com.runningcoach.data.PlanRecord
 import com.runningcoach.data.PreferencesStore
 import com.runningcoach.domain.LooseEdits
@@ -14,6 +15,8 @@ import com.runningcoach.testing.LooseCalendar
 import com.runningcoach.testing.LooseCalendar.Put
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.testClient
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -53,6 +56,7 @@ class CalendarWorkoutEditServiceTest {
         away: List<AwayPeriodRecord> = emptyList(),
         plans: Map<String, PlanRecord> = emptyMap(),
         edits: Boolean = true,
+        coached: List<String> = emptyList(),
     ): CalendarWorkoutEditService {
         calendar = cal
         store.update {
@@ -65,9 +69,29 @@ class CalendarWorkoutEditServiceTest {
         }
         val services =
             AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler), edits)
-        session = AthleteSession(testClient(server), OWNER, listOf(OWNER), services)
+        session = AthleteSession(testClient(server), OWNER, listOf(OWNER) + coached, services)
         return CalendarWorkoutEditService(session)
     }
+
+    /** A service on the same intervals.icu and preferences as the last one, with calendar workout edits off. */
+    private fun TestScope.disabled(): CalendarWorkoutEditService {
+        val services =
+            AppServices({ server.engine }, InMemorySecretStore(), store, clock, {}, {}, StandardTestDispatcher(testScheduler), false)
+        return CalendarWorkoutEditService(AthleteSession(testClient(server), OWNER, listOf(OWNER), services))
+    }
+
+    private suspend fun CalendarWorkoutEditService.ready(
+        eventId: Long,
+        date: LocalDate,
+        destination: LocalDate?,
+    ): LoosePreview = assertIs<LoosePreviewResult.Ready>(preview(eventId, date, destination)).preview
+
+    private fun planEvent(day: LocalDate): LooseCalendar.Event =
+        LooseCalendar.Event(70, day, "Long Run", "- Long 14km", planFolderId = 7, planWorkoutId = 70)
+
+    private val swapPut = "PUT /athlete/$OWNER/events/61"
+
+    private fun addPartner() = calendar.events.add(LooseCalendar.Event(61, wednesday, "Tempo", "- T 5km 4:05/km-4:15/km Pace"))
 
     private fun writes() = server.writes().map { "${it.method} ${it.path}" }
 
@@ -374,6 +398,257 @@ class CalendarWorkoutEditServiceTest {
         }
 
     @Test
+    fun `T1 a block that appears after the preview is refused at save, and any other change on the day is stale`() =
+        runTest {
+            var edits = service()
+            var preview = edits.ready(wednesday)
+            calendar.events += LooseCalendar.Event(50, wednesday, "Spring 10K", null, category = "RACE_A")
+            assertEquals(LooseSaveResult.NotWritable("Race day (Spring 10K)"), edits.save(preview))
+
+            server = FakeIntervalsServer()
+            edits = service()
+            preview = edits.ready(wednesday)
+            calendar.events += planEvent(wednesday)
+            assertEquals(LooseSaveResult.NotWritable(LooseEdits.PLAN_SWAP), edits.save(preview))
+
+            server = FakeIntervalsServer()
+            edits = service()
+            preview = edits.ready(wednesday)
+            calendar.events += LooseCalendar.Event(52, wednesday, "Physio at 6", null, type = null, category = "NOTE")
+            assertIs<LooseSaveResult.Stale>(edits.save(preview))
+            assertEquals(emptyList(), writes())
+        }
+
+    @Test
+    fun `LEC-1 a swap's partner is held to the blocks of the workout's own day, at preview and at save`() =
+        runTest {
+            var edits = service()
+            addPartner()
+            calendar.events += LooseCalendar.Event(53, tuesday, "Parkrun race", "- 5km")
+            assertEquals(listOf("Race day (Parkrun race)"), edits.ready(wednesday).check.hardBlocks)
+
+            server = FakeIntervalsServer()
+            edits = service()
+            addPartner()
+            val preview = edits.ready(wednesday)
+            assertEquals(emptyList(), preview.check.hardBlocks)
+            calendar.events += planEvent(tuesday)
+            assertEquals(LooseSaveResult.NotWritable(LooseEdits.PLAN_SWAP), edits.save(preview))
+            assertEquals(emptyList(), writes())
+        }
+
+    @Test
+    fun `LEC-2 a race that began days before the destination and still covers it blocks the move`() =
+        runTest {
+            val edits = service()
+            calendar.events +=
+                LooseCalendar.Event(
+                    54,
+                    tuesday.minusDays(1),
+                    "Trail weekend",
+                    null,
+                    category = "RACE_A",
+                    end = "${wednesday.plusDays(1)}T00:00:00",
+                )
+
+            val preview = edits.ready(wednesday)
+
+            assertEquals(listOf("Race day (Trail weekend)"), preview.check.hardBlocks)
+            assertEquals(LooseSaveResult.NotWritable("Race day (Trail weekend)"), edits.save(preview))
+            assertEquals(emptyList(), writes())
+        }
+
+    @Test
+    fun `T2 with edits off, save refuses a preview made where they were on, sending nothing`() =
+        runTest {
+            val preview = service().ready(wednesday)
+
+            assertEquals(LooseSaveResult.NotWritable(CalendarWorkoutEditService.COMING_SOON), disabled().save(preview))
+            assertEquals(emptyList(), writes())
+        }
+
+    @Test
+    fun `T3 a plan workout whose link a move dropped is never a calendar workout, and blocks a move onto its day`() =
+        runTest {
+            val plan = LooseCalendar.Plan(40, mondayOnOrBefore(today), listOf(Triple(12, "Long Run", "- Long 14km")))
+            val record = PlanRecord(40, OWNER, OWNER, "DANIELS", movedEvents = mapOf(MAPPED to MovedEventRecord(plan.workoutId(0), OWNER)))
+            val edits = service(LooseCalendar(server, OWNER, today, plan = plan), plans = mapOf("40" to record))
+            val mapped = calendar.events.single { it.id == MAPPED }
+            mapped.planFolderId = null
+            mapped.planWorkoutId = null
+            val saturday = mapped.date
+
+            assertEquals(MoveEntryStatus.Disabled(LooseEdits.NOT_LOOSE), edits.entryStatus(MAPPED, saturday))
+            val own = edits.ready(MAPPED, saturday, saturday.plusDays(1))
+            assertEquals(listOf(LooseEdits.NOT_LOOSE), own.check.hardBlocks)
+            assertEquals(LooseSaveResult.NotWritable(LooseEdits.NOT_LOOSE), edits.save(own))
+            assertEquals(listOf(LooseEdits.PLAN_SWAP), edits.ready(saturday).check.hardBlocks)
+            assertEquals(emptyList(), writes())
+        }
+
+    @Test
+    fun `T5 a swap whose first PUT fails never sends the second, and one whose second landed then failed restores both, last first`() =
+        runTest {
+            var edits = service()
+            addPartner()
+            var preview = edits.ready(wednesday)
+            calendar.failEveryAttempt(Put.FAIL_IGNORED)
+            assertIs<LooseSaveResult.Failure>(edits.save(preview))
+            assertEquals(List(IntervalsClient.MAX_ATTEMPTS) { put }, writes())
+            assertEquals(wednesday, calendar.events.single { it.id == 61L }.date)
+
+            server = FakeIntervalsServer()
+            edits = service()
+            addPartner()
+            preview = edits.ready(wednesday)
+            calendar.puts += Put.OK
+            calendar.failEveryAttempt(Put.FAIL_APPLIED)
+            val failure = assertIs<LooseSaveResult.Failure>(edits.save(preview))
+            assertEquals(swapPut, failure.failedCall)
+            assertEquals(listOf(put) + List(IntervalsClient.MAX_ATTEMPTS) { swapPut } + listOf(swapPut, put), writes())
+            assertEquals(tuesday, calendar.event.date)
+            assertEquals(wednesday, calendar.events.single { it.id == 61L }.date)
+        }
+
+    @Test
+    fun `T6 a restore that fails, an event linked since and a read-back that fails are each said, never resent`() =
+        runTest {
+            var edits = service()
+            var preview = edits.ready(wednesday)
+            calendar.failEveryAttempt(Put.FAIL_APPLIED)
+            calendar.puts += Put.REJECT
+            var failure = assertIs<LooseSaveResult.Failure>(edits.save(preview))
+            assertTrue("Restoring event ${LooseCalendar.EVENT_ID} (Easy Run) failed" in failure.message, failure.message)
+            assertEquals(wednesday, calendar.event.date)
+            assertEquals(List(IntervalsClient.MAX_ATTEMPTS + 1) { put }, writes())
+
+            // Still on the new date, but a plan has linked it since: not this move's to undo.
+            server = FakeIntervalsServer()
+            edits = service()
+            preview = edits.ready(wednesday)
+            calendar.failEveryAttempt(Put.FAIL_APPLIED)
+            calendar.gets += { true }
+            calendar.gets += { cal ->
+                cal.event.planFolderId = 7
+                cal.event.planWorkoutId = 70
+                true
+            }
+            failure = assertIs<LooseSaveResult.Failure>(edits.save(preview))
+            assertTrue("changed since it was written" in failure.message, failure.message)
+            assertEquals(List(IntervalsClient.MAX_ATTEMPTS) { put }, writes())
+
+            server = FakeIntervalsServer()
+            edits = service()
+            preview = edits.ready(wednesday)
+            calendar.gets += { true }
+            calendar.gets += { false }
+            failure = assertIs<LooseSaveResult.Failure>(edits.save(preview))
+            assertTrue("unverified" in failure.message, failure.message)
+            assertEquals(listOf(put), writes())
+            assertEquals(wednesday, calendar.event.date)
+        }
+
+    private val delete = "DELETE /athlete/$OWNER/events/${LooseCalendar.EVENT_ID}"
+
+    @Test
+    fun `T7 a deletion is read once after it is sent, on every date, and never sent again by the app`() =
+        runTest {
+            // Lost after it landed: the client's one retry finds it gone (404); the read then says it is.
+            var edits = service()
+            var preview = edits.ready(null)
+            calendar.deletes += Put.LOST_APPLIED
+            assertIs<LooseSaveResult.Success>(edits.save(preview))
+            assertEquals(listOf(delete, delete), writes())
+
+            server = FakeIntervalsServer()
+            edits = service()
+            preview = edits.ready(null)
+            calendar.gets += { true }
+            calendar.gets += { false }
+            var failure = assertIs<LooseSaveResult.Failure>(edits.save(preview))
+            assertTrue(failure.message.startsWith(CalendarWorkoutEditService.NOT_KNOWN), failure.message)
+            assertEquals(listOf(delete), writes())
+
+            server = FakeIntervalsServer()
+            edits = service()
+            preview = edits.ready(null)
+            calendar.deletes += Put.IGNORED
+            failure = assertIs<LooseSaveResult.Failure>(edits.save(preview))
+            assertEquals(CalendarWorkoutEditService.STILL_THERE, failure.message)
+            assertEquals(listOf(delete), writes())
+
+            // Moved a week out since: still on the calendar, not gone.
+            server = FakeIntervalsServer()
+            edits = service()
+            preview = edits.ready(null)
+            repeat(IntervalsClient.MAX_ATTEMPTS) { calendar.deletes += Put.FAIL_IGNORED }
+            calendar.gets += { true }
+            calendar.gets += { cal ->
+                cal.event.date = tuesday.plusWeeks(1)
+                true
+            }
+            failure = assertIs<LooseSaveResult.Failure>(edits.save(preview))
+            assertTrue("still on your calendar" in failure.message, failure.message)
+            assertEquals(List(IntervalsClient.MAX_ATTEMPTS) { delete }, writes())
+        }
+
+    @Test
+    fun `T8 an event with an end moves both by the same days at their times, and reads back as written`() =
+        runTest {
+            val edits = service()
+            calendar.event.time = "07:30:00"
+            calendar.event.end = "${tuesday}T08:30:00"
+
+            assertIs<LooseSaveResult.Success>(edits.save(edits.ready(wednesday)))
+
+            val body = Json.parseToJsonElement(calendar.datesSent.single().second).jsonObject
+            assertEquals(
+                mapOf("start_date_local" to "\"${wednesday}T07:30:00\"", "end_date_local" to "\"${wednesday}T08:30:00\""),
+                body.mapValues { it.value.toString() },
+            )
+            assertEquals("${wednesday}T08:30:00", calendar.event.end)
+        }
+
+    @Test
+    fun `T13 a move cancelled during its PUT restores the event before the lock goes`() =
+        runTest {
+            val edits = service()
+            val preview = edits.ready(wednesday)
+            calendar.releasePut = CompletableDeferred()
+
+            val pending = async { edits.save(preview) }
+            calendar.putStarted.await()
+            pending.cancel()
+            pending.join()
+
+            assertEquals(tuesday, calendar.event.date)
+            assertEquals(listOf(put, put), writes())
+            assertTrue("\"${tuesday}T00:00:00\"" in calendar.datesSent.last().second)
+            assertTrue(OWNER !in session.writes.inFlight.value)
+        }
+
+    @Test
+    fun `T13 another athlete selected during a swap restores its first PUT and never sends the second`() =
+        runTest {
+            val edits = service(coached = listOf(COACHED))
+            addPartner()
+            val preview = edits.ready(wednesday)
+            val release = CompletableDeferred<Unit>()
+            calendar.releasePut = release
+
+            val pending = async { edits.save(preview) }
+            calendar.putStarted.await()
+            session.select(COACHED)
+            release.complete(Unit)
+
+            val failure = assertIs<LooseSaveResult.Failure>(pending.await())
+            assertTrue(CalendarWorkoutEditService.SWITCHED in failure.message && "Restored" in failure.message, failure.message)
+            assertEquals(listOf(put, put), writes())
+            assertEquals(tuesday, calendar.event.date)
+            assertEquals(wednesday, calendar.events.single { it.id == 61L }.date)
+        }
+
+    @Test
     fun `with calendar workout edits off, as in the browser, nothing is offered or sent`() =
         runTest {
             val edits = service(edits = false)
@@ -391,5 +666,9 @@ class CalendarWorkoutEditServiceTest {
 
     private companion object {
         const val OWNER = "i10"
+        const val COACHED = "i11"
+
+        /** The applied plan's first event, as LooseCalendar numbers it. */
+        const val MAPPED = 9200L
     }
 }

@@ -65,6 +65,8 @@ class LooseCalendar(
         var planWorkoutId: Long? = null,
         var time: String = "00:00:00",
         var distanceM: Double? = null,
+        /** `end_date_local` as intervals.icu holds it, a local date-time; none for most workouts. */
+        var end: String? = null,
     )
 
     /** How the next PUT answers: applied or not, and with what. */
@@ -134,6 +136,7 @@ class LooseCalendar(
             if (!answer) return@on respondJson("{}", HttpStatusCode.BadRequest)
             val oldest = request.url.parameters["oldest"]?.let(LocalDate::parse) ?: LocalDate.MIN
             val newest = request.url.parameters["newest"]?.let(LocalDate::parse) ?: LocalDate.MAX
+            // By start date alone, as intervals.icu lists them (AC 148): a span that began earlier is not listed.
             respondJson(events.filter { it.date in oldest..newest }.joinToString(",", "[", "]", transform = ::json))
         }
         server.on(HttpMethod.Put, "/athlete/$athleteId/events/\\d+") { request ->
@@ -146,6 +149,7 @@ class LooseCalendar(
             val name = body["name"]?.jsonPrimitive?.content
             val text = body["description"]?.jsonPrimitive?.content
             val start = body["start_date_local"]?.jsonPrimitive?.content
+            val end = body["end_date_local"]?.jsonPrimitive?.content
             if (name != null && text != null) sent += Triple(id, name, text)
             if (start != null) datesSent += id to raw
             val outcome = puts.removeFirstOrNull() ?: Put.OK
@@ -157,6 +161,7 @@ class LooseCalendar(
                     target.date = LocalDate.parse(it.take(DATE_LENGTH))
                     target.time = it.drop(DATE_LENGTH + 1)
                 }
+                end?.let { target.end = it }
             }
             releasePut?.let {
                 releasePut = null
@@ -203,7 +208,7 @@ class LooseCalendar(
             e.planFolderId?.let { ""","plan_folder_id":$it""" }.orEmpty() +
                 e.planWorkoutId?.let { ""","plan_workout_id":$it""" }.orEmpty()
         val type = e.type?.let { ""","type":"$it"""" }.orEmpty()
-        val distance = e.distanceM?.let { ""","distance":$it""" }.orEmpty()
+        val distance = e.distanceM?.let { ""","distance":$it""" }.orEmpty() + e.end?.let { ""","end_date_local":"$it"""" }.orEmpty()
         return """{"id":${e.id},"category":"${e.category}"$type$distance,"start_date_local":"${e.date}T${e.time}",""" +
             """"name":${JsonPrimitive(e.name)},"description":${JsonPrimitive(e.description)}${doc.orEmpty()}$link}"""
     }
