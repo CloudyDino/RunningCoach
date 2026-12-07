@@ -1,5 +1,6 @@
 package com.runningcoach.data
 
+import com.runningcoach.testing.eventually
 import com.runningcoach.testing.runHarnessTest
 import com.runningcoach.testing.serveFetchWithClientEngine
 import com.runningcoach.testing.upstream.Faults
@@ -172,6 +173,36 @@ class BrowserIntervalsClientTest {
             }
             assertEquals(1, upstream.requests.size)
             assertTrue(delays.isEmpty())
+        }
+
+    @Test
+    fun cancelledCreateCanStillLandWithoutAnAutomaticRetry() =
+        runHarnessTest {
+            val upstream = SyntheticIntervals.upstream()
+            val entered = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            upstream.script(method = "POST", route = "/athlete/$COACH/folders", behavior = Faults.pause(entered, release))
+            upstream.serveFetchWithClientEngine { engine ->
+                val client = IntervalsClient(engine(), ApiCredentials(API_KEY), IntervalsClient.BASE_URL, {}, {})
+                try {
+                    val request =
+                        async {
+                            client.createFolder(
+                                COACH,
+                                FolderCreateDto(name = "Synthetic new plan", startDateLocal = "2026-12-07T00:00:00"),
+                            )
+                        }
+                    entered.await()
+                    request.cancel()
+                    assertFailsWith<CancellationException> { request.await() }
+                    release.complete(Unit)
+                    assertTrue(eventually { upstream.landedWrites().size == 1 })
+                } finally {
+                    release.complete(Unit)
+                    client.close()
+                }
+            }
+            assertEquals(listOf("POST"), upstream.requests.map { it.method })
         }
 
     @Test
