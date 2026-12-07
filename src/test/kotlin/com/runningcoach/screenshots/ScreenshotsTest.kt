@@ -71,9 +71,12 @@ import com.runningcoach.domain.PlanGenerator
 import com.runningcoach.domain.PlanRequestValidator
 import com.runningcoach.domain.Rule
 import com.runningcoach.domain.TEN_K_M
+import com.runningcoach.domain.Vdot
 import com.runningcoach.domain.VerificationReport
 import com.runningcoach.domain.Zone
+import com.runningcoach.domain.wireText
 import com.runningcoach.testing.FakeIntervalsServer
+import com.runningcoach.testing.IcuText
 import com.runningcoach.testing.InMemorySecretStore
 import com.runningcoach.testing.PlanFixtures
 import com.runningcoach.testing.TEST_API_KEY
@@ -612,6 +615,86 @@ class ScreenshotsTest {
     }
 
     /**
+     * An athlete with no plan applied and a week an outside AI tool put on the calendar (DOMAIN "Calendar workouts"): the
+     * Suggestions page's note that method-specific checks don't apply, the workout it couldn't read, the fixes under
+     * Calendar workouts with one card open, and the Dashboard's summary of them.
+     */
+    @Test
+    fun `render the suggestions for calendar workouts with no plan applied`() {
+        for ((name, width, theme) in listOf(
+            Triple("dark-1440", 1440, "DARK"),
+            Triple("light-1440", 1440, "LIGHT"),
+            Triple("dark-720", 720, "DARK"),
+        )) {
+            var shown = false
+            render(
+                "$name-suggestions-calendar",
+                width,
+                AWAY_CARD_HEIGHT,
+                theme,
+                AppTab.SUGGESTIONS,
+                ownerSettings = anchored,
+                events = aiWeek(),
+                applied = false,
+                steps = listOf { it.click(it.bounds("Review").center) },
+                inspect = { shown = it.has("Calendar workouts") && it.has("Accept") && it.mentions("Not part of a plan") },
+            )
+            assertTrue(shown, name)
+        }
+        var summarised = false
+        render(
+            "dark-1440-dashboard-calendar",
+            1440,
+            960,
+            "DARK",
+            AppTab.DASHBOARD,
+            ownerSettings = anchored,
+            events = aiWeek(),
+            applied = false,
+            inspect = { summarised = it.mentions("calendar workout") },
+        )
+        assertTrue(summarised)
+    }
+
+    /**
+     * Next week's runs from an outside AI tool, as their own calendar events with no plan link: an easy run on the family
+     * trip, a tempo then an interval session on consecutive days, a recovery run with no steps to read, an easy run paced
+     * well beyond the athlete's 48:30 10K, and a long run past their recent longest.
+     */
+    private fun aiWeek(): List<EventDto> {
+        val bands = DanielsMethod().bands(Vdot.vdot(TEN_K_M, MANUAL_TEN_K_SEC))
+        val e = bands.e.wireText()
+        val t = checkNotNull(bands.t).wireText()
+        val i = checkNotNull(bands.i).wireText()
+        val monday = today.plusWeeks(1).with(DayOfWeek.MONDAY)
+        val week =
+            listOf(
+                Triple(1, "Easy Run", "Keep it conversational.\n\n- Easy 5mi $e Pace"),
+                Triple(2, "Tempo Run", "- Warm up 2mi $e Pace\n- Tempo 4mi $t Pace\n- Cool down 1.5mi $e Pace"),
+                Triple(
+                    3,
+                    "Intervals",
+                    "- Warm up 2mi $e Pace\n\n5x\n- Interval 1km $i Pace\n- Jog 3m 15:00/mi-20:00/mi Pace intensity=rest\n\n- Cool down 1.5mi $e Pace",
+                ),
+                Triple(4, "Recovery Run", "Easy 30 minutes by feel."),
+                Triple(5, "Easy Run", "- Easy 6mi 7:20/mi-7:40/mi Pace"),
+                Triple(6, "Long Run", "- Long 16mi $e Pace"),
+            )
+        return week.map { (day, name, text) ->
+            val doc = IcuText.docDto(text, bothAmounts = true).takeIf { it.steps.isNotEmpty() }
+            EventDto(
+                8000L + day,
+                "WORKOUT",
+                "${monday.plusDays(day.toLong())}T00:00:00",
+                name,
+                description = text,
+                type = "Run",
+                workoutDoc = doc,
+            )
+        }
+    }
+
+    /**
      * The review sheet the plan builder's replace raises before anything is written (DESIGN "Review before writing"), and
      * the receipts after a plan write and an Accept, in both themes, wide and narrow.
      */
@@ -1122,6 +1205,7 @@ class ScreenshotsTest {
         ownerSettings: AthleteSettings = AthleteSettings(),
         plans: Map<String, PlanRecord> = emptyMap(),
         events: List<EventDto> = emptyList(),
+        applied: Boolean = true,
         shortcuts: ShortcutRouter? = null,
         steps: List<(ImageComposeScene) -> Unit> = emptyList(),
         until: (ImageComposeScene) -> Boolean = { true },
@@ -1145,7 +1229,7 @@ class ScreenshotsTest {
             },
         )
         val secrets = InMemorySecretStore().apply { if (connected) entries[API_KEY_ACCOUNT] = TEST_API_KEY }
-        val server = syntheticServer(events)
+        val server = syntheticServer(events, applied)
         return runBlocking {
             // Holder coroutines, preference I/O and rendering share this one thread, as they share the UI thread in the app.
             val services =
@@ -1197,8 +1281,14 @@ class ScreenshotsTest {
 
     private inline fun <reified T> json(value: T): String = IntervalsJson.encodeToString(value)
 
-    /** The synthetic athletes' intervals.icu, their calendars holding [extraEvents] besides the plan and family trip. */
-    private fun syntheticServer(extraEvents: List<EventDto>): FakeIntervalsServer {
+    /**
+     * The synthetic athletes' intervals.icu, their calendars holding [extraEvents] besides the plan and family trip; with
+     * no plan [applied], the family trip alone.
+     */
+    private fun syntheticServer(
+        extraEvents: List<EventDto>,
+        applied: Boolean = true,
+    ): FakeIntervalsServer {
         val server = FakeIntervalsServer()
         NAMES.forEach { (id, name) -> server.onJson(HttpMethod.Get, "/athlete/$id", body = json(AthleteDto(id, name))) }
         val plan =
@@ -1208,9 +1298,14 @@ class ScreenshotsTest {
                 timezone = "UTC",
                 trainingPlan = FolderDto(FOLDER, PLAN_NAME),
             )
+        val calendar = if (applied) events() else events().filter { it.category != "WORKOUT" }
         for (id in NAMES.keys) {
-            server.onJson(HttpMethod.Get, "/athlete/$id/training-plan", body = json(plan))
-            server.onJson(HttpMethod.Get, "/athlete/$id/events", body = json(events() + extraEvents))
+            server.onJson(
+                HttpMethod.Get,
+                "/athlete/$id/training-plan",
+                body = json(if (applied) plan else TrainingPlanDto(timezone = "UTC")),
+            )
+            server.onJson(HttpMethod.Get, "/athlete/$id/events", body = json(calendar + extraEvents))
             server.onJson(HttpMethod.Get, "/athlete/$id/activities", body = json(activities()))
             server.onJson(HttpMethod.Get, "/athlete/$id/activities/.+", body = json(activityDetails()))
             server.onJson(HttpMethod.Get, "/athlete/$id/wellness", body = wellnessJson())
